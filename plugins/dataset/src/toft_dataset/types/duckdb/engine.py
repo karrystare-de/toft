@@ -51,6 +51,10 @@ FOR_CONTRACT = Needed("a table with a contract cannot be written", IN_MAIN_OR_A_
 FOR_MERGE = Needed("rows cannot be merged into a table", IN_MAIN_OR_A_RUNTIME)
 # how DuckDB names a failed scan of Arrow data, such as a table's: a damaged file ends one
 SCAN_FAILED = "InvalidInputException"
+# in the text of one, whose view it read. A query's own fault has the same type, and the query may
+# read any number of tables, so nothing but the text says which it was; the view's name is
+# toft's own (`Query._views`). With other words the error is SQL_ERROR, by its type
+_SCAN_OF = re.compile(r"reading the stream registered as '(__lake_\d+)' failed")
 # the table a catalog or binder error names: `Table with name x does not exist`, `Table
 # with name "a.x" does not exist because ...`, `Referenced table "a.x" not found`
 _MISSING_TABLE = re.compile(
@@ -100,17 +104,31 @@ def _register(con: Lake, found: Located, name: str) -> int:
     return table.version()
 
 
+@contextmanager
+def _blaming(*read: Located) -> Iterator[None]:
+    """Queries of these tables' views. When a failed scan ends one, the table whose files can't
+    be read says so (`tables.refuse_damaged_files`); DuckDB's error may be the query's own
+    fault, so it stands when every row of them can be read."""
+    try:
+        yield
+    except HandlerError as exc:
+        if SCAN_FAILED in exc.message:
+            for found in read:
+                tables.refuse_damaged_files(found)
+        raise
+
+
 def stats(found: Located, *, spill: ScopedPath) -> tuple[int, list[dict[str, Any]]]:
     """DuckDB's SUMMARIZE over every row of the table, one dict per column, in JSON-safe
     values, with an exact `null_count` (SUMMARIZE's `null_percentage` rounds 1 null in 200,000
     to 0.00) and SUMMARIZE's estimate of the distinct values named `approx_distinct`: the
-    table's version and its columns. A failure while the data is read (a file gone, a value
-    that cannot be read) comes through `sql_error`: its type only, as DuckDB's message can
-    hold a value."""
+    table's version and its columns. A failure while the data is read is the table's
+    (`_blaming`), or comes through `sql_error`: its type only, as DuckDB's message can hold a
+    value."""
     import pyarrow as pa
 
     db = duckdb()
-    with connected(spill) as con:
+    with _blaming(found), connected(spill) as con:
         version = _register(con, found, DATA)
         try:
             cursor = con.execute(f"SUMMARIZE SELECT * FROM {ident(DATA)}")
@@ -166,7 +184,9 @@ def check(
         if kept:
             return version, _verdicts(con, found, rules, targets, now=now, sample=sample)
         views = _targets(con, targets)
-        return version, core_rules.evaluate(con, DATA, rules, now, sample=sample, views=views)
+        with _blaming(found, *(targets[to] for to in views)):
+            verdicts = core_rules.evaluate(con, DATA, rules, now, sample=sample, views=views)
+        return version, verdicts
 
 
 def _targets(
@@ -281,15 +301,16 @@ def _verdicts(
 
     needed = {r["to"] for r in rules if "to" in r and r["level"] == core_rules.RuleLevel.ERROR}
     views = _targets(con, targets, optional=targets.keys() - needed)
-    return core_rules.evaluate(
-        con,
-        DATA,
-        rules,
-        now,
-        sample=sample,
-        views={found.ref.name: DATA, **views},
-        unable=unable,
-    )
+    with _blaming(*(targets[to] for to in views)):
+        return core_rules.evaluate(
+            con,
+            DATA,
+            rules,
+            now,
+            sample=sample,
+            views={found.ref.name: DATA, **views},
+            unable=unable,
+        )
 
 
 def reconcile(
@@ -309,15 +330,16 @@ def reconcile(
     with connected(spill) as con:
         left_version = _register(con, left, reconcile_sql.LEFT)
         right_version = _register(con, right, reconcile_sql.RIGHT)
-        got = reconcile_sql.compare(
-            con,
-            keys=keys,
-            group_by=group_by,
-            measures=measures,
-            exclude=exclude,
-            tolerance=tolerance,
-            sample=sample,
-        )
+        with _blaming(left, right):
+            got = reconcile_sql.compare(
+                con,
+                keys=keys,
+                group_by=group_by,
+                measures=measures,
+                exclude=exclude,
+                tolerance=tolerance,
+                sample=sample,
+            )
         return left_version, right_version, got
 
 
@@ -336,6 +358,7 @@ class Query:
         self.size = size
         self.versions: dict[str, int] = {}  # "alias.table": the version its view reads
         self.skipped: list[Issue] = []
+        self._made: dict[str, Located] = {}  # what each view is registered as: its table
 
     def batches(self) -> Iterator[pa.RecordBatch]:
         """The rows in batches of up to `size`; one empty batch with the columns when there
@@ -351,11 +374,42 @@ class Query:
             try:
                 reader = con.run(lambda db: db.sql(self.sql).to_arrow_reader(self.size))
             except (db.Error, pa.ArrowException, OSError) as exc:
-                raise _query_error(db, exc, self.sql, views) from None
+                raise self._unread(exc) or _query_error(db, exc, self.sql, views) from None
             try:
-                yield from _rows(db, con, reader, self.sql)
+                yield from self._rows(db, con, reader)
             finally:
                 con.run(lambda _: reader.close())
+
+    def _rows(
+        self, db: Any, con: core_sql.Stoppable[Any], reader: pa.RecordBatchReader
+    ) -> Iterator[pa.RecordBatch]:
+        """The batches of `reader`. A failure while they stream (a value that does not cast)
+        comes through Arrow with DuckDB's message, which can hold the value: `sql_error` keeps
+        only its type, or DuckDB's kind."""
+        import pyarrow as pa
+
+        batches = iter(reader)
+        empty = True
+        while True:
+            try:
+                batch = con.run(lambda _: next(batches, None))
+            except (db.Error, pa.ArrowException, OSError) as exc:
+                raise self._unread(exc) or sql_error(exc, self.sql) from None
+            if batch is None:
+                break
+            empty = False
+            yield batch
+        if empty:  # the verbs keep the columns from it
+            yield pa.RecordBatch.from_pylist([], schema=reader.schema)
+
+    def _unread(self, exc: BaseException) -> HandlerError | None:
+        """What is wrong with the table whose files `exc` says could not be read; None when it
+        says nothing of the kind."""
+        named = _SCAN_OF.search(str(exc))
+        found = self._made.get(named[1]) if named else None
+        if found is None:
+            return None
+        return tables.why_unread(found, self.versions[found.ref.name], exc)
 
     def _views(self, con: Lake) -> list[TableRef]:
         """Each readable table as a view "<alias>"."<table>", by alias then table. A table
@@ -374,6 +428,7 @@ class Query:
         for n, table in enumerate(found):
             try:
                 self.versions[table.ref.name] = _view(con, table, f"__lake_{n}")
+                self._made[f"__lake_{n}"] = table
             except unreadable as exc:
                 self.skipped.append(_skipped(table.ref, exc))
                 continue
@@ -413,29 +468,6 @@ def _skipped(ref: TableRef, exc: BaseException) -> Issue:
         f"{ref.name} cannot be read, so the query cannot see it ({why})",
         f"The other tables were queried. See what is wrong with: toft dataset show {ref.name}",
     )
-
-
-def _rows(
-    db: Any, con: core_sql.Stoppable[Any], reader: pa.RecordBatchReader, sql: str
-) -> Iterator[pa.RecordBatch]:
-    """The batches of `sql`'s reader. A failure while they stream (a value that does not cast) comes
-    through Arrow with DuckDB's message, which can hold the value: `sql_error` keeps only
-    its type, or DuckDB's kind."""
-    import pyarrow as pa
-
-    batches = iter(reader)
-    empty = True
-    while True:
-        try:
-            batch = con.run(lambda _: next(batches, None))
-        except (db.Error, pa.ArrowException, OSError) as exc:
-            raise sql_error(exc, sql) from None
-        if batch is None:
-            break
-        empty = False
-        yield batch
-    if empty:  # the verbs keep the columns from it
-        yield pa.RecordBatch.from_pylist([], schema=reader.schema)
 
 
 def _query_error(db: Any, exc: BaseException, sql: str, views: Sequence[TableRef]) -> HandlerError:

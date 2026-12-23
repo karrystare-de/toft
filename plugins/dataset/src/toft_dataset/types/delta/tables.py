@@ -153,11 +153,17 @@ def open_table(found: Located) -> Any:
         )
     try:
         table.load_as_version(ref.version)
-    except dl.exceptions.DeltaError:  # TableNotFoundError too: deltalake's word for it
+    except (dl.exceptions.DeltaError, OSError) as exc:
+        gone = commits.gone(found.path, ref.version)
+        if gone is None:
+            raise damage.why_unopened(found, exc) from None
         raise HandlerError(
             ErrorCategory.NOT_FOUND,
             "TABLE_VERSION_NOT_FOUND",
-            f"version {ref.version} of {ref.name} cannot be read: its log entry is gone",
+            f"version {ref.version} of {ref.name} cannot be read: "
+            + (
+                "its log entry is gone" if gone == ref.version else "log entries before it are gone"
+            ),
             f"A cleaned-up log keeps only the newer versions. {history}",
         ) from None
     return table
@@ -181,6 +187,12 @@ def refuse_damaged_files(found: Located) -> None:
     can hold values."""
     for _ in read_batches(found, READ_ROWS)[1]:
         pass
+
+
+def why_unread(found: Located, version: int, exc: BaseException) -> HandlerError:
+    """The error for a read of the table's `version` that `exc` ended (`damage.why_unread`)."""
+    table = open_table(replace(found, ref=replace(found.ref, version=version)))
+    return damage.why_unread(found, table, exc)
 
 
 def _dataset(found: Located, table: Any) -> pads.FileSystemDataset:
@@ -379,21 +391,39 @@ def history(found: Located, limit: int) -> list[dict[str, Any]]:
     """The newest `limit` versions: when, what, the rows written (a merge's are the new rows it
     was given) and the toft run. Never the operation's parameters: a delete's or a merge's
     predicate can hold values."""
-    commits = []
-    for commit in open_table(found).history(limit):
-        counts = commit.get("operationMetrics") or {}
-        rows = counts.get("num_added_rows", counts.get("num_source_rows"))
-        run_id = commit.get(RUN_ID_KEY)
-        commits.append(
-            {
-                "version": int(commit["version"]),
-                "at": datetime.fromtimestamp(commit["timestamp"] / 1000, UTC).isoformat(),
-                "operation": str(commit.get("operation")),
-                "rows": None if rows is None else int(rows),
-                "run_id": None if run_id is None else str(run_id),
-            }
-        )
-    return sorted(commits, key=lambda c: c["version"], reverse=True)
+    table = open_table(found)
+    try:
+        said = list(table.history(limit))
+    except (deltalake().exceptions.DeltaError, OSError) as exc:
+        raise damage.why_unopened(found, exc) from None
+    versions = [_told_by(commit) for commit in said]
+    return sorted(versions, key=lambda c: c["version"], reverse=True)
+
+
+def _told_by(commit: Mapping[str, Any]) -> dict[str, Any]:
+    """A version as `history` lists it, by what its commit says of itself. Delta asks nothing of
+    that: another tool may leave any of it out, or write it another way, and it is then None."""
+    counts = commit.get("operationMetrics")
+    counts = counts if isinstance(counts, Mapping) else {}
+    rows = str(counts.get("num_added_rows", counts.get("num_source_rows")))
+    run_id = commit.get(RUN_ID_KEY)
+    return {
+        "version": int(commit["version"]),
+        "at": _moment(commit.get("timestamp")),
+        "operation": str(commit.get("operation")),
+        "rows": int(rows) if rows.isascii() and rows.isdigit() else None,
+        "run_id": None if run_id is None else str(run_id),
+    }
+
+
+def _moment(ms: int | None) -> str | None:
+    """A commit's time, in ms since 1970; None when it has none, or one no calendar has."""
+    if ms is None:
+        return None
+    try:
+        return datetime.fromtimestamp(ms / 1000, UTC).isoformat()
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 def dry_run(
@@ -689,16 +719,28 @@ def _in_spite_of(
     if rows.failed or not _from_the_writer(exc):
         raise exc
     after = -1 if before is None else before[1]
-    version = commits.made_by(found.path, run_id, after=after)
+    with _the_log_read(found):
+        version = commits.made_by(found.path, run_id, after=after)
     if version is not None:
         return version
     late = alone or before is None or isinstance(exc, deltalake().exceptions.CommitFailedError)
     if not late or _now(found) == before:
         raise exc
-    version = None if append is None else append.again(rows.count)
+    with _the_log_read(found):
+        version = None if append is None else append.again(rows.count)
     if version is None:
         raise _Beaten(rows)
     return version
+
+
+@contextlib.contextmanager
+def _the_log_read(found: Located) -> Iterator[None]:
+    """`commits` at the table's log, for what became of a write. An entry it can't read is the
+    log's fault (`damage.why_unopened`): nobody can say then that no version was made."""
+    try:
+        yield
+    except (OSError, ValueError) as exc:
+        raise damage.why_unopened(found, exc) from None
 
 
 def _why_not(
@@ -724,7 +766,7 @@ def _why_not(
     if before is not None and not exists(found):
         return table_gone(found)
     if isinstance(exc, dl.exceptions.SchemaMismatchError):
-        return schema_mismatch(found, _schema(dl.DeltaTable(_read_form(found.path))), given)
+        return schema_mismatch(found, _schema(open_table(found)), given)
     name = found.ref.name
     why, hint = (
         f" ({type(exc).__name__})",
@@ -755,6 +797,12 @@ def _why_not(
         hint = (
             "The table is as it was. Run the merge again; if it fails again, report it with the "
             "run id."
+        )
+    elif isinstance(exc, OSError):  # deltalake's, whose only words of it are in its text
+        hint = (
+            "No version was made. The lake's folder did not take the files: look for a full "
+            "disk, a folder you may not write in, or a file with the name of a folder in the "
+            f"table's (toft storage show {found.scope} gives the lake's). Then run it again."
         )
     return HandlerError(
         ErrorCategory.EXTERNAL, "TABLE_NOT_WRITTEN", f"{name} was not written{why}", hint
@@ -922,12 +970,12 @@ def _existing(found: Located) -> Any | None:
 
 
 def _from_the_writer(exc: Exception) -> bool:
-    """A failed write as deltalake reports it: a DeltaError, an Arrow error, or a bare
-    Exception, which deltalake 1.7 raises when a value does not cast to its column."""
+    """A failed write as deltalake reports it: a DeltaError, an Arrow error, the file system's,
+    or a bare Exception, which deltalake 1.7 raises when a value does not cast to its column."""
     import pyarrow as pa
 
     delta_error = deltalake().exceptions.DeltaError
-    return isinstance(exc, delta_error | pa.ArrowException) or type(exc) is Exception
+    return isinstance(exc, delta_error | pa.ArrowException | OSError) or type(exc) is Exception
 
 
 def _stream_failed(failed: BaseException | None) -> HandlerError:

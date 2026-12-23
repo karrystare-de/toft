@@ -36,6 +36,7 @@ NO_VALUE = "__HIVE_DEFAULT_PARTITION__"  # a partition folder's name for null
 CLOCKS_S = 3600.0  # the most a file system's clock may be behind this computer's
 TRIES = 50  # an append's commits, each on a table that changed again: a few ms apart
 _COMMIT = re.compile(r"(\d{20})\.json")
+_CHECKPOINT = re.compile(r"(\d{20})\.checkpoint\..*parquet")  # in one file, or in parts
 
 
 def newest(folder: ScopedPath) -> int:
@@ -45,6 +46,16 @@ def newest(folder: ScopedPath) -> int:
     except (FileNotFoundError, NotADirectoryError):
         return -1
     return max((int(commit[1]) for commit in found if commit), default=-1)
+
+
+def gone(folder: ScopedPath, version: int) -> int | None:
+    """The newest log entry that is not there, of those the older version `version` is made of:
+    its own and those before it, back to a checkpoint. None when they are all there."""
+    names = [path.name for path in (folder / DELTA_LOG).iterdir()]
+    entries = {int(name[1]) for name in map(_COMMIT.fullmatch, names) if name}
+    whole = {int(name[1]) for name in map(_CHECKPOINT.fullmatch, names) if name}
+    since = max((v for v in whole if v <= version), default=-1)
+    return next((v for v in range(version, since, -1) if v not in entries), None)
 
 
 def made_by(folder: ScopedPath, run_id: str, *, after: int) -> int | None:

@@ -116,8 +116,7 @@ toft dataset restore TRASH_ID
 - **Errors.** deltalake's own messages never reach a result, as they can hold values. A failed
   write is `TABLE_NOT_WRITTEN`, naming the exception's type, or what refused it: a rule that
   another tool gave the table (a CHECK), or its property `delta.appendOnly`. A table whose files
-  are missing, can't be read or lie outside its folder is `TABLE_UNREADABLE`: put them back
-  from a backup.
+  can't be read is `TABLE_UNREADABLE`: see "A table whose files were changed".
 - **Ctrl-C.** deltalake answers it once its write is done. So the run can be `cancelled` and its
   rows in the table: stderr, which the run's log keeps, then says `version 3 of sales.orders was
   committed before Ctrl-C was answered`. Look for that (or in `toft dataset history`) before you
@@ -160,6 +159,45 @@ commits while its rows are still being read:
   table.vacuum(full=True, dry_run=False)
   ```
 
+### A table whose files were changed
+
+A lake's folder is for toft alone. When something else removes, cuts, locks or changes a file in
+it, each operation that reads the file fails with `TABLE_UNREADABLE`, and says what to do. It says
+how many files, and never which: a file's name can hold a value of the table.
+
+| What the message says | Category | What to do |
+|---|---|---|
+| `2 data files of sales.orders (version 3) are missing` | `EXTERNAL` | Put them back from a backup, or read an older version |
+| `... does not have the size its log says` (cut short, empty, or written over) | `EXTERNAL` | The same |
+| `... can't be read (ArrowInvalid)` (no Parquet, a damaged page, other types) | `EXTERNAL` | The same |
+| `... is held open by another program` (Windows) | `RESOURCE` | Close that program, and run it again |
+| `... can't be opened: you may not read it` | `PERMISSION` | Make the lake's files readable to you |
+| `the log of sales.orders ... names 1 data file outside the table's folder` | `EXTERNAL` | Put the table back from a backup |
+| `the Delta log of sales.orders could not be read (DeltaError)`, or is held open, or may not be read | as above | The same for the files in `_delta_log` |
+
+```sh
+toft dataset history sales.orders            # its versions
+toft dataset fetch-all sales.orders@2        # an older one may still be whole
+```
+
+- **When it is seen.** A read looks at the name and the size of each file its version has before
+  it reads one: 0.05 s for 1,000 files. What that can't tell comes up as the file is read, so
+  `fetch_many` may have given rows by then: its cursor ends with the error.
+- **What goes on.** An append and an overwrite read no data file, unless the table has a contract,
+  so they still go through; and so do `show`, `history`, `annotate` and other tables. A read needs
+  only its own version's files.
+- **With `sql=`,** a table with a file missing, or of another size, is left out with a
+  `TABLE_SKIPPED` warning. Any other damage fails the query that reads the file, not one that
+  reads other tables or whose filter leaves the file out.
+- **What is not seen.** A file changed in place, its size kept, is found out only by a read of the
+  changed part: a check of `not_null` can pass, as Delta's log answers it. Values
+  changed in a file that is still good Parquet are not seen at all, and a column that the file
+  lacks reads as null, as Delta has it. A log whose newest entries are gone reads as the version
+  before them. toft keeps no checksum: keep a backup.
+- **`TABLE_GONE`** is a table that was dropped while a cursor read it.
+- **A feature toft can't read** (deletion vectors, column mapping), which another tool turned on,
+  is `TABLE_UNREADABLE` too, and says so.
+
 ### Merging rows by key
 
 `mode="merge"` puts each new row in place of the table's rows with the same `keys`, and adds it
@@ -182,9 +220,10 @@ merge that was cut short is safe to run again.
 - **One merge at a time.** A merge holds the table's write lock, contract or not, so two of them
   can't both add the same new row. What takes no lock can still come between (see "Writes that
   meet").
-- **A data file that is missing or damaged** refuses the merge (`TABLE_UNREADABLE`), a dry run
-  of it too: its rows would be lost, or added again. An append to a table with no contract reads
-  no file, so it still goes through.
+- **A data file that is missing or damaged** refuses the merge (`TABLE_UNREADABLE`): its rows
+  would be lost, or added again. So does one the log names outside the table's folder, which is
+  neither read nor written. A dry run with no contract opens no file: it finds a missing one,
+  or one of another size.
 - **Memory.** toft sets no limit: a merge that needs more memory than there is can end the
   process it runs in (the table stays as it was). Every row of a file that may hold a match can
   be in memory at once, and so can every new row, the wide columns too. So have this much free,
@@ -352,7 +391,7 @@ is an `EXCLUDE_NOT_FOUND` warning. The report holds `matched`, `summary` (exact 
 `group` are JSON text). Any difference, duplicate keys included, is `TABLES_DIFFER` (exit 1),
 whose message holds numbers only. A comparison DuckDB cannot make is `SQL_ERROR`, naming the
 error's type: a value that does not fit (say, a decimal too wide for the common scale; exclude
-that column), or data it cannot read (a damaged data file), which its hint tells apart.
+that column). A table whose files can't be read is `TABLE_UNREADABLE`, and named.
 
 ### Notes and contracts
 

@@ -3933,6 +3933,24 @@ docs.
   be dropped (`RESOURCE_BUSY`), so its files are read deltalake's way. Arrow follows a `..`,
   which deltalake does not, so a log that names a file outside the table's folder is
   `TABLE_UNREADABLE`, on every system.
+- **A table's files are looked at, not the driver's error** (ticket 109). deltalake, Arrow and
+  DuckDB give a missing, a locked and a damaged file the same few exception types, other ones on
+  Windows than on Linux, and their text holds paths and values. So each reader (a fetch by name,
+  a query's view, `stats`, `check`, `reconcile`, a contract, a merge) looks for the files its
+  version names before it reads one: the name and the size of each, and that none is outside the
+  table's folder (45 ms for 1,000 files). A read that fails all the same opens the files to see
+  why. Each cause is `TABLE_UNREADABLE` with a message, a category and a hint of its own: missing,
+  another size than the log says, unreadable (`EXTERNAL`), held open by another program
+  (`RESOURCE`), not to be read by you (`PERMISSION`). The error counts files and names none, as a
+  partition's folder holds its value. What no look explains is told by the exception's type, and
+  its hint is to run it again first.
+  DuckDB's failed scan has the type of a query's own fault (`InvalidInputException`). For toft's
+  own queries the tables' rows are then read once more, to tell which it is; a user's query may
+  read any number of tables, so there DuckDB's text says which, by the name toft registered its
+  view with, and with any other text the error stays `SQL_ERROR`.
+  A log's file that can't be opened is told in the same way. Of an older version, `@N`, whose log
+  entries are there, a damaged one is `TABLE_UNREADABLE`, and only one that is gone is
+  `TABLE_VERSION_NOT_FOUND`.
 - **`dataset.write`** (S1):
   - `merge` without `keys` is refused while planning with `INVALID_PARAMS`, and `keys` with
     another mode with `KEYS_NEED_MERGE`. How it merges is under "Settled when it was built
@@ -4011,7 +4029,8 @@ docs.
   - deltalake's messages can hold row values, so a failed write names the exception's type
     only: `VALUE_STREAM_FAILED` when the value's producer failed (a producer's own `HandlerError`
     passes through), `TABLE_NOT_WRITTEN` for deltalake's own failures (a `DeltaError`, an
-    Arrow error, or the bare `Exception` deltalake 1.7 raises). Anything else is a bug: the
+    Arrow error, the file system's `OSError`, or the bare `Exception` deltalake 1.7 raises).
+    Anything else is a bug: the
     Dispatcher's `UNEXPECTED_ERROR`, which names its type. A value that does not cast never
     reaches deltalake: the write's own cast refuses it first (`VALUE_DOES_NOT_FIT`).
     *(Ticket 87:)* the message says when the table refused it: a CHECK of its own, or
@@ -4308,7 +4327,8 @@ The expression language and the rule engine in `toft.core`.
   or decimal column. A DuckDB failure while comparing keeps only its type (`sql_error`), as it
   can hold values; its hint says a value did not fit (a ConversionException or
   OutOfRangeException: a decimal too wide for the common scale, an overflowing sum) or the
-  data could not be read (anything else: a damaged data file, or no memory or disk left).
+  data could not be read (anything else: no memory or disk left). A data file that can't be
+  read is `TABLE_UNREADABLE`, naming its table (ticket 109).
 - **`exclude`.** It skips a column's value comparison only. Excluding a key, group or measure
   column is accepted: a key still matches rows, and a group or measure column still builds the
   group sums (nothing refuses it, as a key such as a load id may be excluded by design in the

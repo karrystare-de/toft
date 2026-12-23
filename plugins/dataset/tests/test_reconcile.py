@@ -402,14 +402,15 @@ def test_a_decimal_too_wide_for_the_common_scale_fails_safely(s):
     assert "DECIMAL" in e.hint and "exclude" in e.hint
 
 
-def test_a_data_file_duckdb_cannot_read_is_named_as_the_cause_not_a_wide_decimal(s):
+@pytest.mark.parametrize("side", ["a", "b"])
+def test_a_data_file_duckdb_cannot_read_is_named_as_the_cause_not_a_wide_decimal(s, side):
     two(s, orders(), orders())
-    for data in (lake_folder(s) / "a").glob("*.parquet"):
-        data.write_bytes(b"PAR1 no longer a parquet file PAR1")  # damaged outside toft
+    for data in (lake_folder(s) / side).glob("*.parquet"):  # damaged outside toft
+        data.write_bytes(b"no longer Parquet".ljust(data.stat().st_size))
     e = error(reconcile(s))
-    assert e.code == "SQL_ERROR" and "InvalidInputException" in e.message
-    assert "DECIMAL" not in e.hint
-    assert "could not be read" in e.hint and "backup" in e.hint
+    assert e.code == "TABLE_UNREADABLE" and "(ArrowInvalid)" in e.message
+    assert f"a data file of sales.{side} (version 0) can't be read" in e.message
+    assert "DECIMAL" not in e.hint and "backup" in e.hint
 
 
 @pytest.mark.parametrize("fails", [False, True])
