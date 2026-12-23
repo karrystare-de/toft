@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
@@ -614,9 +615,10 @@ def undo_folders(made: list[Path]) -> None:
             break
 
 
-def tree_size(path: Path) -> int:
+def tree_size(path: Path, unread: Callable[[OSError], None] | None = None) -> int:
     """The bytes of `path`, or of every file under it: a link (or a Windows junction) counts
-    as itself, never as what it leads to. A file that goes meanwhile counts as nothing."""
+    as itself, never as what it leads to. A file that goes meanwhile counts as nothing. A
+    folder that can't be read raises, or is given to `unread` and counts as nothing."""
     try:
         found = path.lstat()
     except FileNotFoundError:
@@ -625,14 +627,43 @@ def tree_size(path: Path) -> int:
         return found.st_size
     total, todo = 0, [path]
     while todo:
-        with contextlib.suppress(FileNotFoundError), os.scandir(todo.pop()) as entries:
-            for entry in entries:
-                with contextlib.suppress(FileNotFoundError):
-                    if entry.is_dir(follow_symlinks=False) and not entry.is_junction():
-                        todo.append(Path(entry.path))
-                    else:
-                        total += entry.stat(follow_symlinks=False).st_size
+        try:
+            with contextlib.suppress(FileNotFoundError), os.scandir(todo.pop()) as entries:
+                for entry in entries:
+                    with contextlib.suppress(FileNotFoundError):
+                        if entry.is_dir(follow_symlinks=False) and not entry.is_junction():
+                            todo.append(Path(entry.path))
+                        else:
+                            total += entry.stat(follow_symlinks=False).st_size
+        except OSError as exc:
+            if unread is None:
+                raise
+            unread(exc)
     return total
+
+
+def folder_missing(scope: str) -> HandlerError:
+    """SCOPE_FOLDER_MISSING: a scope whose row is there and whose folder is not."""
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "SCOPE_FOLDER_MISSING",
+        f"the folder of scope {scope!r} is missing",
+        f"Put it back where it was (toft storage show {scope} says where), or make an "
+        f"empty one there; if the scope is gone for good, trash it: toft storage trash "
+        f"{scope}",
+    )
+
+
+def unreadable(scope: str) -> HandlerError:
+    """FOLDER_UNREADABLE: the system lets toft not list a folder. Its own words, which may name
+    a path anywhere, are left out."""
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "FOLDER_UNREADABLE",
+        f"the system does not let toft list a folder of scope {scope!r}",
+        f"Give yourself the right to read it (toft storage show {scope} says where the scope "
+        "is), then try again.",
+    )
 
 
 def file_not_found(folder: os.PathLike[str], name: str, scope: str) -> HandlerError:
@@ -861,12 +892,23 @@ def describe(tenant: TenantContext, row: ScopeRow) -> dict[str, Any]:
     return {**row.report(), "scoped_path": f"{row.name}:", "path": str(folder)}
 
 
-def show(cat: StorageCatalog | None, tenant: TenantContext, name: str, size: bool) -> dict:
-    row = find_scope(cat, validate_scope_name(name))
-    report = describe(tenant, row)
-    if size:
-        report["bytes"] = tree_size(checked_folder(tenant, row.name))
-    return report
+def sized(tenant: TenantContext, row: ScopeRow) -> tuple[dict[str, int], tuple[Issue, ...]]:
+    """The bytes of scope `row`, and how many of its folders could not be read (`unread`), with
+    the warnings that say it. It reads the whole folder, so no catalog is open meanwhile."""
+    folder = checked_folder(tenant, row.name)
+    if not folder.exists():
+        return {"bytes": 0, "unread": 0}, (Issue.from_error(folder_missing(row.name)),)
+    unread: list[OSError] = []
+    size = tree_size(folder, unread.append)
+    if not unread:
+        return {"bytes": size, "unread": 0}, ()
+    said = Issue(
+        "SIZE_INCOMPLETE",
+        f"{len(unread)} folder(s) of scope {row.name!r} could not be read, so its size is what "
+        "the rest takes",
+        unreadable(row.name).hint,
+    )
+    return {"bytes": size, "unread": len(unread)}, (said,)
 
 
 def list_scopes(

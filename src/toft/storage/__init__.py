@@ -7,6 +7,7 @@ from dataclasses import replace
 
 from toft.dispatch import ModuleSpec, NameSource
 from toft.storage import (
+    browsing,
     copying,
     envhandlers,
     handlers,
@@ -26,6 +27,7 @@ HANDLERS = (
     + writing.HANDLERS
     + writing_many.HANDLERS
     + reading.HANDLERS
+    + browsing.HANDLERS
     + copying.HANDLERS
     + projects.HANDLERS
     + packages.HANDLERS

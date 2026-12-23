@@ -37,6 +37,7 @@ from toft.storage.scopes import (
     Requester,
     busy_error,
     find_scope,
+    folder_missing,
     free_names,
     named_folder,
     refuse_temp,
@@ -155,14 +156,7 @@ def target_in(
         raise too_long(exc, relative) or exc from exc
     folder = named_folder(tenant.files_root, row.name)
     if not folder.is_dir():
-        raise HandlerError(
-            ErrorCategory.NOT_FOUND,
-            "SCOPE_FOLDER_MISSING",
-            f"the folder of scope {row.name!r} is missing",
-            f"Put it back where it was (toft storage show {row.name} says where), or make an "
-            f"empty one there; if the scope is gone for good, trash it: toft storage trash "
-            f"{row.name}",
-        )
+        raise folder_missing(row.name)
     return Target(row, path, folder)
 
 

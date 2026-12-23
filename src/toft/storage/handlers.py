@@ -264,15 +264,22 @@ class Show(StorageHandler):
     name = "storage.show"
     params_cls = ShowParams
     safety_tier = "S0"
+    reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
         p: ShowParams = request.params
         with read_catalog(self.tenant) as cat:
             held = None if cat is None else cat.temp(p.scope)
-            if held is not None:
-                row = scopes.find_scope(cat, p.scope)
-                return Outcome(report=temp.show(self.tenant, row, held, p.size))
-            return Outcome(report=scopes.show(cat, self.tenant, p.scope, p.size))
+            name = p.scope if held is not None else scopes.validate_scope_name(p.scope)
+            row = scopes.find_scope(cat, name)
+        # counting the bytes may take minutes: the catalog is closed
+        if held is not None:
+            return Outcome(report=temp.show(self.tenant, row, held, p.size))
+        report = scopes.describe(self.tenant, row)
+        if not p.size:
+            return Outcome(report=report)
+        size, warnings = scopes.sized(self.tenant, row)
+        return Outcome(report=report | size, warnings=warnings)
 
 
 class ListScopes(StorageHandler):
@@ -281,6 +288,7 @@ class ListScopes(StorageHandler):
     name = "storage.list"
     params_cls = ListParams
     safety_tier = "S0"
+    reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
         p: ListParams = request.params
@@ -453,6 +461,7 @@ class TrashList(StorageHandler):
     name = "storage.trash_list"
     params_cls = TrashListParams
     safety_tier = "S0"
+    reads_only = True
     tables = {
         "trash": {
             "trash_id": str, "scope": str, "path": str, "kind": str, "bytes": int,

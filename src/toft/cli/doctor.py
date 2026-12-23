@@ -3,17 +3,20 @@ each finding with its fix. A doctor runs with no params, in main and offline; th
 doctors run in one session (which sweeps the tenant's temp scopes as every session does), the
 doctors that need no tenant on a Dispatcher with none. It exits 5 when any doctor finds
 something and 0 when all are clean; with no tenant chosen it skips the tenant's doctors and
-says how to choose one."""
+says how to choose one.
+
+`examine` runs them and `state`, `found` and `issues` say what one found: the console's Doctor
+is these too, so the two never differ."""
 
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from toft.cli.render import EXIT_PARTIAL, issue_lines, json_text, render
-from toft.cli.runners import runner_for
+from toft.cli.runners import Runner, runner_for
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import HandlerError
 from toft.dispatch import OperationInfo, failed_result, is_doctor, notes_of
@@ -34,7 +37,7 @@ class Skipped:
 
 
 _NO_TENANT = "no tenant chosen"
-type Checked = ExecutionResult | Skipped  # what became of one doctor
+type Examined = ExecutionResult | Skipped  # what became of one doctor
 
 
 def doctors(ops: Sequence[OperationInfo]) -> list[OperationInfo]:
@@ -42,69 +45,79 @@ def doctors(ops: Sequence[OperationInfo]) -> list[OperationInfo]:
     return sorted((o for o in ops if is_doctor(o)), key=lambda o: o.name)
 
 
-def doctor(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
-    """Run every module's doctor; print one line per doctor, its findings with their fixes,
-    and a summary (or every doctor's result with --json). Exit 5 when any found something."""
-    found = doctors(ops)
-    results: list[Checked] = []
+def examine(
+    every: Sequence[OperationInfo], open_runner: Callable[[bool], Runner]
+) -> Iterator[Examined]:
+    """Run `every` doctor, one after another, and give what became of each as it ends.
+    `open_runner(needs_tenant)` gives what runs those of a tenant, and those of none."""
     for needs_tenant in (False, True):
-        names = [o.name for o in found if o.needs_tenant is needs_tenant]
+        names = [o.name for o in every if o.needs_tenant is needs_tenant]
         if not names:
             continue
         try:
-            runner = runner_for(needs_tenant, args)
+            runner = open_runner(needs_tenant)
         except HandlerError as exc:
             if exc.code != "TENANT_REQUIRED":
-                return render(failed_result(DOCTOR, exc), as_json=args.json)
-            results += [Skipped(name, exc.hint) for name in names]
+                raise
+            yield from (Skipped(name, exc.hint) for name in names)
             continue
         try:
-            results += [runner.dispatch(name, from_cli=True) for name in names]
+            for name in names:
+                yield runner.dispatch(name, from_cli=True)
         finally:
             runner.close()
+
+
+def doctor(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
+    """Run every module's doctor; print one line per doctor, its findings with their fixes,
+    and a summary (or every doctor's result with --json). Exit 5 when any found something."""
+    try:
+        results = list(examine(doctors(ops), lambda needs_tenant: runner_for(needs_tenant, args)))
+    except HandlerError as exc:
+        return render(failed_result(DOCTOR, exc), as_json=args.json)
     results.sort(key=lambda r: r.operation)
     if args.json:
         print(json_text({"doctors": [r.to_dict() for r in results]}))
     else:
         print("\n".join(_lines(results)))
-    return EXIT_PARTIAL if any(map(_found, results)) else 0
+    return EXIT_PARTIAL if any(map(found, results)) else 0
 
 
-def _lines(results: Sequence[Checked]) -> list[str]:
+def _lines(results: Sequence[Examined]) -> list[str]:
     if not results:
         return ["no doctors yet"]
     lines = []
     for result in results:
-        lines.append(f"{result.operation}: {_state(result)}")
-        for kind, issue in _issues(result):
+        lines.append(f"{result.operation}: {state(result)}")
+        for kind, issue in issues(result):
             lines += ["  " + x for x in issue_lines(kind, issue)]
-    found = sum(map(_found, results))
+    with_findings = sum(map(found, results))
     skipped = sum(isinstance(r, Skipped) for r in results)
     lines.append(
-        f"{len(results)} doctor{'s' * (len(results) != 1)}, {found} with findings"
+        f"{len(results)} doctor{'s' * (len(results) != 1)}, {with_findings} with findings"
         + (f", {skipped} skipped" if skipped else "")
     )
     return lines
 
 
-def _state(result: Checked) -> str:
+def state(result: Examined) -> str:
     """ok, found (it ran and found something: "success" beside its findings would read as a
     contradiction), skipped, or the status of a doctor that failed."""
     if isinstance(result, Skipped):
         return "skipped"
-    if not _found(result):
+    if not found(result):
         return "ok"
     return "found" if result.status is Status.SUCCESS else result.status.value
 
 
-def _found(result: Checked) -> bool:
+def found(result: Examined) -> bool:
     """The doctor found something: a warning, or it failed. A skipped one did not run."""
     if isinstance(result, Skipped):
         return False
     return result.status is not Status.SUCCESS or bool(result.warnings)
 
 
-def _issues(result: Checked) -> list[tuple[str, Issue]]:
+def issues(result: Examined) -> list[tuple[str, Issue]]:
     """What to show under a doctor's line: its errors and warnings, then what it notes
     without counting it as a finding (`DoctorNote`s in `report["notes"]`); for a skipped
     one, how to choose a tenant."""
