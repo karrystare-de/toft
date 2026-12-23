@@ -8,6 +8,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import json
+import os
 import threading
 import time
 from collections.abc import Mapping
@@ -24,6 +25,7 @@ from toft.contracts import Issue, Status
 from toft.core.errors import HandlerError
 from toft.dispatch.fetch import TRUNCATED
 from toft.testing import add_profile, ctrl_c, http_answer, inline_session, plan_of
+from toft_files.types.csv.reader import _File as CsvFile
 from toft_pipeline.builder import Pipeline
 from toft_pipeline.ops import OPS
 
@@ -422,6 +424,25 @@ def test_a_source_that_breaks_after_a_million_rows_leaves_nothing_in_a_lake(jobs
 
 
 # -- what comes in -------------------------------------------------------------------------------
+
+
+def test_a_file_that_is_emptied_while_it_is_read_leaves_nothing_in_a_lake(jobs, raw, monkeypatch):
+    """What was read before is a part of it, though each of its rows is whole."""
+    raw("a.csv", "id\n" + "\n".join(str(n) for n in range(400_000)) + "\n")
+    batches = CsvFile.batches
+
+    def emptied(self: CsvFile) -> Any:
+        for row, batch in batches(self):
+            os.truncate(self.item.os_path(), 0)
+            yield row, batch
+
+    ok(save(jobs, source("file", scope="raw", path="a.csv"), write("sales.a")))
+    before = lake_files(jobs)
+    with monkeypatch.context() as m:
+        m.setattr(CsvFile, "batches", emptied)
+        e = refused(jobs.dispatch("pipeline.run", name="p"), "SOURCE_CHANGED")
+    assert "a.csv changed while it was read" in e.message
+    assert lake_files(jobs) == before and temp_scopes(jobs) == []
 
 
 def test_the_types_of_a_file_reach_the_lake_as_they_are(jobs, raw):
