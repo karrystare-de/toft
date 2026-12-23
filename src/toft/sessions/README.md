@@ -132,8 +132,9 @@ acme dev 01JF3ZK8Q2N4V6W8Y0A2C4E6G8
   then `storage.temp_release`), discards its temp scopes, ends the runs it left running,
   which show as `interrupted` (`runs.session_finished`), and marks it `finished` in the
   `sessions` catalog. Its jobs still running are not ended, and their temp scopes and runs
-  stay (`jobs_taken` in its report). A finishing session that is recorded (a notebook's, a
-  script's) takes them over, so it lists them and does not expire while they run; a CLI
+  stay (`jobs_taken` in its report). A session that is recorded (a notebook's, a script's)
+  takes them over, so it lists them (`toft.current().jobs`) and does not expire while they
+  run: an open one as it finishes theirs, one that resumes as it records itself. A CLI
   command's is not recorded, so they stay with the finished session, which `sessions list`
   still shows with them and `sessions doctor` notes (`JOB_UNHELD`). Any session finishes
   each once it ends (see [Jobs](#jobs)). The new session works at once. Two that finish the same session at
@@ -262,6 +263,8 @@ job's temp scope stays (every sweep skips it), and its session does not expire. 
 last, so a session that dies on the way leaves the job to the next one, and what each effect
 gave is kept in the `job_effects` table until then: none is applied twice. `tries` counts the
 sessions that began since one last got further (the runtimes README says what 5 of them do).
+A job whose kernel died before its worker had the ticket never began: its run ends
+`interrupted`, and nothing of it has to be applied.
 
 The trade-off: a crash of main no longer stops its jobs. Stop one with `toft runs cancel`.
 A cursor is not a job: it closes with its kernel.

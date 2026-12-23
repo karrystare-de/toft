@@ -177,9 +177,9 @@ class Write(DatasetHandler):
         override = _allowed_level(p, found)
         with self._rows(request) as data:
             _validate_columns(ref, data)
-            there = delta.exists(found)
+            there = refs.is_there(found)
             with _held(found, request) as stamp:
-                if there and not delta.exists(found):  # a drop moved it before this write's hold
+                if there and not refs.is_there(found):  # a drop moved it before this write's hold
                     raise delta.table_gone(found)
                 write = self._begin(request, found, data, override, stamp)
                 with _telling_what_was_committed(found, request):
@@ -221,7 +221,7 @@ class Write(DatasetHandler):
         ask, ref = Locating(self.context), found.ref
         artifact = refs.artifact_id(ask, ref)
         planned = request.planned is not None
-        gone = planned and artifact is not None and not delta_engine().exists(found)
+        gone = planned and artifact is not None and not refs.is_there(found)
         try:
             contract = contract_of(ask, ref, found.lake_id, stamp=stamp)
         except HandlerError as exc:
@@ -337,7 +337,7 @@ class Write(DatasetHandler):
             counts = delta.count(rows.rows(), batch_rows, fits.fit)
             same = p.mode == "merge" and fits.version > 0 and counts[0] == 0  # no new version
             done = delta.Written(fits.version - same, *counts)
-        elif there and not delta.exists(found):
+        elif there and not refs.is_there(found):
             raise delta.table_gone(found)
         else:
             done = delta.write_as_seen(
@@ -786,8 +786,10 @@ class _TableRows:
     def batches(self, context: HandlerContext, request: Request) -> Iterator[pa.RecordBatch]:
         found = refs.find_table(Locating(context), self.ref)
         self.level = found.level
-        version, batches = delta_engine().read_batches(found, context.config.fetch_size)
-        self._read = {"table": found.ref.name, "version": version}
+        delta = delta_engine()
+        read = delta.open_whole(found)
+        batches = delta.read_batches(read, context.config.fetch_size)
+        self._read = {"table": found.ref.name, "version": read.version}
         yield from batches
 
     def report(self) -> dict[str, Any]:

@@ -418,8 +418,9 @@ def test_broken_table_is_skipped(lakes):
     assert res.value.to_pylist() == [{"n": 2}]
     skipped = {w.message.split(" ")[0]: w for w in res.warnings}
     assert sorted(skipped) == ["sales.broken", "sales.damaged"]
-    for w in skipped.values():
-        assert w.code == "TABLE_SKIPPED" and "toft dataset show" in w.hint
+    for name, w in skipped.items():
+        assert w.code == "TABLE_SKIPPED" and f"toft dataset fetch-one {name}" in w.hint
+        assert f"({error(lakes.dispatch('dataset.fetch_one', table=name)).code})" in w.message
     assert "(TABLE_UNREADABLE)" in skipped["sales.damaged"].message
     assert "(TABLE_NOT_FOUND)" in skipped["sales.broken"].message
     assert SENTINEL not in as_json(res)

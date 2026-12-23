@@ -1004,6 +1004,25 @@ to one tenant, an environment, and the jobs it started.
     finished, how they ended and where their files are, and what it is doing when one takes
     more than 1.5 s. A job that has to wait is a note of `sessions doctor`
     (`JOB_NOT_FINISHED`), and a lock file no session can use a finding of `storage doctor`.
+  - **Killed as it starts *(ticket 110)*.** A main that dies between its worker's creation and
+    the ticket leaves nothing: the worker ends (see "When main dies as it starts a worker"),
+    the run is `interrupted` and the next sweep takes its temp scope. Where the grant record
+    was written already, the session that finishes the job tells it from a lost one *(call)*:
+    main leaves an empty file, `unsent`, in the temp scope before it writes the record, and the
+    worker deletes it once it has its whole ticket, before it loads or runs anything. Still
+    there, nothing of the job ran: the run ends `interrupted`, never `JOB_LOST`.
+  - **A run's process is told by its start too *(ticket 110's review)*.** A run that never got
+    an end shows `running` while its process does, `interrupted` once that is gone. A call from
+    the CLI has no session to end its run later, so the process is all there is to tell it by;
+    and Windows gives a pid out again within seconds, so by the pid alone a dead run showed as
+    `running` again, for good. Run history keeps when the process started beside its pid (a
+    job's: its worker's), as the grant record does. A run kept before that, or whose process's
+    start couldn't be read, is told by its pid alone, as before.
+  - **The notebook's next session holds them *(ticket 110)*.** The session that resumes takes
+    the old one's running jobs as it records itself (`sessions.open` names the session it
+    carries on from), so `current()` and `sessions list` show them as its own and it doesn't
+    expire while they run. Not as it finishes the old one: it isn't recorded yet then, and a
+    job held by a session no record names would be shown nowhere.
   - **The trade-off.** A crash of main no longer kills its workers: a job runs until it ends
     or is cancelled. This reverses the earlier rule that nothing outlives the job object's
     handle (see "The worker's process"). How cancel reaches an orphan on Windows is left to
@@ -1011,7 +1030,7 @@ to one tenant, an environment, and the jobs it started.
   - **A job whose deferred write holds a secret closes with its kernel *(owner, 2026-12-21)*.**
     A secret is never kept for a later session, so such a job (a deferred write whose params
     hold a secret field, or a value the call met as one) runs as a cursor's worker does: on
-    Windows in a job object that kills on close, on POSIX ending itself once stdin hangs up
+    Windows in a job object only main holds, on POSIX ending itself once stdin hangs up
     (`--ends-with-main`). Its grant record keeps none of its deferred writes and its worker
     keeps no result file. If main dies, a later session records the run failed,
     `JOB_ENDED_WITH_MAIN`, whose hint says to run the call again. Every other job still
@@ -2455,10 +2474,20 @@ Running a call in a worker; cursors are 15c.
 - **The tickets name main's plugin versions:** each `toft-<name>` distribution the ticket's
   calls name (the modules the worker loads), so `RUNTIME_STALE` covers plugins.
 - **The worker's process** (`storage.procs`). Windows: a venv's `python.exe` is a launcher
-  that starts the base interpreter, so the process starts suspended, joins a job object of
-  its own and is then resumed: `kill()` ends the job, the real Python and whatever it
-  started included. *(Changed by this design: the job object no longer kills on close, so a
-  job outlives main; see "Jobs outlive the kernel" under Sessions.)* Chosen over
+  that starts the base interpreter, so the process is created inside a job object of its own:
+  `kill()` ends the job, the real Python and whatever it started included. *(Changed by ticket
+  110: it was created suspended, put in the job, then resumed, and main killed in between left
+  it suspended for good.)* Windows puts it there as it creates it
+  (`PROC_THREAD_ATTRIBUTE_JOB_LIST`, Windows 10 and Server 2016 or later), which Python's own
+  `CreateProcess` can't ask for, so toft makes that one call itself (`storage.job_objects`),
+  in the place of the private method in which `subprocess.Popen` makes it *(call)*. Everything
+  else (the pipes, `poll`, `wait`) stays Python's. A `Popen` that calls that method in another
+  way than CPython 3.12.15 does is refused before a process is made (`PYTHON_NOT_SUPPORTED`),
+  so an update of Python can't quietly start workers outside their jobs, and every test that
+  starts one says so. Rejected: a starter of toft's own on documented calls alone, which would
+  need no private name but its own pipes, `poll`, `wait` and time-outs, for a method that
+  3.12, which gets security fixes only, has not changed on Windows since May 2023.
+  Chosen over
   killing the process tree (a pid can be reused between finding and killing it, and a child
   started in between is missed) and over starting the base interpreter `pyvenv.cfg` names
   (that relies on the launcher's undocumented set-up). It runs in a new process group
@@ -2484,8 +2513,11 @@ Running a call in a worker; cursors are 15c.
   worker holds the pipe open, and then it stays open, since closing a stream another thread
   reads waits for that read.
 - **What a call started, by OS.** Windows: it ends with the call on every path, after a
-  normal exit too: the kill ends the worker's job, and a job whose handle goes (collected, or
-  main dies) ends what it holds. POSIX: main signals the worker's process group only while
+  normal exit too: the kill ends the worker's job, and a job whose last handle goes ends what
+  it holds, so it is the same for a job that outlived its main *(ticket 110: such a job's
+  leftovers ran on before)*. A program that a handler of someone's own opens from a worker (an
+  editor, `os.startfile`) therefore closes as the call ends; toft opens editors and VS Code,
+  and runs uv, git and a project's tests, from main, where none of this holds. POSIX: main signals the worker's process group only while
   the worker has not been reaped (after that its group id may belong to another process), so
   a kill during the call (a timeout, a channel failure, Ctrl-C) ends what the worker started,
   but a process the worker leaves running after a normal exit keeps running, as does one
@@ -2496,11 +2528,26 @@ Running a call in a worker; cursors are 15c.
   exit needs the leader kept unreaped until then (`os.waitid` with `WNOWAIT`), and macOS has
   no `os.waitid`: the first plugin that starts processes owns that change, in its own task
   (the plan's rule under Task 16).
+- **When main dies as it starts a worker *(ticket 110, call)*,** the worker ends by itself, at
+  every step up to the whole ticket, so no later session has a process to look for and none is
+  ever ended by a guess at whose it is (a pid is used again within seconds, and another
+  builder's or home's worker looks the same). Windows: every worker's job object ends what is
+  in it once its last handle closes, and main holds that handle before there is a process: main
+  dies, the worker dies. That holds until a job's worker is given a handle of its own, the
+  moment it can outlive main. From there on, and on POSIX from the fork, its stdin does it:
+  main's end of the pipe closes with main, and a worker that reads the end of its stdin before
+  a whole ticket exits (code 2) as soon as its Python runs, a tenth of a second or so after its
+  creation. Nothing bounds a start: a worker that takes 30 s (a virus scanner) is left alone by
+  every session, and a main that is only slow holds the pipe open, so its worker waits.
+  Rejected: sweeping up suspended processes (what makes one certainly toft's, before it ran a
+  line?), and putting a process that already runs in its job (what it started before then is
+  outside it).
 - **When main dies without warning *(call, ticket 27; changed by ticket 30)*,** a job runs on
   to its end (see "Jobs outlive the kernel" under Sessions): on Windows its job object is
-  named, kills on nothing, and the worker holds a handle to it; on POSIX it leads a session
-  of its own. A cursor, and a job whose deferred write holds a secret, close with main
-  instead. Windows: their job object kills on close, and main holds its only handle. POSIX:
+  named, and the worker holds a handle to it, so it lasts as long as the worker, and what the
+  worker leaves running ends with it; on POSIX it leads a session of its own. A cursor, and a
+  job whose deferred write holds a secret, close with main instead. Windows: main holds their
+  job object's only handle. POSIX:
   the worker keeps stdin open, and a thread watches it for its hang-up while a batch (or such
   a job) runs (poll; kqueue on macOS, whose poll says nothing of a pipe polled for no
   event); once it hangs up and the call has not ended within `STDIN_GRACE_S` (5 s), the
@@ -3956,6 +4003,40 @@ docs.
   be dropped (`RESOURCE_BUSY`), so its files are read deltalake's way. Arrow follows a `..`,
   which deltalake does not, so a log that names a file outside the table's folder is
   `TABLE_UNREADABLE`, on every system.
+- **A table's files are looked at, not the driver's error** (ticket 109). deltalake, Arrow and
+  DuckDB give a missing, a locked and a damaged file the same few exception types, other ones on
+  Windows than on Linux, and their text holds paths and values. So each reader (a fetch by name,
+  a query's view, `stats`, `check`, `reconcile`, a contract, a merge) looks for the files its
+  version names before it reads one: the name and the size of each, and that none is outside the
+  table's folder, by its path in the log or behind a link (45 ms for 1,000 files). A path's place
+  is worked out as deltalake does it: a table that deltalake reads whole is never refused for its
+  names (it keeps the `:` of a partition column's name in the log, and escapes it on Windows'
+  disk). Its merge can't take such a path, so that is `TABLE_NOT_WRITTEN`. A read that fails all
+  the same opens the files to see why. Each cause is `TABLE_UNREADABLE` with a message, a category and a hint of its own: missing,
+  another size than the log says, unreadable (`EXTERNAL`), held open by another program
+  (`RESOURCE`), not to be read by you (`PERMISSION`). The error counts files and names none, as a
+  partition's folder holds its value. What no look explains is told by the exception's type, and
+  its hint is to run it again first.
+  DuckDB's failed scan has the type of a query's own fault (`InvalidInputException`). For toft's
+  own queries the tables' rows are then read once more, to tell which it is; a user's query may
+  read any number of tables, so there DuckDB's text says which, by the name toft registered its
+  view with, and with any other text the error stays `SQL_ERROR`.
+  Whether a table is there is toft's own look too, on every system the same one: a folder that
+  may not be looked into is `TABLE_UNREADABLE`, never `TABLE_NOT_FOUND`, and so is a write where
+  a file has the name of the table's folder or of its log's.
+  A read keeps the table it opened to its end. When files are missing and the table is no longer
+  there, or another one is (its Delta id tells), it is `TABLE_GONE`, and its files are in the
+  trash; missing files of a version that is not the newest may have gone with a vacuum, and the
+  hint says so.
+  deltalake takes a log entry of no bytes for a version that changed nothing, and gives fewer
+  rows. So the sizes of the entries a version is made of are looked at as it is opened, in one
+  listing (20 to 30 ms for 5,000), and an empty one is `TABLE_UNREADABLE`. One that a checkpoint
+  took in is needed by `history` only.
+  A log that names no version is what a killed first write leaves: the next write makes the
+  table, and a contract it has is tested on the new rows alone.
+  A log's file that can't be opened is told in the same way. Of an older version, `@N`, whose log
+  entries are there, a damaged one is `TABLE_UNREADABLE`, and only one that is gone is
+  `TABLE_VERSION_NOT_FOUND`.
 - **`dataset.write`** (S1):
   - `merge` without `keys` is refused while planning with `INVALID_PARAMS`, and `keys` with
     another mode with `KEYS_NEED_MERGE`. How it merges is under "Settled when it was built
@@ -4034,7 +4115,8 @@ docs.
   - deltalake's messages can hold row values, so a failed write names the exception's type
     only: `VALUE_STREAM_FAILED` when the value's producer failed (a producer's own `HandlerError`
     passes through), `TABLE_NOT_WRITTEN` for deltalake's own failures (a `DeltaError`, an
-    Arrow error, or the bare `Exception` deltalake 1.7 raises). Anything else is a bug: the
+    Arrow error, the file system's `OSError`, or the bare `Exception` deltalake 1.7 raises).
+    Anything else is a bug: the
     Dispatcher's `UNEXPECTED_ERROR`, which names its type. A value that does not cast never
     reaches deltalake: the write's own cast refuses it first (`VALUE_DOES_NOT_FIT`).
     *(Ticket 87:)* the message says when the table refused it: a CHECK of its own, or
@@ -4331,7 +4413,8 @@ The expression language and the rule engine in `toft.core`.
   or decimal column. A DuckDB failure while comparing keeps only its type (`sql_error`), as it
   can hold values; its hint says a value did not fit (a ConversionException or
   OutOfRangeException: a decimal too wide for the common scale, an overflowing sum) or the
-  data could not be read (anything else: a damaged data file, or no memory or disk left).
+  data could not be read (anything else: no memory or disk left). A data file that can't be
+  read is `TABLE_UNREADABLE`, naming its table (ticket 109).
 - **`exclude`.** It skips a column's value comparison only. Excluding a key, group or measure
   column is accepted: a key still matches rows, and a group or measure column still builds the
   group sums (nothing refuses it, as a key such as a load id may be excluded by design in the
@@ -4534,8 +4617,10 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
 - **Report and history.** `{lakes: [{lake, scope, tables, opened, issues}], repaired,
   not_opened, notes?}`; findings are warnings; metrics `lakes`, `tables`, `issues` (and
   `repaired`). The doctor keeps no history keys (its report names tables);
-  `inspect_tables` keeps `lake`, `tables`, `opened`. `BAD_TABLE` names the table and the
-  exception's type, never deltalake's message (it can hold paths and values).
+  `inspect_tables` keeps `lake`, `tables`, `opened`. `BAD_TABLE` has the message
+  and the hint of a read of the table (`TABLE_UNREADABLE`, or `TABLE_NOT_FOUND` for a log with no
+  version), never deltalake's (it can hold paths and values); each data file is looked for, and
+  none opened.
 - **A narrowed run.** `lake=ALIAS` (`LAKE_NOT_FOUND` with did-you-mean otherwise) checks that
   lake's folder and keeps the catalog and artifact findings of its scope id; a finding of a
   lake that is gone shows only in a run of every lake.

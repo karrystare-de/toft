@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import DoctorNote
 from toft.dispatch.fetch import LAKE_TABLE
 from toft_dataset import refs
@@ -92,13 +93,12 @@ def folder_missing(lake: ReadLake) -> Issue:
     )
 
 
-def bad_table(alias: str, scope: str, name: str, failed: str) -> Issue:
-    return Issue(
-        "BAD_TABLE",
-        f"{alias}.{name} cannot be opened ({failed})",
-        f"Its Delta log or files in {scope}/{name} are damaged: put the folder back from a "
-        f"backup, or drop the table to the trash: toft dataset drop {alias}.{name}",
-    )
+def bad_table(name: str, failed: HandlerError) -> Issue:
+    """What a read of table `name` fails with. Dropping it is a way out only of damage: a table
+    that is held open or may not be read is whole."""
+    whole = failed.category in (ErrorCategory.RESOURCE, ErrorCategory.PERMISSION)
+    drop = "" if whole else f" With no backup, drop it to the trash: toft dataset drop {name}"
+    return Issue("BAD_TABLE", failed.message, f"{failed.hint}{drop}")
 
 
 def not_opened(count: int) -> DoctorNote:

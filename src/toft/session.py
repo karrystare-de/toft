@@ -1022,7 +1022,10 @@ class Session(_Facades):
         if not self._records:
             return None
         result = dispatcher.session_call(
-            "sessions.open", notebook=self._notebook, opened_by=self._opener.kind
+            "sessions.open",
+            notebook=self._notebook,
+            opened_by=self._opener.kind,
+            resumed=self._resumed,
         )
         if not result.ok:
             _close_quietly(dispatcher)

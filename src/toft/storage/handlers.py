@@ -626,9 +626,8 @@ class _Temp(StorageHandler):
 
     @property
     def temp_tenant(self) -> TenantContext:
-        """The tenant whose temp holds this session's temp scopes: this one, or for personal
-        read from a tenant session, the session's own tenant (`TenantContext.temp_home`)."""
-        return self.tenant.temp_home or self.tenant
+        """The tenant whose temp holds this session's temp scopes."""
+        return self.tenant.session_tenant
 
     def own(self, session: str) -> str:
         """`session`, when it is this Dispatcher's: a session holds no other session's lock.
