@@ -410,7 +410,9 @@ def _stopped(exc: KeyboardInterrupt | Terminated, operation: str, *, as_json: bo
         ErrorCategory.EXTERNAL,
         "INTERRUPTED",
         f"stopped by {'SIGTERM' if terminated else 'Ctrl-C'} before it finished",
-        "The run was cancelled part way: run the command again."
+        "The run was cancelled part way, and what it had done by then stays done. If it writes, "
+        "look first whether it went through (a lake table's versions: toft dataset history "
+        "TABLE), then run the command again."
         if run_id
         else "Nothing ran: run the command again.",
     )

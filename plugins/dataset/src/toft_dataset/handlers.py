@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-from collections.abc import Iterator, Mapping, Sequence
+import sys
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -55,6 +56,7 @@ if TYPE_CHECKING:
 # to= passes `classification`); a value from the top level is internal.
 VALUE_LEVEL = Classification.INTERNAL
 NOT_GRANTED = "NOT_GRANTED"  # a job's answer to an ask its plan did not make (toft.dispatch)
+TRIES = 5  # how often a staged write begins with a table that changes under it each time
 
 
 def delta_engine() -> Any:
@@ -65,8 +67,8 @@ def delta_engine() -> Any:
 
 
 def duckdb_engine() -> Any:
-    """The DuckDB engine, imported when an SQL fetch or a checked write runs (it imports
-    duckdb)."""
+    """The DuckDB engine, imported when an SQL fetch, a checked write or a merge runs (it
+    imports duckdb)."""
     from toft_dataset.types.duckdb import engine
 
     return engine
@@ -104,7 +106,7 @@ class DatasetHandler(Handler):
 
 
 class Write(DatasetHandler):
-    """Write rows to a lake table: append them, or overwrite the table; the first write makes it.
+    """Write rows to a lake table: append, overwrite or merge by key; the first write makes it.
 
     The rows are the call's value: a pyarrow.Table (or RecordBatch) from Python, or a
     pyarrow.RecordBatchReader from an operation that writes what it reads (fetch_all's to=).
@@ -114,14 +116,24 @@ class Write(DatasetHandler):
     Rows above the lake's level are refused unless `allow_classification` allows them. From
     the CLI, write with a fetch: `toft dataset fetch-all sales.raw --to sales.orders`.
 
+    `mode="merge"` needs `keys`, columns of both the rows and the table: a new row takes the
+    place of the rows with its key, and is added when there is none. Merging the same rows
+    again changes nothing. Null is a key like any other: it matches null, as SQL's `=` does not.
+    New rows that share a key are refused (MERGE_DUPLICATE_KEYS), as one of them would be lost.
+
+    When another write commits while this one's rows are read, an append goes through after it,
+    and a merge begins again with the table as it is then. An overwrite, or an append when the
+    table's columns changed, is TABLE_CHANGED: no version was made, so run it again.
+
     A table with a contract (`dataset.contract`) is checked as the write would leave it: an
-    append's existing rows and new rows, an overwrite's new rows. A failed error-level rule
+    append's existing rows and new rows, an overwrite's new rows, and for a merge the existing
+    rows no new row matches with the new rows. A failed error-level rule
     writes nothing and fails the call with CONTRACT_FAILED, the verdicts in its report
     (`report["verdicts"]`, with sample rows); a failed warn-level rule writes, with a
     CONTRACT_WARNING. A dry run checks the contract too. Such a table takes one write at a
-    time: another waits for the first (TABLE_BUSY after a minute). The contract, and the
-    table's place, stay as they are until a write has committed; a job whose contract changed
-    after it was planned is CONTRACT_CHANGED.
+    time, and any table one merge: another waits for the first (TABLE_BUSY after a minute).
+    The contract, and the table's place, stay as they are until a write has committed; a job
+    whose contract changed after it was planned is CONTRACT_CHANGED.
 
     The report's `version` is the version the write made (in a dry run, would make); on
     CONTRACT_FAILED it is the table's current version, as nothing was written. Its `created`
@@ -170,7 +182,10 @@ class Write(DatasetHandler):
                 if there and not delta.exists(found):  # a drop moved it before this write's hold
                     raise delta.table_gone(found)
                 write = self._begin(request, found, data, override, stamp)
-                return self._checked(write) if write.contract.rules else self._unchecked(write)
+                with _telling_what_was_committed(found, request):
+                    if write.contract.rules or p.mode == "merge":
+                        return self._staged(write)
+                    return self._streamed(write)
 
     @contextlib.contextmanager
     def _rows(self, request: Request) -> Iterator[pa.Table | pa.RecordBatchReader]:
@@ -217,8 +232,9 @@ class Write(DatasetHandler):
             raise delta_engine().table_gone(found)
         return _Writing(request, found, data, contract, artifact, override)
 
-    def _unchecked(self, write: _Writing) -> Outcome:
-        """A write to a table with no contract: straight from its rows to the commit."""
+    def _streamed(self, write: _Writing) -> Outcome:
+        """An append or overwrite of a table with no contract: its rows go straight to the
+        table's files as they are read, and then it commits."""
         p, delta, batch_rows = write.params, delta_engine(), self.context.config.write_batch_rows
         if p.dry_run:
             with own_temp(self.context, write.request, purpose="dry run") as scratch:
@@ -240,70 +256,101 @@ class Write(DatasetHandler):
         )
         return self._written(write, done)
 
-    def _checked(self, write: _Writing) -> Outcome:
-        """A write to a table with a contract; the outcome is as strict as what its verdicts'
-        samples hold: the table's rows, the new ones and the targets'."""
-        with own_temp(self.context, write.request, purpose="contract") as scratch:
-            outcome = self._under_contract(write, scratch.folder)
+    def _staged(self, write: _Writing) -> Outcome:
+        """A merge, or a write to a table with a contract: its rows are kept in a temp scope of
+        its own first, as they are read more than once. Under a contract the outcome is as strict
+        as what the verdicts' samples hold: the table's rows, the new ones and the targets'."""
+        ruled = bool(write.contract.rules)
+        with own_temp(
+            self.context, write.request, purpose="contract" if ruled else "merge"
+        ) as scratch:
+            outcome = self._stage_test_and_commit(write, scratch.folder)
+        if not ruled:
+            return dataclasses.replace(outcome, warnings=(*outcome.warnings, *scratch.left))
         rows = write.params.classification or VALUE_LEVEL
         level = strictest(write.found.level, rows, *write.contract.levels)
         return dataclasses.replace(
             outcome, warnings=(*outcome.warnings, *scratch.left), classification=level
         )
 
-    def _under_contract(self, write: _Writing, scratch: ScopedPath) -> Outcome:
+    def _stage_test_and_commit(self, write: _Writing, scratch: ScopedPath) -> Outcome:
         """In this order: the rows' columns compared with the table's (a quick refusal, before
         a reader's source is read or a lock waited for); the rows staged once, cast to the
         types the table keeps, so the contract reads the values the table will hold (staging
-        reads only the producer: a slow source holds no write lock meanwhile); the write
-        lock, held until the commit (a dry run takes none); the columns again, only if the
-        table changed meanwhile; the contract, over the table as the write would leave it;
-        then the commit."""
+        reads only the producer: a slow source holds no write lock meanwhile); a merge's new
+        keys, each of which may come once; the write lock, held until the commit (a dry run
+        takes none); the columns again, only if the table changed meanwhile; the contract, over
+        the table as the write would leave it; then the commit. If what takes no write lock
+        changed the table meanwhile, the last three are done again."""
         p, found, delta = write.params, write.found, delta_engine()
         batch_rows = self.context.config.write_batch_rows
-        first = delta.fit_for_write(found, write.data.schema, p.mode, scratch)
+        first = delta.fit_for_write(found, write.data.schema, p.mode, scratch, p.keys)
         with contextlib.ExitStack() as held:
             rows = held.enter_context(delta.staged(write.data, scratch, batch_rows, first.fit))
+            nulls = _nulls_in_keys(found.ref, rows.source, first.keys, scratch)
             if not p.dry_run:
-                held.enter_context(locking.one_write(found))
-            fits = first
-            if not delta.unchanged(found, first):
-                fits = delta.fit_for_write(found, rows.schema, p.mode, scratch)
-            version, verdicts = duckdb_engine().contract(
-                found,
-                rows.source,
-                write.contract.rules,
-                write.contract.targets,
-                append=p.mode == "append",
-                spill=_own_folder(scratch),
-                now=datetime.now(UTC),
-                sample=self.context.config.sample_rows,
-            )
-            if failed_rules(verdicts):
-                return _contract_failed(p, found.ref, version, verdicts)
-            done = self._commit(write, rows, fits, there=first.version > 0)
+                run = _run_to_name(write.request)
+                held.enter_context(locking.one_write(found, run, p.mode))
+            for _ in range(TRIES):
+                fits, verdicts = first, []
+                if not delta.unchanged(found, first):
+                    fits = delta.fit_for_write(found, rows.schema, p.mode, scratch, p.keys)
+                if write.contract.rules:
+                    version, verdicts = self._tested(write, rows, fits, scratch)
+                    if failed_rules(verdicts):
+                        return _contract_failed(p, found.ref, version, verdicts)
+                done = self._commit(write, rows, fits, nulls, there=first.version > 0)
+                if done is not None:
+                    break
+            else:
+                raise _never_rests(found.ref, p.mode)
         outcome = self._written(write, done)
-        return _with_verdicts(outcome, found.ref, verdicts)
+        return _with_verdicts(outcome, found.ref, verdicts) if write.contract.rules else outcome
 
-    def _commit(self, write: _Writing, rows: Any, fits: Any, *, there: bool) -> Any:
-        """Write the staged rows, or count them (a dry run). TABLE_GONE when the table that was
-        there is not: toft's own drop waits for this write, a folder removed by hand does
-        not, and a new table would lack what the contract tested."""
+    def _tested(
+        self, write: _Writing, rows: Any, fits: Any, scratch: ScopedPath
+    ) -> tuple[int | None, list[core_rules.Verdict]]:
+        """The contract over the table as the write would leave it: the table's version, and a
+        verdict per rule."""
+        return duckdb_engine().contract(
+            write.found,
+            rows.source,
+            write.contract.rules,
+            write.contract.targets,
+            mode=write.params.mode,
+            keys=fits.keys,
+            spill=_own_folder(scratch),
+            now=datetime.now(UTC),
+            sample=self.context.config.sample_rows,
+        )
+
+    def _commit(
+        self, write: _Writing, rows: Any, fits: Any, nulls: Collection[str], *, there: bool
+    ) -> Any:
+        """Write the staged rows, or count them (a dry run); None when the table is not as `fits`
+        saw it. TABLE_GONE when the table that was there is not: toft's own drop waits for this
+        write, a folder removed by hand does not, and a new table would lack the old one's rows,
+        and what the contract tested."""
         p, found, delta = write.params, write.found, delta_engine()
         batch_rows = self.context.config.write_batch_rows
         if p.dry_run:
-            done = delta.Written(fits.version, *delta.count(rows.rows(), batch_rows, fits.fit))
+            counts = delta.count(rows.rows(), batch_rows, fits.fit)
+            same = p.mode == "merge" and fits.version > 0 and counts[0] == 0  # no new version
+            done = delta.Written(fits.version - same, *counts)
         elif there and not delta.exists(found):
             raise delta.table_gone(found)
         else:
-            done = delta.write(
+            done = delta.write_as_seen(
                 found,
                 rows.rows(),
                 mode=p.mode,
+                seen=fits,
+                nulls=nulls,
                 run_id=write.request.run_id,
                 batch_rows=batch_rows,
             )
-        return dataclasses.replace(done, truncated=rows.truncated)  # cut by the staging
+        # cut by the staging
+        return None if done is None else dataclasses.replace(done, truncated=rows.truncated)
 
     def _written(self, write: _Writing, done: Any) -> Outcome:
         """A write that went through (or a dry run): a new table is registered, unless it
@@ -371,16 +418,48 @@ class _Writing:
 
 @contextlib.contextmanager
 def _held(found: refs.Located, request: Request) -> Iterator[str | None]:
-    """The write's hold on its table (`locking.writing`), which gives the contract's stamp,
-    named by the run a user finds in history first: the fetch's or the job's this write is a
-    step of. A dry run commits nothing, so it holds nothing."""
+    """The write's hold on its table (`locking.writing`), which gives the contract's stamp. It
+    is named by the run a user looks up (`_run_to_name`), and its own when that is another. A dry
+    run commits nothing, so it holds nothing."""
     if request.params.dry_run:
         yield locking.stamp_of(found)
         return
-    run = request.run_id
-    named = run if request.parent_run_id is None else f"{request.parent_run_id}-{run}"
+    run, own = _run_to_name(request), request.run_id
+    named = run if run == own else f"{run}-{own}"
     with locking.writing(found, named) as stamp:
         yield stamp
+
+
+def _run_to_name(request: Request) -> str:
+    """The run that a user finds in history first: the fetch's or the job's a write is a step
+    of, or its own."""
+    return request.parent_run_id or request.run_id
+
+
+@contextlib.contextmanager
+def _telling_what_was_committed(found: refs.Located, request: Request) -> Iterator[None]:
+    """Ctrl-C (or SIGTERM) while deltalake writes is answered once that is done: the rows may be
+    in the table then, and the run is only `cancelled`. So say on stderr, which the run's log
+    keeps, the version this run made. The look hides no Ctrl-C, whatever becomes of it."""
+    delta, before = delta_engine(), None
+    with contextlib.suppress(OSError):  # the write itself says what is wrong with the log
+        before = delta.newest_version(found)
+    try:
+        yield
+    except Exception:
+        raise
+    except BaseException as stop:
+        with contextlib.suppress(Exception):
+            version = delta.version_made_by(found, request.run_id, after=before)
+            if version is not None:
+                by = (
+                    "Ctrl-C was answered"
+                    if isinstance(stop, KeyboardInterrupt)
+                    else "it was stopped"
+                )
+                said = f"version {version} of {found.ref.name} was committed before {by}"
+                print(said, file=sys.stderr, flush=True)
+        raise
 
 
 def _contract_changed(ref: refs.TableRef) -> HandlerError:
@@ -459,6 +538,38 @@ def _contract_warnings(
             "sample rows.",
         )
         for v in warned_rules(verdicts)
+    )
+
+
+def _nulls_in_keys(
+    ref: refs.TableRef, new: Any, keys: Sequence[str], scratch: ScopedPath
+) -> Collection[str]:
+    """The key columns that some of a merge's new rows have no value for (none of a write by no
+    `keys`). MERGE_DUPLICATE_KEYS when two new rows have the same key: which of them the table
+    would keep is nobody's to guess."""
+    if not keys:
+        return ()
+    repeated, nulls = duckdb_engine().new_keys(new, keys, spill=_own_folder(scratch))
+    if repeated:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "MERGE_DUPLICATE_KEYS",
+            f"{repeated} key{'s are' if repeated > 1 else ' is'} in more than one of the new "
+            f"rows, so {ref.name} can't be merged by: {', '.join(keys)}",
+            "Nothing was written. Keep one row for each key, or name more columns in `keys`, "
+            "until they tell every new row from the others (null is a key like any other).",
+        )
+    return nulls
+
+
+def _never_rests(ref: refs.TableRef, mode: str) -> HandlerError:
+    left = "" if mode == "append" else delta_engine().FILES_LEFT
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "TABLE_BUSY",
+        f"{ref.name} was changed {TRIES} times while this {mode} ran: no version was made",
+        f"The {mode} begins again when the table it looked at changes. Run it again when the "
+        f"other writes are done (toft dataset history {ref.name} says whose they are).{left}",
     )
 
 
@@ -570,15 +681,15 @@ def _validate_columns(ref: refs.TableRef, data: pa.Table | pa.RecordBatchReader)
 
 def _target(params: WriteParams) -> refs.TableRef:
     """The table a write goes to; how it may write is checked first."""
-    if params.mode == "merge":
+    if params.mode == "merge" and not params.keys:
         raise HandlerError(
-            ErrorCategory.UNSUPPORTED,
-            "MERGE_NOT_YET",
-            "dataset.write cannot merge yet",
-            "Use mode append (add the rows) or overwrite (replace the table); merge by keys "
-            "is not built yet.",
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            "a merge needs `keys`",
+            "Name in `keys` the columns that say which rows are the same one: "
+            "keys=('order_id',), or --keys order_id. To add every row, use mode append.",
         )
-    if params.keys:
+    if params.keys and params.mode != "merge":
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "KEYS_NEED_MERGE",
@@ -629,7 +740,7 @@ class Show(DatasetHandler):
 
 
 class History(DatasetHandler):
-    """List a lake table's versions, newest first: when, the operation, rows added, the run."""
+    """List a lake table's versions, newest first: when, the operation, rows written, the run."""
 
     name = "dataset.history"
     params_cls = HistoryParams

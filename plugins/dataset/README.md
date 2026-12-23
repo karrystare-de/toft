@@ -23,7 +23,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.fetch_all` | main | S0 | Fetch every row as one table, up to `max_rows`. |
 | `dataset.fetch_many` | main | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
 | `dataset.fetch_one` | main | S0 | Fetch the first row as a one-row table, then close the source. |
-| `dataset.history` | main | S0 | List a lake table's versions, newest first: when, the operation, rows added, the run. |
+| `dataset.history` | main | S0 | List a lake table's versions, newest first: when, the operation, rows written, the run. |
 | `dataset.inspect_tables` | runtime | S0 | Open each table of a lake with deltalake, for dataset.doctor --deep. |
 | `dataset.read_rules` | main | S0 | Read a TOML rules file in a scope and validate its rules, for `dataset.check` to plan. |
 | `dataset.reconcile` | runtime | S0 | Reconcile two lake tables, or two versions of one, and report what differs. |
@@ -31,7 +31,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.show` | main | S0 | Show a lake table: version, rows, files, columns, level, artifact, note and contract. |
 | `dataset.stats` | runtime | S0 | Summarize a lake table: each column's type, minimum, maximum, distinct and null counts. |
 | `dataset.tables` | main | S0 | List the lakes' tables: each folder that holds a Delta log, its level and artifact. |
-| `dataset.write` | main | S1 | Write rows to a lake table: append them, or overwrite the table; the first write makes it. |
+| `dataset.write` | main | S1 | Write rows to a lake table: append, overwrite or merge by key; the first write makes it. |
 
 ## Features
 
@@ -59,6 +59,7 @@ import toft
 s = toft.init()
 s.dataset.write("sales.orders", value=table)  # append; the first write makes it
 s.dataset.write("sales.orders", value=table, mode="overwrite")
+s.dataset.write("sales.orders", value=changes, mode="merge", keys=["id"])  # update or add
 orders = s.dataset["sales.orders"]  # or toft.dataset["sales.orders"]
 first = s.dataset.fetch_all(table="sales.orders@0")
 cur = s.dataset.fetch_many(table="sales.orders", size=1000)  # a cursor main holds
@@ -76,6 +77,7 @@ the write runs in the job's runtime, as a child its plan granted:
 
 ```sh
 toft dataset fetch-all sales.raw --to sales.orders
+toft dataset fetch-all sales.changes --to sales.orders --mode merge --keys id
 toft dataset tables --lake sales
 toft dataset show sales.orders            # version, rows, columns, level, note, contract
 toft dataset history sales.orders         # each commit with the run that made it
@@ -102,15 +104,112 @@ toft dataset restore TRASH_ID
   whose type does not fit the table's, is `SCHEMA_MISMATCH` (`--mode overwrite` replaces the
   columns too), a value too large for its column is `VALUE_DOES_NOT_FIT`, and a type Delta
   cannot hold is `TYPE_NOT_IN_DELTA`. A dry run refuses what the write would.
+- **A table another tool partitioned** is written like any other, and keeps its partitions (toft
+  makes none). Delta has no empty text for a column a table is partitioned by: it is null
+  there, for a contract and a merge's keys too. A partition column of bytes is refused
+  (`BINARY_PARTITION`), as other bytes would be read back.
 - **Levels.** A table has its lake's level. Rows stricter than the lake are
   `CLASSIFICATION_BLOCKED` unless the call passes `allow_classification`, recorded in the
   report as `classification_override`.
 - **Links.** A link or junction in a lake is no table (`TABLE_IS_LINK`): `tables` and SQL
   leave it out with a `TABLE_SKIPPED` warning, and the doctor names it.
-- **Errors.** deltalake's own messages never reach a result: a failed write is
-  `TABLE_NOT_WRITTEN`, naming the exception's type only.
+- **Errors.** deltalake's own messages never reach a result, as they can hold values. A failed
+  write is `TABLE_NOT_WRITTEN`, naming the exception's type, or what refused it: a rule that
+  another tool gave the table (a CHECK), or its property `delta.appendOnly`. A table whose files
+  are missing or can't be read is `TABLE_UNREADABLE`: put them back from a backup.
+- **Ctrl-C.** deltalake answers it once its write is done. So the run can be `cancelled` and its
+  rows in the table: stderr, which the run's log keeps, then says `version 3 of sales.orders was
+  committed before Ctrl-C was answered`. Look for that (or in `toft dataset history`) before you
+  run an append again, or its rows are there twice.
 - **Not installed.** Main gets the plugin with its `main` extra (`uv sync --extra main`); a
   runtime gets its drivers with the `dataset` feature (`toft runtimes install RUNTIME dataset`).
+
+### Writes that meet
+
+A write to a table with no contract waits for no other append or overwrite. When another write
+commits while its rows are still being read:
+
+| This write | meets | what happens |
+|---|---|---|
+| append | an append, an overwrite, a merge, a delete | It goes through, after the other one, and its rows are read once. |
+| append | other columns, partitions or table rules | `TABLE_CHANGED`: its rows were made for the table as it was. |
+| overwrite with the same columns | an append | Both go through: the rows appended meanwhile stay. |
+| overwrite with other columns | an append | `TABLE_CHANGED`: those rows would have lost columns. |
+| overwrite | an overwrite, a merge, a delete | `TABLE_CHANGED`. |
+| merge | any of them | It begins again with the table as it is then, five times at most (`TABLE_BUSY`). |
+| the table's first write | another first write | An append goes after it when its rows can be read again (a table's, or a few MB from a reader); else `TABLE_CHANGED`. |
+
+- **`TABLE_CHANGED` and `TABLE_BUSY`** made no version. Run the write again: it begins with the
+  table as it is now.
+- **Under a contract** writes take turns, and so do merges into any table: the next one waits up
+  to a minute. Only another tool's write can come between. The contract is then tested again,
+  with that one's rows, five times at most.
+- **Files no version names.** An overwrite or merge that another write came before has written
+  its files by then, and they stay in the table's folder: they look like those of a write that
+  is still under way, so toft removes none. An append's files are marked as its own, and go when
+  it fails. A write that is killed leaves its files too. No read sees them, but they take space.
+  deltalake removes the ones that are more than a week old, and with them those that no version
+  of the last week has, so older versions can't be read any more:
+
+  ```python
+  import deltalake
+
+  table = deltalake.DeltaTable("PATH")  # toft storage show SCOPE gives the lake's folder
+  table.vacuum(full=True)  # what it would remove
+  table.vacuum(full=True, dry_run=False)
+  ```
+
+### Merging rows by key
+
+`mode="merge"` puts each new row in place of the table's rows with the same `keys`, and adds it
+when there is none. It is Delta's merge: a match updates every column, and rows of the table
+that no new row matches stay as they are. Merging the same rows again changes nothing, so a
+merge that was cut short is safe to run again.
+
+- **Keys.** One or more columns that both the new rows and the table have, in whatever case. No
+  `keys`, one that is missing on either side, one named twice and one of lists or structs are
+  `INVALID_PARAMS`. The other columns must be the table's too, as for an append.
+- **Which keys are the same.** The values as the table keeps them: text by its exact characters
+  (`a`, `A` and `a ` are three), a decimal by its number, a timestamp by its moment, to the
+  microsecond. `NaN` is `NaN`, and `-0.0` is `0.0`.
+- **Null is a key like any other**, so a new row whose key is null takes the place of the
+  table's. A `MERGE` in SQL that compares keys by `=` adds it again each time instead. Leave
+  such rows out if null means "not known" in yours.
+- **A key comes once among the new rows.** Two rows with one key are `MERGE_DUPLICATE_KEYS`, and
+  nothing is written. A key the *table* has twice is updated twice, and stays twice: a `unique`
+  contract keeps that from happening.
+- **One merge at a time.** A merge holds the table's write lock, contract or not, so two of them
+  can't both add the same new row. What takes no lock can still come between (see "Writes that
+  meet").
+- **A data file that is missing or damaged** refuses the merge (`TABLE_UNREADABLE`), a dry run
+  of it too: its rows would be lost, or added again. An append to a table with no contract reads
+  no file, so it still goes through.
+- **Memory.** toft sets no limit: a merge that needs more memory than there is can end the
+  process it runs in (the table stays as it was). Every row of a file that may hold a match can
+  be in memory at once, and so can every new row, the wide columns too. So have this much free,
+  by what the rows take unpacked:
+
+  > 0.6 GB + twice the rows of the files with a match + three times the new rows
+
+  | New rows | Table | Rows of files with a match | Peak |
+  |---|---|---|---|
+  | 0.1 GB (100,000) | 1,000 rows | next to none | 0.8 GB |
+  | 0.05 GB (10,000) | 1 GB (200,000), matches all over it | 1 GB | 2.6 GB |
+  | 0.05 GB (10,000) | the same, matches in the newest rows only | few | 0.5 GB |
+  | 0.5 GB (500,000) | 0.2 GB (200,000) | 0.2 GB | 2.0 GB |
+  | 1 GB (1 million) | 0.2 GB (200,000) | 0.2 GB | 3.6 GB |
+
+  To need less, merge the new rows in parts, one after the other: the table is the same in the
+  end, as long as no key is in two parts. And merge into a table much larger than your memory by
+  a key that grows with time, so that few of its files have a match.
+- **Time.** A file with a match is written again whole. 100,000 rows merged into 5 million
+  (120 MiB of files) took 2.5 s, an append of them 0.4 s.
+- **Ctrl-C** stops a merge within a second while it tests the rows, and once deltalake is done
+  while it writes. The same merge may then be run again, whatever was committed. A process that
+  is killed leaves the table as it was, and at most some files no version names.
+- **No rows** make no version. The report's `rows` are the new rows it was given, and so are the
+  `rows` of a merge in the history. deltalake writes the smallest and the largest new key into
+  the table's log, as it does of every column of each file; `history` never shows them.
 
 ### SQL over lake tables
 
@@ -277,13 +376,13 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
 ```
 
 - **What is checked.** The table as the write would leave it: an append's rows with those
-  there already, an overwrite's alone. Every rule reads that whole table, so a write to a
+  there already, an overwrite's alone, a merge's with those it does not replace. Every rule reads that whole table, so a write to a
   large table with a contract costs a scan. A failed `error` rule refuses the write
   (`CONTRACT_FAILED`), and nothing is committed; a failed `warn` rule is a
   `CONTRACT_WARNING`. So is a `warn` rule that cannot run (an overwrite dropped its column, or
   its other table is gone); an `error` rule that cannot run refuses the write. A dry run
-  checks too. A table with no contract is written as before: no scan, no DuckDB, no wait for
-  another write.
+  checks too. An append or overwrite of a table with no contract needs none of this: no scan,
+  no DuckDB, no wait for another write.
 - **Every write is checked**, wherever it runs (main or a job): `write`, and any module's
   `fetch-all --to`. The rows' level is refused first (`CLASSIFICATION_BLOCKED`), then their
   columns (`SCHEMA_MISMATCH`), then the contract.
@@ -299,7 +398,8 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
   whose table got another contract after it was planned is `CONTRACT_CHANGED`, before it
   writes a row: run it again. A table dropped just as a write began is `TABLE_GONE`, never
   made again.
-- **One checked write at a time.** A second one waits up to a minute, then is `TABLE_BUSY`.
+- **One checked write, or merge, at a time.** A second one waits up to a minute, then is
+  `TABLE_BUSY`, naming the run it waited for.
 - **The locks** are files in the lake's folder, in `toft.locks/`. They end with their process,
   however that ends, so nothing is left to clean up. Leave that folder there.
 - **They follow the table.** A new alias or a renamed scope keeps them; `drop` hides them and

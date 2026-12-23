@@ -1,6 +1,6 @@
 """A table's locks between real processes (`test_table_locks.py` tests the rules in one):
-two checked writes at once, a writer killed while it holds them, and a contract, a drop or a
-restore while another process writes. Every process a test starts ends with it.
+two checked writes or merges at once, a writer killed while it holds them, and a contract, a
+drop or a restore while another process writes. Every process a test starts ends with it.
 
 Its tests take 25 to 65 s in all, by how busy the machine is. A run that says minutes more
 (`--durations=0` tells) spent them deleting the folders of older runs, which pytest does as a
@@ -41,10 +41,12 @@ TABLE = "sales.ids"
 # another toft process: opens tenant t, then for each line it reads writes the line's id to
 # the table and prints what came of it. Told where to stop ("found": the table is looked at,
 # nothing is held; "reading": the contract is read, the rows are not; "testing": they are, and
-# the write lock is held, nothing committed), it prints "waiting" there and goes on at the
-# next line
+# the write lock is held, nothing committed; "merging": deltalake has the first of a merge's
+# rows and wants the next), it prints "waiting" there and goes on at the next line. A line
+# `merge ID` is merged by `id`
 WRITER = """
 import sys
+import deltalake
 import pyarrow as pa
 import toft_dataset
 from toft.core import catalog
@@ -73,6 +75,17 @@ def batches(rows):
         wait()
     yield from rows.to_batches()
 
+def slowly(rows):
+    for batch in rows:
+        yield batch
+        wait()
+
+if sys.argv[1] == "merging":
+    real_merge = deltalake.DeltaTable.merge
+    def merge(self, source, *args, **kwargs):
+        source = pa.RecordBatchReader.from_batches(source.schema, slowly(source))
+        return real_merge(self, source, *args, **kwargs)
+    deltalake.DeltaTable.merge = merge
 if sys.argv[1] == "found":
     stop(locking, "writing")
 if sys.argv[1] == "testing":
@@ -80,9 +93,11 @@ if sys.argv[1] == "testing":
 with inline_session(modules=(toft_dataset.MODULE,)) as s:
     say("ready")
     for line in iter(sys.stdin.readline, ""):
-        rows = pa.table({"id": pa.array([int(line)], pa.int64())})
+        *merge, one = line.split()
+        how = {"mode": "merge", "keys": ["id"]} if merge else {}
+        rows = pa.table({"id": pa.array([int(one)], pa.int64())})
         reader = pa.RecordBatchReader.from_batches(rows.schema, batches(rows))
-        res = s.dispatch("dataset.write", reader, table="sales.ids")
+        res = s.dispatch("dataset.write", reader, table="sales.ids", **how)
         say(res.errors[0].code if res.errors else f"version {res.report['version']}")
 """
 
@@ -149,6 +164,10 @@ def rows(*values: int) -> pa.Table:
     return pa.table({"id": pa.array(values, pa.int64())})
 
 
+def merge(s: Any, *values: int) -> Any:
+    return write(s, TABLE, rows(*values), mode="merge", keys=["id"])
+
+
 def held(s: Any) -> list[int]:
     """The ids the table holds, in order."""
     return sorted(ok(read(s, TABLE)).value.column("id").to_pylist())
@@ -182,6 +201,49 @@ def test_a_writer_killed_while_it_writes_leaves_the_table_free(ids, monkeypatch)
         ok(contract(ids, TABLE, clear=True))
     assert held(ids) == [0, 1]
     assert not [*table_locks(ids, "ids").glob("*.lock")]  # none is left
+
+
+def test_two_processes_that_merge_the_same_new_id_add_it_once(ids):
+    """With no contract to keep them apart: without the write lock, or with a merge that
+    commits after another's, both would find no row to update."""
+    ok(contract(ids, TABLE, clear=True))
+    rounds = range(1, 5)
+    with writers(2) as (one, other):
+        for value in rounds:
+            one.tell(f"merge {value}")
+            other.tell(f"merge {value}")
+            said = [f"version {2 * value - 1}", f"version {2 * value}"]
+            assert sorted([one.said(), other.said()], key=lambda s: int(s.split()[1])) == said
+    assert held(ids) == [0, *rounds]
+    assert not [*table_locks(ids, "ids").glob("*.lock")]
+
+
+def test_a_process_killed_in_the_middle_of_a_merge_leaves_the_table_as_it_was(ids, monkeypatch):
+    monkeypatch.setattr(locking, "WRITE_WAIT_S", 0.2)
+    ok(contract(ids, TABLE, clear=True))
+    with writers(stop_at="merging") as (other,):
+        other.tell("merge 1")
+        assert other.said() == "waiting"
+        assert error(merge(ids, 1)).code == "TABLE_BUSY"
+        ok(write(ids, TABLE, rows(1)))  # an append with no contract waits for no merge
+        other.kill()
+        monkeypatch.setattr(locking, "WRITE_WAIT_S", 60.0)
+        assert held(ids) == [0, 1]
+        assert ok(merge(ids, 1, 2)).report["version"] == 2
+    assert held(ids) == [0, 1, 2]
+
+
+def test_a_merge_finds_the_row_another_process_adds_while_it_runs(ids):
+    ok(contract(ids, TABLE, clear=True))
+    with writers(stop_at="merging") as (other,):
+        other.tell("merge 1")
+        assert other.said() == "waiting"
+        ok(write(ids, TABLE, rows(1)))
+        other.tell()
+        assert other.said() == "waiting"  # it begins again
+        other.tell()
+        assert other.said() == "version 2"
+    assert held(ids) == [0, 1]
 
 
 @pytest.mark.parametrize("checked", [True, False], ids=["checked", "no contract"])

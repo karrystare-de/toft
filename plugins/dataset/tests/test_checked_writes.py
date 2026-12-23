@@ -651,9 +651,9 @@ def after_staging(monkeypatch: Any, change: Any) -> None:
     another process does while a slow source is read."""
     real = locking.one_write
 
-    def changed(found: Any) -> Any:
+    def changed(*write: Any) -> Any:
         change()
-        return real(found)
+        return real(*write)
 
     monkeypatch.setattr(locking, "one_write", changed)
 
@@ -664,9 +664,9 @@ def test_a_table_another_writer_changed_meanwhile_has_its_schema_compared_again(
     compared: list[str] = []
     real = delta_tables.fit_for_write
 
-    def counted(found: Any, schema: Any, mode: Any, scratch: Any) -> Any:
+    def counted(found: Any, schema: Any, mode: Any, *rest: Any) -> Any:
         compared.append(mode)
-        return real(found, schema, mode, scratch)
+        return real(found, schema, mode, *rest)
 
     monkeypatch.setattr(delta_tables, "fit_for_write", counted)
     ok(write(t, "sales.orders", with_ids(5)))
@@ -708,13 +708,13 @@ def test_a_table_whose_folder_was_removed_by_hand_is_made_again_under_its_contra
     assert res.report["version"] == 0 and not lock_file(t).exists()
 
 
-def test_a_file_where_the_table_was_refuses_a_checked_write_by_its_type(t):
+def test_a_file_where_the_table_was_refuses_a_checked_write(t):
     ok(contract(t, rules=UNIQUE))
     folder = lake_folder(t) / "orders"
     folder.rename(lake_folder(t).parent / "moved")
     folder.write_text("mine", encoding="utf-8")  # no folder for the table
     e = error(write(t, "sales.orders", with_ids(5)))
-    assert (e.code, e.category) == ("TABLE_NOT_WRITTEN", ErrorCategory.EXTERNAL)
+    assert (e.code, e.category) == ("TABLE_UNREADABLE", ErrorCategory.EXTERNAL)
     assert str(folder.parent) not in e.message
     assert folder.read_text(encoding="utf-8") == "mine"
 

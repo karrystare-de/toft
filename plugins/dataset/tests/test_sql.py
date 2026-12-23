@@ -574,7 +574,7 @@ def test_the_sandbox_locks_every_setting(tmp_path):
         ):
             with pytest.raises(real.Error, match="Cannot change"):
                 con.execute(statement)
-        assert con.sql("SELECT current_setting('TimeZone')").fetchall() == [("UTC",)]
+        assert con.execute("SELECT current_setting('TimeZone')").fetchall() == [("UTC",)]
     finally:
         con.close()
 
@@ -627,14 +627,16 @@ def test_a_python_variable_is_no_table(tmp_path):
 
     from toft_dataset.types.duckdb import engine
 
-    leaked = pa.table({"secret": [SENTINEL]})  # in this frame, where the query runs
+    def selected(db: Any) -> Any:
+        leaked = pa.table({"secret": [SENTINEL]})  # in this frame, where the query runs
+        return db.sql("SELECT * FROM leaked").fetchall(), leaked
+
     con = engine.sandboxed(temp_scope(str(tmp_path / "temp"), writable=True))
     try:
         with pytest.raises(real.CatalogException):
-            con.sql("SELECT * FROM leaked").fetchall()
+            con.run(selected)
     finally:
         con.close()
-    assert leaked.num_rows == 1
 
 
 def test_spill_in_temp_scope(lakes, monkeypatch, tmp_path):
