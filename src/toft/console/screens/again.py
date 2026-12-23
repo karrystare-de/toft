@@ -63,7 +63,7 @@ def _offered(asked: Asked, kept: Report) -> OperationInfo:
 def not_here(asked: Asked, run: Report) -> str | None:
     """Why the console never makes the call of `run` again, whatever it is given, and where to;
     None when it may."""
-    info = next((info for info in asked.operations() if info.name == run["operation"]), None)
+    info = next((info for info in asked.operations() if info.name == run.get("operation")), None)
     if info is None or (why := why_not(info)) is None:
         return None
     # rows that only code gives, or a cursor, no terminal has either
