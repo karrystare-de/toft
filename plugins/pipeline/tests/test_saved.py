@@ -155,9 +155,9 @@ def test_a_field_no_document_has_is_refused_naming_the_close_one(s):
     assert "Did you mean `vars`?" in error.hint
 
 
-def by_hand(sql: str, module: str = "pipeline") -> None:
-    """A trigger made or dropped in one of tenant t's catalogs: how a write there fails."""
-    with closing(sqlite3.connect(catalog_file(module=module))) as con, con:
+def by_hand(sql: str) -> None:
+    """A trigger made or dropped in tenant t's pipeline catalog: how a write there fails."""
+    with closing(sqlite3.connect(catalog_file())) as con, con:
         con.execute(sql)
 
 
