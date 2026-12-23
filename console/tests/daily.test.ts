@@ -133,7 +133,7 @@ it('takes them out again with Undo, and offers them again', async () => {
   expect(posted(page, `${DAILY.carried.undo}/undo`)).toEqual([{}])
   expect(textOf(page)).toBe('## Plan\nTyped since\n')
   expect(page.all('.carry label')).toHaveLength(3)
-  expect(page.text).not.toContain('changed elsewhere')
+  expect(page.the('.day-head', '').textContent).not.toContain('elsewhere')
 })
 
 it('sends what was typed before the lines go into it', async () => {
@@ -142,6 +142,9 @@ it('sends what was typed before the lines go into it', async () => {
   await page.press('Alt+C')
   expect(page.asked.filter(({ method, path }) => method === 'POST' && /draft|carry/.test(path)).map(({ path }) => path.split('/').at(-1))).toEqual(['draft', 'carry'])
   expect(textOf(page)).toBe(`## Plan\nTyped\n${NEW}\n`)
+  // the text that comes from the server is the page's own change
+  expect(page.the('.notice', 'Carried').textContent).toContain('Undo')
+  expect(page.the('.day-head', '').textContent).not.toContain('elsewhere')
 })
 
 it('what is typed while the lines go into the log gets them too, and Undo stays', async () => {
