@@ -50,8 +50,9 @@ def merge(*keys: str, table: str = "sales.big") -> tuple[str, dict[str, Any]]:
 
 
 def timeless(report: dict[str, Any]) -> dict[str, Any]:
-    """The report without its steps' seconds, each of which is a number."""
+    """The report without its steps' seconds, each of which is a number, and the pipeline's id."""
     assert all(step.pop("seconds") >= 0 for step in report["steps"])
+    assert (report.pop("id") is None) == (report["rev"] is None)
     return report
 
 
@@ -71,8 +72,11 @@ def test_a_lake_s_rows_are_filtered_and_written(lakes):
     res = run(lakes, LAKE, BIG, write())
     columns = {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE", "note": "VARCHAR"}
     line = {"columns": columns, "first_rows": None, "findings": [], "error": None}
+    document = PipelineDocument.from_dict(chain(LAKE, BIG, write()))
     assert timeless(ok(res)) == {
         "name": "p",
+        "rev": 1,
+        "sha256": document.sha256(),
         "dry_run": False,
         "steps": [
             {"id": "s1", "op": "lake", "rows": 6, **line},
@@ -132,7 +136,8 @@ def test_the_readme_s_document_runs_as_it_is_written(lakes):
     kept = orders(6).drop_columns(["note"])
     lakes.dispatch("dataset.write", kept, table="sales.orders", mode="overwrite").raise_for_error()
     assert PipelineDocument.from_json(json.dumps(document)).to_dict()["name"] == "big_orders"
-    res = lakes.dispatch("pipeline.run", document=document)
+    ok(lakes.dispatch("pipeline.save", document=document))
+    res = lakes.dispatch("pipeline.run", name="big_orders")
     assert timeless(ok(res)) == timeless(report)
     assert ids(lakes, "sales.big") == [3, 4, 5]
 
@@ -147,9 +152,9 @@ def test_a_write_s_rows_are_those_it_wrote(lakes):
 def test_what_its_writes_touched_is_the_run_s_too(lakes):
     """What `@last` finds, and what the plan links to the run."""
     res = run(lakes, LAKE, write("sales.a"), write("sales.b"), write("sales.a"))
-    ok(res)
+    pipeline = ok(res)["id"]
     tables = [lakes.dispatch("dataset.show", table=t).report for t in ("sales.a", "sales.b")]
-    assert list(res.artifacts) == [table["artifact_id"] for table in tables]
+    assert list(res.artifacts) == [pipeline, *(table["artifact_id"] for table in tables)]
 
 
 def test_a_step_s_warnings_are_the_run_s_and_name_the_step(lakes):
@@ -316,8 +321,9 @@ def test_wide_rows_are_kept_in_small_row_groups(lakes):
 
 
 def test_it_is_one_dispatch_and_one_recorded_run_in_main(lakes, capfd):
+    ok(run(lakes, LAKE, BIG, write()))
     before = {r["run_id"] for r in top_runs(lakes)}
-    res = run(lakes, LAKE, BIG, write())
+    res = lakes.dispatch("pipeline.run", name="p")
     ok(res)
     (mine,) = [r for r in top_runs(lakes) if r["run_id"] not in before]
     assert (mine["run_id"], mine["operation"]) == (res.run_id, "pipeline.run")
@@ -333,7 +339,8 @@ def test_it_is_one_dispatch_and_one_recorded_run_in_main(lakes, capfd):
 
 
 def test_a_step_s_rows_are_as_strict_as_its_strictest_input(lakes):
-    """Through every step to the write, which a lake below that level refuses."""
+    """Through every step to the write, which a lake below that level refuses before the run
+    reads a row."""
     lakes.dispatch("dataset.write", orders(2), table="hr.staff").raise_for_error()
     steps = (
         {"id": "low", "op": "lake", "args": {"table": "sales.orders"}},
@@ -344,8 +351,10 @@ def test_a_step_s_rows_are_as_strict_as_its_strictest_input(lakes):
     res = run(lakes, *steps, write("sales.mixed"))
     error = refused(res, "CLASSIFICATION_BLOCKED")
     assert "step `high` (lake)" in error.hint and "step `s5` (write)" in error.message
-    assert res.classification == "confidential" and res.report["failed"] == "s5"
-    assert res.report["writes"] == []
+    assert res.report == {}
+    tried = run(lakes, *steps, write("sales.mixed"), dry_run=True)
+    assert refused(tried, "CLASSIFICATION_BLOCKED").message == error.message
+    assert tried.classification == "confidential" and tried.report["failed"] == "s5"
     assert lakes.dispatch("dataset.show", table="sales.mixed").errors[0].code == "TABLE_NOT_FOUND"
     ok(run(lakes, *steps, write("hr.mixed")))
     # the write of what has seen no confidential row is no stricter for the step beside it
@@ -492,7 +501,8 @@ def test_steps_and_writes_hold_no_row_for_run_history_to_keep_them(lakes):
     report = json.loads(json.dumps(res.to_dict()["report"]))
     assert MARKER in json.dumps(report.pop("samples"))
     assert MARKER in json.dumps(report.pop("verdicts"))
-    assert set(report) == {"name", "dry_run", "steps", "failed", "variables", "writes"}
+    revision = {"id", "name", "rev", "sha256"}
+    assert set(report) == revision | {"dry_run", "steps", "failed", "variables", "writes"}
     assert MARKER not in json.dumps(report) and len(report["steps"]) == 3
 
 
@@ -520,8 +530,12 @@ def test_a_dry_run_goes_on_after_a_write_that_is_refused(lakes):
     lines = res.report["steps"]
     assert [line["rows"] for line in lines] == [6, None, 6, None, None, 2, None, 1, 1]
     assert [w["table"] for w in res.report["writes"]] == ["hr.last"]
-    # a real run stops at the first
-    real = run(lakes, *steps)
+    # a real run is refused by the first that its plan can know of, and one that no plan can
+    # stops it there
+    before = lake_files(lakes)
+    error = refused(run(lakes, *steps), "LAKE_NOT_FOUND")
+    assert error.message.startswith("step `s5` (write): ") and lake_files(lakes) == before
+    real = run(lakes, *steps[:4])
     refused(real, "CONTRACT_FAILED")
     assert len(real.report["steps"]) == 2
 

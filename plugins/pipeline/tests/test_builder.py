@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import inspect
+import json
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -457,6 +458,7 @@ def test_run_gives_the_variables(lakes, pl):
         ({"zzzz": 5}, "The pipeline's variables are least, since."),
         ({"least": 1, "name": "x"}, "The pipeline's variables are least, since."),
         ({"rows": 5, "leest": 1}, "p.dry_run(rows=...)"),
+        ({"vars": {"least": 1}}, "Give each variable by its name: p.run(since='2026-03-01')."),
     ],
 )
 def test_run_refuses_a_name_that_is_no_variable_and_runs_nothing(lakes, pl, calls, given, said):
@@ -486,6 +488,44 @@ def test_a_variable_may_be_called_like_a_dry_run_s_params(lakes, pl):
     p.save()
     p.run(rows=5)
     assert ids(lakes, "sales.v") == [5]
+
+
+def test_a_dry_run_takes_variables_too_and_refuses_what_is_none(lakes, pl, calls):
+    p = pl.Pipeline("x", vars={"least": None})
+    p.lake("sales.orders").filter("id >= :least").write("sales.v")
+    assert [line["rows"] for line in p.dry_run(vars={"least": 4}).steps] == [6, 2, 2]
+    p.save()
+    assert [line["rows"] for line in p.dry_run(50, {"least": 1}).steps] == [6, 5, 5]
+    del calls[:]
+    error = refusal(lambda: p.dry_run(vars={"leest": 4}), "INVALID_PARAMS")
+    assert error.hint == "Did you mean `least`? The pipeline's variables are least."
+    refusal(lambda: p.dry_run(vars=[("least", 4)]), "INVALID_PARAMS")
+    assert calls == []
+
+
+def test_a_run_and_a_dry_run_take_the_level_they_may_write(lakes, pl):
+    lakes.dispatch("dataset.write", orders(2), table="hr.staff").raise_for_error()
+    p = pl.Pipeline("x", [pl.lake("hr.staff"), pl.write("sales.staff")])
+    p.save()
+    for runs in (p.run, p.dry_run):
+        with pytest.raises(OperationError) as e:
+            runs()
+        assert e.value.code == "CLASSIFICATION_BLOCKED"
+        assert "p.run(allow_classification='confidential')" in e.value.hint
+        assert len(runs(allow_classification="confidential").writes) == 1
+    assert ids(lakes, "sales.staff") == [0, 1]
+
+
+def test_a_variable_called_like_the_permission_never_gives_it(lakes, pl, calls):
+    p = pl.Pipeline("x", vars={"allow_classification": "a"})
+    p.lake("sales.orders").filter("note != :allow_classification").write("sales.v")
+    p.save()
+    del calls[:]
+    error = refusal(lambda: p.run(allow_classification="restricted"), "INVALID_PARAMS")
+    given = "toft.pipeline.run(name='x', vars={'allow_classification': ...})"
+    assert given in error.hint and calls == []
+    ok(lakes.dispatch("pipeline.run", name="x", vars={"allow_classification": "x"}))
+    assert ids(lakes, "sales.v") == []
 
 
 def test_run_on_a_draft_is_refused_and_dispatches_nothing(lakes, pl):
@@ -523,7 +563,7 @@ def test_what_a_dry_run_runs(pl):
 
         def save(self, **params: Any) -> dict[str, Any]:
             self.made.append(("save", params))
-            return {"rev": 7}
+            return {"id": "01ID", "rev": 7}
 
         def run(self, **params: Any) -> str:
             self.made.append(("run", params))
@@ -539,12 +579,14 @@ def test_what_a_dry_run_runs(pl):
     p.run(since="2026-01-01")
     p.filter("id > 1")
     p.dry_run()
+    revision, last = {"name": "x", "rev": 7, "id": "01ID"}, p.document.to_dict()
+    allow = {"allow_classification": None}
     assert ops.made == [
-        ("run", {"document": draft, "dry_run": True, "rows": 3}),
+        ("run", {"document": draft, "dry_run": True, "rows": 3, "vars": {}, **allow}),
         ("save", {"document": draft}),
-        ("run", {"name": "x", "rev": 7, "dry_run": True, "rows": None}),
-        ("run", {"name": "x", "rev": 7, "vars": {"since": "2026-01-01"}}),
-        ("run", {"document": p.document.to_dict(), "dry_run": True, "rows": None}),
+        ("run", {**revision, "dry_run": True, "rows": None, "vars": {}, **allow}),
+        ("run", {**revision, "vars": {"since": "2026-01-01"}, **allow}),
+        ("run", {"document": last, "dry_run": True, "rows": None, "vars": {}, **allow}),
     ]
 
 
@@ -567,6 +609,22 @@ def test_a_dry_run_shows_a_table_of_its_steps(pl):
     for cell in ("<th>op</th>", "<td>lake</td>", "<td>filter</td>", "<td>write</td>"):
         assert cell in page
     assert "filter" in repr(report)
+
+
+def test_a_notebook_shows_a_run_the_pipelines_and_their_runs_as_tables(pl):
+    p = small(pl)
+    kept = p.save()
+    ran = p.run()
+    page = ran._repr_html_()
+    for table, cell in (("steps", "<td>lake</td>"), ("writes", "<td>sales.big</td>")):
+        assert f"<p>{table}</p>" in page and cell in page
+    listed, runs, shown = pl.list(), pl.runs(name="big"), pl.show(name="big")
+    for cell in ("<th>last_status</th>", "<td>big</td>", "<td>success</td>"):
+        assert cell in listed._repr_html_()
+    assert f"<td>{ran.result.run_id}</td>" in runs._repr_html_()
+    (kept_run,) = runs.runs.to_arrow().to_pylist()  # a run's steps are JSON text in it
+    assert [step["id"] for step in json.loads(kept_run["steps"])] == ["s1", "s2", "s3"]
+    assert "<p>revisions</p>" in shown._repr_html_() and kept["sha256"] in shown._repr_html_()
 
 
 def test_each_dry_run_warns_at_the_line_that_ran_it(pl):
@@ -611,6 +669,25 @@ def test_a_loaded_pipeline_runs_and_goes_on(lakes, pl):
     with pytest.raises(OperationError) as e:
         pl.load("bgi")
     assert e.value.code == "PIPELINE_NOT_FOUND"
+
+
+def test_a_pipeline_whose_name_is_another_s_by_now_is_not_run(lakes, pl):
+    """It would run the other one's steps, and say that this one ran."""
+    p = small(pl)
+    p.save()
+    loaded = pl.load("big")
+    pl.rename(name="big", to="older")
+    pl.Pipeline("big", [pl.lake("sales.orders"), pl.write("sales.other")]).save()
+    before = lake_files(lakes)
+    for held in (p, loaded):
+        for runs in (held.run, held.dry_run):
+            with pytest.raises(OperationError) as e:
+                runs()
+            assert e.value.code == "PIPELINE_RENAMED", e.value
+            assert "toft.pipeline.load('big')" in e.value.hint
+    assert lake_files(lakes) == before
+    pl.load("older").run()
+    assert ids(lakes, "sales.big") == [3, 4, 5]
 
 
 def test_a_pipeline_of_personal_is_copied_into_a_tenant_under_a_name_of_its_own(s, personal):

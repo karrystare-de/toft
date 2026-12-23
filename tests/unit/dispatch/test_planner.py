@@ -479,6 +479,19 @@ def test_ask_returns_the_report_as_the_runtime_will_see_it(d):
     assert planner(d).ask("storage.path") == {"path": "/lake/t", "kinds": ["a", "b"]}
 
 
+def test_a_question_a_plan_asked_before_has_the_answer_it_had(d):
+    """So a plan sees one state of things, the one its job is told of, and asks once however
+    many of its children ask the same. Another module's question is another."""
+    asked = planner(d)
+    first = asked.ask("storage.path", tags=["a", "b"])
+    assert asked.ask("storage.path", write=False, tags=("a", "b")) == first  # the same params
+    assert SEEN == [("storage.path", "fake")]
+    assert asked.ask("storage.path", tags=["c"]) and len(SEEN) == 2
+    assert len(asked.finish().answers) == 2
+    planner(d).ask("storage.path", tags=["a", "b"])  # another plan looks again
+    assert len(SEEN) == 3
+
+
 def test_ask_refuses_an_operation_that_may_write(d):
     for p in (planner(d), planner(d, dry_run=True), explainer(d)):
         e = error_of(lambda p=p: p.ask("storage.write_file", path="x"))

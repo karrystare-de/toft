@@ -140,15 +140,22 @@ def file_name(step: str) -> str:
 
 
 def child_call(
-    step: str, op: Op, args: Any, *, rows: StepFile | None = None, cap: int | None = None
+    step: str,
+    op: Op,
+    args: Any,
+    *,
+    rows: StepFile | None = None,
+    cap: int | None = None,
+    allow: Classification | None = None,
 ) -> Call:
     """The whole call of the source or the write step with id `step`: what a plan names and the
     run dispatches, so both give the same params, each one of them. `cap` is a dry run's, None
     in a real one.
 
     A source gets the file its rows go to and how many it may give: the lower of `cap` and a
-    `max_rows` its op gives itself. A write gets its input's `rows` and whether it is a dry
-    run."""
+    `max_rows` its op gives itself. A write gets its input's `rows`, whether it is a dry run,
+    and the level the run may write into a lake that holds less strict rows (`allow`), when it
+    says one."""
     assert op.call is not None
     call = op.call(args)
     if op.kind is OpKind.SOURCE:
@@ -163,6 +170,8 @@ def child_call(
             "level_from": rows.level_from,
             "dry_run": cap is not None,
         }
+        if allow is not None:
+            given["allow_classification"] = allow
     return Call(call.operation, {**call.params, **given})
 
 
