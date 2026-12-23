@@ -322,7 +322,8 @@ class Filter:
     (`date` updated) or made (created) at or `since` and `before` (as `stamp` writes them),
     a kind, each of these parts in its name, and a text in its name, description or tags (all
     casefolded), all of `tags` (one nested under it counts), and only these ids. Each None, and
-    each empty one, takes every artifact."""
+    each empty one, takes every artifact. `trash` False leaves out what is in the trash:
+    archived because its scope or document went there."""
 
     type: str | None = None
     name_key: str | None = None
@@ -337,6 +338,7 @@ class Filter:
     before: str | None = None
     date: Literal["updated", "created"] = "updated"
     ids: tuple[str, ...] | None = None
+    trash: bool = True
 
     def where(self, alias: str = "") -> tuple[str, tuple[Any, ...]]:
         """The SQL condition on the artifacts' columns (`alias.` before each), and its
@@ -352,6 +354,7 @@ class Filter:
             (f"{at} >= ?", self.since),
             (f"{at} < ?", self.before),
             (f"{a}id IN (SELECT value FROM json_each(?))", _listed(self.ids)),
+            (f"{a}archived_because IS NOT ?", None if self.trash else "gone"),
             (f"folded({a}kind) = ?", self.kind),
             *((f"instr({a}name_key, ?)", part) for part in self.name_parts),
             (f"holds_tags({a}tags, ?)", _listed(self.tags or None)),
@@ -365,7 +368,7 @@ class Filter:
         """The table to count in: by the index that holds each column this filter asks, when
         one does; else row by row, as they lie."""
         rows = (self.name_key, self.unsorted, self.since, self.before, self.ids, self.text)
-        if self.name_parts or any(value is not None for value in rows):
+        if not self.trash or self.name_parts or any(value is not None for value in rows):
             return "artifacts NOT INDEXED"
         return "artifacts INDEXED BY artifacts_told_apart"
 

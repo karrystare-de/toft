@@ -6,7 +6,7 @@ Every version is kept, any two can be diffed, and the owner marks the version ag
 baseline. Each template brings a review checklist, ticked on the design page. The console gets
 the Design library (screen 16), New design (screen 17) and the Design page (screen 18).
 
-**Blocked by:** 51 Documents
+**Blocked by:** 51 Documents, 111 The Knowledge home and the document page
 
 **Status:** ready-for-agent
 

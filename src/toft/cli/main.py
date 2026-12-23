@@ -39,7 +39,7 @@ from toft.cli.flags import (
     is_bool,
     operation_flags,
 )
-from toft.cli.prompts import ask_for_more, ask_missing, asked_after, interactive, read_secrets
+from toft.cli.prompts import ask_for_more, ask_missing, asked_after, interactive, read_stdin
 from toft.cli.render import (
     EXIT_INTERRUPTED,
     EXIT_OTHER,
@@ -239,6 +239,8 @@ def _field_help(f: FieldInfo) -> str:
     text = f.help or ""
     if f.secret:
         text += " (secret: pass - to type it hidden)"
+    if f.piped:
+        text += " (pass - to read it from stdin)"
     if f.required:
         text += " (required)"
     elif not f.required and f.default not in (None, (), [], {}):  # empty says nothing
@@ -447,7 +449,7 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
             said = []  # what OPERATION's own command says of its words
             nested = _nested(args, raw, fields, ops)  # first: its words may hold --tenant
             said = fields
-            raw = _split_file_name(read_secrets(raw, fields), fields)
+            raw = _split_file_name(read_stdin(raw, fields), fields)
             runner = runner_for(info.needs_tenant, args)
             # the command's own runner lists names too; a tenant command has no session
             own = LazyRunner(given=runner)
@@ -568,7 +570,7 @@ def _typed(nested: _Nested, finder: NameFinder, *, ask: bool) -> dict[str, Any]:
     """The nested params, typed as the operation's own call types them: its INVALID_PARAMS
     when they don't fit. Missing ones are asked for in a terminal; `-` reads a secret."""
     fields = describe(nested.info.params_cls)
-    raw = _split_file_name(read_secrets(dict(nested.raw), fields), fields)
+    raw = _split_file_name(read_stdin(dict(nested.raw), fields), fields)
     if ask:
         ask_missing(raw, fields, finder)
     parsed = parse(nested.info.params_cls, raw, from_cli=True)

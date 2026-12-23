@@ -53,7 +53,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `child_in_runtime` | `True`: a main operation a runtime runs too, as a job's planned child (`planner.child`), never a stand-in there: dataset's lake reads and writes (ADR 0004). Default `False`. |
 | `hidden` | `True`: left out of the CLI, completion and the facades. Default `False`. |
 | `child_only` | `True`: only another operation runs it; a top-level call is `CHILD_ONLY`. Default `False`. |
-| `recorded` | `False`: run history does not keep it (the session's bookkeeping, reads of run history); a recorded child of it hangs under the nearest recorded run. Default `True`. |
+| `recorded` | `False`: run history does not keep it (the session's bookkeeping, reads of run history); a recorded child of it hangs under the nearest recorded run, but one that only reads (`reads_only`) records none of the reads it makes. Default `True`. |
 | `tables` | The report's lists of records, each with its columns' Python types (`str`, `int`, `float`, `bool`): `{"nodes": {"id": str, ...}}`. A facade gives each as `Rows` whose `to_arrow()` has those typed columns even with no row (see `toft.api`). Default: none. |
 | `history_keys` | The report keys run history keeps, each when its value is a number, a yes/no or text of at most 200 characters (`HISTORY_TEXT_MAX`); `toft runs list --where KEY=VALUE` matches them. Default `()`: none (`vault.secret` names none, so its secret is never stored). |
 | `needs_tenant` | `False` only for the tenant commands, which run without a tenant (and refuse a tenant's Dispatcher). Default `True`. |
@@ -159,10 +159,12 @@ field names it. `toft doctor` runs every one and prints each finding with its fi
 - only reads unless a param asks it to fix: `toft doctor` never passes one. A doctor that can
   fix what it finds takes a param for it with a default (`artifacts.doctor --repair`, with
   `dry_run`), refuses it itself where it may not write (an archived tenant, or
-  personal from a tenant: `refuse_changes`), and says the fix command in each finding's hint. One doctor writes
-  without being asked: `sessions.doctor` finishes each expired session whose process is
-  gone, as the design asks (`--dry-run` only lists them); what it finished is a note, and
-  one it could not finish is a finding;
+  personal from a tenant: `refuse_changes`), and says the fix command in each finding's hint:
+  `Finding(code, what, fix, mend)` and `report_of(findings, repair=...)` do that, with what
+  each repair came to, and `of_personal` finds why a tenant can't read personal's catalog
+  (query and docs use them). One doctor writes without being asked: `sessions.doctor`
+  finishes each expired session whose process is gone, as the design asks (`--dry-run` only
+  lists them); what it finished is a note, and one it could not finish is a finding;
 - never names a secret, and names no path outside `TOFT_HOME`.
 
 ```python

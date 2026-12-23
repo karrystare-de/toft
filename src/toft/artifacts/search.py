@@ -90,6 +90,7 @@ class Search(Read):
         query = fts_query(p.text, part=p.part)
         search.check_limit(p.limit)
         narrow = Narrow.of(p, known_types(self.context.dispatcher), levels.from_tenant)
+        narrow = replace(narrow, filter=replace(narrow.filter, trash=False))
         found: list[tuple[SearchHit, Found]] = []
         for at in levels.readable(narrow.level):
             hits = self.hits(levels, at, query, narrow, p.limit)

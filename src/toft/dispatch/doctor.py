@@ -2,17 +2,21 @@
 and which `toft doctor` runs for it (README.md, "A module's doctor"). `toft doctor` runs every
 one with no params, in main and offline, in an archived tenant too, so registering refuses a
 doctor that could not run that way (DOCTOR_INVALID). Each finding is a warning whose hint is
-its fix; a note (`report["notes"]`, a list of `DoctorNote`) is shown and never counted."""
+its fix; one that `--repair` mends is a `Finding` of `report_of`. A note (`report["notes"]`, a
+list of `DoctorNote`) is shown and never counted."""
 
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from typing import Any, TypedDict
 
-from toft.contracts import Issue
+from toft.contracts import Issue, Status
+from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch.handler import Handler, OperationInfo
+from toft.core.personal import personal_catalog
+from toft.dispatch.handler import Handler, OperationInfo, Outcome
 from toft.dispatch.module import ModuleSpec
 
 DOCTOR = "doctor"  # a module's doctor is its operation `<module>.doctor`
@@ -26,6 +30,64 @@ class DoctorNote(TypedDict):
     code: str
     message: str
     hint: str
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One thing out of step: its code, what is wrong, how to fix it, and what `--repair` does
+    about it (None: only a person can)."""
+
+    code: str
+    what: str
+    fix: str
+    mend: Callable[[], None] | None = None
+
+    def issue(self) -> Issue:
+        return Issue(self.code, self.what, self.fix)
+
+    def repaired(self) -> Issue | None:
+        """Mend it; what is still wrong, or None. A failure is its outcome, never the run's:
+        one bad thing keeps no other from being mended."""
+        if self.mend is None:
+            return self.issue()
+        try:
+            self.mend()
+        except HandlerError as exc:
+            return Issue.from_error(exc)
+        return None
+
+
+def report_of(
+    findings: Iterable[Finding], *, repair: bool, notes: Iterable[DoctorNote] = ()
+) -> Outcome:
+    """A doctor's outcome: each finding a warning; with `repair`, what mending each came to
+    (`repaired`), PARTIAL when one is still there."""
+    found, noted = list(findings), list(notes)
+    listed = [{"code": f.code, "what": f.what, "fix": f.fix} for f in found]
+    report: dict[str, Any] = {"found": len(found), "findings": listed}
+    if noted:
+        report[NOTES] = noted
+    if not repair:
+        return Outcome(report=report, warnings=tuple(f.issue() for f in found))
+    done = [(f, f.repaired()) for f in found]
+    report["repaired"] = [
+        {"code": f.code, "outcome": "failed" if e else "fixed", "hint": e.hint if e else None}
+        for f, e in done
+    ]
+    errors = tuple(e for _, e in done if e is not None)
+    return Outcome(Status.PARTIAL if errors else Status.SUCCESS, report, errors=errors)
+
+
+def of_personal(cls: type[Catalog], upgrade: str, things: str) -> Iterator[Finding]:
+    """From a tenant: why personal's `things` ("documents"), which its `cls` catalog keeps,
+    can't be read, such as CATALOG_OUTDATED (`upgrade` brings it up to date)."""
+    try:
+        catalog = personal_catalog(cls, upgrade)
+    except HandlerError as exc:
+        yield Finding(exc.code, f"personal's {things} are left out: {exc.message}", exc.hint or "")
+        return
+    if catalog is not None:
+        catalog.close()
 
 
 def is_doctor(op: OperationInfo | type[Handler]) -> bool:

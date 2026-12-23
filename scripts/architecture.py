@@ -124,11 +124,11 @@ ENGINE = "types/<engine>/"
 PATH_OWNERS = frozenset({"storage", "tenants"})
 # the params fields that take an OutsidePath, by module, then by params class:
 # storage.copy_in's source, files.fetch_*'s outside, vault.export's and vault.import's path,
-# backup's dir, db.sqlite's database (an sqlite profile's file) and query.save's file. The
-# ticket that builds each one corrects its class's name; docs and schedule add theirs. The
-# toolkit plugin makes a kit's params from the kit's own fields (toft_toolkit/params.py), so no
-# class of it is written down: each `file: input` field is one there, and `Given` holds what the
-# call named.
+# backup's dir, db.sqlite's database (an sqlite profile's file), and the file query.save,
+# docs.add and docs.save read. The ticket that builds each one corrects its class's name;
+# schedule adds its own. The toolkit plugin makes a kit's params from the kit's own fields
+# (toft_toolkit/params.py), so no class of it is written down: each `file: input` field is one
+# there, and `Given` holds what the call named.
 OUTSIDE_FIELDS: dict[str, dict[str, frozenset[str]]] = {
     "storage": {"CopyInParams": frozenset({"source"})},
     "files": {"FileSource": frozenset({"outside"})},
@@ -136,6 +136,7 @@ OUTSIDE_FIELDS: dict[str, dict[str, frozenset[str]]] = {
     "backup": {"BackupConfig": frozenset({"dir"})},
     "db": {"FileParams": frozenset({"database"})},
     "query": {"SaveParams": frozenset({"file"})},
+    "docs": {"AddParams": frozenset({"file"}), "SaveParams": frozenset({"file"})},
     "toolkit": {"Given": frozenset({"outside"}), "VerifyParams": frozenset({"zip"})},
 }
 PATH_TYPES = ("ScopedPath", "OutsidePath")

@@ -2948,7 +2948,7 @@ to select which package to install")*.
 | backup | none | none | create, list, restore, prune | none | none |
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
-| docs | none | none | documents, templates, versions, search, library, context, doctor | DocsCatalog; `library` | document, library_file |
+| docs | `docs` (none) | none | new, add, list, show, edit, draft, save, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; later search, library and context | DocsCatalog; `library` | document, library_file |
 | work | none | none | tasks, initiatives | WorkCatalog | task, initiative |
 | schedule | none | none | entries, `.ics` import | ScheduleCatalog | schedule_entry |
 
@@ -6489,9 +6489,21 @@ package's contents.
   implementations, templates, scripts, experiments and benchmarks are projects with a kind;
   their write-ups are linked documents. Structured reference data goes in dictionaries.
 - **Versions.** Autosave every few seconds keeps a draft: one row per document, updated in
-  place by `docs.draft`, which is not recorded *(call)*; cutting a version is. A version is kept when the owner
-  pauses for a while or closes the document, and the owner can save a named version. Any two
-  versions can be diffed.
+  place by `docs.draft`, which is not recorded *(call)*; cutting a version (`docs.save`) is. A
+  version is kept when the owner pauses for a while (`DocsConfig.version_after_s`, 60 seconds) or
+  closes the document, and the owner can save a named version. Any two versions can be diffed.
+- **Two writers** *(ticket 51)*. Each text that is written says which `edit` of the document it was
+  made from, and a page also which of its own texts it is (`writer`, `number`). A text that comes
+  after a later one of its writer's is dropped, with a warning, and one made from an older edit than the document's
+  is refused (`DRAFT_STALE`), so nothing is replaced in silence.
+- **Your own editor** *(ticket 51)*. `docs.edit` gives the editor a copy in a temp scope and keeps
+  each save as the draft. What it saved and no document can take (another encoding, too many bytes,
+  a document deleted meanwhile) stays as a file in `library/unsaved/`, which toft never empties and
+  `docs.doctor` lists.
+- **Two catalogs** *(ticket 51)*. A document's title, kind, stage, tags and status are its
+  artifact's; its text, versions, draft and trash date are the `docs` catalog's. An operation
+  changes one, then the other, in an order whose half `docs.doctor` finds and mends, or the same
+  call made again finishes (a new kind, a field).
 - **Trash and archive.** Deleting moves a document to a trash it can be restored from for 30
   days; archiving hides it without deleting.
 - **Full-text search.** An FTS5 index over document text, with highlighted matches and
@@ -6663,8 +6675,9 @@ exits 5 when it finds anything. The console's Doctor screen shows the same findi
 
 Modules that keep records also have their own doctor operation: `artifacts.doctor` (broken
 links, and missing registrations, which it re-registers), `dataset.doctor` (what is in a
-lake's folder besides tables, catalog and artifact drift, `CONTRACT_ORPHAN`), `docs.doctor` (`mentions` links out
-of step with the text, library files without their file) and `toolkit.doctor`.
+lake's folder besides tables, catalog and artifact drift, `CONTRACT_ORPHAN`), `docs.doctor` (a
+document without its text or its artifact, `mentions` links out of step with the text, library
+files without their file) and `toolkit.doctor`.
 `toft doctor` finds a module's doctor by its name, `<module>.doctor`, and runs each with no
 params, so every doctor it runs stays in main and offline. Registering refuses a doctor it
 could not run so: not S0, not in main, hidden or child-only, or a param with no default
@@ -6745,10 +6758,13 @@ was built (Task 21b)").
 
 Writing the tickets raised these questions; the owner accepted each answer.
 
-- **Trash and artifacts.** Trashing a document (or any artifact's item) sets the artifact's
-  status to `trashed`: it is hidden, its links stay, and restoring brings it back. When the
-  30 days end, `docs.gc` (run by Doctor and at console start) deletes the document and its
-  artifact; its outgoing links go with it and incoming ones become broken links.
+- **Trash and artifacts.** Trashing a document (or any artifact's item) archives its artifact, as
+  a trashed scope's is (`because` it is `gone`): it is hidden, its title is free, its links stay,
+  and restoring brings it back. The date it was trashed is in the `docs` catalog. When the 30 days
+  end, `docs.gc` deletes the document and its artifact; its outgoing links go with it and incoming
+  ones become broken links. `docs.doctor` only says how many wait for it, as a doctor changes
+  nothing unasked; the console runs `docs.gc` when it starts, once it has the documents' screens
+  (ticket 111).
 - **`[[name]]` resolution.** A name is looked up among documents first, then among every other
   type. When two artifacts of different types share it, the editor offers both and writes the
   chosen one as `[[type:name]]`. A mention stores the target's id, so renaming the target

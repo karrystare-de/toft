@@ -15,6 +15,7 @@ tickets build all of it, in the phases of the design's "Build order".
   `docs/agents/issue-tracker.md`). The breakdown was approved on 2026-12-17.
 - **Split on 2026-12-22 (owner):** 72, 78, 85 and 86 were each two pieces of work. They keep
   their numbers for the part other tickets wait for; the rest is 100 to 103, listed after them.
+  On 2026-12-23 ticket 51 was split the same way: its screens are 111.
 
 ## Phase 1: foundation
 
@@ -75,14 +76,15 @@ tickets build all of it, in the phases of the design's "Build order".
 | 48 | [Notebooks in the console](2026-12-14-toft-rebuild/48-notebooks-in-the-console.md) | 15, 46 | Screen 25: JupyterLab inside the console with the jobs sidebar. |
 | 49 | [The Storage and Doctor screen](2026-12-14-toft-rebuild/49-the-storage-and-doctor-screen.md) | 11, 46 | Screen 33: browse scopes and their files, storage usage and Doctor's findings. |
 | 50 | [The Projects and Runtimes screens](2026-12-14-toft-rebuild/50-the-projects-and-runtimes-screens.md) | 28, 39, 46, 47 | Screens 24 and 27: projects with status and their operations, runtimes with doctor and reset. |
-| 51 | [Documents](2026-12-14-toft-rebuild/51-documents.md) | 13, 46 | The `docs` plugin: documents of each kind from templates, autosaved drafts, a version on pause or close and named versions, diffs, 30-day trash and archive; screens 9 and 10 with a CodeMirror 6 editor. |
-| 52 | [Document search and mentions](2026-12-14-toft-rebuild/52-document-search-and-mentions.md) | 47, 51 | Full-text search over document text inside Ctrl+K; `[[ ]]` mentions (with `personal:` names) become `mentions` links, with backlinks. |
+| 51 | [Documents](2026-12-14-toft-rebuild/51-documents.md) | 13, 46 | The `docs` plugin: documents of each kind from templates, autosaved drafts, a version on pause or close and named versions, diffs, 30-day trash and archive. |
+| 111 | [The Knowledge home and the document page](2026-12-14-toft-rebuild/111-the-knowledge-home-and-the-document-page.md) | 46, 47, 51 | Screens 9 and 10 with a CodeMirror 6 editor. |
+| 52 | [Document search and mentions](2026-12-14-toft-rebuild/52-document-search-and-mentions.md) | 47, 51, 111 | Full-text search over document text inside Ctrl+K; `[[ ]]` mentions (with `personal:` names) become `mentions` links, with backlinks. |
 | 53 | [Library files](2026-12-14-toft-rebuild/53-library-files.md) | 51 | Files kept in the `library` scope as their own artifacts; screen 12. |
-| 54 | [The knowledge graph](2026-12-14-toft-rebuild/54-the-knowledge-graph.md) | 14, 51 | Screen 13: documents as circles and other artifacts as squares, with filters. |
-| 55 | [The daily log](2026-12-14-toft-rebuild/55-the-daily-log.md) | 51 | A log per day that offers to carry over open items from the most recent one; screen 11. |
+| 54 | [The knowledge graph](2026-12-14-toft-rebuild/54-the-knowledge-graph.md) | 14, 51, 111 | Screen 13: documents as circles and other artifacts as squares, with filters. |
+| 55 | [The daily log](2026-12-14-toft-rebuild/55-the-daily-log.md) | 51, 111 | A log per day that offers to carry over open items from the most recent one; screen 11. |
 | 56 | [Mockups: tasks, schedule, initiatives, templates, review queue](2026-12-14-toft-rebuild/56-mockups-tasks-schedule-initiatives-templates-review-queue.md) **(owner)** | none | Approved clickable mockups for screens 6, 7, 8, 14 and 15. |
 | 57 | [Tasks](2026-12-14-toft-rebuild/57-tasks.md) | 13, 46, 56 | The `work` plugin's tasks (status, due date, links) from the CLI and screen 6: board, list and task page. |
-| 58 | [The editor's full QoL](2026-12-14-toft-rebuild/58-the-editors-full-qol.md) | 51, 52, 54, 57 | Live preview and the rest of the design's "The editor". |
+| 58 | [The editor's full QoL](2026-12-14-toft-rebuild/58-the-editors-full-qol.md) | 51, 52, 54, 57, 111 | Live preview and the rest of the design's "The editor". |
 | 59 | [Quick capture and the inbox](2026-12-14-toft-rebuild/59-quick-capture-and-the-inbox.md) | 51, 53, 57 | Ctrl+Shift+Space and `toft capture` save a note, idea, link, task or file unsorted (global saves to personal); screen 2 sorts one or many at once, with Undo. |
 | 60 | [Today](2026-12-14-toft-rebuild/60-today.md) | 55, 57, 59 | Screen 1: tasks due or carried over, today's daily log, running jobs and recent failures. |
 | 61 | [Templates and the Review queue](2026-12-14-toft-rebuild/61-templates-and-the-review-queue.md) | 52, 56, 59 | Screen 14 edits document templates; screen 15 lists unsorted items, documents with open questions and items not looked at for a while. |
@@ -91,7 +93,7 @@ tickets build all of it, in the phases of the design's "Build order".
 
 | # | Ticket | Blocked by | What it delivers |
 |---|---|---|---|
-| 62 | [The design space](2026-12-14-toft-rebuild/62-the-design-space.md) | 51 | Designs from templates with their sections, live Mermaid diagrams, a baseline version and a review checklist; screens 16, 17 and 18. |
+| 62 | [The design space](2026-12-14-toft-rebuild/62-the-design-space.md) | 51, 111 | Designs from templates with their sections, live Mermaid diagrams, a baseline version and a review checklist; screens 16, 17 and 18. |
 | 63 | [Stages and starting a project from a design](2026-12-14-toft-rebuild/63-stages-and-starting-a-project-from-a-design.md) | 39, 57, 62 | Stage moves only warn ("Move anyway"); "Start a project" makes a project of the right kind linked by `implements`, moves the design to building, turns open questions into tasks and names the project in kebab case; `storage.context` writes the context package. |
 | 64 | [Initiatives](2026-12-14-toft-rebuild/64-initiatives.md) | 57 | Initiatives in `work` grouping tasks, designs and projects; screen 8. |
 | 65 | [The schedule](2026-12-14-toft-rebuild/65-the-schedule.md) | 56, 60 | The `schedule` plugin: entries with repeats and `.ics` import; screen 7; Today shows today's schedule. |

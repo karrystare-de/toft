@@ -42,19 +42,20 @@ Every command takes `--json`, and the shell completes artifact names (Tab after
 |---|---|
 | `id` | A ULID. A scope's artifact has its scope's id. |
 | `type` | One of the types its module declares (`ModuleSpec.artifact_types`); `toft artifacts types` lists them. Storage's are `scope`, `project` and `lake`. |
-| `kind` | What its module calls it within its type, if anything: a document's `note` or `design`. Only its module sets it, when it registers it. |
+| `kind` | What its module calls it within its type, if anything: a document's `note` or `design`. Only its module sets it, when it registers it or later. |
 | `module` | The module that registered it: its owner. |
 | `name` | Unique per type among active artifacts, in any case and Unicode form: kept in NFC and compared casefolded, so `Report` and `report` are one name, and so are `Straße` and `STRASSE`. An archived one frees its name. |
 | `made_in` | `main`, or the project scope it was made in: kept by the project's id and shown by its name now, so renaming the project never leaves it stale. |
 | `description`, `tags` | Text anyone at the level sets: `describe`, `tag`, `untag`. A tag may nest (`oracle/performance`); `find --tags oracle` finds it too. |
 | `classification` | How sensitive its data is; only its module sets it. |
-| `status` | `active`, `archived` or `superseded` (then `superseded_by` names the newer one). An archived one keeps why (`archived_because`): `chosen` (a person or a module archived it) or `gone` (its scope went to the trash). |
+| `status` | `active`, `archived` or `superseded` (then `superseded_by` names the newer one). An archived one keeps why (`archived_because`): `chosen` (a person or a module archived it) or `gone` (its scope or document went to the trash). |
 | `stage` | Where the work is: `captured`, `researching`, `designed`, `building`, `validated`, `reusable`, `in_use` or `archived`, in any order (`set_stage`). Optional; it moves with the status (see Stages). |
 | `unsorted` | It waits in the inbox, until `sort` takes it out. |
 | `created_at`, `updated_at` | In UTC. `find` lists the newest change first. |
 
-Only its module **registers, renames, removes or classifies** an artifact (a child call
-from that module); anyone else is `NOT_OWNER`, with the module's commands in the hint.
+Only its module **registers, updates, renames, removes or classifies** an artifact (a child
+call from that module; `update` gives it another kind, or says that what it stands for changed);
+anyone else is `NOT_OWNER`, with the module's commands in the hint.
 Everything else is open to anyone at the level. A module that finds its artifact by name and
 then renames it passes that name as `expected`: when another call renamed the artifact
 meanwhile, the rename is `ARTIFACT_RENAMED` and changes nothing. `remove` deletes the links an
@@ -105,9 +106,10 @@ shows beside its list.
 touched (its id); in a scope field, the last scope, project or lake (its name); in a
 project field (`storage run`, `test`, `git`...), the last project (its name); in a runtime
 field (`runtimes show`, `install`...), the last runtime made or changed (its name); in a
-query field (`query show`, `fetch-all`...), the last saved query (its name). An archived one
-counts too, and the operation refuses what it can't take: `storage trash @last` twice trashes
-the scope once, and the second call is `SCOPE_NOT_FOUND`. A read (`get`, `find`) touches
+query field (`query show`, `fetch-all`...), the last saved query (its name); in a document field
+(`docs show`, `save`...), the last document (its id, as an archived one may share its title). An
+archived one counts too, and the operation refuses what it can't take: `storage trash @last`
+twice trashes the scope once, and the second call is `SCOPE_NOT_FOUND`. A read (`get`, `find`) touches
 nothing, so it never moves `@last`. Each tenant has its own. `recent --of scope`
 (or `--of project`, `--of runtime`) lists what `@last` reads in that field.
 
@@ -155,8 +157,9 @@ toft --tenant acme artifacts search numbers --level personal --limit 5
 | `--stage STAGE` | That stage; another is `INVALID_PARAMS` with the closest. |
 | `--since`, `--before` | Those changed since or before an age (`2d`, `12h`) or a time (`2026-12-01`, `2026-12-01T09:30`, local unless it names a zone); with `--date created`, made since or before. |
 
-Filters combine, and every status is searched (the result says which). `--limit` keeps the
-first 20 unless you say otherwise. Empty text is `INVALID_PARAMS`, with an example. From a
+Filters combine, and every status is searched (the result says which). Only what is in the
+trash is left out, a scope or a document, until it is restored. `--limit` keeps the first 20
+unless you say otherwise. Empty text is `INVALID_PARAMS`, with an example. From a
 tenant, its matches and personal's are merged by rank, each ranked against its own level's
 artifacts, so the order across the two is close, not exact.
 
@@ -356,7 +359,7 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 
 | Code | When |
 |---|---|
-| `NOT_OWNER` | `register`, `rename`, `remove` or `set_classification` from anyone but the artifact's module. |
+| `NOT_OWNER` | `register`, `update`, `rename`, `remove` or `set_classification` from anyone but the artifact's module. |
 | `ARTIFACT_EXISTS` | An active artifact of that type has the name; the hint names it. |
 | `ARTIFACT_RENAMED` | `rename` of an artifact that has another name by now than the one `expected`. |
 | `ARTIFACT_NOT_FOUND`, `ARTIFACT_ID_AMBIGUOUS` | No artifact, or several, match; the hint has the closest name or the matches. |

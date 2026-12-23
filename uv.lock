@@ -7,6 +7,7 @@ members = [
     "toft",
     "toft-dataset",
     "toft-db",
+    "toft-docs",
     "toft-echo",
     "toft-files",
     "toft-httpapi",
@@ -3221,6 +3222,7 @@ all = [
     { name = "requests" },
     { name = "toft-dataset", extra = ["run"] },
     { name = "toft-db", extra = ["oracle", "postgres", "run"] },
+    { name = "toft-docs" },
     { name = "toft-files", extra = ["excel", "xml"] },
     { name = "toft-httpapi", extra = ["run"] },
     { name = "toft-kit" },
@@ -3242,6 +3244,7 @@ main = [
     { name = "requests" },
     { name = "toft-dataset" },
     { name = "toft-db" },
+    { name = "toft-docs" },
     { name = "toft-files" },
     { name = "toft-httpapi" },
     { name = "toft-kit" },
@@ -3285,6 +3288,8 @@ requires-dist = [
     { name = "toft-dataset", extras = ["run"], marker = "extra == 'all'", editable = "plugins/dataset" },
     { name = "toft-db", marker = "extra == 'main'", editable = "plugins/db" },
     { name = "toft-db", extras = ["oracle", "postgres", "run", "sqlite"], marker = "extra == 'all'", editable = "plugins/db" },
+    { name = "toft-docs", marker = "extra == 'main'", editable = "plugins/docs" },
+    { name = "toft-docs", extras = ["run"], marker = "extra == 'all'", editable = "plugins/docs" },
     { name = "toft-files", marker = "extra == 'main'", editable = "plugins/files" },
     { name = "toft-files", extras = ["excel", "run", "xml"], marker = "extra == 'all'", editable = "plugins/files" },
     { name = "toft-httpapi", marker = "extra == 'main'", editable = "plugins/httpapi" },
@@ -3368,6 +3373,18 @@ requires-dist = [
     { name = "toft", editable = "." },
 ]
 provides-extras = ["run", "oracle", "postgres", "sqlite"]
+
+[[package]]
+name = "toft-docs"
+version = "0.1.0"
+source = { editable = "plugins/docs" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "toft", editable = "." }]
+provides-extras = ["run"]
 
 [[package]]
 name = "toft-echo"

@@ -1,0 +1,151 @@
+"""`docs.doctor`, which `toft doctor` runs: what is out of step between a level's documents and
+their artifacts."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from functools import partial
+
+from toft.core.ages import stamp
+from toft.core.errors import HandlerError
+from toft.core.personal import from_tenant
+from toft.dispatch import Outcome, Request, refuse_changes
+from toft.dispatch.doctor import DoctorNote, Finding, of_personal, report_of
+from toft_docs import clock
+from toft_docs.base import DocsHandler
+from toft_docs.catalog import DocsCatalog
+from toft_docs.documents import (
+    EVERY,
+    REPAIR,
+    TRASH_DAYS,
+    UPGRADE,
+    Documents,
+    left_halfway,
+    past_restoring,
+)
+from toft_docs.kinds import KINDS, NOTE, kind_of
+from toft_docs.making import NewDocument, add_text, register
+from toft_docs.params import DOCUMENT, DoctorParams
+from toft_docs.unsaved import unsaved_texts
+
+
+class Doctor(DocsHandler):
+    """List what is out of step in the level's documents, each with its fix; --repair fixes it.
+
+    DOCUMENT_UNFINISHED: a document has no text, as making it stopped halfway; repair gives it
+    its kind's template. DOCUMENT_DAMAGED: a row holds what toft can't read, its kind's fields or
+    since when it is in the trash; repair makes it whole without them. DOCUMENT_UNREGISTERED: a
+    text's artifact is gone, and its title with it; repair lists it again as "Recovered document
+    ID". DOCUMENT_TRASH_STALE: a document in the trash is still listed as an artifact; repair
+    takes it out. DOCUMENT_TEXT_UNSAVED: what docs edit could not keep in a document is still in
+    its file, for you to open. From a tenant, also why personal's documents can't be read, such as
+    CATALOG_OUTDATED. A document past restoring is a note: docs gc deletes it."""
+
+    name = "docs.doctor"
+    params_cls = DoctorParams
+    safety_tier = "S0"
+    history_keys = ("found",)
+
+    def on_handle(self, request: Request[DoctorParams]) -> Outcome:
+        documents, repair = self.documents, request.params.repair
+        if repair:
+            refuse_changes(documents.tenant, self.name)
+        return report_of(self.findings(documents), repair=repair, notes=self.notes(documents))
+
+    def findings(self, documents: Documents) -> Iterator[Finding]:
+        found = self.context.dispatch(
+            "artifacts.find", type=DOCUMENT, status="all", wide=True, limit=EVERY,
+            level="tenant" if from_tenant(documents.tenant) else "personal",
+        )  # fmt: skip
+        artifacts = {one["id"]: one for one in found.report["artifacts"]}
+        catalog = documents.catalog()
+        ids, trashed, past, damaged = [], {}, set(), []
+        if catalog is not None:
+            with catalog:
+                ids, trashed = catalog.ids(), catalog.trashed()
+                past = set(catalog.trashed_before(past_restoring()))
+                damaged = catalog.damaged()
+        for id_ in sorted(artifacts.keys() - set(ids)):
+            if not left_halfway(artifacts[id_]["created_at"]):
+                continue
+            yield Finding(
+                "DOCUMENT_UNFINISHED",
+                f"the document {id_} has no text: making it stopped halfway",
+                REPAIR,
+                partial(add_text, documents, id_, kind_of(artifacts[id_]["kind"]).template),
+            )
+        for id_ in ids:
+            if id_ not in artifacts and id_ not in past:  # gc was half done with those
+                yield Finding(
+                    "DOCUMENT_UNREGISTERED",
+                    f"the document {id_} has its text, but no artifact, so nothing lists it",
+                    REPAIR,
+                    partial(recover, documents, id_, trashed=id_ in trashed),
+                )
+        for row in damaged:
+            damage = (  # what is wrong, what mends it
+                (row.fields, "its kind's fields", "the fields a new one has"),
+                (row.trashed_at, "since when it is in the trash", "30 days from now there"),
+            )
+            unread, instead = zip(*((what, fix) for bad, what, fix in damage if bad), strict=True)
+            yield Finding(
+                "DOCUMENT_DAMAGED",
+                f"the document {row.id} has a row toft can't read whole: " + " and ".join(unread),
+                f"{REPAIR} gives it {' and '.join(instead)}",
+                partial(mend, documents, row.id),
+            )
+        for id_ in trashed:
+            if id_ in artifacts and artifacts[id_]["status"] == "active":
+                yield Finding(
+                    "DOCUMENT_TRASH_STALE",
+                    f"the document {id_} is in the trash, but still listed as an artifact",
+                    REPAIR,
+                    partial(documents.hide, id_),
+                )
+        for path in unsaved_texts(self.context):
+            yield Finding(
+                "DOCUMENT_TEXT_UNSAVED",
+                "a text typed in docs edit, which its document could not take, is in a file",
+                f"Open {path}, and delete it when you have what you need.",
+            )
+        if from_tenant(documents.tenant):
+            yield from of_personal(DocsCatalog, UPGRADE, "documents")
+
+    @staticmethod
+    def notes(documents: Documents) -> list[DoctorNote]:
+        catalog = documents.catalog()
+        if catalog is None:
+            return []
+        with catalog:
+            past = len(catalog.trashed_before(past_restoring()))
+        if not past:
+            return []
+        return [
+            {
+                "code": "DOCUMENTS_PAST_RESTORING",
+                "message": f"{past} document(s) were deleted more than {TRASH_DAYS} days ago",
+                "hint": "Delete them for good: toft docs gc",
+            }
+        ]
+
+
+def mend(documents: Documents, id_: str) -> None:
+    with documents.to_write() as catalog, catalog.transaction():
+        catalog.mend(id_, stamp(clock.now()))
+
+
+def recover(documents: Documents, id_: str, *, trashed: bool) -> None:
+    """List a text whose artifact is gone again, under a new id: only storage's artifacts keep
+    an id they are given."""
+    title = f"Recovered document {id_}"
+    try:
+        to = register(documents, NewDocument(title=title, kind=KINDS[NOTE], text=""))
+    except HandlerError as exc:
+        if exc.code != "ARTIFACT_EXISTS":
+            raise
+        rows = documents.with_title(title)  # a repair that stopped halfway made it
+        to = next(r["id"] for r in rows if r["status"] == "active")
+    with documents.to_write() as catalog:
+        catalog.rekey(id_, to)
+    if trashed:
+        documents.hide(to)
