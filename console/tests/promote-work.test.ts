@@ -75,6 +75,8 @@ describe('what the owner changed', () => {
     ['all of it', 'a\nb', '', ['-1 a', '-2 b']],
     ['from nothing', '', 'a\nb', ['+1 a', '+2 b']],
     ['the last line end alone', 'a\nb', 'a\nb\n', []],
+    ['none of the lines between that stayed', '- ask ops@x.internal first\n\npassword: ‹password, covered›\n', '- ask its owner first\n\npassword: <from the vault>\n',
+      ['-1 - ask ops@x.internal first', '+1 - ask its owner first', '-3 password: ‹password, covered›', '+3 password: <from the vault>']],
     ['two on one line', 'one two three\n', 'ONE two THREE\n', ['-1 one two three', '+1 ONE two THREE']],
   ])('is shown in whole lines: %s', (_name, was, now, lines) => {
     expect(said(was, now).lines).toEqual(lines)

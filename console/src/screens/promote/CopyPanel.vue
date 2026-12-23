@@ -39,13 +39,15 @@ const typeLine = computed(() => [
 
 const text = useTemplateRef('text')
 const showLine = (finding: Finding) => text.value?.show(finding)
+const heading = useTemplateRef('heading')
+defineExpose({ heading })
 </script>
 
 <template>
   <div class="copy">
     <div class="row">
       <div class="grow">
-        <h2 class="copy-name" :class="{ mono: !isTitle(thing.type) }">{{ visible(thing.name) }}</h2>
+        <h2 ref="heading" class="copy-name" tabindex="-1" :class="{ mono: !isTitle(thing.type) }">{{ visible(thing.name) }}</h2>
         <div class="muted small">{{ visible(typeLine) }}</div>
       </div>
       <!-- one button for both, so the focus stays on it -->

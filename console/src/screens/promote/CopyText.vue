@@ -98,8 +98,8 @@ defineExpose({ show })
 
 <template>
   <section ref="page" class="card flush" aria-label="The copy">
-    <div class="card-head row">
-      <div class="segments grow" role="group" aria-label="What to show">
+    <div class="card-head row apart">
+      <div class="segments" role="group" aria-label="What to show">
         <KeyButton alike look="segment" :current="view === 'copy'" @press="look('copy')">The copy</KeyButton>
         <KeyButton alike look="segment" :current="view === 'changes'" @press="look('changes')">{{ isChanged(work, id) ? 'What you changed' : 'Nothing changed yet' }}</KeyButton>
       </div>

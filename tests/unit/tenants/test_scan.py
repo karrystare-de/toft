@@ -168,6 +168,23 @@ def test_what_only_looks_like_an_address_is_left(text: str) -> None:
     assert found(text) == []
 
 
+@pytest.mark.parametrize("instead", ["the server", "its source", "another word", "db.example"])
+@pytest.mark.parametrize(
+    "place",
+    [
+        'HOST = "{}"',
+        "server={}",
+        "(HOST = {})",
+        '{{"host": "{}"}}',
+        "pg://{}/x",
+        "\\\\{}\\x",
+        "{}:1521",
+    ],
+)
+def test_the_words_put_in_an_address_s_place_are_not_found_again(place: str, instead: str) -> None:
+    assert found(place.format(instead)) == found(place.format(instead), code=True) == []
+
+
 @pytest.mark.parametrize(
     "text",
     [

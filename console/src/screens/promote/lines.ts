@@ -117,6 +117,17 @@ export function changedLines(was: string, now: string): { lines: ChangedLine[]; 
     while (a < b && c < d && old.at(b - 1) === next.at(d - 1)) { b -= 1; d -= 1 }
     removed += b - a
     added += d - c
+    // changes near each other come as one: as many lines on both sides were changed one by one
+    while (b - a === d - c && a < b) {
+      const same = (at: number) => old.at(a + at) === next.at(c + at)
+      let many = 1
+      while (a + many < b && !same(many)) many += 1
+      say('-', old, a, a + many)
+      say('+', next, c, c + many)
+      while (a + many < b && same(many)) { many += 1; removed -= 1; added -= 1 }
+      a += many
+      c += many
+    }
     say('-', old, a, b)
     say('+', next, c, d)
   }

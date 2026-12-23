@@ -106,8 +106,11 @@ _BARE = re.compile(
     rf"|(?<!\\)\\\\(?P<unc>{_NAME})\\(?!\\)|(?<!\\)\\\\\\\\(?P<escaped>{_NAME})\\\\(?!\\)",
     re.IGNORECASE,
 )
-# what stands for any host, or for none
-_NO_NAME = _names("localhost host hostname server name none null true false str string")
+# what stands for any host or for none, and words that begin a text: `HOST = "the server"`
+_NO_NAME = _names(
+    "localhost host hostname server name none null true false str string "
+    "the a an this that another any some no my our your its their"
+)
 _SCHEMES_OF_NONE = re.compile(r"\b(?:file|sqlite|memory|data)://\Z", re.IGNORECASE)
 _COMMENT = re.compile(r"#|//|--|^[ \t]*\*")
 _LOOK_BACK = 300  # of a line, to tell a quoted name in code

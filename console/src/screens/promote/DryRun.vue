@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The dry run: what would be copied, what was found in it, and each copy to change or to leave
 // out, until nothing is open and the copies can be confirmed.
-import { computed } from 'vue'
+import { computed, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -28,6 +28,14 @@ const cannot = computed(() => {
   if (is === 'out') return 'Everything is left out'
   return is === 'stale' ? 'Scan again first' : is === 'clean' ? null : 'Something is still open'
 })
+
+// a scan takes away what was found, and leaving a thing out its fields, with the focus in them
+const [verdictBox, panel] = [useTemplateRef('verdictBox'), useTemplateRef('panel')]
+watch(work, (is, was) => {
+  if (document.activeElement !== document.body) return
+  const to = is.scan === was.scan ? panel.value?.heading : verdictBox.value
+  to?.focus({ preventScroll: true })
+}, { flush: 'post' })
 
 /** What each is, in a word: what the last scan found, or that it was changed since. */
 function pillOf({ id }: Thing): { word: string; look: string } {
@@ -64,7 +72,7 @@ function pillOf({ id }: Thing): { word: string; look: string } {
       </template>
     </ErrorBox>
     <template v-if="work.scan">
-      <div class="card verdict" :class="`is-${verdict.is}`">
+      <div ref="verdictBox" class="card verdict" tabindex="-1" :class="`is-${verdict.is}`">
         <span class="pill">{{ said.word }}</span>
         <span class="grow" role="status"><b>{{ said.head }}</b> {{ said.text }}</span>
         <span class="row">
@@ -87,7 +95,7 @@ function pillOf({ id }: Thing): { word: string; look: string } {
           </div>
           <RouterLink class="small" :to="pageIn(level, 'promote')">Pick others</RouterLink>
         </div>
-        <CopyPanel v-if="shown" :promote="promote" :thing="shown" />
+        <CopyPanel v-if="shown" ref="panel" :promote="promote" :thing="shown" />
       </div>
       <p class="muted small">
         <template v-if="work.scan.runId">The dry run is a run of {{ name }}: <RouterLink :to="pageIn(level, 'runs', work.scan.runId)">open it</RouterLink>.
