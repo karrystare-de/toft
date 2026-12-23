@@ -8,7 +8,7 @@ the CLI and from the Storage, Doctor and backups screen (screen 33).
 
 **Blocked by:** 49 The Storage and Doctor screen
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Backup (`toft-backup`)", "Settled when it was built (Task 17b)", "`TOFT_HOME`",
 "Screens", "Console QoL"
