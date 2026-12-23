@@ -190,6 +190,16 @@ def test_a_page_that_waited_for_no_answer_is_still_the_writer_after_a_rename(s, 
     assert late.report["kept"] is False and text(s, written) == "see [[Sales]] and so"
 
 
+def test_a_link_that_would_name_another_document_stays_as_it_is(s):
+    orders, other = new(s, "Orders"), new(s, "Plan#Set up")
+    a, b = new(s, "A", "see [[Orders#Set up]]"), new(s, "B", "[[Orders]], [[Orders#Set up]]")
+    for dry_run in (True, False):
+        assert changed(rename(s, "Orders", "Plan", dry_run=dry_run)) == {"B": 1}
+    assert text(s, a) == "see [[Orders#Set up]]" and text(s, b) == "[[Plan]], [[Orders#Set up]]"
+    assert links(s, a) == links(s, b) == [orders] and other != orders
+    assert ok(s.dispatch("docs.doctor"))["found"] == 0
+
+
 def test_a_link_that_would_get_too_long_to_be_one_stays_as_it_is(s):
     orders = new(s, "Orders")
     long = f"see [[Orders#{'h' * (LONGEST - 20)}]]"

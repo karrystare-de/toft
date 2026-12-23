@@ -198,6 +198,9 @@ describe('saved views', () => {
     expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual({ type: 'scope', tags: 'orders,q3', sort: '-name', columns: 'kind,tags' })
     expect(chip(page, 'mine').getAttribute('aria-current')).toBe('true')
     expect(chip(page, 'mine').getAttribute('aria-pressed')).toBeNull() // pressing it again takes nothing back
+    const steps = window.history.length
+    await page.click(chip(page, 'mine'))
+    expect(window.history.length).toBe(steps) // and is no step
   })
   it('one with words of its own opens with them, and puts them in no address', async () => {
     const words = view('found', { filter: { text: 'zebra', name: 'cross*', type: 'scope', level: 'all' }, pinned: true })
