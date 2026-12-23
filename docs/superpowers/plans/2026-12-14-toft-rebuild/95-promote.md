@@ -49,3 +49,13 @@ QoL"
       screen records no run.
 - [ ] Matches the approved mockup (ticket 93).
 - [ ] The tenants README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-23, approved with the mockups (ticket 93): the scan looks for the tenant's own name
+  (its name and its display name) as well as its word list, in any case and inside longer words; a
+  name that personal has already is refused until the copy is given another; what a promoted query
+  or pipeline names is not copied, and the dry run warns of each; a credential that was found is
+  covered in the editor, and its text never reaches the page.
+- 2026-12-23: an archived tenant can still be promoted from. Nothing else may change in one, and
+  the promote is recorded in its history: say how that fits `TENANT_ARCHIVED`.
