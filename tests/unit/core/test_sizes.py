@@ -6,7 +6,7 @@ import io
 
 import pytest
 
-from toft.core.sizes import Progress, human_size
+from toft.core.sizes import Progress, human_size, watched
 
 
 @pytest.mark.parametrize(
@@ -70,3 +70,23 @@ def test_progress_of_nothing_is_done():
     progress = Progress(0, stream=out, clock=iter(range(100)).__next__)
     progress.add(0)
     assert out.getvalue() == "copying 0 B of 0 B (100%)\n"
+
+
+def test_whoever_watches_a_call_is_told_of_every_copy_in_it_off_a_terminal_too():
+    told: list[tuple[int, int]] = []
+    with watched(lambda done, total: told.append((done, total))):
+        inside = Progress(10, stream=io.StringIO())
+        inside.add(4)
+        inside.add(6)
+    Progress(99, stream=io.StringIO()).add(1)  # after it: nobody watches
+
+    assert told == [(4, 10), (10, 10)]
+
+
+def test_a_watch_ends_with_its_block_also_when_the_call_fails():
+    told: list[tuple[int, int]] = []
+    with pytest.raises(OSError), watched(lambda *seen: told.append(seen)):
+        raise OSError
+    Progress(9, stream=io.StringIO()).add(1)
+
+    assert told == []

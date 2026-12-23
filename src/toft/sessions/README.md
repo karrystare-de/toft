@@ -237,6 +237,10 @@ so does changing the environment, for the cursors its old handlers held. A sessi
 process dies with a cursor open leaves its run `running`; finishing that session ends it
 `interrupted`.
 
+A restore (`toft backup restore`) leaves `temp/` alone, so the restored level keeps today's
+sessions and jobs, whose locks and temp scopes are there. A job that ran when the backup was
+made runs no more, and is not brought back.
+
 ## Jobs
 
 A one-shot runtime call is a job, and outlives the kernel that started it: restart the

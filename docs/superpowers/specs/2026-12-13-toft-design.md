@@ -3030,7 +3030,7 @@ to select which package to install")*.
 | transfer | `transfer[sftp]` (paramiko) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | mail | `mail` (pyarrow), `mail[owa]` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | toolkit | `toolkit` (none), `toolkit[<kit>]` (that kit's dependencies) | kits whose dependencies main lacks | list, show, bundle, verify, cache, doctor, and kits whose dependencies main has | `toolkit` | none |
-| backup | none | none | create, list, restore, prune | none | none |
+| backup | none | none | create, list, restore, prune, delete, doctor | none | none |
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | `docs` (none) | none | new, add, list, show, edit, draft, save, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; later search, library and context | DocsCatalog; `library` | document, library_file |
@@ -3631,7 +3631,8 @@ person using it.
   (`context.dispatch("vault.import", blob, ...)`, `Request.value`), not a `data` param, as
   `vault.export` gives them back as its value: a value is never a param, so no run, log or
   repr ever holds it, and a value from a top-level call is refused (`INVALID_PARAMS`: a
-  person names a file). Backup (ticket 35) passes export's value to import.
+  person names a file). *(ticket 79:)* Backup's restore does not import: it passes export's
+  value to `vault.restore_secrets` (see "The restore path").
   Exactly one of `path` and `data` (`INVALID_PARAMS` with the hint `--path FILE`); a missing
   file is `FILE_NOT_FOUND`, one that can't be read `IMPORT_NOT_READ` (RESOURCE, naming the
   file and the error's type). `path` is `ask` and asked first. `passphrase` is optional,
@@ -3683,7 +3684,8 @@ person using it.
   can't restore a backup, whose catalogs already hold every profile (every name would be a
   conflict). Backup's restore copies the catalogs back (`vault.sqlite` and `artifacts.sqlite`
   with the rest, so each profile's row and artifact return with its id), then passes the
-  export's bytes and passphrase to a child-only vault operation, built in Task 35. It writes
+  export's bytes and passphrase to a child-only vault operation, `vault.restore_secrets`
+  *(built in ticket 79)*. It writes
   each entry's secret under the entry's `id` when an active profile has that id, and reports
   the rest: an entry whose id no active profile has, and a profile that needs a secret no
   entry gives.
@@ -6605,7 +6607,7 @@ whatever ends it.
   |---|---|---|
   | 1. look | the backup's manifest; the passphrase opens its secrets; the keyring works; nobody has the level open | the level untouched |
   | 2. stage | copies the backup into `restore/new/`, each file's SHA-256 checked; each catalog passes `integrity_check` and is migrated to this toft by its module's own class | the level untouched; the next restore clears the stage |
-  | 3. close | `journal.json` (`closed`); then looks again who has the level open; takes over from today's catalogs what describes `temp/`; exports today's secrets into `replaced/<name>/` under the same passphrase | the old level: the next call removes the journal |
+  | 3. close | `journal.json` (`closed`); then looks again who has the level open; exports today's secrets into `replaced/<name>/` under the same passphrase; takes over into the stage what today's catalogs say of `temp/` | the old level: the next call removes the journal |
   | 4. move | `journal.json` (`moving`, with every rename to come), then the renames: today's `catalogs/` and `files/` to `replaced/<name>/`, the new ones to their places, then the package store back to its place | the new level: the next call makes the renames that are left |
   | 5. secrets | `journal.json` (`moved`); each secret back under its profile's id | the new level: the next call says its secrets are not back |
   | 6. open | removes the journal | the new level |
@@ -6625,7 +6627,9 @@ whatever ends it.
   `temp/sessions/` is held), a job whose worker runs, a call that runs in any process, and a
   JupyterLab server are `LEVEL_IN_USE`, each named with what ends it. The look comes after
   the level is closed, so nothing slips in behind it. The console restores with its own
-  session for the level; its other calls there wait.
+  session for the level; its other calls there wait (see "the console's Backups"). To open the
+  level again after `sessions.sqlite` itself was damaged, move that file aside first, as
+  `CATALOG_CORRUPT` says: no session opens on a damaged one, so none can restore.
 - **What describes `temp/` stays today's.** `temp/` is left alone, so the rows about it must
   match it: the trash and the temp scopes (storage), the sessions and their running jobs
   (sessions). Each catalog class says so itself (`Catalog.carry_over(today)`), on the staged
@@ -6653,10 +6657,46 @@ whatever ends it.
   passphrase). It puts a secret back under its id when an active profile has that id, and
   reports the entries with no such profile and the profiles left without a secret. A keyring
   entry no restored profile has stays: the replaced level's profile still finds it.
+- **The passphrase of a dry run** is optional: what is there can be listed without it. One that
+  is given is tried, so a wrong one is found before the restore.
 - **On another machine** nothing differs: the profiles come back with their ids, and the
   secrets under them. Runtimes are rebuilt from `runtime.toml` when they are next used.
 - **A power cut** is not a kill: catalogs, manifests and journals are flushed to disk, other
   files only by the system. A file it cost is found by its SHA-256 when it is restored.
+
+### Settled when it was built (ticket 79): where the code is
+
+- **Folders are core's.** A plugin builds no path and reads none of a tenant's own folders
+  (`scripts/architecture.py`), and a backup is about nothing else. *(call:)* So core has
+  `level_copy` (copies files and catalogs out of a level and back), `level_swap` (the renames,
+  their journal, and what every access settles) and `level_backup` (what a backup is: its
+  folder, its manifest, `Level`, which lists, makes, stages and deletes them). The plugin says
+  who may, in which order, with which secrets, and what is reported. A rule that lets one
+  plugin at the folders was the other way: the next plugin would ask for it too.
+- **An operation can need the level to itself** (`Handler.needs_level_alone`): the operation
+  still looks itself, whoever calls it; this only tells the console to step aside.
+
+### Settled when it was built (ticket 79): the console's Backups
+
+- **The tab** lists the level's backups, and makes, restores, prunes and deletes them. Each
+  button makes a dry run, shows what it says in two lists, and only then the operation's own
+  form below it: the passphrase, and the question an S2 operation asks. What the dry run was
+  about can't be changed in that form. A dry run that fails, or that finds nothing to do, has
+  no form.
+- **Against the mockup** *(call)*: the restore's text said that what was made since is lost; it
+  is kept as a replaced level, so it says that, the table marks such a level, and it can be
+  deleted there, as prune never does. The mockup's panel is a box over the page, as every
+  other form of the console is.
+- **A restore runs in the level's own session** *(call)*. The console keeps a session open for
+  each level, and starts a form's call in another, which would find the first in its way.
+  Closing the first and opening it again was the other option: any page that polls would open
+  it again half way. The call is made by the level's one thread instead, sizes that are being
+  counted there are dropped, and what else is asked of the level is `LEVEL_BUSY` after two
+  seconds, not thirty: a browser has six connections to a site, and the other levels need them.
+  How the restore goes is answered without the session.
+- **How far it is** (bytes copied, of how many) shows on the page while it runs, for any call
+  that has a `Progress` (`core.sizes.watched`).
+- **Undo** after "Back up now" deletes that backup (`backup.delete`), as the mockup has it.
 
 ## Notebooks *(owner)*
 
@@ -6757,8 +6797,7 @@ viewer and a data grid.
 - **Safety and admin:** 30 Vault, 31 Promote, 32 Tenants and settings (each tenant's promote
   word list, which can be read only in that tenant; the global schedule always shows tenants as
   busy-only), 33 Storage, Doctor and
-  backups (browse scopes and their files, storage usage, Doctor's findings, backups; until
-  ticket 79 adds the backups, the console calls it "Storage and Doctor").
+  backups (browse scopes and their files, storage usage, Doctor's findings, backups).
 - **Global:** 34 Global schedule and metrics.
 
 The clickable mockups of each batch are linked from the PR that adds this design. They are

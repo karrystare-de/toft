@@ -34,5 +34,80 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 ## Notes
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-- (none yet)
+- A backup is one level (a tenant, or personal) in a folder of its own outside `TOFT_HOME`:
+  its catalogs, its files, and its secrets encrypted with a passphrase you type.
+
+  ```sh
+  toft --tenant acme backup create --dry-run     # what it would copy, and how much
+  toft --tenant acme backup create               # asks for a passphrase twice, hidden
+  toft --tenant acme backup list                 # newest first; --json too
+  toft --tenant acme backup restore acme-2026-12-23T0805 --dry-run
+  toft --tenant acme backup restore acme-2026-12-23T0805
+  toft --tenant acme backup prune                # keeps the newest 10
+  toft --tenant acme backup delete acme-2026-12-23T0805
+  ```
+
+  With `--tenant personal` it is personal's. The console has the same on its page Storage,
+  Doctor and backups. **Keep the passphrase somewhere safe:** toft keeps it nowhere, and
+  without it no backup can be restored.
+
+- **Where backups go.** `~/.toft-backups`, or the folder `TOFT_BACKUP_DIR` names; from Python,
+  `BackupConfig(dir=..., keep_last=10)`. A folder inside a git worktree is refused
+  (`PATH_IN_SOURCE_TREE`), and so is one inside `TOFT_HOME`. A backup is not encrypted but for
+  its secrets: whoever can read the folder reads the level's data. A backup on the same disk
+  as toft does not outlive that disk: name a folder on another one.
+- **What is in it.** `backup.json` (what it holds), `catalogs/`, `files/`, `files.jsonl` (each
+  file with its SHA-256) and `secrets.tftvault`, an export like `toft vault export` writes.
+  Left out is what is made again or thrown away: runtimes (each `runtime.toml` is kept, and the
+  runtime is built from it when it is next used), the package store, temp scopes, the trash
+  and logs, and `.venv`, `node_modules` and `__pycache__` in a project. So what lies in the
+  trash is not in a backup.
+- **While you work.** A backup can be made while sessions are open and jobs run. A file that is
+  written meanwhile is read again, three times at most. What can't be copied (another program
+  locks it, it is a link) is a `BACKUP_LEFT_OUT` warning that names it, the call is
+  `partial`, and `list` shows the backup as not whole. A damaged catalog stops the backup
+  (`CATALOG_CORRUPT`), as a copy of it would restore nothing.
+- **A restore puts the whole level back** as the backup has it, and needs the level to itself:
+  another session, a running job, a call in another terminal or JupyterLab is `LEVEL_IN_USE`,
+  naming what is in the way. It copies the backup beside the level first, each file held to
+  its SHA-256, and then swaps the folders. Killed at any moment, it leaves the level as it
+  was or as the backup has it: the next toft call undoes or finishes it, and says so.
+- **Nothing is lost by it.** The level as it was before stays, as a backup marked `replaced`,
+  with the passphrase you gave; what you made since the backup is in there. Restore that one
+  to go back. It takes room until you delete it (`toft backup delete NAME`): `prune` never
+  touches one.
+- **What a restore leaves alone:** the trash, temp scopes and open sessions are today's. Runs
+  that ran when the backup was made show as `interrupted`. The tenant list is no part of a
+  level: `toft tenant create NAME` first, for a tenant that is gone. An archived tenant's
+  backups can be listed, and nothing else.
+- **Secrets** go back into the keyring under their profiles' ids. The report names those of no
+  profile (`no_profile`) and the profiles left without one (`needs_secret`; `toft vault edit
+  NAME --secret -` gives it again). When the keyring refuses one, the call is `partial`
+  (`RESTORE_UNFINISHED` until you run it again). A profile made after the backup leaves its
+  keyring entry behind, as the replaced level still needs it. Deleting that level does not
+  take it out of the keyring either.
+- **On another machine,** or into another `TOFT_HOME`: point `TOFT_BACKUP_DIR` at the folder,
+  make the tenant with the same name, and restore. A backup made elsewhere shows as `elsewhere`,
+  and `prune` leaves it to the machine that made it. One made by a newer toft is
+  `BACKUP_TOO_NEW`; an older one's catalogs are brought up to date.
+- **`toft backup doctor`** (part of `toft doctor`) finds a folder that is no place for backups, a
+  restore whose secrets are not all back, a backup that can't be read, and what a backup that
+  was cut short left behind (`BACKUP_LEFTOVER`: the next `create` or `prune` removes it).
+
+| Code | What to do |
+|---|---|
+| `EXPORT_NOT_DECRYPTED` | Another passphrase. Nothing was restored: type the one the backup was made with. |
+| `LEVEL_IN_USE` | Close what the message names, then restore again. Nothing was changed. |
+| `LEVEL_BEING_RESTORED`, `RESTORE_RUNNING` | A restore of this level runs. Wait for it to end. |
+| `LEVEL_HALF_RESTORED` | A restore was cut short, and a program has a file of the level open: close it, then run any command. |
+| `BACKUP_DAMAGED` | A file of the backup is not as it was written. Nothing was restored: take another backup. |
+| `BACKUP_OF_ANOTHER_LEVEL` | A backup goes back only into the level it was made of. |
+| `DISK_FULL` | A restore needs room for the backup beside the level as it is. |
+| `BACKUP_IN_USE` | A program has a file of the backup open: close it, then delete again. |
+| `CATALOG_OF_NO_MODULE` | The backup has a plugin's catalog, and the plugin isn't installed. It is back; install the plugin to use it. |
+
+- `src/toft_backup/`: `handlers.py` (create, list, prune, delete), `restoring.py`,
+  `holders.py` (who has the level open), `doctor.py`. The folder work is core's: `level_backup`,
+  `level_copy` and `level_swap` ([core](../../src/toft/core/README.md)), since a plugin builds no
+  path.
 <!-- notes: end -->

@@ -44,7 +44,7 @@ Python keyword). Every command takes `--json`.
 | `import --path FILE` | S1 | Read an export back, in this tenant or another. |
 | `doctor` | S0 | Test that the profiles are healthy; `toft doctor` runs it with every module's doctor. |
 
-`resolve`, `secret` and `secret_env` are hidden and child-only (`CHILD_ONLY` at the top
+`resolve`, `secret`, `secret_env` and `restore_secrets` are hidden and child-only (`CHILD_ONLY` at the top
 level, and through the session's own `session_call` too: only a module's handler asks them),
 and run history keeps none of their report: the planner and storage ask them. `resolve`
 gives a profile's platform, settings, connector values, classification, environment and
@@ -225,7 +225,10 @@ known-answer test (`tests/unit/vault/test_portable.py`) pins the bytes.
 The document is JSON: `format` `toft.vault.profiles`, `schema_version` 2, `exported_at`, and
 `profiles`, each with `id`, `name`, `platform`, `environment`, `settings`,
 `connector`, `classification`, `secret` (null for none) and `needs_secret`. The `id` is for a
-backup's restore, which puts each secret back under the profile's id; `vault import` adds new
+backup's restore, which puts each secret back under the profile's id
+(`vault.restore_secrets`, for the backup module alone, `NOT_FOR_CALLER` for another: it reports
+the entries whose profile is not there, `no_profile`, and the profiles left without a secret);
+`vault import` adds new
 profiles with new ids and ignores it. A reader ignores fields it does not know and refuses
 other schema versions. `cryptography` (main's extra) is imported only when a file is sealed
 or opened.
@@ -250,6 +253,7 @@ says how the store is, also when no profile has a secret and that is no finding.
 
 - `handlers.py`: the profile operations, `test`, `platforms` and the child-only answers.
 - `exports.py`: `export` and `import`; `portable.py`: the envelope and the document.
+- `restoring.py`: `restore_secrets`, a step of `toft backup restore`.
 - `doctor.py`: `vault.doctor`.
 - `profiles.py`: the rules of a profile (name, settings, environment, variables).
 - `catalog.py`: `Profile`, the one type of a profile; `catalogs/vault.sqlite`, one row per

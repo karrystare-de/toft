@@ -162,7 +162,11 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   with comes from the server beside the form (`values`, `again`), and only what was changed or given
   again goes back. A screen that offers an operation of its own uses a `CallBox`: the form over the
   page, `filled` with what the page knows, and `then` once the call has ended (the Storage screen's
-  Mark, Trash and fixes).
+  Mark, Trash and fixes). One that shows first what the call would do puts that in the box's slot,
+  `waits` until it is there, and is `fixed`: what the slot is about can't be changed below it
+  (`screens/storage/BackupPlan.vue`). `act` is its button's word; `says` and `undo` its notice's;
+  `see` is told how the call goes, also once the page is gone. `make` (`search/started.ts`) makes a
+  call that needs no form, such as an undo.
 - **What is typed in a run form is not for the browser to remember**: its fields have
   `autocomplete="one-time-code"`. With `off`, Edge writes the text to its profile all the same.
 - **A secret is typed in a `HiddenInput`** (`screens/search/`), and goes nowhere but the request's
