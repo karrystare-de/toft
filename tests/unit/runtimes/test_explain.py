@@ -6,6 +6,7 @@ Ported from debox 1291f13: tests/unit/runtimes/test_explain.py."""
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import json
 from dataclasses import dataclass, field
@@ -25,6 +26,7 @@ from toft.dispatch import (
     Dispatcher,
     Handler,
     ModuleSpec,
+    NullRunStore,
     Outcome,
     Request,
     connector_schema_handler,
@@ -345,6 +347,40 @@ def test_explain_says_when_the_call_would_stop(make_x, storage):
     res = explain(d, "fakedb.query", QUERY)
     assert ok(res)["would"].startswith("stop: RUNTIME_BEING_REMOVED: ")
     assert [w.code for w in res.warnings] == ["RUNTIME_BEING_REMOVED"]
+
+
+def test_explain_says_that_an_archived_tenant_makes_no_runtime(storage, tenant, make_x):
+    gone = dataclasses.replace(tenant, archived=True)
+    with Dispatcher(gone, {}, NullRunStore()) as d:
+        for spec in (fake_storage(storage), RUNTIMES, ARTIFACTS, RUNS, VAULT, FAKEDB):
+            d.register(spec)
+
+        def says() -> list[str]:
+            call = {"operation": "fakedb.inner", "params": {"profile": "p"}}
+            res = d.read("runtimes.explain", **call)
+            assert ok(res)["would"].startswith("stop: TENANT_ARCHIVED: ") is bool(res.warnings)
+            assert {(w.code, w.hint) for w in res.warnings} <= {
+                ("TENANT_ARCHIVED", "toft tenant unarchive acme")
+            }
+            return [w.message for w in res.warnings]
+
+        assert says() == [
+            "there is no runtime for it yet, and tenant 'acme' is archived: none can be made"
+        ]
+        assert not gone.catalog_path("runtimes").exists()  # nor does a look make its catalog
+        add_runtime(storage, "default", "fakedb")
+        assert says() == [
+            f"runtime default lacks {NEEDED}, and tenant 'acme' is archived: "
+            "nothing can be installed"
+        ]
+        with RuntimeCatalog.for_tenant(acme()) as cat:
+            cat.update("default", status="building")
+        assert says() == [
+            "runtime default has to be rebuilt first, and tenant 'acme' is archived: "
+            "nothing in it can be changed"
+        ]
+        add_runtime(storage, "ready", NEEDED)
+        assert says() == []
 
 
 def test_explaining_a_dry_run_lists_no_writes_and_no_secret(x):

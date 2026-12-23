@@ -30,6 +30,7 @@ from tornado.httpserver import HTTPServer
 from tornado.web import Application, RequestHandler, stream_request_body
 
 from toft import __version__
+from toft.console.cursors import Cursors, OpenIn
 from toft.console.doctors import Doctors
 from toft.console.guard import HERE, Guard, Refusal
 from toft.console.leaving import Leaving
@@ -38,6 +39,7 @@ from toft.console.levels import (
     OpenCommands,
     OpenSession,
     bug,
+    problem_shown,
     stopping,
 )
 from toft.console.pages import Pages
@@ -160,6 +162,7 @@ class Console:
         open_session: OpenSession,
         open_reader: OpenSession,
         open_passing: OpenSession,
+        open_in: OpenIn,
         open_commands: OpenCommands,
         pages: Pages,
         selected: str | None = None,
@@ -178,6 +181,7 @@ class Console:
         waits = {"busy_s": limits.busy_s, "alone_s": limits.alone_s}
         self.levels = Levels(open_session, open_reader, open_commands, **waits)
         self.starts = Starts(open_session)
+        self.cursors = Cursors(open_in)
         self.sizes = Sizes(open_reader)
         self.doctors = Doctors(open_passing, open_commands)
         self.environment = environment  # what every session of it was given, else None
@@ -257,7 +261,7 @@ class Console:
         self._socket.close()
         by = time.monotonic() + self.limits.close_s
         tidy = [] if self.tidy is None else [self.tidy]
-        beside = (self.starts, self.sizes, self.doctors, *tidy)
+        beside = (self.cursors, self.starts, self.sizes, self.doctors, *tidy)
         for one in beside:
             one.stop()
         self.levels.close(self.limits.close_s)
@@ -266,9 +270,11 @@ class Console:
 
     @contextmanager
     def _held(self, level: str) -> Iterator[None]:
-        """The level is one call's alone: what the console does by itself opens no session there."""
+        """The level is one call's alone: what the console does by itself opens no session there,
+        and a cursor that waits for its page is closed."""
         tidied = nullcontext() if self.tidy is None else self.tidy.held()
         with self.leaving.held(level), tidied:
+            self.cursors.give_way(level)
             yield
 
     def place(self, level: str) -> Place:
@@ -277,6 +283,7 @@ class Console:
             self._open_reader,
             lambda: self.levels.worker(level),
             self.starts,
+            self.cursors,
             self.sizes,
             self.doctors,
             self.environment,
@@ -548,12 +555,13 @@ class _Handler(RequestHandler):
         self, level: str | None, route: Route, named: dict[str, str]
     ) -> dict[str, Any]:
         """What `route` answers of `level`, or of the tenants themselves."""
-        given = await self._given(route)
-        if level is not None and route.beside is not None:
-            told = route.beside(self.console.place(level), named)
+        work = self._work(level, route, named, await self._given(route))
+        if route.beside:
+            return work(None)
+        if level is not None and route.meanwhile is not None:
+            told = route.meanwhile(self.console.place(level), named)
             if told is not None:
                 return {**told, "warnings": []}
-        work = self._work(level, route, named, given)
         levels = self.console.levels
         if level is None:
             return await levels.command(work)
@@ -592,7 +600,7 @@ class _Handler(RequestHandler):
             # what is about the levels themselves is no level's: it asks for nothing of its place
             asked = kind(session, named, given, console.place(level or PERSONAL))
             report = route.answer(asked)
-            return {**report, "warnings": [_shown(w) for w in asked.warnings]}
+            return {**report, "warnings": [problem_shown(w) for w in asked.warnings]}
 
         return work
 
@@ -638,14 +646,16 @@ class _Handler(RequestHandler):
     async def _refuse(self, refusal: Refusal) -> None:
         self.set_status(403)
         if self.request.path.startswith(API):
-            await self._send(json.dumps({"error": _shown(refusal)}).encode(), "application/json")
+            await self._send(
+                json.dumps({"error": problem_shown(refusal)}).encode(), "application/json"
+            )
         else:
             page = f"<!doctype html><title>toft</title><p>{refusal.message}. {refusal.hint}</p>"
             await self._send(page.encode(), "text/html")
 
     async def _fail(self, exc: HandlerError) -> None:
         status = STATUS_OF_CODE.get(exc.code) or STATUS.get(exc.category, 500)
-        await self._json(status, {"error": _shown(exc)})
+        await self._json(status, {"error": problem_shown(exc)})
 
     async def _json(self, status: int, body: Mapping[str, Any]) -> None:
         self.set_status(status)
@@ -670,7 +680,7 @@ class _Handler(RequestHandler):
         exc = (kwargs.get("exc_info") or (None, None))[1]
         failure = WRONG_METHOD if status_code == 405 else bug(exc)
         self.set_header("Content-Type", "application/json; charset=utf-8")
-        self.finish(json.dumps({"error": _shown(failure)}))
+        self.finish(json.dumps({"error": problem_shown(failure)}))
 
     def log_exception(self, *exc_info: Any) -> None:
         """Nothing: Tornado would write the request's address and the error's text."""
@@ -692,10 +702,6 @@ def _refuse_unknown(given: Mapping[str, Any], takes: Sequence[str]) -> None:
         "the request gives a name this address does not take",
         f"It takes: {', '.join(takes) or 'none'}.",
     )
-
-
-def _shown(problem: Issue | HandlerError | Refusal) -> dict[str, Any]:
-    return {"code": problem.code, "message": problem.message, "hint": problem.hint}
 
 
 def _readable(value: Any) -> Any:

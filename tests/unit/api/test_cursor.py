@@ -231,6 +231,19 @@ def test_ctrl_c_in_a_batch_records_the_cursor_cancelled_and_drops_its_effects(s,
     cur.close()  # it is gone: closing does nothing
 
 
+def test_a_session_told_to_stop_drops_its_cursors_with_their_effects(stored_runs):
+    """From another thread (`Session.interrupt`), between two batches."""
+    with inline_session(modules=(TALLY,)) as s:
+        stepped, left = (s.tally.fetch_many(n=9, size=2, register=str(i)) for i in (1, 2))
+        s.interrupt()
+        with pytest.raises(KeyboardInterrupt):
+            stepped.fetch_many()
+        s.close()  # raises nothing: nobody pressed Ctrl-C
+    for cur in (stepped, left):
+        assert stored_runs.of(cur.run_id)["status"] == "cancelled"
+        assert stored_runs.children(cur.run_id, "artifacts.register") == []
+
+
 def test_a_with_block_closes_the_cursor_and_its_own_error_is_not_hidden(s, stored_runs):
     with s.echo.fetch_many(n=25, size=10) as cur:
         cur.fetch_one()

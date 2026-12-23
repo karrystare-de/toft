@@ -301,5 +301,5 @@ ROUTES = (
     Route("GET", "commands/{operation}", form),
     Route("GET", "commands/{operation}/names", names, takes=("field", "typed", "given")),
     Route("POST", "commands/{operation}/start", start, takes=("params", "once", "confirmed")),
-    Route("GET", "started/{started_id}", started, beside=going),
+    Route("GET", "started/{started_id}", started, meanwhile=going),
 )

@@ -80,9 +80,10 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   then back up again. A job that still runs is not named.
 - **A restore puts the whole level back** as the backup has it, and needs the level to itself:
   another session, a job that runs or waits as above, a call in another terminal or JupyterLab is
-  `LEVEL_IN_USE`, naming what is in the way. It copies the backup beside the level first, each file held to
-  its SHA-256, and then swaps the folders. Killed at any moment, it leaves the level as it
-  was or as the backup has it: the next toft call undoes or finishes it, and says so.
+  `LEVEL_IN_USE`, naming what is in the way. So is an open console, for a restore in a terminal:
+  restore on its Backups page, or stop it. A restore copies the backup beside the level first,
+  each file held to its SHA-256, and then swaps the folders. Killed at any moment, it leaves the
+  level as it was or as the backup has it: the next toft call undoes or finishes it, and says so.
 - **Nothing is lost by it.** The level as it was before stays, as a backup marked `replaced`,
   with the passphrase you gave; what you made since the backup is in there. Restore that one
   to go back. It takes room until you delete it (`toft backup delete NAME`): `prune` never

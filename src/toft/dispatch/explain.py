@@ -68,6 +68,7 @@ class Explain(Handler):
 
     params_cls = ExplainParams
     safety_tier = "S0"
+    reads_only = True
     # not `runtime`: that would put explains among `runtimes show`'s recent runs
     history_keys = ("operation", "runs_in")
 

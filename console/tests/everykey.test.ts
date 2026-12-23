@@ -72,6 +72,14 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
     at: `artifacts/personal%3AA`,
     answers: { '/api/levels/acme/artifacts/personal%3AA': personal },
   },
+  queries: {
+    at: 'queries?tag=sales',
+    answers: { '/api/levels/acme/queries': { ...REAL.queries.library, found: 120 } },
+  },
+  'queries/:name': {
+    at: 'queries/orders?rev=1',
+    answers: { '/api/levels/acme/query/orders': REAL.queries.earlier },
+  },
   tenants: { at: 'tenants', answers: { '/api/tenants': REAL.tenants } },
   'tenants/:name': {
     at: 'tenants/acme?new=yes',

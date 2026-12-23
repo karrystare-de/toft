@@ -84,8 +84,6 @@ const wants = computed(() => {
   if (props.field.kind === 'pairs') return 'KEY=VALUE'
   return props.field.default === null ? '' : `default: ${visible(props.field.default)}`
 })
-// `one-time-code`: a bind value must not be on the disk, and Edge keeps what is typed in a field
-// (its profile's `Web Data`), also with `autocomplete=off`; what is typed once it leaves alone
 const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-problem`] : [])].join(' '))
 </script>
 
@@ -109,11 +107,11 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
         <div v-for="(text, at) in texts" :key="at" class="row tight">
           <HiddenInput v-if="field.secret" :id="`${id}-${at}`" :value="text" :label="field.name" :described-by="describedBy" :invalid="!!problem" :placeholder="dropped && wants" @set="set(at, $event)" />
           <textarea
-            v-else-if="long || text.includes('\n')" :id="`${id}-${at}`" :value="text" rows="4" autocomplete="one-time-code" spellcheck="false" :aria-describedby="describedBy" :aria-invalid="!!problem"
+            v-else-if="long || text.includes('\n')" :id="`${id}-${at}`" :value="text" rows="4" autocomplete="one-time-code" form="nowhere" spellcheck="false" :aria-describedby="describedBy" :aria-invalid="!!problem"
             @input="set(at, ($event.target as HTMLTextAreaElement).value)"
           />
           <input
-            v-else :id="`${id}-${at}`" type="text" :value="text" autocomplete="one-time-code" spellcheck="false" :placeholder="wants" :list="field.names ? `${id}-names` : undefined"
+            v-else :id="`${id}-${at}`" type="text" :value="text" autocomplete="one-time-code" form="nowhere" spellcheck="false" :placeholder="wants" :list="field.names ? `${id}-names` : undefined"
             :aria-describedby="describedBy" :aria-invalid="!!problem" :aria-label="at ? `${field.name}, value ${at + 1}` : undefined"
             @focus="suggest(text)" @input="typing($event, at)" @paste="pasted($event, at)" @keydown.shift.enter.exact="newLine($event, at)"
           >

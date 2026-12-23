@@ -4,8 +4,10 @@ restore")."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import os
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import HandlerContext, Request
@@ -48,15 +50,7 @@ def _sessions_and_jobs(context: HandlerContext) -> Iterator[Holder]:
     listed = context.read("sessions.list", check=False)
     known = {s["token"]: s for s in listed.report["sessions"]} if listed.ok else {}
     for token in sorted(held):
-        session = known.get(token)
-        if session is None:
-            what = f"session {token}"
-        else:
-            notebook = f" of notebook {session['notebook']}" if session["notebook"] else ""
-            what = f"session {token}{notebook} (process {session['pid']})"
-        yield Holder(
-            what, "Close each session where it runs: s.close(), or stop its kernel or program."
-        )
+        yield _session(token, known.get(token))
     for session in known.values():
         for job in session["jobs"]:
             if job["worker"] != "gone":
@@ -72,6 +66,22 @@ def _sessions_and_jobs(context: HandlerContext) -> Iterator[Holder]:
             f"Let a session put in place what the job made: toft --tenant "
             f"{context.tenant.name}{where} sessions list.",
         )
+
+
+def _session(token: str, record: Mapping[str, Any] | None) -> Holder:
+    """An open session by its `sessions.list` record; None when no record of it could be read."""
+    fix = "Close each session where it runs: s.close(), or stop its kernel or program."
+    if record is None:
+        return Holder(f"session {token}", fix)
+    process = f"(process {record['pid']})"
+    if record["opened_by"] != "console":
+        notebook = f" of notebook {record['notebook']}" if record["notebook"] else ""
+        return Holder(f"session {token}{notebook} {process}", fix)
+    if record["pid"] == os.getpid():  # this restore is the console's too
+        fix = "Wait for what the console runs there, or cancel it on the page that started it."
+    else:
+        fix = "Restore on the console's own Backups page, or stop the console where it runs."
+    return Holder(f"the console's session {token} {process}", fix)
 
 
 def _calls(context: HandlerContext, request: Request) -> Iterator[Holder]:

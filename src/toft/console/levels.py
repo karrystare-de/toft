@@ -56,6 +56,24 @@ def bug(exc: BaseException | None) -> HandlerError:
     )
 
 
+class Problem(Protocol):
+    """An `Issue`, an error of toft's, a refused request."""
+
+    @property
+    def code(self) -> str: ...
+
+    @property
+    def message(self) -> str: ...
+
+    @property
+    def hint(self) -> str | None: ...
+
+
+def problem_shown(problem: Problem) -> dict[str, Any]:
+    """`problem` as a page reads it."""
+    return {"code": problem.code, "message": problem.message, "hint": problem.hint}
+
+
 class Reads(Protocol):
     def read(self, operation: str, /, **params: Any) -> ExecutionResult: ...
 

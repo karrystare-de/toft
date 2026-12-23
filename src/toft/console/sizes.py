@@ -14,7 +14,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
-from toft.console.levels import LevelSession, OpenSession, Worker, bug
+from toft.console.levels import LevelSession, OpenSession, Worker, bug, problem_shown
 from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
@@ -176,5 +176,5 @@ def shown(size: Size | None) -> dict[str, Any]:
     if size is None:
         return {"bytes": None, "sized_at": None, "size_problem": None}
     problem = size.problem
-    said = problem and {"code": problem.code, "message": problem.message, "hint": problem.hint}
+    said = problem and problem_shown(problem)
     return {"bytes": size.bytes, "sized_at": size.at, "size_problem": said}

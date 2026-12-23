@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import difflib
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -15,7 +15,7 @@ from toft.core.checkout import checkout, not_a_checkout
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.shell import word
-from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
+from toft.runtimes.catalog import RuntimeRow
 from toft.runtimes.names import ARTIFACT_TYPE, usable
 from toft.runtimes.processors import Processors, processors_in
 
@@ -52,10 +52,11 @@ def failure_code(exc: BaseException) -> str:
     return "UNEXPECTED_ERROR" if isinstance(exc, Exception) else "INTERRUPTED"
 
 
-def not_found(cat: RuntimeCatalog, name: str) -> HandlerError:
-    """RUNTIME_NOT_FOUND, with the closest runtime's name (`DEV` finds `dev`). The name given
-    is repeated only when it follows the name rule, so it holds nothing but its characters."""
-    near = difflib.get_close_matches(name.strip().lower(), cat.names(), n=1)
+def not_found(names: Iterable[str], name: str) -> HandlerError:
+    """RUNTIME_NOT_FOUND, with the closest of the runtimes' `names` (`DEV` finds `dev`). The name
+    given is repeated only when it follows the name rule, so it holds nothing but its
+    characters."""
+    near = difflib.get_close_matches(name.strip().lower(), list(names), n=1)
     make = f"toft runtimes create {name if usable(name) else 'NAME'}"
     return HandlerError(
         ErrorCategory.NOT_FOUND,

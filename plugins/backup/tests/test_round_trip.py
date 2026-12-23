@@ -2,9 +2,25 @@
 
 from __future__ import annotations
 
+import json
+import sqlite3
+from contextlib import closing
+from hashlib import sha256
+
 import pyarrow as pa
 
-from .conftest import PASSPHRASE, SECRET, back_up, failed, level, ok, restore, tree, write
+from .conftest import (
+    PASSPHRASE,
+    SECRET,
+    back_up,
+    failed,
+    level,
+    ok,
+    place,
+    restore,
+    tree,
+    write,
+)
 
 
 def test_the_level_is_as_it_was_its_secrets_back(filled, secrets):
@@ -80,6 +96,47 @@ def test_tasks_come_back_as_they_were_and_no_later_change_can_be_undone(filled):
     # and it goes on from there: done once more, it makes its next one
     ok(filled.dispatch("work.set_status", status="done", tasks=[task]))
     assert len(tasks()) == 2
+
+
+def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
+    """Its run history has no index by operation, and its queries' revisions say nothing of what
+    each changed: both came with the console's Queries screen."""
+    query = {"name": "orders", "engine": "sqlite"}
+    ok(filled.dispatch("query.save", sql="SELECT 1", **query))
+    name = back_up(filled)
+    ok(filled.dispatch("query.save", sql="SELECT 2", **query))
+    older = {
+        "runs": ["DROP INDEX runs_by_operation"],
+        "query": [
+            f"ALTER TABLE revisions DROP COLUMN {c}" for c in ("added", "removed", "changed")
+        ],
+    }
+    manifest = json.loads((place() / name / "backup.json").read_bytes())
+    versions = {}
+    for catalog in manifest["catalogs"]:
+        if (steps := older.get(catalog["name"])) is not None:
+            versions[catalog["name"]] = catalog["version"]
+            path = place() / name / "catalogs" / f"{catalog['name']}.sqlite"
+            with closing(sqlite3.connect(path)) as con, con:
+                for step in steps:
+                    con.execute(step)
+                con.execute(f"PRAGMA user_version = {catalog['version'] - 1}")
+            catalog |= {
+                "version": catalog["version"] - 1,
+                "sha256": sha256(path.read_bytes()).hexdigest(),
+            }
+    (place() / name / "backup.json").write_text(json.dumps(manifest), "utf-8")
+    ok(restore(filled, name))
+    assert ok(filled.dispatch("query.show", name="orders"))["sql"] == "SELECT 1"
+    saved = ok(filled.dispatch("query.save", sql="SELECT 1\nFROM t", **query))
+    assert saved["rev"] == 2
+    assert set(versions) == set(older)
+    for catalog, version in versions.items():
+        with closing(sqlite3.connect(level() / "catalogs" / f"{catalog}.sqlite")) as con:
+            assert con.execute("PRAGMA user_version").fetchone() == (version,)
+            if catalog == "runs":
+                found = con.execute("SELECT name FROM sqlite_schema WHERE type = 'index'")
+                assert ("runs_by_operation",) in found.fetchall()
 
 
 def test_a_table_dropped_since_comes_out_of_the_trash_with_its_note_and_contract(s):

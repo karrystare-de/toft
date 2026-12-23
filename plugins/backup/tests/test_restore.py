@@ -4,11 +4,13 @@ it reports, and a level that is damaged or was made elsewhere."""
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sqlite3
 import sys
 import threading
 from contextlib import closing
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,6 +19,7 @@ from toft.core import level_backup
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome
+from toft.session import Session
 from toft.testing import MemorySecrets, add_profile, inline_session
 
 from .conftest import (
@@ -204,6 +207,21 @@ def test_another_open_session_is_named_and_nothing_changes(filled, name):
         assert [w.code for w in dry.warnings] == ["LEVEL_IN_USE"] and dry.report["files"] == 2
         unchanged(before)
     ok(restore(filled, name))
+
+
+@pytest.mark.parametrize(
+    ("mine", "fix"), [(True, "on the page that started it"), (False, "own Backups page")]
+)
+def test_an_open_console_is_told_apart_from_a_program(filled, name, monkeypatch, mine, fix):
+    """Its owner sees a browser, and no session to close: one that restores there looks at the
+    page whose call runs, one in a terminal at the console."""
+    if not mine:
+        elsewhere = SimpleNamespace(getpid=lambda: os.getpid() + 1)
+        monkeypatch.setattr("toft_backup.holders.os", elsewhere)
+    with Session("t", opened_by="console") as console:
+        error = failed(restore(filled, name), "LEVEL_IN_USE")
+    assert f"the console's session {console.token}" in error.message
+    assert fix in error.hint and "s.close()" not in error.hint
 
 
 def test_a_session_that_comes_in_while_it_stages_stops_it(filled, name, monkeypatch):
