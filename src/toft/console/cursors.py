@@ -4,18 +4,23 @@ The page holds an id; the console holds the cursor, in a session and a thread of
 batch, or a cursor left open, holds back no other request of its level. The thread opens it, gives
 each batch as text (`toft.console.rows`), waits until the page asks for the next one, and closes it
 for the first of these: its rows ran out, the owner closed it, its page was left, nobody asked for
-rows for `LOOK_S`, or the console stops. What waits for a batch is interrupted
-(`Session.interrupt`), as Ctrl-C in a terminal does.
+rows for a while, or the console stops. What waits for a batch is interrupted (`Session.interrupt`),
+as Ctrl-C in a terminal does.
+
+A page says that it goes, but a browser that crashes says nothing. So one watch looks at the clock
+for all of them (`Times`): a page that is there asks how its cursor goes, and one that asks nothing
+for long enough has left.
 
 What is kept of the rows is in this process's memory only: the last batch until its page has it,
 and the whole text of the cells that were cut, up to `WHOLE_MAX` characters. Both go when the page
-is left, or `LOOK_S` after the last look at them."""
+is left, or as long after the last look at them as a cursor stays open for one."""
 
 from __future__ import annotations
 
 import threading
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from toft.console.levels import LevelSession, bug, stopping
@@ -26,9 +31,20 @@ from toft.core.ids import new_id
 from toft.core.terminal import unattended
 
 AT_ONCE = 8  # open at once in the console: each has a session, and most a worker
-LOOK_S = 600.0  # without a request for rows, and a cursor closes
-TICK_S = 5.0  # how often a cursor looks at the clock: one that slept with the computer wakes late
 WHOLE_MAX = 32 * 1024 * 1024  # characters of cut cells kept whole, for a cursor
+
+
+@dataclass(frozen=True)
+class Times:
+    """After how many seconds a cursor ends by itself, and how often the clock is looked at."""
+
+    look_s: float = 600.0  # without a request for rows
+    # Without a word from its page, counted in ticks, so the time a computer slept is none. An open
+    # page asks every 15 s, and once a minute in a tab that is not looked at.
+    silent_s: float = 150.0
+    asleep_s: float = 600.0  # the same, with a batch on its way: a browser lets a hidden tab sleep
+    tick_s: float = 5.0
+
 
 type State = Literal["opening", "open", "reading", "closing", "ended"]
 # how a cursor ended: its rows ran out, the owner closed it or cancelled a batch, its page was left,
@@ -59,15 +75,14 @@ class Cursor:
         operation: str,
         params: Mapping[str, Any],
         *,
-        look_s: float,
-        tick_s: float,
+        times: Times,
         wall: Callable[[], float],
         gone: Callable[[Cursor], None],
     ) -> None:
         self.level, self.id = level, new_id()
         self._open_session, self._operation = open_session, operation
         self._params: Mapping[str, Any] = params  # until the call is made
-        self._look_s, self._tick_s, self._wall, self._gone = look_s, tick_s, wall, gone
+        self._times, self._wall, self._gone = times, wall, gone
         self._changed = threading.Condition()
         self._session: CursorSession | None = None
         self._state: State = "opening"
@@ -81,6 +96,7 @@ class Cursor:
         self._whole: dict[tuple[int, int, int], str] = {}  # by batch, row and column, in order
         self._whole_size = 0
         self._looked = (0.0, 0.0)
+        self._quiet = 0  # ticks since its page last asked anything
         self._thread = threading.Thread(
             target=self._run, name=f"toft-console-{level}-cursor", daemon=True
         )
@@ -103,6 +119,7 @@ class Cursor:
         """How it goes, for a page that has the batches up to `have`: the next one too, once it
         is there. No request for rows: a page left open does not keep its cursor."""
         with self._changed:
+            self._quiet = 0
             self._has(have)
             batch = self._batch
             return {
@@ -142,6 +159,24 @@ class Cursor:
         if waits and session is not None:
             session.interrupt()
 
+    def tick(self) -> None:
+        """End it when its time has come. The console's watch does this, every `tick_s`."""
+        with self._changed:
+            self._quiet += 1
+            if (why := self._due()) is not None:
+                self.end(why)
+
+    def _due(self) -> How | None:
+        """Why its time has come; None while it has not."""
+        silent = self._quiet * self._times.tick_s
+        if self._state in ("opening", "reading"):
+            return "left" if silent >= self._times.asleep_s else None
+        if self._state == "open" and not self._unseen():
+            return "left" if silent >= self._times.silent_s else None
+        if self._state == "ended":  # its page asks nothing more, but its rows are looked at
+            return "left" if self._unseen() else None
+        return "idle" if self._state == "open" else None
+
     def cell(self, batch: int, row: int, column: int) -> str:
         """The whole text of a cell that was cut."""
         with self._changed:
@@ -161,12 +196,12 @@ class Cursor:
             self._batch = None
 
     def _look(self) -> None:
-        self._looked = (time.monotonic(), self._wall())
+        self._looked, self._quiet = (time.monotonic(), self._wall()), 0
 
     def _unseen(self) -> bool:
         """Whether nobody asked it for rows for so long, by the process's clock or the wall's."""
         by, wall = self._looked
-        return max(time.monotonic() - by, self._wall() - wall) >= self._look_s
+        return max(time.monotonic() - by, self._wall() - wall) >= self._times.look_s
 
     def _let_go(self) -> None:
         self._batch, self._whole, self._whole_size = None, {}, 0
@@ -186,8 +221,8 @@ class Cursor:
             self._state, self._how, self._error = "ended", how, error
             self._look()
             self._changed.notify_all()
-            while self._why != "left" and not self._unseen():  # its rows can still be looked at
-                self._changed.wait(self._tick_s)
+            while self._why != "left":  # its rows can still be looked at
+                self._changed.wait()
             self._let_go()
         self._gone(self)
 
@@ -255,10 +290,7 @@ class Cursor:
         """Wait for the page: None when it asks for the next batch, else why the cursor closes."""
         with self._changed:
             while self._state == "open" and self._why is None:
-                if self._unseen():
-                    self._why = "idle"
-                    break
-                self._changed.wait(self._tick_s)
+                self._changed.wait()
             if self._why is None:
                 return None
             self._state = "closing"
@@ -281,14 +313,14 @@ class Cursors:
         self,
         open_session: OpenIn,
         *,
-        look_s: float = LOOK_S,
-        tick_s: float = TICK_S,
+        times: Times = Times(),  # noqa: B008 -- it is frozen
         wall: Callable[[], float] = time.time,
     ) -> None:
         self._open_session = open_session
-        self._limits: dict[str, Any] = {"look_s": look_s, "tick_s": tick_s, "wall": wall}
+        self._times, self._wall = times, wall
         self._lock = threading.Lock()
         self._kept: dict[tuple[str, str], Cursor] = {}  # by its level and `once`
+        self._watched = False
         self._closed = False
 
     @property
@@ -314,18 +346,36 @@ class Cursors:
                     "TOO_MANY_CURSORS",
                     f"{AT_ONCE} cursors are open in the console, so this one was not opened",
                     "Close one, or leave the page it is on: each also closes after "
-                    f"{LOOK_S / 60:.0f} minutes without a look.",
+                    f"{self._times.look_s / 60:.0f} minutes without a look.",
                 )
             cursor = self._kept[level, once] = Cursor(
                 level,
                 lambda: self._open_session(level, environment),
                 operation,
                 params,
+                times=self._times,
+                wall=self._wall,
                 gone=self._forget,
-                **self._limits,
             )
             cursor.start()
+            if not self._watched:
+                self._watched = True
+                threading.Thread(
+                    target=self._watch, name="toft-console-cursors", daemon=True
+                ).start()
             return cursor.id
+
+    def _watch(self) -> None:
+        """Look at the clock for every cursor, as long as there is one."""
+        while True:
+            time.sleep(self._times.tick_s)
+            with self._lock:
+                kept = list(self._kept.values())
+                if not kept:
+                    self._watched = False
+                    return
+            for cursor in kept:
+                cursor.tick()
 
     def of(self, level: str, cursor_id: str) -> Cursor:
         """The cursor of `level` with this id."""
@@ -336,7 +386,8 @@ class Cursors:
                 ErrorCategory.NOT_FOUND,
                 "ROWS_NOT_FOUND",
                 "the console no longer holds these rows",
-                "Run it again. The run it was is in Runs and jobs.",
+                "Run it again: the rows go when their page is left, and when its tab sleeps for "
+                "long. The run it was is in Runs and jobs.",
             )
         return found[0]
 

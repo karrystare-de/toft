@@ -15,7 +15,7 @@ import pyarrow as pa
 import pytest
 
 from toft.console import cursors as module
-from toft.console.cursors import AT_ONCE, Cursors
+from toft.console.cursors import AT_ONCE, Cursors, Times
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
@@ -102,7 +102,8 @@ class Held:
     def __init__(self, *sources: Source, **limits: Any) -> None:
         self.sources = iter(sources)
         self.opened: list[tuple[str, str | None]] = []
-        self.cursors = Cursors(self._open, **limits)
+        clock = {"wall": limits.pop("wall")} if "wall" in limits else {}
+        self.cursors = Cursors(self._open, times=Times(**limits), **clock)
 
     def _open(self, level: str, environment: str | None) -> Any:
         self.opened.append((level, environment))
@@ -290,6 +291,53 @@ def test_a_computer_that_slept_past_the_limit_closes_it_as_it_wakes(hold):
     held.when(id_, "open")
     clock[0] += 3600
     assert held.when(id_, "ended")["how"] == "idle"
+
+
+def test_a_page_that_goes_without_a_word_is_taken_to_have_left_once_it_asks_nothing(hold):
+    """A browser that crashes, or ends a page without telling it. A page that is there asks how
+    its cursor goes at least once a minute."""
+    source = Source([1], [2])
+    held = hold(source, silent_s=0.2, tick_s=0.01)
+    id_ = held.start()
+    held.when(id_, "open")
+    by = time.monotonic() + 0.6  # three times the limit
+    while time.monotonic() < by:
+        assert held.at(id_)["state"] == "open"
+        time.sleep(0.01)
+    until(lambda: source.closed)  # asked nothing more
+    assert source.steps == ["open", "close"]
+    until(lambda: not held.cursors.kept)
+    with pytest.raises(HandlerError) as caught:
+        held.at(id_)
+    assert "sleeps" in (caught.value.hint or "")  # what a page that wakes up is told
+
+
+@pytest.mark.parametrize("batch", [1, 2])
+def test_a_batch_on_its_way_to_a_silent_page_is_stopped_but_later(hold, batch):
+    """A browser may let the tab of a long query sleep, so silence says less there."""
+    source = Source([1], [2], held=batch == 1)
+    held = hold(source, silent_s=0.02, asleep_s=0.4, tick_s=0.01)
+    id_ = held.start()
+    if batch == 2:
+        held.when(id_, "open")
+        source.go.clear()
+        held.cursors.of("acme", id_).next(after=1)
+    assert source.waiting.wait(WAIT_S)
+    assert not source.interrupted.wait(0.15)  # far past the time a cursor that waits has
+    assert source.interrupted.wait(WAIT_S)
+    until(lambda: source.closed)
+    until(lambda: not held.cursors.kept)
+
+
+def test_a_computer_that_slept_says_nothing_of_its_pages(hold):
+    clock = [1_000.0]
+    source = Source([1], [2])
+    held = hold(source, silent_s=150, tick_s=0.01, wall=lambda: clock[0])
+    id_ = held.start()
+    held.when(id_, "open")
+    clock[0] += 300  # it slept for longer than a page may say nothing
+    time.sleep(0.1)
+    assert held.at(id_)["state"] == "open"
 
 
 def test_a_failed_batch_ends_it_with_the_error_and_keeps_what_came(hold):

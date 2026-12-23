@@ -1,7 +1,8 @@
 // The rows of a run, from a cursor that the console's server holds: this page has its id. It asks
 // for the next batch when its reader does, and says that it goes when they leave; the server
-// closes the cursor for either, and by itself ten minutes after the last batch was asked for.
-import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue'
+// closes the cursor for either, and by itself ten minutes after the last batch was asked for, or
+// once this page asks nothing more.
+import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { failureOf, get, inLevel, type Issue, post, sayLast } from '../../api'
 import type { BegunRows, Cell, Column, Told } from './shapes'
 
@@ -148,22 +149,32 @@ export function useRows(level: () => string, left: () => void) {
     const now = shown.value
     if (!now) return false
     const was = live.value
-    sayLast(at('end'), { why: 'left' })
+    if (now.how !== 'left') sayLast(at('end'), { why: 'left' })
     shown.value = null
     return was
   }
-  // a closed tab, a reload, another address: `pagehide` is the last a page hears. It may be shown
-  // again as it was (the browser's back): its rows are still here, and its cursor is not
+  // A closed tab, a reload, another address. The page may be shown again as it was (the browser's
+  // back): its rows are still here, and its cursor is not.
   function hidden(): void {
     const now = shown.value
     leave()
     if (now) shown.value = now.state === 'ended' ? now : { ...now, state: 'ended', how: 'left' }
   }
+  // Edge ends a page now and then without a `pagehide`, so it is said at `beforeunload` already,
+  // unless the browser asks: its reader may stay then. What makes it ask has a listener too, so
+  // the one here is put behind them all.
+  const last = (event: Event) => { if (!event.defaultPrevented) hidden() }
+  const goes = () => window.addEventListener('beforeunload', last, { once: true })
+  const unwatch = watch(live, (on) => {
+    if (on) window.addEventListener('beforeunload', goes, { capture: true })
+    else window.removeEventListener('beforeunload', goes, { capture: true })
+  }, { flush: 'sync' })
   onMounted(() => window.addEventListener('pagehide', hidden))
   onBeforeUnmount(() => {
     gone = true
     window.removeEventListener('pagehide', hidden)
     if (leave()) left()
+    unwatch()
   })
   return { shown, live, start, next, end, whole }
 }

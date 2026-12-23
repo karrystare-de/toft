@@ -6729,16 +6729,21 @@ once the owner has turned to something else.
 - **Who closes it.** Whichever comes first:
   - the rows run out;
   - the owner presses Close, or runs the query again (the page closes the cursor it had);
-  - the page is left: another screen, query, revision or level, a closed tab or browser, a
-    reload. The page says so as it goes (`keepalive`, so that the request outlives it);
-  - ten minutes pass without a request for rows (`LOOK_S`). Asking how it goes is no such
+  - the page is left: another screen, query or level, a closed tab or browser, a
+    reload. The page says so as it goes (`keepalive`, so that the request outlives it), at
+    `beforeunload` already when nothing makes the browser ask first: Edge ends a page that goes to
+    another site without a `pagehide` now and then;
+  - its page asks nothing any more, after a browser that crashed or lost the last word. An open
+    page asks how its cursor goes every 15 seconds, and once a minute at least in a tab that is
+    not looked at, so 150 seconds of silence close a cursor that waits. One that has a batch on
+    its way gets ten minutes, as a browser may let the hidden tab of a long query sleep. Silence
+    is counted while the console runs: the time a computer slept is none *(call)*;
+  - ten minutes pass without a request for rows. Asking how it goes is no such
     request, so a page left open does not keep its cursor. The time is the clock's and not the
     process's, so a computer that slept through it closes the cursor as it wakes. The page says
     "closed after 10 minutes without a look; run it again";
   - the console stops: it closes them with its sessions. When it is killed, the cursor's worker
     ends with it, as any cursor's does ("Cursors").
-
-  A browser that crashes, or a network that takes the page's last word, leaves the ten minutes.
 - **Cancel** stops a batch that is on its way, the first one too, as Ctrl-C in a terminal does:
   `Session.interrupt()` makes the wait for the worker end in another thread, the worker is
   killed, and the run is recorded as cancelled. It is for a session that has no other use, as

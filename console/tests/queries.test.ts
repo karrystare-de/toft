@@ -409,6 +409,19 @@ it('a closed tab lets the cursor go, in a request that outlives the page', async
   await settled()
   expect(page.text).toContain('The cursor closed when you left the page.')
 })
+it('a page that goes says so before the browser may end it, but not while the browser asks to stay', async () => {
+  const goes = () => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented }
+  const { page } = await runs()
+  const ends = () => page.of('/end', 'POST').map(({ body }) => body)
+  await write(page, 'SELECT 1')
+  expect([goes(), ends()]).toEqual([true, []]) // it may stay, with its rows
+  await page.press('Alt+X')
+  expect([goes(), ends()]).toEqual([false, [{ why: 'left' }]])
+  window.dispatchEvent(new Event('pagehide'))
+  expect(ends()).toHaveLength(1)
+  await settled()
+  expect(page.text).toContain('The cursor closed when you left the page.') // it stayed after all
+})
 it('a run whose answer comes after its reader left is let go', async () => {
   let answer: (said: object) => void = () => undefined
   const page = await edit({ [`POST ${ONE}/rows`]: () => new Promise((done) => { answer = done }), [`POST ${CURSOR}/end`]: {} })
