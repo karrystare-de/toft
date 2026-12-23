@@ -11,6 +11,8 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft_docs.writing import too_large
 
+MARK = "\ufeff"  # the byte order mark, as a character
+
 
 @dataclass(frozen=True)
 class FileText:
@@ -21,9 +23,10 @@ class FileText:
     data: bytes
 
 
-def read(file: OutsidePath | ScopedPath, most: int) -> FileText:
+def read(file: OutsidePath | ScopedPath, most: int, *, was: str = "") -> FileText:
     """The file's text, at most `most` bytes. FILE_NOT_UTF8 for another encoding: read as UTF-8,
-    or as a guess, it would be kept as another text."""
+    or as a guess, it would be kept as another text. `was`: the text it held before someone
+    edited it. A byte order mark that text starts with, or a NUL it holds, is the text's own."""
     try:
         if not file.is_file():
             raise HandlerError(
@@ -40,14 +43,14 @@ def read(file: OutsidePath | ScopedPath, most: int) -> FileText:
             f"could not read `file` ({type(exc).__name__})",
             "Check that you can read it: a file another program holds open can refuse it.",
         ) from None
-    body = data.removeprefix(codecs.BOM_UTF8)
+    body = data if was.startswith(MARK) else data.removeprefix(codecs.BOM_UTF8)
     if len(body) > most:
         raise too_large(most)
     try:
         text = body.decode("utf-8")
     except UnicodeDecodeError:
         text = None
-    if text is None or "\0" in text:  # UTF-16 without its mark is UTF-8 with NULs
+    if text is None or ("\0" in text and "\0" not in was):  # UTF-16 without its mark has NULs
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "FILE_NOT_UTF8",

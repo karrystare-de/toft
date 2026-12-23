@@ -106,10 +106,20 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   A `save` with a text and neither, as you type it, always goes through; a draft that it would
   replace is kept as a version of its own first (`draft_kept_as`).
 - **`docs.edit`** opens a copy in your editor, waits until it ends, and keeps what you saved as one
-  version. Each save on the way is the draft within 2 seconds, so a closed terminal costs at most
-  that. A text that can't be kept (saved as UTF-16, say) opens again. An editor with a window has
-  to wait for it: toft adds `--wait` to VS Code, Cursor, Sublime Text and Zed; give any other its
-  own option in `$EDITOR`.
+  version. Each save on the way is the draft within 2 seconds. An editor with a window has to wait
+  for it: toft adds `--wait` to VS Code, Cursor, Sublime Text and Zed; give any other its own
+  option in `$EDITOR`. What you saved is never thrown away when the call can't end that way:
+  - a text that can't be kept (saved as UTF-16, over the limit, the document deleted meanwhile)
+    opens again when you press Enter;
+  - when the editor fails (vim's `:cq`), or you press Ctrl-C, it is the draft; or a version after
+    theirs, when someone else changed the document meanwhile;
+  - when neither can take it, its file is moved to `library/unsaved/`, in the module's own scope,
+    and the message gives its path. toft never deletes that file, not even with its document:
+    `toft docs doctor` lists it until you do. `docs.edit` makes the scope before it opens the
+    editor, so where you have a scope named `library` of your own, it asks you to rename it first.
+
+  Not covered: toft itself killed, or the terminal closed, within 2 seconds of a save, or while
+  the text is one that can't be the draft.
 - **`docs.add`** makes a document of a copy of a file; its title is the file's name without the
   ending, unless `--title` gives one. With `--mode move` the file is deleted, once its text was
   read back from the catalog and the file still held the same bytes; else it stays, and the call is
@@ -134,7 +144,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   logs keep ids, version numbers and sizes only, never a title, a text, a tag, a version's name or
   a file's name. `docs.sqlite` holds no text of a document once `gc` has deleted it; a backup made
   before still does. With `docs.edit`, the text is also in a temp folder while the editor is open,
-  and in whatever your editor keeps (a swap file, a history).
+  in `library/unsaved/` when no document could take it, and in whatever your editor keeps (a swap
+  file, a history).
 - **How big.** A list reads the artifacts and a page of rows, never a text. Each version is a whole
   text, so a long document saved often is what makes the catalog grow. Measured on Windows with
   10,000 documents of 20 versions each (4 KB a text, a catalog of 1.05 GB): a list 32 ms, one
@@ -148,6 +159,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     again as `Recovered document ID`;
   - `DOCUMENT_TRASH_STALE`: a document in the trash is still listed as an artifact. Repair takes
     it out;
+  - `DOCUMENT_TEXT_UNSAVED`: a text from `docs edit` that its document could not take is in a file.
+    Open it, and delete it when you have what you need;
   - `CATALOG_OUTDATED`: from a tenant, personal's catalog is older than this toft.
 - New in toft: debox had no documents.
 <!-- notes: end -->

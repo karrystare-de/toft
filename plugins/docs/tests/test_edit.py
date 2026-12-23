@@ -1,20 +1,26 @@
 """`docs.edit`: a document in the person's own editor. What they save there is kept as the draft
 while they write, and as a version when the editor ends; nothing they saved is lost when the
-editor, toft or the text can't go on."""
+editor, toft or the text can't go on: what no document can take stays in a file."""
 
 from __future__ import annotations
 
 import os
+import re
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
 import toft.core.editor
+import toft_docs
+from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import toft_home
+from toft.testing import inline_session
 
-from .conftest import TEXT, new, ok, refused, runs, show
+from .conftest import MODULES, TEXT, catalog_file, new, ok, refused, runs, show
 
 # What an editor does to the file it is given, by name. Each is a program of its own; a
 # line in `log` says it ran.
@@ -23,6 +29,13 @@ EDITORS = {
     "looks": "pass",
     "saves utf-16": "f.write_bytes('typed'.encode('utf-16')) if first else f.write_bytes(b'typed')",
     "fails": "f.write_bytes(b'typed'); wait_kept(); sys.exit(3)",
+    "fails at once": "f.write_bytes(b'typed'); sys.exit(3)",
+    "fails, nothing typed": "sys.exit(3)",
+    "fails with utf-16": "f.write_bytes('typed'.encode('utf-16')); sys.exit(3)",
+    "saves too much": "f.write_bytes(b'typed' * 9)",
+    "removes it": "f.unlink()",
+    "saves, then removes it": "f.write_bytes(b'typed'); wait_kept(); f.unlink()",
+    "adds a word": "f.write_bytes(f.read_bytes() + b'typed')",
     "saves twice": "f.write_bytes(b'one'); wait_kept(); f.write_bytes(b'two')",
 }
 PROGRAM = """
@@ -76,6 +89,32 @@ def terminal(monkeypatch):
     return typed.append
 
 
+@pytest.fixture
+def meanwhile(monkeypatch):
+    """`meanwhile(do)`: `do()` runs just before the editor does, as another process would."""
+
+    def set_(do) -> None:
+        real = subprocess.Popen
+
+        def start(*args, **kwargs):
+            do()
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(toft.core.editor.subprocess, "Popen", start)
+
+    return set_
+
+
+def left_in(said: str) -> bytes:
+    """What the file holds that toft said it left a text in: a later session's sweep of what
+    calls leave behind did not take it."""
+    with inline_session(modules=MODULES) as later:
+        ok(later.dispatch("docs.list"))
+    (path,) = re.findall(r"in the file (.+?\.md)", said)
+    assert Path(path).is_relative_to(toft_home() / "tenants" / "t" / "files")
+    return Path(path).read_bytes()
+
+
 def test_what_is_saved_in_the_editor_is_a_version_exactly(s, editor):
     id_ = new(s)
     log = editor("types")
@@ -84,7 +123,7 @@ def test_what_is_saved_in_the_editor_is_a_version_exactly(s, editor):
     assert show(s, id_)["text"] == TEXT + "Đà Nẵng 😀\r\nno end"
     assert show(s, id_)["draft"] is False
     assert log.read_text(encoding="utf-8") == "document.md\n"  # no title, no path
-    assert runs()[-1][0] == "docs.edit" or ("docs.edit", None) in runs()
+    assert ("docs.edit", None) in runs()
     assert not list(toft_home().rglob("document.md"))  # its copy is gone
 
 
@@ -121,33 +160,192 @@ def test_a_text_that_can_not_be_kept_opens_again_with_what_was_typed(s, editor, 
     assert log.read_text(encoding="utf-8").count("\n") == 2
 
 
-def test_leaving_a_text_that_can_not_be_kept_says_why(s, editor, terminal):
+def test_leaving_a_text_that_can_not_be_kept_says_why_and_leaves_it_in_a_file(s, editor, terminal):
     id_ = new(s)
     editor("saves utf-16")
     terminal("")  # end of input
-    refused(s.dispatch("docs.edit", doc=id_), "FILE_NOT_UTF8")
+    e = refused(s.dispatch("docs.edit", doc=id_), "FILE_NOT_UTF8")
+    assert left_in(e.hint) == "typed".encode("utf-16")
     assert show(s, id_)["text"] == TEXT
+
+
+def test_a_text_whose_file_can_not_be_moved_is_copied(s, editor, monkeypatch):
+    new(s)
+    editor("fails with utf-16")
+
+    def held(self, source):
+        raise PermissionError(13, "a program holds it open")
+
+    monkeypatch.setattr(ScopedPath, "replace_from", held)
+    e = refused(s.dispatch("docs.edit", doc="Extract by SCN"), "EDITOR_FAILED")
+    assert left_in(e.hint) == "typed".encode("utf-16")
+
+
+def test_the_doctor_shows_a_text_left_in_a_file_until_it_is_deleted(s, editor):
+    new(s)
+    editor("fails with utf-16")
+    said = refused(s.dispatch("docs.edit", doc="Extract by SCN"), "EDITOR_FAILED").hint
+    (path,) = re.findall(r"in the file (.+?\.md)", said)
+    (warning,) = s.dispatch("docs.doctor").warnings
+    assert warning.code == "DOCUMENT_TEXT_UNSAVED" and path in warning.hint
+    Path(path).unlink()
+    assert ok(s.dispatch("docs.doctor"))["found"] == 0
+
+
+def test_a_text_too_long_is_left_in_a_file(editor, terminal):
+    with inline_session(modules=MODULES, docs=toft_docs.DocsConfig(max_text_bytes=44)) as s:
+        id_ = new(s, text="short")
+        editor("saves too much")
+        terminal("")
+        e = refused(s.dispatch("docs.edit", doc=id_), "TEXT_TOO_LARGE")
+    assert left_in(e.hint) == b"typed" * 9
+
+
+def test_the_text_of_a_document_deleted_meanwhile_is_left_in_a_file(s, editor, terminal, meanwhile):
+    id_ = new(s)
+    editor("types")
+    terminal("")
+    meanwhile(lambda: ok(s.dispatch("docs.delete", doc=id_)))
+    e = refused(s.dispatch("docs.edit", doc=id_), "DOCUMENT_TRASHED")
+    assert left_in(e.hint) == (TEXT + "Đà Nẵng 😀\r\nno end").encode()
+
+
+def test_a_text_refused_before_its_editor_can_not_start_again_is_left_in_a_file(
+    s, editor, terminal, monkeypatch
+):
+    id_ = new(s)
+    editor("saves utf-16")
+    terminal("\n")
+    real, started = subprocess.Popen, []
+
+    def once(*args, **kwargs):
+        if started:
+            raise PermissionError(13, "not now")
+        started.append(args)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(toft.core.editor.subprocess, "Popen", once)
+    e = refused(s.dispatch("docs.edit", doc=id_), "EDITOR_FAILED")
+    assert left_in(e.hint) == "typed".encode("utf-16")
+
+
+def test_an_editor_that_removes_the_file_changes_nothing_and_leaves_none(s, editor, terminal):
+    id_ = new(s)
+    editor("removes it")
+    terminal("")
+    e = refused(s.dispatch("docs.edit", doc=id_), "FILE_NOT_FOUND")
+    assert ".md" not in e.hint
+    assert (show(s, id_)["text"], show(s, id_)["versions"]) == (TEXT, 1)
+
+
+def test_an_editor_that_saves_then_removes_the_file_leaves_the_draft(s, editor, terminal):
+    id_ = new(s)
+    editor("saves, then removes it")
+    terminal("")
+    e = refused(s.dispatch("docs.edit", doc=id_), "FILE_NOT_FOUND")
+    assert f"is the draft: toft docs show {id_}" in e.hint
+    assert (show(s, id_)["text"], show(s, id_)["draft"]) == ("typed", True)
 
 
 def test_an_editor_that_fails_leaves_the_draft(s, editor):
     id_ = new(s)
     editor("fails")
     e = refused(s.dispatch("docs.edit", doc=id_), "EDITOR_FAILED")
-    assert "3" in e.message and id_ in e.hint
+    assert "3" in e.message and f"is the draft: toft docs show {id_}" in e.hint
     shown = show(s, id_)
     assert (shown["text"], shown["draft"], shown["versions"]) == ("typed", True, 1)
 
 
-def test_a_document_changed_meanwhile_keeps_both_texts_and_says_so(s, editor, monkeypatch):
+def test_an_editor_that_fails_with_nothing_typed_says_that_nothing_changed(s, editor):
+    id_ = new(s)
+    editor("fails, nothing typed")
+    e = refused(s.dispatch("docs.edit", doc=id_), "EDITOR_FAILED")
+    assert "draft" not in e.hint and "Nothing was changed" in e.hint
+    assert (show(s, id_)["text"], show(s, id_)["draft"]) == (TEXT, False)
+
+
+def test_an_editor_that_fails_on_a_document_changed_meanwhile_keeps_both_texts(
+    s, editor, meanwhile
+):
+    id_ = new(s)
+    editor("fails at once")
+    meanwhile(lambda: ok(s.dispatch("docs.save", doc=id_, text="another writer's")))
+    e = refused(s.dispatch("docs.edit", doc=id_), "EDITOR_FAILED")
+    assert "is the draft" not in e.hint and f"toft docs diff {id_} 2 3" in e.hint
+    texts = [show(s, id_, from_version=n)["text"] for n in (1, 2, 3)]
+    assert texts == [TEXT, "another writer's", "typed"]
+
+
+def test_what_an_editor_that_fails_saved_in_another_encoding_is_left_in_a_file(s, editor):
+    id_ = new(s)
+    editor("fails with utf-16")
+    e = refused(s.dispatch("docs.edit", doc=id_), "EDITOR_FAILED")
+    assert "is the draft" not in e.hint and "UTF-8" in e.hint
+    assert left_in(e.hint) == "typed".encode("utf-16")
+
+
+@pytest.mark.parametrize("theirs", [False, True])
+def test_ctrl_c_in_the_editor_keeps_what_was_saved_and_says_where(
+    s, editor, meanwhile, monkeypatch, capsys, theirs
+):
+    id_ = new(s)
+    editor("fails at once")
+    process, real = subprocess.Popen, subprocess.Popen.wait
+    if theirs:
+        meanwhile(lambda: ok(s.dispatch("docs.save", doc=id_, text="another writer's")))
+
+    def pressed(self, timeout=None):
+        real(self, timeout=60)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(process, "wait", pressed)
+    with pytest.raises(KeyboardInterrupt):
+        s.dispatch("docs.edit", doc=id_)
+    shown, said = show(s, id_), capsys.readouterr().err
+    assert (shown["text"], shown["draft"]) == ("typed", not theirs)
+    assert ("docs diff" if theirs else "is the draft") in said
+
+
+def test_ctrl_c_at_the_question_leaves_the_text_in_a_file(s, editor, terminal, monkeypatch, capsys):
+    id_ = new(s)
+    editor("saves utf-16")
+
+    def pressed(question):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("toft_docs.editing.answer", pressed)
+    with pytest.raises(KeyboardInterrupt):
+        s.dispatch("docs.edit", doc=id_)
+    assert left_in(capsys.readouterr().err) == "typed".encode("utf-16")
+
+
+def test_a_level_with_no_place_to_leave_a_text_is_refused_before_the_editor_opens(s, editor):
+    new(s)
+    ok(s.dispatch("storage.create", scope="mine"))  # as one named before docs kept the name
+    with closing(sqlite3.connect(catalog_file(module="storage"))) as con:
+        con.execute("UPDATE scopes SET name = 'library' WHERE name = 'mine'")
+        con.commit()
+    log = editor("types")
+    e = refused(s.dispatch("docs.edit", doc="Extract by SCN"), "SCOPE_EXISTS")
+    assert "toft storage rename library" in e.hint
+    assert not log.exists()
+
+
+@pytest.mark.parametrize("text", ["a \0 b\n", "\ufeffa mark in front\n", "\ufeff\ufefftwo"])
+def test_a_nul_or_a_mark_the_document_has_itself_is_no_change_and_stays(s, editor, terminal, text):
+    id_ = new(s, text=text)
+    editor("looks")
+    terminal("\n")
+    assert ok(s.dispatch("docs.edit", doc=id_))["new"] is False
+    editor("adds a word")
+    assert ok(s.dispatch("docs.edit", doc=id_))["version"] == 2
+    assert show(s, id_)["text"] == text + "typed"
+
+
+def test_a_document_changed_meanwhile_keeps_both_texts_and_says_so(s, editor, meanwhile):
     id_ = new(s)
     editor("types")
-    real = subprocess.Popen
-
-    def elsewhere(*args, **kwargs):
-        ok(s.dispatch("docs.save", doc=id_, text="another writer's"))
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(toft.core.editor.subprocess, "Popen", elsewhere)
+    meanwhile(lambda: ok(s.dispatch("docs.save", doc=id_, text="another writer's")))
     result = s.dispatch("docs.edit", doc=id_)
     (warning,) = result.warnings
     assert result.ok and warning.code == "CHANGED_MEANWHILE" and "docs diff" in warning.hint

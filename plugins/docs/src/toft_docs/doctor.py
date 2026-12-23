@@ -19,6 +19,7 @@ from toft_docs.handlers import DocsHandler
 from toft_docs.kinds import KINDS, NOTE, kind_of
 from toft_docs.making import NewDocument, add_text, register
 from toft_docs.params import DOCUMENT, DoctorParams
+from toft_docs.unsaved import unsaved_texts
 
 EVERY = 2**31  # as a limit of artifacts: all there are
 
@@ -53,9 +54,10 @@ class Doctor(DocsHandler):
     DOCUMENT_UNFINISHED: a document has no text, as making it stopped halfway; repair gives it
     its kind's template. DOCUMENT_UNREGISTERED: a text's artifact is gone, and its title with
     it; repair lists it again as "Recovered document ID". DOCUMENT_TRASH_STALE: a document in
-    the trash is still listed as an artifact; repair takes it out. From a tenant, also why
-    personal's documents can't be read, such as CATALOG_OUTDATED. A document past restoring is
-    a note: docs gc deletes it."""
+    the trash is still listed as an artifact; repair takes it out. DOCUMENT_TEXT_UNSAVED: what
+    docs edit could not keep in a document is still in its file, for you to open. From a
+    tenant, also why personal's documents can't be read, such as CATALOG_OUTDATED. A document
+    past restoring is a note: docs gc deletes it."""
 
     name = "docs.doctor"
     params_cls = DoctorParams
@@ -119,6 +121,12 @@ class Doctor(DocsHandler):
                     REPAIR,
                     partial(documents.hide, id_),
                 )
+        for path in unsaved_texts(self.context):
+            yield Finding(
+                "DOCUMENT_TEXT_UNSAVED",
+                "a text typed in docs edit, which its document could not take, is in a file",
+                f"Open {path}, and delete it when you have what you need.",
+            )
         if from_tenant(documents.tenant):
             yield from of_personal()
 

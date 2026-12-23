@@ -55,3 +55,7 @@ plan Task 22 in ticket 12.
   what is inside it; `write=True` only if the operation writes or removes it). `mode="move"`
   removes the source, so the field declares `Outside(write=True)`, and the handler removes it
   only when asked to move.
+- 2026-12-23, from ticket 51: the `docs` module owns the `library` scope already
+  (`toft_docs.unsaved`). `library/unsaved/` holds the texts of `docs.edit` that no document could
+  take. They are no library files: list, find and repair none of them as one, and take no library
+  file named `unsaved`.

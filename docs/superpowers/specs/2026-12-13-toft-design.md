@@ -6397,6 +6397,10 @@ package's contents.
   made from, and a page also which of its own texts it is (`writer`, `number`). A text that comes
   after a later one of its writer's is dropped, and one made from an older edit than the document's
   is refused (`DRAFT_STALE`), so nothing is replaced in silence.
+- **Your own editor** *(ticket 51)*. `docs.edit` gives the editor a copy in a temp scope and keeps
+  each save as the draft. What it saved and no document can take (another encoding, too many bytes,
+  a document deleted meanwhile) stays as a file in `library/unsaved/`, which toft never empties and
+  `docs.doctor` lists.
 - **Two catalogs** *(ticket 51)*. A document's title, kind, stage, tags and status are its
   artifact's; its text, versions, draft and trash date are the `docs` catalog's. An operation
   changes one, then the other, in an order whose half `docs.doctor` finds and mends.
