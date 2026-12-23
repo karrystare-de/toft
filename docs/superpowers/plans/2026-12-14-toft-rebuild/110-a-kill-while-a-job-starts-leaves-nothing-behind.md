@@ -8,7 +8,7 @@ main died before it resumed it. It runs nothing, ends never, and holds its temp 
 
 **Blocked by:** 104 A collected job's files reach their scope
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Sessions" (Jobs outlive the kernel that started them), "Temp scopes"
 
@@ -29,7 +29,7 @@ main died before it resumed it. It runs nothing, ends never, and holds its temp 
 - [x] Looked at in the same place: a notebook that resumes its session after a restart lists the
       jobs that still run, as the sessions README's "Finishing" says ("takes them over, so it lists
       them"). A test holds that for a worker with a real process, or the README is put right.
-- [ ] The design, the storage and sessions READMEs, and this ticket's status are updated
+- [x] The design, the storage and sessions READMEs, and this ticket's status are updated
       (`Status: done`, criteria ticked).
 
 ## Comments
@@ -41,15 +41,41 @@ main died before it resumed it. It runs nothing, ends never, and holds its temp 
 - An option to look at first: a job object that kills on close, joined at creation
   (`PROC_THREAD_ATTRIBUTE_JOB_LIST`), and made to outlive main only once the worker runs. The
   process is then never outside a job object, and Windows ends it with main.
-- 2026-12-23, paused, all but done. The worker is born in its job object now (the option above),
-  never suspended, and a job's worker is given its own handle to that object once it is made, so
-  it outlives main from then on. Killed at each step between the two, main left a process at 70 of
-  70 steps before, and at none now. A job that never began ends `interrupted` (`unsent` in its temp
-  scope tells it from a lost one). A resumed notebook did not list its running jobs: it does now.
-  No sweep ends a process, so none can end another program's. 50 starts, median: about 190 ms
-  before, 5 ms now.
-- Still open: whole sessions killed at each step were tried only for a job, at 36 steps of the
-  first 246 of 688 (nothing left, run `interrupted`, temp scope gone at each); a job with a secret
-  and a cursor were not. The affected tests have not run whole on the last commit.
-- A limit that was there before: where main is a venv's Python inside a job object that lets nothing
-  break away, a job ends with that object and `JOB_ENDS_WITH_MAIN` is not said (runtimes README).
+- 2026-12-23, built. The worker is born in its job object (the option above), never suspended. A
+  job's worker is given its own handle to that object right after it was made, and outlives main
+  from then on; until then, and for a cursor always, Windows ends it with main. From there to the
+  ticket, and on POSIX from the fork, a worker that reads the end of its stdin exits by itself.
+  So no sweep ends a process, and none can end another program's. A job that never began ends
+  `interrupted` (the file `unsent` in its temp scope tells it from a lost one).
+- What was seen: main killed at each of the 70 steps from the worker's creation to its resume left
+  a process at every one before (a script). At none now: a test in `test_procs.py` kills main at
+  each step of a start, a job's and a cursor's, on Windows, Linux and macOS.
+- Whole sessions, killed at sampled steps from the worker's creation to the end of the call, then
+  the next session opened (a script, on Windows): a job at 142 steps, a job with a secret at 84, a
+  cursor at 57, and a job at 40 with the next session opened at once. No process and no temp scope
+  was left at any. The run ended `interrupted`; from the whole ticket on, the job ended as any
+  other does (`success`, collected; `JOB_ENDED_WITH_MAIN` for one with a secret). A worker took
+  up to 6 s to end by itself, on a machine whose processors were all busy.
+- A resumed notebook did not list the jobs that still ran, though the README said so. It does now:
+  the new session takes them over as it records itself.
+- Speed, as "`procs.start` in main, from its call to its return": 59 to 83 ms before and 3.5 to
+  4.6 ms now (medians of 50 starts, old and new code by turns on one machine; about 190 and 5 ms
+  on the same machine under load). The old start looked through every thread on the machine to
+  find the one to resume, so it cost more the more ran. It is not what a call takes: the worker's
+  first output came after 135 to 181 ms before, 76 to 101 ms now.
+- What a job's worker leaves running ends with it on Windows, also when main is gone; before, it
+  ran on then, and ended with the call only while main lived. Nothing toft or its plugins start
+  is concerned: uv, git, a project's tests, VS Code and other editors are started by main. A
+  handler of someone's own that opens a program from a worker sees it close as the call ends, as
+  it did before whenever main lived. A cursor's worker ends with main and a job's outlives it as
+  before; their tests are unchanged.
+- A limit, older than this ticket: main runs in a job object that lets nothing break away (some
+  schedulers and service hosts), and its Python is a venv's. Windows then says nothing as the job
+  is started, so `JOB_ENDS_WITH_MAIN` is not said, and the job ends with that object. A venv's
+  `python.exe` is a launcher that runs the real Python in a job object of its own, which lets its
+  children break away; that is the one Windows asks. To see it, take the test
+  `test_a_job_started_where_no_breakaway_is_allowed_says_it_ends_with_main` and start its main with
+  `sys.executable` in place of the base interpreter: main says `0` for "ends with main", and the
+  job is gone with it all the same. Asking a second process whether it is in any job object does
+  not tell the two apart where main's object allows breakaway but sits in another. In the runtimes
+  README; a ticket of its own if it matters to anyone.
