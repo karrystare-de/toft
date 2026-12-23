@@ -26,8 +26,9 @@ CI builds the page again and fails when it is not what is committed.
 | `src/shell/` | What is around every page: the navigation, the header, Ctrl+K, the tabs, the page beside, Global. |
 | `src/tabs.ts` | The pages that are open, by level: in the page's memory only. The page beside has a router of its own (`shell/SidePane.vue`), so a page asks `useRoute` and `useRouter`, never `window.location`. |
 | `src/levels.ts` | The levels there are. `pageIn(level, 'runs', id)`: every page's address (ESLint refuses one built by hand). |
-| `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `exact.ts`: a text in, and the same one out. `more` takes a CodeMirror extension: suggestions, a preview, dropped files. |
+| `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `exact.ts`: a text in, and the same one out. `links.ts`: where a `[[link]]` is, and following one; what it names is the server's to say. `sections.ts`: where a section starts. `more` takes a CodeMirror extension: suggestions, a preview, dropped files. |
 | `src/screens/documents/keeper.ts` | `keepText`: what keeps a document's text as it is typed, also once its page was left. The one place that sends one. |
+| `src/screens/documents/fresh.ts` | What a document's page opens with: the cursor in a new one's text, or at a section. In the page's memory, for once: a heading is never in an address. |
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `Failure`: why not, with its hint. |
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
@@ -166,7 +167,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   `src/style.css` doesn't reach in: `src/editor/look.ts` does, with the page's colours by name. A
   key the editor takes is not the page's too (`defaultPrevented`), and `Tab` always leaves it.
 - **A text that is being typed is never replaced, nor dropped, without a word**: ask the keeper
-  (`flush`) before a change that is about the text, and have it show another one (`seen`).
+  (`flush`) before a change that is about the text, and have it show another one (`seen`). The one
+  change that is made in it is the new title of what it links to (`State.renames`).
 - **A call's params are typed in a `RunForm`** (`screens/search/`), on an operation's page, a preset's,
   and over the page (`in-box`) for a run again. There is no second one. What a call is made again
   with comes from the server beside the form (`values`, `again`), and only what was changed or given
