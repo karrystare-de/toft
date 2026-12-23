@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Settings, Tenant } from '../src/screens/tenants/shapes'
 import { between, merged, wordsIn } from '../src/screens/tenants/words'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, counts, focused, later, open, refused, START, settled } from './page'
+import { type Answers, type Asked, close, focused, later, open, refused, START, settled } from './page'
 
 afterEach(close)
 const tenant = (name: string, more: Partial<Tenant> = {}): Tenant => ({
@@ -13,6 +13,7 @@ const tenant = (name: string, more: Partial<Tenant> = {}): Tenant => ({
 const settings = (words: string[], edit = 1, more: Partial<Settings> = {}): Settings =>
   ({ promote_words: words, changed_at: '2026-12-20T08:00:00Z', edit, ...more })
 const WORDS = '/api/levels/acme/settings'
+const GOES_ON = '/api/levels/acme/goes-on'
 const SECRET = 'KOBOLT-9'
 
 /** A server with tenants that can be archived, and acme's word list, both as the tests change them. */
@@ -42,12 +43,21 @@ function server(words: string[] = [SECRET, 'ORA7']) {
       return { word_count: world.settings.promote_words.length, changed: true, edit: world.settings.edit, undo: 'RUN-SET' }
     },
     [`POST ${WORDS}/undo`]: () => { world.set(words); return { word_count: words.length, edit: world.settings.edit, undo: 'RUN-UNDO' } },
-    ...Object.fromEntries(['acme', 'borealis', 'dunmore'].flatMap((name) => [
+    ...Object.fromEntries(['acme', 'borealis', 'dunmore'].flatMap((name): [string, Answers[string]][] => [
+      [`/api/levels/${name}/goes-on`, { running: 0, waiting: 0 }],
       [`POST /api/tenants/${name}/archive`, move(name, 'archived')], [`POST /api/tenants/${name}/unarchive`, move(name, 'active')],
     ])),
   }
   return { world, answers }
 }
+/** An answer that the test gives when it is time. */
+function waiting() {
+  let give: (value: unknown) => void = () => undefined
+  const answer = new Promise((resolve) => { give = resolve })
+  return { answer: () => answer, give: async (value: unknown) => { give(value); await settled() } }
+}
+const BUSY = () => refused(503, 'LEVEL_BUSY', 'another call of this level still runs', 'Try again when it has ended.')
+const FIELD = 'One word, name or code a line'
 const rowOf = (page: Awaited<ReturnType<typeof open>>, name: string) => page.the(`[data-tenant=${name}]`, '')
 const box = (page: Awaited<ReturnType<typeof open>>) => page.the('textarea', '') as HTMLTextAreaElement
 /** Press a button as a hand or a Tab and Enter does: it has the focus then. */
@@ -106,12 +116,13 @@ describe('the tenants', () => {
 describe('archiving', () => {
   it('asks first, says what still runs and that the secrets stay, and can be undone', async () => {
     const { answers, world } = server()
-    const page = await open('/l/personal/tenants', { ...answers, '/api/levels/acme/runs/counts': counts(2) })
+    const page = await open('/l/personal/tenants', { ...answers, [GOES_ON]: { running: 2, waiting: 0 } })
     await pressOn(page, '[data-tenant=acme] button', 'Archive')
     const question = page.the('dialog', 'Archive Acme Retail?')
     expect(question.textContent).toContain('2 runs are still going in acme')
+    expect(question.textContent).toContain('waits, with what it made, until you bring acme back')
+    expect(question.textContent).not.toContain('wait to be collected')
     expect(question.textContent).toMatch(/secrets stay in the OS keyring/)
-    expect(page.of('/api/levels/acme/runs/counts')[0]?.query).toEqual({ status: 'running' })
     await moment()
     await page.press('Escape')
     expect(world.tenants[1]?.status).toBe('active')
@@ -133,8 +144,21 @@ describe('archiving', () => {
     expect(groupOf(page, 'Active').textContent).toContain('Acme Retail')
     expect(document.activeElement).toBe(rowOf(page, 'acme').querySelector('a'))
   })
+  it('says how many jobs have ended and wait, as it is now', async () => {
+    let now = { running: 0, waiting: 2 }
+    const page = await open('/l/personal/tenants', { ...server().answers, [GOES_ON]: () => now })
+    await pressOn(page, '[data-tenant=acme] button', 'Archive')
+    const said = () => page.the('dialog [aria-live]', '').textContent
+    expect(said()).toBe('2 jobs have ended and wait to be collected: they stay as they are until you bring acme back.')
+    now = { running: 1, waiting: 1 }
+    await later(6_000)
+    expect(said()).toMatch(/^1 run is still going in acme.* 1 job has ended and waits to be collected: it stays as it is until/)
+    now = { running: 0, waiting: 0 }
+    await later(6_000)
+    expect(said()).toBe('Nothing is running in acme.')
+  })
   it('says when it can’t be told what still runs', async () => {
-    const page = await open('/l/personal/tenants', { ...server().answers, '/api/levels/acme/runs/counts': refused(503, 'LEVEL_BUSY', 'acme is busy', 'Wait.') })
+    const page = await open('/l/personal/tenants', { ...server().answers, [GOES_ON]: refused(503, 'LEVEL_BUSY', 'acme is busy', 'Wait.') })
     await pressOn(page, '[data-tenant=acme] button', 'Archive')
     expect(page.the('dialog', 'Archive').textContent).toContain('acme does not say what still runs in it: acme is busy')
   })
@@ -225,6 +249,57 @@ describe('a new tenant', () => {
     await page.press('Ctrl+Enter')
     expect(page.the('dialog', 'New tenant').textContent).toContain('It is archived: bring it back from the list.')
   })
+  it('says that it was made, or was not, though its box or the page was left meanwhile', async () => {
+    for (const leave of ['Escape', 'Artifacts']) {
+      const post = waiting()
+      const { page, world } = await form({ 'POST /api/tenants': post.answer })
+      await page.fill('name', 'gamma')
+      await page.press('Ctrl+Enter')
+      if (leave === 'Escape') await page.press('Escape')
+      else await page.click(page.the('nav a', leave))
+      const at = window.location.pathname
+      world.tenants = [...world.tenants, tenant('gamma')]
+      await post.give({ ...tenant('gamma'), already: false, run_id: 'RUN-MADE' })
+      expect(page.the('.notice', '').textContent).toContain('Made gamma.')
+      expect(page.the('.notice button', 'Open the run')).toBeTruthy()
+      expect(window.location.pathname).toBe(at)
+      expect(page.all('dialog')).toEqual([])
+      await page.click(page.the('header button', 'acme')) // the level switcher has it
+      close()
+    }
+    const post = waiting()
+    const { page } = await form({ 'POST /api/tenants': post.answer })
+    await page.fill('name', 'gamma')
+    await page.press('Ctrl+Enter')
+    await page.press('Escape')
+    await pressOn(page, 'main button', 'New tenant') // another try, which that failure is not of
+    await page.fill('name', 'delta')
+    await post.give(refused(503, 'CATALOG_BUSY', 'the tenant list is in use', 'Try again.'))
+    expect(page.the('.notice', '').textContent).toContain('gamma was not made: the tenant list is in use')
+    expect(page.all('dialog [role=alert]')).toEqual([])
+    const second = waiting()
+    page.answers['POST /api/tenants'] = second.answer
+    await Promise.all([page.press('Ctrl+Enter'), page.press('Ctrl+Enter')])
+    expect(page.of('/api/tenants', 'POST')).toHaveLength(2) // one for each form, however quick
+    await page.press('Escape')
+    await pressOn(page, 'main button', 'New tenant')
+    await page.fill('name', 'epsilon')
+    await second.give({ ...tenant('delta'), already: false, run_id: 'RUN-DELTA' })
+    expect(page.the('.notice', '').textContent).toContain('Made delta.')
+    expect((page.all('dialog input')[0] as HTMLInputElement).value).toBe('epsilon')
+    expect(window.location.pathname).toBe('/l/personal/tenants')
+  })
+  it('does not pull the reader back who left while the list was read again', async () => {
+    const { page } = await form({ 'POST /api/tenants': { ...tenant('gamma'), already: false, run_id: 'RUN-MADE' } })
+    await page.fill('name', 'gamma')
+    const start_ = waiting()
+    page.answers['/api/start'] = start_.answer
+    await page.press('Ctrl+Enter')
+    await page.click(page.the('nav a', 'Artifacts'))
+    await start_.give(START)
+    expect(window.location.pathname).toBe('/l/personal/artifacts')
+    expect(page.the('.notice', '').textContent).toContain('Made gamma.')
+  })
   it('is copied as a command, and Esc leaves things as they are', async () => {
     const wrote = vi.fn(async () => undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText: wrote } })
@@ -297,21 +372,67 @@ describe('the word list', () => {
     const page = await open('/l/acme/tenants/acme', answers)
     await page.press('Alt+E')
     await page.fill('One word, name or code a line', 'mine')
-    let answer: () => void = () => undefined
-    page.answers[WORDS] = () => new Promise((resolve) => { answer = () => resolve(world.settings) })
+    const read = waiting()
+    page.answers[WORDS] = read.answer
     const alerts: string[] = []
     const seen = new MutationObserver(() => alerts.push(...page.all('main [role=alert]').map((one) => one.textContent ?? '')))
     seen.observe(document.body, { childList: true, subtree: true })
+    await Promise.all([page.press('Ctrl+Enter'), page.press('Ctrl+Enter')])
     await page.press('Ctrl+Enter')
-    await page.press('Ctrl+Enter', box(page))
-    answer()
-    await settled()
+    await read.give(world.settings)
     seen.disconnect()
     expect(page.of('/settings/words', 'POST')).toHaveLength(1)
     expect(page.the('.notice', '').textContent).toContain("Saved acme's word list: 1 word")
     expect(alerts).toEqual([])
     expect(page.all('textarea')).toEqual([])
     expect(page.all('ul.words li').map((one) => one.textContent)).toEqual(['mine'])
+  })
+  it('keeps what was typed while it was saved, on top of what was saved', async () => {
+    const { answers, world } = server()
+    const page = await open('/l/acme/tenants/acme', answers)
+    await page.press('Alt+E')
+    await page.fill(FIELD, 'mine')
+    const post = waiting()
+    const save = answers[`POST ${WORDS}/words`] as (asked: Asked) => unknown
+    page.answers[`POST ${WORDS}/words`] = async (asked: Asked) => { await post.answer(); return save(asked) }
+    await page.press('Ctrl+Enter')
+    await page.fill(FIELD, 'mine\nand this')
+    await post.give(null)
+    expect(page.the('.notice', '').textContent).toContain("Saved acme's word list: 1 word")
+    expect(box(page).value).toBe('mine\nand this')
+    expect(document.activeElement).toBe(box(page))
+    expect(page.all('main [role=alert]')).toEqual([]) // its own change is nobody else's
+    await later(20_000)
+    expect(box(page).value).toBe('mine\nand this')
+    expect(page.all('main [role=alert]')).toEqual([])
+    await page.press('Ctrl+Enter')
+    expect(world.settings.promote_words).toEqual(['mine', 'and this'])
+    expect(page.of('/settings/words', 'POST').map(({ body }) => (body as { base: number }).base)).toEqual([1, 2])
+    expect(page.all('textarea')).toEqual([])
+  })
+  it('says how a save went, though the editor or the page was left meanwhile', async () => {
+    for (const leave of ['Escape', 'Artifacts']) {
+      for (const done of [true, false]) {
+        const post = waiting()
+        const page = await open('/l/acme/tenants/acme', { ...server().answers, [`POST ${WORDS}/words`]: post.answer })
+        await page.press('Alt+E')
+        await page.fill(FIELD, 'mine')
+        await page.press('Ctrl+Enter')
+        if (leave === 'Escape') await page.press('Escape')
+        else await page.click(page.the('nav a', leave))
+        await post.give(done ? { word_count: 1, changed: true, edit: 2, undo: 'RUN-SET' } : BUSY())
+        const notice = page.the('.notice', '')
+        if (done) {
+          expect(notice.textContent).toContain("Saved acme's word list: 1 word")
+          await page.press('Alt+Z')
+          expect(page.of('/settings/undo', 'POST')[0]?.body).toEqual({ run_id: 'RUN-SET' })
+        } else {
+          expect(notice.textContent).toContain("acme's word list was not saved: another call of this level still runs")
+          expect(notice.textContent).not.toContain('mine')
+        }
+        close()
+      }
+    }
   })
   it('is not closed over a new text by the first read after a save that could not be shown', async () => {
     const { answers, world } = server()

@@ -1,31 +1,38 @@
 <script setup lang="ts">
-// Asks before a tenant is archived, and says what comes of what still runs in it, and of its
-// secrets. It can be brought back, but what a job wanted to write meanwhile is not kept.
+// Asks before a tenant is archived, and says what comes of what still runs in it, of the jobs
+// that have ended and wait for a session, and of its secrets.
 import { computed, ref } from 'vue'
 import { get, inLevel } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
-import { countOf, type Counts } from '../../counts'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import type { Tenant } from './shapes'
+import type { GoesOn, Tenant } from './shapes'
 import { calledOf, counted } from './tenants'
 
 const props = defineProps<{ tenant: Tenant }>()
 const emit = defineEmits<{ keep: []; act: [] }>()
 const name = computed(() => visible(props.tenant.name))
-const running = ref<number | null>(null)
-const { failure } = usePoll<Counts>({
-  ask: (signal) => get(inLevel(props.tenant.name, 'runs', 'counts'), { status: 'running' }, signal),
-  got: ({ counts }) => { running.value = countOf(counts, 'total') },
+const now = ref<GoesOn | null>(null)
+const { failure } = usePoll<GoesOn>({
+  ask: (signal) => get(inLevel(props.tenant.name, 'goes-on'), {}, signal),
+  got: (answer) => { now.value = answer },
   every: () => 5000,
   own: 'all',
 })
 const still = computed(() => {
   if (failure.value) return `${name.value} does not say what still runs in it: ${visible(failure.value.message)}.`
-  if (running.value === null) return `Asking what still runs in ${name.value}…`
-  if (!running.value) return `Nothing is running in ${name.value}.`
-  return `${counted(running.value, 'run')} ${running.value === 1 ? 'is' : 'are'} still going in ${name.value}, to the end. ` +
-    'A job that ends after its session has closed can’t keep what it made: wait for one you need.'
+  if (now.value === null) return `Asking what still runs in ${name.value}…`
+  const { running, waiting } = now.value
+  const said = []
+  if (running) {
+    said.push(`${counted(running, 'run')} ${running === 1 ? 'is' : 'are'} still going in ${name.value}, to the end. A job ` +
+      `that ends after its session has closed waits, with what it made, until you bring ${name.value} back.`)
+  }
+  if (waiting) {
+    said.push(`${counted(waiting, 'job')} ${waiting === 1 ? 'has' : 'have'} ended and ${waiting === 1 ? 'waits' : 'wait'} to be ` +
+      `collected: ${waiting === 1 ? 'it stays as it is' : 'they stay as they are'} until you bring ${name.value} back.`)
+  }
+  return said.join(' ') || `Nothing is running in ${name.value}.`
 })
 </script>
 

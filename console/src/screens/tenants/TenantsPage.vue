@@ -1,16 +1,17 @@
 <script setup lang="ts">
 // Every tenant, active and archived, and personal: make one, archive one that is finished, and
 // bring it back. Global shows the same, and changes nothing.
-import { ref, shallowRef, useTemplateRef } from 'vue'
+import { onBeforeUnmount, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
+import { type Failure, failureOf, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import { followLost } from '../../focus'
 import { pageIn, withQuery } from '../../levels'
 import { changed } from '../../notices'
 import ArchiveBox from './ArchiveBox.vue'
 import NewTenant from './NewTenant.vue'
-import type { Changed, Tenant } from './shapes'
-import { openRun, useArchiving, useGroups, useTenants } from './tenants'
+import type { Changed, NewNames, Tenant } from './shapes'
+import { ofTenants, openRun, useArchiving, useGroups, useTenants } from './tenants'
 import TenantTable from './TenantTable.vue'
 
 const props = defineProps<{ level?: string }>()
@@ -32,12 +33,27 @@ function archiveIt(tenant: Tenant): void {
   void archive(tenant)
 }
 
-const adding = ref(false)
-async function made(tenant: Changed): Promise<void> {
-  adding.value = false
+const adding = ref(0) // which form is open, by its number: 0 is none
+let forms = 0
+const add = () => { adding.value = forms += 1 }
+let left = false
+onBeforeUnmount(() => { left = true })
+/** Make a tenant and say so, wherever the reader is by then. Its own page opens for one who
+ * waited for it at the form. Gives why it was not made. */
+async function make(given: NewNames): Promise<Failure | null> {
+  const form = adding.value
+  let made: Changed
+  try {
+    made = await post<Changed>(ofTenants(), given)
+  } catch (error) {
+    return failureOf(error)
+  }
+  const waited = adding.value === form
+  if (waited) adding.value = 0
+  changed(`Made ${made.name}. It has a place in the level switcher now`, undefined, openRun(router, made.name, made.run_id))
   await now()
-  await router.push(withQuery(pageIn(props.level ?? null, 'tenants', tenant.name), { new: 'yes' }))
-  changed(`Made ${tenant.name}. It has a place in the level switcher now`, undefined, openRun(router, tenant.name, tenant.run_id))
+  if (waited && !adding.value && !left) await router.push(withQuery(pageIn(props.level ?? null, 'tenants', made.name), { new: 'yes' }))
+  return null
 }
 </script>
 
@@ -48,13 +64,13 @@ async function made(tenant: Changed): Promise<void> {
         <h1>Tenants and settings</h1>
         <div class="muted">{{ tenants ? line : failure ? 'The tenants can’t be shown now.' : 'Asking for the tenants…' }}</div>
       </div>
-      <KeyButton v-if="level" keys="Alt+N" look="main" @press="adding = true">New tenant</KeyButton>
+      <KeyButton v-if="level" keys="Alt+N" look="main" @press="add">New tenant</KeyButton>
     </div>
     <div v-if="!level" class="form-row">
       <span class="grow"><b>Global is read-only.</b> Make, archive or bring back a tenant from Personal.</span>
       <RouterLink class="button" :to="pageIn('personal', 'tenants')">Open in Personal</RouterLink>
     </div>
-    <NewTenant v-if="adding" :tenants="tenants ?? []" @made="made" @cancel="adding = false" />
+    <NewTenant v-if="adding" :key="adding" :tenants="tenants ?? []" :make="make" @cancel="adding = 0" />
     <ArchiveBox v-if="asking" :tenant="asking" @keep="asking = null" @act="archiveIt(asking)" />
     <template v-if="tenants">
       <section class="group" aria-label="Active">

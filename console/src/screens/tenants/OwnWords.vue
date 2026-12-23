@@ -3,7 +3,7 @@
 // They are in the memory of this component alone: not kept for Back, nor in an address.
 import { nextTick, ref, shallowRef, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { get, inLevel, post, warningsIn } from '../../api'
+import { type Failure, failureOf, get, inLevel, post, warningsIn } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { followLost } from '../../focus'
@@ -14,6 +14,7 @@ import { startedAt, wholeMoment } from '../../time'
 import type { Settings, Tenant, WordsChanged } from './shapes'
 import { counted, isActive, openRun } from './tenants'
 import WordEditor from './WordEditor.vue'
+import { wordsIn } from './words'
 
 const props = defineProps<{ tenant: Tenant }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -21,14 +22,9 @@ const router = useRouter()
 const { name } = props.tenant // the page is made anew for another
 const settings = shallowRef<Settings | null>(null)
 const editing = ref(false)
-let kept = false // the text was saved: the editor goes as the list that it became is there
 const { now, failure } = usePoll<Settings>({
   ask: (signal) => get(inLevel(name, 'settings'), {}, signal),
-  got: (answer) => {
-    settings.value = answer
-    if (kept) editing.value = false
-    kept = false
-  },
+  got: (answer) => { settings.value = answer },
   every: () => 15_000,
 })
 async function again(): Promise<void> {
@@ -40,7 +36,7 @@ const edit = () => { if (settings.value && isActive(props.tenant)) editing.value
 const editButton = useTemplateRef('editButton')
 followLost(settings, () => editButton.value) // the one for the first words is not the one for more
 async function close(): Promise<void> {
-  editing.value = kept = false // no later read closes one that is opened again
+  editing.value = false
   await nextTick()
   editButton.value?.focus()
 }
@@ -48,16 +44,28 @@ async function same(): Promise<void> {
   tell(`Nothing was changed in ${name}'s word list`)
   await close()
 }
-async function saved(answer: WordsChanged): Promise<void> {
-  if (!answer.changed) return same()
-  const run = answer.undo
-  const undo = run ? () => post(inLevel(name, 'settings', 'undo'), { run_id: run }).finally(again) : undefined
-  // the page said which words are short before they were saved
-  const warnings = warningsIn(answer).filter(({ code }) => code !== 'WORD_SHORT')
-  changed(`Saved ${name}'s word list: ${counted(answer.word_count, 'word')}`, undo, run ? openRun(router, name, run) : undefined, warnings)
-  kept = true
-  await again()
-  await close()
+/** Save the list and say so, wherever the reader is by then: the editor, or this page, may have
+ * been left meanwhile. Gives why it was not saved. */
+async function save(words: string[], base: number): Promise<Failure | null> {
+  let answer: WordsChanged
+  try {
+    answer = await post<WordsChanged>(inLevel(name, 'settings', 'words'), { words, base })
+  } catch (error) {
+    const failure = failureOf(error)
+    if (failure.code === 'CHANGED_SINCE') await now()
+    return failure
+  }
+  if (answer.changed) {
+    // shown at once, so that nothing takes the list from before for a change by somebody else
+    settings.value = { promote_words: wordsIn(words.join('\n')), changed_at: new Date().toISOString(), edit: answer.edit }
+    const run = answer.undo
+    const undo = run ? () => post(inLevel(name, 'settings', 'undo'), { run_id: run }).finally(again) : undefined
+    // the page said which words are short before they were saved
+    const warnings = warningsIn(answer).filter(({ code }) => code !== 'WORD_SHORT')
+    changed(`Saved ${name}'s word list: ${counted(answer.word_count, 'word')}`, undo, run ? openRun(router, name, run) : undefined, warnings)
+  } else tell(`Nothing was changed in ${name}'s word list`)
+  void again()
+  return null
 }
 defineExpose({ edit })
 </script>
@@ -75,7 +83,7 @@ defineExpose({ edit })
     what you take to Personal, in any case, and inside longer words too.
   </p>
   <p v-if="!settings" class="muted">{{ failure ? 'The words can’t be shown now.' : 'Asking for the words…' }}</p>
-  <WordEditor v-else-if="editing" :level="name" :settings="settings" @cancel="close" @same="same" @saved="saved" @stale="now" />
+  <WordEditor v-else-if="editing" :level="name" :settings="settings" :save="save" @cancel="close" @same="same" @saved="close" />
   <ul v-else-if="settings.promote_words.length" class="words" aria-label="Words">
     <li v-for="word in settings.promote_words" :key="word" class="chip mono">{{ visible(word) }}</li>
   </ul>

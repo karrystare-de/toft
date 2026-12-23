@@ -2,18 +2,20 @@
 // The words as text, one a line. What another page or a terminal did to the list meanwhile is
 // said, and never overwritten unseen: the reader brings it into this text, or keeps this one.
 import { computed, nextTick, onMounted, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
-import { type Failure, failureOf, inLevel, post } from '../../api'
+import type { Failure } from '../../api'
+import { useRefused } from '../../changes'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { useOwnKeys } from '../../keys'
 import { notActive } from '../../levels'
 import { visible } from '../../text'
-import type { Settings, WordsChanged } from './shapes'
+import type { Settings } from './shapes'
 import { counted } from './tenants'
 import { between, isShort, linesOf, merged, sameWords, wordsIn } from './words'
 
-const props = defineProps<{ level: string; settings: Settings }>()
-const emit = defineEmits<{ cancel: []; same: []; saved: [WordsChanged]; stale: [] }>()
+/** `save` saves a list made from `base`, and says so; what it gives is why it was not. */
+const props = defineProps<{ level: string; settings: Settings; save: (words: string[], base: number) => Promise<Failure | null> }>()
+const emit = defineEmits<{ cancel: []; same: []; saved: [] }>()
 useOwnKeys()
 const id = useId()
 const box = useTemplateRef('box')
@@ -25,8 +27,9 @@ const words = computed(() => wordsIn(draft.value))
 const short = computed(() => words.value.filter(isShort))
 const quoted = (list: readonly string[]) => list.map((word) => `“${visible(word)}”`).join(', ')
 
-const meanwhile = computed(() =>
-  props.settings.edit === base.value.edit ? null : between(base.value.promote_words, props.settings.promote_words))
+const saving = ref(false)
+const meanwhile = computed(() => // while it is saved, the change that comes is this one
+  saving.value || props.settings.edit === base.value.edit ? null : between(base.value.promote_words, props.settings.promote_words))
 watch(meanwhile, (found) => {
   // changed, and changed back
   if (found && !found.came.length && !found.went.length) base.value = props.settings
@@ -40,8 +43,7 @@ async function goOn(text: string): Promise<void> {
 }
 const bringIn = () => goOn(merged(words.value, base.value.promote_words, props.settings.promote_words).join('\n'))
 
-const saving = ref(false)
-const refused = shallowRef<Failure | null>(null)
+const { refused, refuse } = useRefused()
 const cannot = computed(() => {
   if (saving.value) return 'It is being saved'
   if (meanwhile.value) return 'The list was changed meanwhile: say what to do with that first'
@@ -53,19 +55,18 @@ const refusedWord = computed(() => {
   return place ? { place, word: sent[Number(place) - 1] } : null
 })
 let sent: string[] = []
-async function save(): Promise<void> {
+async function saveIt(): Promise<void> {
   if (saving.value) return
   if (sameWords(words.value, base.value.promote_words)) return emit('same')
   saving.value = true
   refused.value = null
-  sent = linesOf(draft.value)
-  try {
-    emit('saved', await post<WordsChanged>(inLevel(props.level, 'settings', 'words'), { words: sent, base: base.value.edit }))
-  } catch (error) {
-    refused.value = failureOf(error)
-    if (refused.value.code === 'CHANGED_SINCE') emit('stale')
-    saving.value = false // once it is saved, this goes: a second press saves nothing again
-  }
+  const typed = draft.value
+  sent = linesOf(typed)
+  const failure = await props.save(sent, base.value.edit)
+  saving.value = false
+  if (failure) refuse(failure, `${visible(props.level)}'s word list was not saved`)
+  else if (draft.value === typed) emit('saved')
+  else base.value = props.settings // it was typed on meanwhile: this text goes on from what was saved
 }
 </script>
 
@@ -96,7 +97,7 @@ async function save(): Promise<void> {
       <span :id="`${id}-help`" class="small muted">{{ counted(words.length, 'word') }}. The list you save takes the place of the one there is.</span>
       <div class="row">
         <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
-        <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="save">Save the list</KeyButton>
+        <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="saveIt">Save the list</KeyButton>
       </div>
     </div>
   </div>

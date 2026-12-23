@@ -1,35 +1,34 @@
 <script setup lang="ts">
 // Make a tenant: a name for good, and what to call it. What a name may be is the server's to say.
 import { computed, ref, shallowRef, useId, useTemplateRef } from 'vue'
-import { type Failure, failureOf, get, type Issue, post } from '../../api'
+import { type Failure, failureOf, get, type Issue } from '../../api'
+import { useRefused } from '../../changes'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { copyText } from '../../copy'
 import { visible } from '../../text'
-import type { Changed, Tenant } from './shapes'
+import type { NewNames, Tenant } from './shapes'
 import { isActive, ofTenants } from './tenants'
 
-const props = defineProps<{ tenants: Tenant[] }>()
-const emit = defineEmits<{ made: [Changed]; cancel: [] }>()
+/** `make` makes it, and says so; what it gives is why it was not made. */
+const props = defineProps<{ tenants: Tenant[]; make: (given: NewNames) => Promise<Failure | null> }>()
+const emit = defineEmits<{ cancel: [] }>()
 const name = ref('')
 const called = ref('')
 const id = useId()
-const given = () => ({ name: name.value.trim(), display_name: called.value.trim() || null })
+const given = (): NewNames => ({ name: name.value.trim(), display_name: called.value.trim() || null })
 
 const making = ref(false)
-const refused = shallowRef<Failure | null>(null)
-async function make(): Promise<void> {
+const { refused, refuse } = useRefused()
+async function makeIt(): Promise<void> {
   if (making.value) return
   making.value = true
   refused.value = null
-  try {
-    emit('made', await post<Changed>(ofTenants(), given()))
-  } catch (error) {
-    refused.value = failureOf(error)
-  } finally {
-    making.value = false
-  }
+  const wanted = given()
+  const failure = await props.make(wanted)
+  making.value = false
+  if (failure) refuse(failure, `${visible(wanted.name ?? '')} was not made`)
 }
 const cannot = computed(() => (making.value ? 'It is being made' : name.value.trim() ? null : 'Give it a name first'))
 
@@ -104,7 +103,7 @@ async function copy(): Promise<void> {
       <KeyButton keys="Alt+G" @press="copy">Copy as command</KeyButton>
       <div class="row">
         <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
-        <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="make">Make it</KeyButton>
+        <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="makeIt">Make it</KeyButton>
       </div>
     </div>
   </FormBox>

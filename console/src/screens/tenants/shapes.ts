@@ -11,6 +11,14 @@ export interface Tenant {
   /** How many promote words it has. Which they are, only its own level says. */
   word_count: number
 }
+/** What archiving a tenant leaves to go on in it. */
+export interface GoesOn {
+  running: number
+  /** Jobs that have ended, and that no session has collected yet. */
+  waiting: number
+}
+/** What a new tenant is given. */
+export type NewNames = Record<'name' | 'display_name', string | null>
 /** A tenant after a change: whether it `already` was so, and the run that did it. */
 export interface Changed extends Omit<Tenant, 'word_count'> {
   already: boolean
