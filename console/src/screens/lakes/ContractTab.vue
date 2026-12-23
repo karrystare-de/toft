@@ -2,7 +2,7 @@
 // A table's contract: its rules in words, how the last check of them went, and what sets, replaces
 // or clears it. A change takes the place of the contract that shows here and of no other, and its
 // Undo brings that one back.
-import { computed, nextTick, onBeforeUnmount, shallowRef, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, shallowRef, useTemplateRef } from 'vue'
 import { Failure, failureOf, type Issue } from '../../api'
 import { useOneAtATime, useRefused } from '../../changes'
 import DataGrid from '../../components/DataGrid.vue'
@@ -75,12 +75,12 @@ const clear = () => alone(async () => {
   try {
     const { warnings } = await setContract(level, table, { clear: true, replaces: was.id })
     cleared(level, table, was.text, warnings)
-    if (!left) void nextTick(() => setButton.value?.focus())
   } catch (error) {
     refuse(failureOf(error), `The contract of ${visible(table)} was not cleared`)
   }
   emit('changed')
 })
+followLost(has, () => setButton.value) // another of the two is there now
 const why = computed(() => props.fixed ?? making.value)
 
 // -- the check of it ---------------------------------------------------------------------------

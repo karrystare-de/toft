@@ -844,8 +844,10 @@ A plugin's light part (everything outside `types/`) imports with only `toft` ins
     or promote). A read there that runs in a runtime (an S0 runtime call through
     `s.personal`) runs: its temp scope is made where the session makes its own, in the
     session's tenant, since toft's scratch for a call is no write to personal; what it plans
-    to write is still refused *(ticket 18 review)*. The console shows personal items read-only inside a tenant, and a tenant's
-    graph includes them.
+    to write is still refused *(ticket 18 review)*. Not yet with real runtimes: taking one writes
+    to personal's own catalog of them, so the call fails *(found by ticket 110; the Lakes screen
+    offers no such job, ticket 69)*. The console shows personal items read-only inside a tenant,
+    and a tenant's graph includes them.
   - **Copy to use *(owner)*.** To run or change a personal item in a tenant (a query, a
     pipeline, a preset, a template, a kit, a lookup *(owner, 2026-12-22)*), the tenant first
     takes a copy ("Use here"), linked `derived_from` the original. A tenant's runs and jobs then depend only on its own
@@ -6859,7 +6861,11 @@ once the owner has turned to something else.
   all levels. The list gives the lakes and the names of their tables first. What it says of each
   table comes after, 200 tables at a time (`dataset.facts`), and later only of those whose `mark` is
   another by then. A table's page asks with its mark too, so a log that takes seconds to read is read
-  once, and again only when the table, its note or its contract changed.
+  once, and again only when the table, its note or its contract changed. Measured with a thousand
+  tables in five lakes: the list shows after 0.5 s, all that it says of them has come after 30 s,
+  and 200 that did not change are asked again in 0.25 s. A table of 10,000 versions takes 0.3 s,
+  or 10 s when its log has no checkpoint (toft's own writes leave one each hundred versions); the
+  level's other requests take 0.03 to 0.15 s meanwhile.
 - **What is cut says so.** The list has 5,000 tables at most, 50 of a lake at first; a page 5,000
   columns, 500 of them shown at once, and a filter finds the others; the history 1,000 versions,
   then the command that lists more.
@@ -6885,10 +6891,12 @@ once the owner has turned to something else.
   contract that can't be read is replaced: nothing can bring that one back. A contract is edited as
   the text of its rules, or given as a file of a scope, in the operation's own form.
 - **Jobs.** `dataset.stats` and `dataset.check` are started as any call the page doesn't wait for, and
-  are recorded jobs. A second press while one runs starts none. Of personal's table they are the
-  tenant's runs, as reading it is allowed there; the rows are read as the tenant's run too. An archived
-  tenant starts one only where its runtime was made before; elsewhere the button says why it can't
-  (`runtimes.explain`).
+  are recorded jobs. A second press while one runs starts none. Of personal's table a tenant starts
+  none (`RUNS_IN_PERSONAL`): a job needs a runtime of the level it reads, and a tenant's session,
+  which only reads personal, takes none there *(found by ticket 110, not mended)*. The button says
+  so, and the page opens in Personal. Its rows are read in main, as a run of the tenant's. An
+  archived tenant starts a job only where its runtime was made before; elsewhere the button says why
+  it can't (`runtimes.explain`).
 - **Where a table's values are.** A summary's smallest and largest values, and the rows that break a
   rule, are in the answer of the job. The console's process holds it, in its memory only, with the
   last 50 calls that ended; the page asks for it by the job's id, which it keeps in its own memory by

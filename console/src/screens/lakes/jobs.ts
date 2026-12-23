@@ -61,15 +61,18 @@ export function useJob(level: () => string, table: () => string, job: Job) {
     if (run && await attempt(() => post(inLevel(level(), 'runs', run, 'cancel')))) tell('Cancelled it: it only read, so nothing changed.')
   }
 
-  /** Why an archived tenant can't start it: it only reads, and goes on there, but it may need a
-   * runtime that nothing there makes. Elsewhere it makes one. */
+  /** Why it can't be started here. A job runs in a runtime of the level it reads, and a tenant
+   * takes none of Personal's. An archived tenant's own only reads, and goes on there, but it may
+   * need a runtime that nothing there makes. Elsewhere it makes one. */
+  const theirs = () => level() !== 'personal' && table().startsWith('personal:')
   const lacks = shallowRef<Issue | null>(null)
   usePoll({
-    ask: async (signal) => (notActive(level()) ? (await get<{ refused: Issue | null }>(inLevel(level(), 'lakes', 'table', table(), 'job', job), {}, signal)).refused : null),
+    ask: async (signal) => (notActive(level()) && !theirs() ? (await get<{ refused: Issue | null }>(inLevel(level(), 'lakes', 'table', table(), 'job', job), {}, signal)).refused : null),
     got: (answer) => { lacks.value = answer },
     every: () => null,
     whenShown: true,
   })
-  const cannot = computed(() => (lacks.value ? `${lacks.value.message} (${lacks.value.hint})` : null))
+  const cannot = computed(() =>
+    (theirs() ? 'A job that reads Personal’s runs in Personal: open it there' : lacks.value ? `${lacks.value.message} (${lacks.value.hint})` : null))
   return { now, kept, running, refused, cannot, start, cancel }
 }

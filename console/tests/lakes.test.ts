@@ -182,7 +182,7 @@ describe('the list', () => {
     close()
     page = await open('/l/acme/lakes', { ...LIST, [`${AT}/lakes`]: { lakes: [SPARE, { ...MINE, tables: [] }], more: 0 } })
     expect(page.text).toContain('No tables in spare yet')
-    expect(page.text).toContain('s.dataset.write("spare.my_table", rows)')
+    expect(page.text).toContain('s.dataset.write("spare.my_table", value=rows)')
     expect(page.text).toContain('Its first table is written in Personal')
   })
   it('names no command for a lake in an archived tenant', async () => {
@@ -500,7 +500,7 @@ describe('the columns', () => {
     expect(page.text).toContain('no runtime can be made')
     close()
     for (const [answer, words] of [
-      [{ ...said.summary, status: 'cancelled', columns: null }, 'It was cancelled, and found nothing.'],
+      [{ ...said.summary, status: 'failed', columns: null, errors: [{ code: 'JOB_CANCELLED', message: 'the job was cancelled', hint: 'Run it again.' }] }, 'It was cancelled, and found nothing.'],
       [{ ...said.summary, status: 'failed', columns: null, errors: [{ code: 'X', message: 'the disk is full', hint: 'Free some.' }] }, 'the disk is full'],
     ] as const) {
       const { more, end } = jobs(ORDERS.table, 'summary', answer)
@@ -652,6 +652,15 @@ describe('the contract', () => {
     await later(1000)
     expect(page.of('/contract', 'POST')[1]?.body).toMatchObject({ rules: ORDERS.contract.text, replaces: '' })
   })
+  it('has the focus on the button that sets another, once the one that had it is gone', async () => {
+    const page = await show(ORDERS, { [contractOf(ORDERS.table)]: { started: 'S3' }, [`${AT}/started/S3`]: { ...said.set, report: { cleared: true } } }, '?tab=contract')
+    page.button('Clear it').focus()
+    page.answers[pathOf(ORDERS.table)] = { ...ORDERS, mark: 'another', contract: { count: 0 } }
+    await page.press('Alt+X')
+    await later(1000)
+    expect(page.text).toContain('sales.orders has no contract')
+    expect(document.activeElement).toBe(page.button('Set a contract'))
+  })
   it('that was not cleared says why', async () => {
     const error = { code: 'TABLE_BUSY', message: 'a write goes on', hint: 'Wait for it.' }
     const page = await show(ORDERS, { [contractOf(ORDERS.table)]: { started: 'S3' }, [`${AT}/started/S3`]: { ...said.set, errors: [error] } }, '?tab=contract')
@@ -768,6 +777,13 @@ describe('personal’s, from a tenant', () => {
     await contract.press('Alt+R')
     expect(contract.all('.run-form')).toHaveLength(0)
     expect(changes(contract)).toEqual([])
+  })
+  it('has no job here, and says that it runs in Personal', async () => {
+    const page = await show(BUDGET, { '/api/start': archived })
+    expect(textOf(page.button('Summarize columns'))).toContain('A job that reads Personal’s runs in Personal')
+    await page.press('Alt+S')
+    expect(changes(page)).toEqual([])
+    expect(page.of('/job/summary')).toEqual([]) // its runtime is not this tenant's
   })
   it('has its runs in Personal, and its artifact under its name here', async () => {
     const page = await show(BUDGET, {}, '?tab=history')

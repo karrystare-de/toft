@@ -4,9 +4,11 @@ what reads a whole table is a job, and personal's tables are read-only from a te
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
@@ -415,6 +417,35 @@ def test_a_summary_is_a_job_whose_values_are_in_its_answer_alone(page):
     assert "report" not in said
 
 
+def test_how_a_job_goes_is_told_while_the_level_makes_a_call(page, monkeypatch):
+    """Such as the job's cancel, which waits for its worker to end."""
+    from toft_dataset.catalog import DatasetCatalog
+
+    begun = do(page, "summary")
+    ended(page, begun)
+    making, go = threading.Event(), threading.Event()
+    real = DatasetCatalog.set_note
+
+    def slow(*args: Any, **given: Any) -> Any:
+        making.set()
+        assert go.wait(30)
+        return real(*args, **given)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(DatasetCatalog, "set_note", slow)
+        call = threading.Thread(target=page.post, args=(f"{ORDERS}/note", {"note": "x", "was": ""}))
+        call.start()
+        try:
+            assert making.wait(30)
+            began = time.monotonic()
+            assert ended(page, begun)["status"] == "success"
+            assert time.monotonic() - began < 20
+        finally:
+            go.set()
+            call.join(30)
+    assert not call.is_alive()
+
+
 def test_a_long_value_of_a_summary_is_cut_and_a_secret_is_hidden(page):
     token = "ghp_" + "a1B2" * 9
     with inline_session("acme") as s:
@@ -481,16 +512,24 @@ def test_personals_table_is_read_from_a_tenant_and_not_changed(page):
     assert shown(page, BUDGET)["note"] is None and len(runs("personal")) == before
 
 
-def test_a_job_and_the_rows_of_personals_table_are_runs_of_the_tenant(page):
+@pytest.mark.parametrize("job", ["summary", "check"])
+def test_a_job_of_personals_table_is_refused_in_a_tenant_and_says_where_it_runs(page, job):
+    before = len(runs())
+    refused = page.post(f"{ACME}lakes/table/{BUDGET}/job/{job}", {"once": "1"}).error
+    assert refused["code"] == "RUNS_IN_PERSONAL"
+    assert (
+        f"toft --tenant personal {lakes.JOBS[job].replace('.', ' ')} mine.budget" in refused["hint"]
+    )
+    assert len(runs()) == before
+
+
+def test_the_rows_of_personals_table_are_read_by_a_run_of_the_tenant(page):
     before = len(runs("personal"))
-    said = ended(page, do(page, "summary", BUDGET))
-    assert said["status"] == "success" and said["columns"][0]["rows"] == 2
     begun = page.post(f"{ACME}lakes/table/{BUDGET}/rows", {"once": "9"}).json()
     at = f"{ACME}cursors/{begun['started']}"
     now = until(lambda: one if (one := page.get(at).json())["state"] == "ended" else None)
     assert now["rows"] == 2 and now["error"] is None
-    operations = [run["operation"] for run in runs()]
-    assert {"dataset.stats", "dataset.fetch_many"} <= set(operations)
+    assert "dataset.fetch_many" in [run["operation"] for run in runs()]
     assert len(runs("personal")) == before
 
 
@@ -555,3 +594,13 @@ def holding(start) -> Callable[[dict[str, Any]], str]:
         return reply.json()["contract"]["rules"][0]["holds"]
 
     return said
+
+
+def test_the_line_that_an_empty_lake_shows_makes_its_first_table(page):
+    """It is run as the page has it, by a reader who has `rows`."""
+    screen = Path(__file__).parents[3] / "console/src/screens/lakes/LakesPage.vue"
+    (line,) = re.findall(r"<code>(s\.dataset\.write\(.*?\))</code>", screen.read_text("utf-8"))
+    line = re.sub(r"\{\{.*?\}\}", "sales", line)
+    with inline_session("acme") as s:
+        eval(line, {"s": s, "rows": rows(4)})
+    assert shown(page, "sales.my_table")["rows"] == 4

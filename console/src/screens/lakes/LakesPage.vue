@@ -155,7 +155,7 @@ const writeOf = (line: Line) => last.value?.writes[line.table]
         </div>
         <EmptyState v-else-if="!part.lake.personal" :title="`No tables in ${visible(part.lake.alias)} yet`">
           <span>The first write makes a table. Write one from a notebook, or let a pipeline do it:</span>
-          <code>s.dataset.write("{{ visible(part.lake.alias) }}.my_table", rows)</code>
+          <code>s.dataset.write("{{ visible(part.lake.alias) }}.my_table", value=rows)</code>
         </EmptyState>
         <p v-else class="muted small">No tables yet. Its first table is written in Personal.</p>
         <div v-if="part.found > part.rows.length" class="row">

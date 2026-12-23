@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // One table of a lake: whether its rows can be used, its note, its columns, its contract, its
-// history and its rows. Personal's is read-only in a tenant, which may read it, also with a job.
+// history and its rows. Personal's is read-only in a tenant, and has its jobs in Personal.
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
@@ -132,7 +132,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
     </div>
     <template v-if="table">
       <div v-if="theirs" class="personal-note">
-        <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> You can read its rows here, and have a job summarize or check them. Its note, its contract and its rows change only in Personal.</span>
+        <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> You can read its rows here. Its note, its contract and its rows change only in Personal, where a job can also summarize or check them.</span>
         <RouterLink class="button" :to="pageIn('personal', 'lakes', bare(name))">Open in Personal</RouterLink>
       </div>
       <div class="row top">

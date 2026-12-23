@@ -216,10 +216,11 @@ as open until they expire, or until **Finish now**.
 - **Jobs of a table.** **Summarize columns** (`Alt`+`S`) finds the nulls, the distinct values (about),
   the smallest and the largest of each column, and **Check now** (`Alt`+`K`) tests the rows by the
   contract and shows some that break it. Each reads the whole table in a job, whose log shows while it
-  runs; it goes on when you leave the page, and `Alt`+`C` cancels it. **What they find is in the
-  console's memory only**: it is there when you come back to the table, and gone when you reload the
-  page, when 50 other started calls have ended since, or when the console stops. Run history keeps
-  which rules held and how many rows broke each, and never a value.
+  runs; it goes on when you leave the page, and `Alt`+`C` cancels it. A tenant has no job of
+  personal's table: open it in Personal for that. **What they find is in the console's memory
+  only**: it is there when you come back to the table, and gone when you reload the page, when 50
+  other started calls have ended since, or when the console stops. Run history keeps the table, the
+  version and how many rows broke each rule, and never a value.
 - **A table's rows** come 50 at a time, when you press **Read the first 50 rows** (`Ctrl`+`Enter`): that
   is a run, as every fetch is. They come from a cursor, as a query's do.
 - **Storage and Doctor** (screen 33) lists the level's scopes, each with its kind, status,

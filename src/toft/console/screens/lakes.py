@@ -33,6 +33,7 @@ from toft.console.screens.commands import ONCE_MAX, begun
 from toft.console.screens.commands import started as how_it_goes
 from toft.console.screens.fields import invalid
 from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PERSONAL, PREFIX
 
 TABLES = 5000  # tables of a level in one answer
@@ -299,18 +300,27 @@ _RULES = ("rules", "rules_scope", "rules_file")
 
 
 def job(asked: Action) -> Report:
-    """Start the job that reads the whole table: its `summary`, or the `check` of its contract."""
+    """Start the job that reads the whole table: its `summary`, or the `check` of its contract.
+    From a tenant, none of personal's table: a job needs a runtime of the level it reads, and
+    there a tenant takes none."""
     _, level, name = reached(asked, asked.path["table"])
     operation = _job(asked.path["job"])
-    call = asked.start(operation, {"table": name}, _once(asked), personal=level != asked.level)
-    return begun(started=call.id)
+    if level != asked.level:
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "RUNS_IN_PERSONAL",
+            f"a job that reads personal's {name} runs in Personal, and not in a tenant",
+            f"Open the table in Personal, or run: toft --tenant personal "
+            f"{operation.replace('.', ' ')} {name}",
+        )
+    return begun(started=asked.start(operation, {"table": name}, _once(asked)).id)
 
 
 def ready(asked: Asked) -> Report:
     """Why the job can't start: an archived tenant makes no runtime, so one that has what the
-    job needs must be there. The page asks it in such a tenant alone."""
-    read, _, name = reached(asked, asked.path["table"])
-    read("runtimes.explain", operation=_job(asked.path["job"]), params={"table": name})
+    job needs must be there. The page asks it in such a tenant alone, of its own tables."""
+    params = {"table": asked.path["table"]}
+    asked.read("runtimes.explain", operation=_job(asked.path["job"]), params=params)
     refused = [issue for issue in asked.warnings if issue.code == "TENANT_ARCHIVED"]
     asked.warnings = [issue for issue in asked.warnings if issue not in refused]
     return {"refused": problem_shown(refused[0]) if refused else None}
@@ -402,7 +412,8 @@ ROUTES: Sequence[Route] = (
     Route("GET", "lakes/count", count, apart=True),
     Route("GET", "lakes/last", last, apart=True),
     Route("POST", "lakes/facts", facts, takes=("tables", "marks"), apart=True),
-    Route("GET", "lakes/answer/{started_id}", answer),
+    # apart: a call that the level makes, such as the job's own cancel, holds nothing back
+    Route("GET", "lakes/answer/{started_id}", answer, apart=True),
     Route("GET", TABLE, table, takes=("mark",), apart=True, exact=True),
     Route("GET", f"{TABLE}/history", history, takes=("limit",), apart=True),
     Route("GET", f"{TABLE}/links", links, takes=("artifact",), apart=True),

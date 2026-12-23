@@ -23,6 +23,8 @@ const { now, running, refused, cancel } = props.job
 const found = ({ code }: Issue) => !props.finds?.includes(code)
 const run = computed(() => now.value?.run_id ?? null)
 const errors = computed(() => (now.value?.errors ?? []).filter(found))
+/** Its answer is one that failed; that it was cancelled is its error's to say. */
+const cancelled = computed(() => errors.value.some(({ code }) => code === 'JOB_CANCELLED'))
 const warnings = computed(() => (now.value?.warnings ?? []).filter(found))
 /** Whether it takes longer than a job in a runtime that is there. */
 const slow = ref(false)
@@ -47,13 +49,13 @@ onBeforeUnmount(() => clearTimeout(timer))
     <RunLog v-if="run" :key="run" :level="level" :run-id="run" running />
   </section>
   <ErrorBox v-else-if="refused" :issue="refused" />
-  <section v-else-if="errors.length || now?.status === 'cancelled'" class="card" aria-label="Job">
+  <section v-else-if="errors.length" class="card" aria-label="Job">
     <div class="row">
-      <StatusPill v-if="now?.status" :status="now.status" />
-      <span class="grow">{{ now?.status === 'cancelled' ? 'It was cancelled, and found nothing.' : 'It did not end well.' }}</span>
+      <StatusPill :status="cancelled ? 'cancelled' : 'failed'" />
+      <span class="grow">{{ cancelled ? 'It was cancelled, and found nothing.' : 'It did not end well.' }}</span>
       <RouterLink v-if="run" class="button small" :to="pageIn(level, 'runs', run)">Open its run</RouterLink>
     </div>
-    <ErrorBox v-for="(issue, at) in now?.status === 'cancelled' ? [] : errors" :key="at" :issue="issue" />
+    <ErrorBox v-for="(issue, at) in cancelled ? [] : errors" :key="at" :issue="issue" />
   </section>
   <WarningList v-else-if="warnings.length" :warnings="warnings" />
 </template>
