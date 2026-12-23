@@ -9,9 +9,9 @@ from __future__ import annotations
 from typing import Any
 
 from toft.console.cursors import How
+from toft.console.levels import problem_shown
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.fields import invalid
-from toft.contracts import Issue
 
 WHYS: tuple[How, ...] = ("closed", "cancelled", "left")  # why a page ends one
 
@@ -20,9 +20,8 @@ def told(asked: Asked) -> Report:
     """How the cursor goes, and the batch after those the page has (`have`), once it is there."""
     now = asked.cursor(asked.path["cursor_id"]).told(_number(asked.given.get("have", "0")))
     asked.warnings += now.pop("warnings")
-    error: Issue | None = now["error"]
-    if error is not None:
-        now["error"] = {"code": error.code, "message": error.message, "hint": error.hint}
+    if now["error"] is not None:
+        now["error"] = problem_shown(now["error"])
     return now
 
 

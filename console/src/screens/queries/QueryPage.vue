@@ -184,6 +184,7 @@ const { shown, live, start, next, end, whole } = useRows(() => props.level, () =
   // what the notice before it says, and its Undo, is worth more
   if (!notice.value?.undo && !notice.value?.failed) tell(`You left ${props.name}: its cursor was closed.`)
 })
+watch(gone, (is) => { if (is) void end(true) }) // renamed or in the trash: its rows stay
 /** The binds of the edited text, as the server reads them. */
 const asked = shallowRef<{ sql: string; binds: string[]; issue: Issue | null } | null>(null)
 let pause: number | undefined
@@ -332,12 +333,14 @@ async function copyEdited(): Promise<void> {
           </section>
           <RunCard v-if="!personal" :level="level" :engine="query.engine" :profiles="page?.profiles ?? []" :binds="binds" :act="act" :edited="editing" :ready="ready" :problems="problems" @run="run" />
           <ErrorBox v-if="runFailure" :issue="runFailure" />
-          <ResultCard v-if="shown" :level="level" :name="name" :now="shown" :whole="whole" @next="next" @end="end" />
-          <p v-else-if="!personal && page?.profiles.length" class="muted">No rows read yet. {{ give ? `Give ${give}, then run it` : 'Run it' }} to see the first rows.</p>
+          <p v-if="!shown && !personal && page?.profiles.length" class="muted">No rows read yet. {{ give ? `Give ${give}, then run it` : 'Run it' }} to see the first rows.</p>
         </div>
       </KeysWhile>
       <RevisionsTab v-if="inRevisions" v-model:from="from" v-model:to="to" :level="level" :query="query" :edited="edited" />
     </template>
+    <KeysWhile v-if="shown" :here="!!gone || !inRevisions">
+      <ResultCard v-show="gone || !inRevisions" :level="level" :name="name" :now="shown" :whole="whole" @next="next" @end="end()" />
+    </KeysWhile>
     <p v-else-if="!failure" class="muted">Asking for the query…</p>
     <RenameQuery v-if="renaming" :level="level" :name="name" :live="live" @cancel="renaming = false" @done="renamed" />
     <ConfirmBox v-if="asks" over :title="asks.said.join(' ')" keep="Don’t run it" act="Run it on production" @keep="asks = null" @act="asks.again()">

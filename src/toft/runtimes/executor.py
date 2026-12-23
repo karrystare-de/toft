@@ -339,6 +339,8 @@ class RuntimeExecutor:
                 raise cursor_not_found(cursor_id)
             record.last_request = time.monotonic()  # a request: the idle deadline moves
             try:
+                if self._interrupted.is_set():  # nothing is asked of its worker any more
+                    raise KeyboardInterrupt
                 outcome = self._serve(record, request)
             except BaseException:  # Ctrl-C or a bug: the cursor is dropped, its effects too
                 self._drop(record)

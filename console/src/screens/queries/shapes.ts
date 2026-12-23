@@ -90,6 +90,8 @@ export type Cell = string | null | { cut: string; size: number }
 export interface Told {
   state: string
   how: string | null
+  /** Seconds without a request for rows after which the server closes it. */
+  idle_s: number
   error: Issue | null
   run_id: string | null
   batches: number

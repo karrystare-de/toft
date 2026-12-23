@@ -6751,11 +6751,16 @@ once the owner has turned to something else.
     page asks how its cursor goes every 15 seconds, and once a minute at least in a tab that is
     not looked at, so 150 seconds of silence close a cursor that waits. One that has a batch on
     its way gets ten minutes, as a browser may let the hidden tab of a long query sleep. Silence
-    is counted while the console runs: the time a computer slept is none *(call)*;
-  - ten minutes pass without a request for rows. Asking how it goes is no such
+    is counted while the console runs: the time a computer slept is none *(call)*. *(Known: the
+    last word of a page that goes while a batch is on its way is lost now and then, in 3 of 200
+    measured exits from Edge, and that cursor stays open for those ten minutes. A shorter time
+    would end the long query of a tab that only sleeps.)*
+  - eight minutes pass without a request for rows. Asking how it goes is no such
     request, so a page left open does not keep its cursor. The time is the clock's and not the
     process's, so a computer that slept through it closes the cursor as it wakes. The page says
-    "closed after 10 minutes without a look; run it again";
+    "closed after 8 minutes without a look; run it again". A runtime closes an idle cursor too
+    (`cursor_idle_s`, ten minutes), and its words are for whoever holds a cursor in a program. So
+    the console asks its session for that time and comes before it, however short it is set;
   - the console stops: it closes them with its sessions. When it is killed, the cursor's worker
     ends with it, as any cursor's does ("Cursors").
 - **As its tenant is archived** an open cursor goes on to its end. Its session began while the
@@ -6765,13 +6770,19 @@ once the owner has turned to something else.
 - **Cancel** stops a batch that is on its way, the first one too, as Ctrl-C in a terminal does:
   `Session.interrupt()` makes the wait for the worker end in another thread, the worker is
   killed, and the run is recorded as cancelled. It is for a session that has no other use, as
-  every later runtime call of it ends too. *(Call.)* Rejected: `runs.cancel`, which ends jobs and
+  every later runtime call of it ends too, and its `close()` drops the cursors still open. *(Call.)* Rejected: `runs.cancel`, which ends jobs and
   a cursor is none; raising in the thread from outside (`PyThreadState_SetAsyncExc`), which may
   land in the middle of the record's own writes.
+- **A close has 30 seconds.** A worker that does not answer it (a server that hangs, a process that
+  was suspended) is ended then, as Cancel ends it: no cursor keeps its place for good *(call)*.
 - **What the server keeps of the rows,** in its memory only: the last batch until the page has
   it, and the whole text of each cell that was cut (at most 32 MB for a cursor; a cell past that
-  says that its whole text is not kept). They go when the page is left, or ten minutes after the
-  last look. Rows are in no run, no log, no address and no storage of the browser.
+  says that its whole text is not kept). They go when the page is left, or eight minutes after the
+  last look. Rows are in no run, no log, no address and no storage of the browser. A batch does pass
+  through a file: its worker hands it over in the call's temp scope, as any value ("Cursors"). The
+  console reads it, removes it (`Session.close_released`), and only then tells the page of it, so
+  none is on disk while a cursor waits. One that a killed console had not read goes with its temp
+  scope, as the next session opens in that tenant.
 - **Values are text, made by the server** (`toft.console.rows`): a number to its last digit,
   whatever its size, a moment with its zone, binary as hex, a list as JSON. A null is a null,
   which the page shows apart from an empty text. A text longer than the grid shows is cut, never

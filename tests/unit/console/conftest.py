@@ -110,6 +110,7 @@ class FakeSession:
     calls: list[tuple[str, str, dict[str, Any]]] = field(default_factory=list)
     closed: bool = False
     token: str = field(default_factory=new_id)
+    cursor_idle_s: float = 600.0
 
     @functools.cached_property
     def _real(self) -> Dispatcher:
@@ -210,12 +211,13 @@ class Browser:
         return reply
 
 
-def until(true: Callable[[], object]) -> None:
-    """Wait for `true` to say so."""
+def until[T](true: Callable[[], T]) -> T:
+    """Wait for `true` to say so: what it gives then."""
     by = time.monotonic() + START_S
-    while not true():
+    while not (found := true()):
         assert time.monotonic() < by, "it did not come to be"
         time.sleep(0.01)
+    return found
 
 
 type Tells = Callable[[str, Issue], None]

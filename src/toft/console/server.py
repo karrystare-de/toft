@@ -39,6 +39,7 @@ from toft.console.levels import (
     OpenCommands,
     OpenSession,
     bug,
+    problem_shown,
     stopping,
 )
 from toft.console.pages import Pages
@@ -582,7 +583,7 @@ class _Handler(RequestHandler):
             # what is about the levels themselves is no level's: it asks for nothing of its place
             asked = kind(session, named, given, console.place(level or PERSONAL))
             report = route.answer(asked)
-            return {**report, "warnings": [_shown(w) for w in asked.warnings]}
+            return {**report, "warnings": [problem_shown(w) for w in asked.warnings]}
 
         return work
 
@@ -628,14 +629,16 @@ class _Handler(RequestHandler):
     async def _refuse(self, refusal: Refusal) -> None:
         self.set_status(403)
         if self.request.path.startswith(API):
-            await self._send(json.dumps({"error": _shown(refusal)}).encode(), "application/json")
+            await self._send(
+                json.dumps({"error": problem_shown(refusal)}).encode(), "application/json"
+            )
         else:
             page = f"<!doctype html><title>toft</title><p>{refusal.message}. {refusal.hint}</p>"
             await self._send(page.encode(), "text/html")
 
     async def _fail(self, exc: HandlerError) -> None:
         status = STATUS_OF_CODE.get(exc.code) or STATUS.get(exc.category, 500)
-        await self._json(status, {"error": _shown(exc)})
+        await self._json(status, {"error": problem_shown(exc)})
 
     async def _json(self, status: int, body: Mapping[str, Any]) -> None:
         self.set_status(status)
@@ -660,7 +663,7 @@ class _Handler(RequestHandler):
         exc = (kwargs.get("exc_info") or (None, None))[1]
         failure = WRONG_METHOD if status_code == 405 else bug(exc)
         self.set_header("Content-Type", "application/json; charset=utf-8")
-        self.finish(json.dumps({"error": _shown(failure)}))
+        self.finish(json.dumps({"error": problem_shown(failure)}))
 
     def log_exception(self, *exc_info: Any) -> None:
         """Nothing: Tornado would write the request's address and the error's text."""
@@ -682,10 +685,6 @@ def _refuse_unknown(given: Mapping[str, Any], takes: Sequence[str]) -> None:
         "the request gives a name this address does not take",
         f"It takes: {', '.join(takes) or 'none'}.",
     )
-
-
-def _shown(problem: Issue | HandlerError | Refusal) -> dict[str, Any]:
-    return {"code": problem.code, "message": problem.message, "hint": problem.hint}
 
 
 def _readable(value: Any) -> Any:

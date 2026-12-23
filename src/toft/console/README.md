@@ -169,7 +169,7 @@ as open until they expire, or until **Finish now**.
   The arrows go through the cells, and `Enter` shows a long one whole.
 
   The rows come from a cursor, which stays open at the database while there may be more. It closes
-  when they run out, when you press **Close the cursor** (`Alt`+`C`) or leave the page, and after 10
+  when they run out, when you press **Close the cursor** (`Alt`+`C`) or leave the page, and after 8
   minutes without a request for rows: the rows stay on the page, and running it again starts over.
   `Alt`+`C` also cancels a query that takes too long. To keep the rows of a large one, write them to
   a lake table: `toft query fetch_all NAME PROFILE --to TABLE`.
@@ -259,8 +259,11 @@ again and to restore a closed tab. What it kept of an earlier toft goes with Edg
 browsing data**: **Autofill form data** and **Browsing history**. A copied command is on the clipboard, where the system
 may keep a history of it: it holds what run history shows, and never what history dropped.
 
-A query's rows and the values of its binds are in the page's memory and the console's, and nowhere
-else: in no run, address, log, error or file, nor in the browser's storage. The SQL that ran is in
+A query's rows and the values of its binds are in the page's memory and the console's, and stay
+nowhere else: in no run, address, log or error, nor in the browser's storage. A batch of rows passes
+through a file in the level's temp folder, on its way from the process that reads the database: the
+console removes it as it reads it, before the page shows the batch, and one that a killed console had
+not read goes as a session next opens in that level. The SQL that ran is in
 the run (**Runs and jobs**), an edited one that you did not save too, as when a notebook runs it. So
 a value that must not be kept goes in a bind, not in the SQL.
 

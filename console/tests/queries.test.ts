@@ -1,6 +1,7 @@
 // Screen 21, Queries: the library, a query with its text and revisions, and the rows it gives.
 import { EditorView } from '@codemirror/view'
 import { afterEach, expect, it, vi } from 'vitest'
+import { ROW } from '../src/grid'
 import { start } from '../src/levels'
 import { hide, notice } from '../src/notices'
 import { forgetDrafts } from '../src/screens/queries/drafts'
@@ -359,7 +360,7 @@ it('an edit is compared with the latest text before it is saved, with no run', a
 // -- its rows -----------------------------------------------------------------------------------
 
 const CURSOR = `${AT}/cursors/C`
-const told = (state: string, more: Partial<Told> = {}): Told => ({ state, how: null, error: null, run_id: null, batches: 0, rows: 0, batch: null, ...more })
+const told = (state: string, more: Partial<Told> = {}): Told => ({ state, how: null, idle_s: 480, error: null, run_id: null, batches: 0, rows: 0, batch: null, ...more })
 /** A cursor on the server: what it says next is `now`. */
 function served(first: Told | Told[]) {
   const answers = Array.isArray(first) ? first : [first]
@@ -504,11 +505,11 @@ it('a run that is cancelled before its first batch says that it read nothing', a
   expect(page.the('section[aria-label=Rows]', '').textContent).toContain('It read nothing.')
   expect(page.all('[role=grid]')).toEqual([])
 })
-it('a cursor nobody looked at for ten minutes says that it closed', async () => {
+it.each([[480, '8 minutes'], [60, '1 minute'], [45.4, '45 seconds']])('a cursor nobody looked at for %s seconds says that it closed', async (idle_s, time) => {
   const { page, cursor } = await runs([said.rows.opened])
-  cursor.now = told('ended', { how: 'idle', batches: 1, rows: 3 })
+  cursor.now = told('ended', { how: 'idle', idle_s, batches: 1, rows: 3 })
   await later(20_000)
-  expect(page.text).toContain('Closed after 10 minutes without a look. Run it again')
+  expect(page.text).toContain(`Closed after ${time} without a look. Run it again`)
 })
 it('a run that fails says why, how to fix it, and opens its run', async () => {
   const { page } = await runs(said.rows.failed)
@@ -545,6 +546,183 @@ it('the page keeps the last 5,000 rows, and says that the first are gone', async
   expect(page.text).toContain('The page keeps the last 5,000 rows: the first 2,500 are gone from it.')
   expect(cells(page)[0]).toEqual(['2501'])
   expect(page.all('.grid-row').length).toBeLessThan(60) // only those in sight are drawn
+})
+
+// -- the grid -----------------------------------------------------------------------------------
+
+/** A batch of a column `n`, its rows from `first` on. */
+const numbered = (number: number, first: number, rows: number, letters = 1): NonNullable<Told['batch']> => ({
+  number, columns: [{ name: 'n', type: 'int64', kind: 'number' }],
+  rows: Array.from({ length: rows }, (_, at) => [String(first + at).padStart(letters, '0')]),
+})
+const theGrid = (page: ShownPage) => page.the('[role=grid]', '')
+const isIn = (page: ShownPage) => document.getElementById(theGrid(page).getAttribute('aria-activedescendant') ?? '')?.textContent?.trim()
+
+it('the rows in sight and the picked one stay where they are as the first rows go', async () => {
+  const { page, cursor } = await runs([told('open', { batches: 1, rows: KEPT, batch: numbered(1, 1, KEPT) })])
+  const grid = theGrid(page)
+  grid.focus()
+  await page.press('Ctrl+End')
+  await page.press('PageUp')
+  const top = grid.scrollTop
+  const [first, picked] = [cells(page)[0], isIn(page)]
+  expect(picked).toBe(String(KEPT - 15))
+  cursor.now = told('open', { batches: 2, rows: KEPT + 500, batch: numbered(2, KEPT + 1, 500) })
+  await page.press('Alt+N')
+  await later(300)
+  expect(page.text).toContain('Rows 501 to 5,500')
+  expect(cells(page)[0]).toEqual(first)
+  expect(isIn(page)).toBe(picked)
+  expect(top - grid.scrollTop).toBe(500 * ROW)
+})
+it('a reader of rows that went is at the first that are left', async () => {
+  const { page, cursor } = await runs([told('open', { batches: 1, rows: KEPT, batch: numbered(1, 1, KEPT) })])
+  cursor.now = told('open', { batches: 2, rows: KEPT + 500, batch: numbered(2, KEPT + 1, 500) })
+  await page.press('Alt+N')
+  await later(300)
+  expect(theGrid(page).scrollTop).toBe(0)
+  expect(cells(page)[0]).toEqual(['501'])
+})
+it('a column keeps the width it had with the first rows', async () => {
+  const { page, cursor } = await runs([told('open', { batches: 1, rows: KEPT, batch: numbered(1, 1, KEPT) })])
+  const width = () => page.the('[role=columnheader].is-number', '').style.width
+  const was = width()
+  cursor.now = told('open', { batches: 2, rows: 2 * KEPT, batch: numbered(2, KEPT + 1, KEPT, 40) })
+  await page.press('Alt+N')
+  await later(300)
+  expect(page.text).toContain('Rows 5,001 to 10,000')
+  expect(width()).toBe(was)
+})
+it('of many columns only those in sight are drawn', async () => {
+  const columns = Array.from({ length: 300 }, (_, at) => ({ name: `c${at}`, type: 'int64', kind: 'number' }))
+  const { page } = await runs(told('open', { batches: 1, rows: 1, batch: { number: 1, columns, rows: [columns.map((_, at) => String(at))] } }))
+  expect(cells(page)[0]?.length).toBeLessThan(40)
+  theGrid(page).focus()
+  await page.press('End')
+  expect(isIn(page)).toBe('299')
+  expect(cells(page)[0]?.length).toBeLessThan(40)
+})
+
+// -- what comes late, twice or no more ----------------------------------------------------------
+
+it('an answer for the rows of an earlier run is nobody’s', async () => {
+  let answer: (said: object) => void = () => undefined
+  const { page } = await runs([told('opening')], { [CURSOR]: () => new Promise((done) => { answer = done }) })
+  page.answers[`POST ${ONE}/rows`] = { ...said.begun, started: 'D' }
+  page.answers[`${AT}/cursors/D`] = told('opening')
+  await page.press('Ctrl+Enter')
+  await settled()
+  answer(said.rows.opened)
+  await later(300)
+  expect(page.all('[role=grid]')).toEqual([])
+  expect(page.text).toContain('Reading the first 200 rows')
+})
+it('a batch that is told again is there once', async () => {
+  const { page } = await runs(said.rows.opened)
+  await later(40_000)
+  expect(page.of('/cursors/C').length).toBeGreaterThan(2)
+  expect(cells(page)).toHaveLength(3)
+})
+it('rows the console no longer holds are asked for no more, and those here stay', async () => {
+  const { page } = await runs(said.rows.opened)
+  page.answers[CURSOR] = refused(404, 'ROWS_NOT_FOUND', 'the console no longer holds these rows', 'Run it again.')
+  await later(20_000)
+  expect(page.the('[role=alert]', 'ROWS_NOT_FOUND').textContent).toContain('Run it again.')
+  expect(cells(page)).toHaveLength(3)
+  const asked = page.of('/cursors/C').length
+  await later(60_000)
+  expect(page.of('/cursors/C')).toHaveLength(asked)
+})
+it('a second press while a run begins starts no other', async () => {
+  const page = await edit({ ...served(said.rows.opened).answers, [`POST ${ONE}/rows`]: () => new Promise(() => undefined) })
+  await page.fill(':region', 'EU')
+  await page.press('Ctrl+Enter')
+  await later(1000)
+  await page.press('Ctrl+Enter')
+  expect(page.of('/rows', 'POST')).toHaveLength(1)
+})
+it('a revision that is on its way does not run yet', async () => {
+  const page = await edit({ ...served(said.rows.opened).answers, [ONE]: ({ query: { rev } }: Asked) => (rev === '1' ? new Promise(() => undefined) : said.query.orders) })
+  await page.fill(':region', 'EU')
+  await page.fill('Showing', '1')
+  expect(page.text).toContain('Asking for rev 1…')
+  await page.press('Ctrl+Enter')
+  expect(page.of('/rows', 'POST')).toEqual([])
+})
+it('the binds of a text that was typed on since are not taken for its own', async () => {
+  const answers: ((said: object) => void)[] = []
+  const page = await edit({ ...served(said.rows.opened).answers, [`POST ${AT}/queries/binds`]: () => new Promise((done) => { answers.push(done) }) })
+  await write(page, 'SELECT :old')
+  await later(400)
+  await write(page, 'SELECT :new')
+  await later(400)
+  answers[1]?.({ binds: ['new'] })
+  await settled()
+  answers[0]?.({ binds: ['old'] })
+  await settled()
+  expect(field(page, ':new')).toBeTruthy()
+  expect(page.text).not.toContain(':old')
+})
+it('Undo of a discard never goes over a newer edit', async () => {
+  const page = await edit()
+  await write(page, 'SELECT 1')
+  await page.press('Alt+X')
+  const undo = notice.value?.undo
+  await write(page, 'SELECT 2')
+  await expect(undo?.()).rejects.toMatchObject({ code: 'EDITED_SINCE' })
+  expect(await sqlIn(page)).toBe('SELECT 2')
+})
+it('a save that fails once its reader is elsewhere says so there', async () => {
+  let answer: (said: unknown) => void = () => undefined
+  const page = await edit({ [`POST ${ONE}/save`]: () => new Promise((done) => { answer = done }) })
+  await write(page, 'SELECT 1')
+  await page.press('Ctrl+S')
+  await page.click(page.the('.crumbs a', 'Queries'))
+  answer(refused(400, 'SQL_UNREADABLE', 'a quote is never closed', 'Close it.'))
+  await settled()
+  expect(notice.value).toMatchObject({ failed: true, text: 'a quote is never closed' })
+})
+
+// -- when its cursor ends -----------------------------------------------------------------------
+
+it('the focus stays among the rows when the button that had it goes', async () => {
+  const { page, cursor } = await runs([said.rows.opened])
+  cursor.now = told('closing', { batches: 1, rows: 3 })
+  const close = page.button('Close the cursor')
+  close.focus()
+  await page.click(close)
+  await later(300)
+  expect(document.activeElement).toBe(page.button('Cancel')) // a close that hangs can be cancelled
+  cursor.now = told('ended', { how: 'closed', batches: 1, rows: 3 })
+  await later(1500)
+  expect(document.activeElement).toBe(theGrid(page))
+})
+it('the focus stays on the rows’ card when a run is cancelled before any came', async () => {
+  const { page, cursor } = await runs([told('opening')])
+  cursor.now = told('ended', { how: 'cancelled' })
+  const cancel = page.button('Cancel')
+  cancel.focus()
+  await page.click(cancel)
+  await later(500)
+  expect(document.activeElement).toBe(page.the('section[aria-label=Rows]', ''))
+})
+it.each(['open', 'reading'])('a query that is renamed elsewhere while its cursor is %s keeps its rows, and says that it closed', async (state) => {
+  let here = true
+  const { page, cursor } = await runs([said.rows.opened], { [ONE]: () => (here ? said.query.orders : refused(404, 'QUERY_NOT_FOUND', 'there is no query `orders`', 'See them: toft query list')) })
+  if (state === 'reading') {
+    cursor.now = told('reading', { batches: 1, rows: 3 })
+    await page.press('Alt+N')
+  }
+  here = false
+  await later(11_000)
+  expect(page.text).toContain('This query is not here any more')
+  expect(cells(page)).toHaveLength(3)
+  expect(page.of('/end', 'POST').map(({ body }) => body)).toEqual([{ why: state === 'open' ? 'closed' : 'cancelled' }])
+  cursor.now = told('ended', { how: state === 'open' ? 'closed' : 'cancelled', batches: 1, rows: 3 })
+  await later(15_000)
+  expect(page.text).toContain('Its query was not here any more, so its cursor was closed. The rows stay until you leave the page.')
+  await page.press('Alt+N')
+  expect(page.of('/next', 'POST')).toHaveLength(state === 'open' ? 0 : 1)
 })
 
 // -- the form of a run --------------------------------------------------------------------------

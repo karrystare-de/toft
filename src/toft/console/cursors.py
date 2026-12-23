@@ -9,14 +9,17 @@ as Ctrl-C in a terminal does.
 
 A page says that it goes, but a browser that crashes says nothing. So one watch looks at the clock
 for all of them (`Times`): a page that is there asks how its cursor goes, and one that asks nothing
-for long enough has left.
+for long enough has left. The same watch ends the worker of a cursor whose close is not answered.
 
 What is kept of the rows is in this process's memory only: the last batch until its page has it,
 and the whole text of the cells that were cut, up to `WHOLE_MAX` characters. Both go when the page
-is left, or as long after the last look at them as a cursor stays open for one."""
+is left, or as long after the last look at them as a cursor stays open for one. A worker hands a
+batch over in a file of the level's temp folder, which is gone before the page is told of the
+batch."""
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -32,17 +35,19 @@ from toft.core.terminal import unattended
 
 AT_ONCE = 8  # open at once in the console: each has a session, and most a worker
 WHOLE_MAX = 32 * 1024 * 1024  # characters of cut cells kept whole, for a cursor
+EARLY = 0.9  # of the time a runtime gives a cursor nobody asks: the console closes it before
 
 
 @dataclass(frozen=True)
 class Times:
     """After how many seconds a cursor ends by itself, and how often the clock is looked at."""
 
-    look_s: float = 600.0  # without a request for rows
+    look_s: float = 480.0  # without a request for rows; less where a runtime closes it sooner
     # Without a word from its page, counted in ticks, so the time a computer slept is none. An open
     # page asks every 15 s, and once a minute in a tab that is not looked at.
     silent_s: float = 150.0
     asleep_s: float = 600.0  # the same, with a batch on its way: a browser lets a hidden tab sleep
+    close_s: float = 30.0  # with its close on its way: its worker is ended then
     tick_s: float = 5.0
 
 
@@ -58,6 +63,11 @@ class CursorSession(LevelSession, Protocol):
     def next_batch(self, cursor_id: str, size: int | None = None) -> ExecutionResult: ...
 
     def close_cursor(self, cursor_id: str) -> ExecutionResult: ...
+
+    @property
+    def cursor_idle_s(self) -> float: ...
+
+    def close_released(self) -> None: ...
 
     def interrupt(self) -> None: ...
 
@@ -83,6 +93,7 @@ class Cursor:
         self._open_session, self._operation = open_session, operation
         self._params: Mapping[str, Any] = params  # until the call is made
         self._times, self._wall, self._gone = times, wall, gone
+        self._look_s = times.look_s
         self._changed = threading.Condition()
         self._session: CursorSession | None = None
         self._state: State = "opening"
@@ -97,6 +108,7 @@ class Cursor:
         self._whole_size = 0
         self._looked = (0.0, 0.0)
         self._quiet = 0  # ticks since its page last asked anything
+        self._closing = 0  # ticks since its close began
         self._thread = threading.Thread(
             target=self._run, name=f"toft-console-{level}-cursor", daemon=True
         )
@@ -125,6 +137,7 @@ class Cursor:
             return {
                 "state": self._state,
                 "how": self._how,
+                "idle_s": self._look_s,
                 "error": self._error,
                 "warnings": self._warnings,
                 "run_id": self._run_id,
@@ -140,31 +153,45 @@ class Cursor:
         request twice, asks for nothing more."""
         with self._changed:
             self._has(after)
-            if self._state == "open" and self._why is None and after == self._batches:
+            if self._state != "open" or after != self._batches:
+                return
+            if self._unseen():  # a computer that just woke up: the watch has not looked yet
+                self.end("idle")
+            elif self._why is None:
                 self._state = "reading"
                 self._look()
                 self._changed.notify_all()
 
     def end(self, why: How) -> None:
-        """Close it: a batch on its way is cancelled. Nothing is left to do for one that ended,
-        but to let go of its rows when its page was left."""
+        """Close it: a batch on its way is cancelled, and so is a close that its owner waits for
+        no longer. Nothing is left to do for one that ended, but to let go of its rows when its
+        page was left."""
         with self._changed:
             if why == "left":
                 self._let_go()
             if self._why is None or why == "left":
                 self._why = why
-            waits = self._state in ("opening", "reading")
-            session = self._session
+            waits = self._state in ("opening", "reading") or (
+                self._state == "closing" and why == "cancelled"
+            )
             self._changed.notify_all()
-        if waits and session is not None:
+        if waits:
+            self._interrupt()
+
+    def _interrupt(self) -> None:
+        if (session := self._session) is not None:
             session.interrupt()
 
     def tick(self) -> None:
         """End it when its time has come. The console's watch does this, every `tick_s`."""
         with self._changed:
             self._quiet += 1
+            self._closing += self._state == "closing"
             if (why := self._due()) is not None:
                 self.end(why)
+            stuck = self._closing * self._times.tick_s >= self._times.close_s
+        if stuck:
+            self._interrupt()
 
     def _due(self) -> How | None:
         """Why its time has come; None while it has not."""
@@ -201,7 +228,7 @@ class Cursor:
     def _unseen(self) -> bool:
         """Whether nobody asked it for rows for so long, by the process's clock or the wall's."""
         by, wall = self._looked
-        return max(time.monotonic() - by, self._wall() - wall) >= self._times.look_s
+        return max(time.monotonic() - by, self._wall() - wall) >= self._look_s
 
     def _let_go(self) -> None:
         self._batch, self._whole, self._whole_size = None, {}, 0
@@ -213,6 +240,8 @@ class Cursor:
         with unattended():  # who asks is at a page, not at the console's terminal
             try:
                 how, error = self._read()
+            except KeyboardInterrupt:  # its session was still closing as `_interrupt` came
+                how, error = self._stopped()
             except Exception as exc:  # a boundary: the page gets it, by its kind alone
                 said = exc if isinstance(exc, HandlerError) else bug(exc)
                 how, error = "failed", Issue.from_error(said)
@@ -233,6 +262,8 @@ class Cursor:
         session = self._open_session()
         with self._changed:
             self._session = session
+            early = EARLY * session.cursor_idle_s - self._times.tick_s
+            self._look_s = min(self._look_s, max(0.0, early))
         try:
             return self._step_through(session)
         except KeyboardInterrupt:  # `end` stopped a wait: the run is cancelled, the worker gone
@@ -247,14 +278,15 @@ class Cursor:
         result = session.dispatch(self._operation, **params)
         del params  # a bound value is held by nothing here from now on
         while result.ok:
+            page = page_of(result.value) if result.value is not None else Page([], [], {})
+            result = dataclasses.replace(result, value=None)  # its table held a file: that goes
+            session.close_released()
             done = result.report.get("done") is not False
-            self._take(result, done=done)
-            del result  # its table holds a file, which the next step removes
+            self._take(result, page, done=done)
             if done:
                 return "done", None
             if (why := self._waited()) is not None:
-                closed = session.close_cursor(self._run_id or "")
-                return why, None if closed.ok else closed.errors[0]
+                return why, _refused(session.close_cursor(self._run_id or ""))
             result = session.next_batch(self._run_id or "")
         with self._changed:
             self._run_id = self._run_id or result.run_id
@@ -264,9 +296,8 @@ class Cursor:
         why = self._why or "cancelled"
         return "cancelled" if why == "closed" else why, None
 
-    def _take(self, result: ExecutionResult, *, done: bool) -> None:
+    def _take(self, result: ExecutionResult, page: Page, *, done: bool) -> None:
         """Give a batch to the page."""
-        page = page_of(result.value) if result.value is not None else Page([], [], {})
         with self._changed:
             self._run_id = result.run_id
             self._warnings = (*self._warnings, *result.warnings)
@@ -297,13 +328,23 @@ class Cursor:
             return "closed" if self._why == "cancelled" else self._why
 
     def closed(self, by: float) -> None:
-        """Wait until its session is closed, at most until `by`; then close it here."""
+        """Wait until its session is closed, at most until `by`; then end what it waits for, and
+        close it here."""
         with self._changed:
             while not self.ended and (left := by - time.monotonic()) > 0:
                 self._changed.wait(left)
             session = None if self.ended else self._session
         if session is not None:
+            session.interrupt()
             session.close()
+
+
+def _refused(closed: ExecutionResult) -> Issue | None:
+    """Why a cursor did not close well. None for one that was closed already: its runtime is
+    first where a computer slept past the time of both."""
+    if closed.ok or closed.errors[0].code == "CURSOR_NOT_FOUND":
+        return None
+    return closed.errors[0]
 
 
 class Cursors:

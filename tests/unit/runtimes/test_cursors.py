@@ -301,6 +301,32 @@ def test_after_an_interrupt_no_runtime_call_starts(d, spawns):
     after()
 
 
+def test_a_session_told_to_stop_between_two_batches_closes_without_a_word(d, spawns):
+    """As the console closes one that its owner cancelled: nobody pressed Ctrl-C here, so none is
+    raised, and nothing is left for a later sweep."""
+    ok(d.dispatch("echo.say", text="first"))
+    first, second = opened(d, register="early"), opened(d, n=8, register="early too")
+    d.release_cursor(first)  # one of them dropped, the other still held
+    d.interrupt()
+    assert d.close_cursors() == []
+    for cursor, proc in zip((first, second), spawns.started[1:], strict=True):
+        assert proc.killed.is_set() and proc.gone
+        assert shown(d, cursor)["status"] == "cancelled"
+    assert found(d) == []
+    after()
+
+
+def test_a_step_after_an_interrupt_drops_the_cursor_at_once(d, spawns):
+    ok(d.dispatch("echo.say", text="first"))
+    cursor = opened(d, register="early")
+    d.interrupt()
+    with pytest.raises(KeyboardInterrupt):
+        d.next_batch(cursor)
+    assert spawns.started[-1].gone and shown(d, cursor)["status"] == "cancelled"
+    assert found(d) == []
+    after()
+
+
 def test_a_request_answered_with_the_final_result_closes_the_cursor(d, spawns):
     """A worker that could not send a batch answers its request with the final result: the
     cursor closes, that result applied."""

@@ -1,7 +1,7 @@
 // The rows of a run, from a cursor that the console's server holds: this page has its id. It asks
 // for the next batch when its reader does, and says that it goes when they leave; the server
-// closes the cursor for either, and by itself ten minutes after the last batch was asked for, or
-// once this page asks nothing more.
+// closes the cursor for either, and by itself some minutes after the last batch was asked for
+// (`idle_s`), or once this page asks nothing more.
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { failureOf, get, inLevel, type Issue, post, sayLast } from '../../api'
 import type { BegunRows, Cell, Column, Told } from './shapes'
@@ -25,6 +25,7 @@ export interface Shown {
   cursor: string
   state: string
   how: string | null
+  idle: number
   error: Issue | null
   runId: string | null
   columns: Column[]
@@ -38,6 +39,8 @@ export interface Shown {
   at: Date | null
   /** Why the console said nothing the last time: it is asked again. */
   unreached: Issue | null
+  /** Whether this page closed it because its query was not here any more. */
+  gone: boolean
 }
 
 /** `left` is told when its reader leaves the page and a cursor was open. */
@@ -62,8 +65,8 @@ export function useRows(level: () => string, left: () => void) {
     }
     leave()
     shown.value = {
-      ran, cursor: begun.started, state: 'opening', how: null, error: null, runId: null, columns: [], rows: [], places: [],
-      before: 0, batches: 0, at: null, unreached: null,
+      ran, cursor: begun.started, state: 'opening', how: null, idle: 0, error: null, runId: null, columns: [], rows: [], places: [],
+      before: 0, batches: 0, at: null, unreached: null, gone: false,
     }
     look(0)
     return begun
@@ -108,7 +111,7 @@ export function useRows(level: () => string, left: () => void) {
       ...now,
       // the server has a batch that did not come with this answer: it is on its way still
       state: !fresh && told.batches > now.batches ? 'reading' : told.state,
-      how: told.how, error: told.error, runId: told.run_id ?? now.runId,
+      how: told.how, idle: told.idle_s, error: told.error, runId: told.run_id ?? now.runId,
       columns: fresh && !now.columns.length ? fresh.columns : now.columns,
       rows: over ? rows.slice(over) : rows, places: over ? places.slice(over) : places, before: now.before + over,
       batches: fresh ? fresh.number : now.batches, at: now.at ?? (fresh ? new Date() : null), unreached: null,
@@ -121,10 +124,13 @@ export function useRows(level: () => string, left: () => void) {
     shown.value = { ...now, state: 'reading' }
     await say('next', { after: now.batches })
   }
-  /** Close it, or stop the batch that is on its way. */
-  async function end(): Promise<void> {
-    if (!live.value) return
-    await say('end', { why: shown.value?.state === 'open' ? 'closed' : 'cancelled' })
+  /** Close it, or stop the batch or the close that is on its way. `noQuery`: nobody asked, but its
+   * query is not here any more. */
+  async function end(noQuery = false): Promise<void> {
+    const now = shown.value
+    if (!now || !live.value) return
+    if (noQuery) shown.value = { ...now, gone: true }
+    await say('end', { why: now.state === 'open' ? 'closed' : 'cancelled' })
   }
   async function say(what: string, body: object): Promise<void> {
     const cursor = shown.value?.cursor

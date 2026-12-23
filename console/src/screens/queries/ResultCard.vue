@@ -1,14 +1,15 @@
 <script setup lang="ts">
 // What a run gave: that it is on its way, why it failed, or its rows so far, and whether there are
 // more to ask for.
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import DataGrid from '../../components/DataGrid.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
-import { startedAt, wholeMoment } from '../../time'
+import { lasting, startedAt, wholeMoment } from '../../time'
 import { KEPT, type Shown } from './rows'
 
 const props = defineProps<{ level: string; name: string; now: Shown; whole: (row: number, column: number) => Promise<string> }>()
@@ -33,7 +34,6 @@ const SAID: Record<string, string> = {
   done: 'That was the last batch: the cursor is closed.',
   closed: `You closed the cursor. ${AGAIN}`,
   cancelled: `You cancelled a batch, and its cursor is closed. ${AGAIN}`,
-  idle: `Closed after 10 minutes without a look. ${AGAIN}`,
   left: `The cursor closed when you left the page. ${AGAIN}`,
   stopped: 'The console stopped, and closed the cursor.',
   failed: 'The rows above came before it failed: there may be more.',
@@ -42,6 +42,8 @@ const foot = computed(() => {
   const { state, how, ran } = props.now
   if (state === 'open') return 'There are more. The cursor stays open while you are on this page, and closes when you leave.'
   if (state === 'reading') return `Reading the next ${ran.size} rows…`
+  if (state === 'ended' && props.now.gone) return 'Its query was not here any more, so its cursor was closed. The rows stay until you leave the page.'
+  if (how === 'idle') return `Closed after ${lasting(props.now.idle)} without a look. ${AGAIN}`
   return SAID[how ?? ''] ?? 'Closing the cursor…'
 })
 /** Whether the first batch takes longer than a query on a runtime that is there. */
@@ -53,11 +55,14 @@ watch(() => props.now.state === 'opening', (opening) => {
   if (opening) timer = window.setTimeout(() => { slow.value = true }, 5000)
 }, { immediate: true })
 onBeforeUnmount(() => clearTimeout(timer))
+// its buttons go with the cursor: who pressed one goes on among the rows
+const box = useTemplateRef('box')
+followLost(() => props.now.state, () => box.value?.querySelector<HTMLElement>('[role=grid]') ?? box.value)
 const openRun = () => router.push(pageIn(props.level, 'runs', props.now.runId ?? ''))
 </script>
 
 <template>
-  <section class="card" aria-label="Rows">
+  <section ref="box" class="card" tabindex="-1" aria-label="Rows">
     <div class="row">
       <h2 aria-live="polite">{{ title }}</h2>
       <span class="muted small grow">
@@ -77,7 +82,7 @@ const openRun = () => router.push(pageIn(props.level, 'runs', props.now.runId ??
       <p v-if="now.before" class="small"><b>The page keeps the last {{ number(KEPT) }} rows:</b> the first {{ number(now.before) }} are gone from it. Run it again to see them.</p>
       <div class="row">
         <span class="muted small grow">{{ foot }}</span>
-        <KeyButton v-if="now.state === 'open' || now.state === 'reading'" keys="Alt+C" @press="emit('end')">{{ now.state === 'open' ? 'Close the cursor' : 'Cancel' }}</KeyButton>
+        <KeyButton v-if="now.state !== 'ended'" keys="Alt+C" @press="emit('end')">{{ now.state === 'open' ? 'Close the cursor' : 'Cancel' }}</KeyButton>
         <KeyButton v-if="now.state === 'open' || now.state === 'reading'" keys="Alt+N" look="main" :unavailable="now.state === 'reading' ? 'They are on their way' : null" @press="emit('next')">Next {{ now.ran.size }} rows</KeyButton>
       </div>
     </template>

@@ -1501,7 +1501,8 @@ class Dispatcher:
         a Ctrl-C ends one in the main thread: its worker is stopped, its run is cancelled, and
         KeyboardInterrupt is raised where it waits. No signal reaches a thread, and `runs.cancel`
         ends jobs only. For good: each later runtime call and step ends so too, so it can't come
-        too early; what runs in main goes on."""
+        too early; what runs in main goes on. The cursors still open then are dropped as this
+        Dispatcher closes them, and nothing is raised for it: nobody pressed Ctrl-C there."""
         self.interrupted.set()
 
     def _refuse_interrupted(self) -> None:
@@ -1607,9 +1608,16 @@ class Dispatcher:
     @finishes
     def _close_open(self, cursor_id: str) -> ExecutionResult | None:
         """Close the cursor if it is still open: what its close gave, or None when it was
-        not open."""
+        not open, or was dropped as `interrupt` asks."""
         cursor = self._cursors.take(cursor_id)  # at once: no second close finishes its run
-        return None if cursor is None else self._step(cursor_id, cursor, None, close=True)
+        if cursor is None:
+            return None
+        try:
+            return self._step(cursor_id, cursor, None, close=True)
+        except KeyboardInterrupt:
+            if not self.interrupted.is_set():
+                raise
+            return None
 
     @finishes
     def _cursor_step(self, cursor_id: str, size: int | None, *, close: bool) -> ExecutionResult:
@@ -1665,9 +1673,9 @@ class Dispatcher:
         """One step in the executor, or here for a cursor main holds; a failure ends the
         cursor, failed."""
         executor = self._executor
-        self._refuse_interrupted()
         try:
             if cursor.held is not None:
+                self._refuse_interrupted()  # an executor does this itself, and lets go of its own
                 return _held_step(cursor.held, size, close=close)
             if executor is None:  # only a cursor opened through it is ever open
                 raise cursor_not_found(cursor_id)

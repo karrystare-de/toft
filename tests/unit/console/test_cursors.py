@@ -19,17 +19,11 @@ from toft.console.cursors import AT_ONCE, Cursors, Times
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
+from toft.dispatch import failed_result
+
+from .conftest import until
 
 WAIT_S = 30  # the longest a test waits before it fails
-
-
-def until(what: Callable[[], Any]) -> Any:
-    """What `what` gives, as soon as it is something."""
-    by = time.monotonic() + WAIT_S
-    while not (found := what()):
-        assert time.monotonic() < by, "it did not come"
-        time.sleep(0.002)
-    return found
 
 
 class Source:
@@ -41,6 +35,7 @@ class Source:
         self.steps: list[str] = []
         self.params: dict[str, Any] = {}
         self.closed = False
+        self.cursor_idle_s = 600.0
         self.waiting = threading.Event()  # a step waits
         self.go = threading.Event()
         if not held:
@@ -88,6 +83,9 @@ class Source:
             run_id=self.run_id, operation="db.fetch_many", status=Status.SUCCESS,
             report={"done": True, "cursor": None},
         )  # fmt: skip
+
+    def close_released(self) -> None:
+        """Nothing of it is on disk."""
 
     def interrupt(self) -> None:
         self.interrupted.set()
@@ -278,6 +276,64 @@ def test_a_cursor_nobody_asks_for_rows_closes_by_itself(hold):
     assert source.steps == ["open", "close"] and id_
 
 
+def test_it_closes_before_the_runtime_would_close_it(hold):
+    """However short the time is that a runtime gives a cursor: its page is told how long it was."""
+    source = Source([1], [2])
+    source.cursor_idle_s = 0.2
+    held = hold(source, tick_s=0.01)
+    id_ = held.start()
+    opened = time.monotonic()
+    now = held.when(id_, "ended")
+    assert (now["how"], now["error"]) == ("idle", None) and 0 < now["idle_s"] < 0.2
+    assert time.monotonic() - opened >= now["idle_s"]
+
+
+def test_one_that_its_runtime_closed_first_ended_as_well_as_any(hold):
+    """A computer that slept past the time of both: the runtime may look at the clock first."""
+    source = Source([1], [2])
+    gone = HandlerError(ErrorCategory.NOT_FOUND, "CURSOR_NOT_FOUND", "it was closed", "Again.")
+    source.close_cursor = lambda id_: failed_result("db.fetch_many", gone)
+    held = hold(source)
+    id_ = held.start()
+    held.when(id_, "open")
+    held.cursors.of("acme", id_).end("closed")
+    now = held.when(id_, "ended")
+    assert (now["how"], now["error"]) == ("closed", None)
+
+
+def test_a_late_press_after_the_computer_slept_closes_it_and_reads_nothing(hold):
+    clock = [1_000.0]
+    source = Source([1], [2])
+    held = hold(source, wall=lambda: clock[0])  # whose watch looks in 5 seconds
+    id_ = held.start()
+    held.when(id_, "open")
+    clock[0] += 3600
+    held.cursors.of("acme", id_).next(after=1)
+    now = held.when(id_, "ended")
+    assert (now["how"], now["error"]) == ("idle", None)
+    assert source.steps == ["open", "close"]
+
+
+def test_the_watch_looks_again_after_the_first_cursors_went(hold):
+    first, second = Source([1], [2]), Source([1], [2])
+    held = hold(first, second, look_s=0.05, silent_s=0.05, tick_s=0.01)
+    for once, source in (("a", first), ("b", second)):
+        held.start(once)
+        until(lambda source=source: source.closed)
+        until(lambda: not held.cursors.kept and not held.cursors._watched)
+
+
+def test_the_rows_of_one_that_ended_go_too_when_nobody_looks_at_them(hold):
+    held = hold(Source(["x" * 1000]), look_s=0.05, tick_s=0.01)
+    id_ = held.start()
+    cursor = held.cursors.of("acme", id_)
+    held.when(id_, "ended")
+    until(lambda: not held.cursors.kept)
+    with pytest.raises(HandlerError) as gone:
+        cursor.cell(1, 0, 0)
+    assert gone.value.code == "CELL_NOT_KEPT"
+
+
 def test_asking_how_it_goes_does_not_keep_it_open(hold):
     source = Source([1], [2])
     held = hold(source, look_s=0.1, tick_s=0.01)
@@ -414,6 +470,79 @@ def test_the_console_stopping_closes_every_one_and_opens_no_more(hold):
     with pytest.raises(HandlerError) as refused:
         held.start("c")
     assert refused.value.code == "CONSOLE_STOPPING"
+
+
+def closing_for_ever(source: Source) -> Source:
+    """`source`, whose close waits until it is interrupted."""
+
+    def close_cursor(cursor_id: str) -> ExecutionResult:
+        source.steps.append("close")
+        source.interrupted.wait(WAIT_S)
+        raise KeyboardInterrupt
+
+    source.close_cursor = close_cursor  # type: ignore[method-assign]
+    return source
+
+
+@pytest.mark.parametrize("why", ["closed", "left"])
+def test_a_close_that_is_not_answered_has_a_time_of_its_own(hold, why):
+    source = closing_for_ever(Source([1], [2]))
+    held = hold(source, close_s=0.05, tick_s=0.01)
+    id_ = held.start()
+    held.when(id_, "open")
+    cursor = held.cursors.of("acme", id_)
+    cursor.end(why)
+    until(lambda: cursor.ended and source.closed)  # its place is free
+
+
+def test_the_console_waits_so_long_for_a_close_and_then_ends_it(hold):
+    source = closing_for_ever(Source([1], [2]))
+    held = hold(source)
+    held.when(held.start(), "open")
+    held.cursors.stop()
+    held.cursors.closed(time.monotonic() + 0.05)
+    assert source.closed and source.interrupted.is_set()
+
+
+def test_the_console_closes_a_session_that_does_not_stop(hold):
+    """What it waits for is no runtime: the session is told that it closes all the same."""
+    source = Source([1], held=True)
+    source.interrupt = lambda: None  # type: ignore[method-assign]
+    held = hold(source)
+    held.start()
+    assert source.waiting.wait(WAIT_S)
+    held.cursors.stop()
+    held.cursors.closed(time.monotonic() + 0.05)
+    assert source.closed
+    source.go.set()
+
+
+def test_a_session_whose_close_is_interrupted_ends_its_cursor_too(hold):
+    """`Session.close` raises no such thing, but a thread that dies of it would keep its place."""
+    source = Source([1])
+
+    def close() -> None:
+        raise KeyboardInterrupt
+
+    source.close = close  # type: ignore[method-assign]
+    held = hold(source)
+    held.when(held.start(), "ended")
+
+
+def test_the_file_of_a_batch_is_given_back_before_its_page_is_told(hold):
+    source = Source([1], [2])
+    held = hold(source)
+    told: list[int] = []  # the batches its page knew of, each time
+
+    def close_released() -> None:
+        told.append(held.cursors.kept[0].told(0)["batches"])
+
+    source.close_released = close_released  # type: ignore[method-assign]
+    id_ = held.start()
+    held.when(id_, "open")
+    held.cursors.of("acme", id_).next(after=1)
+    held.when(id_, "ended", have=1)
+    assert told == [0, 1]
 
 
 def test_a_cut_cell_comes_whole_when_it_is_asked_for(hold):

@@ -37,7 +37,7 @@ and global", "Screens", "Console QoL"
   results grid uses what it chose.
 - 2026-12-24: built. Settled on the way, in the design under "The Queries screen's cursor": the
   console's server holds each cursor in a session of its own, and closes it when its page is left,
-  when that page says nothing for 150 seconds, and ten minutes after the last request for rows.
+  when that page says nothing for 150 seconds, and eight minutes after the last request for rows.
   "As a job" is a call the page doesn't wait for: a cursor lives in its session's worker, so it can't
   be a job of `runtimes`, and Cancel stops it as Ctrl-C does (`Session.interrupt`). A saved text runs
   as `query.fetch_many` and an edited one as `db.fetch_many`, so db's screen for reads stands before
