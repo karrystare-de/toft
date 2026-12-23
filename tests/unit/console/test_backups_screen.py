@@ -367,3 +367,31 @@ def test_a_restore_that_would_give_up_a_text_is_not_made(start, soon, monkeypatc
 
 def test_a_level_that_is_being_restored_is_no_reason_to_give_a_text_up():
     assert being_restored().category in leaving.FOR_NOW  # by a terminal, or another console
+
+
+def test_a_restore_waits_for_the_docs_gc_that_the_console_starts_with(start):
+    order: list[str] = []
+    tidies, go = threading.Event(), threading.Event()
+
+    def gc(session: Any, **params: Any) -> Any:
+        if session.level == "beta":
+            tidies.set()
+            assert go.wait(START_S)
+            order.append("tidied")
+        return {"deleted": []}
+
+    def restoring(session: Any, **params: Any) -> Any:
+        order.append("restored")
+        return result("backup.restore", {"name": params["name"]})
+
+    up = start({"docs.gc": gc, "backup.restore": restoring}, tidies=True)
+    try:
+        assert tidies.wait(START_S)
+        params = {"name": "acme-1", "passphrase": PASSPHRASE}
+        asks = begin(up.browser, "backup.restore", params)["asks"]
+        started = begin(up.browser, "backup.restore", params, confirmed=asks)["started"]
+        threading.Event().wait(0.3)
+        assert order == []
+    finally:
+        go.set()
+    assert ended(up.browser, started)["errors"] == [] and order == ["tidied", "restored"]
