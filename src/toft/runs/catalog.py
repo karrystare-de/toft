@@ -11,10 +11,12 @@ pruned whenever a new one is kept; the run's row stays."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
-from collections.abc import Callable, Mapping, Sequence
+import threading
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -275,9 +277,9 @@ MAKING: ContextVar[MadeAgain | None] = ContextVar("toft-runs-making", default=No
 
 class RunHistory:
     """The RunStore a tenant session injects (`ModuleSpec.run_store`, through
-    `for_session`). Each event opens the catalog briefly, so the store works from any thread
-    and holds no lock between runs. `clock` gives the time each event is stamped with (tests
-    pass their own)."""
+    `for_session`). Each event opens the catalog briefly, but for a thread that has it
+    `kept_open`, so the store works from any thread and holds no lock between runs. `clock`
+    gives the time each event is stamped with (tests pass their own)."""
 
     def __init__(
         self,
@@ -290,6 +292,7 @@ class RunHistory:
         self.max_log_bytes = config.max_log_bytes
         self.keep_log_days = config.keep_log_days
         self._clock = clock
+        self._kept = threading.local()  # `catalog`: the one its thread has open
 
     @classmethod
     def for_session(cls, tenant: CatalogPaths, config: ModuleConfig) -> RunHistory:
@@ -306,13 +309,39 @@ class RunHistory:
     def _now(self) -> str:
         return stamp(self._clock())
 
+    @contextlib.contextmanager
+    def kept_open(self) -> Iterator[None]:
+        """Hold the catalog open for this thread's events: to open, commit and close it takes
+        most of a short run's time. A catalog that can't be opened now is no reason to fail."""
+        if getattr(self._kept, "catalog", None) is not None:
+            yield
+            return
+        catalog = RunCatalog.for_tenant(self.tenant)
+        with contextlib.suppress(HandlerError):  # each event then tries, and says what is wrong
+            catalog.open()
+            self._kept.catalog = catalog
+        try:
+            yield
+        finally:
+            self._kept.catalog = None
+            catalog.close()
+
+    @contextlib.contextmanager
+    def _catalog(self) -> Iterator[RunCatalog]:
+        held = getattr(self._kept, "catalog", None)
+        if held is not None:
+            yield held
+            return
+        with RunCatalog.for_tenant(self.tenant) as cat:
+            yield cat
+
     def started(self, run: RunStart) -> None:
         opener = run.opener
         making = MAKING.get()
         # not a run that the call made again makes itself
         if making is not None and (making.run_id or making.operation != run.operation):
             making = None
-        with RunCatalog.for_tenant(self.tenant) as cat:
+        with self._catalog() as cat:
             cat.execute(
                 "INSERT INTO runs (id, operation, module, safety_tier, tenant, level, "
                 "environment, parent_run_id, caller, session_id, status, pid, started_at, "
@@ -390,7 +419,7 @@ class RunHistory:
     ) -> None:
         moment = self._clock()  # the run's end, unless it came with its own; prunes logs
         ended = (run_id, status, result_json, artifacts_json, runtime, at or moment)
-        with RunCatalog.for_tenant(self.tenant) as cat:
+        with self._catalog() as cat:
             with cat.transaction():
                 if log is None and worker_log is not None and not _log_known(cat, run_id):
                     log = worker_log

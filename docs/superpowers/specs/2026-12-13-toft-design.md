@@ -1644,10 +1644,12 @@ plugin's light part, and goes through the normal gates.
   it makes (a pipeline's run) sets `planned_in_main`. Main plans it with the same hook, and its
   handler may then make the calls the plan named and no other (`NOT_GRANTED`): a child runs, in
   main or in a runtime, a read that was asked gives the answer the plan heard, and a deferred
-  write runs at once, once. Explain lists them. No secret is fetched for it: each child is
-  planned again as it runs. `planner.at_end(**params)` has the operation it `ends_with` run at
-  once, to write that the call began, and once as the call ends, whatever ended it; one whose
-  process was killed is told of when its session is finished.
+  write runs at once, once. An in-process value is refused (`VALUE_NOT_PLANNED`), as a plan names
+  params alone. So is a call from a thread that nothing tells the call of, while the module has
+  another in progress (`THREAD_HAS_NO_CALL`). Explain lists them. No secret is fetched for it:
+  each child is planned again as it runs. `planner.at_end(**params)` has the operation it
+  `ends_with` run at once, to write that the call began, and once as the call ends, whatever
+  ended it; one whose process was killed is told of when its session is finished.
 - **Planner errors.** Each one has a hint that says how to fix it:
   - `NOT_EXECUTOR`: a module other than the executor's called `dispatch_for`;
   - `EXECUTOR_EXISTS`: a second module tried to provide the executor;
@@ -6310,9 +6312,8 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
     were then, whatever is saved, renamed or set meanwhile.
   - **What main can know refuses a real run before its first step:** a table or a lake that is
     not there (or the version of one, `sales.orders@99`), and rows too strict for their lake. So a
-    step can't read a table that an earlier
-    step of the same run makes, and takes that step's rows instead. A dry run is for finding all
-    that is wrong, so there it is that step's finding.
+    step can't read a table that an earlier step of the same run makes, and takes that step's rows
+    instead. A dry run is for finding all that is wrong, so there it is that step's finding.
   - **A write is planned with the level of its rows,** which each source's plan says
     (`FetchHandler.planned_classification`). Rows that turn out at another level are not written
     (`LEVEL_NOT_PLANNED`).
