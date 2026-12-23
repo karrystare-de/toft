@@ -10,7 +10,7 @@ Cytoscape.js.
 **Blocked by:** 14 Artifact search and the graph operation, 51 Documents, 111 The Knowledge home
 and the document page
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The graph", "Personal, tenant and global", "Artifacts (module `artifacts`)",
 "Screens", "What it is" (what is recorded)
