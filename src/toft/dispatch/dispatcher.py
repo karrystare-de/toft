@@ -673,7 +673,7 @@ class Dispatcher:
                 raise not_granted(caller or bounds.module, operation)
             cls = self._preflight(operation, depth=len(runs), caller=caller)
             if ticket is not None:
-                rules.take_ticket_call(operation, cls.runs_in)
+                rules.take_ticket_call(cls)
                 caller = ticket.caller  # as main called it, so its params parse the same
             elif caller is not None:
                 rules.allow(cls, caller, operation, None)  # by name: a clearer refusal
@@ -1101,7 +1101,8 @@ class Dispatcher:
         self, cls: type[Handler], request: Request, notes: list[Issue], ending: Ending
     ) -> Outcome:
         """Run a call in main as its plan says (`Handler.planned_in_main`): plan it, make its
-        temp scope, then run its handler with nothing granted but what the plan named."""
+        temp scope, then run its handler with nothing granted but what the plan named. One whose
+        plan says that it is a job (`Planner.as_job`) goes to the executor instead."""
         context = self._context(cls.module)
         planner = Planner(
             context,
@@ -1112,6 +1113,9 @@ class Dispatcher:
             ending=ending,
         )
         plan = planner.plan(cls, request.params)
+        if plan.as_job:
+            call = RuntimeCall(request, cls, dict(self._configs), planner=planner)
+            return self._executor_for_call(cls).execute(call)
         handler = self._acquire(cls, notes)  # its start is no part of the call
         with own_temp(context, request) as temp:
             folder = str(temp.folder.placed().folder)
@@ -1137,7 +1141,7 @@ class Dispatcher:
             return self._run_planned(cls, request, notes, ending)
         if cls.runs_in == "runtime" and not self._rules.in_runtime:
             call = RuntimeCall(request, cls, dict(self._configs))
-            outcome = self._executor_for_call().execute(call)
+            outcome = self._executor_for_call(cls).execute(call)
             opened = cls.returns is Returns.CURSOR
             return _cursor_outcome(outcome, request.run_id) if opened else outcome
         if cls.returns is Returns.CURSOR and not self._rules.in_runtime:
@@ -1173,14 +1177,15 @@ class Dispatcher:
                 self._opening[request.run_id] = held
         return _cursor_outcome(opened, request.run_id)
 
-    def _executor_for_call(self) -> Executor:
-        """The executor, built on the first runtime call from its own module's context."""
+    def _executor_for_call(self, cls: type[Handler]) -> Executor:
+        """The executor for a call of `cls`, built on the first runtime call from its own module's
+        context."""
         with self._lock:
             self._check_open()
             if self._executor is None:
                 module = self.executor_module()
-                if module is None:  # the preflight found one; only a racing register gets here
-                    raise no_executor(None)
+                if module is None:  # the preflight knows of no call its plan makes a job
+                    raise no_executor(cls)
                 self._executor = self._specs[module].executor(self._context(module))
             return self._executor
 
@@ -2195,6 +2200,13 @@ def _check_handler(h: type[Handler], module: str) -> None:
             + ("opens a cursor" if h.runs_in == "main" else f"runs in {h.runs_in}"),
             f"Remove `planned_in_main` from {h.__name__}: main plans an operation that runs in "
             "a runtime anyway, and holds a cursor open past its call.",
+        )
+    if h.may_be_job and not h.planned_in_main:
+        raise _internal(
+            "INVALID_PLANNED_IN_MAIN",
+            f"handler {h.__name__} says that a call of it may be a job, and is not planned in main",
+            f"Set `planned_in_main = True` on {h.__name__}, whose plan then says which call is one "
+            "(`planner.as_job()`), or remove `may_be_job`.",
         )
     ends = h.ends_with
     if ends is not None and not (h.planned_in_main and ends.startswith(f"{module}.")):

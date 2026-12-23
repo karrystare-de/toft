@@ -1,0 +1,302 @@
+"""An operation planned in main that may turn out to be a job (`Handler.may_be_job`): its plan
+says so (`Planner.as_job`), and the same dispatch, one run, then goes to the executor as a runtime
+call does. A call that asks for no job runs in main as before."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import Any, ClassVar
+
+import pytest
+
+from toft.contracts import ExecutionResult, Status
+from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
+from toft.core.tenant import RuntimeTenantContext
+from toft.dispatch import (
+    Dispatcher,
+    Handler,
+    HandlerContext,
+    ModuleSpec,
+    Outcome,
+    Planner,
+    Request,
+)
+from toft.testing import inline_session
+
+
+@dataclass(frozen=True, kw_only=True)
+class NameParams(Params):
+    name: str = "a"
+
+
+@dataclass(frozen=True, kw_only=True)
+class TripParams(Params):
+    name: str = "a"
+    far: bool = False
+    dry_run: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class EndParams(Params):
+    run: str
+    status: str
+    name: str | None = None
+
+
+def in_runtime(context: HandlerContext) -> bool:
+    return isinstance(context.tenant, RuntimeTenantContext)
+
+
+class _Port(Handler):
+    module = "port"
+    safety_tier = "S0"
+    params_cls = NameParams
+    done: ClassVar[list[tuple[str, Any]]] = []  # what ran, in order
+
+    def on_handle(self, request: Request) -> Outcome:
+        self.done.append((self.name, request.params))
+        return Outcome(
+            report={"seen": len(self.done), "in_runtime": in_runtime(self.context)},
+        )
+
+
+class Look(_Port):
+    """A read main answers: it says something else each time it runs."""
+
+    name = "port.look"
+
+
+class Near(_Port):
+    """A read in main."""
+
+    name = "port.near"
+
+
+class Far(_Port):
+    """A read in a runtime."""
+
+    name = "port.far"
+    runs_in = "runtime"
+
+
+class Keep(_Port):
+    """A write."""
+
+    name = "port.keep"
+    safety_tier = "S1"
+
+
+class Ended(_Port):
+    """That a trip began, and how it ended."""
+
+    name = "port.ended"
+    params_cls = EndParams
+    hidden = child_only = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        self.done.append((self.name, (request.params, request.value)))
+        return Outcome()
+
+
+class Trip(Handler):
+    """Look, read near or far, and keep. `act` is what its handler does after that."""
+
+    name = "port.trip"
+    module = "port"
+    safety_tier = "S1"
+    params_cls = TripParams
+    planned_in_main = True
+    may_be_job = True
+    ends_with = "port.ended"
+    act: ClassVar[Callable[[HandlerContext, Request], Any]]
+    planned: ClassVar[Callable[[Planner], None] | None] = None
+
+    @classmethod
+    def plan(cls, params: TripParams, planner: Planner) -> None:
+        planner.ask("port.look", name=params.name)
+        planner.at_end(name=params.name)
+        if params.far and planner.as_job():
+            return
+        planner.child("port.far" if params.far else "port.near", name=params.name)
+        planner.defer("port.keep", name=params.name)
+        if cls.planned is not None:
+            cls.planned(planner)
+
+    def on_handle(self, request: Request) -> Outcome:
+        p, context = request.params, self.context
+        looked = context.dispatch("port.look", name=p.name).report
+        read = context.dispatch("port.far" if p.far else "port.near", name=p.name).report
+        if not p.dry_run:
+            context.dispatch("port.keep", name=p.name)
+        made = type(self).act(context, request)
+        return Outcome(
+            report={
+                "looked": looked["seen"],
+                "read_in_runtime": read["in_runtime"],
+                "in_runtime": in_runtime(context),
+                "run": request.planned.run_id,
+                "made": made,
+            }
+        )
+
+
+class Tour(Handler):
+    """A planned call that makes a trip."""
+
+    name = "port.tour"
+    module = "port"
+    safety_tier = "S1"
+    params_cls = NameParams
+    planned_in_main = True
+
+    @classmethod
+    def plan(cls, params: NameParams, planner: Planner) -> None:
+        planner.child("port.trip", name=params.name, far=True)
+
+    def on_handle(self, request: Request) -> Outcome:
+        res = self.context.dispatch("port.trip", name=request.params.name, far=True)
+        return Outcome(report={"trip": dict(res.report), "trip_run": res.run_id})
+
+
+PORT = ModuleSpec("port", ModuleConfig, (Look, Near, Far, Keep, Ended, Trip, Tour))
+
+
+@pytest.fixture
+def s() -> Iterator[Any]:
+    _Port.done.clear()
+    Trip.planned = None
+    Trip.act = staticmethod(lambda context, request: None)
+    with inline_session(modules=(PORT,)) as session:
+        yield session
+
+
+def ran() -> list[str]:
+    return [name for name, _ in _Port.done]
+
+
+def told() -> list[tuple[str, str | None, Any]]:
+    """What `port.ended` was told: the run's status, its param `name`, and its value."""
+    given = [given for name, given in _Port.done if name == "port.ended"]
+    return [(params.status, params.name, value) for params, value in given]
+
+
+def refused(result: ExecutionResult, code: str) -> HandlerError:
+    assert result.status is Status.FAILED and [e.code for e in result.errors] == [code], result
+    return result.errors[0]
+
+
+# -- where it runs --------------------------------------------------------------------------------
+
+
+def test_a_call_whose_plan_says_so_runs_as_a_job_and_stays_one_run(s):
+    res = s.dispatch("port.trip", far=True).raise_for_error()
+    assert res.report["in_runtime"] and res.report["read_in_runtime"]
+    assert res.report["run"] == res.run_id
+    runs = s.dispatch("runs.list", operation="port.trip").raise_for_error().report["runs"]
+    assert [run["run_id"] for run in runs] == [res.run_id]
+    shown = s.dispatch("runs.show", run_id=res.run_id).raise_for_error().report
+    assert "port.far" in {child["operation"] for child in shown["children"]}
+    assert ran().count("port.keep") == 1  # what it deferred is applied, once, by main
+
+
+def test_one_that_asks_for_no_job_runs_in_main_and_needs_no_runtime(s, monkeypatch):
+    def execute(*args: Any) -> None:
+        raise AssertionError("a call in main asked the executor")
+
+    monkeypatch.setattr("toft.dispatch._inline.InlineExecutor.execute", execute)
+    res = s.dispatch("port.trip").raise_for_error()
+    assert not res.report["in_runtime"] and not res.report["read_in_runtime"]
+    assert ran() == ["port.look", "port.ended", "port.near", "port.keep", "port.ended"]
+
+
+def test_the_job_s_plan_and_the_job_go_by_what_the_first_plan_heard(s):
+    """So a document that is saved again meanwhile is not read: `look` runs once, and says
+    something else the next time."""
+    res = s.dispatch("port.trip", far=True).raise_for_error()
+    assert res.report["looked"] == 1 and ran().count("port.look") == 1
+
+
+def test_its_job_may_make_no_call_its_plan_did_not_name(s):
+    Trip.act = staticmethod(lambda context, request: context.dispatch("port.far", name="b"))
+    refused(s.dispatch("port.trip", far=True), "NOT_GRANTED")
+
+
+def test_a_job_s_plan_may_name_no_child_that_runs_in_main(s):
+    Trip.planned = staticmethod(lambda planner: planner.child("port.near"))
+    refused(s.dispatch("port.trip", far=True), "NOT_A_RUNTIME_OPERATION")
+    s.dispatch("port.trip").raise_for_error()
+
+
+def test_a_planned_call_that_makes_it_has_it_run_as_a_job_of_its_own_run(s):
+    res = s.dispatch("port.tour").raise_for_error()
+    assert res.report["trip"]["in_runtime"]
+    trip = s.dispatch("runs.show", run_id=res.report["trip_run"]).raise_for_error().report
+    assert trip["parent_run_id"] == res.run_id
+
+
+def test_where_nothing_runs_a_runtime_it_is_refused_and_its_end_is_written(tenant, store):
+    _Port.done.clear()
+    with Dispatcher(tenant, {}, store) as d:
+        d.register(PORT)
+        Trip.act, Trip.planned = staticmethod(lambda context, request: None), None
+        error = refused(d.dispatch("port.trip", far=True), "NO_EXECUTOR")
+        assert "port.trip" in error.message
+        assert [status for status, _, _ in told()] == ["running", "failed"]
+
+
+def test_explain_shows_the_job_it_would_be(s):
+    def explained(**params: Any) -> dict[str, Any]:
+        res = s.dispatch("runtimes.explain", operation="port.trip", params=params)
+        return dict(res.raise_for_error().report)
+
+    far = explained(far=True)
+    assert (far["runs_in"], far["children"]) == ("runtime", ["port.far"])
+    assert far["writes"] == ["port.ended", "port.keep"] and "features" in far
+    near = explained()
+    assert (near["runs_in"], near["children"]) == ("main", ["port.near"])
+    assert ran() == ["port.look"] * 2
+
+
+# -- how it ended ---------------------------------------------------------------------------------
+
+
+def test_its_beginning_and_its_end_are_told_once_each(s):
+    res = s.dispatch("port.trip", far=True, name="b").raise_for_error()
+    began, ended = told()
+    assert began == ("running", "b", None)
+    assert ended[:2] == ("success", "b") and ended[2]["run_id"] == res.run_id
+    assert ran().index("port.ended") < ran().index("port.far")
+    assert ended[2]["report"]["in_runtime"]
+
+
+def test_a_job_that_fails_is_told_of_with_its_error(s):
+    def act(context: HandlerContext, request: Request) -> None:
+        raise HandlerError(ErrorCategory.EXTERNAL, "SUNK", "it sank", "Build another.")
+
+    Trip.act = staticmethod(act)
+    refused(s.dispatch("port.trip", far=True), "SUNK")
+    assert [status for status, _, _ in told()] == ["running", "failed"]
+    assert told()[1][2]["errors"][0]["code"] == "SUNK"
+
+
+def test_a_dry_run_is_a_job_too_that_nothing_is_told_of(s):
+    res = s.dispatch("port.trip", far=True, dry_run=True).raise_for_error()
+    assert res.report["in_runtime"] and told() == [] and "port.keep" not in ran()
+
+
+# -- what a module may declare --------------------------------------------------------------------
+
+
+def test_only_a_call_that_main_plans_may_turn_out_to_be_a_job(tenant, store):
+    bad = type("Bad", (Look,), {"name": "port.bad", "may_be_job": True})
+    with Dispatcher(tenant, {}, store) as d, pytest.raises(HandlerError) as exc:
+        d.register(ModuleSpec("port", ModuleConfig, (bad,)))
+    assert exc.value.code == "INVALID_PLANNED_IN_MAIN" and "may_be_job" in str(exc.value.hint)
+
+
+def test_one_that_never_said_it_may_be_a_job_is_none(s, monkeypatch):
+    monkeypatch.setattr(Trip, "may_be_job", False)
+    refused(s.dispatch("port.trip", far=True), "NOT_A_JOB")

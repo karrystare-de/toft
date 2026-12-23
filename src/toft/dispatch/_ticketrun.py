@@ -3,7 +3,8 @@
 `TicketRun` builds a worker-mode Dispatcher for the ticket's tenant (no catalogs, no files:
 `TenantContext.for_runtime`). The runtime handlers of the given modules are registered as
 themselves, and so are main-side ones marked `child_in_runtime` (ADR 0004), which run here
-only as planned children; every other main-side handler is replaced by a **stand-in** with
+only as planned children, and the ticket's own call when it is one of main's that turned out
+to be a job (`may_be_job`). Every other main-side handler is replaced by a **stand-in** with
 the same name and params, which never runs the real handler:
 - a call the ticket answered gets the stored report;
 - a write the ticket deferred is recorded as an `Effect` (its allocated params filled with
@@ -52,7 +53,7 @@ from toft.core.redact import Scrubber
 from toft.core.tenant import TenantContext
 from toft.dispatch.dispatcher import Dispatcher, RunStart, failed_result, unexpected_error
 from toft.dispatch.fetch import SourceCursor
-from toft.dispatch.grants import Grants, not_granted, runs_here
+from toft.dispatch.grants import Grants, not_granted, runs_as_job, runs_here
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Returns
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import call_of
@@ -468,7 +469,10 @@ class TicketRun:
         }
 
     def _worker_spec(self, spec: ModuleSpec) -> ModuleSpec:
-        handlers = tuple(h if runs_here(h) else self._stand_in(h) for h in spec.handlers)
+        def real(h: type[Handler]) -> bool:
+            return runs_here(h) or (h.name == self.ticket.operation and runs_as_job(h))
+
+        handlers = tuple(h if real(h) else self._stand_in(h) for h in spec.handlers)
         # no executor and no run store inside a runtime: runtime operations run right here
         return dataclasses.replace(spec, handlers=handlers, executor=None, run_store=None)
 

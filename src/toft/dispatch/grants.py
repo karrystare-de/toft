@@ -45,8 +45,15 @@ _LOOSE = ("path", "from_file", "staged", "source_name")
 
 def runs_here(handler: type[Handler]) -> bool:
     """Whether a runtime runs `handler` itself, as a planned child: a runtime operation, or a
-    main one marked `child_in_runtime`. Any other main operation is a stand-in there."""
+    main one marked `child_in_runtime`. Any other main operation is a stand-in there, but for
+    the ticket's own call (`runs_as_job`)."""
     return handler.runs_in == "runtime" or handler.child_in_runtime
+
+
+def runs_as_job(handler: type[Handler]) -> bool:
+    """Whether a ticket's own call may be one of `handler`: a runtime operation, or one of main's
+    whose plan may say that a call of it is a job."""
+    return handler.runs_in == "runtime" or handler.may_be_job
 
 
 def not_granted(module: str, operation: str) -> HandlerError:
@@ -124,7 +131,7 @@ class CallRules(Protocol):
         runtime to bind it from; None in main, which binds one against TOFT_HOME."""
         ...
 
-    def take_ticket_call(self, operation: str, runs_in: str) -> None: ...
+    def take_ticket_call(self, handler: type[Handler]) -> None: ...
 
     def allow(
         self, handler: type[Handler], caller: str, operation: str, params: Params | None
@@ -146,7 +153,7 @@ class _InMain:
     planned: Planned | None = None
     outside: Mapping[str, OutsidePlacement] | None = None
 
-    def take_ticket_call(self, operation: str, runs_in: str) -> None:
+    def take_ticket_call(self, handler: type[Handler]) -> None:
         pass  # main has no ticket: never asked, since ticket_call is None
 
     def allow(
@@ -250,10 +257,12 @@ class Grants:
         if (kind == "child") != runs_here(handler):
             raise not_granted(caller, operation)
 
-    def take_ticket_call(self, operation: str, runs_in: str) -> None:
-        """Allow the one top-level call a runtime runs: the ticket's own runtime operation,
-        once. Anything else is NOT_GRANTED, a second run of it too: a ticket is single use."""
-        if operation != self.operation or runs_in != "runtime":
+    def take_ticket_call(self, handler: type[Handler]) -> None:
+        """Allow the one top-level call a runtime runs: the ticket's own operation, one of a
+        runtime's or one that `may_be_job`, once. Anything else is NOT_GRANTED, a second run of it
+        too: a ticket is single use."""
+        operation = handler.name
+        if operation != self.operation or not runs_as_job(handler):
             raise not_granted(self.module, operation)
         with self._taking:
             if self._ticket_taken:

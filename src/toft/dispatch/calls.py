@@ -123,8 +123,11 @@ def own_temp(
 
 def plan_call(context: HandlerContext, call: RuntimeCall, temp: Temp) -> Plan:
     """The call's plan, made as the plugin (its questions and grants carry the plugin's
-    name), with the temp folder the runtime works in."""
+    name), with the temp folder the runtime works in. A call that main planned before it knew
+    it is a job is planned with what that plan heard."""
     request = call.request
+    if call.planner is not None:
+        return call.planner.for_job(str(temp.path)).plan(call.handler, request.params)
     planner = context.dispatcher.planner_for(
         context,
         call.handler.module,

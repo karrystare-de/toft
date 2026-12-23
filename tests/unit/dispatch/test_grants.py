@@ -14,6 +14,7 @@ import pytest
 from toft.contracts import Answer, Call, DeferredGrant
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.grants import Grants
+from toft.dispatch.handler import Handler
 
 WRITE = "storage.write_file"
 
@@ -280,18 +281,27 @@ def test_a_folder_grant_takes_only_a_file_staged_in_the_calls_temp(make_ticket, 
         assert e.value.code == "NOT_GRANTED", source
 
 
-def test_the_tickets_own_call_runs_once_and_only_as_a_runtime_operation(make_ticket):
+def test_the_tickets_own_call_runs_once_and_only_as_what_a_runtime_runs(make_ticket):
+    def handler(name: str, **said: object) -> type[Handler]:
+        return type("Said", (Handler,), {"name": name, **said})
+
     grants = Grants.from_ticket(make_ticket("echo.say", {"text": "hi"}))
     with pytest.raises(HandlerError) as main_side:
-        grants.take_ticket_call("echo.say", "main")
+        grants.take_ticket_call(handler("echo.say", planned_in_main=True))
     assert main_side.value.code == "NOT_GRANTED"
     with pytest.raises(HandlerError) as other:
-        grants.take_ticket_call("echo.nested", "runtime")
+        grants.take_ticket_call(handler("echo.nested", runs_in="runtime"))
     assert other.value.code == "NOT_GRANTED" and "`echo`'s plan()" in other.value.hint
-    grants.take_ticket_call("echo.say", "runtime")
+    grants.take_ticket_call(handler("echo.say", runs_in="runtime"))
     with pytest.raises(HandlerError) as again:
-        grants.take_ticket_call("echo.say", "runtime")
+        grants.take_ticket_call(handler("echo.say", runs_in="runtime"))
     assert again.value.code == "NOT_GRANTED" and "runs once" in again.value.message
+
+
+def test_the_tickets_own_call_may_be_one_of_mains_that_turned_out_to_be_a_job(make_ticket):
+    said = {"name": "echo.say", "planned_in_main": True, "may_be_job": True}
+    grants = Grants.from_ticket(make_ticket("echo.say", {"text": "hi"}))
+    grants.take_ticket_call(type("Said", (Handler,), said))
 
 
 def test_grants_never_show_an_answer(make_ticket, marker):

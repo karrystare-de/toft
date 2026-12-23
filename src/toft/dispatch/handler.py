@@ -343,6 +343,11 @@ class Handler(ABC):
     # calls (a pipeline's document), so that what an explain shows is all it can do. What its
     # children call is theirs. In main only, and never a cursor's
     planned_in_main: ClassVar[bool] = False
+    # True: a call of an operation `planned_in_main` may turn out to need a runtime (a pipeline
+    # whose document has a source). Its plan says so (`Planner.as_job`), and the same call, one
+    # run, is then a job: planned again as one, run in a runtime by this same handler, its
+    # effects applied as any job's
+    may_be_job: ClassVar[bool] = False
     # an operation of its own module that keeps each call whose plan said so (`Planner.at_end`).
     # Main runs it as the plan says it, with the status `running`, and once as the call ends:
     # done, failed, refused by the rest of its plan, or stopped. It takes `run` and `status`

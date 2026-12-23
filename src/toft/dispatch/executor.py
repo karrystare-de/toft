@@ -19,21 +19,26 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.handler import Handler, Outcome, Request
 
+if TYPE_CHECKING:
+    from toft.dispatch.planner import Planner
+
 
 @dataclass(frozen=True)
 class RuntimeCall:
     """One runtime call: the parsed request, the handler class that runs it, and the module
-    configs main was given (the executor sends a runtime those it needs)."""
+    configs main was given (the executor sends a runtime those it needs). `planner`: what main's
+    own plan of it had heard when it said the call is a job (`Planner.as_job`)."""
 
     request: Request
     handler: type[Handler]
     configs: Mapping[str, ModuleConfig] = field(repr=False)
+    planner: Planner | None = field(default=None, repr=False)
 
 
 class Executor(Protocol):

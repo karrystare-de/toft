@@ -32,7 +32,9 @@ granted.
 An operation that runs in main and says so (`Handler.planned_in_main`) is planned the same way,
 for the Dispatcher to hold its handler to (`Grants.from_plan`): its `child` may name any
 operation, which main plans again when it is called. So this plan keeps no secret and copies
-nothing for a child, and `at_end` says what the operation it ends with is told.
+nothing for a child, and `at_end` says what the operation it ends with is told. One that may
+turn out to be a job (`Handler.may_be_job`) says so with `as_job`: main's plan ends there, and the
+executor plans the call again as a job's, with what this plan heard (`for_job`).
 
 A plan has one time, `planned_at`: main's local time with its UTC offset, fixed when planning
 starts, so the runtime fills `{date}` and `{time}` as main would have, after midnight too.
@@ -156,6 +158,9 @@ class Plan:
     outside: tuple[PlannedOutside, ...] = ()
     runtime: str | None = None  # the runtime the call must run in; None: the executor picks
     made_for: str | None = None  # what that runtime was made for (a pipeline's id)
+    # a call planned in main that said it is a job: main's own plan of it says no more than what
+    # it heard until then, and the executor plans it whole (`Planner.for_job`)
+    as_job: bool = False
     tenant: str | None  # None outside a tenant: such a plan builds no ticket
     environment: str | None
     run_id: str
@@ -252,6 +257,7 @@ class _State:
     made_for: str | None = None
     chain: list[str] = field(default_factory=list)  # operations being planned, outermost first
     in_main: bool = False  # main runs the planned call itself, and each child is a call of its own
+    as_job: bool = False  # a call planned in main that is a job after all (`Planner.as_job`)
 
 
 @dataclass
@@ -264,6 +270,8 @@ class Ending:
     begin: Callable[[], None] | None = None
 
     def said(self, params: dict[str, Any]) -> None:
+        if self.params is not None:  # said by the plan before a job's
+            return
         self.params = params
         if self.begin is not None:
             self.begin()
@@ -336,7 +344,7 @@ class Planner:
     @finishes  # so that Ctrl-C leaves run history closed
     def plan(self, handler: type[Handler], params: Params) -> Plan:
         """Plan one call: its base feature, its profile params, then its own `plan` hook."""
-        self._state.in_main = handler.planned_in_main
+        self._state.in_main = handler.planned_in_main and not self._state.as_job
         with self._context.dispatcher.history_kept_open():  # each question is a run of its own
             interruptible(self._plan_handler)(handler, params)
         return self.finish()
@@ -355,6 +363,7 @@ class Planner:
             outside=tuple(s.outside.values()),
             runtime=s.runtime,
             made_for=s.made_for,
+            as_job=s.as_job,
             tenant=tenant.name if tenant else None,
             environment=tenant.environment if tenant else None,
             run_id=self.run_id,
@@ -419,6 +428,19 @@ class Planner:
                 f"{type(exc).__name__} while planning {handler.name}",
                 f"This is a bug in the {handler.module} plugin's plan() hook; report it{report}.",
             ) from None
+
+    def for_job(self, temp_scope: str) -> Planner:
+        """The planner that plans the same call as a job's, for the executor, once this one's plan
+        said it is one: it hears again what this one heard, and has the plan's one time."""
+        planner, before = copy.copy(self), self._state
+        planner.temp_scope = temp_scope
+        planner._state = _State(
+            planned_at=before.planned_at,
+            answers=dict(before.answers),
+            heard=dict(before.heard),
+            as_job=True,
+        )
+        return planner
 
     def _for_module(self, module: str) -> Planner:
         """A planner that asks as `module` (a child's) and adds to this plan."""
@@ -635,6 +657,36 @@ class Planner:
         elif not self.dry_run:
             self._ending.said(params)
 
+    def as_job(self) -> bool:
+        """Say that the call needs a runtime, for an operation that `may_be_job`: as soon as its
+        plan knows, before it names a child. True: name nothing more and return. The call is a
+        job, and the hook runs again to plan it as one, hearing what it heard now. False: go on, as
+        a job's plan (that second time, and in explain), or as a planned child's, which main
+        plans again as it is called."""
+        state = self._state
+        handler = self._handler(state.chain[-1])
+        if not handler.may_be_job:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "NOT_A_JOB",
+                f"the plan of {handler.name} says it is a job, and {handler.__name__} does not say "
+                "that it may be one",
+                f"Set `may_be_job = True` on {handler.__name__}, or call no `planner.as_job()`.",
+            )
+        if len(state.chain) > 1 or not state.in_main:
+            return False
+        state.as_job = True
+        state.in_main = not self.explain  # explained whole, by this plan
+        return not self.explain
+
+    def reading(self) -> Planner:
+        """A planner to name a child with that a dry run runs all the same, as it only reads (a
+        pipeline's source): its profile's secret and driver are planned as a real call's, which
+        a dry run that reads nothing leaves out. It writes no more than this one."""
+        planner = copy.copy(self)  # the same state
+        planner.call_dry_run = False
+        return planner
+
     def use_runtime(self, name: str, *, made_for: str | None = None) -> None:
         """The call must run in runtime `name` (a pipeline's own, or one its document names),
         made for `made_for` (the pipeline's id)."""
@@ -832,8 +884,10 @@ class Planner:
 
     def _runs_in_main(self) -> bool:
         """Whether main itself runs the call whose hook plans now, and its children."""
-        chain = self._state.chain
-        return bool(chain) and self._handler(chain[-1]).planned_in_main
+        state = self._state
+        if not state.in_main or not state.chain:
+            return False
+        return self._handler(state.chain[-1]).planned_in_main
 
     def _handler(self, operation: str) -> type[Handler]:
         return self._context.dispatcher.handler_for(operation)
