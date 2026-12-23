@@ -25,6 +25,10 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.find": {"text": "raw", "status": "all", "level": "all", "wide": True},
     "artifacts.get": {"id": "{artifact}"},
     "artifacts.graph": {"id": "{artifact}", "depth": 2},
+    "artifacts.mentioned": {
+        "texts": {"{document}": ["raw", "Plan#x"]},
+        "as_if": {"{artifact}": "x"},
+    },
     "artifacts.named": {"ids": ["{artifact}", "01MAENN4PR486KWMXGZ5NGHNR0"]},
     "artifacts.names": {},
     "artifacts.recent": {},
@@ -35,6 +39,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.diff": {"doc": "{document}"},
     "docs.kinds": {},
     "docs.list": {"status": "all", "tags": ["star"]},
+    "docs.search": {"text": "two", "part": True},
     "docs.settings": {},
     "docs.show": {"doc": "{document}"},
     "docs.versions": {"doc": "{document}"},
@@ -116,6 +121,8 @@ def contents() -> dict[str, Any]:
 def filled(value: Any, ids: dict[str, str]) -> Any:
     if isinstance(value, list):
         return [filled(v, ids) for v in value]
+    if isinstance(value, dict):
+        return {filled(k, ids): filled(v, ids) for k, v in value.items()}
     return value.format(**ids) if isinstance(value, str) else value
 
 

@@ -1,6 +1,5 @@
 """Screen 29, Artifacts: a level's artifacts by filters, with how many each leaves, saved views, and
-one artifact's page with its links, the runs that touched it and what the owner may change;
-and what Ctrl+K and screen 4, Search and commands, find of them.
+one artifact's page with its links, the runs that touched it and what the owner may change.
 
 Every change is an operation of the artifacts module, whose report has an `undo` when it can
 be taken back."""
@@ -11,9 +10,10 @@ from toft.console.screens.base import Action, Asked, Report, Route, limit_of, li
 from toft.core.params import describe as params_of
 
 RUNS = 10  # runs an artifact's page shows
-COUNTED = 100  # matches `matches` counts to
-SHARED = ("type", "kind", "tags", "level", "stage", "since", "before", "date")
-FILTERS = (*SHARED, "name", "exact", "text", "status", "unsorted", "broken")
+FILTERS = (
+    *("type", "kind", "tags", "level", "stage", "since", "before", "date"),
+    *("name", "exact", "text", "status", "unsorted", "broken"),
+)
 
 
 def found(asked: Asked) -> Report:
@@ -41,19 +41,6 @@ def words(asked: Asked) -> Report:
 def _choices(asked: Asked, operation: str, name: str) -> list[str]:
     params_cls = next(info.params_cls for info in asked.operations() if info.name == operation)
     return [str(c) for f in params_of(params_cls) if f.name == name for c in f.choices or ()]
-
-
-def search(asked: Asked) -> Report:
-    """The best matches, each with where they matched (`**` around it)."""
-    limit = limit_of(asked)
-    rows = asked.read("artifacts.search", **{**asked.given, "wide": True, "limit": limit + 1})
-    return limited("artifacts", rows, limit)
-
-
-def matches(asked: Asked) -> Report:
-    """How many match, counted to `COUNTED`: what Global shows of a level, never which."""
-    rows = asked.read("artifacts.search", **asked.given, limit=COUNTED + 1)["artifacts"]
-    return {"artifacts": min(len(rows), COUNTED), "more": len(rows) > COUNTED}
 
 
 # -- one artifact ----------------------------------------------------------------------------------
@@ -147,8 +134,6 @@ ROUTES = (
     Route("POST", "artifacts/{id}/link", link, takes=("type", "target")),
     Route("POST", "links/{link_id}/unlink", unlink),
     Route("POST", "changes/{run_id}/undo", undo),
-    Route("GET", "search", search, takes=(*SHARED, "text", "part", "limit")),
-    Route("GET", "search/matches", matches, takes=(*SHARED, "text", "part"), opens=False),
     Route("GET", "views", saved, takes=("counted",)),
     Route("POST", "views/save", save_view, takes=("name", "filter", "columns", "sort")),
     Route("POST", "views/delete", delete_view, takes=("name",)),

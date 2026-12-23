@@ -13,10 +13,10 @@ import pytest
 from toft.artifacts.mentions import Mention
 from toft.contracts import Status
 from toft.core.mentions import escaped
-from toft.testing import act_before, inline_session
+from toft.testing import act_before, inline_session, tenant_command
 from toft_docs.catalog import MIGRATIONS, MOST_NAMES, DocsCatalog
 
-from .conftest import MODULES, catalog_file, new, ok, refused, rows, runs, show, tenant_command
+from .conftest import MODULES, catalog_file, new, ok, refused, rows, runs, show
 
 
 def links(s, id_: str) -> set[tuple[str, str]]:

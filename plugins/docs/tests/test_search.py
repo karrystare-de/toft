@@ -13,9 +13,9 @@ from typing import Any
 import pytest
 
 from toft.contracts import ExecutionResult
-from toft.testing import inline_session
+from toft.testing import inline_session, tenant_command
 
-from .conftest import MODULES, catalog_file, new, ok, refused, rows, runs, show, tenant_command
+from .conftest import MODULES, catalog_file, new, ok, refused, rows, runs, show
 
 
 def found(s, text: str, **params: Any) -> list[str]:

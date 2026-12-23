@@ -38,15 +38,12 @@ RUN = "01JF3ZK8Q2N4V6W8Y0A2C4E6G9"
         ("artifacts/words", [("artifacts.types", {})]),
         (f"artifacts/{A}/runs",
          [("runs.list", {"artifact": A, "wide": True, "all": True, "limit": 11})]),
-        ("search?text=q&part=true&limit=8",
-         [("artifacts.search", {"text": "q", "part": "true", "wide": True, "limit": 9})]),
-        ("search/matches?text=q", [("artifacts.search", {"text": "q", "limit": 101})]),
         ("views?counted=true", [("artifacts.saved", {"counted": "true"})]),
     ],
 )  # fmt: skip
 def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, calls):
     rows: dict[str, Any] = {"artifacts.find": {"artifacts": []}, "artifacts.types": {"types": []},
-                            "artifacts.search": {"artifacts": []}}  # fmt: skip
+                            }  # fmt: skip
     up = start(rows)
     assert up.browser.get(ACME + target).status == 200
     assert up.session("acme").calls == [("read", *call) for call in calls]
@@ -94,13 +91,6 @@ def test_the_page_says_whether_there_are_more_and_asks_for_no_more_than_it_may(s
     assert asked("limit=99999") == (base.MOST, True)
     for odd in ("0", "-1", "x", "%D9%A1", "1e3"):
         assert asked(f"limit={odd}") == (50, True)
-
-
-def test_global_is_told_how_many_match_and_never_which(start):
-    rows = [{"id": str(i), "name": f"secret plan {i}"} for i in range(300)]
-    up = start({"artifacts.search": lambda s, limit, **p: {"artifacts": rows[:limit]}})
-    said = up.browser.get(f"{ACME}search/matches?text=plan")
-    assert said.json() == {"artifacts": 100, "more": True, "warnings": []}
 
 
 # -- over toft's own sessions ----------------------------------------------------------------------

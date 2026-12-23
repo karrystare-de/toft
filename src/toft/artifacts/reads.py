@@ -435,7 +435,7 @@ class Related(Read):
         def walk(ref: str, depth: int) -> None:
             for seen in links_of(levels, ref, p.direction):
                 link, other = seen.link, seen.other
-                end_type, name, status = self.end(levels, other)
+                end_type, kind, name, status = self.end(levels, other)
                 lines.append(
                     {
                         "link": "  " * (depth - 1) + f"{seen.arrow} {link.type}",
@@ -443,6 +443,7 @@ class Related(Read):
                         "type": link.type,
                         "id": other,
                         "end_type": end_type,
+                        "kind": kind,
                         "name": name,
                         "status": status,
                         "link_id": seen.ref,
@@ -457,23 +458,24 @@ class Related(Read):
         walk(start.ref, 1)
         return {"artifact": start.label, "links": lines}
 
-    def end(self, levels: Levels, target: str) -> tuple[str, str, str]:
-        """The type, name and status of a link's other end: an artifact's, `run`, or `-` when
-        it is gone (`missing`). Personal's run, from a tenant, is `run` and `unread`: the
+    def end(self, levels: Levels, target: str) -> tuple[str, str | None, str, str]:
+        """The type, kind, name and status of a link's other end: an artifact's, `run`, or `-`
+        when it is gone (`missing`). Personal's run, from a tenant, is `run` and `unread`: the
         tenant's run history does not hold it."""
         if is_run(target) and not target.startswith(RUN):
-            return "run", "", UNREAD
+            return "run", None, "", UNREAD
         if target.startswith(RUN):
             result = self.context.dispatch("runs.show", run_id=target[len(RUN) :], check=False)
             if not result.ok:
-                return "run", "", "missing"
-            return "run", str(result.report["operation"]), str(result.report["status"])
+                return "run", None, "", "missing"
+            report = result.report
+            return "run", None, str(report["operation"]), str(report["status"])
         if levels.unread(target):
-            return "-", "", UNREAD
+            return "-", None, "", UNREAD
         found = levels.find(target)
         if found is None:
-            return "-", "", "missing"
-        return found.row.type, found.name, found.row.status
+            return "-", None, "", "missing"
+        return found.row.type, found.row.kind, found.name, found.row.status
 
 
 def check_depth(depth: int) -> None:

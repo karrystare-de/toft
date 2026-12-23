@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Ctrl+K: any artifact by part of its name, any operation, any screen, from the keyboard alone.
+// Ctrl+K: any artifact by part of its name, any document by its text, any operation, any screen,
+// from the keyboard alone.
 // In Global it says how many match in each level, never which.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { countMatches, useAcross } from '../across'
@@ -221,7 +222,7 @@ const said = computed(() => {
         ref="field" v-model="typed" type="search" role="combobox" aria-label="Search and commands" aria-expanded="true"
         aria-autocomplete="list" :aria-controls="`${id}-list`" :aria-activedescendant="optionId(active)" maxlength="500"
         autocomplete="off" spellcheck="false"
-        :placeholder="level === null ? 'Count what matches in each level, or go to a screen' : 'Open any artifact by part of its name, or type an operation'"
+        :placeholder="level === null ? 'Count what matches in each level, or go to a screen' : 'Open anything by part of its name, a document by its text, or type an operation'"
         @keydown.down.exact.prevent="move(1)" @keydown.up.exact.prevent="move(-1)"
       >
       <KeyButton keys="Escape" small @press="emit('close')">Close</KeyButton>
@@ -239,11 +240,12 @@ const said = computed(() => {
         <p v-if="!group.picks.length" class="palette-none">Looking…</p>
       </div>
       <p v-if="!failure && !picks.length && !looked" class="palette-none">
-        Nothing is pinned here, and no artifact was opened yet. Type part of a name, or
+        Nothing is pinned here, and no artifact was opened yet. Type part of a name, words of a
+        document, or
         <KeyHint keys=">" /> for the operations.
       </p>
       <p v-else-if="!failure && !picks.length && !waiting" class="palette-none">
-        Nothing matches “{{ visible(looked) }}”. Try part of a name, a tag, or an operation such as artifacts.link.
+        Nothing matches “{{ visible(looked) }}”. Try part of a name, a tag, a word of a document, or an operation such as artifacts.link.
       </p>
     </div>
     <div v-if="failure || warnings.length" class="palette-besides">

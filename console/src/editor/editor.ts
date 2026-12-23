@@ -14,7 +14,9 @@ import {
   EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers,
 } from '@codemirror/view'
 import { exact, opening, showing, textOf } from './exact'
+import { links } from './links'
 import { look, marked } from './look'
+import { sectionAt } from './sections'
 
 /** Where the reader was in a text: the cursor, and the first line in sight. */
 export interface Place {
@@ -31,6 +33,8 @@ export interface Editor {
   /** What it leaves out for this text, as the page says it; null when nothing. */
   leftOut: () => string | null
   place: () => Place
+  /** Go to the section called `heading`; false when there is none. */
+  goTo: (heading: string) => boolean
   close: () => void
 }
 interface Opening {
@@ -43,6 +47,8 @@ interface Opening {
   place?: Place
   /** Called after each change the reader makes. */
   typed: () => void
+  /** Called with a link the reader follows (`links.ts`). */
+  follow: (target: string | null) => void
 }
 
 // Markdown is read a paragraph at a time (a table is one, too): all of it, again at each letter
@@ -87,7 +93,7 @@ const keys = keymap.of([
   ...standardKeymap,
 ])
 
-export function openEditor({ box, text, name, readOnly, place, typed }: Opening): Editor {
+export function openEditor({ box, text, name, readOnly, place, typed, follow }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -102,7 +108,7 @@ export function openEditor({ box, text, name, readOnly, place, typed }: Opening)
       doc,
       selection: { anchor: within(place?.cursor ?? 0) },
       extensions: [
-        exact(ends), history(), keys, look, colours(doc),
+        exact(ends), history(), links(follow), keys, look, colours(doc),
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), EditorView.lineWrapping,
         EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': 'Tab leaves the text' }),
@@ -129,6 +135,13 @@ export function openEditor({ box, text, name, readOnly, place, typed }: Opening)
       cursor: view.state.selection.main.head,
       top: view.lineBlockAtHeight(view.scrollDOM.getBoundingClientRect().top - view.documentTop).from,
     }),
+    goTo(heading) {
+      const at = sectionAt(view.state.doc, heading)
+      if (at === null) return false
+      view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 0 }) })
+      view.focus()
+      return true
+    },
     close: () => { view.destroy() },
   }
 }
