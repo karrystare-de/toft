@@ -14,9 +14,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from toft.contracts import ExecutionResult, Issue
+from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.rules import RuleNotRun, Verdict, failed_rules, rule_places, warned_rules
+from toft.dispatch.fetch import TRUNCATED
 from toft.dispatch.handler import with_child_run
 from toft_pipeline.ops import StepFile
 from toft_pipeline.steps.joining import LOOKUP_MISSING
@@ -39,6 +40,7 @@ TABLES: Mapping[str, Mapping[str, type]] = {
 }
 
 _SHOWN = 10  # the most writes, or steps, an issue names
+BIND = "bind"  # the kind of one of a source's binds, beside the variables'
 CHECK_FAILED = "CHECK_FAILED"
 CHECK_WARNING = "CHECK_WARNING"
 # what comes from a rule and rows
@@ -128,6 +130,22 @@ def findings(verdicts: Sequence[Mapping[str, Any]]) -> tuple[Finding, ...]:
         Finding(place, v["type"], v["level"], v["violations"])
         for place, v in enumerate(verdicts, 1)
         if not v["passed"]
+    )
+
+
+def is_cut(result: ExecutionResult) -> bool:
+    """Whether a source's operation says that it gave a part of what it had."""
+    return result.status is Status.PARTIAL or any(w.code == TRUNCATED for w in result.warnings)
+
+
+def source_truncated() -> Issue:
+    return Issue(
+        "SOURCE_TRUNCATED",
+        "the source gave a part of its rows, and has more",
+        "The run stops here, so that no lake takes a part for the whole. If a part is what is "
+        "meant, say how much in the step: max_rows=1000. Else ask for less in each run, such as a "
+        "day of it with a bind.",
+        ErrorCategory.EXTERNAL,
     )
 
 

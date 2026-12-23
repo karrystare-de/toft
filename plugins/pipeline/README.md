@@ -37,9 +37,8 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 ## Notes
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-**So far** a pipeline has the steps below; sources other than a lake, and a pipeline's other
-kinds of step, come with the next releases of this plugin. It is installed with main, and its
-operations are in every session.
+**So far** a pipeline has the steps below; its other kinds of step come with the next releases of
+this plugin. It is installed with main, and its operations are in every session.
 
 **Direct functions.** Every op is a function in `toft.pipeline` that takes an Arrow table and
 returns one:
@@ -85,8 +84,8 @@ print(new.to_pydict())
   are: `toft.pipeline.lake("sales.orders")`. For a table you hold, or want to, call
   `toft.dataset.write` and `toft.dataset.fetch_all`.
 
-**The steps.** Each works in a pipeline and, but for `lake` and `write`, as a direct function; the
-examples are direct functions. They share this table, and `pl` is `toft.pipeline`:
+**The steps.** Each works in a pipeline and, but for the sources and `write`, as a direct function;
+the examples are direct functions. They share this table, and `pl` is `toft.pipeline`:
 
 ```pycon
 >>> orders = pa.table(
@@ -113,6 +112,59 @@ examples are direct functions. They share this table, and `pl` is `toft.pipeline
 >>> [step.op for step in p.document.steps]
 ['lake', 'filter', 'write']
 ```
+
+*Files, databases and APIs.* These run in a runtime, beside their drivers, and so does the whole
+run of a pipeline with one of them ("A run as a job", below).
+
+| Step | Args | What it does |
+|---|---|---|
+| `file` | `scope`, `path`, `format`, `columns`, `csv`, `excel`, `json`, `xml`, `add_file_column`, `max_rows` | Reads a file of a storage scope: CSV, Excel, JSON, XML or Parquet. `path` is the file's path in the scope, and its name may be a pattern (`2026/rates_*.csv`). `columns` reads those alone. The option blocks are the ones of `toft.files.fetch_all`. |
+| `source` | `profile`, `query` or `saved_query`, `binds`, `max_rows`, `oracle`, `postgres`, `rev`, `sha256` | Reads a database's answer to one query: the SQL itself, or a saved query by its name. The other options are those of `toft.db.fetch_all`; saving sets `rev` and `sha256`. |
+| `api` | `profile`, `path`, `method`, `params`, `body`, `binds`, `repeat_post`, `paginate`, `format`, `columns`, `csv`, `excel`, `json`, `xml`, `max_rows` | Reads the records an HTTP API gives: JSON, page by page with `paginate`, or one file with `format`. The options are those of `toft.httpapi.fetch_all`. |
+
+```pycon
+>>> rates = pl.file("raw", "2026/rates.csv", csv={"delimiter": ";"})
+>>> p = pl.Pipeline("rates", [rates, pl.write("sales.rates", mode="overwrite")])
+>>> recent = "select id, amount from orders where day >= to_date(:since, 'YYYY-MM-DD')"
+>>> p = pl.Pipeline(
+...     "recent_orders",
+...     [pl.source("erp", recent, binds={"since": None}), pl.write("sales.recent")],
+... )
+>>> customers = pl.source("erp", saved_query="customers")
+>>> page = {"style": "page", "param": "page"}
+>>> orders_of = pl.api("crm", "v1/{{branch}}/orders", binds={"branch": "HN"}, paginate=page)
+>>> p = pl.Pipeline("from_the_crm", [orders_of, pl.write("sales.crm_orders")])
+```
+
+- **What needs no profile is refused as the pipeline is saved:** an option a block does not have
+  (`csv={"delimeter": ";"}`, with the close name), a `path` that starts at a root or a drive, a
+  format that can't be told from the file's name. A path that leaves its scope
+  (`../x.csv`) is `PATH_OUTSIDE_SCOPE`, before a step runs.
+- **A value that changes is a bind,** and none of the pipeline's variables reaches a source: not its
+  value, and not by its name. `binds` holds a value for each bind, text, a number, true, false or
+  null, and a run may give another by the bind's name: `p.run(since="2026-03-01")`, or
+  `--var since=2026-03-01`. One that is null in the pipeline is given by each run
+  (`VARIABLE_NOT_GIVEN`). A date is text, which the query converts. A bind that several steps
+  have gets the one value in all of them. A bind and a variable can't share a name.
+- **The value a run gives is kept nowhere,** as a variable's is not. What `binds` holds in the
+  document is kept with it.
+- **The binds must be the query's, all of them and no other** (`BIND_MISMATCH`). A run tells before
+  its first step, and saving tells it of a saved query.
+- **A saved query is run as it was when the pipeline was saved.** Saving pins the revision the query is
+  at, in the step's `rev`, with the `sha256` of its SQL. A query that is saved again changes no
+  rerun; saving the pipeline again takes the new one, and says so (`QUERY_PIN_MOVED`). A dry run
+  of a draft has the query as it is now. When the query was renamed or archived, or another has its
+  name, the run is refused with `QUERY_NOT_FOUND`: save the pipeline again, or name another query.
+- **A source gives every row, or the run fails.** One that breaks halfway leaves nothing in a lake, as
+  its rows are a file of the run until it is done. A source that says it gave a part of its rows is
+  `SOURCE_TRUNCATED`. With `max_rows` a part is what you asked for, and the run says nothing of it.
+- **One run has one environment,** the session's. A profile with a tag is used only in a session of
+  that environment, so a pipeline can't read from `prod` and `test` in one run: it is refused before
+  its first step (`PROFILE_WRONG_ENVIRONMENT`). Read each in a pipeline of its own, and put them
+  together from the lake.
+- **An answer with no rows** has its columns, but not always their types: SQLite, a CSV file and JSON
+  say none, and those are text. A new table made of it has text columns, and the next run's rows are
+  then refused (`SCHEMA_MISMATCH`). A `cast` step gives them their types whatever comes in.
 
 *Columns.* Names are matched as they are written, in their case. Two columns of one step can't
 differ in case alone, as DuckDB and a lake take them for one: a step that would make two is
@@ -465,6 +517,7 @@ Names, `--rev` and the variables of `--var` complete on Tab, and every command t
   PowerShell 7, `--var 'flag=\"true\"'` in Windows PowerShell 5.1.
 - **A name given twice** has the last value. `--var '{"least": 3, "paid": true}'` gives several
   at once.
+- **A bind of a source** is given its value in the same way, by its name.
 - **An unknown variable is refused** (`UNKNOWN_VARIABLE`) with the closest one. The error says
   its place, and never repeats the name: it may be a value typed in the wrong place.
 - **A variable that has no value is refused** (`VARIABLE_NOT_GIVEN`), in a dry run too: null in
@@ -538,9 +591,9 @@ artifact of type `pipeline`, with no folder and no file.
   take a copy: load it, set `p.name`, save it. A tenant reads personal's catalog read-only, so an
   older one is left out of a listing with a `CATALOG_OUTDATED` warning.
 
-**Running a pipeline.** `toft pipeline run NAME`, or `p.run()`, runs the steps in order, in
-main: no runtime starts. Run history holds one run, with a child run for each read and write
-(`toft runs show`).
+**Running a pipeline.** `toft pipeline run NAME`, or `p.run()`, runs the steps in order. Without a
+`file`, `source` or `api` step it runs in main, and no runtime starts. Run history holds one run,
+with a child run for each read and write (`toft runs show`).
 
 - **It does what its document names, and no more.** Main plans the run from the saved revision
   before a step runs: each table it reads, each it writes and with which level, and each lookup.
@@ -558,6 +611,25 @@ main: no runtime starts. Run history holds one run, with a child run for each re
   a variable.
 - **A document's `runtime` is refused** as it runs (`RUNTIME_NOT_USED`): nothing uses it yet.
 - **An archived tenant** refuses a run and a dry run (`TENANT_ARCHIVED`).
+
+**A run as a job.** With a `file`, `source` or `api` step the whole run goes to one runtime, in one
+worker: its other steps too, and its writes. It is still one run, with one id, in run history and in
+`toft pipeline runs`, and one error, report and set of links. A dry run of it is a job too.
+
+- **The runtime** is the one any call would get, with what the steps need: DuckDB, and the driver of
+  each source.
+- **It outlives its kernel.** The run goes on when the notebook's kernel dies, and the next session
+  finishes it: its end, its rows' links and its new tables' artifacts. `toft pipeline runs` shows its
+  steps meanwhile, and `toft runs log` its log.
+- **`toft runs cancel` stops it,** as Ctrl-C does, in the middle of a query too. The worker has 5 s to
+  stop by itself; a write that was committed by then stays, and is listed with the run.
+- **What a killed worker loses.** A worker that is killed (the computer goes off, out of memory)
+  leaves the steps it had told of. A write it committed in its last moment is in the table's history,
+  with the run's id, and not in `toft pipeline runs`. If that made the table, it has no artifact
+  until the next write to it.
+- **One that ends with its kernel after all:** when a value the run was given is, letter for letter, a
+  text in what main writes for it later (the name of a new table, say), nothing of it may be kept on
+  disk, and the job is stopped with its kernel.
 
 **The runs of a pipeline.** `toft pipeline runs NAME` lists its real runs, the newest first:
 the revision, how each ended, what each step did and what was written. A listing shows each
@@ -728,7 +800,8 @@ function are made from what it holds. A module that builds steps adds each with
 `write` or `slice`), its args (a `Params` class), which of them hold expressions
 (`expressions=("expr",)`) and how many inputs it takes. A name taken already is `OP_EXISTS`;
 a kind that is no `OpKind`, or an expression arg the op doesn't have, is `INVALID_OP`.
-`sql="query"` names the arg that holds a source's SQL, whose sha256 `show` gives. `columns` gives an op's output columns from its args, for the steps after it.
+`sql="query"` names the arg that holds a source's SQL, whose sha256 `show` gives, and
+`binds="binds"` the one that holds its binds, to which a run may give values. `columns` gives an op's output columns from its args, for the steps after it.
 An op's name can be none a pipeline has for itself (`save`, `run`, `document`, ...), and no arg is
 called `id`.
 
@@ -747,6 +820,10 @@ The ops of this package are in `toft_pipeline.steps`, a module for each group. `
 has what a new one needs: `sql_op`, which refuses a wrong column with the same words when a
 pipeline is saved, in a run and in a direct function; `Parts`, for expressions and for errors of
 its own; and `numbered`, which keeps the rows in order through a join, a group or a sort.
+
+Three more fields of an op with a `call`: `in_runtime` says that its operation runs in a runtime,
+so the run is a job; `resolve` gives the params that only main knows, as the run is planned (a saved
+query's SQL); and `pin` gives what a saved pipeline keeps, so that a rerun reads the same.
 
 `toft_pipeline.ops.child_call` makes a source's or a write's whole call from that: with the file
 its rows go to or come from, their level, and what a dry run changes. The run's plan names what

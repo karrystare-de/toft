@@ -18,7 +18,7 @@ from __future__ import annotations
 import ast
 import dataclasses
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import json_value
@@ -29,6 +29,7 @@ from toft.core.names import SEGMENT_HINT, is_segment
 from toft.core.params import Params, is_option_block
 from toft.core.params import parse as parse_params
 from toft.core.redact import holds_unmistakable_credential
+from toft.core.sql_text import bind_label
 from toft_pipeline._common import (
     MAX_DOCUMENT_BYTES,
     entries,
@@ -93,6 +94,18 @@ def expressions(op: Op, args: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
         elif value is not None:
             for n, (key, text) in enumerate(entries(value), 1):
                 yield place_of(name, n, key), text
+
+
+def source_binds(steps: Iterable[Step]) -> dict[str, list[Any]]:
+    """The binds of what the steps ask of other systems, by name, each with the values the steps
+    give it. A run may give one a value by its name, for every step that has it."""
+    found: dict[str, list[Any]] = {}
+    for step in steps:
+        op = OPS.get(step.op)
+        binds = step.args.get(op.binds) if op is not None and op.binds is not None else None
+        for name, value in (binds if isinstance(binds, Mapping) else {}).items():
+            found.setdefault(name, []).append(value)
+    return found
 
 
 def validate(document: PipelineDocument) -> None:
@@ -191,6 +204,7 @@ class _StepValidator:
         self._refuse_banned()
         args = self._read_args()
         self._refuse_credentials()
+        self._refuse_two_of_one_name()
         # with one input, its columns are the ones an expression names; with more, the op's
         # to say
         self._refuse_expressions(inputs[0] if len(inputs) == 1 else None)
@@ -273,6 +287,19 @@ class _StepValidator:
                 if sent and key is not None and _sends_credential(key, item):
                     why = "has a value under a credential's name"
                     raise _credential(f"`{name}`", why, who=self.who)
+
+    def _refuse_two_of_one_name(self) -> None:
+        """Refuse a bind called as a variable is: a run gives both a value by its name, and no
+        variable reaches what a source is asked."""
+        variables = {name.lower(): name for name in self.kinds}
+        for n, name in enumerate(source_binds([self.step]), 1):
+            other = variables.get(name.lower())
+            if other is not None:
+                raise self._refused(
+                    f"{bind_label(name, n)} has the name of the variable `{other}`",
+                    "Give one of them another name. A variable is for toft's own expressions and "
+                    "reaches no source; a run gives a bind its value by the bind's own name.",
+                )
 
     def _refuse_expressions(self, columns: Columns) -> None:
         for place, text in expressions(self.op, self.step.args):

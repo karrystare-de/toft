@@ -1,0 +1,204 @@
+"""A pipeline that reads a file and an API, run as the job it is: in a worker process of its own. It
+is one run whatever becomes of its kernel and its worker, and what it had written by then is kept,
+linked and told of. The API is a server in this process that answers once it is let go, so each
+test stops the run at the same place: after its first write, in the middle of its second source."""
+
+from __future__ import annotations
+
+import http.server
+import json
+import threading
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from toft.core.processes import Liveness, liveness
+from toft.core.tenant import toft_home
+from toft.dispatch.progress import read_progress
+from toft.testing import add_profile, ctrl_c, failed, ok
+
+from .executor_helpers import WAIT_S
+from .kernels import Kernel, session
+from .test_collected_files import NOTHING, jobs, left_in_temp, run_of, until
+
+RUN = "pipeline.run"
+MARKER = "MARKER-7f3a"
+GIVEN = {"name": "p", "vars": {"branch": MARKER}}
+ASKS = {"profile": "crm", "path": "{{branch}}/orders", "binds": {"branch": None}}
+STEPS = [
+    {"id": "rates", "op": "file", "args": {"scope": "raw", "path": "2026/rates.csv"}, "inputs": []},
+    {"id": "kept", "op": "write", "args": {"table": "sales.rates"}, "inputs": ["rates"]},
+    {"id": "asked", "op": "api", "args": ASKS, "inputs": []},
+    {"id": "after", "op": "write", "args": {"table": "sales.orders"}, "inputs": ["asked"]},
+]
+DOCUMENT = {"schema_version": 1, "name": "p", "vars": {}, "steps": STEPS}
+
+
+class Api:
+    """An API on this computer whose one answer waits for `go`."""
+
+    def __init__(self) -> None:
+        self.asked, self.go = threading.Event(), threading.Event()
+        api = self
+
+        class Answer(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                api.asked.set()
+                api.go.wait(WAIT_S)
+                body = json.dumps([{"id": 7}, {"id": 8}]).encode()
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                except OSError:
+                    pass  # who asked is gone
+
+            def log_message(self, *_: Any) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+        self.server.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+
+@pytest.fixture
+def api() -> Iterator[Api]:
+    made = Api()
+    thread = threading.Thread(target=made.server.serve_forever, daemon=True)
+    thread.start()
+    yield made
+    made.go.set()
+    made.server.shutdown()
+    made.server.server_close()
+    thread.join(WAIT_S)
+
+
+@pytest.fixture
+def saved(create: Callable[..., Path], api: Api) -> Api:
+    """Tenant acme with the lake `sales`, the file, the API's profile and the pipeline `p`."""
+    create("acme")
+    with session() as s:
+        ok(s.dispatch("storage.create", scope="work/sales", kind="lake"))
+        ok(s.dispatch("storage.create", scope="raw"))
+        folder = Path(ok(s.dispatch("storage.path", scope="raw", write=True)).report["path"])
+        (folder / "2026").mkdir()
+        (folder / "2026" / "rates.csv").write_text("id,rate\n1,0.5\n2,0.25\n", encoding="utf-8")
+        add_profile(s, "crm", "http", settings={"base_url": api.url, "login": "none"})
+        ok(s.dispatch("pipeline.save", document=DOCUMENT))
+    return api
+
+
+def in_the_api() -> list[Any]:
+    """The running job, once it says that its first write is done."""
+    told = [(job, read_progress(job.temp_folder)) for job in jobs()]
+    return [job for job, said in told if said is not None and len(said["steps"]) == 2]
+
+
+def kept_nowhere() -> bool:
+    """Whether no file under TOFT_HOME holds the value the run was given."""
+    files = [p for p in toft_home().rglob("*") if p.is_file() and p.suffix != ".lock"]
+    assert any(p.name == "progress.json" for p in files) or jobs() == []
+    return not any(MARKER.encode() in p.read_bytes() for p in files)
+
+
+def past(s: Any) -> dict[str, Any]:
+    (run,) = ok(s.dispatch("pipeline.runs", name="p")).report["runs"]
+    return dict(run)
+
+
+def steps(run: dict[str, Any]) -> list[tuple[str, int | None]]:
+    return [(step["id"], step["rows"]) for step in run["steps"]]
+
+
+def linked(s: Any, table: str) -> list[str]:
+    links = ok(s.dispatch("artifacts.related", id=table)).report["links"]
+    return [link["id"] for link in links if link["type"] == "produced_by"]
+
+
+def half_kept(s: Any, run_id: str) -> None:
+    """The first write stands, is linked to the run and is told of; the second never was."""
+    run = past(s)
+    assert run["run_id"] == run_id and steps(run)[:2] == [("rates", 2), ("kept", 2)]
+    assert run["writes"] == [{"step": "kept", "table": "sales.rates", "version": 0, "rows": 2}]
+    assert linked(s, "sales.rates") == [f"run:{run_id}"]
+    read = ok(s.dispatch("dataset.fetch_all", table="sales.rates"))
+    assert read.value.to_pylist() == [{"id": 1, "rate": 0.5}, {"id": 2, "rate": 0.25}]
+    failed(s.dispatch("dataset.show", table="sales.orders"), "TABLE_NOT_FOUND")
+    listed = ok(s.dispatch("runs.list", operation=RUN)).report["runs"]
+    assert [r["run_id"] for r in listed if r["operation"] == RUN] == [run_id]
+
+
+def test_a_run_goes_on_when_its_kernel_is_killed_and_the_next_session_finishes_it(
+    saved, process_watch
+):
+    kernel = Kernel(process_watch, RUN, **GIVEN)
+    (job,) = until(in_the_api, "the run never got to its API")
+    process_watch(job.pid)
+    kernel.kill()
+    with session() as s:
+        now = past(s)
+        assert (now["status"], steps(now)) == ("running", [("rates", 2), ("kept", 2)])
+        assert kept_nowhere()  # and it goes on with no kernel
+        saved.go.set()
+        assert run_of(s, job)["status"] == "success"
+        run = past(s)
+        assert (run["run_id"], run["status"]) == (job.run_id, "success")
+        assert steps(run) == [("rates", 2), ("kept", 2), ("asked", 2), ("after", 2)]
+        for table in ("sales.rates", "sales.orders"):
+            assert linked(s, table) == [f"run:{job.run_id}"]
+            assert "artifact_id" in ok(s.dispatch("dataset.show", table=table)).report
+    assert left_in_temp() == NOTHING and jobs() == [] and kept_nowhere()
+
+
+def test_a_run_whose_worker_is_killed_too_keeps_what_it_wrote_and_is_lost(saved, process_watch):
+    kernel = Kernel(process_watch, RUN, **GIVEN)
+    (job,) = until(in_the_api, "the run never got to its API")
+    worker = process_watch(job.pid)
+    kernel.kill()
+    worker.end()
+    until(lambda: liveness(job.worker) is Liveness.GONE, "the worker never ended")
+    with session() as s:
+        assert run_of(s, job)["status"] == "failed"
+        run = past(s)
+        assert (run["status"], run["error"]["code"]) == ("failed", "JOB_LOST")
+        # its first table is there with no artifact: the worker died before main registered it
+        assert steps(run) == [("rates", 2), ("kept", 2)] and run["writes"][0]["version"] == 0
+        failed(s.dispatch("dataset.show", table="sales.orders"), "TABLE_NOT_FOUND")
+    assert left_in_temp() == NOTHING and jobs() == [] and kept_nowhere()
+
+
+def test_ctrl_c_in_a_source_that_never_answers_ends_the_run_there(saved, process_watch):
+    with session() as s:
+        with ctrl_c(lambda: saved.asked.is_set() and bool(in_the_api())) as stop:
+            s.dispatch(RUN, **GIVEN)
+        assert stop.after < 20
+        run = past(s)
+        assert run["status"] == "cancelled"
+        half_kept(s, run["run_id"])
+        assert left_in_temp() == NOTHING and jobs() == [] and kept_nowhere()
+
+
+@pytest.mark.parametrize("kernel_lives", [True, False], ids=["kernel lives", "kernel gone"])
+def test_a_run_is_cancelled_from_another_session(kernel_lives, saved, process_watch):
+    kernel = Kernel(process_watch, RUN, **GIVEN)
+    (job,) = until(in_the_api, "the run never got to its API")
+    process_watch(job.pid)
+    if not kernel_lives:
+        kernel.kill()
+    with session() as s:
+        began = time.monotonic()
+        res = s.dispatch("runs.cancel", run_id=job.run_id)
+        assert res.ok, res.errors
+        assert time.monotonic() - began < 30
+        until(lambda: not kernel_lives or kernel.said is not None, "its kernel never ended")
+        run = past(s)
+        assert run["status"] == "cancelled"
+        half_kept(s, job.run_id)
+        assert jobs() == [] and kept_nowhere()
+    with session():  # which sweeps what a kernel that is gone left
+        assert left_in_temp() == NOTHING

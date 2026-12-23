@@ -23,8 +23,10 @@ Light: no driver."""
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
-from collections.abc import Callable, Mapping, Sequence
+import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -38,30 +40,32 @@ from toft.dispatch.fetch import LAKE_TABLE
 from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import PipelineDocument, Step
-from toft_pipeline.ops import OPS, Call, Op, OpKind, StepFile, child_call, file_name
+from toft_pipeline.ops import OPS, Ask, Call, Op, OpKind, StepFile, child_call, file_name
 from toft_pipeline.params import RunParams
 from toft_pipeline.saved import ignored
-from toft_pipeline.validation import expressions, read_args, variable_kinds
-
-# Asks main a question while the run is planned (`planner.ask`), and gives the run the answer
-type Ask = Callable[..., Mapping[str, Any]]
+from toft_pipeline.steps.sources import QUERY_NOT_FOUND
+from toft_pipeline.validation import expressions, read_args, source_binds, variable_kinds
 
 LAKE_WRITE = "dataset.write"
 _NO_TABLE = ("TABLE_NOT_FOUND", "TABLE_VERSION_NOT_FOUND")
 # what a variable may be given: what JSON has for one value, and what a notebook has beside it
 _ONE_VALUE = (str, bool, int, float, Decimal, dt.date, dt.time, type(None))
+_BOUND = (str, bool, int, float, type(None))  # and a bind: what a source's operation takes
 
 
 @dataclass(frozen=True, kw_only=True)
 class Asked:
     """What a call of `pipeline.run` asks for: the document, each variable's kind and value, and
     which revision it is (`id`, `rev` and `sha256`: None for a document that was never saved).
+    `binds` has the values given for binds of the document's sources; the document's own are in
+    the steps' args.
     `cap` is a dry run's rows of each source, None in a real run, and `allow` the level this run
     may write into a lake that holds less strict rows."""
 
     document: PipelineDocument
     kinds: Mapping[str, VariableKind]
     values: Mapping[str, Any] = field(repr=False)
+    binds: Mapping[str, Any] = field(repr=False)
     cap: int | None
     allow: Classification | None = None
     id: str | None = None
@@ -76,11 +80,13 @@ class Asked:
 
 @dataclass(frozen=True)
 class Runnable:
-    """A step with its op and its args, read."""
+    """A step with its op and its args, read. `known` is what main worked out of its call: its
+    binds' values in this run, and a saved query's SQL."""
 
     step: Step
     op: Op
     args: Any
+    known: Mapping[str, Any] = field(default_factory=dict, repr=False)
 
     @property
     def id(self) -> str:
@@ -101,7 +107,15 @@ class Runnable:
 
     def call(self, asked: Asked, rows: StepFile | None = None) -> Call:
         """What the step runs, for a source or a write (`child_call`)."""
-        return child_call(self.id, self.op, self.args, rows=rows, cap=asked.cap, allow=asked.allow)
+        return child_call(
+            self.id,
+            self.op,
+            self.args,
+            rows=rows,
+            cap=asked.cap,
+            allow=asked.allow,
+            known=self.known,
+        )
 
     def rows(
         self, inputs: Sequence[StepFile], level: Classification | str | None = None
@@ -164,12 +178,13 @@ def asked(p: RunParams, ask: Ask, config: PipelineConfig) -> Asked:
             raise _renamed(saved["name"])
         document = PipelineDocument.from_dict(saved["document"])
     kinds = variable_kinds(document.vars)
-    values, warnings = _values(document, kinds, p.vars, p.dry_run)
+    values, binds, warnings = _values(document, kinds, p.vars, p.dry_run)
     unread = saved.get("ignored")
     return Asked(
         document=document,
         kinds=kinds,
         values=values,
+        binds=binds,
         cap=cap,
         allow=p.allow_classification,
         **{name: saved.get(name) for name in ("id", "rev", "sha256")},
@@ -193,32 +208,52 @@ def _values(
     kinds: Mapping[str, VariableKind],
     given: Mapping[str, Any],
     dry_run: bool,
-) -> tuple[dict[str, Any], list[Issue]]:
-    """Each variable's value: the one given, else the document's own. One that has neither is
-    refused, as a comparison with null is never true: the run would keep no rows, and say
-    nothing."""
+) -> tuple[dict[str, Any], dict[str, Any], list[Issue]]:
+    """Each variable's value, the one given, else the document's own, and the values given for
+    binds of the document's sources. A variable or a bind that has neither is refused, as a
+    comparison with null is never true: the run would keep no rows, and say nothing."""
+    held = source_binds(document.steps)
     for place, name in enumerate(given, 1):
-        if name not in kinds:
-            raise _unknown(place, name, sorted(kinds))
-        _refuse_kind(name, given[name], kinds[name])
-    values = {**document.vars, **given}
-    missing = [name for name in kinds if values[name] is None and name not in given]
-    if missing:
-        raise _not_given(missing, dry_run)
+        if name in kinds:
+            _refuse_kind(name, given[name], kinds[name])
+        elif name in held:
+            _refuse_unbound(name, given[name])
+        else:
+            raise _unknown(place, name, sorted(kinds), sorted(held))
+    variables = {name: given.get(name, value) for name, value in document.vars.items()}
+    missing = [name for name in kinds if variables[name] is None and name not in given]
+    unbound = [name for name in held if None in held[name] and name not in given]
+    if missing or unbound:
+        raise _not_given(missing, unbound, dry_run)
     warnings = [_null(name) for name in kinds if name in given and given[name] is None]
-    return values, warnings
+    warnings += [_null_bind(name) for name in held if name in given and given[name] is None]
+    return variables, {name: given[name] for name in held if name in given}, warnings
 
 
-def _unknown(place: int, name: str, known: Sequence[str]) -> HandlerError:
+def _unknown(place: int, name: str, known: Sequence[str], binds: Sequence[str]) -> HandlerError:
     hint = "The pipeline has no variables: `vars` in its document declares them."
-    if known:
-        hint = f"The pipeline's variables are {_listed(known)}."
-        hint = f"{did_you_mean(name, known)} {hint}".lstrip()
+    if known or binds:
+        ones = [f"The pipeline's variables are {_listed(known)}."] if known else []
+        ones += [f"The binds of its sources are {_listed(binds)}."] if binds else []
+        hint = f"{did_you_mean(name, [*known, *binds])} {' '.join(ones)}".lstrip()
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "UNKNOWN_VARIABLE",
         f"variable {place} of those given is none of the pipeline's",
         hint,
+    )
+
+
+def _refuse_unbound(name: str, value: Any) -> None:
+    """Refuse what no source's operation takes for a bind."""
+    if isinstance(value, _BOUND) and not (isinstance(value, float) and not math.isfinite(value)):
+        return
+    raise HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "INVALID_VARIABLE",
+        f"the bind `{name}` takes text, a number, true, false or null, and was given another value",
+        "Give a date or a decimal as text and convert it in the query, such as "
+        f"to_date(:{name}, 'YYYY-MM-DD') on Oracle or cast(%({name})s as date) on PostgreSQL.",
     )
 
 
@@ -245,8 +280,14 @@ def _refuse_kind(name: str, value: Any, kind: VariableKind) -> None:
     )
 
 
-def _not_given(missing: Sequence[str], dry_run: bool) -> HandlerError:
+def _not_given(variables: Sequence[str], binds: Sequence[str], dry_run: bool) -> HandlerError:
+    missing = [*variables, *binds]
     several = len(missing) > 1
+    what = " and the ".join(
+        f"{kind}{'s' * (len(names) > 1)} {_listed(names)}"
+        for kind, names in (("variable", variables), ("bind", binds))
+        if names
+    )
     named = " ".join(f"--var {name}=VALUE" for name in missing[:3])
     call = f"p.run({missing[0]}=...)"
     if dry_run:
@@ -254,7 +295,7 @@ def _not_given(missing: Sequence[str], dry_run: bool) -> HandlerError:
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "VARIABLE_NOT_GIVEN",
-        f"the variable{'s' * several} {_listed(missing)} {'have' if several else 'has'} no value "
+        f"the {what} {'have' if several else 'has'} no value "
         "in the document, and the run gives none",
         f"Give {'each' if several else 'it'} a value: {named}, or {call}. A comparison with null "
         "is never true, so a run without one could keep no rows; --var NAME=null says that null "
@@ -268,6 +309,15 @@ def _null(name: str) -> Issue:
         f"the variable `{name}` is null in this run",
         f"A comparison with null is never true, so a filter on it keeps no rows. Test for it in "
         f"the expression (is_null(:{name}) or ...), or give it a value.",
+    )
+
+
+def _null_bind(name: str) -> Issue:
+    return Issue(
+        "NULL_VARIABLE",
+        f"the bind `{name}` is null in this run",
+        "A comparison with null is never true, so a query that compares with it gives no rows. "
+        "Test for null in the query, or give it a value.",
     )
 
 
@@ -300,6 +350,7 @@ def ready(run: Asked, ask: Ask) -> Ready:
             "Name each value in the expression instead, as in status in ('new', 'paid').",
         )
     steps = tuple(_runnable(step) for step in document.order())
+    steps = tuple(_resolved(step, run, ask) for step in steps)
     lookups: dict[str, Any] = {}
     for step in steps:
         for _, text in expressions(step.op, step.step.args):
@@ -321,6 +372,35 @@ def _runnable(step: Step) -> Runnable:
             "Run a pipeline without it, or a newer toft.",
         )
     return made
+
+
+def _resolved(step: Runnable, run: Asked, ask: Ask) -> Runnable:
+    """The step with what main knows of its call: the values this run gives its binds, and what
+    its op has to ask."""
+    op, known = step.op, {}
+    binds: dict[str, Any] = {}
+    if op.binds is not None:
+        binds = {n: run.binds.get(n, value) for n, value in getattr(step.args, op.binds).items()}
+        known[op.binds] = binds
+    if op.resolve is not None:
+        try:
+            known.update(op.resolve(step.args, binds, run.rev is not None, ask))
+        except HandlerError as exc:
+            hint = exc.hint
+            if exc.code == QUERY_NOT_FOUND and run.rev is not None:
+                hint = _save_again(step, run, hint)
+            raise _of(step, exc, hint) from None
+    return dataclasses.replace(step, known=known)
+
+
+def _save_again(step: Runnable, run: Asked, hint: str | None) -> str:
+    """The hint of a saved query's revision that is gone, for a pipeline that was saved with it."""
+    name = run.document.name
+    return (
+        f"The pipeline `{name}` was saved with revision {step.args.rev} of the query "
+        f"`{step.args.saved_query}` in its step `{step.id}`. Save the pipeline again to run the "
+        f"query as it is now: p = toft.pipeline.load({name!r}); p.save(). {hint or ''}"
+    ).rstrip()
 
 
 def _lookup(step: Runnable, name: str, ask: Ask) -> Any:

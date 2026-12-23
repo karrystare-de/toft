@@ -694,6 +694,27 @@ def _target(params: WriteParams) -> refs.TableRef:
     return ref
 
 
+class RegisterTable(DatasetHandler):
+    """Register a lake table that is there with no artifact, for the operation that wrote it.
+
+    Main registers a job's new table once the job is over, and never does when the job was stopped
+    or its worker died. One that has an artifact keeps it."""
+
+    name = "dataset.register"
+    params_cls = TableParams
+    safety_tier = "S1"
+    hidden = True
+    child_only = True
+    history_keys = ("table", "artifact_id")
+
+    def on_handle(self, request: Request) -> Outcome:
+        found = refs.find_table(Locating(self.context), refs.parse_table(request.params.table))
+        made = self.context.dispatch("artifacts.ensure", **_registration(found)).report
+        return Outcome(
+            report={"table": found.ref.name, "artifact_id": made["id"]}, artifacts=(made["id"],)
+        )
+
+
 class Show(DatasetHandler):
     """Show a lake table: version, rows, files, columns, level, artifact, note and contract."""
 
@@ -907,4 +928,4 @@ class Rows(FetchHandler):
         return _source_of(params).origin(ask)
 
 
-HANDLERS: tuple[type[Handler], ...] = (Write, Show, History, *Rows.verbs())
+HANDLERS: tuple[type[Handler], ...] = (Write, RegisterTable, Show, History, *Rows.verbs())

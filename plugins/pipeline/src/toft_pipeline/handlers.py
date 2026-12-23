@@ -95,7 +95,8 @@ class Save(PipelineHandler):
     """Keep a pipeline's document: a new pipeline, or a new revision of the one of its name.
 
     It is validated first, and every revision is kept. A document that the pipeline has kept
-    before is that revision again, the latest from now on."""
+    before is that revision again, the latest from now on. A saved query is kept by the revision
+    it is at now, so a run of the pipeline reads the same SQL whatever is saved later."""
 
     name = "pipeline.save"
     params_cls = SaveParams
@@ -104,7 +105,8 @@ class Save(PipelineHandler):
 
     def on_handle(self, request: Request[SaveParams]) -> Outcome:
         kept = self.saved.save(request.params.document)
-        return Outcome(report=dataclasses.asdict(kept), artifacts=(kept.id,))
+        said = {name: value for name, value in vars(kept).items() if name != "warnings"}
+        return Outcome(report=said, warnings=kept.warnings, artifacts=(kept.id,))
 
 
 class Load(PipelineHandler):
@@ -329,9 +331,17 @@ class _Kept:
         return _linked(self.context, table, self.run_id)
 
 
-def _linked(context: HandlerContext, table: str, run_id: str) -> Sequence[Issue]:
-    """Link a lake table to the run that wrote it; a warning when that can't be done."""
-    done = context.dispatch("artifacts.link", check=False, **produced_by(table, run_id))
+def _linked(
+    context: HandlerContext, table: str, run_id: str, *, job: bool = False
+) -> Sequence[Issue]:
+    """Link a lake table to the run that wrote it; a warning when that can't be done. A new table of
+    a `job` that left no result has no artifact yet, as main registers one from that: it gets one
+    here."""
+    link = produced_by(table, run_id)
+    done = context.dispatch("artifacts.link", check=False, **link)
+    if job and any(error.code == "ARTIFACT_NOT_FOUND" for error in done.errors):
+        done = context.dispatch("dataset.register", check=False, table=table)
+        done = context.dispatch("artifacts.link", check=False, **link) if done.ok else done
     if done.ok:
         return ()
     why = ", ".join(dict.fromkeys(error.code for error in done.errors))
@@ -390,7 +400,7 @@ class RecordRun(PipelineHandler):
                 fresh = catalog.run_went_on(p.run, steps, writes)
                 tables = _tables_of(catalog, row) if fresh and writes else {}
         wrote = dict.fromkeys(tables.get(str(write.get("step"))) for write in writes)
-        warnings = [w for t in wrote if t for w in _linked(self.context, t, p.run)]
+        warnings = [w for t in wrote if t for w in _linked(self.context, t, p.run, job=True)]
         return Outcome(report={"run": p.run, "recorded": ended}, warnings=tuple(warnings))
 
 

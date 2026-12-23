@@ -6508,7 +6508,9 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
     of the job's end, from its result or, when it left none, from its progress. It takes the tables
     from the write steps of the saved revision, never from what a job says it wrote. *Rejected:* a
     deferred write for each, as a link that can't be made would end the run `partial`, where in main
-    it is a `RUN_NOT_LINKED` warning, and a job without a result would need this way too.
+    it is a `RUN_NOT_LINKED` warning, and a job without a result would need this way too. Main
+    never applied such a job's deferred registers either, so a new table it made has no artifact to
+    link: `dataset.register(table)` (hidden, for a module) gives it one first.
   - **What is lost:** a worker that is killed between a commit and the next line of its progress.
     The table has the version then, and its history names the run; the run index does not.
   - **Which runtime:** the usual selection, until each pipeline has its own (below; ticket 92).
@@ -6528,18 +6530,31 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
     revision again, whatever the document says, and says so when that moves one
     (`QUERY_PIN_MOVED`): a document loaded and saved unchanged is a new revision when a query of its
     has changed. A query of another engine than the profile's is `ENGINE_MISMATCH`, before the run.
+  - **The step keeps the pinned SQL's `sha256` too.** A query's name is free once it is renamed or
+    archived, and another query of that name has revisions of the same numbers. Its SQL would run
+    without a word; it is `QUERY_NOT_FOUND`, as a revision that is gone. *Rejected:* keeping the SQL
+    itself in the document, which then has two texts to believe, and pinning the query's id, which
+    says nothing to who reads the document.
+  - **A bind takes what the source's operation takes:** text, a number, true, false or null. A date or
+    a decimal given for one is `INVALID_VARIABLE`, with the conversion to write in the query, though a
+    variable takes both.
+  - **Binds are held to the SQL before the run** (`match_binds` in `toft.core.sql_text`, which the
+    query plugin has too), a saved query's as the pipeline is saved.
   - **A `file`'s `path` is relative,** with `/` between its folders, and its last part may be a
     pattern (`2026/*.csv`). One that is rooted or names a drive is refused, not read as if it were
     inside the scope. The scope is asked as the run is planned (`PATH_OUTSIDE_SCOPE`).
   - **An option block is validated as the pipeline is saved** (`csv={"delimeter": ";"}` is refused,
     naming `delimiter`), and so is everything else that needs no profile: one of `query` and
-    `saved_query`, a page rule of the wrong kind.
+    `saved_query`, a page rule of the wrong kind (`Paginate`, in `toft.dispatch.paging`, beside the
+    files' blocks: a plugin can't import another's).
+  - **Two downloads of one run** (`api` with `format`) each have a name of their own in its temp
+    scope: a call that shares its rows as `s1.parquet` keeps its file as `s1.response.csv`.
   - **`SOURCE_TRUNCATED`** is for a source whose operation says it gave not all it had (`TRUNCATED`,
     or `partial`), in a real run, when its step has no `max_rows`. The three sources of today write
     every row into the step's file or fail, so it guards against one that would not.
   - **One run, one environment.** Each profile is resolved in the session's, as every call's is, so
-    two sources can't be of two environments: a profile that is only in another is not found, and
-    the run is refused before its first step.
+    two sources can't be of two environments: the run is refused before its first step, with the
+    vault's `PROFILE_WRONG_ENVIRONMENT`.
 - **Settled when it was built *(ticket 85)*.**
   - **A run in main is held to its plan as a job is** (`planned_in_main`, see "Planning a call").
     The run goes by the answers its plan heard: the document, the names and the lookups as they
