@@ -22,7 +22,7 @@ import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { useRerun } from './again'
-import { askedOf, choicesOf, FACETS, type Filters, NAMES, ranIn, STARTED } from './filters'
+import { askedOf, choicesOf, FACETS, type Filters, PICKED, ranIn, STARTED } from './filters'
 import RerunRun from './RerunRun.vue'
 import RunsTabs from './RunsTabs.vue'
 import type { RunPage, RunRow } from './shapes'
@@ -31,7 +31,7 @@ import StartedFrom from './StartedFrom.vue'
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
 
-const { filters, filtered, clear, one, typing } = useFilters(NAMES)
+const { filters, filtered, clear, one, typing } = useFilters(PICKED, ['text'])
 const chosen = Object.fromEntries(FACETS.map((f) => [f.filter, one(f.filter)]))
 const started = one('started')
 const withChildren = one('children')

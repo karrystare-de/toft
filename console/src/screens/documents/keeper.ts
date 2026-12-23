@@ -8,6 +8,8 @@
 //
 // Nothing here puts a text in the editor in place of one that is not kept: when another was
 // written meanwhile, this one becomes a version of its own, and the writer says which goes on.
+// A rename is no other text: what this one links to has another title, and `docs` puts that in the
+// text as it takes it. The editor shows it once nothing was typed since.
 import { shallowReactive } from 'vue'
 import { Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
 import { tellFailure } from '../../notices'
@@ -61,6 +63,8 @@ export interface State {
   apart: Aside | null
   /** When the document last took a text from here. */
   keptAt: number | null
+  /** How often a rename changed a name in the text while it was here. */
+  renames: number
   /** The document's latest version, and whether its text is not in one yet. */
   latest: number
   draft: boolean
@@ -82,7 +86,8 @@ export interface Keeper {
   /** The writer changed the text. */
   typed: () => void
   /** What the document is now: its text is shown if it is a newer one, and nothing here waits.
-   * True when it took the place of the one in the editor. */
+   * True when it took the place of the one in the editor, and it says more than another title
+   * in its links (`State.renames`). */
   seen: (now: Document) => boolean
   /** Have all there is kept, in a version; it throws a `Failure` when that can't be. */
   flush: () => Promise<void>
@@ -155,7 +160,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   let { id } = first
   const writer = crypto.randomUUID()
   const state = shallowReactive<State>({
-    phase: 'kept', failure: null, stuck: false, apart: null, keptAt: null, latest: first.latest, draft: first.draft,
+    phase: 'kept', failure: null, stuck: false, apart: null, keptAt: null, renames: 0, latest: first.latest, draft: first.draft,
   })
   let { title } = first
   let editor: Editing | null = null
@@ -210,6 +215,23 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     known = { text: its, edit: now.edit }
     maybe = null
     Object.assign(state, { latest: now.latest, draft: now.draft ?? false })
+  }
+  /** `its`, the text of the change `no`, was taken; what the document has of it, which differs
+   * when a rename changed a name in it. What was typed since still says the old one: it goes as
+   * made before the rename, so that `docs` changes it there too. */
+  function takes(said: { edit: number; latest: number; draft?: boolean; text?: string }, its: string, no: number): string {
+    const { edit } = known
+    knows(said, said.text ?? its)
+    if (said.text === undefined) return its
+    if (typedNo === no) shows(said.text)
+    else known.edit = edit
+    return said.text
+  }
+  /** The editor has the text the document has after a rename. */
+  function shows(its: string) {
+    last = its
+    editor?.show(its)
+    state.renames += 1
   }
 
   /** Have the document take `its`, by the operation `what`. */
@@ -300,14 +322,14 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     if (its !== known.text || maybe !== null) {
       const began = performance.now()
       const said = await take<Drafted>('draft', its)
-      knows(said, its)
+      its = takes(said, its, no)
       pace = Math.min(Math.max(DRAFT_AFTER, PACE * (performance.now() - began)), SLOWEST)
       owed = said.draft
     }
     keptNo = no
     if (version === 'none' || (version === 'owed' && !owed)) return undefined
     const saved = await take<Saved>('save', its, name ? { name } : {})
-    knows({ edit: saved.edit, latest: saved.version }, its)
+    takes({ ...saved, latest: saved.version }, its, no)
     owed = false
     return saved
   }
@@ -407,6 +429,10 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       knows(now, now.text)
       if (!isOther) return false
       owed = false
+      if (now.renamed) {
+        shows(now.text)
+        return false
+      }
       last = now.text
       editor?.show(now.text)
       return true

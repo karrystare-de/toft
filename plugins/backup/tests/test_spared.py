@@ -3,6 +3,8 @@ one that is being made, and one whose date can't be right."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 
 from toft.contracts import Status
@@ -169,9 +171,18 @@ def test_backups_of_a_wrong_clock_push_none_out_and_stay(s):  # noqa: F811
     ok(s.dispatch("backup.delete", name=wrong[0]))  # and one that is named goes
 
 
-def test_a_clock_that_is_wrong_now_deletes_nothing(s, monkeypatch):  # noqa: F811
-    from datetime import UTC, datetime
+def test_a_wrong_date_is_said_as_the_backup_s_name_says_it(s, monkeypatch):  # noqa: F811
+    """In local time: late in the evening of UTC it is another day in Asia."""
+    with monkeypatch.context() as wrong:
+        then = datetime(2031, 1, 1, 20, 30, tzinfo=UTC)
+        wrong.setattr("toft_backup.handlers.now", lambda: then)
+        name = back_up(s)
+    day, at = name.removeprefix("t-").split("T")
+    _, spared = prune(s)
+    assert spared == {name: f"it is dated {day} {at[:2]}:{at[2:]}, which is still to come"}
 
+
+def test_a_clock_that_is_wrong_now_deletes_nothing(s, monkeypatch):  # noqa: F811
     first = back_up(s)
     others = [dated(first, day) for day in (9, 5, 3)]
     monkeypatch.setattr("toft_backup.handlers.now", lambda: datetime(1999, 1, 1, tzinfo=UTC))

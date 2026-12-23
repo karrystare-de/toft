@@ -1,8 +1,9 @@
 """The artifacts catalog (`catalogs/artifacts.sqlite`): one row per artifact, the typed links
 between artifacts (and from an artifact to a run or a personal artifact), the saved views,
 pins and recent artifacts of the level it belongs to, the owner's last changes with what they
-replaced (`artifacts.undo`), and the search index over the artifacts' names, descriptions and
-tags. Every statement on its tables is a method here.
+replaced (`artifacts.undo`), the names an artifact had before (a text may say one still), and the
+search index over the artifacts' names, descriptions and tags. Every statement on its tables is a
+method here.
 
 A name is kept in NFC, and compared by `name_key` (its NFC form, casefolded): `Report` and
 `report` are one name, unique per type among active artifacts, but for a type whose module lets
@@ -13,7 +14,7 @@ from __future__ import annotations
 import functools
 import json
 import sqlite3
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Self, get_args
@@ -202,6 +203,15 @@ MIGRATIONS = (
     DROP INDEX artifacts_active_name;
     CREATE UNIQUE INDEX artifacts_active_name ON artifacts (type, name_key)
         WHERE status = 'active' AND shared_name = 0
+    """,
+    # 5: the names an artifact had: `[[name]]` in a text goes on naming it (`artifacts.mention`)
+    """
+    CREATE TABLE former_names (
+        name_key TEXT NOT NULL,
+        artifact_id TEXT NOT NULL,
+        left_at TEXT NOT NULL,
+        PRIMARY KEY (name_key, artifact_id)
+    ) WITHOUT ROWID
     """,
 )
 
@@ -495,6 +505,14 @@ class Listed:
     by: Any
 
 
+@dataclass(frozen=True)
+class Called:
+    """An artifact that has a name, or `had` it before it was renamed."""
+
+    row: ArtifactRow
+    had: bool
+
+
 def _row(found: Mapping[str, Any]) -> ArtifactRow:
     return ArtifactRow(**{c: found[c] for c in COLUMNS})
 
@@ -524,6 +542,24 @@ class ArtifactCatalog(IndexedCatalog):
         """The artifacts with this name (any type, or `type_`), an active one first."""
         rows = self._rows("name_key = ? AND (? IS NULL OR type = ?)", (name_key, type_, type_))
         return sorted(rows, key=lambda r: r.status != "active")
+
+    def called(self, name_keys: Collection[str]) -> dict[str, list[Called]]:
+        """The artifacts that have each of these names, the first made first, and then those that
+        had it, the last to give it up first."""
+        columns = ", ".join(f"a.{c}" for c in COLUMNS)
+        wanted = "IN (SELECT value FROM json_each(?))"
+        rows = self.query(
+            f"SELECT {columns}, a.name_key AS called, NULL AS left_at FROM artifacts a "
+            f"WHERE a.name_key {wanted} UNION ALL "
+            f"SELECT {columns}, f.name_key, f.left_at FROM former_names f "
+            f"JOIN artifacts a ON a.id = f.artifact_id WHERE f.name_key {wanted} "
+            "ORDER BY left_at DESC, created_at, id",
+            (json.dumps(list(name_keys)),) * 2,
+        )
+        found: dict[str, list[Called]] = {}
+        for r in sorted(rows, key=lambda r: r["left_at"] is not None):
+            found.setdefault(r["called"], []).append(Called(_row(r), r["left_at"] is not None))
+        return found
 
     def active_named(self, type_: str, name_key: str) -> ArtifactRow | None:
         found = self._rows("type = ? AND name_key = ? AND status = 'active'", (type_, name_key))
@@ -642,12 +678,20 @@ class ArtifactCatalog(IndexedCatalog):
         )
 
     def delete(self, artifact_id: str) -> None:
-        """Remove the artifact, the links it makes, its pin and recent rows, and what its last
-        changes replaced."""
+        """Remove the artifact, the links it makes, the names it had, its pin and recent rows, and
+        what its last changes replaced."""
         self.execute("DELETE FROM changes WHERE instr(what, ?)", (json.dumps(artifact_id),))
         self.execute("DELETE FROM links WHERE source_id = ?", (artifact_id,))
+        self.execute("DELETE FROM former_names WHERE artifact_id = ?", (artifact_id,))
         self.execute("DELETE FROM views WHERE artifact = ?", (artifact_id,))
         self.execute("DELETE FROM artifacts WHERE id = ?", (artifact_id,))
+
+    def had_name(self, artifact_id: str, name_key: str) -> None:
+        """Note that the artifact had this name until now."""
+        self.execute(
+            "REPLACE INTO former_names (name_key, artifact_id, left_at) VALUES (?, ?, ?)",
+            (name_key, artifact_id, now()),
+        )
 
     def names(self) -> list[str]:
         """Every artifact's name: what a hint suggests from."""
@@ -668,13 +712,29 @@ class ArtifactCatalog(IndexedCatalog):
     def links_to(self, target: str) -> list[LinkRow]:
         return self._links("target = ?", (target,))
 
+    def link_count(self, artifact_id: str) -> int:
+        """How many links there are from the artifact, or to what this id says."""
+        ends = ("source_id", "target")
+        each = " + ".join(f"(SELECT count(*) FROM links WHERE {end} = ?)" for end in ends)
+        found = self.one(f"SELECT {each} AS n", (artifact_id, artifact_id))
+        assert found is not None  # it counts
+        return int(found["n"])
+
+    def links_of_type(self, type_: str, source_ids: Collection[str]) -> list[LinkRow]:
+        """The links of one type from any of these artifacts."""
+        where = "type = ? AND source_id IN (SELECT value FROM json_each(?))"
+        return self._links(where, (type_, json.dumps(list(source_ids))))
+
     def every_link(self) -> list[LinkRow]:
         return self._links("1 = 1")
 
-    def links_away(self) -> list[LinkRow]:
+    def links_away(self, source_id: str | None = None) -> list[LinkRow]:
         """The links whose target is no artifact of this catalog: a run, one of personal's, or
-        one that is gone."""
-        return self._links("target NOT IN (SELECT id FROM artifacts)")
+        one that is gone. Those of one artifact, when it is given."""
+        away = "target NOT IN (SELECT id FROM artifacts)"
+        if source_id is None:
+            return self._links(away)
+        return self._links(f"source_id = ? AND {away}", (source_id,))
 
     def link_between(self, source_id: str, type_: str, target: str) -> LinkRow | None:
         found = self._links("source_id = ? AND type = ? AND target = ?", (source_id, type_, target))

@@ -13,6 +13,7 @@ tag and a file's name are the owner's words: no run, log or error message holds 
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from toft.contracts import Issue, Status
@@ -26,7 +27,7 @@ from toft.dispatch import Outcome, Request
 from toft_docs import outside
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.catalog import DocsCatalog
-from toft_docs.documents import EXAMPLE, Document, Documents, rename, restore_by
+from toft_docs.documents import EXAMPLE, REPAIR, Document, Documents, restore_by
 from toft_docs.kinds import KINDS, STAGE, kind_named
 from toft_docs.listing import LINE, listed
 from toft_docs.making import NewDocument, make
@@ -45,6 +46,18 @@ from toft_docs.params import (
     Writing,
     invalid,
 )
+from toft_docs.renaming import (
+    Done,
+    begin,
+    change_texts,
+    finish,
+    linked_already,
+    links_left,
+    naming,
+    take_back,
+    unfinished,
+)
+from toft_docs.titles import first_stage, rename, set_stage, taken
 from toft_docs.writing import (
     VERSION,
     Text,
@@ -71,7 +84,7 @@ class New(DocsChange):
     params_cls = NewParams
     history_keys = ("id", "kind", "version", "bytes")
 
-    def on_handle(self, request: Request[NewParams]) -> Outcome:
+    def change(self, request: Request[NewParams]) -> Outcome:
         p, documents = request.params, self.documents
         kind = kind_named(p.kind)
         text = kind.template if p.text is None else p.text
@@ -93,7 +106,7 @@ class Add(DocsChange):
     params_cls = AddParams
     history_keys = ("id", "kind", "version", "bytes", "moved")
 
-    def on_handle(self, request: Request[AddParams]) -> Outcome:
+    def change(self, request: Request[AddParams]) -> Outcome:
         p, documents = request.params, self.documents
         most = self.settings.max_text_bytes
         kind = kind_named(p.kind)
@@ -119,7 +132,7 @@ class Add(DocsChange):
             kept = () if left is None else (left,)
         report["moved"] = p.mode == "move" and not kept
         status = Status.PARTIAL if kept else Status.SUCCESS
-        return Outcome(status=status, report=report, errors=kept, artifacts=(id_,))
+        return Outcome(status, report, errors=kept, artifacts=(id_,))
 
 
 def stem(name: str) -> str:
@@ -179,12 +192,16 @@ class Show(DocsRead):
         with reading(documents, found) as catalog:
             row, version = found.whole, p.from_version
             text: str | None = None
+            renamed = False
             if p.unless_edit != row.edit:
                 now = catalog.current(found.id)
                 if now is None:  # deleted for good just now
                     raise documents.not_found("", personal=found.personal)
                 row = now.row
                 text = now.text if version is None else text_of(catalog, found, version)
+                if p.unless_edit is not None:
+                    since = catalog.renamed_since(found.id, p.unless_edit)
+                    renamed = 0 < len(since) == row.edit - p.unless_edit
             if version is None and row.draft_at is None:
                 version = row.latest
             count = catalog.count(found.id)
@@ -209,6 +226,7 @@ class Show(DocsRead):
             "draft": row.draft_at is not None,
             "draft_at": row.draft_at,
             "edit": row.edit,
+            "renamed": renamed,
             "text": text,
         }  # fmt: skip
         return Outcome(report=report)
@@ -351,7 +369,7 @@ class Draft(DocsChange):
     params_cls = DraftParams
     recorded = False
 
-    def on_handle(self, request: Request[DraftParams]) -> Outcome:
+    def change(self, request: Request[DraftParams]) -> Outcome:
         p, documents = request.params, self.documents
         personal = personal_part(p.id)
         refuse_change(personal is not None and from_tenant(documents.tenant), self.name)
@@ -359,7 +377,7 @@ class Draft(DocsChange):
         new = written(p, p.text, self.settings.max_text_bytes)
         with documents.to_write() as catalog:
             done = draft(catalog, id_, new)
-        report = {
+        report: Report = {
             "id": id_,
             "kept": done.kept,
             "edit": done.row.edit,
@@ -367,6 +385,8 @@ class Draft(DocsChange):
             "draft_at": done.row.draft_at,
             "latest": done.row.latest,
         }
+        if done.text is not None:
+            report["text"] = done.text
         return Outcome(report=report, warnings=() if done.kept else (not_kept(done.row),))
 
 
@@ -380,7 +400,7 @@ class Save(DocsChange):
     params_cls = SaveParams
     history_keys = ("id", "version", "new", "kept", "bytes", "added", "removed")
 
-    def on_handle(self, request: Request[SaveParams]) -> Outcome:
+    def change(self, request: Request[SaveParams]) -> Outcome:
         p, documents = request.params, self.documents
         most = self.settings.max_text_bytes
         name = checked_name(p.name) if p.name is not None else None
@@ -410,19 +430,91 @@ class Save(DocsChange):
 
 
 class Rename(DocsChange):
-    """Give a document another title; its versions, tags and links stay with it."""
+    """Give a document another title, and write it in the other documents that name this one.
+
+    Each document whose text names it in a [[link]] says the new title then, as a new version of
+    it; --dry-run lists them and changes nothing. One in the trash, and a tenant's that names a
+    personal document, keep the old title: it goes on naming the document until another has it.
+    Its own text, versions, tags and links stay as they are."""
 
     name = "docs.rename"
     params_cls = RenameParams
-    history_keys = ("id",)
+    history_keys = ("id", "changed", "dry_run")
+    tables = {"documents": {"title": str, "links": int, "id": str}}
 
-    def on_handle(self, request: Request[RenameParams]) -> Outcome:
+    def change(self, request: Request[RenameParams]) -> Outcome:
         p, documents = request.params, self.documents
         title = documents.new_title(p.to, self.name, "to")
         found = documents.to_change(p.doc, self.name)
-        rename(documents, found.id, title, found.title)
-        report = {"id": found.id, "title": title, "was": found.title}
-        return Outcome(report=report, artifacts=(found.id,))
+        report: Report = {"id": found.id, "title": title, "was": found.title}
+        if p.dry_run:
+            refuse_taken(documents, found, title)
+            left = unfinished(documents, of=found.id, saying=title)
+            changed = links_left(documents, left)
+            for one in naming(documents, found.id, found.title, title):
+                changed[one.id] += one.links
+            already = linked_already(
+                documents, found.id, title, but=[one for each in left for one in each.left]
+            )
+            report |= renamed_report(documents, changed, dry_run=True)
+            return Outcome(report=report, warnings=linked_already_warning(already))
+        # what an earlier rename left: links to this one, and those to another by the new title
+        its = finish(documents, of=found.id)
+        others = finish(documents, saying=title)
+        already = linked_already(documents, found.id, title)
+        change = begin(documents, found.id, title, naming(documents, found.id, found.title, title))
+        try:
+            rename(documents, found.id, title, found.title)
+        except HandlerError:
+            take_back(documents, change)
+            raise
+        done = change_texts(documents, change)
+        warnings = linked_already_warning(already)
+        if done.why is not None:
+            warnings += (not_all_changed(done),)
+        # a link of `its` has the new title now too, and is one
+        report |= renamed_report(documents, (its | done.changed) + others, dry_run=False)
+        return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
+
+
+def refuse_taken(documents: Documents, found: Document, title: str) -> None:
+    """What renaming it would refuse: DOCUMENT_EXISTS."""
+    others = [one for one in documents.with_title(title) if one["id"] != found.id]
+    if found.about["status"] == "active" and any(one["status"] == "active" for one in others):
+        raise taken(documents, title, "Pick another title.")
+
+
+def renamed_report(documents: Documents, links: Mapping[str, int], *, dry_run: bool) -> Report:
+    titles = documents.titles(links)
+    documents.unsaid(*titles.values())
+    lines = [{"title": titles.get(id_, ""), "links": n, "id": id_} for id_, n in links.items()]
+    lines.sort(key=lambda line: (str(line["title"]).casefold(), line["id"]))
+    return {"changed": len(lines), "documents": lines, "dry_run": dry_run}
+
+
+def linked_already_warning(many: int) -> tuple[Issue, ...]:
+    if not many:
+        return ()
+    return (
+        Issue(
+            "TITLE_LINKED_ALREADY",
+            f"{many} document(s) have a [[link]] by the new title already, which led to something "
+            "else or to nothing: it leads to this document now",
+            "Another rename changes those links too, also one back to the old title. Where a text "
+            "means something else of that name, say its type before it: [[scope:NAME]].",
+        ),
+    )
+
+
+def not_all_changed(done: Done) -> Issue:
+    assert done.why is not None  # something failed
+    return Issue(
+        "DOCUMENT_RENAME_UNFINISHED",
+        f"the document has its new title, but {done.failed} document(s) still say the old one: "
+        f"{done.why.message}",
+        f"Their links lead to it all the same. Change them: {REPAIR}",
+        done.why.category,
+    )
 
 
 class SetKind(DocsChange):
@@ -432,7 +524,7 @@ class SetKind(DocsChange):
     params_cls = KindParams
     history_keys = ("id", "kind", "was", "version", "new")
 
-    def on_handle(self, request: Request[KindParams]) -> Outcome:
+    def change(self, request: Request[KindParams]) -> Outcome:
         p, documents = request.params, self.documents
         kind = kind_named(p.kind)
         found = documents.to_change(p.doc, self.name)
@@ -450,7 +542,7 @@ class SetKind(DocsChange):
         self.context.dispatch("artifacts.update", id=found.id, kind=kind.name)
         now = documents.by_id(found.id)
         assert now is not None  # it was just changed
-        documents.first_stage(now)
+        first_stage(documents, now)
         report = {
             "id": found.id,
             "title": found.title,
@@ -471,7 +563,7 @@ class SetFields(DocsChange):
     params_cls = FieldsParams
     history_keys = ("id", "kind", "state")
 
-    def on_handle(self, request: Request[FieldsParams]) -> Outcome:
+    def change(self, request: Request[FieldsParams]) -> Outcome:
         p, documents = request.params, self.documents
         if not p.fields:
             raise invalid("no field is given", "Pass one: --fields status=accepted")
@@ -486,7 +578,7 @@ class SetFields(DocsChange):
                 assert row is not None  # it was there, and only gc deletes one
                 catalog.set_fields(found.id, {**row.fields, **kept})
         if STAGE in given:  # which says that it changed too
-            documents.set_stage(found, given[STAGE])
+            set_stage(documents, found, given[STAGE])
         warnings = documents.tell(found.id) if STAGE not in given else ()
         now = documents.by_id(found.id)
         assert now is not None  # it was just changed

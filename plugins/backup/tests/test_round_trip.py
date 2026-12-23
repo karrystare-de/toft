@@ -9,6 +9,9 @@ from hashlib import sha256
 
 import pyarrow as pa
 
+from toft.testing import act_before
+from toft_docs.catalog import DocsCatalog
+
 from .conftest import (
     PASSPHRASE,
     SECRET,
@@ -98,9 +101,123 @@ def test_tasks_come_back_as_they_were_and_no_later_change_can_be_undone(filled):
     assert len(tasks()) == 2
 
 
+def new(s, title: str, text: str = "") -> str:
+    """A document; its id."""
+    (id_,) = s.dispatch("docs.new", title=title, text=text).raise_for_error().artifacts
+    return id_
+
+
+def about(s, id_: str) -> tuple[str, str, list[str]]:
+    """A document's title, its text and what its links lead to."""
+    shown = ok(s.dispatch("docs.show", doc=id_))
+    links = ok(s.dispatch("artifacts.related", id=id_, direction="out"))["links"]
+    return shown["title"], shown["text"], [link["id"] for link in links]
+
+
+def found(s, word: str) -> set[str]:
+    return {one["id"] for one in ok(s.dispatch("docs.search", text=word))["documents"]}
+
+
+def wrong(s) -> list[str]:
+    """What the doctors of the documents and the artifacts find."""
+    ops = ("docs.doctor", "artifacts.doctor")
+    return [one["code"] for op in ops for one in s.dispatch(op).report["findings"]]
+
+
+def test_documents_come_back_with_their_links_former_names_and_search_index(filled):
+    orders = new(filled, "Orders")
+    a = new(filled, "A", "alpha, see [[Orders]]")
+    ok(filled.dispatch("docs.rename", doc="Orders", to="Sales"))
+    b = new(filled, "B", "beta, by the title it had: [[Orders]]")
+    before = {id_: about(filled, id_) for id_ in (orders, a, b)}
+    assert before[a] == ("A", "alpha, see [[Sales]]", [orders]) and before[b][2] == [orders]
+    name = back_up(filled)
+    ok(filled.dispatch("docs.save", doc=a, text="omega"))
+    ok(filled.dispatch("docs.rename", doc="Sales", to="Income"))
+    late = new(filled, "Orders", "gamma")  # the former title is another's now
+    ok(restore(filled, name))
+    assert {id_: about(filled, id_) for id_ in before} == before
+    assert (found(filled, "alpha"), found(filled, "omega"), found(filled, "gamma")) == (
+        {a}, set(), set(),
+    )  # fmt: skip
+    failed(filled.dispatch("docs.show", doc=late), "DOCUMENT_NOT_FOUND")
+    assert wrong(filled) == []
+    # and they go on from there: by the title it had, and in the index
+    c = new(filled, "C", "delta, [[Orders]]")
+    assert about(filled, c)[2] == [orders] and found(filled, "delta") == {c}
+    ok(filled.dispatch("docs.rename", doc="Sales", to="Income"))
+    assert about(filled, a) == ("A", "alpha, see [[Income]]", [orders])
+    assert wrong(filled) == []
+
+
+def test_documents_whose_search_index_is_broken_are_backed_up_and_restored(filled):
+    """The index holds nothing of its own: the doctor makes it again, before or after."""
+    a = new(filled, "A", "alpha")
+    with closing(sqlite3.connect(level() / "catalogs/docs.sqlite")) as con, con:
+        con.execute("DELETE FROM documents_search_data")
+    assert wrong(filled) == ["SEARCH_INDEX_STALE"]
+    assert ok(filled.dispatch("backup.create", dry_run=True))["whole"]
+    name = back_up(filled)
+    ok(filled.dispatch("docs.doctor", repair=True))
+    ok(filled.dispatch("docs.save", doc=a, text="omega"))
+    ok(restore(filled, name))
+    assert about(filled, a)[1] == "alpha" and wrong(filled) == ["SEARCH_INDEX_STALE"]
+    ok(filled.dispatch("docs.doctor", repair=True))
+    assert found(filled, "alpha") == {a} and wrong(filled) == []
+
+
+def rename_halfway(s, monkeypatch) -> None:
+    """Rename Orders to Sales, but for the texts that say it."""
+
+    def stop() -> None:
+        raise RuntimeError("stopped here")
+
+    with monkeypatch.context() as patched:
+        act_before(patched, DocsCatalog, "add_version", stop)
+        s.dispatch("docs.rename", doc="Orders", to="Sales")
+
+
+def test_a_rename_that_was_half_done_in_the_backup_is_finished_by_the_doctor(filled, monkeypatch):
+    """The process that was at it was killed, so it never said that it stopped."""
+    orders, a = new(filled, "Orders"), new(filled, "A", "see [[Orders]]")
+    rename_halfway(filled, monkeypatch)
+    with closing(sqlite3.connect(level() / "catalogs/docs.sqlite")) as con, con:
+        assert con.execute("UPDATE renamings SET stopped = 0 WHERE edit IS NULL").rowcount == 1
+    name = back_up(filled)
+    ok(filled.dispatch("docs.save", doc=a, text="omega"))
+    ok(restore(filled, name))
+    assert about(filled, orders)[0] == "Sales"
+    assert about(filled, a) == ("A", "see [[Orders]]", [orders])  # by the title it had
+    assert wrong(filled) == ["DOCUMENT_RENAME_UNFINISHED"]
+    ok(filled.dispatch("docs.doctor", repair=True))
+    assert about(filled, a) == ("A", "see [[Sales]]", [orders]) and wrong(filled) == []
+
+
+def test_a_rename_that_was_half_done_since_the_backup_is_never_finished(filled, monkeypatch):
+    """Not by a doctor, by the document's next rename, or by another that takes its title: each
+    finishes what a rename left."""
+    orders, a = new(filled, "Orders"), new(filled, "A", "see [[Orders]]")
+    before = {id_: about(filled, id_) for id_ in (orders, a)}
+    name = back_up(filled)
+    rename_halfway(filled, monkeypatch)
+    assert about(filled, orders)[0] == "Sales"
+    assert wrong(filled) == ["DOCUMENT_RENAME_UNFINISHED"]
+    ok(restore(filled, name))
+    assert wrong(filled) == []
+    ok(filled.dispatch("docs.doctor", repair=True))
+    assert {id_: about(filled, id_) for id_ in before} == before
+    new(filled, "Sales")  # nothing here had that title: it is free
+    assert about(filled, a) == ("A", "see [[Orders]]", [orders])
+    ok(filled.dispatch("docs.rename", doc=orders, to="Income"))
+    assert about(filled, a) == ("A", "see [[Income]]", [orders]) and wrong(filled) == []
+
+
 def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     """Its run history has no index by operation, and its queries' revisions say nothing of what
-    each changed: both came with the console's Queries screen."""
+    each changed: both came with the console's Queries screen. Its documents have no search index
+    and no links by name, and its artifacts no former names: those came with ticket 52."""
+    orders = new(filled, "Orders")
+    a = new(filled, "A", "alpha, see [[Orders]]")
     query = {"name": "orders", "engine": "sqlite"}
     ok(filled.dispatch("query.save", sql="SELECT 1", **query))
     name = back_up(filled)
@@ -110,6 +227,13 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
         "query": [
             f"ALTER TABLE revisions DROP COLUMN {c}" for c in ("added", "removed", "changed")
         ],
+        "docs": [
+            "DROP TABLE documents_search",
+            "DROP VIEW last_texts",
+            "DROP TABLE mentions",
+            "DROP TABLE renamings",
+        ],
+        "artifacts": ["DROP TABLE former_names", "DELETE FROM links WHERE type = 'mentions'"],
     }
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
@@ -131,12 +255,16 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     saved = ok(filled.dispatch("query.save", sql="SELECT 1\nFROM t", **query))
     assert saved["rev"] == 2
     assert set(versions) == set(older)
+    assert found(filled, "alpha") == {a}
+    assert wrong(filled) == ["DOCUMENT_MENTIONS_STALE"]  # as in any home that toft is updated in
+    ok(filled.dispatch("docs.doctor", repair=True))
+    assert about(filled, a)[2] == [orders] and wrong(filled) == []
     for catalog, version in versions.items():
         with closing(sqlite3.connect(level() / "catalogs" / f"{catalog}.sqlite")) as con:
             assert con.execute("PRAGMA user_version").fetchone() == (version,)
             if catalog == "runs":
-                found = con.execute("SELECT name FROM sqlite_schema WHERE type = 'index'")
-                assert ("runs_by_operation",) in found.fetchall()
+                indexes = con.execute("SELECT name FROM sqlite_schema WHERE type = 'index'")
+                assert ("runs_by_operation",) in indexes.fetchall()
 
 
 def test_a_table_dropped_since_comes_out_of_the_trash_with_its_note_and_contract(s):

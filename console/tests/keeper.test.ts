@@ -1,6 +1,6 @@
 // What keeps the text of a document while it is written (`keeper.ts`): no letter is lost, none is
 // written over, and nothing takes the place of a text without a word.
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { notice } from '../src/notices'
 import { failing } from '../src/poll'
 import { findKeeper, type Keeper, keepers, keepText, leaveAll } from '../src/screens/documents/keeper'
@@ -24,24 +24,40 @@ class Server {
   /** What happens to the next requests before they are answered. */
   before: ((path: string) => Promise<Response | undefined> | undefined)[] = []
   fail: { status: number; code: string } | 'down' | null = null
+  /** What it links to was renamed: which change of its text that was, and the names. */
+  renames: { edit: number; was: string; now: string }[] = []
 
   shown = (): Document => ({
     id: 'D', title: 'Plan', kind: 'note', fields: {}, tags: [], description: null, level: 'tenant', read_only: false,
     status: 'active', restore_by: null, created_at: '', updated_at: '', version: this.draft ? null : this.versions.length,
-    latest: this.versions.length, versions: this.versions.length, draft: this.draft, draft_at: null, edit: this.edit, text: this.text,
+    latest: this.versions.length, versions: this.versions.length, draft: this.draft, draft_at: null, edit: this.edit, text: this.text, renamed: this.renames.at(-1)?.edit === this.edit,
   })
   /** Someone else's text: a notebook's, another page's. */
   elsewhere(text: string, writer: string | null = null) {
     Object.assign(this, { text, edit: this.edit + 1, writer, number: 1, draft: true })
   }
-  put({ text = '', base, writer = null, number = 0 }: Body) {
+  /** What it links to has another title: its text says that one, as a version. */
+  rename(was: string, now: string) {
+    this.text = this.text.replaceAll(`[[${was}]]`, `[[${now}]]`)
+    this.edit += 1
+    this.renames.push({ edit: this.edit, was, now })
+    this.cut()
+  }
+  put({ text: given = '', base, writer = null, number = 0 }: Body) {
     const mine = writer !== null && writer === this.writer
-    if (mine && number <= this.number) return { kept: this.text === text }
+    if (mine && number <= this.number) return { kept: this.text === given }
+    let text = given
+    const from = base ?? this.edit
+    const since = this.renames.filter(({ edit }) => edit > from)
+    if (since.length && (mine || from + since.length === this.edit)) {
+      for (const { was, now } of since) text = text.replaceAll(`[[${was}]]`, `[[${now}]]`)
+      base = this.edit
+    }
     if (!mine && text !== this.text && base !== undefined && base !== this.edit) return { stale: true }
     if (!mine && base === undefined && this.draft && text !== this.text) this.cut()
     if (text !== this.text) Object.assign(this, { text, edit: this.edit + 1, writer, draft: true })
     if (writer) Object.assign(this, { writer, number })
-    return { kept: true }
+    return { kept: true, text: text === given ? undefined : text }
   }
   cut() {
     if (this.text !== this.versions.at(-1)) this.versions.push(this.text)
@@ -78,13 +94,15 @@ class Server {
       this.versions.push(body.text ?? '', theirs)
       return say({ mine: this.versions.length - 1, theirs: this.versions.length, edit: this.edit })
     }
+    let reworded: string | undefined
     if (body.text !== undefined) {
       const did = this.put(body)
       if (did.stale) return this.refuse(409, 'DRAFT_STALE')
-      if (path === '/draft' || !did.kept) return say({ kept: did.kept, ...about() })
+      if (path === '/draft' || !did.kept) return say({ kept: did.kept, text: did.text, ...about() })
+      reworded = did.text
     }
     this.cut()
-    return say({ kept: true, new: true, version: this.versions.length, name: body.name ?? null, ...about() })
+    return say({ kept: true, new: true, version: this.versions.length, name: body.name ?? null, text: reworded, ...about() })
   }
   of = (path: string) => this.asked.filter((one) => one.path === path)
 }
@@ -287,6 +305,62 @@ it('a text that was written elsewhere is shown when nothing here waits', async (
   type(keeper, ' and mine')
   await later(3000)
   expect([server.text, server.versions]).toEqual(['theirs and mine', ['one']])
+})
+
+describe('a rename of what the text links to', () => {
+  const begin = (its = 'See [[Old]].') => {
+    Object.assign(server, { text: its, versions: [its] })
+    return open()
+  }
+  it('is shown in the text, and is no text of someone else', () => {
+    const keeper = begin()
+    server.rename('Old', 'New')
+    expect(keeper.seen(server.shown())).toBe(false)
+    expect([text, keeper.state.renames, keeper.state.phase]).toEqual(['See [[New]].', 1, 'kept'])
+  })
+  it('that comes while the writer types is put in what was typed', async () => {
+    const keeper = begin()
+    type(keeper, ' More.')
+    server.rename('Old', 'New')
+    keeper.seen(server.shown())
+    expect(text).toBe('See [[Old]]. More.')
+    await later(3000)
+    expect([server.text, text, keeper.state.renames, keeper.state.apart]).toEqual(['See [[New]]. More.', 'See [[New]]. More.', 1, null])
+    await later(70_000)
+    expect(server.versions).toEqual(['See [[Old]].', 'See [[New]].', 'See [[New]]. More.'])
+    expect(keeper.state.phase).toBe('kept')
+  })
+  it('is put in what was typed since that was sent too, and nothing typed is lost', async () => {
+    const keeper = begin()
+    type(keeper, ' A')
+    server.rename('Old', 'New')
+    server.before.push(async () => { type(keeper, ' and [[Old]]'); return undefined }) // as it is on its way
+    await later(3000)
+    expect(text).toBe('See [[Old]]. A and [[Old]]')
+    expect(server.text).toBe('See [[New]]. A')
+    await later(3000)
+    expect([server.text, text]).toEqual(['See [[New]]. A and [[New]]', 'See [[New]]. A and [[New]]'])
+    type(keeper, ' on')
+    await later(3000)
+    expect([server.text, server.versions.length]).toEqual(['See [[New]]. A and [[New]] on', 2])
+  })
+  it('is put in a version that is asked for', async () => {
+    const keeper = begin()
+    await keeper.keepVersion('first')
+    type(keeper, ' B')
+    server.rename('Old', 'New')
+    await keeper.keepVersion('second')
+    expect([server.versions.at(-1), text]).toEqual(['See [[New]]. B', 'See [[New]]. B'])
+  })
+  it('and someone else’s text since then is one: both are kept', async () => {
+    const keeper = begin()
+    type(keeper, ' mine')
+    server.rename('Old', 'New')
+    server.elsewhere('theirs')
+    await later(3000)
+    expect([server.text, text, keeper.state.phase]).toEqual(['theirs', 'See [[Old]]. mine', 'apart'])
+    expect(server.versions).toContain('See [[Old]]. mine')
+  })
 })
 
 it('and never in place of what was typed', async () => {

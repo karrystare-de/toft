@@ -54,6 +54,7 @@ from toft.core.level_copy import (
     is_full,
     measure_files,
     migrate_catalogs,
+    needs_room,
     one_moment,
     open_plain,
     put_back,
@@ -64,6 +65,7 @@ from toft.core.level_copy import (
 )
 from toft.core.level_swap import (
     REPLACED,
+    ROOM,
     Restore,
     remove_folder,
     rename_folder,
@@ -90,7 +92,6 @@ SETTINGS_MAX = 8 * 1024 * 1024
 NAMED = 200  # how many of the things left out a manifest names; it counts them all
 SPARE = 32 * 1024 * 1024  # room a copy wants beside its own size
 BACKUP_ROOM = ("the backup", "the backup folder")  # what a full disk has no room for, and where
-RESTORE_ROOM = ("the backup beside the level", "TOFT_HOME")
 _TIME = r"\d{4}-\d{2}-\d{2}T\d{4}"
 _LEVEL = r"[a-z0-9][a-z0-9_-]{0,99}"
 _NAME = re.compile(rf"{_LEVEL}-{_TIME}(-\d{{1,4}})?")  # a backup's name
@@ -426,7 +427,7 @@ class Level:
         mine = [b for b in self.found()[0] if self.is_from_here(b) and not b.manifest.replaced]
         today = stamp(moment)
         spared = [
-            Spared(b.name, f"it is dated {b.manifest.made_at[:10]}, which is still to come")
+            Spared(b.name, f"it is dated {_here(b.manifest.made_at)}, which is still to come")
             for b in mine
             if b.manifest.made_at > today
         ]
@@ -598,9 +599,12 @@ class Level:
 
     # -- restoring -----------------------------------------------------------------------------
 
-    def restoring(self) -> Restore:
-        """Begin a restore of the level (`level_swap`). RESTORE_RUNNING while another runs."""
-        return Restore.begin(self.root)
+    @contextlib.contextmanager
+    def restoring(self) -> Iterator[Restore]:
+        """A restore of the level (`level_swap`), for the `with` block. RESTORE_RUNNING while
+        another runs; DISK_FULL when the level's disk has no room, for its journal say."""
+        with needs_room(*ROOM), Restore.begin(self.root) as restore:
+            yield restore
 
     def unfinished(self) -> str | None:
         """The backup whose restore ended before its secrets and settings were back, if one did."""
@@ -608,7 +612,7 @@ class Level:
 
     def room_to_restore(self, backup: Backup) -> None:
         """DISK_FULL when the level's disk can't hold the backup beside the level."""
-        _refuse_no_room(self.root, backup.manifest.bytes, *RESTORE_ROOM)
+        _refuse_no_room(self.root, backup.manifest.bytes, *ROOM)
 
     def stage(self, restore: Restore, backup: Backup, classes: Classes, report: Report) -> None:
         """Copy `backup`, which has its hashes, into the stage of `restore`, each file the one that
@@ -621,7 +625,7 @@ class Level:
             self._put_files_back(backup, restore, report)
         except OSError as exc:
             if is_full(exc):
-                raise disk_full(*RESTORE_ROOM) from None
+                raise  # `restoring` says it
             raise damaged(f"it can't be read ({type(exc).__name__})") from None
         migrate_catalogs(restore.catalogs, classes)
 
@@ -807,6 +811,11 @@ def _held(path: Path) -> bool:
         return True
     unlock(lock)
     return False
+
+
+def _here(made_at: str) -> str:
+    """A stamp in local time, as a backup's name has it."""
+    return f"{datetime.fromisoformat(made_at).astimezone():%Y-%m-%d %H:%M}"
 
 
 def _in_use(why: str) -> HandlerError:

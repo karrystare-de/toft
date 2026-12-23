@@ -404,6 +404,23 @@ class Catalog:
             if self.SECURE_DELETE:
                 con.execute("PRAGMA secure_delete = ON")
 
+    @contextmanager
+    def beside(self) -> Iterator[Self]:
+        """The catalog through another connection, which only reads: the file as it is without the
+        transaction that is open here, an older one before its migration. It is for what a damaged
+        page may keep from being read: once a transaction read one, SQLite refuses each write
+        of it."""
+        other = type(self)(self.path, read_only=True)
+        con = other._attempt(other._connect_read_only, other._unavailable)
+        try:
+            other._set_up(con, None)
+            con.execute("PRAGMA query_only = ON")
+            other._con = con
+            yield other
+        finally:
+            other._con = None
+            con.close()
+
     def _use_wal(self, con: sqlite3.Connection) -> None:
         if con.execute("PRAGMA journal_mode").fetchone()[0] == "wal":
             return  # the mode persists: an existing catalog needs no lock to keep it
@@ -469,11 +486,20 @@ class Catalog:
                     functools.partial(con.executescript, script),
                     self._migration_failed(version + 1),
                 )
+                self._con, self._in_transaction = con, True  # `migrated` reads and writes in it
+                self.migrated(version + 1)
                 con.execute("COMMIT")
             except BaseException:
                 if con.in_transaction:
                     con.execute("ROLLBACK")
                 raise
+            finally:
+                self._con, self._in_transaction = None, False
+
+    def migrated(self, version: int) -> None:
+        """What migration `version` does that SQL can't say. A subclass does it here with its own
+        reads and writes: they are part of the migration's transaction. It may not count on tables
+        of a later one."""
 
     # -- transactions, queries and writes -----------------------------------------------------
 

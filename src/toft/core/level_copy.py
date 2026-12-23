@@ -38,6 +38,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import is_segment
 from toft.core.paths import LAKE_LOCKS, held_open, make_private_folder, while_held
 from toft.core.scoped_paths import final_path_of_file, long_form, open_shared, same_path
+from toft.core.sql import ident
 
 CHUNK = 1024 * 1024
 ROUNDS = 3  # how often what moves while it is copied is copied again
@@ -54,6 +55,15 @@ _WINDOWS = sys.platform == "win32"
 _FULL = (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
 _NO_ROOM = (39, 112)  # Windows' ERROR_HANDLE_DISK_FULL and ERROR_DISK_FULL
 _SHA256 = re.compile(r"[0-9a-f]{64}")
+# what SQLite's test says, or raises, of a search index; and what it says beside that, as a table of
+# one that is gone leaves its pages to nobody
+_OF_AN_INDEX = re.compile(
+    r"fts5: |(malformed|unable to validate the) inverted index for FTS5 table |"
+    r"invalid fts5 file format |vtable constructor failed: "
+)
+_BESIDE_ONE = re.compile(
+    rf"{_OF_AN_INDEX.pattern}|\*\*\* in database main \*\*\*$|Page \d+: never used$"
+)
 
 type Report = Callable[[int], None]  # told of each piece of bytes that is copied
 
@@ -70,6 +80,17 @@ def disk_full(what: str, where: str) -> HandlerError:
 def is_full(exc: OSError) -> bool:
     """Whether `exc` is a disk with no room left (or the user's share of it)."""
     return exc.errno in _FULL or getattr(exc, "winerror", None) in _NO_ROOM
+
+
+@contextlib.contextmanager
+def needs_room(what: str, where: str) -> Iterator[None]:
+    """DISK_FULL, for `what`, when the disk that holds `where` fills up in the `with` block."""
+    try:
+        yield
+    except OSError as exc:
+        if is_full(exc):
+            raise disk_full(what, where) from None
+        raise
 
 
 # -- catalogs -----------------------------------------------------------------------------------
@@ -192,8 +213,25 @@ def _attempt[T](path: Path, work: Callable[[], T]) -> T:
 
 
 def _refuse_damaged(con: sqlite3.Connection) -> None:
-    if con.execute("PRAGMA integrity_check(1)").fetchone()[0] != "ok":
-        raise sqlite3.DatabaseError("integrity_check")
+    """A sqlite3.Error when SQLite finds the catalog damaged. A search index that is broken, and
+    nothing else, is no damage: it holds nothing of its own, and its module's doctor makes it again
+    from the rows. So each table but the index's is tested by itself then."""
+    try:
+        said = [
+            line for (row,) in con.execute("PRAGMA integrity_check") for line in row.split("\n")
+        ]
+    except sqlite3.DatabaseError as exc:  # an index that does not open ends the whole test
+        if not _OF_AN_INDEX.match(str(exc)):
+            raise
+        said = [str(exc)]
+    if said == ["ok"]:
+        return
+    if any(map(_OF_AN_INDEX.match, said)) and all(map(_BESIDE_ONE.match, said)):
+        tables = "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table'"
+        tests = [f"PRAGMA integrity_check({ident(name)})" for (name,) in con.execute(tables)]
+        if all(con.execute(test).fetchall() == [("ok",)] for test in tests):
+            return
+    raise sqlite3.DatabaseError("integrity_check")
 
 
 def _described(path: Path, version: int) -> CatalogCopy:
@@ -249,8 +287,9 @@ def _catalog_failed(path: Path, exc: sqlite3.Error) -> HandlerError:
         ErrorCategory.RESOURCE,
         "CATALOG_CORRUPT",
         f"{path.name} is damaged, so a copy of it would restore nothing",
-        f"Move {path} aside, and with it {path.name}-wal and {path.name}-shm where they are "
-        "there; then restore the last good backup (toft backup list shows them).",
+        f"See first whether its doctor can mend it: toft doctor. If not, move {path} aside, and "
+        f"with it {path.name}-wal and {path.name}-shm where they are there; then restore the last "
+        "good backup (toft backup list shows them).",
     )
 
 

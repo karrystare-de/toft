@@ -13,7 +13,7 @@ import pytest
 
 from toft.console.server import Limits
 from toft.console.tidy import Tidy
-from toft.contracts import ExecutionResult
+from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
 from toft.session import Session, TenantCommands
@@ -95,6 +95,15 @@ def test_a_level_where_it_fails_stops_neither_the_console_nor_the_others(start):
     assert "secret" not in str(up.console.tidy.failed)
     assert up.browser.get("/api/levels/beta/documents?status=trashed").json()["warnings"] == []
     assert up.browser.get("/api/levels/acme/documents").json()["warnings"] == []
+
+
+def test_a_level_where_only_some_of_it_went_is_told_why(start):
+    told = []
+    error = Issue("CATALOG_BUSY", "locked", "Try again.", ErrorCategory.RESOURCE)
+    some = result(GC, {"deleted": 1}, status=Status.PARTIAL, errors=(error,))
+    up = start({GC: some}, tidies=lambda level, issue: told.append((level, issue.code)))
+    went(up.console)
+    assert set(told) == {(level, "CATALOG_BUSY") for level in ("personal", "acme", "beta")}
 
 
 def test_levels_that_cannot_be_listed_are_told_too(start):

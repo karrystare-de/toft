@@ -11,18 +11,24 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
+import { useKept } from '../../visits'
 import NameForm from '../artifacts/NameForm.vue'
+import type { ArtifactPage } from '../artifacts/shapes'
 import TagsRow from '../artifacts/TagsRow.vue'
 import { useActs } from './acts'
 import ApartBox from './ApartBox.vue'
+import { backlinksOf } from './backlinks'
+import BacklinksPanel from './BacklinksPanel.vue'
 import EditorBox from './EditorBox.vue'
-import { wasMadeNow } from './fresh'
+import { useFollow } from './follow'
+import { openedAt, wasMadeNow } from './fresh'
 import KindRow from './KindRow.vue'
 import { findKeeper, type Keeper, keepText } from './keeper'
 import LinksPanel from './LinksPanel.vue'
@@ -45,6 +51,7 @@ const document = shallowRef<Document | null>(null)
 const keeper = shallowRef<Keeper | null>(findKeeper(props.level, props.id) ?? null)
 keeper.value?.stay()
 const first = wasMadeNow(props.id)
+const heading = openedAt(props.id)
 const elsewhere = ref(false) // the text that shows was written somewhere else
 const { failure, now } = usePoll<Document>({
   ask: (signal) => get(inLevel(props.level, 'documents', props.id), { unless_edit: keeper.value?.edit() }, signal),
@@ -61,6 +68,10 @@ const { failure, now } = usePoll<Document>({
 })
 onBeforeUnmount(() => keeper.value?.leave())
 watch(() => keeper.value?.state.keptAt, () => { elsewhere.value = false })
+watch(() => keeper.value?.state.renames, (now, was) => {
+  if (!now || was === undefined || acts.isRewriting() || keeper.value?.state.keptAt === null) return
+  tell('Something this document links to has another title now: its links say that one.', { hint: 'Its versions show what changed.' })
+}, { flush: 'sync' })
 
 const title = computed(() => (document.value ? titleOf(document.value) : ''))
 useTitle(() => document.value && title.value)
@@ -82,8 +93,14 @@ watch(() => document.value?.id, (id) => {
 
 const acts = useActs({ level: () => props.level, document, keeper, now })
 const { making } = acts
-const changes = ref(0)
-const { change: changeArtifact } = useChanges(() => props.level, async () => { changes.value += 1; await now() })
+const artifact = shallowRef<ArtifactPage | null>(null)
+const { failure: notLinked, now: nowLinked } = usePoll<ArtifactPage>({
+  ask: (signal) => get(inLevel(props.level, 'artifacts', props.id), {}, signal),
+  got: (answer) => { artifact.value = answer },
+  every: () => 30_000,
+  own: 'failure',
+})
+const { change: changeArtifact } = useChanges(() => props.level, async () => { await Promise.all([nowLinked(), now()]) })
 
 const page = useTemplateRef('page')
 const more = useTemplateRef('more')
@@ -115,7 +132,20 @@ async function letGo(): Promise<void> {
   keeper.value = null
   await now()
 }
-const panel = ref<'versions' | 'links'>('versions')
+const follow = useFollow({
+  level: () => props.level, id: () => props.id,
+  goTo: (heading) => { if (heading) editorBox.value?.goTo(heading); else tell('It is a link to this document itself.') },
+})
+type Panel = 'backlinks' | 'versions' | 'links'
+const panel = shallowRef<Panel>('backlinks')
+useKept('panel', panel)
+const panels = computed<{ name: Panel; label: string; keys: string; count?: number }[]>(() => [
+  { name: 'backlinks', label: 'Backlinks', keys: 'Alt+Q', count: artifact.value ? backlinksOf(artifact.value.links).length : undefined },
+  { name: 'versions', label: 'Versions', keys: 'Alt+I', count: document.value?.versions },
+  { name: 'links', label: 'Links', keys: 'Alt+L' },
+])
+// what had the focus in one goes with it
+followLost(panel, () => page.value?.querySelector<HTMLElement>('.document-panel .segment[aria-current]'))
 const size = computed(() => {
   void keeper.value?.state.keptAt // it is counted again when it is kept
   void document.value
@@ -167,14 +197,15 @@ const size = computed(() => {
       <ApartBox v-if="keeper.state.apart" :keeper="keeper" :apart="keeper.state.apart" :to-text="() => editorBox?.focus()" />
       <UnkeptBox v-else-if="keeper.state.phase === 'failing'" :keeper="keeper" :title="title" :kind="document?.kind ?? 'note'" @dropped="letGo" />
       <div v-if="!gone || keeper.state.phase !== 'kept'" class="document">
-        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :first="first" />
-        <aside v-if="document && !gone" class="document-panel" aria-label="Versions and links">
+        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :first="first" :heading="heading" @follow="follow" />
+        <aside v-if="document && !gone" class="document-panel" aria-label="Backlinks, versions and links">
           <div class="segments">
-            <KeyButton keys="Alt+I" look="segment" :current="panel === 'versions'" @press="panel = 'versions'">Versions <span class="count">{{ document.versions }}</span></KeyButton>
-            <KeyButton keys="Alt+L" look="segment" :current="panel === 'links'" @press="panel = 'links'">Links</KeyButton>
+            <KeyButton v-for="one in panels" :key="one.name" :keys="one.keys" look="segment" :current="panel === one.name" @press="panel = one.name">{{ one.label }} <span v-if="one.count !== undefined" class="count">{{ one.count }}</span></KeyButton>
           </div>
-          <VersionsPanel v-if="panel === 'versions'" :id="document.id" :level="level" :latest="Math.max(document.latest, keeper.state.latest)" :fixed="fixed" :bring-back="acts.restoreVersion" />
-          <LinksPanel v-else :id="document.id" :level="level" :fixed="fixed" :change="changeArtifact" :changes="changes" />
+          <ErrorBox v-if="panel !== 'versions' && notLinked" :issue="notLinked" />
+          <BacklinksPanel v-if="panel === 'backlinks' && (artifact || !notLinked)" :level="level" :links="artifact?.links ?? null" />
+          <VersionsPanel v-else-if="panel === 'versions'" :id="document.id" :level="level" :latest="Math.max(document.latest, keeper.state.latest)" :fixed="fixed" :bring-back="acts.restoreVersion" />
+          <LinksPanel v-else-if="panel === 'links'" :level="level" :page="artifact" :fixed="fixed" :change="changeArtifact" />
         </aside>
       </div>
     </template>

@@ -21,7 +21,7 @@ interface Row { id: string }
 const Library = defineComponent({
   props: { level: { type: String, required: true } },
   setup(props) {
-    const { filters, filtered, pick, clear, typing } = useFilters(['text', 'type'])
+    const { filters, filtered, pick, clear, typing } = useFilters(['type'], ['text'])
     const text = typing('text')
     const list = useList<Row, typeof filters.value>({
       question: () => filters.value,
@@ -74,16 +74,35 @@ describe('a list screen', () => {
     await later(1000)
     expect(shown.of('/library').map((a) => a.query.text).filter(Boolean)).toEqual(['ord'])
     await shown.type('Find', 'orders')
-    expect(location.search).toBe('?text=orders')
+    expect([location.search, history.state.typed]).toEqual(['', { text: 'orders' }])
     expect(history.length).toBe(steps + 1)
     history.back()
     await settled()
     expect(field.value).toBe('')
+    history.forward()
+    await settled()
+    expect([field.value, rows(shown)]).toEqual(['orders', ['ordersF', 'ordersE']])
   })
-  it.each([['', 'cleared'], ['?text=o', 'cleared'], ['?text=o', 'back']])(
-    'what is typed is dropped with the filters: from %s, %s', async (from, how) => {
+  it('has what was typed after a reload, and drops it for a link to the page itself', async () => {
+    LIBRARY.pages = page('library', Library)
+    const shown = await open('/l/acme/library?type=lake', answers)
+    await shown.type('Find', 'orders')
+    const { typed } = history.state
+    close()
+    const again = await open(location.pathname + location.search, answers, typed)
+    expect(rows(again)).toEqual(['lakeordersF', 'lakeordersE'])
+    await again.click(again.the('b', 'clear'))
+    await again.type('Find', 'orders')
+    const steps = history.length
+    await again.click(again.link('Library')) // of the navigation: the same address
+    expect([location.search, rows(again), history.length]).toEqual(['', ['F', 'E'], steps + 1])
+    await again.click(again.link('Library')) // nothing is typed now: no step for nothing
+    expect(history.length).toBe(steps + 1)
+  })
+  it.each([['', 'cleared'], ['o', 'cleared'], ['o', 'back']])(
+    'what is typed is dropped with the filters: from "%s", %s', async (from, how) => {
       LIBRARY.pages = page('library', Library)
-      const shown = await open(`/l/acme/library${from}`, answers)
+      const shown = await open('/l/acme/library', answers, from ? { text: from } : {})
       if (how === 'back') await shown.click(shown.the('b', 'clear')) // so that back has a text again
       const field = shown.the('input[type=search]', 'Find') as HTMLInputElement
       field.value = 'orders'
@@ -92,7 +111,7 @@ describe('a list screen', () => {
       if (how === 'back') history.back()
       else shown.the('b', from ? 'clear' : 'all').click()
       await later(1000)
-      expect([field.value, location.search]).toEqual(how === 'back' ? ['o', '?text=o'] : ['', ''])
+      expect([field.value, rows(shown)]).toEqual(how === 'back' ? ['o', ['oF', 'oE']] : ['', ['F', 'E']])
     })
 })
 

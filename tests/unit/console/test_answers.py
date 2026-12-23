@@ -245,8 +245,8 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
 
 
 def documents(browser: Browser) -> dict[str, Any]:
-    """What is said of documents: a decision of three versions with a draft, one of personal's, and
-    one in the trash."""
+    """What is said of documents: a decision of three versions with a draft, one of personal's, one
+    in the trash, and one that links to the decision, which is given another title in the end."""
     at = "/api/levels/acme/documents"
 
     def get(path: str) -> Any:
@@ -264,7 +264,9 @@ def documents(browser: Browser) -> dict[str, Any]:
     drafted = post(f"{doc}/draft", text="# Keep\r\n\nFor seven years.", **writing)
     aside = post(f"{doc}/aside", text="Another\n")
     old = post("new", title="Old plan")["id"]
-    return {
+    link = "[[Keep <b>orders</b>#Keep]]"
+    naming = post("new", title="Why five years", text=f"See {link}.")
+    said = {
         "made": made,
         "saved": saved,
         "drafted": drafted,
@@ -281,7 +283,14 @@ def documents(browser: Browser) -> dict[str, Any]:
         "versions": get(f"/{doc}/versions"),
         "diff": get(f"/{doc}/diff?a=2&b=3&context=0"),
         "stale": post(f"{doc}/draft", text="late", base=1, writer="v", number=1),
+        "linked": browser.get(f"/api/levels/acme/artifacts/{doc}").json(),
+        "followed": post(f"{naming['id']}/follow", target=link[2:-2]),
+        "named_nothing": post(f"{naming['id']}/follow", target="Nobody"),
     }
+    renamed = post(f"{doc}/rename", to="Keep orders")
+    writing = {"base": naming["edit"], "writer": "w", "number": 1}
+    drafted = post(f"{naming['id']}/draft", text=f"See {link}. More.", **writing)
+    return {**said, "renamed": renamed, "reworded": drafted}
 
 
 def storage_of(browser: Browser) -> dict[str, Any]:

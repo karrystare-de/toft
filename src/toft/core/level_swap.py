@@ -29,7 +29,7 @@ from typing import IO, Any, Self
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import finishes
-from toft.core.level_copy import flush
+from toft.core.level_copy import flush, is_full
 from toft.core.locks import try_lock, unlock, wait_for
 from toft.core.paths import (
     CATALOGS,
@@ -46,6 +46,7 @@ RESTORE, REPLACED = "restore", "replaced"
 LOCK, JOURNAL, UNFINISHED, STAGE = "lock", "journal.json", "unfinished.json", "new"
 WAIT_S = 10.0  # how long a call waits for a restore that is swapping the level
 RENAME_S = 5.0  # how long a rename Windows refuses is tried again
+ROOM = ("the backup beside the level", "TOFT_HOME")  # what a full disk has none for, and where
 _PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # a name in a path of the journal's
 
 # the level this thread restores (its folder): the restorer's own calls go in while it is closed
@@ -195,9 +196,15 @@ def _folders(root: Path) -> bool:
 
 def _unfinish(root: Path, journal: Journal) -> None:
     """Open the level though its secrets and settings are not all back, and note which backup has
-    them (`unfinished`)."""
-    journal.write(root / RESTORE / UNFINISHED)
-    (root / RESTORE / JOURNAL).unlink(missing_ok=True)
+    them (`unfinished`). A full disk keeps no level shut: the journal itself is the note then."""
+    at, note = root / RESTORE / JOURNAL, root / RESTORE / UNFINISHED
+    try:
+        journal.write(note)
+    except OSError as exc:
+        if not is_full(exc):
+            raise
+        os.replace(at, note)
+    at.unlink(missing_ok=True)
 
 
 def _say(line: str) -> None:
@@ -435,7 +442,13 @@ class Restore:
                 "Close what works in the level's folder (an editor, Excel, a terminal, a file "
                 "browser), then restore again.",
             )
-        self._write(replace(journal, state=State.MOVED))
+        moved = replace(journal, state=State.MOVED)
+        try:
+            self._write(moved)
+        except OSError as exc:
+            if not is_full(exc):
+                raise
+            self._journal = moved  # the one that is there says as much: every rename is made
 
     def finish(self) -> None:
         """The level is whole, its secrets and settings too: open it."""

@@ -70,7 +70,8 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   whoever writes to it. What can't be copied (another program locks it, it is a link, it moves
   all the time) is a `BACKUP_LEFT_OUT` warning that names it, the call is `partial`, and `list`
   shows the backup as not whole. `--dry-run` opens every file, so it says the same beforehand. A
-  damaged catalog stops the backup (`CATALOG_CORRUPT`), as a copy of it would restore nothing.
+  damaged catalog stops the backup (`CATALOG_CORRUPT`), as a copy of it would restore nothing; a
+  broken search index alone does not, as `toft doctor` says how to make it again.
 - **A backup that is not whole** is restored only when you say so: `toft backup restore NAME`
   names what does not come back and changes nothing (`BACKUP_NOT_WHOLE`); with `--incomplete` it
   restores the rest, and the call is `partial`.
@@ -112,6 +113,9 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   writes over a secret only when it has just set it aside with the level as it was. Any other
   stays, for both homes, and `SECRET_KEPT` names its profile and the command that takes the backup's
   instead: `toft backup take-secret NAME PROFILE`. A dry run with the passphrase says so before.
+  From then on the profile has one secret in both homes. A new one that you set in one home is
+  the other's too, and a profile that you archive in one home (or replace by an import) has no
+  secret in the other any more: `toft vault doctor` says so there.
 - **Secrets** go back into the keyring under their profiles' ids. The report names those of no
   profile (`no_profile`) and the profiles left without one (`without_secret`; `toft vault edit
   NAME --secret -` gives it again). When the keyring refuses one, the call is `partial`

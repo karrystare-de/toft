@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Ctrl+K: any artifact by part of its name, any operation, any screen, from the keyboard alone.
+// Ctrl+K: any artifact by part of its name, any document by its text, any operation, any screen,
+// from the keyboard alone.
 // In Global it says how many match in each level, never which.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { countMatches, useAcross } from '../across'
@@ -12,19 +13,20 @@ import ShapeIcon from '../components/ShapeIcon.vue'
 import WarningList from '../components/WarningList.vue'
 import { screensLike, type Way } from '../goto'
 import { useKey, useOwnKeys } from '../keys'
-import { labelOf, pageIn, start, withQuery } from '../levels'
+import { labelOf, pageIn, start } from '../levels'
+import { lookingFor, type Place } from '../looking'
 import { marked, type Piece, piecesOf, wordsOf } from '../marks'
 import { usePicker } from '../picker'
 import { usePoll } from '../poll'
 import { visible } from '../text'
 import { openIn } from '../screens/artifacts/address'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
-import { queryOf } from '../screens/artifacts/views'
+import { placeOfView } from '../screens/artifacts/views'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from '../screens/search/operations'
 
 const props = defineProps<{ level: string | null }>()
 type Where = 'here' | 'tab' | 'beside'
-const emit = defineEmits<{ close: []; open: [address: string, where: Where] }>()
+const emit = defineEmits<{ close: []; open: [place: Place, where: Where] }>()
 
 const PAUSE = 80 // ms without typing, before the artifacts are asked for
 const MOST = 8 // artifacts, and operations beside them
@@ -126,7 +128,7 @@ const groups = computed<Group[]>(() => {
       picks: [
         ...views.filter((view) => view.pinned).map((view) => ({
           key: `view ${view.name}`, label: plain(view.name), hint: 'saved view',
-          to: withQuery(pageIn(level, 'artifacts'), queryOf(view, level)),
+          to: placeOfView(view, level),
         })),
         ...pins.map((one) => artifactPick('pin', one)),
       ],
@@ -153,7 +155,7 @@ const groups = computed<Group[]>(() => {
       picks: (start.value?.levels ?? []).map(({ name }) => ({
         key: `level ${name}`, label: plain(labelOf(name)), hint: looked.value ? (counts.value[name] ?? '…') : 'level',
         to: looked.value && !onlyOperations(typed.value)
-          ? withQuery(pageIn(name, 'search'), { text: looked.value })
+          ? lookingFor(pageIn(name, 'search'), looked.value)
           : pageIn(name, 'artifacts'),
       })),
     })
@@ -196,7 +198,7 @@ function openAt(event: MouseEvent, pick: Pick): void {
   chosen.value = pick.key
   open(event.ctrlKey || event.metaKey ? 'tab' : event.altKey ? 'beside' : 'here', pick)
 }
-const all = computed(() => withQuery(pageIn(props.level, 'search'), { text: typed.value.trim() }))
+const all = computed(() => lookingFor(pageIn(props.level, 'search'), typed.value.trim()))
 function openAll(): void {
   picked = true
   emit('open', all.value, 'here')
@@ -221,7 +223,7 @@ const said = computed(() => {
         ref="field" v-model="typed" type="search" role="combobox" aria-label="Search and commands" aria-expanded="true"
         aria-autocomplete="list" :aria-controls="`${id}-list`" :aria-activedescendant="optionId(active)" maxlength="500"
         autocomplete="one-time-code" form="nowhere" spellcheck="false"
-        :placeholder="level === null ? 'Count what matches in each level, or go to a screen' : 'Open any artifact by part of its name, or type an operation'"
+        :placeholder="level === null ? 'Count what matches in each level, or go to a screen' : 'Open anything by part of its name, a document by its text, or type an operation'"
         @keydown.down.exact.prevent="move(1)" @keydown.up.exact.prevent="move(-1)"
       >
       <KeyButton keys="Escape" small @press="emit('close')">Close</KeyButton>
@@ -239,11 +241,12 @@ const said = computed(() => {
         <p v-if="!group.picks.length" class="palette-none">Looking…</p>
       </div>
       <p v-if="!failure && !picks.length && !looked" class="palette-none">
-        Nothing is pinned here, and no artifact was opened yet. Type part of a name, or
+        Nothing is pinned here, and no artifact was opened yet. Type part of a name, words of a
+        document, or
         <KeyHint keys=">" /> for the operations.
       </p>
       <p v-else-if="!failure && !picks.length && !waiting" class="palette-none">
-        Nothing matches “{{ visible(looked) }}”. Try part of a name, a tag, or an operation such as artifacts.link.
+        Nothing matches “{{ visible(looked) }}”. Try part of a name, a tag, a word of a document, or an operation such as artifacts.link.
       </p>
     </div>
     <div v-if="failure || warnings.length" class="palette-besides">

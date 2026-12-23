@@ -71,9 +71,9 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
 
 - Core packages: `toft.core` (ages, arrow, catalog, checkout, classification, config,
   days, descriptions, diff, dsl, editor, errors, ids, interrupts, jupyter, kept, level_backup,
-  level_copy, level_swap, locks, names, packages, params, paths, personal, private_keys,
-  processes, programs, redact, repeats, rules, scoped_paths, search, shell, sizes, sql,
-  sql_text, tenant, terminal, titles),
+  level_copy, level_swap, locks, markdown, mentions, names, packages, params, paths, personal,
+  private_keys, processes, programs, redact, repeats, rules, scoped_paths, search, shell,
+  sizes, sql, sql_text, tenant, terminal, titles),
   `toft.dispatch` (Handler, Dispatcher, `ModuleSpec`) and `toft.contracts`. They are the only
   toft code a module or plugin may import.
 - The repository is a uv workspace (`[tool.uv.workspace] members = ["plugins/*"]`). The

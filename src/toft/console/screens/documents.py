@@ -100,6 +100,14 @@ def aside(asked: Action) -> Report:
     return _aside(asked, asked.given.get("text"))
 
 
+def follow(asked: Action) -> Report:
+    """What a `[[link]]` of the text names, by its `target`, as it is written there: `names` is
+    None when nothing has that name. It only reads: a POST, as the target is a part of the text."""
+    id_, target = asked.path["id"], str(asked.given.get("target", ""))
+    texts = asked.read("artifacts.mentioned", texts={id_: [target]})["texts"]
+    return {"names": texts[0]["means"][target] if texts else None}
+
+
 def _aside(asked: Action, text: Any, name: str = ASIDE) -> Report:
     kept = asked.do("docs.save", doc=asked.path["id"], text=text, name=name, aside=True)
     mine = kept["version"]
@@ -218,6 +226,7 @@ ROUTES = (
         body=BODY,
     ),
     Route("POST", "documents/{id}/draft", draft, takes=WRITING, body=BODY),
+    Route("POST", "documents/{id}/follow", follow, takes=("target",)),
     Route("POST", "documents/{id}/aside", aside, takes=("text",), body=BODY),
     # a browser lets a closing page send no more than the console takes of any request
     Route(

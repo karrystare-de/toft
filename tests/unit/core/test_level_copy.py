@@ -651,23 +651,85 @@ def test_what_a_killed_writer_left_in_its_wal_file_is_copied(tmp_path):
     con.close()
 
 
-@pytest.mark.parametrize("damage", ["no catalog at all", "a page in the middle"])
+@pytest.mark.parametrize("damage", ["no catalog at all", "a page in the middle", "a table lost"])
 def test_a_damaged_catalog_is_refused(tmp_path, damage):
     (tmp_path / "copy").mkdir()
     path = tmp_path / "catalogs/notes.sqlite"
     with Notes(path) as notes:
         for n in range(2000):
             notes.execute("INSERT INTO notes (text) VALUES (?)", (f"row {n} MARKER",))
-    data = bytearray(path.read_bytes())
-    if damage == "no catalog at all":
-        data = bytearray(b"nonsense" * 1000)
-    else:
+    if damage == "a table lost":  # its rows are in pages that nobody has
+        with contextlib.closing(sqlite3.connect(path)) as con, con:
+            con.execute("PRAGMA writable_schema = ON")
+            con.execute("DELETE FROM sqlite_schema WHERE name = 'notes'")
+    elif damage == "a page in the middle":
+        data = bytearray(path.read_bytes())
         data[8192:12288] = b"\xff" * 4096
+        path.write_bytes(data)
+    else:
+        path.write_bytes(b"nonsense" * 1000)
+    with pytest.raises(HandlerError) as refused:
+        copy_catalog(tmp_path / "catalogs", "notes", tmp_path / "copy")
+    assert refused.value.code == "CATALOG_CORRUPT"
+    assert "MARKER" not in str(refused.value) and refused.value.__context__ is None
+
+
+class Searched(Catalog):
+    """Notes with a search index, which holds nothing of its own."""
+
+    NAME = "notes"
+    MIGRATIONS = (
+        "CREATE TABLE notes (num INTEGER PRIMARY KEY, text TEXT)",
+        "CREATE VIRTUAL TABLE found USING fts5(text, content = 'notes', content_rowid = 'num')",
+    )
+
+
+BROKEN_INDEXES = {
+    "its words are gone": "DELETE FROM found_data",
+    "its words are damaged": "UPDATE found_data SET block = zeroblob(400)",
+    "a table of it is gone": "DELETE FROM sqlite_schema WHERE name = 'found_data'",
+    "the table of its format is gone": "DELETE FROM sqlite_schema WHERE name = 'found_config'",
+    "it has no format": "DELETE FROM found_config",
+    "it is of another format": "UPDATE found_config SET v = 99",
+}
+
+
+def searched(folder: Path, broken: str) -> Path:
+    path = folder / "notes.sqlite"
+    with Searched(path) as notes:
+        for n in range(2000):
+            notes.execute("INSERT INTO notes (text) VALUES (?)", (f"row {n} MARKER",))
+        notes.execute("INSERT INTO found (found) VALUES ('rebuild')")
+    with contextlib.closing(sqlite3.connect(path)) as con, con:
+        con.execute("PRAGMA writable_schema = ON")
+        con.execute(BROKEN_INDEXES[broken])
+    return path
+
+
+@pytest.mark.parametrize("broken", BROKEN_INDEXES)
+def test_a_broken_search_index_alone_is_no_damage(tmp_path, broken):
+    """Its module makes it again from the rows. Refused, the level had no backup at all, and was
+    told to move the catalog aside."""
+    (tmp_path / "copy").mkdir()
+    searched(tmp_path / "catalogs", broken)
+    copy_catalog(tmp_path / "catalogs", "notes", tmp_path / "copy")
+    with contextlib.closing(sqlite3.connect(tmp_path / "copy/notes.sqlite")) as con:
+        assert con.execute("SELECT count(*) FROM notes").fetchone() == (2000,)
+
+
+@pytest.mark.parametrize("broken", BROKEN_INDEXES)
+def test_a_damaged_row_beside_a_broken_search_index_is_refused(tmp_path, broken):
+    (tmp_path / "copy").mkdir()
+    path = searched(tmp_path / "catalogs", broken)
+    data = bytearray(path.read_bytes())
+    at = data.index(b"row 1000 MARKER") // 4096 * 4096
+    data[at : at + 4096] = b"\xff" * 4096
     path.write_bytes(data)
     with pytest.raises(HandlerError) as refused:
         copy_catalog(tmp_path / "catalogs", "notes", tmp_path / "copy")
     assert refused.value.code == "CATALOG_CORRUPT"
     assert "MARKER" not in str(refused.value) and refused.value.__context__ is None
+    assert "toft doctor" in refused.value.hint  # before anything is moved aside
 
 
 def test_only_catalogs_are_named_one(tmp_path):

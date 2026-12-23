@@ -46,6 +46,19 @@ def test_progress_at_most_once_a_second_then_a_final_line():
     ]
 
 
+def test_progress_says_what_is_done_and_counts_it_as_it_is_told():
+    out = TTY()
+    times = iter(range(100)).__next__
+    verbs = ("linking documents:", "linked documents:")
+    said = Progress(1200, stream=out, clock=times, verbs=verbs, counted="{:,}".format)
+    said.add(1000)
+    said.finish()
+    assert out.getvalue().splitlines() == [
+        "linking documents: 1,000 of 1,200 (83%)",
+        "linked documents: 1,000",
+    ]
+
+
 def test_progress_is_silent_off_a_terminal():
     out = io.StringIO()  # a pipe or a file: no progress lines in it
     progress = Progress(10, stream=out, clock=iter(range(100)).__next__)
@@ -78,6 +91,8 @@ def test_whoever_watches_a_call_is_told_of_every_copy_in_it_off_a_terminal_too()
         inside = Progress(10, stream=io.StringIO())
         inside.add(4)
         inside.add(6)
+        texts = Progress(3, stream=io.StringIO(), counted="{:,}".format)
+        texts.add(1)  # no copy: the console would show three texts as three bytes
     Progress(99, stream=io.StringIO()).add(1)  # after it: nobody watches
 
     assert told == [(4, 10), (10, 10)]

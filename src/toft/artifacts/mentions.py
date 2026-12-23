@@ -1,0 +1,252 @@
+"""The `mentions` links of the texts modules keep: what each `[[name]]` names
+(`artifacts.mentioned`), and the links kept in step with it (`artifacts.mention`). Both are
+hidden: a document's module runs them, with the targets it found in its text
+(`toft.core.mentions`).
+
+**What a name names.** The longest start of the target that is an artifact's name, or, after a
+type (`query:orders`), one of that type's: also of one put away, or the links to `C# notes` would
+be `C`'s once it is archived. Of several with that name: an active artifact before one put away, a
+document before any other type, then the one made first, so one made later takes nobody's links.
+A plain name is one of the text's own level; from a tenant, `personal:` names one of personal's,
+and a text of personal's names personal's only.
+
+**A name that was given up.** An artifact that was renamed is still named by what it was called,
+until another has that name: a text that says the old name keeps its link.
+
+**The links.** `written_by` says whose a link is. A text's module adds the links its names lack
+and drops those of its own that no name asks for; one of anybody else to the same artifact counts
+as there, and is never dropped. No name is kept in run history, nor in a message."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+
+from toft.artifacts.base import ArtifactsHandler, Report, owned
+from toft.artifacts.catalog import ArtifactCatalog, ArtifactRow, Called, LinkRow, now
+from toft.artifacts.fields import name_key
+from toft.artifacts.levels import Found, Levels
+from toft.artifacts.reads import Read
+from toft.core.ids import new_id
+from toft.core.mentions import Reading, readings
+from toft.core.params import Params
+from toft.core.personal import PREFIX, personal_part, refuse_change
+from toft.dispatch import Request
+
+MENTIONS = "mentions"
+DOCUMENT = "document"  # the type whose names come before those of every other
+
+
+@dataclass(frozen=True, kw_only=True)
+class TextsParams(Params):
+    texts: dict[str, list[str]] = field(
+        metadata={
+            "help": "The artifact of each text, by its id, and the targets of the text's "
+            "[[links]], as it has them.",
+            "unrecorded": True,
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class MentionedParams(TextsParams):
+    as_if: dict[str, str] | None = field(
+        default=None,
+        metadata={
+            "help": "Answer as if this artifact of the level (its id) had this name already.",
+            "unrecorded": True,
+        },
+    )
+
+
+@dataclass(frozen=True)
+class Text:
+    """A text: its artifact, the links it has that mention, and what its targets name (None:
+    nothing; `unread`: one may name what can't be read now)."""
+
+    found: Found
+    links: list[LinkRow]
+    means: Mapping[str, tuple[Found, Reading] | None]
+    unread: bool
+
+    @property
+    def lacks(self) -> list[str]:
+        """What its names ask for and no link has, anybody's."""
+        there = {link.target for link in self.links}
+        return [ref for ref in self.named if ref not in there]
+
+    @property
+    def extra(self) -> list[LinkRow]:
+        """The links its module wrote for a name it doesn't have (any more)."""
+        named = self.named
+        return [
+            link
+            for link in self.links
+            if link.written_by == self.found.row.module
+            and link.target not in named
+            and not (self.unread and link.target.startswith(PREFIX))
+        ]
+
+    @property
+    def named(self) -> dict[str, None]:
+        """The artifacts its names name, as a link of its level keeps them, but for its own."""
+        its = [means[0] for means in self.means.values() if means is not None]
+        # personal's own links name personal's by their bare ids
+        refs = [one.row.id if self.found.personal else one.ref for one in its]
+        return {ref: None for ref in refs if ref != self.found.row.id}
+
+
+def texts_of(
+    levels: Levels,
+    given: Mapping[str, Sequence[str]],
+    as_if: Mapping[str, str] | None = None,
+) -> Iterator[Text]:
+    """Each text there is an artifact of, with what its targets name."""
+    rows: list[tuple[Found, Sequence[str]]] = []
+    for id_, targets in given.items():
+        found = levels.find(id_)
+        if found is not None:
+            rows.append((found, targets))
+    asked = {
+        (target, found.personal): list(readings(target)) for found, ts in rows for target in ts
+    }
+    names = Names(levels, asked, as_if or {})
+    links: dict[str, list[LinkRow]] = {}
+    for personal in {found.personal for found, _ in rows}:
+        ids = [found.row.id for found, _ in rows if found.personal == personal]
+        cat = levels.personal() if personal else levels.own
+        assert cat is not None  # its row was read from it
+        for link in cat.links_of_type(MENTIONS, ids):
+            links.setdefault(link.source_id, []).append(link)
+    for found, targets in rows:
+        yield Text(
+            found,
+            links.get(found.row.id, []),
+            {target: names.means(asked[target, found.personal], found.personal)
+             for target in targets},
+            unread=levels.left_out is not None,
+        )  # fmt: skip
+
+
+class Names:
+    """The artifacts that have, or had, the names some readings ask for."""
+
+    def __init__(
+        self,
+        levels: Levels,
+        asked: Mapping[tuple[str, bool], Sequence[Reading]],
+        as_if: Mapping[str, str],
+    ) -> None:
+        self.from_tenant = levels.from_tenant
+        keys: dict[bool, set[str]] = {}
+        for (_, personal), each in asked.items():
+            for reading in each:
+                at = self.at_personal(reading, personal)
+                keys.setdefault(at, set()).add(name_key(reading.name))
+        self.called: dict[bool, dict[str, list[Called]]] = {}
+        for at, wanted in keys.items():
+            cat: ArtifactCatalog | None = levels.personal() if at else levels.own
+            self.called[at] = cat.called(wanted) if cat is not None else {}
+        for id_, name in as_if.items():
+            found = levels.find(id_)
+            if found is not None and not found.personal:
+                self.renamed(found.row, name_key(name))
+
+    def renamed(self, row: ArtifactRow, key: str) -> None:
+        """Read the names of the level as if `row` had the one with this key."""
+        called = self.called.get(False, {})
+        for each in called.values():  # the name it has is one it had, then
+            each[:] = [replace(one, had=True) if one.row.id == row.id else one for one in each]
+        has = [one for one in called.get(key, ()) if one.row.id != row.id]
+        made = [one for one in has if not one.had] + [Called(row, had=False)]
+        made.sort(key=lambda one: (one.row.created_at, one.row.id))
+        called[key] = made + [one for one in has if one.had]
+
+    def at_personal(self, reading: Reading, personal: bool) -> bool:
+        """Whether it names one of personal's, read from a tenant."""
+        return self.from_tenant and (reading.personal or personal)
+
+    def means(self, each: Sequence[Reading], personal: bool) -> tuple[Found, Reading] | None:
+        """What a target that can be read so names."""
+        for reading in each:  # the longest name first
+            at = self.at_personal(reading, personal)
+            called = self.called.get(at, {}).get(name_key(reading.name), [])
+            its = [one for one in called if reading.type in (None, one.row.type)]
+            if its:
+                one = min(its, key=lambda one: (rank_of(one), one.row.type != DOCUMENT))
+                return Found(one.row, personal=at), reading
+        return None
+
+
+def rank_of(one: Called) -> int:
+    """How near an artifact is to a name: it has it and is active, has it and is put away, is in
+    the trash with it, or had it once (in the same order)."""
+    row = one.row
+    away = 0 if row.status == "active" else 2 if row.archived_because == "gone" else 1
+    return away + (3 if one.had else 0)
+
+
+class Mentioned(Read):
+    """Say what the [[links]] of texts name, and whether the texts' links are in step with them
+    (modules only)."""
+
+    name = "artifacts.mentioned"
+    params_cls = MentionedParams
+    hidden = True
+    recorded = False
+
+    def run(self, levels: Levels, p: MentionedParams, r: Request) -> Report:
+        return {
+            "texts": [
+                {
+                    "id": text.found.ref,
+                    "in_step": not (text.lacks or text.extra),
+                    "means": {target: said(means) for target, means in text.means.items()},
+                }
+                for text in texts_of(levels, p.texts, p.as_if)
+            ]
+        }
+
+
+def said(means: tuple[Found, Reading] | None) -> Report | None:
+    if means is None:
+        return None
+    found, reading = means
+    return {
+        "id": found.ref,
+        "type": found.row.type,
+        "name": found.name,
+        "status": found.row.status,
+        "heading": reading.heading,
+        "start": reading.start,
+        "end": reading.end,
+    }
+
+
+class Mention(ArtifactsHandler):
+    """Keep the mentions links of texts in step with their [[links]] (their module only)."""
+
+    name = "artifacts.mention"
+    params_cls = TextsParams
+    hidden = True
+    history_keys = ("added", "removed")
+
+    def run(self, levels: Levels, p: TextsParams, r: Request) -> Report:
+        cat = self.catalog(levels)
+        added = removed = 0
+        for id_ in p.texts:
+            refuse_change(personal_part(id_) is not None and levels.from_tenant, self.name)
+        with cat.transaction():
+            for text in texts_of(levels, p.texts):
+                owned(text.found.row, r.caller)
+                for link in text.extra:
+                    cat.drop_link(link.id)
+                    removed += 1
+                for ref in text.lacks:
+                    row = LinkRow(new_id(), text.found.row.id, MENTIONS, ref, now(), str(r.caller))
+                    cat.add_link(row)
+                    added += 1
+        return {"added": added, "removed": removed}
+
+
+HANDLERS = (Mentioned, Mention)

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from toft.contracts import ErrorCategory, Status
-from toft.core import level_backup
+from toft.core import level_backup, level_swap
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome
@@ -188,6 +188,65 @@ def test_a_disk_that_fills_up_half_way_restores_nothing(filled, name, monkeypatc
     unchanged(before)
 
 
+def full_from(monkeypatch, nth: int) -> list[str]:
+    """The disk is full at the `nth` thing that a restore writes down, and from then on: the names
+    of what it tried to write."""
+    tried, real = [], level_swap.write_atomic
+
+    def full(path, data, **how):
+        tried.append(path.name)
+        if len(tried) >= nth:
+            raise OSError(28, "No space left on device", str(path))
+        real(path, data, **how)
+
+    monkeypatch.setattr(level_swap, "write_atomic", full)
+    return tried
+
+
+# what is written before the renames: the journal, the replaced level's own files, the journal's
+# copy, and the journal with the renames
+FIRST = [*["journal.json"] * 2, "backup.json", "settings.json", "secrets.tftvault",
+         *["journal.json"] * 2]  # fmt: skip
+
+
+@pytest.mark.parametrize("nth", range(1, len(FIRST) + 1))
+def test_a_disk_with_no_room_for_the_journal_restores_nothing(filled, name, monkeypatch, nth):
+    before = snapshot()
+    with monkeypatch.context() as patched:
+        tried = full_from(patched, nth)
+        error = failed(restore(filled, name), "DISK_FULL")
+        assert "TOFT_HOME" in error.hint and str(level()) not in str(error)
+        assert tried == FIRST[:nth]
+        unchanged(before)
+    ok(restore(filled, name))
+
+
+def test_a_disk_that_is_full_once_the_folders_are_renamed_ends_no_restore(
+    filled, name, secrets, monkeypatch
+):
+    """Nothing more needs room, the note that it is not through either: else the level would be
+    shut until there is some."""
+    with monkeypatch.context() as patched:
+        tried = full_from(patched, len(FIRST) + 1)
+        ok(restore(filled, name))
+        assert tried == [*FIRST, "journal.json"]
+        assert ok(filled.dispatch("lookups.get", name="currency"))["value"] == "VND"
+        assert filled.dispatch("backup.list").warnings == ()
+        tried.clear()
+
+        def refuse(*_):
+            raise HandlerError(ErrorCategory.RESOURCE, "KEYRING_UNAVAILABLE", "locked", "Unlock.")
+
+        patched.setattr(MemorySecrets, "set", refuse)
+        secrets.entries.clear()
+        result = restore(filled, name)
+        assert result.status is Status.PARTIAL and tried[-1] == "unfinished.json"
+        assert [w.code for w in filled.dispatch("backup.list").warnings] == ["RESTORE_UNFINISHED"]
+        assert ok(filled.dispatch("lookups.get", name="currency"))["value"] == "VND"
+    ok(restore(filled, name))
+    assert filled.dispatch("backup.list").warnings == ()
+
+
 def test_a_keyring_that_keeps_nothing_is_said_before_anything_changes(filled, name, monkeypatch):
     before = snapshot()
     monkeypatch.setattr(MemorySecrets, "unusable", lambda _: "the keyring is locked")
@@ -333,6 +392,33 @@ def test_a_secret_with_no_profile_and_a_profile_with_no_secret_are_named(
     codes = [w.code for w in result.warnings]
     assert "SECRET_WITHOUT_PROFILE" in codes and "NEEDS_SECRET" in codes
     assert [v for v in secrets.entries.values()] == [SECRET]
+
+
+def test_a_secret_that_was_lost_before_the_restore_is_not_asked_for(filled, name, secrets):
+    """It is the level that goes whose profile lacks one. The restored one has its secret, which
+    the command in such a warning would write over."""
+    secrets.entries.clear()
+    result = restore(filled, name)
+    assert ok(result)["secrets"] == 1 and list(secrets.entries.values()) == [SECRET]
+    assert "NEEDS_SECRET" not in [w.code for w in result.warnings]
+    aside = ok(restore(filled, result.report["replaced_level"], dry_run=True))
+    assert aside["holds"]["needs_secret"] == ["erp"]  # it says so of itself
+
+
+def test_a_profile_archived_in_another_home_has_no_secret_here(
+    filled, secrets, monkeypatch, tmp_path
+):
+    """As the README says: a profile's id is the same in both homes, and so is its entry."""
+    name = back_up(filled)
+    filled.close()
+    with monkeypatch.context() as other:
+        other.setenv("TOFT_HOME", str(tmp_path / "second home"))
+        with session(secrets=secrets) as there:
+            ok(restore(there, name))
+            ok(there.dispatch("vault.archive", name="erp"))
+    with session(secrets=secrets) as here:
+        (issue,) = here.dispatch("vault.doctor").warnings
+    assert issue.code == "SECRET_UNAVAILABLE" and "erp" in issue.message
 
 
 def test_secrets_the_keyring_refuses_leave_the_level_restored_and_say_so(

@@ -1042,6 +1042,7 @@
           "type": "derived_from",
           "id": "01K00000000000000000000003",
           "end_type": "scope",
+          "kind": null,
           "name": "raw",
           "status": "active",
           "link_id": "01K00000000000000000000026",
@@ -1054,6 +1055,7 @@
           "type": "supersedes",
           "id": "01K00000000000000000000022",
           "end_type": "scope",
+          "kind": null,
           "name": "old",
           "status": "superseded",
           "link_id": "01K00000000000000000000028",
@@ -1066,6 +1068,7 @@
           "type": "supports",
           "id": "01K00000000000000000000030",
           "end_type": "-",
+          "kind": null,
           "name": "",
           "status": "missing",
           "link_id": "01K00000000000000000000029",
@@ -1078,6 +1081,7 @@
           "type": "references",
           "id": "01K00000000000000000000022",
           "end_type": "scope",
+          "kind": null,
           "name": "old",
           "status": "superseded",
           "link_id": "01K00000000000000000000027",
@@ -1121,6 +1125,7 @@
           "type": "references",
           "id": "01K00000000000000000000020",
           "end_type": "scope",
+          "kind": null,
           "name": "sales",
           "status": "active",
           "link_id": "01K00000000000000000000027",
@@ -1133,6 +1138,7 @@
           "type": "supersedes",
           "id": "01K00000000000000000000020",
           "end_type": "scope",
+          "kind": null,
           "name": "sales",
           "status": "active",
           "link_id": "01K00000000000000000000028",
@@ -2310,7 +2316,7 @@
           "tags": [
             "orders"
           ],
-          "links": 0,
+          "links": 1,
           "version": 5,
           "draft": false,
           "status": "active",
@@ -2318,6 +2324,20 @@
           "restore_by": null,
           "level": "tenant",
           "id": "01K00000000000000000000041"
+        },
+        {
+          "title": "Why five years",
+          "kind": "note",
+          "state": null,
+          "tags": [],
+          "links": 1,
+          "version": 1,
+          "draft": false,
+          "status": "active",
+          "updated": "2026-12-22 14:00:00",
+          "restore_by": null,
+          "level": "tenant",
+          "id": "01K00000000000000000000043"
         },
         {
           "title": "personal:Slowly changing",
@@ -2380,6 +2400,7 @@
       "draft": false,
       "draft_at": null,
       "edit": 3,
+      "renamed": false,
       "text": "# Keep\r\n\nFor seven years.",
       "warnings": []
     },
@@ -2406,6 +2427,7 @@
       "draft": false,
       "draft_at": null,
       "edit": 3,
+      "renamed": false,
       "text": null,
       "warnings": []
     },
@@ -2430,6 +2452,7 @@
       "draft": false,
       "draft_at": null,
       "edit": 2,
+      "renamed": false,
       "text": "## Problem\n\n## Approach\n\n## Next steps\n",
       "warnings": []
     },
@@ -2502,13 +2525,95 @@
         "message": "the document was changed since the text was made, so it was not written over",
         "hint": "Nothing is lost: see what it holds now (toft docs show 01K00000000000000000000041), put the two together, and send that with --base 3."
       }
+    },
+    "linked": {
+      "artifact": {
+        "id": "01K00000000000000000000041",
+        "type": "document",
+        "kind": "decision",
+        "module": "docs",
+        "name": "Keep <b>orders</b>",
+        "made_in": "main",
+        "description": null,
+        "tags": [
+          "orders"
+        ],
+        "classification": null,
+        "status": "active",
+        "superseded_by": null,
+        "archived_because": null,
+        "stage": null,
+        "unsorted": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "links_out": 0,
+        "links_in": 1
+      },
+      "superseded_by": null,
+      "links": [
+        {
+          "link": "<- mentions",
+          "direction": "<-",
+          "type": "mentions",
+          "id": "01K00000000000000000000043",
+          "end_type": "document",
+          "kind": "note",
+          "name": "Why five years",
+          "status": "active",
+          "link_id": "01K00000000000000000000044",
+          "written_by": "docs",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
+      "warnings": []
+    },
+    "followed": {
+      "names": {
+        "id": "01K00000000000000000000041",
+        "type": "document",
+        "name": "Keep <b>orders</b>",
+        "status": "active",
+        "heading": "Keep",
+        "start": 0,
+        "end": 18
+      },
+      "warnings": []
+    },
+    "named_nothing": {
+      "names": null,
+      "warnings": []
+    },
+    "renamed": {
+      "id": "01K00000000000000000000041",
+      "title": "Keep orders",
+      "was": "Keep <b>orders</b>",
+      "changed": 1,
+      "documents": [
+        {
+          "title": "Why five years",
+          "links": 1,
+          "id": "01K00000000000000000000043"
+        }
+      ],
+      "dry_run": false,
+      "warnings": []
+    },
+    "reworded": {
+      "id": "01K00000000000000000000043",
+      "kept": true,
+      "edit": 3,
+      "draft": true,
+      "draft_at": "2026-12-22T14:00:00.000+00:00",
+      "latest": 2,
+      "text": "See [[Keep orders#Keep]]. More.",
+      "warnings": []
     }
   },
   "storage": {
     "scopes": {
       "scopes": [
         {
-          "id": "01K00000000000000000000043",
+          "id": "01K00000000000000000000045",
           "name": "erp",
           "kind": "lake",
           "status": "open",
@@ -2587,7 +2692,7 @@
           "size_problem": null
         },
         {
-          "id": "01K00000000000000000000044",
+          "id": "01K00000000000000000000046",
           "name": "../outside",
           "kind": "temp",
           "status": "open",
@@ -2603,7 +2708,7 @@
           "size_problem": null
         },
         {
-          "id": "01K00000000000000000000045",
+          "id": "01K00000000000000000000047",
           "name": "copy-01k",
           "kind": "temp",
           "status": "open",
@@ -2668,7 +2773,7 @@
       },
       "erp": {
         "scope": {
-          "id": "01K00000000000000000000043",
+          "id": "01K00000000000000000000045",
           "name": "erp",
           "kind": "lake",
           "status": "open",
@@ -2710,7 +2815,7 @@
       },
       "../outside": {
         "scope": {
-          "id": "01K00000000000000000000044",
+          "id": "01K00000000000000000000046",
           "name": "../outside",
           "kind": "temp",
           "status": "open",
@@ -2725,7 +2830,7 @@
           "discard_failed": "2026-12-22T14:00:00.000+00:00",
           "discard_problem": "TEMP_BAD_NAME",
           "scoped_path": "../outside:",
-          "fix": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000044', from the scopes table of /home/me/toft/storage.sqlite.",
+          "fix": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000046', from the scopes table of /home/me/toft/storage.sqlite.",
           "bytes": 0,
           "sized_at": "2026-12-22T14:00:00.000+00:00",
           "size_problem": null
@@ -2868,14 +2973,14 @@
                 "kind": "warning",
                 "code": "TEMP_BAD_NAME",
                 "message": "temp scope '../outside' was kept: its row names it the way toft never names one, so nothing was deleted for it",
-                "hint": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000044', from the scopes table of /home/me/toft/storage.sqlite.",
+                "hint": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000046', from the scopes table of /home/me/toft/storage.sqlite.",
                 "fixes": []
               },
               {
                 "kind": "warning",
                 "code": "TEMP_BAD_NAME",
                 "message": "temp scope 'copy-01k' was kept: its row names it the way toft never names one, so nothing was deleted for it",
-                "hint": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000045', from the scopes table of /home/me/toft/storage.sqlite.",
+                "hint": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000047', from the scopes table of /home/me/toft/storage.sqlite.",
                 "fixes": []
               },
               {
@@ -2936,7 +3041,7 @@
       "create": {
         "operation": "backup.create",
         "ended": true,
-        "run_id": "01K00000000000000000000046",
+        "run_id": "01K00000000000000000000048",
         "progress": null,
         "status": "success",
         "report": {
@@ -2978,7 +3083,7 @@
       "restore": {
         "operation": "backup.restore",
         "ended": true,
-        "run_id": "01K00000000000000000000048",
+        "run_id": "01K00000000000000000000050",
         "progress": null,
         "status": "success",
         "report": {
@@ -3020,7 +3125,7 @@
       "prune": {
         "operation": "backup.prune",
         "ended": true,
-        "run_id": "01K00000000000000000000049",
+        "run_id": "01K00000000000000000000051",
         "progress": null,
         "status": "success",
         "report": {
@@ -3043,7 +3148,7 @@
       "made": {
         "operation": "backup.create",
         "ended": true,
-        "run_id": "01K00000000000000000000047",
+        "run_id": "01K00000000000000000000049",
         "progress": null,
         "status": "success",
         "report": {
@@ -3098,7 +3203,7 @@
             "sales"
           ],
           "updated": "2026-12-22 14:00:00",
-          "id": "01K00000000000000000000051",
+          "id": "01K00000000000000000000053",
           "added": 1,
           "removed": 1,
           "changed": "SELECT id, region, note, amount"
@@ -3110,7 +3215,7 @@
           "description": null,
           "tags": [],
           "updated": "2026-12-22 14:00:00",
-          "id": "01K00000000000000000000052",
+          "id": "01K00000000000000000000054",
           "added": null,
           "removed": null,
           "changed": null
@@ -3122,7 +3227,7 @@
           "description": null,
           "tags": [],
           "updated": "2026-12-22 14:00:00",
-          "id": "personal:01K00000000000000000000050",
+          "id": "personal:01K00000000000000000000052",
           "added": null,
           "removed": null,
           "changed": null
@@ -3155,7 +3260,7 @@
             "sales"
           ],
           "updated": "2026-12-22 14:00:00",
-          "id": "01K00000000000000000000051",
+          "id": "01K00000000000000000000053",
           "added": 1,
           "removed": 1,
           "changed": "SELECT id, region, note, amount",
@@ -3179,8 +3284,8 @@
     },
     "last": {
       "last": {
-        "01K00000000000000000000051": {
-          "run_id": "01K00000000000000000000053",
+        "01K00000000000000000000053": {
+          "run_id": "01K00000000000000000000055",
           "operation": "query.fetch_many",
           "status": "success",
           "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -3195,7 +3300,7 @@
       "orders": {
         "query": {
           "name": "orders",
-          "id": "01K00000000000000000000051",
+          "id": "01K00000000000000000000053",
           "engine": "sqlite",
           "rev": 2,
           "latest": 2,
@@ -3255,7 +3360,7 @@
       "other": {
         "query": {
           "name": "other",
-          "id": "01K00000000000000000000052",
+          "id": "01K00000000000000000000054",
           "engine": "postgres",
           "rev": 1,
           "latest": 1,
@@ -3286,7 +3391,7 @@
       "personal:days": {
         "query": {
           "name": "personal:days",
-          "id": "personal:01K00000000000000000000050",
+          "id": "personal:01K00000000000000000000052",
           "engine": "sqlite",
           "rev": 1,
           "latest": 1,
@@ -3318,7 +3423,7 @@
     "earlier": {
       "query": {
         "name": "orders",
-        "id": "01K00000000000000000000051",
+        "id": "01K00000000000000000000053",
         "engine": "sqlite",
         "rev": 1,
         "latest": 2,
@@ -3377,7 +3482,7 @@
     },
     "diff": {
       "name": "orders",
-      "id": "01K00000000000000000000051",
+      "id": "01K00000000000000000000053",
       "engine": "sqlite",
       "a": 1,
       "b": 2,
@@ -3399,7 +3504,7 @@
     },
     "saved": {
       "name": "orders",
-      "id": "01K00000000000000000000051",
+      "id": "01K00000000000000000000053",
       "engine": "sqlite",
       "rev": 2,
       "latest": 2,
@@ -3452,7 +3557,7 @@
         "how": null,
         "idle_s": 480.0,
         "error": null,
-        "run_id": "01K00000000000000000000054",
+        "run_id": "01K00000000000000000000056",
         "batches": 1,
         "rows": 50,
         "batch": {
@@ -3510,7 +3615,7 @@
         "how": "done",
         "idle_s": 480.0,
         "error": null,
-        "run_id": "01K00000000000000000000054",
+        "run_id": "01K00000000000000000000056",
         "batches": 2,
         "rows": 60,
         "batch": {
@@ -3569,7 +3674,7 @@
           "message": "the SQL starts with DELETE: only a query (SELECT or WITH or VALUES ...) may run",
           "hint": "A fetch or a download runs one query, read-only: SELECT ... or WITH ... SELECT ..., with no PL/SQL, no sequence's NEXTVAL, and nothing that changes, sets or calls anything. Change data with the database's own tools."
         },
-        "run_id": "01K00000000000000000000055",
+        "run_id": "01K00000000000000000000057",
         "batches": 0,
         "rows": 0,
         "batch": null,
@@ -3598,7 +3703,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000056",
+          "id": "01K00000000000000000000058",
           "level": "tenant",
           "read_only": false
         },
@@ -3616,7 +3721,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000064",
+          "id": "01K00000000000000000000066",
           "level": "tenant",
           "read_only": false
         },
@@ -3634,7 +3739,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000059",
+          "id": "01K00000000000000000000061",
           "level": "tenant",
           "read_only": false
         },
@@ -3652,7 +3757,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000065",
+          "id": "personal:01K00000000000000000000067",
           "level": "personal",
           "read_only": true
         },
@@ -3667,10 +3772,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "Compare the engines",
-          "parent_id": "01K00000000000000000000059",
+          "parent_id": "01K00000000000000000000061",
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000061",
+          "id": "01K00000000000000000000063",
           "level": "tenant",
           "read_only": false
         },
@@ -3685,10 +3790,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "personal:Buy a gift",
-          "parent_id": "personal:01K00000000000000000000065",
+          "parent_id": "personal:01K00000000000000000000067",
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000066",
+          "id": "personal:01K00000000000000000000068",
           "level": "personal",
           "read_only": true
         },
@@ -3706,7 +3811,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "01K00000000000000000000058",
+          "id": "01K00000000000000000000060",
           "level": "tenant",
           "read_only": false
         },
@@ -3721,10 +3826,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "Compare the engines",
-          "parent_id": "01K00000000000000000000059",
+          "parent_id": "01K00000000000000000000061",
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "01K00000000000000000000060",
+          "id": "01K00000000000000000000062",
           "level": "tenant",
           "read_only": false
         }
@@ -3764,7 +3869,7 @@
     },
     "page": {
       "waiting": {
-        "id": "01K00000000000000000000056",
+        "id": "01K00000000000000000000058",
         "title": "Reply about <b>retention</b>",
         "status": "waiting",
         "due": "2026-12-01",
@@ -3790,7 +3895,7 @@
         "warnings": []
       },
       "repeats_and_is_done": {
-        "id": "01K00000000000000000000058",
+        "id": "01K00000000000000000000060",
         "title": "Patch the runtimes",
         "status": "done",
         "due": "2031-01-06",
@@ -3808,7 +3913,7 @@
         "subtasks": [],
         "previous": null,
         "next": {
-          "id": "01K00000000000000000000064",
+          "id": "01K00000000000000000000066",
           "title": "Patch the runtimes",
           "due": "2031-01-13",
           "status": "open"
@@ -3825,7 +3930,7 @@
         "warnings": []
       },
       "with_subtasks": {
-        "id": "01K00000000000000000000059",
+        "id": "01K00000000000000000000061",
         "title": "Compare the engines",
         "status": "open",
         "due": "2031-02-03",
@@ -3838,7 +3943,7 @@
         "part_of": null,
         "subtasks": [
           {
-            "id": "01K00000000000000000000060",
+            "id": "01K00000000000000000000062",
             "title": "Write the queries",
             "due": "2031-01-20",
             "status": "done",
@@ -3846,7 +3951,7 @@
             "repeats": null
           },
           {
-            "id": "01K00000000000000000000061",
+            "id": "01K00000000000000000000063",
             "title": "Run them",
             "due": null,
             "status": "open",
@@ -3863,9 +3968,10 @@
             "type": "references",
             "id": "01K00000000000000000000020",
             "end_type": "scope",
+            "kind": null,
             "name": "sales",
             "status": "active",
-            "link_id": "01K00000000000000000000062",
+            "link_id": "01K00000000000000000000064",
             "written_by": "owner",
             "created_at": "2026-12-22T14:00:00.000+00:00"
           }
@@ -3881,7 +3987,7 @@
         "warnings": []
       },
       "subtask": {
-        "id": "01K00000000000000000000060",
+        "id": "01K00000000000000000000062",
         "title": "Write the queries",
         "status": "done",
         "due": "2031-01-20",
@@ -3892,7 +3998,7 @@
         "coming": [],
         "waiting_for": null,
         "part_of": {
-          "id": "01K00000000000000000000059",
+          "id": "01K00000000000000000000061",
           "title": "Compare the engines"
         },
         "subtasks": [],
@@ -3910,7 +4016,7 @@
         "warnings": []
       },
       "personal": {
-        "id": "personal:01K00000000000000000000065",
+        "id": "personal:01K00000000000000000000067",
         "title": "personal:Buy a gift",
         "status": "open",
         "due": "2031-12-20",
@@ -3923,7 +4029,7 @@
         "part_of": null,
         "subtasks": [
           {
-            "id": "personal:01K00000000000000000000066",
+            "id": "personal:01K00000000000000000000068",
             "title": "personal:Wrap it",
             "due": null,
             "status": "open",
@@ -3945,7 +4051,7 @@
         "warnings": []
       },
       "personal_subtask": {
-        "id": "personal:01K00000000000000000000066",
+        "id": "personal:01K00000000000000000000068",
         "title": "personal:Wrap it",
         "status": "open",
         "due": null,
@@ -3956,7 +4062,7 @@
         "coming": [],
         "waiting_for": null,
         "part_of": {
-          "id": "personal:01K00000000000000000000065",
+          "id": "personal:01K00000000000000000000067",
           "title": "personal:Buy a gift"
         },
         "subtasks": [],
@@ -3982,7 +4088,7 @@
       "dry_run": false,
       "tasks": [
         {
-          "id": "01K00000000000000000000056",
+          "id": "01K00000000000000000000058",
           "title": "Reply about <b>retention</b>",
           "was": "open",
           "status": "waiting",
@@ -3992,7 +4098,7 @@
           "subtasks_open": 0
         }
       ],
-      "undo": "01K00000000000000000000057",
+      "undo": "01K00000000000000000000059",
       "warnings": []
     },
     "dry": {
@@ -4003,7 +4109,7 @@
       "dry_run": true,
       "tasks": [
         {
-          "id": "01K00000000000000000000058",
+          "id": "01K00000000000000000000060",
           "title": "Patch the runtimes",
           "was": "open",
           "status": "done",
@@ -4013,7 +4119,7 @@
           "subtasks_open": 0
         },
         {
-          "id": "01K00000000000000000000060",
+          "id": "01K00000000000000000000062",
           "title": "Write the queries",
           "was": "done",
           "status": "done",
@@ -4033,21 +4139,21 @@
       "dry_run": false,
       "tasks": [
         {
-          "id": "01K00000000000000000000058",
+          "id": "01K00000000000000000000060",
           "title": "Patch the runtimes",
           "was": "open",
           "status": "done",
           "changes": true,
-          "next_id": "01K00000000000000000000064",
+          "next_id": "01K00000000000000000000066",
           "next_due": "2031-01-13",
           "subtasks_open": 0
         }
       ],
-      "undo": "01K00000000000000000000063",
+      "undo": "01K00000000000000000000065",
       "warnings": []
     },
     "renamed": {
-      "id": "01K00000000000000000000059",
+      "id": "01K00000000000000000000061",
       "title": "Compare both engines",
       "status": "open",
       "due": "2031-02-03",
@@ -4055,7 +4161,7 @@
       "repeats": null,
       "waiting_for": null,
       "changed": true,
-      "undo": "01K00000000000000000000067",
+      "undo": "01K00000000000000000000069",
       "warnings": []
     },
     "refused": {
@@ -4142,7 +4248,7 @@
       "word_count": 3,
       "changed_at": "2026-12-22T14:00:00.000+00:00",
       "edit": 1,
-      "undo": "01K00000000000000000000068",
+      "undo": "01K00000000000000000000070",
       "warnings": []
     },
     "personal": {
@@ -4167,7 +4273,7 @@
     "changed": true,
     "dry_run": false,
     "edit": 1,
-    "undo": "01K00000000000000000000068",
+    "undo": "01K00000000000000000000070",
     "warnings": [
       {
         "code": "WORD_SHORT",
@@ -4182,9 +4288,9 @@
     "added": 0,
     "removed": 3,
     "setting": "promote_words",
-    "undone": "01K00000000000000000000068",
+    "undone": "01K00000000000000000000070",
     "edit": 2,
-    "undo": "01K00000000000000000000073",
+    "undo": "01K00000000000000000000075",
     "warnings": []
   },
   "words_refused": {
@@ -4209,7 +4315,7 @@
     "archived_at": null,
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000069",
+    "run_id": "01K00000000000000000000071",
     "warnings": []
   },
   "tenant_refused": {
@@ -4227,7 +4333,7 @@
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000072",
+    "run_id": "01K00000000000000000000074",
     "warnings": []
   },
   "archived_tasks": {
@@ -4247,7 +4353,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000070",
+          "id": "01K00000000000000000000072",
           "level": "tenant",
           "read_only": true
         },
@@ -4265,7 +4371,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000065",
+          "id": "personal:01K00000000000000000000067",
           "level": "personal",
           "read_only": true
         },
@@ -4280,10 +4386,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "Hand over the ledger",
-          "parent_id": "01K00000000000000000000070",
+          "parent_id": "01K00000000000000000000072",
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000071",
+          "id": "01K00000000000000000000073",
           "level": "tenant",
           "read_only": true
         },
@@ -4298,10 +4404,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "personal:Buy a gift",
-          "parent_id": "personal:01K00000000000000000000065",
+          "parent_id": "personal:01K00000000000000000000067",
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000066",
+          "id": "personal:01K00000000000000000000068",
           "level": "personal",
           "read_only": true
         }
@@ -4330,7 +4436,7 @@
       "warnings": []
     },
     "page": {
-      "id": "01K00000000000000000000070",
+      "id": "01K00000000000000000000072",
       "title": "Hand over the ledger",
       "status": "open",
       "due": "2026-12-01",
@@ -4347,7 +4453,7 @@
       "part_of": null,
       "subtasks": [
         {
-          "id": "01K00000000000000000000071",
+          "id": "01K00000000000000000000073",
           "title": "Write the letter",
           "due": null,
           "status": "open",

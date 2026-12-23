@@ -213,9 +213,10 @@ class Restore(BackupHandler):
 
     def today(self, passphrase: str, skips: Skips) -> tuple[Holds, tuple[Issue, ...]]:
         """What makes the level as it is now a backup too. A catalog that can't be read is no
-        reason to stop: it may be why the level is restored."""
+        reason to stop: it may be why the level is restored. Nor is a profile of it that has lost
+        its secret one to warn of: the command to set it would write over the restored one's."""
         try:
-            return self.holds(passphrase, skips)
+            return self.holds(passphrase, skips)[0], ()
         except HandlerError as exc:
             if exc.code not in UNREADABLE:
                 raise

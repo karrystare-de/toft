@@ -20,7 +20,7 @@ CATALOGS = {m.name: m.catalog for m in MODULES if m.catalog is not None}
 # those, or about a run (an undo names one), is one a restore must have an answer for.
 OF_NOW = re.compile(
     r"trash|temp|session|token|ticket|^jobs?$|process|(^|_)pid$|(^|_)run(_id)?s?$|"
-    r"(^|_)locks?$|undo|^changes$|^begun$|draft|writer"
+    r"(^|_)locks?$|undo|^changes$|^begun(_at)?$|draft|writer"
 )
 
 

@@ -45,6 +45,19 @@ def test_a_tenant_reads_personals_documents_beside_its_own(s, personal):
     assert "Did you mean `personal:Mine`?" in e.hint
 
 
+@pytest.mark.parametrize("module", ["artifacts", "docs"])
+def test_personals_document_that_cant_be_read_yet_is_not_said_to_be_none(s, personal, module):
+    mine = new(personal, "Mine")
+    personal.close()
+    with closing(sqlite3.connect(catalog_file("personal", module))) as con:
+        con.execute("PRAGMA user_version = 1")
+        con.commit()
+    for doc in ("personal:Mine", f"personal:{mine}"):
+        for operation in ("docs.show", "docs.versions"):
+            e = refused(s.dispatch(operation, doc=doc), "CATALOG_OUTDATED")
+            assert "toft --tenant personal" in e.hint
+
+
 @pytest.mark.parametrize(
     ("typed", "meant"),
     [("mine", "personal:Mine"), ("Min", "personal:Mine"), ("Mnie", "personal:Mine"),

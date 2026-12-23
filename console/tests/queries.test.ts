@@ -434,7 +434,7 @@ const cells = (page: ShownPage) => page.all('.grid-row').map((row) => [...row.qu
 
 it('the library beside a query asks for the last runs again once a run of this page is known', async () => {
   const { page, cursor } = await runs({ ...said.rows.opened, state: 'opening', batch: null, batches: 0, run_id: null })
-  beside.value = { level: 'acme', address: '/l/acme/queries' }
+  beside.value = { level: 'acme', place: '/l/acme/queries' }
   await later(3000)
   expect(page.of('/queries/last')).toHaveLength(1)
   cursor.now = said.rows.opened
