@@ -27,6 +27,7 @@ from .conftest import MODULES, TEXT, catalog_file, new, ok, refused, runs, show
 EDITORS = {
     "types": "f.write_bytes(f.read_bytes() + 'Đà Nẵng 😀\\r\\nno end'.encode())",
     "looks": "pass",
+    "looks for a while": "time.sleep(1)",
     "saves utf-16": "f.write_bytes('typed'.encode('utf-16')) if first else f.write_bytes(b'typed')",
     "fails": "f.write_bytes(b'typed'); wait_kept(); sys.exit(3)",
     "fails at once": "f.write_bytes(b'typed'); sys.exit(3)",
@@ -227,6 +228,46 @@ def test_a_text_refused_before_its_editor_can_not_start_again_is_left_in_a_file(
     monkeypatch.setattr(toft.core.editor.subprocess, "Popen", once)
     e = refused(s.dispatch("docs.edit", doc=id_), "EDITOR_FAILED")
     assert left_in(e.hint) == "typed".encode("utf-16")
+
+
+def test_an_editor_may_move_the_file_away_while_toft_reads_it(s, editor, terminal, monkeypatch):
+    """As some editors save: the old file aside, a new one in its place. On Windows a file read
+    as Python opens it would refuse that, and the editor would say it could not save."""
+    real, saves = ScopedPath.open, []
+
+    def open_(self, mode="r", **kwargs):
+        opened = real(self, mode, **kwargs)
+        if mode == "rb" and self.name == "document.md" and not saves:
+            path = Path(self.os_path_to_write())
+            path.rename(path.with_name("document.md~"))
+            path.write_bytes(b"typed")
+            saves.append(self.name)
+        return opened
+
+    id_ = new(s)
+    editor("looks")
+    terminal("")
+    monkeypatch.setattr(ScopedPath, "open", open_)
+    ok(s.dispatch("docs.edit", doc=id_))
+    assert saves and show(s, id_)["text"] == "typed"
+
+
+def test_a_file_that_was_not_saved_is_not_read_again_and_again(s, editor, terminal, monkeypatch):
+    """On Windows no program can put a file over one that is being read, so toft reads it only
+    after a save, and once at the end."""
+    real, reads = ScopedPath.open, []
+
+    def open_(self, mode="r", **kwargs):
+        if mode == "rb" and self.name == "document.md":
+            reads.append(mode)
+        return real(self, mode, **kwargs)
+
+    monkeypatch.setattr(ScopedPath, "open", open_)
+    id_ = new(s)
+    editor("looks for a while")
+    terminal("")
+    ok(s.dispatch("docs.edit", doc=id_))
+    assert len(reads) <= 2 and show(s, id_)["text"] == TEXT
 
 
 def test_an_editor_that_removes_the_file_changes_nothing_and_leaves_none(s, editor, terminal):

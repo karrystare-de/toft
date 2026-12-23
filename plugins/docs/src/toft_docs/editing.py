@@ -66,6 +66,15 @@ class Editing:
             self.base, self.given = row.edit, catalog.current(row)
         self.last = self.given
         self.file.write_bytes(self.given.encode())
+        self.seen = self.stamp()
+
+    def stamp(self) -> tuple[int, ...] | None:
+        """What changes when the file is saved; None when it can't be looked at."""
+        try:
+            now = self.file.stat()
+        except OSError:
+            return None
+        return now.st_ino, now.st_size, now.st_mtime_ns
 
     def read(self) -> str:
         return outside.read(self.file, self.most, was=self.given).text
@@ -76,13 +85,18 @@ class Editing:
 
     def keep_draft(self) -> None:
         """Keep what was saved since the last time. What can't be kept now (a file half
-        written, a document someone else writes) is tried again, and told at the end."""
+        written, a document someone else writes) is tried again, and told at the end. The file
+        is read only after a save: on Windows an editor can't replace one that is being read."""
+        stamp = self.stamp()
+        if stamp is not None and stamp == self.seen:
+            return
         try:
             text = self.read()
             if text != self.last:
                 with self.documents.to_write() as catalog:
                     draft(catalog, self.id_, self.next(text))
                 self.last = text
+            self.seen = stamp
         except HandlerError:
             return
 

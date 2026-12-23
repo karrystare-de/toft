@@ -63,7 +63,7 @@ def read(file: OutsidePath | ScopedPath, most: int, *, was: str = "") -> FileTex
 
 
 def _bytes(file: OutsidePath | ScopedPath, most: int) -> bytes:
-    with file.open("rb") as opened:
+    with file.open("rb", shared=True) as opened:  # an editor may save, so replace it, now
         return opened.read(most + len(codecs.BOM_UTF8) + 1)
 
 
