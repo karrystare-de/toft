@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 import pytest
 
@@ -19,10 +20,10 @@ from toft.console.pages import Pages
 from toft.console.server import Console, Limits
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext, toft_home
-from toft.session import current_session
+from toft.session import TenantCommands, current_session
 from toft.sessions import catalog as sessions_catalog
 
-from .conftest import PAGES, START_S, FakeSession, failed
+from .conftest import PAGES, START_S, TENANTS, FakeSession, Reply, Setup, failed
 
 
 def until(true: Callable[[], bool]) -> bool:
@@ -183,6 +184,21 @@ def test_requests_still_there_when_the_console_stops_are_answered(start):
     assert [op for _, op, _ in up.calls] == ["runs.list"]
 
 
+def test_a_level_that_changed_its_status_gets_another_session_and_the_old_one_is_closed(start):
+    status = {"acme": "active"}
+
+    def tenants(session, **params):
+        return {"tenants": [{"name": n, "status": s} for n, s in status.items()]}
+
+    up = start(tenants=tenants)
+    assert up.browser.get(runs("acme")).status == 200
+    status["acme"] = "archived"
+    assert up.browser.get(runs("acme")).status == 200
+    assert up.browser.get(runs("acme")).status == 200
+    assert len(up.opened) == 2 and until(lambda: up.opened[0].closed)
+    assert not up.opened[1].closed
+
+
 def test_a_session_that_does_not_open_says_why_and_is_tried_again(start):
     tried = []
 
@@ -212,6 +228,76 @@ def test_a_console_that_stops_closes_its_sessions(start):
     up.browser.get(runs("personal"))
     up.stop()
     assert all(s.closed for s in up.opened) and up.commands.closed
+
+
+class Archiving:
+    """The list of the tenants, in which acme is archived from the first `archive` on."""
+
+    def __init__(self) -> None:
+        self.archived = False
+        self.fails = 0  # how many of the next listings do
+
+    def __call__(self, session: FakeSession, **params: Any) -> Any:
+        if self.fails:
+            self.fails -= 1
+            return failed("tenant.list", "CATALOG_BUSY", ErrorCategory.RESOURCE)
+        status = {"acme": "archived"} if self.archived else {}
+        return {
+            "tenants": [t | {"status": status.get(t["name"], "active")} for t in TENANTS["tenants"]]
+        }
+
+    def archive(self, up: Setup, fails: int = 0) -> Reply:
+        self.archived, self.fails = True, fails
+        return up.browser.post("/api/tenants/acme/archive")
+
+
+def test_the_session_of_a_level_that_is_archived_is_closed_and_the_next_request_opens_another(
+    start,
+):
+    """Its own opened while acme was active, and would go on as if it still were."""
+    tenants = Archiving()
+    up = start(tenants=tenants)
+    up.browser.get(runs("acme"))
+    up.browser.get(runs("beta"))
+    assert tenants.archive(up).status == 200
+    assert up.browser.get(runs("acme")).status == 200
+    first, beta, now = up.opened
+    assert [s.level for s in up.opened] == ["acme", "beta", "acme"]
+    assert until(lambda: first.closed) and not beta.closed and not now.closed
+
+
+def test_a_level_archived_during_its_last_call_does_not_hold_the_stop_either(start):
+    began, go = threading.Event(), threading.Event()
+
+    def answer(session, **params):
+        began.set()
+        go.wait(START_S)
+        return {"runs": []}
+
+    tenants = Archiving()
+    up = start({"runs.list": answer}, tenants=tenants, limits=Limits(close_s=0.2))
+    with ThreadPoolExecutor(1) as pool:
+        asked = pool.submit(up.browser.get, runs("acme"))
+        try:
+            assert began.wait(START_S)
+            assert tenants.archive(up).status == 200
+            assert up.browser.get(COUNTS).status == 200  # by another one
+            assert len(up.opened) == 2 and not up.opened[0].closed  # it still answers
+            up.stop()
+            assert all(s.closed for s in up.opened) and not go.is_set()
+        finally:
+            go.set()
+            asked.exception(START_S)
+
+
+def test_a_level_with_a_session_is_answered_while_the_tenants_cannot_be_listed(start):
+    tenants = Archiving()
+    up = start(tenants=tenants)
+    up.browser.get(runs("acme"))
+    assert tenants.archive(up, fails=1).status == 200
+    assert up.browser.get(runs("acme")).status == 200 and len(up.opened) == 1
+    assert up.browser.get(runs("acme")).status == 200 and len(up.opened) == 2  # it is known now
+    assert until(lambda: up.opened[0].closed)
 
 
 def test_a_call_that_still_runs_does_not_hold_the_stop(start):
@@ -314,3 +400,20 @@ def test_pages_come_from_a_folder_read_once(web):
     pages = Pages.read(web)
     assert pages.files["/assets/app-1.js"] == (b"export {}", "text/javascript")
     assert set(pages.files) == {"/index.html", "/assets/app-1.js"}
+
+
+def test_a_tenant_archived_while_the_console_runs_is_read_only_at_once_and_back_again(real):
+    """Its session was opened when it was not, and goes by what it found then."""
+    at = "/api/levels/acme/"
+
+    def status(change: str) -> None:
+        with TenantCommands() as commands:
+            commands.dispatch(f"tenant.{change}", name="acme").raise_for_error()
+
+    assert real.post(f"{at}documents/new", {"title": "one"}).status == 200
+    status("archive")
+    assert real.post(f"{at}documents/new", {"title": "two"}).error["code"] == "TENANT_ARCHIVED"
+    (one,) = real.get(f"{at}documents").json()["documents"]
+    assert real.get(f"{at}documents/{one['id']}").json()["read_only"] is True
+    status("unarchive")
+    assert real.post(f"{at}documents/new", {"title": "two"}).status == 200

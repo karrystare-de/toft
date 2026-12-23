@@ -44,6 +44,8 @@ const NOTHING: Record<string, object> = {
   '/storage/used': { scopes: 0, bytes: 0, left: 0 },
   '/search': { artifacts: [], more: false },
   '/search/matches': { artifacts: 0, more: false },
+  '/settings': { promote_words: [], word_count: 0, changed_at: null, edit: 0, undo: null },
+  '/api/tenants': { tenants: [] },
 }
 
 let app: VueApp | undefined
@@ -152,6 +154,14 @@ export class ShownPage {
     await later(1000)
   }
 }
+
+// A browser gives nothing the focus that is not shown; happy-dom would.
+const focus = HTMLElement.prototype.focus
+HTMLElement.prototype.focus = function (this: HTMLElement, options?: FocusOptions) {
+  if (isShown(this)) focus.call(this, options)
+}
+const isShown = (at: Node | null): boolean =>
+  !at || (at instanceof HTMLElement ? at.style.display !== 'none' && isShown(at.parentNode) : isShown(at instanceof ShadowRoot ? at.host : at.parentNode))
 
 /** What the button that has the focus says; null when the focus is anywhere else. */
 export const focused = (): string | null =>

@@ -5,10 +5,10 @@ tenant session reads personal's with the `personal:` prefix and changes none of 
 from __future__ import annotations
 
 import toft_lookups
-from toft.testing import inline_session
+from toft.testing import inline_session, tenant_command
 from toft_lookups.catalog import MIGRATIONS, LookupCatalog
 
-from .conftest import CURRENCY, ok, put, refused, tenant_command
+from .conftest import CURRENCY, ok, put, refused
 
 
 def names(result) -> list[str]:

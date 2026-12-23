@@ -1,8 +1,8 @@
 // The changes a page makes: each a run of its own, with a notice whose Undo takes back that change
 // alone (`artifacts.undo`), and one at a time.
-import { onBeforeUnmount, ref } from 'vue'
-import { inLevel, post } from './api'
-import { attempt, changed, tell } from './notices'
+import { onBeforeUnmount, ref, shallowRef } from 'vue'
+import { type Failure, inLevel, post } from './api'
+import { attempt, changed, tell, tellFailure } from './notices'
 
 /** What a change says: the run that `changes/RUN_ID/undo` takes back, when it can be. */
 export interface Changed { undo?: string | null }
@@ -26,6 +26,19 @@ export function useOneAtATime() {
     }
   }
   return { alone, making }
+}
+
+/** What a form says of a change of it that was `refused`: beside its fields while it is on the
+ * page. Once it was left, a notice says it, and `what` did not come of it. */
+export function useRefused() {
+  const refused = shallowRef<Failure | null>(null)
+  let left = false
+  onBeforeUnmount(() => { left = true })
+  function refuse(failure: Failure, what: string): void {
+    if (left) tellFailure({ code: failure.code, message: `${what}: ${failure.message}`, hint: failure.hint })
+    else refused.value = failure
+  }
+  return { refused, refuse }
 }
 
 /** Changes made in `level`, after each of which `then` shows what there is now. */

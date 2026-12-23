@@ -8,9 +8,9 @@ from contextlib import closing
 
 import pytest
 
-from toft.testing import inline_session
+from toft.testing import inline_session, tenant_command
 
-from .conftest import MODULES, TEXT, catalog_file, new, ok, refused, show, tenant_command, titles
+from .conftest import MODULES, TEXT, catalog_file, new, ok, refused, show, titles
 
 WRITES = [
     ("docs.save", {"text": "x"}),

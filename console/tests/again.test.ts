@@ -178,6 +178,15 @@ describe('a run again', () => {
     expect(page.text).not.toContain('asks for what the record dropped')
     expect(page.button('Copy as command').getAttribute('aria-disabled')).toBeNull()
   })
+  it('is not offered of a tenant command, nor as a preset or a command', async () => {
+    const no_rerun = 'tenant.archive is a tenant command, which no session makes again.'
+    const page = await show({}, { ...RUN, operation: 'tenant.archive', module: 'tenant', no_rerun })
+    for (const name of ['Re-run', 'Save as preset', 'Copy as command']) expect(page.button(name).textContent).toContain(no_rerun)
+    await page.press('Alt+P')
+    await page.press('Alt+G')
+    expect(page.all('dialog')).toEqual([])
+    expect(page.of('/command')).toEqual([])
+  })
   it('is offered after a job was cancelled', async () => {
     const page = await show({ [`POST ${AT}/cancel`]: {} }, { ...RUN, status: 'running', job: true })
     await page.press('Alt+C')

@@ -15,6 +15,7 @@ from typing import Any, Literal
 from toft import modules
 from toft.cli.complete import LazyRunner, NameFinder
 from toft.console.doctors import Doctors, Look, Tell
+from toft.console.leaving import Leaving
 from toft.console.levels import LevelSession, OpenSession
 from toft.console.sizes import Sizes
 from toft.console.starts import Started, Starts
@@ -23,6 +24,8 @@ from toft.core.params import FieldInfo
 from toft.dispatch import OperationInfo
 
 type Report = dict[str, Any]
+
+MOST = 1000  # rows of a list in one answer
 
 
 @dataclass(frozen=True)
@@ -35,12 +38,14 @@ class Place:
     sizes: Sizes
     doctors: Doctors
     environment: str | None
+    leaving: Leaving
+    untidied: Issue | None = None  # why `docs.gc` failed here as the console started
 
 
 @dataclass
 class Asked:
-    """One request to a level: the values its path names (`path`), what else it gives
-    (`given`), and the level's session, to read from."""
+    """One request to a level, or to the tenant commands: the values its path names (`path`),
+    what else it gives (`given`), and the session that answers it, to read from."""
 
     _session: LevelSession
     path: Mapping[str, str]
@@ -93,18 +98,43 @@ class Asked:
         """A call a page of this level started (`Action.start`)."""
         return self._place.starts.of(self._place.level, started_id)
 
+    @property
+    def leaving(self) -> Leaving:
+        """What pages left as they closed, and the console could not keep at once."""
+        return self._place.leaving
+
+    @property
+    def untidied(self) -> Issue | None:
+        return self._place.untidied
+
     def _report(self, result: ExecutionResult) -> Report:
         self.warnings += result.raise_for_error().warnings
         return dict(result.report)
 
 
+def limit_of(asked: Asked) -> int:
+    """How many rows the page shows of a list: its `limit`, 50 when it gives none."""
+    given = str(asked.given.get("limit", ""))
+    return min(int(given), MOST) if given.isascii() and given.isdecimal() and int(given) else 50
+
+
+def limited(key: str, rows: Report, limit: int) -> Report:
+    """The first `limit` of `rows`, which has one more when there are more."""
+    return {key: rows[key][:limit], "more": len(rows[key]) > limit}
+
+
 @dataclass
 class Action(Asked):
-    """A request that changes something, or starts a job."""
+    """A request that changes something, or starts a job. `run_id`: the last run it made."""
 
-    def do(self, operation: str, /, **params: Any) -> Report:
-        """The report of a change, a recorded run of the level."""
-        return self._report(self._session.dispatch(operation, from_cli=True, **params))
+    run_id: str | None = None
+
+    def do(self, operation: str, /, *, from_cli: bool = True, **params: Any) -> Report:
+        """The report of a change, a recorded run of the level. Text is read as the CLI reads
+        it, or not at all without `from_cli`: `none` is then the word."""
+        result = self._session.dispatch(operation, from_cli=from_cli, **params)
+        self.run_id = result.run_id
+        return self._report(result)
 
     def start(self, operation: str, params: Mapping[str, Any], once: str) -> Started:
         """Start a recorded run and wait for nothing: `started` says how it went. The same
@@ -122,14 +152,26 @@ class Route:
     `{name}` parts are the function's `path`, and the names it `takes` besides (a GET's query, a
     POST's JSON fields). Any other name is refused.
 
+    One `of` the tenants is about the levels themselves and not in one: it is asked at
+    `/api/<path>`, and the tenant commands answer it.
+
     A GET that `opens` nothing is answered without a session of the level's own while it has
-    none: what Global asks of every level."""
+    none: what Global asks of every level. A POST that carries a text may be larger than any
+    other request: `body` is how many bytes. A GET that is `exact` says a text that the page sends
+    back, so it is refused where another answer has the console's link taken out of it.
+
+    A POST that `insists` is sent once, by a page that closes: when it fails and gives one of those
+    names, the console does it again by itself (`Leaving`, by the path's `id`)."""
 
     method: Literal["GET", "POST"]
     path: str
     answer: Callable[[Any], Report]
     takes: tuple[str, ...] = ()
     opens: bool = True
+    of: Literal["level", "tenants"] = "level"
+    body: int = 0
+    exact: bool = False
+    insists: tuple[str, ...] = ()
 
     def match(self, parts: list[str]) -> dict[str, str] | None:
         """The values of the path's `{name}` parts, when `parts` is this route's path."""

@@ -98,6 +98,12 @@ personal, after a scan for the employer's details and the owner's confirmation. 
 promoted, and the personal copy keeps no trace of the tenant.
 _Avoid_: export, share, publish
 
+**Promote word list**:
+The words that give one tenant away: the employer's companies, systems, hosts and codes, which
+promote looks for. It is a setting of the tenant, and can be read only there; anywhere else toft
+says how many words it has.
+_Avoid_: blocklist, dictionary, keywords
+
 ### Where work runs
 
 **Main**:

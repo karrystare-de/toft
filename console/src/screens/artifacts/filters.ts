@@ -30,6 +30,16 @@ export function questionOf(filters: Filters): Query {
 export const countIn = (counts: ArtifactCount[], filter: string, value: string | null = null): number =>
   counts.find((count) => count.filter === filter && count.value === value)?.artifacts ?? 0
 
+/** What a page says it lists: how many of `what` ("document") the level called `name` has, by its
+ * `counts`, and how many of personal's it sees. */
+export function scopeOf(what: string, counts: ArtifactCount[], name: string, inTenant: boolean): string {
+  if (!counts.length) return `The ${what}s of ${name}.`
+  const says = (n: number, where: string) => `${n} ${what}${n === 1 ? '' : 's'} ${where}`
+  const [own, personal] = [countIn(counts, 'level', 'tenant'), countIn(counts, 'level', 'personal')]
+  if (!inTenant) return `${says(own + personal, 'in Personal')}. Every tenant sees them, read-only.`
+  return `${says(own, `in ${name}`)}, plus ${personal} from Personal (read-only here).`
+}
+
 /** The values of a filter to pick from, with how many artifacts each leaves. Without a status
  * picked, only active ones are listed; `all` is of every status. `own` is the level's name. */
 export function choicesOf(

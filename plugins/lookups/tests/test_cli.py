@@ -11,9 +11,9 @@ from collections.abc import Callable
 import pytest
 
 from toft.cli import main
-from toft.testing import run_cli
+from toft.testing import run_cli, tenant_command
 
-from .conftest import CURRENCY, put, tenant_command
+from .conftest import CURRENCY, put
 
 Run = Callable[..., tuple[int, str, str]]
 

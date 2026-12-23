@@ -27,9 +27,10 @@ from toft.dispatch.jobs import LOG_FILE
 from toft.session import Session, TenantCommands
 from toft.storage.catalog import StorageCatalog
 from toft.storage.temp_problems import BAD_NAME
+from toft.testing import make_tenants
 
 from ..storage.test_temp import insert_temp_row
-from .conftest import Browser, make_tenants, over_own_sessions
+from .conftest import Browser, over_own_sessions
 from .test_commands import begin, ended, until
 
 FILE = Path(__file__).parents[3] / "console" / "tests" / "answers.json"
@@ -49,6 +50,10 @@ SAME = {
     "created_at": "2026-12-22T14:00:00.000+00:00",
     "updated_at": "2026-12-22T14:00:00.000+00:00",
     "saved_at": "2026-12-22T14:00:00.000+00:00",
+    "archived_at": "2026-12-22T14:00:00.000+00:00",
+    "changed_at": "2026-12-22T14:00:00.000+00:00",
+    "draft_at": "2026-12-22T14:00:00.000+00:00",
+    "restore_by": "2027-01-21T14:00:00.000+00:00",
     "sized_at": "2026-12-22T14:00:00.000+00:00",
     "modified": "2026-12-22T14:00:00.000+00:00",
     "oldest": "2026-12-22T14:00:00.000+00:00",
@@ -68,7 +73,8 @@ def settled(value: Any) -> Any:
             return {k: same(v, k) for k, v in value.items()}
         if isinstance(value, list):
             return [same(v) for v in value]
-        return SAME[key] if key in SAME and value is not None else value
+        # a document's `version` is a number, which stays
+        return SAME[key] if isinstance(value, type(SAME.get(key, ...))) else value
 
     text = json.dumps(same(value), indent=2, ensure_ascii=False)
     text = CATALOG.sub("/home/me/toft/storage.sqlite", text)
@@ -158,6 +164,77 @@ def made_again(browser: Browser) -> dict[str, Any]:
         "presets": get("presets"),
         "preset": get("presets/say-why"),
         "saved": saved,
+    }
+
+
+def tenants_of(browser: Browser) -> dict[str, Any]:
+    """What is said of the tenants, one of them archived, and of a tenant's own settings."""
+    at = "/api/levels/acme/settings"
+
+    def get(path: str) -> Any:
+        return browser.get(path).json()
+
+    def post(path: str, body: dict[str, Any] | None = None) -> Any:
+        return browser.post(path, body).json()
+
+    never = get(at)
+    given = {"words": ["Acme Retail", "ORA7", "ora7", "x1"], "base": 0}
+    saved = post(f"{at}/words", given)
+    return {
+        "tenants": get("/api/tenants"),
+        "settings": {
+            "never_set": never,
+            "set": get(at),
+            "personal": get("/api/levels/personal/settings"),
+        },
+        "words_saved": saved,
+        "words_undone": post(f"{at}/undo", {"run_id": saved["undo"]}),
+        "words_refused": post(f"{at}/words", given),
+        "word_refused": post(f"{at}/words", {"words": ["Acme", "or\x00a7"], "base": 2}),
+        "tenant_made": post("/api/tenants", {"name": "gamma", "display_name": "Gamma Sons"}),
+        "tenant_refused": post("/api/tenants", {"name": "Gamma Sons"}),
+        "tenant_archived": post("/api/tenants/gamma/archive"),
+        "tenant_command": get("/api/tenants/command?name=gamma"),
+    }
+
+
+def documents(browser: Browser) -> dict[str, Any]:
+    """What is said of documents: a decision of three versions with a draft, one of personal's, and
+    one in the trash."""
+    at = "/api/levels/acme/documents"
+
+    def get(path: str) -> Any:
+        return browser.get(f"{at}{path}").json()
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"{at}/{path}", body).json()
+
+    with Session("personal", opened_by="script") as mine:
+        mine.dispatch("docs.new", title="Slowly changing", kind="concept").raise_for_error()
+    made = post("new", title="Keep <b>orders</b>", kind="decision", tags=["orders"])
+    doc = made["id"]
+    saved = post(f"{doc}/save", text="# Keep\n\nFor five years.\n", name="first")
+    writing = {"base": saved["edit"], "writer": "w", "number": 1}
+    drafted = post(f"{doc}/draft", text="# Keep\r\n\nFor seven years.", **writing)
+    aside = post(f"{doc}/aside", text="Another\n")
+    old = post("new", title="Old plan")["id"]
+    return {
+        "made": made,
+        "saved": saved,
+        "drafted": drafted,
+        "aside": aside,
+        "fielded": post(f"{doc}/fields", fields={"status": "accepted"}),
+        "kinded": post(f"{old}/kind", kind="idea"),
+        "deleted": post(f"{old}/delete"),
+        "words": get("/words"),
+        "list": get(""),
+        "trash": get("?status=trashed"),
+        "document": get(f"/{doc}"),
+        "same": get(f"/{doc}?unless_edit={aside['edit']}"),
+        "trashed": get(f"/{old}"),
+        "versions": get(f"/{doc}/versions"),
+        "diff": get(f"/{doc}/diff?a=2&b=3&context=0"),
+        "stale": post(f"{doc}/draft", text="late", base=1, writer="v", number=1),
     }
 
 
@@ -255,7 +332,9 @@ def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
                 "refused": of(new_id()),
                 **artifacts_of(browser, s),
                 **made_again(browser),
+                "documents": documents(browser),
                 "storage": storage_of(browser),
+                **tenants_of(browser),
             }
         )
 

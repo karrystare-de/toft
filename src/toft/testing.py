@@ -76,6 +76,7 @@ from toft.dispatch import (
     Handler,
     HandlerContext,
     ModuleSpec,
+    NullRunStore,
     Outcome,
     Plan,
     Planner,
@@ -95,6 +96,7 @@ from toft.dispatch.files import ReadOptions
 from toft.dispatch.http import Failure, Sent, TransportFailed
 from toft.dispatch.jobs import grants_for, write_result
 from toft.session import Session, TenantCommands
+from toft.tenants import MODULE as TENANTS
 
 EXECUTOR_MODULE = "runtimes"
 VAULT_MODULE = "vault"
@@ -673,13 +675,36 @@ def inline_session(
     specs = _with_modules(managing, modules)  # before the tenant: a refusal leaves none
     configs = _with_memory_store(dict(configs), specs)
     if tenant not in {r.name for r in read_tenants(toft_home())}:
-        TenantCommands().dispatch("tenant.create", name=tenant).raise_for_error()
+        make_tenants(tenant)
 
     def executor(context: HandlerContext) -> InlineExecutor:
         return InlineExecutor(context, specs)
 
     runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (InlineExplain,), executor=executor)
     return Session(tenant, environment, configs=configs, specs=(*specs, runtimes))
+
+
+def make_tenants(*names: str) -> None:
+    """Create tenants (personal with the first), as `toft tenant create` does, but for the run it
+    leaves in the new tenant's history: a test then finds there the runs of its own calls alone."""
+    with Dispatcher(None, {}, NullRunStore()) as commands:
+        commands.register(TENANTS)
+        for name in names:
+            commands.dispatch("tenant.create", name=name).raise_for_error()
+
+
+def tenant_command(
+    operation: str, /, *, warns: Sequence[str] = (), **params: Any
+) -> ExecutionResult:
+    """Run a tenant command (`tenant.archive`) as `toft tenant ...` does, in the history of the
+    tenant it names, and assert that it succeeds, and that it warns of `warns` alone, besides what
+    archiving always says (`SECRETS_STAY`)."""
+    with TenantCommands() as commands:
+        done = commands.dispatch(operation, **params)
+    assert done.status is Status.SUCCESS, done.errors
+    always = ["SECRETS_STAY"] if operation == "tenant.archive" else []
+    assert [warning.code for warning in done.warnings] == [*warns, *always]
+    return done
 
 
 def plan_of(session: Session, operation: str, *, dry_run: bool = False, **params: Any) -> Plan:
@@ -725,6 +750,10 @@ class _LeftJobs(InlineExecutor):
             process_started=_GONE,
             main_started=_GONE,
         )
+        self.context.dispatch(  # its run is its worker's, which is gone
+            "runs.job_running", check=False, run_id=ticket.run_id, pid=os.getpid(),
+            process_started=_GONE, runtime=None,
+        )  # fmt: skip
         result, _ = self.send(ticket, call.request.value)
         write_result(temp.scoped(writable=True), result_payload(result))
         return Outcome()  # for a kernel that is no longer there

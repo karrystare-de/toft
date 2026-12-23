@@ -26,6 +26,8 @@ CI builds the page again and fails when it is not what is committed.
 | `src/shell/` | What is around every page: the navigation, the header, Ctrl+K, the tabs, the page beside, Global. |
 | `src/tabs.ts` | The pages that are open, by level: in the page's memory only. The page beside has a router of its own (`shell/SidePane.vue`), so a page asks `useRoute` and `useRouter`, never `window.location`. |
 | `src/levels.ts` | The levels there are. `pageIn(level, 'runs', id)`: every page's address (ESLint refuses one built by hand). |
+| `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `exact.ts`: a text in, and the same one out. `more` takes a CodeMirror extension: suggestions, a preview, dropped files. |
+| `src/screens/documents/keeper.ts` | `keepText`: what keeps a document's text as it is typed, also once its page was left. The one place that sends one. |
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `Failure`: why not, with its hint. |
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
@@ -116,7 +118,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 
    Its navigation entry is no longer grey, its addresses work, and switching level stays on it. In
    Global it says how many runs each level had; `across: LakesAcross` shows something else there,
-   made of `shell/AcrossLevels.vue`: counts, never a name.
+   made of `shell/AcrossLevels.vue`: counts, never a name. A page with `global: true` shows itself
+   there, at `/global/PATH`, without a `level`: Tenants and settings, which is of no one level.
 
 3. Test it through the whole page: `await open('/l/acme/lakes', { '/api/levels/acme/lakes': … })`
    gives a page to read, `click` and `press` keys on, and what the server was asked. An error the
@@ -153,10 +156,17 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   (`useOwnKeys(true)`; `FormBox` is one with fields). What opens over the page or in it gives the focus back to what opened it
   when it closes, as `ConfirmBox` does; `focused()` in a test says which button has it. The focus
   is never nowhere: a page that a link opened has it, Back puts it on that link again
-  (`followFocus`), and a button that goes with what it removed gives it to what is beside it.
+  (`followFocus`), and a button that goes with what it removed gives it to what is beside it
+  (`followLost`, also when another page or a terminal removed it).
 - **Text that came from the server goes through `visible()`**, in tips and titles too. A name, a
   param or a log line is another program's text. `v-html` and `innerHTML` are refused by ESLint, a
   `style="…"` by the console's Content-Security-Policy: use a class.
+- **What an editor shows is in a tree of its own** (a shadow root): there CodeMirror's styles are
+  sheets made by script, which the Content-Security-Policy allows, so it stays as strict as it is.
+  `src/style.css` doesn't reach in: `src/editor/look.ts` does, with the page's colours by name. A
+  key the editor takes is not the page's too (`defaultPrevented`), and `Tab` always leaves it.
+- **A text that is being typed is never replaced, nor dropped, without a word**: ask the keeper
+  (`flush`) before a change that is about the text, and have it show another one (`seen`).
 - **A call's params are typed in a `RunForm`** (`screens/search/`), on an operation's page, a preset's,
   and over the page (`in-box`) for a run again. There is no second one. What a call is made again
   with comes from the server beside the form (`values`, `again`), and only what was changed or given
@@ -165,6 +175,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   Mark, Trash and fixes).
 - **What is typed in a run form is not for the browser to remember**: its fields have
   `autocomplete="one-time-code"`. With `off`, Edge writes the text to its profile all the same.
+- **What a level alone may show is in the memory of the component that shows it**: a tenant's promote
+  words are not given to `useKept`, which would hold them for Back in another level.
 - **A secret is typed in a `HiddenInput`** (`screens/search/`), and goes nowhere but the request's
   body. Bind it with `v-model`: Vue writes a bound `:value` into the page's HTML too. It is never
   given to `useKept`, an address or a `GET`, and is dropped once the call has started.

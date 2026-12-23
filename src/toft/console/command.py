@@ -20,7 +20,9 @@ from toft.cli.flags import add_globals
 from toft.cli.render import EXIT_TERMINATED, json_text, render
 from toft.console.levels import passing, reader
 from toft.console.run_script import refuse_checkout, toft_here
+from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import is_id
 from toft.core.tenant import resolve_tenant, toft_home
 from toft.dispatch import OperationInfo, failed_result
 from toft.session import Session, TenantCommands
@@ -92,20 +94,58 @@ def _console(args: argparse.Namespace) -> Console:
             "--all-packages --extra all).",
         ) from None
     from toft.console import pages
+    from toft.console.tidy import Tidy
 
     home = toft_home()
     refuse_checkout(home)
     selected = _tenant(home, args.tenant) if args.tenant else None
     environment = args.environment
+
+    def open_session(level: str) -> Session:
+        return Session(level, environment, opened_by="console")
+
+    def open_reader(level: str) -> Session:
+        return reader(level, environment)
+
+    def open_commands() -> TenantCommands:
+        return TenantCommands(opened_by="console")
+
     return Console(
-        open_session=lambda level: Session(level, environment, opened_by="console"),
-        open_reader=lambda level: reader(level, environment),
+        open_session=open_session,
+        open_reader=open_reader,
         open_passing=lambda level: passing(level, environment),
-        open_commands=TenantCommands,
+        open_commands=open_commands,
+        tidy=Tidy(open_commands, open_reader, open_session, _untidied),
+        unkept=_unkept,
         pages=pages.Pages.read(pages.WEB),
         selected=selected,
         toft=toft_here(),
         environment=environment,
+    )
+
+
+def _untidied(level: str, why: Issue) -> None:
+    """Say in the terminal that the trash of a level stayed as it was."""
+    of = f" of {level}" if level else ""
+    again = f"toft --tenant {level} docs gc" if level else "toft docs gc, in each tenant"
+    print(
+        f"warning: documents{of} whose 30 days in the trash are over were not deleted "
+        f"({why.code}: {why.message}). {why.hint or ''} Then: {again}",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
+def _unkept(level: str, id_: str, why: Issue) -> None:
+    """Say in the terminal that what a page left as it closed is lost, and never what it said."""
+    # both as an address gave them
+    which = f"document {id_}" if is_id(id_) else "a document"
+    where = level if level.isprintable() else "a level"
+    print(
+        f"warning: what was typed last in {which} of {where}, on a page that was closed, could "
+        f"not be kept ({why.code}: {why.message}). Look what is missing there, and type it again.",
+        file=sys.stderr,
+        flush=True,
     )
 
 
