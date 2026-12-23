@@ -39,3 +39,12 @@ main)", "Settled when it was built (Task 17b)", "Screens", "Console QoL"
 - [ ] Changes are recorded dispatches with a notice; loading the screen records no run.
 - [ ] Matches the approved mockup (ticket 93).
 - [ ] The vault README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-23, approved with the mockups (ticket 93): testing a production profile asks first, then
+  runs in a session of its own opened in production; the console stays where it is. Archiving
+  deletes the secret, so it has no Undo; archived profiles are listed. The secret's field shows
+  nothing, with "typed, hidden" beside it: the run form's own (ticket 47) shows dots, so change it
+  there, for both. The list needs each profile's last test and its settings, and a profile's page
+  what names it: no operation gives them yet.

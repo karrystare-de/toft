@@ -35,3 +35,12 @@ view", "Screens", "Console QoL"
       setting to change it.
 - [ ] Matches the approved mockup (ticket 93).
 - [ ] The tenants README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-23, approved with the mockups (ticket 93): a tenant's word list can be read only in that
+  tenant's own session; from personal and Global the page gives how many words it has, and at Global
+  it is read-only. Archiving says how many runs are still going, and that the tenant's secrets stay
+  in the OS keyring: archive its profiles in the vault first when they are done with for good.
+- 2026-12-23: tenant commands leave no run today, as they belong to no tenant's history. "As a
+  recorded dispatch" is this ticket's to settle: say in which level's history each one stands.
