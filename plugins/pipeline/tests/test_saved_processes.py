@@ -68,6 +68,8 @@ DIES = (
     + """
 import dataclasses
 
+from toft import modules
+
 artifacts = next(m for m in modules.MODULES if m.name == "artifacts")
 real = next(h for h in artifacts.handlers if h.name == "artifacts.register")
 

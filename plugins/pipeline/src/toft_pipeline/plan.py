@@ -274,8 +274,8 @@ def ready(run: Asked, ask: Ask) -> Ready:
         raise HandlerError(
             ErrorCategory.UNSUPPORTED,
             "RUNTIME_NOT_USED",
-            f"the pipeline names the runtime `{document.runtime}`, and this toft runs every step "
-            "in main",
+            f"the pipeline names the runtime `{document.runtime}`, and nothing uses it yet: every "
+            "step would run in main",
             "Leave the runtime out and save it: p.runtime = None, then p.save().",
         )
     lists = [name for name, kind in run.kinds.items() if kind is VariableKind.LIST]

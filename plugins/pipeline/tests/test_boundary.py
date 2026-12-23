@@ -1,0 +1,324 @@
+"""The plan is the boundary: a run reaches what its document names, as main read it when the run
+was planned, and nothing else. What changes meanwhile (the document, the name, a lookup, a lake's
+level) changes nothing the run does, or stops it; an op that asks for more than its plan is
+refused; and `runtimes.explain` names what the run then does."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from toft.testing import plan_of
+from toft_pipeline.handlers import Run
+from toft_pipeline.ops import Call, Op, OpKind, register
+
+from .conftest import ok, real_session, refused, tenant_command
+from .running import Look, NoArgs, Numbers, chain, ids, lake_files, orders, run
+
+LAKE = ("lake", {"table": "sales.orders"})
+BIG = ("filter", {"expr": "amount >= 3"})
+
+
+def write(table: str, mode: str = "append") -> tuple[str, dict[str, Any]]:
+    return ("write", {"table": table, "mode": mode})
+
+
+def save(s: Any, *steps: Any, name: str = "p", vars: Any = None) -> dict[str, Any]:
+    return ok(s.dispatch("pipeline.save", document=chain(*steps, name=name, vars=vars)))
+
+
+@contextmanager
+def once_planned(monkeypatch: pytest.MonkeyPatch, act: Callable[[Any], None]) -> Iterator[None]:
+    """Do `act` in another session of the tenant, after main planned a run and before the run
+    does anything."""
+    begin = Run.on_handle
+
+    def changed(self: Any, request: Any) -> Any:
+        with real_session() as other:
+            act(other)
+        return begin(self, request)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Run, "on_handle", changed)
+        yield
+
+
+# -- what changes between the plan and the run -------------------------------------------------
+
+
+def test_a_revision_saved_meanwhile_is_not_what_runs(lakes, monkeypatch):
+    first = save(lakes, LAKE, BIG, write("sales.first"))
+    with once_planned(monkeypatch, lambda s: save(s, LAKE, write("sales.second"))):
+        report = ok(lakes.dispatch("pipeline.run", name="p"))
+    assert (report["rev"], report["sha256"]) == (1, first["sha256"])
+    assert ids(lakes, "sales.first") == [3, 4, 5]
+    refused(lakes.dispatch("dataset.show", table="sales.second"), "TABLE_NOT_FOUND")
+    assert ok(lakes.dispatch("pipeline.run", name="p"))["rev"] == 2
+
+
+def test_a_name_another_pipeline_took_meanwhile_is_still_the_one_that_was_planned(
+    lakes, monkeypatch
+):
+    mine = save(lakes, LAKE, BIG, write("sales.mine"))
+
+    def taken_over(s: Any) -> None:
+        ok(s.dispatch("pipeline.rename", name="p", to="older"))
+        save(s, LAKE, write("sales.theirs"))
+
+    with once_planned(monkeypatch, taken_over):
+        report = ok(lakes.dispatch("pipeline.run", name="p"))
+    assert report["id"] == mine["id"] and ids(lakes, "sales.mine") == [3, 4, 5]
+    refused(lakes.dispatch("dataset.show", table="sales.theirs"), "TABLE_NOT_FOUND")
+    # its run is its own, under the name it has now
+    (past,) = ok(lakes.dispatch("pipeline.runs", name="older"))["runs"]
+    assert past["status"] == "success"
+    assert ok(lakes.dispatch("pipeline.runs", name="p"))["runs"] == []
+
+
+def test_a_name_that_is_another_pipeline_s_now_is_refused_by_the_id_of_the_one_meant(lakes):
+    mine = save(lakes, LAKE, write("sales.mine"))
+    ok(lakes.dispatch("pipeline.rename", name="p", to="older"))
+    theirs = save(lakes, LAKE, write("sales.theirs"))
+    before = lake_files(lakes)
+    for dry_run in (False, True):
+        res = lakes.dispatch("pipeline.run", name="p", id=mine["id"], dry_run=dry_run)
+        assert "toft pipeline list" in refused(res, "PIPELINE_RENAMED").hint
+    assert lake_files(lakes) == before
+    ok(lakes.dispatch("pipeline.run", name="p", id=theirs["id"]))
+
+
+def test_a_lookup_set_meanwhile_is_not_what_the_run_reads(lakes, monkeypatch):
+    ok(lakes.dispatch("lookups.set", name="least", data=3))
+    save(lakes, LAKE, ("filter", {"expr": "id >= lookup('least')"}), write("sales.big"))
+    with once_planned(monkeypatch, lambda s: ok(s.dispatch("lookups.set", name="least", data=0))):
+        ok(lakes.dispatch("pipeline.run", name="p"))
+    assert ids(lakes, "sales.big") == [3, 4, 5]
+
+
+def test_rows_that_turn_out_stricter_than_planned_are_not_written(lakes, monkeypatch):
+    """The lake was marked anew as the run began. The write was planned for internal rows."""
+
+    def stricter(s: Any) -> None:
+        ok(s.dispatch("storage.mark", scope="work/hr", classification="restricted"))
+
+    lakes.dispatch("dataset.write", orders(3), table="hr.staff").raise_for_error()
+    save(lakes, ("lake", {"table": "hr.staff"}), ("look", {}), write("hr.copy"))
+    with once_planned(monkeypatch, stricter):
+        res = lakes.dispatch("pipeline.run", name="p")
+    error = refused(res, "LEVEL_NOT_PLANNED")
+    assert error.message.startswith("step `s2` (look): ") and "restricted" in error.message
+    assert Look.seen == [] and res.report["writes"] == []
+    ok(lakes.dispatch("pipeline.run", name="p"))  # planned with the level it has now
+
+
+def test_a_source_that_did_not_say_its_level_writes_nothing_at_another(lakes):
+    Numbers.turned_out = "confidential"
+    steps = (("numbers", {"n": 3, "level": "internal"}), write("sales.n"))
+    res = run(lakes, *steps)
+    refused(res, "LEVEL_NOT_PLANNED")
+    refused(lakes.dispatch("dataset.show", table="sales.n"), "TABLE_NOT_FOUND")
+
+
+# -- an op that asks for more than its plan ----------------------------------------------------
+
+
+READ = {"table": "sales.orders"}
+
+
+@pytest.mark.parametrize(
+    ("operation", "params"),
+    [
+        ("dataset.fetch_all", {**READ, "max_rows": 3}),  # a param more
+        ("dataset.fetch_all", {"table": "hr.staff"}),  # another table
+        ("dataset.fetch_one", READ),  # another operation
+        ("storage.delete", {"scope": "work/sales"}),
+        ("lookups.set", {"name": "least", "data": 1}),
+        ("pipeline.run", {"name": "p"}),
+    ],
+)
+def test_a_step_can_call_nothing_its_plan_did_not_name(lakes, operation, params):
+    """The op says one thing as the run is planned, and another as it runs."""
+    lakes.dispatch("dataset.write", orders(1), table="hr.staff").raise_for_error()
+    running: list[Path] = []
+
+    def call(args: NoArgs) -> Call:
+        return Call(operation, params) if running else Call("dataset.fetch_all", READ)
+
+    register(Op("sly", OpKind.SOURCE, NoArgs, min_inputs=0, max_inputs=0, call=call))
+    Look.act = running.append
+    save(lakes, LAKE, ("look", {}), {"op": "sly", "args": {}, "inputs": []}, write("sales.out"))
+    before = lake_files(lakes)
+    res = lakes.dispatch("pipeline.run", name="p")
+    error = refused(res, "NOT_GRANTED")
+    assert error.message.startswith("step `s3` (sly): ")
+    assert res.report["failed"] == "s3" and lake_files(lakes) == before
+
+
+@pytest.mark.parametrize(
+    "more",
+    [{"mode": "overwrite"}, {"table": "sales.orders"}, {"mode": "merge", "keys": ("id",)}],
+)
+def test_a_step_can_write_nothing_its_plan_did_not_name(lakes, more):
+    running: list[Path] = []
+
+    def call(args: NoArgs) -> Call:
+        planned = {"table": "sales.out", "mode": "append"}
+        return Call("dataset.write", {**planned, **(more if running else {})})
+
+    register(Op("sly", OpKind.WRITE, NoArgs, call=call))
+    Look.act = running.append
+    save(lakes, LAKE, ("look", {}), ("sly", {}))
+    before = lake_files(lakes)
+    res = lakes.dispatch("pipeline.run", name="p")
+    assert res.status == "failed" and res.report["failed"] == "s3"
+    assert [w["step"] for w in res.report["writes"]] == ["s2"]  # look, which keeps nothing
+    assert lake_files(lakes) == before
+
+
+# -- what the document can't say ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("expr", ["id > lookup(:v)", "id > lookup(note)", "id > lookup('a' + 'b')"])
+def test_a_lookup_s_name_is_written_in_the_document(lakes, expr):
+    """One made from a variable or a row would be a name no plan can show."""
+    steps = (LAKE, ("filter", {"expr": expr}), write("sales.out"))
+    document = chain(*steps, vars={"v": "least"})
+    refused(lakes.dispatch("pipeline.save", document=document), "INVALID_PIPELINE")
+    res = lakes.dispatch("pipeline.run", document=document, dry_run=True)
+    refused(res, "INVALID_PIPELINE")
+
+
+def test_a_runtime_nothing_acts_on_is_refused(lakes):
+    """Ignored, the run would do elsewhere what its owner meant for the server of that name."""
+    document = {**chain(LAKE, write("sales.out")), "runtime": "gpu"}
+    ok(lakes.dispatch("pipeline.save", document=document))
+    before = lake_files(lakes)
+    for given in ({"name": "p"}, {"name": "p", "dry_run": True}):
+        error = refused(lakes.dispatch("pipeline.run", **given), "RUNTIME_NOT_USED")
+        assert "`gpu`" in error.message and "p.runtime = None" in error.hint
+    refused(
+        lakes.dispatch("runtimes.explain", operation="pipeline.run", params={"name": "p"}),
+        "RUNTIME_NOT_USED",
+    )
+    assert lake_files(lakes) == before
+
+
+# -- explain, the plan and the run say one thing -----------------------------------------------
+
+
+def explained(s: Any, **params: Any) -> dict[str, Any]:
+    return ok(s.dispatch("runtimes.explain", operation="pipeline.run", params=params))
+
+
+def called(s: Any, run_id: str) -> set[str]:
+    """What a run called itself: its children, and not what those called in their turn."""
+    children = ok(s.dispatch("runs.show", run_id=run_id))["children"]
+    return {child["operation"] for child in children if child["operation"][0] != " "}
+
+
+def test_explain_names_all_that_the_run_then_does_and_does_none_of_it(lakes):
+    ok(lakes.dispatch("lookups.set", name="least", data=3))
+    save(lakes, LAKE, ("filter", {"expr": "id >= lookup('least')"}), write("sales.big"))
+    before = lake_files(lakes)
+    report = explained(lakes, name="p")
+    assert (
+        lake_files(lakes) == before and ok(lakes.dispatch("pipeline.runs", name="p"))["runs"] == []
+    )
+    assert report["runs_in"] == "main" and report["profiles"] == []
+    assert report["children"] == ["dataset.fetch_all", "dataset.write"]
+    assert {"pipeline.load", "lookups.get"} <= set(report["reads"])
+    assert report["writes"] == ["artifacts.link", "artifacts.register", "pipeline.record_run"]
+    res = lakes.dispatch("pipeline.run", name="p")
+    ok(res)
+    named = {*report["children"], *report["reads"], *report["writes"]}
+    done = called(lakes, res.run_id)
+    assert {"dataset.fetch_all", "dataset.write", "artifacts.link"} <= done <= named
+
+
+def test_explain_of_a_dry_run_names_no_write(lakes):
+    save(lakes, LAKE, write("sales.big"))
+    report = explained(lakes, name="p", dry_run=True)
+    assert report["children"] == ["dataset.fetch_all", "dataset.write"]
+    assert report["writes"] == []
+
+
+def test_the_plan_names_each_call_with_every_param_it_has(s):
+    """A child with one param more or less than its run would give is another call."""
+    ok(s.dispatch("storage.create", scope="work/sales", kind="lake"))
+    ok(s.dispatch("dataset.write", orders(6), table="sales.orders"))
+    ok(s.dispatch("lookups.set", name="least", data=3))
+    steps = (LAKE, ("filter", {"expr": "id >= lookup('least')"}), write("sales.big", "overwrite"))
+    save(s, *steps)
+    plan = plan_of(s, "pipeline.run", name="p")
+    given = {c.operation: dict(c.params) for c in plan.children}
+    read = {"table": "sales.orders", "to_parquet": "s1.parquet", "max_rows": None}
+    assert read.items() <= given["dataset.fetch_all"].items()
+    stored = {
+        "table": "sales.big",
+        "mode": "overwrite",
+        "parquet": "s2.parquet",
+        "classification": "internal",
+        "level_from": "step `s1` (lake)",
+        "allow_classification": None,
+        "dry_run": False,
+    }
+    assert stored.items() <= given["dataset.write"].items()
+    # its end is no write the run may make itself: the Dispatcher makes it
+    (link,) = plan.deferred
+    assert link.call.operation == "artifacts.link"
+    made = {"source": "sales.big", "type": "produced_by", "target": "run:R"}
+    assert made.items() <= link.call.params.items()
+    dry = plan_of(s, "pipeline.run", name="p", dry_run=True)
+    assert dry.deferred == ()
+
+
+def test_what_the_plan_refuses_an_explain_refuses_in_the_same_words(lakes):
+    save(lakes, LAKE, write("nolake.t"))
+    told = refused(
+        lakes.dispatch("runtimes.explain", operation="pipeline.run", params={"name": "p"}),
+        "LAKE_NOT_FOUND",
+    )
+    assert told.message == refused(lakes.dispatch("pipeline.run", name="p"), told.code).message
+
+
+# -- where it may run --------------------------------------------------------------------------
+
+
+def test_an_archived_tenant_refuses_a_run_and_a_dry_run(lakes):
+    save(lakes, LAKE, write("sales.out"))
+    before = lake_files(lakes)
+    tenant_command("tenant.archive", name="t")
+    with real_session() as s:
+        for given in (
+            {"name": "p"},
+            {"name": "p", "dry_run": True},
+            {"document": chain(LAKE), "dry_run": True},
+        ):
+            refused(s.dispatch("pipeline.run", **given), "TENANT_ARCHIVED")
+        assert ok(s.dispatch("pipeline.show", name="p"))["name"] == "p"  # it is still to read
+    assert lake_files(lakes) == before
+
+
+def test_personal_s_pipelines_are_read_in_a_tenant_and_run_only_as_a_copy(s, personal):
+    ok(personal.dispatch("storage.create", scope="work/mine", kind="lake"))
+    ok(personal.dispatch("dataset.write", orders(6), table="mine.orders"))
+    document = chain(("lake", {"table": "mine.orders"}), name="theirs")
+    ok(personal.dispatch("pipeline.save", document=document))
+    assert [p["name"] for p in ok(s.dispatch("pipeline.list"))["pipelines"]] == ["personal:theirs"]
+    shown = ok(s.dispatch("pipeline.show", name="personal:theirs"))
+    assert shown["steps"][0]["args"] == {"table": "mine.orders"}
+    for dry_run in (False, True):
+        res = s.dispatch("pipeline.run", name="personal:theirs", dry_run=dry_run)
+        error = refused(res, "PERSONAL_NOT_COPIED")
+        assert "toft.pipeline.load('personal:theirs')" in error.hint and "p.save()" in error.hint
+    refused(s.dispatch("pipeline.rename", name="personal:theirs", to="mine"), "PERSONAL_READ_ONLY")
+    ok(personal.dispatch("pipeline.run", name="theirs"))  # at home it runs
+    # and what the hint says works
+    p = s.pipeline.load("personal:theirs")
+    p.name = "theirs"
+    p.save()
+    assert ok(s.dispatch("pipeline.load", name="theirs"))["rev"] == 1
