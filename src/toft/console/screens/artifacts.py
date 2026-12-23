@@ -20,12 +20,17 @@ FILTERS = (*SHARED, "name", "exact", "text", "status", "unsorted", "broken")
 def found(asked: Asked) -> Report:
     """The first `limit` artifacts by `sort`, and whether there are more. The page asks for more by
     a larger limit, so what it shows is always one answer."""
-    limit = _limit(asked)
+    limit = limit_of(asked)
     rows = asked.read("artifacts.find", **{**asked.given, "wide": True, "limit": limit + 1})
-    return {"artifacts": rows["artifacts"][:limit], "more": len(rows["artifacts"]) > limit}
+    return limited("artifacts", rows, limit)
 
 
-def _limit(asked: Asked) -> int:
+def limited(key: str, rows: Report, limit: int) -> Report:
+    """The first `limit` of `rows`, which has one more when there are more."""
+    return {key: rows[key][:limit], "more": len(rows[key]) > limit}
+
+
+def limit_of(asked: Asked) -> int:
     given = str(asked.given.get("limit", ""))
     return min(int(given), MOST) if given.isascii() and given.isdecimal() and int(given) else 50
 
@@ -51,9 +56,9 @@ def _choices(asked: Asked, operation: str, name: str) -> list[str]:
 
 def search(asked: Asked) -> Report:
     """The best matches, each with where they matched (`**` around it)."""
-    limit = _limit(asked)
+    limit = limit_of(asked)
     rows = asked.read("artifacts.search", **{**asked.given, "wide": True, "limit": limit + 1})
-    return {"artifacts": rows["artifacts"][:limit], "more": len(rows["artifacts"]) > limit}
+    return limited("artifacts", rows, limit)
 
 
 def matches(asked: Asked) -> Report:

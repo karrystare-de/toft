@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -34,6 +35,7 @@ from toft.console.levels import Levels, LevelSession, OpenCommands, OpenSession,
 from toft.console.pages import Pages
 from toft.console.screens import ROUTES, Action, Asked, Place, Route
 from toft.console.starts import Starts
+from toft.console.tidy import Tidy
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -68,6 +70,7 @@ STATUS_OF_CODE = {
     "CONSOLE_STOPPING": 503,
     "METHOD_NOT_ALLOWED": 405,
     "BODY_TOO_LARGE": 413,
+    "CONSOLE_BUSY": 503,
 }
 LAST_ANSWERS_S = 1.0  # for the answers that are ready when the sessions are closed, to be sent
 
@@ -77,6 +80,7 @@ class Limits:
     """What one client can take of the console."""
 
     body: int = 1024 * 1024  # bytes of a request's body
+    large: int = 128 * 1024 * 1024  # of all those larger, which a document's text makes, at once
     headers: int = 32 * 1024  # and of its headers
     connections: int = 100  # at once; a browser holds six to a site
     wait_s: float = 15.0  # for a request to arrive whole, and for its answer to be read
@@ -86,6 +90,49 @@ class Limits:
 
 def _nothing() -> None:
     pass
+
+
+class Room:
+    """The memory that large requests may hold together. One that finds no room waits, in the
+    order they came, before anything of it is read."""
+
+    def __init__(self, most: int) -> None:
+        self._most = most
+        self.held = 0
+        self._asked: deque[tuple[int, asyncio.Future[None]]] = deque()
+
+    @property
+    def waiting(self) -> int:
+        return len(self._asked)
+
+    async def take(self, size: int, within_s: float) -> None:
+        """Hold `size` bytes until `give`; CONSOLE_BUSY when there is no room for so long."""
+        turn: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._asked.append((size, turn))
+        self._next()
+        try:
+            await asyncio.wait_for(turn, within_s)
+        except TimeoutError:
+            raise HandlerError(
+                ErrorCategory.RESOURCE,
+                "CONSOLE_BUSY",
+                "the console is taking other large texts, so this one was not read",
+                "Send it again in a moment.",
+            ) from None
+        finally:
+            if not turn.done() or turn.cancelled():
+                self._asked = deque(one for one in self._asked if one[1] is not turn)
+                self._next()
+
+    def give(self, size: int) -> None:
+        self.held -= size
+        self._next()
+
+    def _next(self) -> None:
+        while self._asked and self.held + self._asked[0][0] <= self._most:
+            size, turn = self._asked.popleft()
+            self.held += size
+            turn.set_result(None)
 
 
 class Console:
@@ -103,6 +150,7 @@ class Console:
         toft: str = "toft",
         limits: Limits = Limits(),  # noqa: B008  (frozen)
         routes: Sequence[Route] = ROUTES,
+        tidy: Tidy | None = None,
     ) -> None:
         self.pages, self.selected, self.limits, self.routes = pages, selected, limits, routes
         self._socket = _listen()
@@ -111,6 +159,8 @@ class Console:
         self.toft = toft  # what a command line starts with, as the owner types it
         self.levels = Levels(open_session, open_reader, open_commands, busy_s=limits.busy_s)
         self.starts = Starts(open_session)
+        self.large = Room(limits.large)
+        self.tidy = tidy  # what it does by itself once it answers
         self._open_reader = open_reader
         self.link_used: Callable[[], None] = _nothing
         self.answering: set[asyncio.Task[Any]] = set()  # the requests that have no answer yet
@@ -158,6 +208,8 @@ class Console:
             server.add_sockets([self._socket])
             try:
                 ready()
+                if self.tidy is not None:
+                    self.tidy.start()
                 await self._stopped.wait()
             finally:
                 server.stop()
@@ -177,12 +229,15 @@ class Console:
         """Close the socket and every session: `serve` does as it ends."""
         self._socket.close()
         by = time.monotonic() + self.limits.close_s
+        if self.tidy is not None:
+            self.tidy.stop()
         self.starts.stop()
         self.levels.close(self.limits.close_s)
         self.starts.closed(by)
 
     def place(self, level: str) -> Place:
-        return Place(level, self._open_reader, self.starts)
+        untidied = self.tidy.failed.get(level) if self.tidy is not None else None
+        return Place(level, self._open_reader, self.starts, untidied)
 
 
 def _listen() -> socket.socket:
@@ -274,6 +329,18 @@ NOT_JSON = _error(
     "the request's body is not a JSON object",
     "Send application/json with an object.",
 )
+HOLDS_LINK = _error(
+    ErrorCategory.INVALID_INPUT,
+    "INVALID_REQUEST",
+    "the request holds a link that lets a browser into this console, so nothing was kept",
+    "Take the link out of the text, then send it again.",
+)
+SAYS_LINK = _error(
+    ErrorCategory.CONFLICT,
+    "HOLDS_LINK",
+    "the text holds the link that lets a browser into this console, so it is not shown",
+    "Open that link: it works once, and then the text can be shown.",
+)
 
 
 @stream_request_body  # so `prepare` refuses a request before its body is read
@@ -311,14 +378,34 @@ class _Handler(RequestHandler):
             self.set_status(303)
             await self._send(b"", "text/plain")
         elif self._length() > self.console.limits.body:
-            await self._fail(TOO_LARGE)
+            await self._large(self._length())
 
     def _length(self) -> int:
         length = self.request.headers.get("Content-Length", "0")
         return int(length) if length.isdecimal() else 0  # Tornado refuses what is no number
 
+    async def _large(self, length: int) -> None:
+        """Take a body larger than `Limits.body`, for a route that may have one, once there is
+        room for it."""
+        try:
+            _, route, _ = self._route()
+        except HandlerError:
+            route = None
+        if route is None or length > route.body:
+            await self._fail(TOO_LARGE)
+            return
+        large, task = self.console.large, asyncio.current_task()
+        assert task is not None
+        try:
+            await large.take(length, self.console.limits.busy_s)
+        except HandlerError as exc:
+            await self._fail(exc)
+            return
+        task.add_done_callback(lambda _: large.give(length))  # however the request ends
+        self.request.connection.set_max_body_size(length)  # type: ignore[union-attr]
+
     def data_received(self, chunk: bytes) -> None:
-        self._body += chunk  # at most `Limits.body`: Tornado stops there
+        self._body += chunk  # at most `Limits.body`, or what `_large` took: Tornado stops there
 
     async def get(self) -> None:
         path = self.request.path
@@ -348,11 +435,15 @@ class _Handler(RequestHandler):
             await self._json(200, body)
 
     async def _asked(self) -> dict[str, Any]:
-        path, method = self.request.path, self.request.method
-        if path == API + "start":
-            if method != "GET":
+        if self.request.path == API + "start":
+            if self.request.method != "GET":
                 raise WRONG_METHOD
             return await self._start()
+        return await self._level(*self._route())
+
+    def _route(self) -> tuple[str, Route, dict[str, str]]:
+        """The level the request names, the route that takes it, and the values in its path."""
+        path, method = self.request.path, self.request.method
         if not path.startswith(LEVELS):
             raise NOT_THERE
         level, *rest = _parts(path.removeprefix(LEVELS))
@@ -361,7 +452,7 @@ class _Handler(RequestHandler):
             raise NOT_THERE
         for route, named in found:
             if route.method == method:
-                return await self._level(level, route, named)
+                return level, route, named
         raise WRONG_METHOD
 
     async def _start(self) -> dict[str, Any]:
@@ -375,7 +466,12 @@ class _Handler(RequestHandler):
         }
 
     async def _level(self, level: str, route: Route, named: dict[str, str]) -> dict[str, Any]:
-        given = self._query() if route.method == "GET" else self._fields()
+        if route.method == "GET":
+            given: dict[str, Any] = self._query()
+        elif len(self._body) > self.console.limits.body:  # the others are answered meanwhile
+            given = await asyncio.to_thread(self._fields)
+        else:
+            given = self._fields()
         _refuse_unknown(given, route.takes)
 
         def work(session: LevelSession) -> dict[str, Any]:
@@ -385,7 +481,10 @@ class _Handler(RequestHandler):
             return {**report, "warnings": [_shown(w) for w in asked.warnings]}
 
         levels = self.console.levels
-        return await (levels.ask if route.opens else levels.look)(level, work)
+        said = await (levels.ask if route.opens else levels.look)(level, work)
+        if route.exact and any(map(self.console.guard.holds_token, map(str, said.values()))):
+            raise SAYS_LINK
+        return said
 
     def _query(self) -> dict[str, str]:
         try:
@@ -416,8 +515,12 @@ class _Handler(RequestHandler):
             read = json.dumps(found)  # as it was read: a letter may be sent as its number
         except (ValueError, RecursionError):
             raise NOT_JSON from None
-        if not isinstance(found, dict) or self.console.guard.holds_token(read):
-            raise NOT_JSON  # the token would be kept with the run
+        finally:
+            self._body = bytearray()
+        if not isinstance(found, dict):
+            raise NOT_JSON
+        if self.console.guard.holds_token(read):
+            raise HOLDS_LINK  # it would be kept with the run, or in a document
         return found
 
     # -- answers --------------------------------------------------------------------------------

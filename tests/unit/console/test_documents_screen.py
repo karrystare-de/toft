@@ -1,0 +1,483 @@
+"""Screens 9 and 10, the Knowledge home and a document's page, as their pages ask for them (ticket
+111): every action is a dispatch, reading and autosaving are no run, a document's text is taken
+exactly and as large as `docs` takes it, and it stands nowhere but where documents are kept."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import socket
+import threading
+import time
+import zlib
+from typing import Any
+
+import pytest
+
+from toft import modules
+from toft.console.screens import documents
+from toft.console.server import Limits
+from toft.core.errors import ErrorCategory
+from toft.core.tenant import toft_home
+from toft.session import Session, TenantCommands
+
+from .conftest import failed
+
+ACME = "/api/levels/acme/"
+D = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
+WRITES = {"text": "a\r\nb", "base": 3, "writer": "w", "number": 4}
+
+
+# -- every request is a dispatch in its level ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("target", "calls"),
+    [
+        ("documents", [("docs.list", {"limit": 51})]),
+        (
+            "documents?kind=idea&tags=a,b&stage=designed&status=all&level=tenant&sort=title&title=q"
+            "&limit=100",
+            [("docs.list", {"kind": "idea", "tags": "a,b", "stage": "designed", "status": "all",
+                            "level": "tenant", "sort": "title", "title": "q", "limit": 101})],
+        ),
+        ("documents/words", [("docs.kinds", {}), ("docs.settings", {})]),
+        (f"documents/{D}", [("docs.show", {"doc": D})]),
+        (f"documents/{D}?from_version=2", [("docs.show", {"doc": D, "from_version": "2"})]),
+        (f"documents/{D}?unless_edit=7", [("docs.show", {"doc": D, "unless_edit": "7"})]),
+        (f"documents/{D}/versions", [("docs.versions", {"doc": D, "limit": 51})]),
+        (f"documents/{D}/versions?limit=100", [("docs.versions", {"doc": D, "limit": 101})]),
+        (f"documents/{D}/diff?a=1&b=3", [("docs.diff", {"doc": D, "a": "1", "b": "3"})]),
+    ],
+)  # fmt: skip
+def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, calls):
+    up = start(
+        {
+            "docs.list": {"documents": []},
+            "docs.versions": {"versions": []},
+            "docs.kinds": {"kinds": []},
+        }
+    )
+    assert up.browser.get(ACME + target).status == 200
+    assert up.session("acme").calls == [("read", *call) for call in calls]
+
+
+@pytest.mark.parametrize(
+    ("target", "body", "operation", "params"),
+    [
+        ("documents/new", {"title": "T", "kind": "idea", "tags": ["x"], "description": "d"},
+         "docs.new", {"title": "T", "kind": "idea", "tags": ["x"], "description": "d"}),
+        (f"documents/{D}/draft", WRITES, "docs.draft", {"id": D, **WRITES}),
+        (f"documents/{D}/save", {}, "docs.save", {"doc": D}),
+        (f"documents/{D}/save", {**WRITES, "name": "first"}, "docs.save",
+         {"doc": D, **WRITES, "name": "first"}),
+        (f"documents/{D}/save", {"from_version": 2}, "docs.save", {"doc": D, "from_version": 2}),
+        (f"documents/{D}/rename", {"to": "U"}, "docs.rename", {"doc": D, "to": "U"}),
+        (f"documents/{D}/kind", {"kind": "note"}, "docs.set_kind", {"doc": D, "kind": "note"}),
+        (f"documents/{D}/fields", {"fields": {"stage": "designed"}}, "docs.set_fields",
+         {"doc": D, "fields": {"stage": "designed"}}),
+        (f"documents/{D}/delete", {}, "docs.delete", {"doc": D}),
+        (f"documents/{D}/restore", {"as_": "U"}, "docs.restore", {"doc": D, "as_": "U"}),
+        (f"documents/{D}/archive", {}, "docs.archive", {"doc": D}),
+        (f"documents/{D}/unarchive", {}, "docs.unarchive", {"doc": D}),
+    ],
+)  # fmt: skip
+def test_what_changes_something_is_a_dispatch(start, target, body, operation, params):
+    up = start()
+    assert up.browser.post(ACME + target, body).status == 200
+    assert up.session("acme").calls == [("dispatch", operation, params)]
+
+
+def test_the_page_says_whether_there_are_more_and_asks_for_no_more_than_it_may(start):
+    rows = [{"id": str(i)} for i in range(1200)]
+    up = start({"docs.list": lambda s, limit, **p: {"documents": rows[:limit]}})
+
+    def asked(query: str) -> tuple[int, bool]:
+        said = up.browser.get(f"{ACME}documents?{query}").json()
+        return len(said["documents"]), said["more"]
+
+    assert asked("") == (50, True) and asked("limit=100") == (100, True)
+    assert asked("limit=99999") == (1000, True)
+
+
+# -- how much a request may hold -------------------------------------------------------------------
+
+
+def test_the_console_takes_the_longest_text_that_docs_takes(start):
+    """However JSON writes it: a NUL, one byte of the text, is six there."""
+    (docs,) = (spec for spec in modules.MODULES if spec.name == "docs")
+    most = docs.config_cls().max_text_bytes
+    assert most == documents.TEXT_MAX
+    got = []
+    up = start({"docs.draft": lambda s, text, **p: got.append(text) or {"kept": True}})
+    text = "\0" * most
+    assert up.browser.post(f"{ACME}documents/{D}/draft", {**WRITES, "text": text}).status == 200
+    assert got == [text]
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "runs/R1/cancel",
+        f"documents/{D}/rename",
+        f"documents/{D}/draft/more",  # no address of the console's
+        f"documents/{D}",  # which is only read
+        "commands/docs.draft",
+    ],
+)
+def test_only_what_carries_a_text_takes_a_large_request(start, target):
+    up = start()
+    reply = up.browser.ask("POST", ACME + target, b"", content_length=str(2 * 1024 * 1024))
+    assert reply.status == 413 and reply.error["code"] == "BODY_TOO_LARGE"
+    assert up.calls == []
+
+
+def test_what_no_text_needs_is_refused_before_it_is_read(start):
+    up = start()
+    target = f"{ACME}documents/{D}/draft"
+    reply = up.browser.ask("POST", target, b"", content_length=str(documents.BODY + 1))
+    assert reply.status == 413
+    reply = up.browser.ask("POST", target, b"", content_length=str(10**12), cookie="no=1")
+    assert reply.status == 403  # and who may not ask is told so first
+    assert up.calls == []
+
+
+def _sending(up, length: int, sent: bytes = b"{") -> socket.socket:
+    """A connection whose request of `length` bytes has begun, and goes on when the test says."""
+    con = socket.create_connection(("127.0.0.1", up.console.port), timeout=30)
+    con.sendall(
+        f"POST {ACME}documents/{D}/draft HTTP/1.1\r\nHost: {up.console.host}\r\n"
+        f"Cookie: {up.browser.cookie}\r\nOrigin: {up.console.origin}\r\n"
+        f"Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n".encode()
+        + sent
+    )
+    return con
+
+
+def _draft(text: str) -> bytes:
+    return json.dumps({**WRITES, "text": text}).encode()
+
+
+def test_large_requests_wait_for_their_turn_so_that_many_never_fill_the_memory(start):
+    mb = 1024 * 1024
+    up = start(limits=Limits(large=5 * mb))
+    first = _sending(up, 3 * mb)
+    _until(lambda: up.console.large.held == 3 * mb)
+    done: list[int] = []
+    second = threading.Thread(
+        target=lambda: done.append(
+            up.browser.ask("POST", f"{ACME}documents/{D}/draft", _draft("x" * 3 * mb)).status
+        )
+    )
+    second.start()
+    _until(lambda: up.console.large.waiting == 1)
+    assert up.browser.post(f"{ACME}documents/{D}/draft", WRITES).status == 200  # a small one: now
+    assert done == [] and up.console.large.held == 3 * mb
+    first.close()  # it went away, and leaves its room
+    second.join(30)
+    assert done == [200]
+    _until(lambda: up.console.large.held == 0)
+
+
+def test_a_large_request_that_waits_too_long_is_told_to_come_again(start):
+    mb = 1024 * 1024
+    up = start(limits=Limits(large=3 * mb, busy_s=0.2))
+    with _sending(up, 3 * mb):
+        _until(lambda: up.console.large.held == 3 * mb)
+        reply = up.browser.ask(
+            "POST", f"{ACME}documents/{D}/draft", b"", content_length=str(2 * mb)
+        )
+        assert (reply.status, reply.error["code"]) == (503, "CONSOLE_BUSY")
+    _until(lambda: up.console.large.held == 0 and up.console.large.waiting == 0)
+    assert up.browser.ask("POST", f"{ACME}documents/{D}/draft", _draft("x" * 2 * mb)).status == 200
+
+
+def test_a_large_request_says_how_large_it_is(start):
+    """A browser always does; one that does not is held to what any other request is."""
+    up = start()
+    body = _draft("x" * 2_000_000)
+    con = http.client.HTTPConnection("127.0.0.1", up.console.port, timeout=30)
+    headers = {"Cookie": up.browser.cookie, "Origin": up.console.origin,
+               "Content-Type": "application/json", "Host": up.console.host}  # fmt: skip
+    with pytest.raises((OSError, http.client.HTTPException, AssertionError)):
+        con.request("POST", f"{ACME}documents/{D}/draft", iter([body[:10], body[10:]]), headers,
+                    encode_chunked=True)  # fmt: skip
+        assert con.getresponse().status == 200
+    con.close()
+    assert up.calls == []
+
+
+def _until(true) -> None:
+    by = time.monotonic() + 30
+    while not true():
+        assert time.monotonic() < by, "it did not come to be"
+        time.sleep(0.01)
+
+
+def test_a_text_that_holds_the_consoles_link_says_what_is_wrong_with_it(start):
+    """It lets a browser in, so it is kept nowhere, a document included."""
+    up = start()
+    reply = up.browser.post(f"{ACME}documents/{D}/draft", {**WRITES, "text": up.console.link})
+    assert reply.status == 400 and "link" in reply.error["message"] and reply.error["hint"]
+    assert up.calls == []
+
+
+# -- over toft's own sessions ----------------------------------------------------------------------
+
+
+def ok(reply) -> dict[str, Any]:
+    assert reply.status == 200, reply.text
+    return reply.json()
+
+
+def refused(reply, code: str) -> dict[str, Any]:
+    assert reply.status != 200 and reply.error["code"] == code, reply.text
+    assert reply.error["hint"]
+    return reply.error
+
+
+def new(real, title: str = "Plan", level: str = "acme", **fields: Any) -> dict[str, Any]:
+    return ok(real.post(f"/api/levels/{level}/documents/new", {"title": title, **fields}))
+
+
+def show(real, id_: str, level: str = "acme", query: str = "") -> dict[str, Any]:
+    return ok(real.get(f"/api/levels/{level}/documents/{id_}{query}"))
+
+
+def history(level: str) -> list[dict[str, Any]]:
+    with Session(level, record=False, runs=False) as s:
+        return s.dispatch("runs.list", all=True, limit=1000).report["runs"]
+
+
+ODD = {
+    "line ends": "a\r\nb\nc\rd\r\n",
+    "none at the end": "a\nb",
+    "blank": "",
+    "spaces and tabs": "\t a  \n   \n\n\n",
+    "a BOM": "\ufeff# x\n",
+    "control characters": "a\0b\x01\x0b\x0c\x1b[0m\x7f\u0085\u2028\u2029\n",
+    "letters of every kind": "🙂👩‍👩‍👧 e\u0301 é שלום \u202eabc\u202c مرحبا\n",
+    "none": "none",
+    "@last": "@last",
+    "-": "-",
+    "JSON": '{"a": [1, null]}',
+    "a secret's shape": "password=hunter2 postgresql://u:p@h/db\n",
+}
+
+
+@pytest.mark.parametrize("text", ODD.values(), ids=ODD.keys())
+def test_a_text_comes_back_as_it_was_sent(real, text):
+    made = new(real)
+    at = f"{ACME}documents/{made['id']}"
+    ok(real.post(f"{at}/draft", {"text": text, "base": made["edit"], "writer": "w", "number": 1}))
+    assert show(real, made["id"])["text"] == text
+    ok(real.post(f"{at}/save"))
+    assert show(real, made["id"])["text"] == text
+    assert new(real, "Another", text=text)["bytes"] == len(text.encode())
+
+
+def test_loading_and_autosaving_are_no_run_and_a_version_is_one(real):
+    made = new(real)
+    at = f"{ACME}documents/{made['id']}"
+    before = len(history("acme"))
+    said = ok(real.post(f"{at}/draft", {**WRITES, "base": made["edit"]}))
+    assert said["kept"] and said["draft"]
+    refused(real.post(f"{at}/draft", {**WRITES, "writer": "other", "text": "b"}), "DRAFT_STALE")
+    for target in ("", "/versions", "/diff?a=1&b=1", "?from_version=1"):
+        ok(real.get(at + target))
+    ok(real.get(f"{ACME}documents"))
+    ok(real.get(f"{ACME}documents/words"))
+    assert len(history("acme")) == before
+    assert ok(real.post(f"{at}/save"))["version"] == 2
+    with Session("acme", record=False, runs=False) as s:  # its own calls are under it
+        assert s.dispatch("runs.list", limit=1).report["runs"][0]["operation"] == "docs.save"
+
+
+def test_a_text_that_was_not_changed_is_not_sent_again(real):
+    made = new(real, text="a")
+    said = show(real, made["id"], query=f"?unless_edit={made['edit']}")
+    assert said["text"] is None and said["edit"] == made["edit"] and said["title"] == "Plan"
+    assert show(real, made["id"], query=f"?unless_edit={made['edit'] - 1}")["text"] == "a"
+
+
+def test_personals_documents_are_read_only_in_a_tenant(real):
+    made = new(real, level="personal", text="mine")
+    (row,) = ok(real.get(f"{ACME}documents"))["documents"]
+    said = show(real, row["id"])
+    assert said["read_only"] and said["text"] == "mine" and said["level"] == "personal"
+    at = f"{ACME}documents/{row['id']}"
+    for change, body in (
+        ("draft", {**WRITES, "base": made["edit"]}),
+        ("save", {"text": "theirs"}),
+        ("rename", {"to": "x"}),
+        ("kind", {"kind": "idea"}),
+        ("delete", {}),
+        ("archive", {}),
+    ):
+        refused(real.post(f"{at}/{change}", body), "PERSONAL_READ_ONLY")
+    assert show(real, made["id"], "personal")["text"] == "mine"
+
+
+def test_one_tenants_documents_are_not_told_to_another(real):
+    made = new(real, "Plan of acme", text="secret of acme")
+    for target in ("documents?status=all", "documents?title=acme", "search?text=acme&part=true"):
+        assert "of acme" not in real.get(f"/api/levels/beta/{target}").text
+    refused(real.get(f"/api/levels/beta/documents/{made['id']}"), "DOCUMENT_NOT_FOUND")
+
+
+def test_an_archived_tenants_documents_are_read_and_not_changed(real):
+    made = new(real, text="kept")
+    with TenantCommands() as commands:
+        commands.dispatch("tenant.archive", name="acme").raise_for_error()
+    said = show(real, made["id"])
+    assert said["text"] == "kept"
+    at = f"{ACME}documents/{made['id']}"
+    refused(real.post(f"{at}/draft", {**WRITES, "base": made["edit"]}), "TENANT_ARCHIVED")
+    refused(real.post(f"{ACME}documents/new", {"title": "x"}), "TENANT_ARCHIVED")
+    assert show(real, made["id"])["text"] == "kept"
+
+
+def test_a_documents_text_is_kept_where_documents_are_and_nowhere_else(real):
+    """Not in an error, run history, a log, or another catalog."""
+    marker = "zebra-crossing-7Q"
+    made = new(real, text=f"{marker} first")
+    at = f"{ACME}documents/{made['id']}"
+    said = ok(real.post(f"{at}/draft", {**WRITES, "text": f"{marker} 2", "base": made["edit"]}))
+    replies = [
+        real.post(f"{at}/draft", {**WRITES, "text": f"{marker} 3", "writer": "x"}),
+        real.post(f"{at}/draft", {"text": [marker], "base": 1, "writer": "x", "number": 1}),
+        real.post(f"{at}/draft", {marker: 1}),
+        real.post(f"{at}/draft", {**WRITES, "text": f"{marker} \ud800"}),
+        real.post(f"{at}/save", {"text": f"{marker} 4", "base": said["edit"] - 1}),
+        real.post(f"{at}/save", {"text": f"{marker} 5", "base": marker}),
+    ]
+    assert all(r.status != 200 and marker not in r.text for r in replies), [r.text for r in replies]
+    ok(real.post(f"{at}/save", {"text": f"{marker} 6"}))
+    holding = {
+        path.relative_to(toft_home()).as_posix()
+        for path in toft_home().rglob("*")
+        # the lock of a session that is open, which holds nothing, lets nobody read it
+        if path.is_file() and path.suffix != ".lock" and marker.encode() in path.read_bytes()
+    }
+    assert holding and all("/catalogs/docs.sqlite" in path for path in holding), holding
+
+
+def test_a_refused_call_says_why_and_leaves_the_text(start):
+    said = failed("docs.draft", "DRAFT_STALE", ErrorCategory.CONFLICT, "edited since")
+    up = start({"docs.draft": said})
+    reply = up.browser.post(f"{ACME}documents/{D}/draft", WRITES)
+    assert (reply.status, reply.error["code"]) == (409, "DRAFT_STALE")
+
+
+# -- a text that another one came before, and one a page leaves as it closes -----------------------
+
+
+def versions(real, id_: str) -> list[str]:
+    """The texts of a document's versions, the first one first."""
+    rows = ok(real.get(f"{ACME}documents/{id_}/versions"))["versions"]
+    return [show(real, id_, query=f"?from_version={r['version']}")["text"] for r in rows][::-1]
+
+
+def test_a_text_kept_aside_is_a_version_and_the_documents_text_stays(real):
+    made = new(real, text="one")
+    at = f"{ACME}documents/{made['id']}"
+    aside = ok(real.post(f"{at}/aside", {"text": "mine"}))
+    assert (aside["mine"], aside["theirs"]) == (2, 3)
+    ok(real.post(f"{at}/draft", {**WRITES, "text": "their draft", "base": aside["edit"]}))
+    aside = ok(real.post(f"{at}/aside", {"text": "mine again"}))
+    assert (aside["mine"], aside["theirs"]) == (5, 6)
+    now = show(real, made["id"])
+    assert (now["text"], now["edit"], now["draft"]) == ("their draft", aside["edit"], False)
+    assert versions(real, made["id"]) == [
+        "one", "mine", "one", "their draft", "mine again", "their draft"
+    ]  # fmt: skip
+
+
+def test_a_text_kept_aside_that_is_the_documents_own_adds_nothing(real):
+    made = new(real, text="one")
+    said = ok(real.post(f"{ACME}documents/{made['id']}/aside", {"text": "one"}))
+    assert said["mine"] == said["theirs"] == 1
+    assert versions(real, made["id"]) == ["one"]
+
+
+def left(real, id_: str, **body: Any) -> dict[str, Any]:
+    return ok(real.post(f"{ACME}documents/{id_}/left", {"writer": "w", "number": 9, **body}))
+
+
+def test_a_page_that_closes_leaves_its_text_as_a_version(real):
+    made = new(real, text="one")
+    assert left(real, made["id"], text="two", base=made["edit"])["kept"] == "latest"
+    assert versions(real, made["id"]) == ["one", "two"]
+    said = show(real, made["id"])
+    ok(real.post(f"{ACME}documents/{made['id']}/draft",
+                 {"text": "three", "base": said["edit"], "writer": "w", "number": 10}))  # fmt: skip
+    assert left(real, made["id"])["kept"] == "latest"  # nothing typed since its draft
+    assert versions(real, made["id"]) == ["one", "two", "three"]
+    assert left(real, made["id"])["kept"] == "latest"  # and nothing to keep at all
+    assert versions(real, made["id"]) == ["one", "two", "three"]
+
+
+def test_a_page_that_closes_never_takes_the_place_of_a_text_it_did_not_see(real):
+    made = new(real, text="one")
+    ok(real.post(f"{ACME}documents/{made['id']}/save", {"text": "theirs"}))
+    assert left(real, made["id"], text="mine", base=made["edit"])["kept"] == "aside"
+    assert show(real, made["id"])["text"] == "theirs"
+    assert versions(real, made["id"]) == ["one", "theirs", "mine", "theirs"]
+
+
+def splice(was: str, start: int, end: int, insert: str) -> dict[str, Any]:
+    """What a page sends of a long text: which one it changed, and how. A page counts a letter
+    outside the first 65,536 as two."""
+    raw = was.encode("utf-16-le")
+    return {"length": len(raw) // 2, "sum": zlib.crc32(raw), "from": start, "to": end,
+            "insert": insert}  # fmt: skip
+
+
+def test_a_page_that_closes_sends_only_what_changed_of_a_long_text(real):
+    long = "🙂 é\r\n" * 400_000
+    made = new(real, text=long)
+    at = f"{ACME}documents/{made['id']}"
+    piece = splice(long, 3, 4, "and more 🙂")
+    assert left(real, made["id"], pieces=[piece])["kept"] == "latest"
+    assert show(real, made["id"])["text"] == long[:2] + "and more 🙂" + long[3:]
+    # of two it may have been made from, the one there is: a draft on its way may have come or not
+    now = show(real, made["id"])
+    ok(real.post(f"{at}/draft", {"text": "short", "base": now["edit"], "writer": "w",
+                                 "number": 10}))  # fmt: skip
+    pieces = [splice(now["text"], 0, 0, "x"), splice("short", 5, 5, "er")]
+    assert left(real, made["id"], pieces=pieces, number=11)["kept"] == "latest"
+    assert show(real, made["id"])["text"] == "shorter"
+    # and of neither: nobody can tell what the text was, so nothing is made up
+    refused(real.post(f"{at}/left", {"pieces": pieces, "writer": "w", "number": 12}), "DRAFT_STALE")
+    assert show(real, made["id"])["text"] == "shorter"
+
+
+@pytest.mark.parametrize(
+    "piece",
+    [
+        {}, "x", {"length": "5"}, {"sum": None}, {"from": -1}, {"from": 4, "to": 2}, {"to": 99},
+        {"insert": 5}, {"insert": "\ud83d"}, {"from": 1.5}, {"from": True},
+    ],
+    ids=str,
+)  # fmt: skip
+def test_a_piece_that_makes_no_sense_changes_nothing(real, piece):
+    made = new(real, text="short")
+    if isinstance(piece, dict) and piece:
+        piece = {**splice("short", 0, 0, "x"), **piece}
+    reply = real.post(
+        f"{ACME}documents/{made['id']}/left", {"pieces": [piece], "writer": "w", "number": 1}
+    )
+    assert reply.status in (400, 409), reply.text
+    assert show(real, made["id"])["text"] == "short"
+
+
+def test_a_document_that_holds_the_consoles_link_is_not_shown_with_another_text(real):
+    """What a browser would come in by is taken out of every answer, and the page would send the
+    text back without it: it is not opened. The link works once, so it is opened a moment later."""
+    made = new(real)
+    with Session("acme", opened_by="script") as s:
+        s.dispatch("docs.save", doc=made["id"], text=f"see {real.console.link}").raise_for_error()
+    link = real.console.link
+    refused(real.get(f"{ACME}documents/{made['id']}"), "HOLDS_LINK")
+    real.enter()
+    assert show(real, made["id"])["text"] == f"see {link}"

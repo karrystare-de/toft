@@ -1,0 +1,190 @@
+"""Screens 9 and 10: the Knowledge home, a level's documents and their trash, and a document's
+page, which reads and writes one.
+
+A document's text comes from its own answer (`docs.show`), exactly as it is kept, and goes back in
+a request that may be as large as the longest text `docs` takes.
+
+No text that was typed is given up for another. One that `docs` refuses, since another came before
+it (DRAFT_STALE), is kept `aside`: a version of its own, under the text the document has. A page
+that closes gets no answer it could show, so what it leaves (`left`) is put there at once."""
+
+from __future__ import annotations
+
+import zlib
+from collections.abc import Mapping
+from typing import Any
+
+from toft.console.screens.artifacts import limit_of, limited
+from toft.console.screens.base import Action, Asked, Report, Route
+from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
+
+TEXT_MAX = 10_000_000  # bytes of UTF-8 a document holds (`DocsConfig`)
+# of a request that carries one: JSON writes a control character, one byte, as six
+BODY = 6 * TEXT_MAX + 64 * 1024
+WRITING = ("text", "base", "writer", "number")
+ASIDE = "Kept aside"  # the name of a version whose text another one came before
+
+
+def found(asked: Asked) -> Report:
+    """The first `limit` documents, and whether there are more, as the artifacts' list."""
+    limit = limit_of(asked)
+    rows = asked.read("docs.list", **{**asked.given, "limit": limit + 1})
+    if asked.given.get("status") == "trashed" and (why := asked.untidied) is not None:
+        asked.warnings.append(
+            Issue(
+                "TRASH_NOT_EMPTIED",
+                "documents whose 30 days here are over were not deleted as the console started "
+                f"({why.code}: {why.message})",
+                f"{why.hint or ''} Then delete them: toft docs gc".strip(),
+            )
+        )
+    return limited("documents", rows, limit)
+
+
+def words(asked: Asked) -> Report:
+    """The kinds there are, each with its fields, and what the page edits by."""
+    return {
+        "kinds": asked.read("docs.kinds").get("kinds", []),
+        "settings": asked.read("docs.settings"),
+    }
+
+
+def document(asked: Asked) -> Report:
+    return asked.read("docs.show", doc=asked.path["id"], **asked.given)
+
+
+def versions(asked: Asked) -> Report:
+    limit = limit_of(asked)
+    rows = asked.read("docs.versions", doc=asked.path["id"], limit=limit + 1)
+    return limited("versions", rows, limit)
+
+
+def diff(asked: Asked) -> Report:
+    return asked.read("docs.diff", doc=asked.path["id"], **asked.given)
+
+
+def new(asked: Action) -> Report:
+    return asked.do("docs.new", **asked.given)
+
+
+def draft(asked: Action) -> Report:
+    return asked.do("docs.draft", id=asked.path["id"], **asked.given)
+
+
+def aside(asked: Action) -> Report:
+    """Keep a text as a version, and then the one the document had as the last again."""
+    now = asked.read("docs.show", doc=asked.path["id"])
+    return _aside(asked, str(asked.given.get("text", "")), now)
+
+
+def _aside(asked: Action, text: str, now: Report) -> Report:
+    if text == now["text"]:
+        return {"mine": now["latest"], "theirs": now["latest"], "edit": now["edit"]}
+    id_ = asked.path["id"]
+    mine = asked.do("docs.save", doc=id_, text=text, name=ASIDE)["version"]
+    # what it had is the version before, also when that was a draft: a save keeps one first
+    theirs = asked.do("docs.save", doc=id_, from_version=mine - 1)
+    return {"mine": mine, "theirs": theirs["version"], "edit": theirs["edit"]}
+
+
+def left(asked: Action) -> Report:
+    """Keep what a page leaves as it closes as a version: the `text` it had, or of one too long to
+    send then, the `pieces` that make it of the text there is; without either, the draft."""
+    id_, given = asked.path["id"], dict(asked.given)
+    pieces, text = given.pop("pieces", None), given.pop("text", None)
+    if pieces is not None or text is not None:
+        now = asked.read("docs.show", doc=id_)
+        if pieces is not None:
+            text, given["base"] = _whole(now["text"], pieces), now["edit"]
+        if not _drafted(asked, {**given, "text": text}):
+            _aside(asked, str(text), now)
+            return {"kept": "aside"}
+    asked.do("docs.save", doc=id_)
+    return {"kept": "latest"}
+
+
+def _drafted(asked: Action, writing: Mapping[str, Any]) -> bool:
+    """Whether the document took the text; False when another one came before it."""
+    try:
+        return bool(asked.do("docs.draft", id=asked.path["id"], **writing)["kept"])
+    except HandlerError as exc:
+        if exc.code != "DRAFT_STALE":
+            raise
+        return False
+
+
+def _whole(text: str, pieces: Any) -> str:
+    """The text a page had, from the one the document has: the first of `pieces` that was made
+    from that. Its places count as JavaScript does, in UTF-16."""
+    raw = text.encode("utf-16-le")
+    try:
+        found = [_spliced(raw, piece) for piece in pieces if _made_from(raw, piece)]
+    except (KeyError, TypeError, ValueError, AttributeError):  # also half of a character
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_REQUEST",
+            "a piece of a text is not one the console can put in",
+            "Reload the page: it may be older than the console.",
+        ) from None
+    if not found:
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "DRAFT_STALE",
+            "the document was changed elsewhere, and only a piece of this text was sent",
+            "See what the document holds: toft docs versions, toft docs show.",
+        )
+    return found[0]
+
+
+def _made_from(raw: bytes, piece: Mapping[str, Any]) -> bool:
+    return (piece["length"] * 2, piece["sum"]) == (len(raw), zlib.crc32(raw))
+
+
+def _spliced(raw: bytes, piece: Mapping[str, Any]) -> str:
+    start, end = 2 * piece["from"], 2 * piece["to"]
+    if not 0 <= start <= end <= len(raw):
+        raise ValueError
+    return (raw[:start] + piece["insert"].encode("utf-16-le") + raw[end:]).decode("utf-16-le")
+
+
+def _changing(operation: str, takes: tuple[str, ...] = (), body: int = 0) -> Route:
+    """A POST that changes the document its path names, by the operation of that name."""
+
+    def answer(asked: Action) -> Report:
+        return asked.do(f"docs.{operation}", doc=asked.path["id"], **asked.given)
+
+    path = f"documents/{{id}}/{operation.removeprefix('set_')}"
+    return Route("POST", path, answer, takes=takes, body=body)
+
+
+ROUTES = (
+    Route(
+        "GET",
+        "documents",
+        found,
+        takes=("kind", "title", "tags", "stage", "status", "level", "sort", "limit"),
+    ),
+    Route("GET", "documents/words", words),
+    Route("GET", "documents/{id}", document, takes=("from_version", "unless_edit"), exact=True),
+    Route("GET", "documents/{id}/versions", versions, takes=("limit",)),
+    Route("GET", "documents/{id}/diff", diff, takes=("a", "b", "context")),
+    Route(
+        "POST",
+        "documents/new",
+        new,
+        takes=("title", "kind", "text", "tags", "description"),
+        body=BODY,
+    ),
+    Route("POST", "documents/{id}/draft", draft, takes=WRITING, body=BODY),
+    Route("POST", "documents/{id}/aside", aside, takes=("text",), body=BODY),
+    Route("POST", "documents/{id}/left", left, takes=("pieces", *WRITING), body=BODY),
+    _changing("save", ("name", "from_version", *WRITING), BODY),
+    _changing("rename", ("to",)),
+    _changing("set_kind", ("kind",)),
+    _changing("set_fields", ("fields",)),
+    _changing("delete"),
+    _changing("restore", ("as_",)),
+    _changing("archive"),
+    _changing("unarchive"),
+)

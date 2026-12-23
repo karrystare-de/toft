@@ -19,7 +19,7 @@ from toft.console.pages import Pages
 from toft.console.server import Console, Limits
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext, toft_home
-from toft.session import current_session
+from toft.session import TenantCommands, current_session
 from toft.sessions import catalog as sessions_catalog
 
 from .conftest import PAGES, START_S, FakeSession, failed
@@ -313,3 +313,20 @@ def test_pages_come_from_a_folder_read_once(web):
     pages = Pages.read(web)
     assert pages.files["/assets/app-1.js"] == (b"export {}", "text/javascript")
     assert set(pages.files) == {"/index.html", "/assets/app-1.js"}
+
+
+def test_a_tenant_archived_while_the_console_runs_is_read_only_at_once_and_back_again(real):
+    """Its session was opened when it was not, and goes by what it found then."""
+    at = "/api/levels/acme/"
+
+    def status(change: str) -> None:
+        with TenantCommands() as commands:
+            commands.dispatch(f"tenant.{change}", name="acme").raise_for_error()
+
+    assert real.post(f"{at}documents/new", {"title": "one"}).status == 200
+    status("archive")
+    assert real.post(f"{at}documents/new", {"title": "two"}).error["code"] == "TENANT_ARCHIVED"
+    (one,) = real.get(f"{at}documents").json()["documents"]
+    assert real.get(f"{at}documents/{one['id']}").json()["read_only"] is True
+    status("unarchive")
+    assert real.post(f"{at}documents/new", {"title": "two"}).status == 200

@@ -30,6 +30,7 @@ class Place:
     level: str
     open_reader: OpenSession
     starts: Starts
+    untidied: Issue | None = None  # why `docs.gc` failed here as the console started
 
 
 @dataclass
@@ -66,6 +67,10 @@ class Asked:
         """A call a page of this level started (`Action.start`)."""
         return self._place.starts.of(self._place.level, started_id)
 
+    @property
+    def untidied(self) -> Issue | None:
+        return self._place.untidied
+
     def _report(self, result: ExecutionResult) -> Report:
         self.warnings += result.raise_for_error().warnings
         return dict(result.report)
@@ -92,13 +97,17 @@ class Route:
     POST's JSON fields). Any other name is refused.
 
     A GET that `opens` nothing is answered without a session of the level's own while it has
-    none: what Global asks of every level."""
+    none: what Global asks of every level. A POST that carries a text may be larger than any
+    other request: `body` is how many bytes. A GET that is `exact` says a text that the page sends
+    back, so it is refused where another answer has the console's link taken out of it."""
 
     method: Literal["GET", "POST"]
     path: str
     answer: Callable[[Any], Report]
     takes: tuple[str, ...] = ()
     opens: bool = True
+    body: int = 0
+    exact: bool = False
 
     def match(self, parts: list[str]) -> dict[str, str] | None:
         """The values of the path's `{name}` parts, when `parts` is this route's path."""

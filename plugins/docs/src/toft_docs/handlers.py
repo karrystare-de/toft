@@ -175,11 +175,14 @@ class Show(DocsRead):
         found = documents.named(p.doc)
         found.whole  # noqa: B018 - one made halfway has no text, and says why
         with reading(documents, found) as catalog:
-            now = catalog.current(found.id)
-            if now is None:  # deleted for good just now
-                raise documents.not_found("", personal=found.personal)
-            row, version = now.row, p.from_version
-            text = now.text if version is None else text_of(catalog, found, version)
+            row, version = found.whole, p.from_version
+            text: str | None = None
+            if p.unless_edit != row.edit:
+                now = catalog.current(found.id)
+                if now is None:  # deleted for good just now
+                    raise documents.not_found("", personal=found.personal)
+                row = now.row
+                text = now.text if version is None else text_of(catalog, found, version)
             if version is None and row.draft_at is None:
                 version = row.latest
             count = catalog.count(found.id)

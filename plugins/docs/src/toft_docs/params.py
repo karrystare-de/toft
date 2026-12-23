@@ -152,6 +152,20 @@ class ShowParams(DocParams):
         default=None,
         metadata={"help": "The text of version N (default: the draft, or the last version)."},
     )
+    unless_edit: int | None = field(
+        default=None,
+        metadata={
+            "help": "Leave the text out while the document is still this `edit`, as show, draft "
+            "and save gave it: for a page that asks again and again."
+        },
+    )
+
+    def __post_init__(self) -> None:
+        if self.from_version is not None and self.unless_edit is not None:
+            raise invalid(
+                "`unless_edit` is of the text there is now, and `from_version` asks for another",
+                "Pass one of them, or none.",
+            )
 
 
 @dataclass(frozen=True, kw_only=True)
