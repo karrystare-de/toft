@@ -14,10 +14,10 @@ value (1.5 into int64 is 1, a number into text is text).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING
 
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -216,6 +216,45 @@ def repeated_names(fields: Iterable[pa.Field], path: str = "") -> list[str]:
     return said
 
 
+def key_columns(
+    table: str, keys: Sequence[str], given: pa.Schema, current: pa.Schema | None
+) -> tuple[str, ...]:
+    """The columns a merge's `keys` name, in whatever case, as the new rows (`given`) have them.
+    INVALID_PARAMS for one that the rows or the table (`current`; None: there is none yet)
+    lack, for one named twice, and for one of lists, maps or structs, which have no equal that
+    both the merge and its contract's test would find."""
+    import pyarrow as pa
+
+    columns = {field.name.lower(): field for field in given}
+    for schema, side in ((given, "the new rows have"), (current, f"{table} has")):
+        names = [] if schema is None else schema.names
+        lower = {name.lower() for name in names}
+        if schema is not None and (missing := [k for k in keys if k.lower() not in lower]):
+            near = "".join(f"{did_you_mean(key, names)} " for key in missing).lstrip()
+            raise _bad_keys(
+                f"names what is not among the columns {side}: {', '.join(missing)}",
+                f"{near}`keys` are columns of both the new rows and the table; {side}: "
+                f"{', '.join(names)}.",
+            )
+    found = [columns[key.lower()] for key in keys]
+    names = [field.name for field in found]
+    if twice := [name for name in dict.fromkeys(names) if names.count(name) > 1]:
+        raise _bad_keys(
+            f"names a column twice: {', '.join(twice)}",
+            "Name each column in `keys` once; its case does not matter.",
+        )
+    if nested := [f"{f.name} ({f.type})" for f in found if pa.types.is_nested(stored(f.type))]:
+        raise _bad_keys(
+            f"names a column whose values are not single ones: {', '.join(nested)}",
+            "Name columns of numbers, text, dates and the like in `keys`.",
+        )
+    return tuple(names)
+
+
+def _bad_keys(problem: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", f"`keys` {problem}", hint)
+
+
 def _structs(type_: pa.DataType) -> Iterator[pa.StructType]:
     """The struct `type_` is, or the first ones it holds in lists, maps and dictionaries."""
     import pyarrow as pa
@@ -344,9 +383,19 @@ class Fit:
 
     A column of a type Delta has none for is TYPE_NOT_IN_DELTA, here, before a row is read;
     so is a cast pyarrow has no kernel for. No error holds a value: pyarrow's message does, so
-    it is never used."""
+    it is never used.
 
-    def __init__(self, table: str, given: pa.Schema, current: pa.Schema | None) -> None:
+    `partitions` are the columns another tool partitioned the table by. Delta keeps their values
+    as text, with none for an empty one: it is made the null it becomes, so that a contract and
+    a merge's keys see that too. Bytes can't be kept so: BINARY_PARTITION."""
+
+    def __init__(
+        self,
+        table: str,
+        given: pa.Schema,
+        current: pa.Schema | None,
+        partitions: Collection[str] = (),
+    ) -> None:
         import pyarrow as pa
 
         unheld = [(field.name, field.type) for field in given if not held(stored(field.type))]
@@ -359,6 +408,10 @@ class Fit:
         ]
         self.schema: pa.Schema = pa.schema(fields, metadata=given.metadata)
         self.table = table
+        parts = [field for field in fields if field.name in partitions]
+        if binary := [field.name for field in parts if pa.types.is_binary(field.type)]:
+            raise _binary_partition(table, binary)
+        self.no_empty = {field.name for field in parts if pa.types.is_string(field.type)}
         self.own = current is None  # the rows' own schema is the table's
         required = _required(given if current is None else current)
         self.required: tuple[tuple[str, ...], ...] = tuple(sorted(required))
@@ -378,12 +431,27 @@ class Fit:
         import pyarrow as pa
 
         self.require(batch, every=False)
-        if batch.schema.equals(self.schema):
-            return batch
+        if not batch.schema.equals(self.schema):
+            columns = [
+                self.column(field.name, values, to.type)
+                for values, field, to in zip(batch.columns, batch.schema, self.schema, strict=True)
+            ]
+            batch = pa.RecordBatch.from_arrays(columns, schema=self.schema)
+        return self._with_nulls(batch) if self.no_empty else batch
+
+    def _with_nulls(self, batch: pa.RecordBatch) -> pa.RecordBatch:
+        """`batch` with a null for each empty text in a partition column."""
+        import pyarrow as pa
+        import pyarrow.compute as pc
+
         columns = [
-            self.column(field.name, values, to.type)
-            for values, field, to in zip(batch.columns, batch.schema, self.schema, strict=True)
+            pc.if_else(pc.equal(values, ""), pa.scalar(None, values.type), values)
+            if name in self.no_empty
+            else values
+            for name, values in zip(batch.schema.names, batch.columns, strict=True)
         ]
+        # of no schema, which could require the column: then it is refused by its name
+        self.require(pa.RecordBatch.from_arrays(columns, self.schema.names), every=False)
         return pa.RecordBatch.from_arrays(columns, schema=self.schema)
 
     def column(self, name: str, values: pa.Array, to: pa.DataType) -> pa.Array:
@@ -433,6 +501,18 @@ def _does_not_fit(table: str, column: str, given: pa.DataType, to: pa.DataType) 
         f"a value in {column} ({given}) doesn't fit {table}'s {to} column; nothing was written",
         "Write it as a wider type (for a file, its `types` option), or replace the table with "
         "--mode overwrite.",
+    )
+
+
+def _binary_partition(table: str, columns: list[str]) -> HandlerError:
+    named = ", ".join(columns)
+    return HandlerError(
+        ErrorCategory.UNSUPPORTED,
+        "BINARY_PARTITION",
+        f"{table} is partitioned by {named}, of bytes: Delta would keep them as text, and other "
+        "bytes would be read back; nothing was written",
+        f"Write {named} as text (hex, say) with --mode overwrite, which keeps the partitions; "
+        "or write a new table: toft partitions none.",
     )
 
 

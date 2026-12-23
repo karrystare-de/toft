@@ -8,7 +8,7 @@ first runtime call makes the `default` runtime and installs both features, and t
 runs the `dataset.write` child there, which writes the second table and has main register it
 once the job is done. The second table then gets a contract, which the next such write breaks in
 the runtime, and the doctor opens every table there. Last, another process sets that contract
-while such a job starts, or writes: never both go through."""
+as such a job starts, writes or has ended: no job commits under a contract it did not test."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -113,38 +114,61 @@ class World:
 
 @dataclass
 class Contested:
-    """A job's result, what another process's contract got meanwhile, and the table's version
-    before and after both."""
+    """A job's result, what another process's contract got meanwhile, the table's version
+    before and after both, and when each was done, by the files it makes: the table's newest
+    commit, and the contract's stamp, which comes before any write reads the new rules."""
 
     job: ExecutionResult
     contract: list[list[str]]
     versions: tuple[int, int]
+    committed: int
+    stamped: int
 
 
-def contest(s: Session, other: Other, rules: Any, *, writing: bool) -> Contested:
-    """A job that writes sales.copy, while `other` sets the contract: as the job starts, or
-    once it holds the table (`writing`; such a job is far too long to end first, and is then
-    cancelled there, as the refusal's hint says)."""
+class When(StrEnum):
+    """When `other` sets the contract, and how much the job writes."""
+
+    STARTS = "as the job starts"  # a few rows: either may be first
+    WRITES = "once the job holds the table"  # some rows: the contract waits for them
+    HELD = "once the job holds the table, for good"  # far too many to end first
+    ENDED = "once the job has ended"
+
+
+SIZES = {When.WRITES: {"n": 5_000, "batch": 1}, When.HELD: {"n": 50_000_000, "batch": 1}}
+
+
+def contest(s: Session, other: Other, rules: Any, when: When) -> Contested:
+    """A job that writes sales.copy, and `other` that sets its contract. A job that would never
+    end (`When.HELD`) is then cancelled there, as the refusal's hint says."""
     ok(s.dispatch("dataset.contract", table="sales.copy", clear=True))
     lake = Path(ok(s.dispatch("storage.path", scope="work/sales")).report["path"])
     before = ok(s.dispatch("dataset.show", table="sales.copy")).report["version"]
-    size = {"n": 50_000_000, "batch": 1} if writing else {"n": 5}
+    size = SIZES.get(when, {"n": 5})
+    held = when in (When.WRITES, When.HELD)
     done: list[ExecutionResult] = []
     job = threading.Thread(
         target=lambda: done.append(s.dispatch("echo.fetch_all", to="sales.copy", **size))
     )
     job.start()
     until = time.monotonic() + WAIT_S
-    while writing and not [*(lake / "toft.locks" / "copy").glob("use-*.lock")]:
-        assert job.is_alive() and time.monotonic() < until, done
-        time.sleep(0.05)
+    if when is When.ENDED:
+        job.join()
+    locks = lake / "toft.locks" / "copy"
+    while held and job.is_alive() and not [*locks.glob("use-*.lock")]:
+        assert time.monotonic() < until
+        time.sleep(0.02)
     refused = other.runs("dataset.contract", table="sales.copy", rules=rules)
-    if writing:
+    if when is When.HELD:
         (run,) = ok(s.dispatch("runs.list", operation="echo.fetch_all", limit=1)).report["runs"]
         assert other.runs("runs.cancel", run_id=run["run_id"]) == []
     job.join()
     after = ok(s.dispatch("dataset.show", table="sales.copy")).report["version"]
-    return Contested(done[0], refused, (before, after))
+    commits = (lake / "copy" / "_delta_log").glob("*.json")
+    committed, stamped = (
+        max(path.stat().st_mtime_ns for path in files)
+        for files in (commits, locks.glob("contract-*.stamp"))
+    )
+    return Contested(done[0], refused, (before, after), committed, stamped)
 
 
 @pytest.fixture(scope="module")
@@ -174,8 +198,9 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             kept = s.dispatch("dataset.fetch_all", table="sales.copy")
             doctor = s.dispatch("dataset.doctor", deep=True)
             with Other() as other:
-                contested = [contest(s, other, rules, writing=False) for _ in range(3)]
-                held = contest(s, other, rules, writing=True)
+                orders = (*[When.STARTS] * 3, When.WRITES, When.ENDED)
+                contested = [contest(s, other, rules, when) for when in orders]
+                held = contest(s, other, rules, When.HELD)
                 freed = other.runs("dataset.contract", table="sales.copy", rules=rules)
             yield World(
                 dict(downloaded.report),
@@ -243,16 +268,21 @@ def test_the_deep_doctor_opens_every_table_in_a_real_runtime(world: World) -> No
 
 
 def test_no_job_commits_under_another_contract_than_the_live_one(world: World) -> None:
-    """Another process sets a contract the job's rows break, as the job starts: whichever is
-    first, the contract is refused or the write is, and never do both go through."""
+    """Another process sets a contract the job's rows break: as the job starts, while it writes,
+    or once it has ended. Both go through only when the job's rows were in the table before the
+    contract was: it waits some seconds for a write under way. A job that commits after it is
+    refused."""
     for one in world.contested:
         before, after = one.versions
         codes = [e.code for e in one.job.errors]
-        if one.contract:  # the job held the table first
+        if one.contract:  # the job held the table for longer than the contract waits
             assert [code for code, _ in one.contract] == ["TABLE_BUSY"]
             assert (codes, after) == ([], before + 1)
-        else:
+        elif codes:  # the contract was first
             assert codes in (["CONTRACT_CHANGED"], ["CONTRACT_FAILED"]) and after == before
+        else:  # the write was
+            assert after == before + 1 and one.committed <= one.stamped
+    assert world.contested[-1].job.status is Status.SUCCESS  # it had ended by then
 
 
 def test_a_contract_is_refused_while_a_job_writes_and_set_once_it_is_cancelled(
