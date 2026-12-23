@@ -1165,8 +1165,13 @@ ERRORS = (
         "BAD_SETTING",
         2,
         "Give exactly one of --rows, --size and --by, above zero.",
-        "Set one of SPLITFILE_ROWS, SPLITFILE_SIZE and SPLITFILE_BY (or the flags); "
-        "SPLITFILE_ENCODING must be a codec Python knows.",
+        "Set one of SPLITFILE_ROWS, SPLITFILE_SIZE and SPLITFILE_BY (or the flags).",
+    ),
+    (
+        "BAD_ENCODING",
+        2,
+        "The encoding is not one Python knows.",
+        "Give a codec such as utf-8 or cp1252: --encoding, or SPLITFILE_ENCODING.",
     ),
     ("NO_COLUMN", 2, "The --by column is not in the header.", "The message lists the columns."),
     ("TOO_MANY_FILES", 2, "--by would make more files than --max-files.", "Raise --max-files."),
@@ -1209,9 +1214,10 @@ class Parts:
         if value in self.taken:
             return self.taken[value]
         base, n = safe_name(value), 1
-        names = set(self.taken.values())
+        # Windows and macOS take two names that differ only in case for one file.
+        names = {taken.casefold() for taken in self.taken.values()}
         name = base
-        while name in names:
+        while name.casefold() in names:
             n += 1
             name = f"{base}~{n}"
         self.taken[value] = name
@@ -1316,7 +1322,7 @@ def refuse_unworkable(params: Params) -> tuple[str, float, str]:
     try:
         utf8 = codecs.lookup(params.encoding).name == "utf-8-sig"
     except LookupError:
-        raise bad_input("BAD_SETTING", f"Unknown encoding {params.encoding!r}.") from None
+        raise bad_input("BAD_ENCODING", f"Unknown encoding {params.encoding!r}.") from None
     return chosen[0], float(rows or size), "utf-8" if utf8 else params.encoding
 
 

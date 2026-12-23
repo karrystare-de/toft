@@ -30,6 +30,7 @@ keeps `reach` characters before it to see the next piece in context."""
 from __future__ import annotations
 
 import functools
+import json
 import re
 from collections.abc import Callable, Iterable
 from urllib.parse import quote, quote_plus, unquote, unquote_plus
@@ -149,11 +150,15 @@ def is_secret_name(name: str) -> bool:
 
 
 def forms(value: str) -> set[str]:
-    """`value` as typed, as a URL carries it (`%40`, `+` for a space) and decoded. A value
-    that is not text (a lone surrogate) is encoded as it is, never refused: redacting must not
-    fail on what it hides."""
+    """`value` as typed, as a URL carries it (`%40`, `+` for a space), decoded, and as Python's
+    repr and JSON write it between quotes (`a\\b`), which is how a printed config shows it. A
+    value that is not text (a lone surrogate) is encoded as it is, never refused: redacting
+    must not fail on what it hides."""
     found = {
         value,
+        repr(value)[1:-1],
+        json.dumps(value)[1:-1],
+        json.dumps(value, ensure_ascii=False)[1:-1],
         quote(value, safe="", errors="surrogatepass"),
         quote_plus(value, errors="surrogatepass"),
         unquote(value),

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from kit_contract import interface_problems
+from kit_contract import interface_mark_problems, interface_problems
 from tool_harness import UTILS_DIR, load_interface
 
 SAMPLE = '''\
@@ -100,6 +100,48 @@ def test_each_break_of_the_interface_is_refused(tmp_path, old, new, problem):
     script = _sample(tmp_path, old, new)
     found = interface_problems(script, script.with_name(".env"))
     assert any(problem in p for p in found), found
+
+
+# The sample's own mark: it writes into a folder, and has settings a profile can hold.
+MARK = 'writes = true\nplatform = "sample"\n'
+MARKED = "[tool.kit]\n[tool.kit.interface]\n"
+
+
+@pytest.mark.parametrize(
+    ("mark", "old", "new", "problem"),
+    [
+        (MARKED + MARK, "", "", None),
+        (MARKED + 'writes = "force"\nplatform = "sample"\n', "", "", None),
+        (MARKED + MARK + 'settings = { fallback = "encoding" }\n', "", "", None),
+        ("[tool.kit]\n", "", "", "has no [tool.kit.interface], so toft cannot run it"),
+        (MARKED + 'platform = "sample"\n', "", "", "`writes` is false, and Params has an output"),
+        (MARKED + MARK, ', metadata={"file": "output_dir"}', "", "`writes` is true, and Params "
+         "has no output"),
+        (MARKED + 'writes = "fix"\nplatform = "sample"\n', "", "", "`writes` names fix, which is "
+         "no yes/no field of Params"),
+        (MARKED + "writes = 1\nplatform = \"sample\"\n", "", "", "`writes` must be true, false or"),
+        (MARKED + "writes = true\n", "", "", "Config has fields, so `platform` names"),
+        (MARKED + MARK, 'fallback: str = "cp1252"\n    password: str = field(default="", '
+         'metadata={"secret": True})', '"""None."""', "Config has no fields, so it takes no "
+         "`platform`"),
+        (MARKED + MARK + 'settings = { codec = "encoding" }\n', "", "", "`settings` names codec, "
+         "which is no field of Config"),
+        (MARKED + MARK + "output = true\n", "", "", "unknown key output"),
+    ],
+)  # fmt: skip
+def test_the_interface_mark_says_what_the_script_does(tmp_path, mark, old, new, problem):
+    """toft lists every kit from its [tool.kit] alone: what the mark says must be so."""
+    script = _sample(tmp_path, old, new)
+    script.with_name("pyproject.toml").write_text(mark, encoding="utf-8", newline="\n")
+    found = interface_mark_problems(script)
+    assert found == [] if problem is None else any(problem in p for p in found), found
+
+
+def test_a_mark_on_a_kit_without_process_is_refused(tmp_path):
+    script = _sample(tmp_path, "def process(", "def work(")
+    script.with_name("pyproject.toml").write_text(MARKED + MARK, encoding="utf-8", newline="\n")
+    (found,) = interface_mark_problems(script)
+    assert "has [tool.kit.interface] but no process" in found
 
 
 def test_a_kit_without_process_has_no_interface_to_check(tmp_path):

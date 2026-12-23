@@ -87,10 +87,8 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.interrupts import finishes, interruptible
 from toft.core.params import (
-    GLOBAL_FLAG_NAMES,
     Params,
     bind_outside_paths,
-    global_flag_clashes,
     parse,
     sanitize,
     secret_values,
@@ -121,7 +119,9 @@ from toft.dispatch.handler import (
     RunsIn,
     SafetyTier,
     Tenant,
+    has_late_params,
     moved_hint,
+    refuse_reserved_params,
     value_required_error,
 )
 from toft.dispatch.handoff import HandedBy, HandOff, handed_on, refuse_hand_off, refuse_target
@@ -142,9 +142,6 @@ CLI_COMMANDS = ("completion", "doctor", "console")
 # the plain folder in a tenant's files that holds the runtimes and the package store, which
 # the runtimes module makes through storage: no scope, and no module's own scope either
 RUNTIMES_FOLDER = "runtimes"
-# what `dispatch` and `context.dispatch` take themselves: a param of these names could never
-# be passed
-DISPATCH_KEYWORDS = ("value", "check", "from_cli")
 OPERATION_RULE = "lower-case letters, digits and `_`, starting with a letter"
 _OPERATION = re.compile(r"[a-z][a-z0-9_]*")
 HISTORY_TEXT_MAX = 200  # run history keeps a report's text up to this long, no longer
@@ -1523,12 +1520,11 @@ def _operation_info(handler: type[Handler]) -> OperationInfo:
         module=handler.module,
         safety_tier=handler.safety_tier,
         help=lines[0].strip() if lines else "",
-        params_cls=handler.params_cls,
+        handler=handler,
         needs_tenant=handler.needs_tenant,
         hidden=handler.hidden,
         child_only=handler.child_only,
         runs_in=handler.runs_in,
-        dry_run=any(f.name == "dry_run" for f in dataclasses.fields(handler.params_cls)),
         tables={name: dict(columns) for name, columns in handler.tables.items()},
         returns=handler.returns,
         value_required=handler.value_required,
@@ -1946,27 +1942,8 @@ def _check_handler(h: type[Handler], module: str) -> None:
             "only an S0 operation that runs in main can say that",
             f"Remove `reads_only` from {h.__name__}: its calls are recorded, as every run is.",
         )
-    taken = [f.name for f in dataclasses.fields(h.params_cls) if f.name in DISPATCH_KEYWORDS]
-    if taken:
-        raise _internal(
-            "PARAM_NAME_RESERVED",
-            f"{h.name} has a param `{taken[0]}`, which dispatch takes as its own keyword",
-            f"Rename `{taken[0]}` in {h.params_cls.__name__} (e.g. `{taken[0]}_name`): "
-            f"{', '.join(DISPATCH_KEYWORDS)} are dispatch's own keywords, so a param of one "
-            "of these names could never be passed.",
-        )
-    clash = global_flag_clashes(h.params_cls)
-    if clash:
-        name, flag = clash[0], "--" + clash[0].rstrip("_")
-        raise _internal(
-            "PARAM_NAME_RESERVED",
-            f"{h.name} has a param `{name}`, which the CLI would read as its global {flag} flag",
-            f"Rename `{name}` in {h.params_cls.__name__} (e.g. `{name.rstrip('_')}_name`). "
-            "The CLI keeps "
-            + ", ".join("--" + n for n in GLOBAL_FLAG_NAMES)
-            + "; only an option block (a Config field) may share one of these names, and the "
-            "CLI shows it as --<name>-opts.",
-        )
+    if not has_late_params(h):  # late ones are held to it as they are read
+        refuse_reserved_params(h.name, h.params_cls)
 
 
 def _check_name(h: type[Handler], module: str) -> None:

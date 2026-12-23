@@ -86,13 +86,13 @@ def test_a_record_says_what_the_cli_completion_and_facades_need():
         module="a",
         safety_tier="S2",
         help="Trim a table's old rows.",
-        params_cls=TrimParams,
+        handler=Trim,
         needs_tenant=True,
         hidden=False,
         child_only=False,
         runs_in="main",
-        dry_run=True,
     )
+    assert trim.params_cls is TrimParams and trim.dry_run is True
 
 
 def test_a_record_gives_the_tables_a_report_holds_and_their_column_types():

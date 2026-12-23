@@ -110,6 +110,9 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
 - A plugin's package is `plugins/<name>/src/toft_<name>/`. Its light part (everything outside
   `types/`) imports with only `toft` installed (`tests/unit/core/test_light_main.py`, which CI
   runs with no extras installed at all).
+- The `toolkit` plugin alone imports one package more: `toft_kit`, the toolkit's own, behind the
+  `kit` command, when `show`, `bundle`, `verify`, `cache` or `doctor` needs it. What its extra
+  for a kit installs, only the kit's own script imports.
 - Drivers (`oracledb psycopg paramiko exchangelib keyring deltalake duckdb`) are imported only
   in a plugin's `plugins/<name>/src/toft_<name>/types/<engine>/`, lazily. Main imports no
   driver but `keyring`, only in `src/toft/vault/types/<engine>/`; `deltalake` and `duckdb`
@@ -280,9 +283,10 @@ QoL as a finding.**
 ## Checks
 
 ```sh
-uv sync --all-packages --all-extras                                            # main plus every plugin
+uv sync --all-packages --extra all                                             # main plus every plugin, no kit's packages
 uv run ruff check . && uv run ruff format --check .
 uv run python scripts/architecture.py && uv run python scripts/gen_plugin_readmes.py --check
+uv run python scripts/gen_kit_extras.py --check                                # each kit's extra, and the index of the kits
 sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   uv run pytest -m "not integration and not e2e" -n logical --dist worksteal $sel  # while you work
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     # every unit test

@@ -1831,11 +1831,16 @@ only the kit's dependencies.
 
 #### Pins *(owner: A)*
 
-Runtimes install exactly the versions in the repository's `uv.lock`, which CI tests. The
-workspace lock covers every plugin extra and every kit's dependencies (see "Toolkit and kits").
-- Extras that can't be installed together are declared in `[tool.uv] conflicts`. CI then
-  installs them in groups instead of `--all-extras`, and those groups are the only reason an
-  `auto-*` runtime is ever created.
+Runtimes install exactly the versions in the repository's `uv.lock`. The workspace lock covers
+every plugin extra and every kit's dependencies (see "Toolkit and kits"). CI tests the plugins
+with it, and through toft the kits that have the interface. The kits' own tests run with the
+toolkit's lock, `toolkit/uv.lock`, which may have another version of a package both use: 8 of 94
+today, such as oracledb, 3.4.2 here (the db plugin's cap) and 26.2.0 there.
+- Extras that can't be installed together are declared in `[tool.uv] conflicts` (for kits,
+  `scripts/gen_kit_extras.py` finds and declares them; there are none today). They are the
+  only reason an `auto-*` runtime is ever created.
+- Nothing syncs `--all-extras`: main would get the packages of all 183 kits. The checks and
+  the tests use the hand-written extra `all` (`uv sync --all-packages --extra all`).
 - The package store can always be refilled identically, offline machines included.
 - When toft and a plugin both pin a version, the pin applies where either applies
   (`(m1) or (m2)`; no marker at all when one has none).
@@ -2283,7 +2288,7 @@ The `runtimes` module's catalog, config, plugin catalog and runtimes made by han
   (broken); its hint names the `runtimes install` command that finishes it, and says when the
   expiry it asked for was not set (`runtimes install NAME --expires-after DAYS` sets it). The
   runtime's change lock (Task 15a, below) goes around this one place where a runtime changes.
-- **Kits.** A kit's feature is `toolkit[<kit>]`. Until the checkout has the toolkit plugin,
+- **Kits.** A kit's feature is `toolkit[<kit>]`. In a checkout without the toolkit plugin,
   installing one is `KIT_NOT_READY` (the hint says how to run the kit on its own).
 - **A broken plugin or kit.** One whose `pyproject.toml` is missing, can't be read, or lacks
   `[project]` or its `[tool.toft]` / `[tool.kit]` table is left out of the catalog with a
@@ -5530,9 +5535,11 @@ def process(config: Config, params: Params) -> dict:
   the report printed as today. A kit then writes only `Config`, `Params` and `process`.
 - **Files are marked, not handled.** A `Params` field marked `file: input` is a file the kit
   reads, `file: output` one it writes, and `file: output_dir` a folder it writes into.
-- **The light part.** `[tool.kit]` gains nothing new beyond what the builder needs to map
-  profile fields (see below). A kit imports its drivers lazily (the shared `need()`), so
-  importing its script is cheap.
+- **The light part.** A kit with the interface has a table `[tool.kit.interface]`, so toft
+  knows it is ready, and its tier, without reading the script: `writes` (`true`, or `"fix"` for
+  a kit that writes only when a target is named), `platform` when it has settings, and `settings`
+  for a setting whose name differs in a profile. A kit imports its drivers lazily (the shared
+  `need()`), so importing its script is cheap.
 
 #### Settled when it was built (Task 32, ticket 77)
 
@@ -5589,14 +5596,15 @@ netpath, pdftools, regextest, splitfile, xmltable).
   `s.toolkit.csvdoctor(...)` in a notebook. The `toolkit` plugin builds the handler from the
   kit's interface:
   - **params:** the kit's `Params` fields, checked like any toft `Params` (`INVALID_PARAMS`,
-    prompts, completion). Each `file: input` field becomes a `FileSource`, and each output
-    field a `FileTarget`.
+    prompts, completion). The first `file: input` field becomes a `FileSource`; a second, or
+    one of several files, takes `SCOPE:DIR/NAME` or an outside path. The outputs become one
+    `FileTarget`: its name is the main output's, and the others go beside it.
   - **config:** the kit's `Config`, filled from a vault profile (`profile=`) by field name.
-    `[tool.kit]` maps names that differ. Secret fields come from `vault.secret` and are never
-    recorded.
+    `[tool.kit.interface]` maps names that differ. Secret fields come from `vault.secret` and
+    are never recorded; a kit with several takes them from one JSON secret.
   - **files:** storage resolves the inputs to read paths and gives the outputs paths in the
     call's temp scope. After the call, storage moves the outputs into place (`FileTarget`).
-  - **tier:** S0 for a kit with no outputs (a check), S1 otherwise.
+  - **tier:** S0 for a kit with no outputs, S1 otherwise.
   - **result:** the kit's report, as an `Item`, plus the files written.
 - **Where it runs.**
   - In main, when every dependency is one main has: the standard library, `requests`,
@@ -5608,10 +5616,55 @@ netpath, pdftools, regextest, splitfile, xmltable).
   called: importing 183 scripts at start-up would be slow.
 - **A kit without the interface yet** is listed, but calling it fails with `KIT_NOT_READY` and
   a hint to run it standalone (`uv run`). Kits get the interface in batches, the most used
-  first *(call)*. Until the checkout has the toolkit plugin, `runtimes install --kit` is
-  `KIT_NOT_READY` too (see "Settled when it was built (Task 14)").
-- **Pins.** Kits' dependencies are pinned like plugins' (option A): the builder adds them to
-  the locked set CI tests, for example as one dependency group per kit in the workspace.
+  first *(call)*.
+- **Pins.** Kits' dependencies are pinned like plugins' (option A): the plugin has an extra for
+  each kit, which `scripts/gen_kit_extras.py` writes from the kit's own `pyproject.toml`
+  (`--check` in CI), so `uv.lock` holds them.
+
+#### Settled when it was built (ticket 78)
+
+- **How an operation is made.** When the plugin loads, it reads the index of the kits and
+  makes one handler class for each. The class's params are late (`toft.dispatch.LateParams`): the
+  kit's script is loaded when the operation is described, planned or run, and never before. A
+  generic `toolkit.run` with an alias for each kit was the other way: it would have given all
+  kits one tier, one place to run and one name in run history. The numbers are in PR 76.
+- **One bad kit breaks only itself.** A `[tool.kit]` that can't be read leaves its kit out, with
+  a warning `toolkit.list` and `toft doctor` show. A script that can't be loaded is
+  `KIT_BROKEN` when its operation is described or run, naming the exception's type and the line.
+- **One index, `toolkit/kits.json`**, holds what toft needs of each kit's `pyproject.toml`,
+  and what each plugin's extras are. `scripts/gen_kit_extras.py` writes it, and its `--check` in
+  CI refuses an old one. Every toft command starts from this one file: reading the kits'
+  183 files took about 80 ms of processor time a command, and the index takes 14. The index has each file's hash, and
+  toft compares it when it uses the kit, so an edited kit never runs by the old index
+  (`KIT_INDEX_STALE`, when its packages or its interface changed); `toolkit.list` and
+  `toft doctor` read the kits themselves, and name each that changed.
+- **What a kit says is shown, and not kept.** Its result, warnings and error message may hold
+  data, so they are in the report alone. An error keeps its code, with the meaning and the hint
+  that the kit's `ERRORS` table gives it. A param that holds data is marked `unrecorded`
+  (regextest's lines).
+- **What a kit prints is the run's log**, in main as in a job: scrubbed of the profile's secret,
+  on stderr, never on stdout where `--json`'s document goes.
+- **An input is looked at again after the run.** toft can't keep a script from writing to a
+  file it may read, so one whose size, time or (up to 1 MiB) content changed fails the call
+  (`KIT_CHANGED_INPUT`), and nothing the kit wrote is moved.
+- **An output is refused before it is moved** (`KIT_OUTPUT_REFUSED`) when its name is one
+  storage would not take (`../x`, `CON`, `a:b`, one not in composed form) or holds the profile's
+  secret, when two are one file on Windows, or when it is a link, a hard link too, or lies
+  outside the call's temp scope. Then none is moved. The error says which by its place, since
+  history keeps it; the report's `file` has the name.
+- **A `.env` setting's range is the setting's alone.** Through toft, as on the kit's own
+  command line, it does not bind the argument the setting is the default of.
+- **A kit's platform names its settings**, so `vault.add`, `edit` and `import` refuse a setting
+  the kit has not (`SETTINGS_INVALID`). A connector's config says which settings its profiles
+  take with `ConnectorConfig.profile_settings()`; None leaves it to the plugin that uses one.
+- **A job's files are written one by one.** A job defers a `storage.write_file` for each. One
+  deferred `storage.write_files` can't take their place: only the kit knows its files' names,
+  and a grant for a folder allows `storage.write_file` alone, matched file by file. A file takes
+  main about 0.13 s, two thirds of it the record of its own run. In main a kit's files are one
+  call: 100 files take 1.4 s there, and 14.6 s as a job.
+- **Three kits need only `tzdata`** (cronexplain, epoch, tzconvert). Main has it on Windows
+  alone, so they run in a runtime everywhere.
+- **Progress lines are not passed on yet**: a call's report comes when it ends.
 
 ### The main notebook's kits *(owner)*
 
@@ -5620,7 +5673,7 @@ netpath, pdftools, regextest, splitfile, xmltable).
   `cryptography` and 4 use DuckDB. The main notebook can call them with no install:
   `s.toolkit.regextest(...)`, `s.toolkit.netpath(...)`.
 - **The others** (107 of 183) run in a runtime, after
-  `toft runtimes install NAME --kit fixedwidth` or automatically, as any call does.
+  `toft runtimes install NAME --kit pdftools` or automatically, as any call does.
 
 ### Special file handling is a kit *(owner)*
 
@@ -5646,7 +5699,8 @@ storage, runs the process, and storage puts the repaired file in `clean`.
 - **Bundles.** `toolkit.bundle` downloads uv, Python and wheels to build zips for other
   machines. That is its purpose, not a runtime install, so it isn't routed through
   `storage.env_download` *(call)*.
-  - Its cache (`TOFT_KIT_CACHE`) is `cache/` in the `toolkit` module scope.
+  - Its cache is `cache/` in the `toolkit` module scope. `TOFT_KIT_CACHE` moves the cache of the
+    `kit` command, which knows no tenant, and never this one.
   - Zips go to `dist/` in that scope, or to a user scope through `storage.write_file`.
   - Both stay under `TOFT_HOME`.
 - **The tool catalog *(owner)*.** The console's Tools screen lists every operation
@@ -6297,8 +6351,8 @@ viewer and a data grid.
   13 Knowledge graph, 14 Templates, 15 Review queue.
 - **Design space:** 16 Design library, 17 New design, 18 Design page.
 - **Data:** 19 Lakes and the table page, 20 Sources (later phase), 21 Queries (library, editor
-  and results grid), 22 Pipelines (list, step diagram, runs per step), 23 Dictionaries (later
-  phase).
+  and results grid; edited SQL runs without being saved *(owner, ticket 67)*), 22 Pipelines
+  (list, step diagram, runs per step), 23 Dictionaries (later phase).
 - **Build:** 24 Projects (list and project page), 25 Notebooks (JupyterLab with the jobs
   sidebar), 26 Tools (every operation and kit, with run forms and presets), 27 Runtimes.
 - **Operations:** 28 Runs and jobs (live and past, with log, cancel and re-run, and open
@@ -6328,7 +6382,7 @@ criteria come from this text and its mockup.
   `Dispatcher.operations`), with the same defaults, prompts and validation as the CLI. A
   call that deletes, stops or replaces something says so and asks first (the operation's
   `asks_first`), and each call runs in a session of its own, so a long one holds up nothing
-  *(call, ticket 47)*.
+  *(call, ticket 47)*. An operation of tier S2 asks twice *(owner, ticket 67)*.
 
 ## Knowledge base *(owner)*
 
@@ -6700,8 +6754,6 @@ The owner's decisions are marked *(owner)* where they apply; the hard-to-reverse
   numbers.
 - How `dataset.fetch_*(sql=...)` builds its views over many lakes: as on main.
 - File formats and format options beyond those named.
-- How a kit with several input or output fields names them as toft params, and how
-  `[tool.kit]` maps profile fields to `Config` fields.
 - The order in which kits get the interface (the most used first).
 - The pipeline's exact allow-list spelling, as long as it covers the groups in "Expressions";
   the report layout; how DuckDB stretches are fused; and whether `Pipeline` steps and direct

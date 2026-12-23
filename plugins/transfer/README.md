@@ -14,7 +14,7 @@ Plugin `toft-transfer` (import `toft_transfer`), module `transfer`.
 
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
-| `transfer.connector_schema` | main | S0 | List a platform's connector fields; with `values`, test them (vault.add, vault.edit). |
+| `transfer.connector_schema` | main | S0 | List a platform's connector fields and settings; test the ones given (vault.add, vault.edit). |
 | `transfer.download` | runtime | S1 | Download the files `name` is or matches into a scope. |
 | `transfer.fetch_all` | runtime | S0 | Fetch every row as one table, up to `max_rows`. |
 | `transfer.fetch_many` | runtime | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
@@ -31,7 +31,7 @@ Plugin `toft-transfer` (import `toft_transfer`), module `transfer`.
 
 ## Tests
 
-`uv run pytest plugins/transfer` (set up the workspace first with `uv sync --all-packages --all-extras`).
+`uv run pytest plugins/transfer` (set up the workspace first with `uv sync --all-packages --extra all`).
 
 ## Notes
 

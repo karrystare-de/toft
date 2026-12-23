@@ -141,20 +141,47 @@ def test_what_one_platform_needs_is_not_counted_and_a_forked_package_is(lock):
     assert drift.drifted(no_numpy, lock) == [drift.Drift("numpy", None, ("1.26.4", "2.2.1"))]
 
 
+# never --all-extras: the toolkit plugin has an extra for each kit, and main needs none of them
+EVERY = "--extra main --extra notebook --extra oracle"
+
+
 @pytest.mark.parametrize(
     ("missing", "command"),
     [
-        ((), "uv sync --all-packages --all-extras"),
-        (("toft-echo",), "uv sync --all-extras"),
+        ((), f"uv sync --all-packages {EVERY}"),
+        (("toft-echo",), f"uv sync {EVERY}"),
         (("oracledb",), "uv sync --all-packages --extra main --extra notebook"),
-        (("jupyterlab",), "uv sync --all-packages --all-extras"),  # ipykernel is still there
+        (("jupyterlab",), f"uv sync --all-packages {EVERY}"),  # ipykernel is still there
         (("oracledb", "jupyterlab", "ipykernel", "toft-echo"), "uv sync --extra main"),
-        (("pytest", "ruff"), "uv sync --all-packages --all-extras --no-dev"),
+        (("pytest", "ruff"), f"uv sync --all-packages {EVERY} --no-dev"),
     ],
 )
 def test_the_sync_command_puts_back_what_was_installed(lock, missing, command):
     installed = {k: v for k, v in EVERYTHING.items() if k not in missing}
     assert drift.sync_command(installed, lock) == command
+
+
+def test_the_extra_that_names_the_others_stands_for_them_all():
+    """`all` holds main's extras and every plugin's features, which main installs none of: it
+    was installed when a package only it brings is there, never because main is."""
+    text = LOCK.replace(
+        'oracle = [{ name = "oracledb" }]',
+        'main = [{ name = "toft-echo" }]\nall = [{ name = "jupyterlab" }, { name = "ipykernel" }, '
+        '{ name = "toft-echo", extra = ["db"] }]',
+    ).replace('"notebook", "oracle"]', '"notebook", "all"]')
+    text = text.replace(
+        'source = { editable = "plugins/echo" }\n',
+        'source = { editable = "plugins/echo" }\n\n[package.optional-dependencies]\n'
+        'db = [{ name = "oracledb" }]\n',
+    )
+    lock = drift.Lock.read(tomllib.loads(text))
+
+    assert drift.sync_command(EVERYTHING, lock) == "uv sync --all-packages --extra all"
+    light = {k: v for k, v in EVERYTHING.items() if k != "oracledb"}
+    assert drift.sync_command(light, lock) == (
+        "uv sync --all-packages --extra main --extra notebook"
+    )
+    assert drift.drifted(light, lock) == []  # no package of a feature main never had is missing
 
 
 def test_the_checkout_and_its_lock_are_found_from_the_source(tmp_path):

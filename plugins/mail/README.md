@@ -14,7 +14,7 @@ Plugin `toft-mail` (import `toft_mail`), module `mail`.
 
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
-| `mail.connector_schema` | main | S0 | List a platform's connector fields; with `values`, test them (vault.add, vault.edit). |
+| `mail.connector_schema` | main | S0 | List a platform's connector fields and settings; test the ones given (vault.add, vault.edit). |
 | `mail.download` | runtime | S1 | Download messages' attachments into a scope. |
 | `mail.fetch_all` | runtime | S0 | Fetch every row as one table, up to `max_rows`. |
 | `mail.fetch_many` | runtime | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
@@ -32,7 +32,7 @@ Plugin `toft-mail` (import `toft_mail`), module `mail`.
 
 ## Tests
 
-`uv run pytest plugins/mail` (set up the workspace first with `uv sync --all-packages --all-extras`).
+`uv run pytest plugins/mail` (set up the workspace first with `uv sync --all-packages --extra all`).
 
 ## Notes
 

@@ -34,7 +34,7 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 
 ## Tests
 
-`uv run pytest plugins/query` (set up the workspace first with `uv sync --all-packages --all-extras`).
+`uv run pytest plugins/query` (set up the workspace first with `uv sync --all-packages --extra all`).
 
 ## Notes
 

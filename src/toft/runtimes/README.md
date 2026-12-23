@@ -77,9 +77,9 @@ A result shows as a table in a notebook and gives `to_arrow()`.
   plugin's operations as runnable in the runtime. Names are normalized (`DB[Oracle]` is
   `db[oracle]`); the `run` extra is always installed, so `db[run]` is `db`.
 - A **kit** is a toolkit tool or utility: `--kit fixedwidth` is the feature
-  `toolkit[fixedwidth]`, which only works once the toolkit plugin is in the checkout. Before
-  that it is `KIT_NOT_READY`; run the kit on its own meanwhile:
-  `uv run --project toolkit kit show fixedwidth`.
+  `toolkit[fixedwidth]`, which installs the toolkit plugin and what the kit needs. A kit that
+  needs only what main has runs in main, with no runtime (`toft toolkit list` says where each
+  runs).
 - A **package** is a plain library from the index (`--package "requests>=2.31"`). It marks
   nothing as runnable, and the workspace lock does not pin it unless the spec gives one
   exact version: `show` marks it `not pinned`. A URL, a path, an option or a part of toft is

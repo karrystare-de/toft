@@ -15,3 +15,6 @@ script = "netpath.py"
 kind = "utility"
 shape = "check"
 tags = ["utility", "network", "ping", "traceroute", "mtu"]
+
+[tool.kit.interface]
+platform = "netpath"
