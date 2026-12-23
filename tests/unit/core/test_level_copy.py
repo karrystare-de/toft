@@ -332,3 +332,94 @@ def test_only_catalogs_are_named_one(tmp_path):
     (tmp_path / "folder.sqlite").mkdir()
     assert level_copy.catalog_names(tmp_path) == ["vault"]
     assert level_copy.catalog_names(tmp_path / "missing") == []
+
+
+# -- catalogs: back ------------------------------------------------------------------------------
+
+
+class Trash(Catalog):
+    """A catalog with rows about `temp/`, which a restore leaves as it is."""
+
+    NAME = "trash"
+    MIGRATIONS = ("CREATE TABLE trash (id TEXT PRIMARY KEY, name TEXT)",)
+
+    def carry_over(self, today):
+        if today is not None:
+            self.execute("DELETE FROM trash")
+            self.take_rows(today, "trash")
+
+
+@pytest.fixture
+def backed_up(tmp_path) -> Path:
+    """A backup's folder with one catalog in it, an older toft's (its first migration only)."""
+
+    class Old(Catalog):
+        NAME, MIGRATIONS = "notes", Notes.MIGRATIONS[:1]
+
+    with Old(tmp_path / "old/notes.sqlite") as notes:
+        notes.execute("INSERT INTO notes (text) VALUES ('kept')")
+    for name in ("backup", "stage", "today"):
+        (tmp_path / name).mkdir()
+    return tmp_path / "backup"
+
+
+def test_a_catalog_comes_back_at_this_toft_s_version(backed_up, tmp_path):
+    held = copy_catalog(tmp_path / "old", "notes", backed_up)
+    level_copy.put_catalog_back(backed_up, held, tmp_path / "stage")
+    level_copy.migrate_catalogs(tmp_path / "stage", {"notes": Notes})
+    con = sqlite3.connect(tmp_path / "stage/notes.sqlite")
+    assert con.execute("SELECT text, at FROM notes").fetchall() == [("kept", None)]
+    con.close()
+
+
+def test_a_newer_toft_s_catalog_is_refused_and_an_unknown_one_stays(backed_up, tmp_path):
+    held = copy_catalog(tmp_path / "old", "notes", backed_up)
+    level_copy.put_catalog_back(backed_up, held, tmp_path / "stage")
+    level_copy.migrate_catalogs(tmp_path / "stage", {})  # no installed module has it
+    assert level_copy.verify_catalog(tmp_path / "stage/notes.sqlite") == 1
+
+    class Older(Catalog):
+        NAME, MIGRATIONS = "notes", ()
+
+    with pytest.raises(HandlerError) as refused:
+        level_copy.migrate_catalogs(tmp_path / "stage", {"notes": Older})
+    assert refused.value.code == "CATALOG_TOO_NEW"
+
+
+@pytest.mark.parametrize("change", ["gone", "another"])
+def test_a_catalog_changed_in_the_backup_is_refused(backed_up, tmp_path, change):
+    held = copy_catalog(tmp_path / "old", "notes", backed_up)
+    if change == "gone":
+        (backed_up / "notes.sqlite").unlink()
+    else:
+        with Notes(backed_up / "notes.sqlite") as notes:
+            notes.execute("INSERT INTO notes (text) VALUES ('MARKER')")
+    with pytest.raises(HandlerError) as refused:
+        level_copy.put_catalog_back(backed_up, held, tmp_path / "stage")
+    assert refused.value.code == "BACKUP_DAMAGED" and "MARKER" not in str(refused.value)
+
+
+def rows(path: Path) -> list[str]:
+    with Trash(path) as trash:
+        return [r["id"] for r in trash.query("SELECT id FROM trash ORDER BY id")]
+
+
+def test_what_is_about_temp_stays_today_s(tmp_path):
+    stage, today = tmp_path / "stage", tmp_path / "today"
+    for folder, thing in ((stage, "then"), (today, "now")):
+        with Trash(folder / "trash.sqlite") as trash:
+            trash.execute("INSERT INTO trash (id) VALUES (?)", (thing,))
+    assert level_copy.carry_over(stage, today, {"trash": Trash, "notes": Notes}) == []
+    assert rows(stage / "trash.sqlite") == rows(today / "trash.sqlite") == ["now"]
+    (stage / "trash.sqlite").unlink()  # a backup older than the catalog
+    level_copy.carry_over(stage, today, {"trash": Trash})
+    assert rows(stage / "trash.sqlite") == ["now"]
+
+
+def test_today_s_catalog_may_be_damaged(tmp_path):
+    """The very reason for many a restore: the backup's copy goes in as it is, and it is told."""
+    with Trash(tmp_path / "stage/trash.sqlite") as trash:
+        trash.execute("INSERT INTO trash (id) VALUES ('then')")
+    write(tmp_path / "today/trash.sqlite", b"nonsense" * 1000)
+    named = level_copy.carry_over(tmp_path / "stage", tmp_path / "today", {"trash": Trash})
+    assert named == ["trash"] and rows(tmp_path / "stage/trash.sqlite") == ["then"]

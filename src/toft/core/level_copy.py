@@ -25,7 +25,7 @@ import re
 import sqlite3
 import stat
 import sys
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any
@@ -143,6 +143,59 @@ def _catalog_failed(path: Path, exc: sqlite3.Error) -> HandlerError:
         f"Move {path} aside, and with it {path.name}-wal and {path.name}-shm where they are "
         "there; then restore the last good backup (toft backup list shows them).",
     )
+
+
+def put_catalog_back(source: Path, held: CatalogCopy, target: Path) -> None:
+    """Copy catalog `held` of a backup's folder `source` into folder `target`: BACKUP_DAMAGED
+    unless it is the very file that was backed up, and SQLite finds nothing wrong in it."""
+    file = f"{held.name}{SUFFIX}"
+    failed = damaged(f"its {held.name} catalog is not the one that was backed up")
+    try:
+        with _open_plain(long_form(source / file)) as old:
+            digest, _ = _stream(old, target / file, lambda _: None)
+        good = digest == held.sha256 and verify_catalog(target / file) == held.version
+    except sqlite3.Error:
+        good = False
+    except OSError as exc:
+        if is_full(exc):
+            raise
+        good = False
+    if not good:
+        raise failed
+
+
+type Classes = Mapping[str, type[catalog.Catalog]]  # each module's catalog class, by its name
+
+
+def migrate_catalogs(folder: Path, classes: Classes) -> None:
+    """Bring each catalog in `folder` to this toft's migrations, by its module's own class:
+    CATALOG_TOO_NEW for one that a newer toft made. One no installed module has stays as it
+    is."""
+    for name in catalog_names(folder):
+        if name in classes:
+            with classes[name](folder / f"{name}{SUFFIX}"):
+                pass
+
+
+def carry_over(folder: Path, today: Path, classes: Classes) -> list[str]:
+    """Let each catalog in `folder` take over what it must from today's in folder `today`
+    (`Catalog.carry_over`). A module whose catalog is not in the backup gets one if today's
+    has rows to hand over. Returns the names of today's that can't be read."""
+    unread, staged, there = [], catalog_names(folder), catalog_names(today)
+    for name, cls in sorted(classes.items()):
+        if cls.carry_over is catalog.Catalog.carry_over or name not in {*staged, *there}:
+            continue
+        with cls(folder / f"{name}{SUFFIX}") as new:
+            if name not in there:
+                new.carry_over(None)
+                continue
+            try:
+                with cls(today / f"{name}{SUFFIX}") as old:
+                    new.carry_over(old)
+            except HandlerError:  # in one transaction, so it took nothing over
+                unread.append(name)
+                new.carry_over(None)
+    return unread
 
 
 # -- files: what is copied, and what is not -------------------------------------------------------

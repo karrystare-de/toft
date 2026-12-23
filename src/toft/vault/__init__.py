@@ -14,6 +14,7 @@ from toft.vault.configs import VaultConfig
 from toft.vault.doctor import HANDLERS as DOCTOR
 from toft.vault.exports import HANDLERS as EXPORTS
 from toft.vault.handlers import ARTIFACT_TYPE, HANDLERS
+from toft.vault.restoring import HANDLERS as RESTORING
 
 # profile names come from the artifacts (a profile is an artifact of type `profile`), and
 # platforms from the registered plugins' connector configs
@@ -27,7 +28,7 @@ NAMES = {
 MODULE = ModuleSpec(
     "vault",
     VaultConfig,
-    HANDLERS + EXPORTS + DOCTOR,
+    HANDLERS + EXPORTS + RESTORING + DOCTOR,
     catalog=VaultCatalog,
     artifact_types=(ARTIFACT_TYPE,),
     names=NAMES,

@@ -180,6 +180,25 @@ class Catalog:
             self._con.close()
             self._con = None
 
+    # -- a restore --------------------------------------------------------------------------
+
+    def carry_over(self, today: Self | None) -> None:
+        """What a restore does to a backup's copy of this catalog, before it takes the place of
+        `today`, the level's own (None: it has none that can be read). A restore leaves the
+        tenant's `temp/` and whatever runs as they are, so a catalog with rows about those
+        takes them from `today`, and settles what a backup can't know. Nothing, by default."""
+
+    def take_rows(self, today: Self, table: str, where: str = "1", args: Sequence[Any] = ()) -> int:
+        """Copy the rows of `today`'s `table` that `where` picks into this catalog, each in
+        place of one with its key; how many."""
+        rows = [dict(row) for row in today.query(f"SELECT * FROM {table} WHERE {where}", args)]
+        for row in rows:
+            columns, marks = ", ".join(row.keys()), ", ".join("?" * len(row.keys()))
+            self.execute(
+                f"INSERT OR REPLACE INTO {table} ({columns}) VALUES ({marks})", tuple(row.values())
+            )
+        return len(rows)
+
     # -- refusals: one place decides which code an error gets ---------------------------------
 
     def _attempt[T](self, work: Callable[[], T], failed: Refusal) -> T:

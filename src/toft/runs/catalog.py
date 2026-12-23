@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, get_args
+from typing import Any, Literal, Self, get_args
 
 from toft.contracts import ExecutionResult
 from toft.core.ages import stamp
@@ -222,6 +222,19 @@ class RunCatalog(Catalog):
     MIGRATIONS = MIGRATIONS
     # a pruned log is overwritten on disk, not left in free pages for a reader of the file
     SECURE_DELETE = True
+
+    def carry_over(self, today: Self | None) -> None:
+        """A run that was running when the backup was made (the backup's own) has an end that
+        nobody knows: it is ended as cut short. The runs of this process go on, the restore's
+        own among them, so today's history hands them over."""
+        moment = utc_now()
+        with self.transaction():
+            left = self.query("SELECT id, operation FROM runs WHERE status = ?", (RUNNING,))
+            for row in left:
+                _cut_short(self, _backed_up_running(row["id"], row["operation"]), moment)
+            if today is not None:
+                mine = "status = ? AND finished_at IS NULL AND pid = ?"
+                self.take_rows(today, "runs", mine, (RUNNING, os.getpid()))
 
     def preset(self, artifact: str) -> PresetRow | None:
         return self.one("SELECT * FROM presets WHERE id = ?", (artifact,), row=PresetRow)
@@ -482,12 +495,28 @@ def end_session(cat: RunCatalog, session: str, moment: datetime, keep: Sequence[
         )
         left = [row for row in left if row["id"] not in keep]
         for row in left:
-            result = interrupted_result(row["id"], row["operation"], session)
-            cat.execute(
-                "UPDATE runs SET finished_at = ?, result_json = ? WHERE id = ?",
-                (stamp(moment), json.dumps(_fit(result.to_dict()), default=str), row["id"]),
-            )
+            _cut_short(cat, interrupted_result(row["id"], row["operation"], session), moment)
     return len(left)
+
+
+def _cut_short(cat: RunCatalog, result: ExecutionResult, moment: datetime) -> None:
+    """End a `running` run with `result`, a failed contract, so readers show it `interrupted`
+    whatever process now has its pid."""
+    cat.execute(
+        "UPDATE runs SET finished_at = ?, result_json = ? WHERE id = ?",
+        (stamp(moment), json.dumps(_fit(result.to_dict()), default=str), result.run_id),
+    )
+
+
+def _backed_up_running(run_id: str, operation: str) -> ExecutionResult:
+    """The result contract of a run a backup caught `running`."""
+    error = HandlerError(
+        ErrorCategory.EXTERNAL,
+        "INTERRUPTED",
+        "the run was still running when the backup this level was restored from was made",
+        "How it ended is in the level as it was before the restore: toft backup list shows it.",
+    )
+    return failed_result(operation, error, run_id=run_id)
 
 
 def job_running(cat: RunCatalog, run_id: str, pid: int, runtime: str | None = None) -> bool:
