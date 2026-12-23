@@ -6516,7 +6516,8 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
   - **Which runtime:** the usual selection, until each pipeline has its own (below; ticket 92).
   - **A value given for a run** travels in the ticket, which is never stored, and in the calls the
     job makes, whose binds run history never keeps. A date, a time or a decimal reaches the job as
-    what it is.
+    what it is. The job's answer has `<redacted>` for it in each text, a dry run's samples too, as
+    any job's answer has for a secret param; its rows are whole.
 - **What a source takes *(call, ticket 103)*.**
   - **A bind is given a value by its own name:** `p.run(since="2026-12-01")` or `--var
     since=2026-12-01` gives the bind `since` of each source step that has one, as it gives a

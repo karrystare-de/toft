@@ -214,6 +214,18 @@ def test_a_run_gives_a_bind_a_value_by_its_name(jobs, local):
     assert ids(jobs) == EU
 
 
+def test_a_job_s_answer_blanks_a_given_value_and_its_rows_are_whole(jobs, local):
+    query = "SELECT id, region FROM orders WHERE region = :region"
+    step = source("source", profile=local, query=query, binds={"region": None})
+    ok(save(jobs, step, write("sales.a")))
+    given = {"name": "p", "vars": {"region": "EU"}}
+    report = ok(jobs.dispatch("pipeline.run", **given, dry_run=True))
+    assert {row["region"] for row in report["samples"]["s1"]} == {"<redacted>"}
+    ok(jobs.dispatch("pipeline.run", **given))
+    rows = jobs.dispatch("dataset.fetch_all", table="sales.a").value.to_pylist()
+    assert {row["region"] for row in rows} == {"EU"}
+
+
 def test_a_bind_with_no_value_is_given_by_each_run(jobs, local):
     step = source("source", profile=local, query=BY_REGION, binds={"region": None})
     vars = {"least": None}

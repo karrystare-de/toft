@@ -627,6 +627,9 @@ worker: its other steps too, and its writes. It is still one run, with one id, i
   leaves the steps it had told of. A write it committed in its last moment is in the table's history,
   with the run's id, and not in `toft pipeline runs`. If that made the table, it has no artifact
   until the next write to it.
+- **Its answer has `<redacted>` for a value the run was given,** in each text: a dry run with
+  `region="HN"` shows no `HN` in its `samples`. The rows it reads and writes are whole. A run in
+  main has this only in what is kept of it.
 - **One that ends with its kernel after all:** when a value the run was given is, letter for letter, a
   text in what main writes for it later (the name of a new table, say), nothing of it may be kept on
   disk, and the job is stopped with its kernel.
