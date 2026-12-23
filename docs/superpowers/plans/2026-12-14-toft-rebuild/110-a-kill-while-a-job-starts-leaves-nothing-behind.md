@@ -8,7 +8,7 @@ main died before it resumed it. It runs nothing, ends never, and holds its temp 
 
 **Blocked by:** 104 A collected job's files reach their scope
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Sessions" (Jobs outlive the kernel that started them), "Temp scopes"
 
