@@ -43,6 +43,7 @@ class Source:
         self.interrupted = threading.Event()
         self.run_id = new_id()
         self.thread: threading.Thread | None = None
+        self.warns: tuple[Issue, ...] = ()
 
     def _batch(self) -> ExecutionResult:
         self.waiting.set()
@@ -62,7 +63,7 @@ class Source:
         table = pa.table({"a": self.batches[at]})
         return ExecutionResult(
             run_id=self.run_id, operation="db.fetch_many", status=Status.SUCCESS,
-            report=report, value=table,
+            report=report, value=table, warnings=self.warns,
         )  # fmt: skip
 
     def dispatch(self, operation: str, /, **params: Any) -> ExecutionResult:
@@ -611,3 +612,15 @@ def test_the_last_batch_never_says_that_there_are_more(hold):
     assert now["state"] == "closing"
     closing.set()
     assert held.when(id_, "ended")["how"] == "done"
+
+
+def test_what_a_batch_warns_of_comes_to_the_page_with_it(start):
+    source = Source([1], [2])
+    source.warns = (Issue("RUNTIME_BUILT", "runtime default was built", "Nothing to do."),)
+    row = {"name": "local", "platform": "sqlite", "environment": None}
+    up = start({"vault.list": {"profiles": [row]}}, open_in=lambda level, environment: source)
+    body = {"profile": "local", "size": 200, "binds": [], "once": "1", "sql": "SELECT 1"}
+    began = up.browser.post("/api/levels/acme/query/orders/rows", body).json()
+    at = f"/api/levels/acme/cursors/{began['started']}"
+    said = until(lambda: s if (s := up.browser.get(at).json())["state"] == "open" else None)
+    assert [w["code"] for w in said["warnings"]] == ["RUNTIME_BUILT"]

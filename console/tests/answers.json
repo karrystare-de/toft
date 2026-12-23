@@ -1554,7 +1554,7 @@
       "help": "Show what a call would need and be allowed, by name, without running it.",
       "about": "Names the features, the runtime it would use, what it would install, and the profiles,\nscopes and operations it would be granted. Never values; nothing is made or fetched.",
       "tier": "S0",
-      "does": "keeps",
+      "does": "reads",
       "in": "main",
       "dry_run": false,
       "fields": [
@@ -3065,12 +3065,13 @@
       "warnings": []
     },
     "compared": {
+      "name": "orders",
       "a": 2,
       "b": null,
       "added": 1,
       "removed": 0,
       "coarse": false,
-      "diff": "--- orders revision 2\n+++ edited\n@@ -2,3 +2,4 @@\n FROM orders\n WHERE region = :region\n ORDER BY id\n+LIMIT 5\n",
+      "diff": "--- orders revision 2\n+++ orders edited\n@@ -2,3 +2,4 @@\n FROM orders\n WHERE region = :region\n ORDER BY id\n+LIMIT 5\n",
       "warnings": []
     },
     "saved": {

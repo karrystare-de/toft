@@ -17,9 +17,10 @@ from toft.console import cursors as cursors_module
 from toft.console.screens import queries
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
+from toft.session import Session
 from toft.testing import add_profile, inline_session
 
-from .conftest import Browser, failed, over_own_sessions
+from .conftest import Browser, failed, make_tenants, over_own_sessions
 
 ACME = "/api/levels/acme/"
 WAIT_S = 30
@@ -95,6 +96,35 @@ def test_the_library_gives_a_part_and_says_how_many_there_are(start):
     said = up.browser.get(ACME + "queries").json()
     assert (len(said["queries"]), said["found"]) == (50, 300)
     assert len(up.browser.get(ACME + "queries?limit=200").json()["queries"]) == 200
+
+
+def test_an_edited_text_is_compared_and_read_for_its_binds_by_the_plugin_with_recording_off(start):
+    compared = {"name": "a", "a": 1, "b": None, "added": 1, "removed": 0, "coarse": False,
+                "diff": "+x"}  # fmt: skip
+    up = start({"query.compare": compared, "query.binds": {"binds": ["x"]}})
+    edit = {"sql": "SELECT :x"}
+    assert up.browser.post(ACME + "query/a/compare", {**edit, "rev": 1}).json()["diff"] == "+x"
+    said = up.browser.post(ACME + "queries/binds", {**edit, "engine": "sqlite"}).json()
+    assert said["binds"] == ["x"]
+    assert [call[:2] for call in up.calls] == [("read", "query.compare"), ("read", "query.binds")]
+
+
+def test_a_query_is_offered_the_profiles_on_its_engine_alone(start):
+    row = {"environment": None, "classification": "internal", "has_secret": False}
+    answers = {
+        "query.show": {"name": "a", "id": "id-a", "engine": "postgres"},
+        "artifacts.related": {"links": []},
+        "vault.list": {"profiles": [
+            {**row, "name": "pg", "platform": "postgres"},
+            {**row, "name": "ora", "platform": "oracle"},
+            {**row, "name": "files", "platform": "sftp"},
+            {**row, "name": "live", "platform": "postgres", "environment": "prod"},
+        ]},
+    }  # fmt: skip
+    said = start(answers).browser.get(ACME + "query/a").json()
+    assert [(p["name"], p["production"]) for p in said["profiles"]] == [
+        ("pg", False), ("live", True)
+    ]  # fmt: skip
 
 
 def test_global_gets_a_number_and_no_name(start):
@@ -444,6 +474,24 @@ def test_an_archived_tenants_query_runs_to_its_end_and_leaves_nothing(page, why)
     assert runs(page)[0]["status"] == "success"
     archive(page, back=True)
     assert save(page, sql="SELECT 2", after=1).status == 200
+
+
+def test_an_archived_tenant_with_no_runtime_for_a_profile_says_so_before_a_run(orders):
+    make_tenants("acme")
+    with over_own_sessions() as browser:
+        with Session("acme") as s:
+            add_profile(s, "local", "sqlite", settings={"path": str(orders)})
+        ready = f"{ACME}queries/ready?profile=local"
+        said = browser.get(ready).json()
+        assert (said["refused"], said["warnings"]) == (None, [])  # a run makes one
+        archive(browser)
+        before = browser.get(ACME + "runs?all=1").json()["runs"]
+        said = browser.get(ready).json()
+        assert said["refused"]["code"] == "TENANT_ARCHIVED"
+        assert "no runtime for it yet" in said["refused"]["message"]
+        assert said["refused"]["hint"] == "toft tenant unarchive acme"
+        assert said["warnings"] == []  # the button says it
+        assert browser.get(ACME + "runs?all=1").json()["runs"] == before
 
 
 # -- what is kept, and where -----------------------------------------------------------------------

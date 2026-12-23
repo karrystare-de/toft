@@ -338,10 +338,10 @@ async function copyEdited(): Promise<void> {
       </KeysWhile>
       <RevisionsTab v-if="inRevisions" v-model:from="from" v-model:to="to" :level="level" :query="query" :edited="edited" />
     </template>
+    <p v-else-if="!failure" class="muted">Asking for the query…</p>
     <KeysWhile v-if="shown" :here="!!gone || !inRevisions">
       <ResultCard v-show="gone || !inRevisions" :level="level" :name="name" :now="shown" :whole="whole" @next="next" @end="end()" />
     </KeysWhile>
-    <p v-else-if="!failure" class="muted">Asking for the query…</p>
     <RenameQuery v-if="renaming" :level="level" :name="name" :live="live" @cancel="renaming = false" @done="renamed" />
     <ConfirmBox v-if="asks" over :title="asks.said.join(' ')" keep="Don’t run it" act="Run it on production" @keep="asks = null" @act="asks.again()">
       <span>Only what reads can run, and its load is on the database that people work with.</span>

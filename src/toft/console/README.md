@@ -201,8 +201,9 @@ as open until they expire, or until **Finish now**.
   runs by itself. What the last look found stands beside the screen in the navigation.
 - **In an archived tenant** nothing can be changed. The pages say so with the command that ends it
   (`toft tenant unarchive NAME`), and offer no command that it would refuse. A query still runs
-  there, as that only reads. Rows that a page shows as its tenant is archived stay, and the next
-  ones come.
+  there, as that only reads, if a runtime with the database's driver was made before the tenant was
+  archived. Where none was, **Run** says so and does nothing. Rows that a page shows as its tenant
+  is archived stay, and the next ones come.
 - **Keys.** Every button shows its key, in it or in its tip. `Alt`+`1`…`9` picks a level,
   `Alt`+`0` Global, `Alt`+`←` and `Alt`+`→` go back and forward, `Esc` and `Enter` answer a
   question.
@@ -431,6 +432,14 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/storage/used` | `storage.list` and `storage.trash_list`: how many scopes and bytes, for Global |
 | `POST …/storage/sizes` | `storage.show --size` of each scope, or of one (`scope`), beside the page |
 | `GET …/storage/doctor`, `POST` the same | none: what the last look found; every `<module>.doctor`, once |
+| `GET …/queries`, `…/queries/count` | `query.list` and `query.search`; how many, for Global |
+| `GET …/queries/last` | `runs.latest`: when each query last ran, asked as its page opens or is shown again |
+| `GET …/queries/ready` | `runtimes.explain`: whether an archived tenant has the runtime that a run with this profile needs |
+| `GET …/query/NAME`, `…/query/NAME/diff` | `query.show`, `artifacts.related` and `vault.list`; `query.diff` |
+| `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
+| `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |
+| `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text, in a session and a thread of its own |
+| `GET …/cursors/ID`, `…/cursors/ID/cell`, `POST …/cursors/ID/next`, `…/end` | none: how those rows go, the next batch and its end |
 
 It is for the console's own page, which is built with it, and changes with it.
 

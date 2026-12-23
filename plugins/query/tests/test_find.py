@@ -260,6 +260,44 @@ def test_diff_says_what_changed(s):
     refused(s.dispatch("query.diff", name="orders", a=1, b=3), "QUERY_NOT_FOUND")
 
 
+def test_an_edited_text_is_compared_with_a_revision_before_it_is_saved(s):
+    save(s, sql="SELECT id\nFROM orders\n")
+    save(s, sql="SELECT id, amount\nFROM orders\n")
+    edited = "SELECT id, amount\nFROM orders\r\nWHERE 1 = 1\n"
+    res = s.read("query.compare", name="orders", sql=edited).raise_for_error()
+    got = res.report
+    assert (got["a"], got["b"], got["added"], got["removed"]) == (2, None, 2, 1)
+    head = ["--- orders revision 2", "+++ orders edited"]
+    assert got["diff"].splitlines()[:2] == head and "+WHERE 1 = 1" in got["diff"]
+    (w,) = res.warnings
+    assert w.message == (
+        "line 2 of the edited text differs from revision 2's only in how a line ends: "
+        "`\\r\\n` or `\\n`"
+    )
+    one = s.read("query.compare", name="orders", sql=edited, rev=1).raise_for_error()
+    assert one.report["a"] == 1
+    refused(s.read("query.compare", name="orders", sql=edited, rev=9), "QUERY_NOT_FOUND")
+    assert ok(s.read("query.show", name="orders"))["count"] == 2  # it saved nothing
+
+
+def test_the_binds_a_text_names_are_told_before_it_is_saved(s):
+    sql = "SELECT :day, ':no' FROM orders WHERE region = :region OR :day = 1"
+    assert ok(s.read("query.binds", sql=sql, engine="sqlite")) == {"binds": ["day", "region"]}
+    refused(s.read("query.binds", sql="SELECT 'x", engine="sqlite"), "SQL_UNREADABLE")
+    refused(s.read("query.binds", sql=sql, engine="mysql"), "INVALID_PARAMS")
+
+
+def test_a_run_of_either_keeps_the_size_of_the_text_and_not_the_text(s):
+    save(s)
+    secret = "SELECT 'typed-literal-88'"
+    ok(s.dispatch("query.compare", name="orders", sql=secret))
+    ok(s.dispatch("query.binds", sql=secret, engine="sqlite"))
+    kept = [s.read("runs.show", run_id=r["run_id"]).report for r in
+            ok(s.read("runs.list", all=True))["runs"]]  # fmt: skip
+    assert {"query.compare", "query.binds"} <= {run["operation"] for run in kept}
+    assert "typed-literal-88" not in repr(kept)
+
+
 def test_diff_says_when_its_answer_is_coarse(s):
     save(s, sql="SELECT 1\n" + "-- a\n-- b\n" * 90_000)
     save(s, sql="SELECT 2\n" + "-- b\n-- b\n-- a\n" * 60_000)

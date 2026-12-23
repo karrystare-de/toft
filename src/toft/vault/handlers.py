@@ -701,6 +701,7 @@ class Resolve(_Answer):
     and whether it has a secret (never the secret), so a plan refuses one without."""
 
     name = "vault.resolve"
+    reads_only = True
     history_keys = ()  # the ticket: no answer keeps any of its report
 
     def run(self, cat: VaultCatalog, p: NameParams) -> Outcome:

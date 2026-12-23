@@ -31,6 +31,8 @@ from toft_query.catalog import INDEX, RevisionRow
 from toft_query.configs import QueriesConfig
 from toft_query.listing import LINE, found, levels
 from toft_query.params import (
+    BindsParams,
+    CompareParams,
     DiffParams,
     FetchAllParams,
     FetchManyParams,
@@ -240,7 +242,54 @@ class Diff(QueryHandler):
             "coarse": diff.coarse,
             "diff": diff.text,
         }
-        return Outcome(report=report, warnings=tuple(told_of_diff(diff, p.a, p.b)))
+        return Outcome(report=report, warnings=tuple(told_of_diff(diff, p.a, f"revision {p.b}")))
+
+
+class Compare(QueryHandler):
+    """Compare a text that is not saved with a revision of a query: what the edit changes."""
+
+    name = "query.compare"
+    params_cls = CompareParams
+    hidden = True
+    reads_only = True
+    history_keys = ("name", "a", "added", "removed")  # never the SQL
+
+    def on_handle(self, request: Request[CompareParams]) -> Outcome:
+        p, saved = request.params, self.saved
+        name = saved.name(p.name)
+        refuse_uncopied(name, request)
+        at = saved.at(name, p.rev)
+        rev = at.revision.rev
+        diff = text_diff(
+            saved.text(at),
+            p.sql,
+            before=f"{name.shown} revision {rev}",
+            after=f"{name.shown} edited",
+        )
+        report = {
+            "name": name.shown,
+            "a": rev,
+            "b": None,
+            "added": diff.added,
+            "removed": diff.removed,
+            "coarse": diff.coarse,
+            "diff": diff.text,
+        }
+        return Outcome(report=report, warnings=tuple(told_of_diff(diff, rev, "the edited text")))
+
+
+class Binds(QueryHandler):
+    """The binds that a text which is not saved names, for a form that asks for their values."""
+
+    name = "query.binds"
+    params_cls = BindsParams
+    hidden = True
+    reads_only = True
+    history_keys = ()
+
+    def on_handle(self, request: Request[BindsParams]) -> Outcome:
+        p = request.params
+        return Outcome(report={"binds": list(bind_names(p.sql, p.engine))})
 
 
 class Rename(QueryHandler):
@@ -392,8 +441,8 @@ def own(issue: Issue) -> Issue:
     return dataclasses.replace(issue, message=message, hint=hint)
 
 
-def told_of_diff(diff: TextDiff, a: int, b: int) -> Iterator[Issue]:
-    """What a reader of the diff's text would not see in it."""
+def told_of_diff(diff: TextDiff, a: int, other: str) -> Iterator[Issue]:
+    """What a reader of the text of the diff between revision `a` and `other` would not see."""
     if diff.coarse:
         yield Issue(
             "DIFF_COARSE",
@@ -401,7 +450,7 @@ def told_of_diff(diff: TextDiff, a: int, b: int) -> Iterator[Issue]:
             "its blocks of changed lines hold lines that did not change",
         )
     if diff.endings:
-        which = f"line{'s' * (len(diff.endings) > 1)} {ranges(diff.endings)} of revision {b}"
+        which = f"line{'s' * (len(diff.endings) > 1)} {ranges(diff.endings)} of {other}"
         differ = "differ" if len(diff.endings) > 1 else "differs"
         yield Issue(
             "LINE_ENDINGS",
@@ -466,6 +515,8 @@ HANDLERS: tuple[type[Handler], ...] = (
     List,
     Search,
     Diff,
+    Compare,
+    Binds,
     Rename,
     QueryFetchOne,
     QueryFetchMany,

@@ -271,6 +271,7 @@ class EnvStatus(EnvHandler[EnvScopeParams]):
 
     name = "storage.env_status"
     safety_tier = "S0"
+    reads_only = True
     history_keys = ("scope", "built")
 
     def env(self, ops: envs.EnvOps, p: EnvScopeParams, request: Request) -> Done:

@@ -107,6 +107,28 @@ class DiffParams(Params):
     b: int = field(metadata={"help": "The revision to compare it with.", "positional": True})
 
 
+def _edited() -> Any:
+    return field(
+        metadata={
+            "help": "An edited text, as it is typed: nothing keeps it.",
+            "unrecorded": True,  # run history keeps its size
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class CompareParams(Params):
+    name: str = _name()
+    sql: str = _edited()
+    rev: int | None = field(default=None, metadata={"help": REV_HELP})
+
+
+@dataclass(frozen=True, kw_only=True)
+class BindsParams(Params):
+    sql: str = _edited()
+    engine: Engine = field(metadata={"help": "The platform it is written for."})
+
+
 @dataclass(frozen=True, kw_only=True)
 class RenameParams(Params):
     name: str = _name()

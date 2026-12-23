@@ -2842,7 +2842,8 @@ Maintenance operations, list size, recent runs, completion.
   (a child planned for it is the same).
 - **The runtime is foreseen, not ensured.** `ensure.foresee` runs `ensure_runtime`'s rules
   (choice, `default`, `auto_create`, `auto_install`, a named or pipeline runtime, `REMOVING`,
-  rebuild and sync) without taking a step: it reads the catalog and the chosen runtime's
+  rebuild and sync) without taking a step, and refuses what an archived tenant would
+  (`TENANT_ARCHIVED`): it reads the catalog and the chosen runtime's
   `env_status`, marks nothing (not an expiry, not a lost build) and takes no lock. `would` is
   one sentence: `create runtime default with toft only (first runtime call); then install
   echo into it`, `sync runtime default first, as plugins/echo/pyproject.toml changed; then
@@ -6768,7 +6769,10 @@ once the owner has turned to something else.
 - **As its tenant is archived** an open cursor goes on to its end. Its session began while the
   tenant was active, and the cursor is no job, so nothing of it waits until the tenant is back: its
   run ends in history as any other, and the rows stay on the page. An archived tenant's queries
-  also run, each to its end, as a fetch only reads *(call)*.
+  also run, each to its end, as a fetch only reads *(call)*. They need a runtime with the driver of
+  the profile's database, and an archived tenant makes none. So there the page asks first
+  (`runtimes.explain`, which refuses with `TENANT_ARCHIVED` what such a tenant refuses), and Run
+  says why it can't.
 - **Cancel** stops a batch that is on its way, the first one too, as Ctrl-C in a terminal does:
   `Session.interrupt()` makes the wait for the worker end in another thread, the worker is
   killed, and the run is recorded as cancelled. It is for a session that has no other use, as

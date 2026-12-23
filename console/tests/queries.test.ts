@@ -164,6 +164,7 @@ it('a query shows its text, what it is, and when it was saved', async () => {
   expect(await sqlIn(page)).toBe(sql)
   for (const part of ['Orders of one region.', '#sales', 'rev 2', 'Saved', 'Click the text to edit it.']) expect(page.text).toContain(part)
   expect(document.title).toContain('orders')
+  expect(page.text).not.toContain('Asking for')
   expect(page.asked.filter(({ method }) => method !== 'GET')).toEqual([])
 })
 it('an edit is saved as a new revision, made from the one it began with', async () => {
@@ -342,6 +343,26 @@ it('nothing of an archived tenant’s query can be changed, and it can be run', 
   expect(await isFixed(page)).toBe(true)
   expect(page.button('Rename…').getAttribute('aria-disabled')).toBe('true')
   expect(cells(page)).toHaveLength(3)
+})
+it('an archived tenant with no runtime for a query says so on Run, before it is pressed', async () => {
+  const refusal = { code: 'TENANT_ARCHIVED', message: 'there is no runtime for it yet, and tenant ‘acme’ is archived', hint: 'toft tenant unarchive acme' }
+  const page = await edit({ ...served(said.rows.opened).answers, '/api/start': ARCHIVED, [`${AT}/queries/ready`]: { refused: refusal } })
+  expect(page.of('/queries/ready').map(({ query }) => query)).toEqual([{ profile: 'app' }])
+  const button = page.button('Run')
+  expect(button.getAttribute('aria-disabled')).toBe('true')
+  expect(page.text).toContain('there is no runtime for it yet, and tenant ‘acme’ is archived (toft tenant unarchive acme)')
+  await page.fill(':region', 'EU')
+  await page.press('Ctrl+Enter')
+  expect(page.of('/rows', 'POST')).toEqual([])
+  await page.fill('Profile', 'app-prod') // each has its own database
+  expect(page.of('/queries/ready').at(-1)?.query).toEqual({ profile: 'app-prod' })
+  start.value = START
+  await settled()
+  expect(button.getAttribute('aria-disabled')).not.toBe('true')
+})
+it('of a tenant that is not archived nobody asks whether it has a runtime: a run makes one', async () => {
+  const page = await edit()
+  expect(page.of('/queries/ready')).toEqual([])
 })
 it('as its tenant is archived, the rows and an edit stay, and the next batch comes', async () => {
   const { page, cursor } = await runs([said.rows.opened])

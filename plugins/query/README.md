@@ -14,6 +14,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
+| `query.binds` | main | S0 | The binds that a text which is not saved names, for a form that asks for their values. |
+| `query.compare` | main | S0 | Compare a text that is not saved with a revision of a query: what the edit changes. |
 | `query.diff` | main | S0 | Compare two revisions of a query: what changed in its SQL from revision A to B. |
 | `query.doctor` | main | S0 | List what is out of step in the level's queries, each with its fix; --repair fixes it. |
 | `query.fetch_all` | main | S0 | Run a saved query and get every row, up to max_rows, or write them all to a lake table. |

@@ -12,12 +12,11 @@ from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from toft.console.levels import problem_shown
 from toft.console.screens.base import MOST, Action, Asked, Report, Route, limit_of
 from toft.console.screens.commands import ONCE_MAX, begun
 from toft.console.screens.fields import invalid
-from toft.core.diff import text_diff
 from toft.core.personal import PREFIX
-from toft.core.sql_text import bind_names
 
 REVISIONS = 200  # revisions a query's page lists
 SQL_MAX = 1_000_000  # bytes of UTF-8 a query holds (`QueriesConfig`)
@@ -106,6 +105,16 @@ def _profiles(asked: Asked, engine: str) -> list[Report]:
     ]
 
 
+def ready(asked: Asked) -> Report:
+    """Why no run with the profile can start: an archived tenant makes no runtime, so one with its
+    database's driver has to be there. The page asks it in such a tenant alone."""
+    call = {"profile": asked.given.get("profile"), "sql": "SELECT 1"}
+    asked.read("runtimes.explain", operation="db.fetch_many", params=call)
+    refused = [issue for issue in asked.warnings if issue.code == "TENANT_ARCHIVED"]
+    asked.warnings = [issue for issue in asked.warnings if issue not in refused]
+    return {"refused": problem_shown(refused[0]) if refused else None}
+
+
 def diff(asked: Asked) -> Report:
     """What changed from revision `a` to `b`."""
     return asked.read("query.diff", name=asked.path["name"], **asked.given)
@@ -113,22 +122,14 @@ def diff(asked: Asked) -> Report:
 
 def compare(asked: Action) -> Report:
     """What an edited text, which no revision holds yet, changes in revision `rev`: no run."""
-    text = _text(asked, "sql")
-    name = asked.path["name"]
-    was = asked.read("query.show", name=name, rev=asked.given.get("rev"), limit=1)
-    if was["sql"] is None:  # its file is damaged, which a warning says
-        raise invalid("this revision has no text to compare with", "Pick another revision.")
-    done = text_diff(was["sql"], text, before=f"{name} revision {was['rev']}", after="edited")
-    return {
-        "a": was["rev"], "b": None, "added": done.added, "removed": done.removed,
-        "coarse": done.coarse, "diff": done.text,
-    }  # fmt: skip
+    sql, rev = _text(asked, "sql"), asked.given.get("rev")
+    return asked.read("query.compare", name=asked.path["name"], sql=sql, rev=rev)
 
 
 def binds(asked: Action) -> Report:
     """The binds an edited text names, for the form to ask for; its refusal when they can't be
     read. Nothing is run or kept."""
-    return {"binds": list(bind_names(_text(asked, "sql"), _text(asked, "engine")))}
+    return asked.read("query.binds", sql=_text(asked, "sql"), engine=_text(asked, "engine"))
 
 
 def save(asked: Action) -> Report:
@@ -242,6 +243,7 @@ def _text(asked: Asked, name: str) -> str:
 ROUTES: Sequence[Route] = (
     Route("GET", "queries", queries, takes=("text", "tag", "limit")),
     Route("GET", "queries/last", last_runs),
+    Route("GET", "queries/ready", ready, takes=("profile",)),
     Route("GET", "queries/count", count, opens=False),
     Route("POST", "queries/binds", binds, takes=("sql", "engine"), body=BODY),
     Route("GET", "query/{name}", query, takes=("rev",), exact=True),

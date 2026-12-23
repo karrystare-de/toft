@@ -1,10 +1,12 @@
 <script setup lang="ts">
 // What a run of the query needs: a profile of its engine, a value for each bind its SQL names,
 // and how many rows come at a time.
-import { computed, reactive, ref, useId, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, useId, watch } from 'vue'
+import { get, inLevel, type Issue } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
-import type { Issue } from '../../api'
+import { notActive } from '../../levels'
+import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { type BindKind, isGiven, KINDS, NOT_GIVEN, sent, type Typed } from './binds'
 import { bindIn, type Profile } from './shapes'
@@ -41,8 +43,22 @@ function setKind(name: string, kind: string): void {
   if (kind === 'yes_no') now.value = 'true'
   else if (kind === 'date' && !/^\d{4}-\d\d-\d\d$/.test(now.value)) now.value = ''
 }
-/** Why it can't run now. An archived tenant is none: a run only reads. */
-const why = computed(() => (props.profiles.length ? null : `There is no profile on ${props.engine}`))
+/** Why an archived tenant can't run it with the profile: a run only reads, and goes on there, but it
+ * may need a runtime that nothing there makes. Elsewhere a run makes it. */
+const refused = shallowRef<Issue | null>(null)
+const asksOf = computed(() => (notActive(props.level) ? profile.value?.name ?? '' : ''))
+usePoll({
+  ask: async (signal) => (asksOf.value ? (await get<{ refused: Issue | null }>(inLevel(props.level, 'queries', 'ready'), { profile: asksOf.value }, signal)).refused : null),
+  got: (answer) => { refused.value = answer },
+  every: () => null,
+  whenShown: true,
+  key: () => asksOf.value,
+})
+/** Why it can't run now. */
+const why = computed(() => {
+  if (!props.profiles.length) return `There is no profile on ${props.engine}`
+  return refused.value ? visible(`${refused.value.message} (${refused.value.hint})`) : null
+})
 async function run(): Promise<void> {
   if (!await props.ready()) return
   tried.value = true
