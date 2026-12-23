@@ -17,6 +17,7 @@ import { marked, type Piece, piecesOf, wordsOf } from '../marks'
 import { usePicker } from '../picker'
 import { usePoll } from '../poll'
 import { visible } from '../text'
+import { openIn } from '../screens/artifacts/address'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
 import { queryOf } from '../screens/artifacts/views'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from '../screens/search/operations'
@@ -108,7 +109,7 @@ const counts = useAcross(
 const plain = (text: string): Piece[] => [{ text, hit: false }]
 const artifactPick = (group: string, one: { id: string; name: string; type: string }): Pick => ({
   key: `${group} ${one.id}`, label: marked(one.name, words.value), hint: one.type,
-  to: pageIn(props.level, 'artifacts', one.id),
+  to: openIn(props.level, one),
 })
 const operationPick = ({ name, help, in: runsIn }: Operation): Pick => ({
   key: `operation ${name}`, label: marked(name, words.value), under: marked(help, words.value),

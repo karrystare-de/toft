@@ -11,6 +11,7 @@ import { type Answers, close, open, refused, row, settled } from './page'
 
 afterEach(close)
 const RUNS = '/api/levels/acme/runs'
+const DOCS = '/api/levels/acme/documents'
 const linked = artifactOf('linked')
 const personal = { ...linked, artifact: { ...linked.artifact, id: 'personal:A' } } // with every button
 const STORAGE = '/api/levels/acme/storage'
@@ -35,6 +36,16 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
     },
   },
   presets: { at: 'presets', answers: { '/api/levels/acme/presets': REAL.presets } },
+  knowledge: { at: 'knowledge?kind=decision', answers: { [DOCS]: { ...REAL.documents.list, more: true }, [`${DOCS}/words`]: REAL.documents.words } },
+  documents: { at: 'documents', answers: { [DOCS]: { documents: [], more: false } } },
+  'documents/:id': {
+    at: `documents/${REAL.documents.document.id}`,
+    answers: {
+      [`${DOCS}/${REAL.documents.document.id}`]: REAL.documents.document,
+      [`${DOCS}/${REAL.documents.document.id}/versions`]: { ...REAL.documents.versions, more: true },
+      [`${DOCS}/words`]: REAL.documents.words,
+    },
+  },
   'presets/:name': {
     at: 'presets/say-why',
     answers: { '/api/levels/acme/presets/say-why': REAL.preset, '/api/levels/acme/presets/say-why/run': { ...madeOf('asks'), dry_run: true } },

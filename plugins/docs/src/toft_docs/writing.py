@@ -16,6 +16,7 @@ in that version or in the draft after it, whole."""
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
@@ -77,7 +78,8 @@ class Written:
 
 @dataclass(frozen=True)
 class Cut:
-    """What a cut did: the document's last version after it, whether it is a new one, the
+    """What a cut did: the version it kept, the document's last one after it (but for one kept
+    aside, which is before that), whether it is a new one, the
     document's row, whether the text given was kept (None: none was given), the version an
     unseen draft was kept as first, and the name the version had before."""
 
@@ -87,6 +89,9 @@ class Cut:
     kept: bool | None = None
     draft_kept_as: int | None = None
     was_named: str | None = None
+
+
+type Counted = Mapping[tuple[str, str], tuple[int, int]]  # lines added and removed, by both texts
 
 
 def checked_text(text: str, most: int) -> str:
@@ -186,26 +191,48 @@ def draft(cat: DocsCatalog, id_: str, new: Text) -> Written:
 
 def cut(cat: DocsCatalog, id_: str, new: Text | None, name: str | None) -> Cut:
     """Keep the document's current text (`new` first, when it is given) as a version, with
-    `name`; or, when it is the last version's text, only name that one.
+    `name`; or, when it is the last version's text, only name that one."""
 
-    The lines that changed are counted before the catalog is locked, as a long text takes
-    seconds, and again when someone wrote meanwhile."""
+    def texts(before: str, now: Current) -> Iterable[str]:
+        if new is None or new.late(now.row):
+            return before, now.text
+        return (before, now.text, new.text) if new.unconditional else (before, new.text)
+
+    return _counting(cat, id_, texts, lambda counted: _cut(cat, id_, new, name, counted))
+
+
+def aside(cat: DocsCatalog, id_: str, text: str, name: str | None) -> Cut:
+    """Keep `text` as a version, with `name`, and then the document's own text as the last one: in
+    one change, so it never has the other. One that is there already is not kept again."""
+
+    def texts(before: str, now: Current) -> Iterable[str]:
+        return before, now.text, text, now.text
+
+    return _counting(cat, id_, texts, lambda counted: _aside(cat, id_, text, name, counted))
+
+
+def _counting(
+    cat: DocsCatalog,
+    id_: str,
+    texts: Callable[[str, Current], Iterable[str]],
+    change: Callable[[Counted], Cut],
+) -> Cut:
+    """`change`, with the catalog locked. The lines that changed from each of its `texts` to the
+    next are counted before, as a long text takes seconds, and again when someone wrote
+    meanwhile."""
     for tries in range(TRIES + 1):
         now = holding(cat, id_)
-        row, current = now.row, now.text
+        row = now.row
         before = cat.text(id_, row.latest)
         assert before is not None  # a document has its versions
-        texts = [before, current]
-        if new is not None and not new.late(row):
-            texts = [before, current, new.text] if new.unconditional else [before, new.text]
-        steps = pairwise(texts) if tries < TRIES else ()
+        steps = pairwise(texts(before, now)) if tries < TRIES else ()
         counted = {(a, b): _changed(a, b) for a, b in steps if a != b}
         with cat.transaction():
             again = found(cat, id_)
             if tries < TRIES and (again.edit, again.latest) != (row.edit, row.latest):
                 continue
-            return _cut(cat, id_, new, name, counted)
-    raise AssertionError("the last try always cuts")
+            return change(counted)
+    raise AssertionError("the last try always makes it")
 
 
 def _changed(a: str, b: str) -> tuple[int, int]:
@@ -213,34 +240,45 @@ def _changed(a: str, b: str) -> tuple[int, int]:
     return diff.added, diff.removed
 
 
-def _cut(
-    cat: DocsCatalog,
-    id_: str,
-    new: Text | None,
-    name: str | None,
-    counted: dict[tuple[str, str], tuple[int, int]],
-) -> Cut:
+def _add(cat: DocsCatalog, id_: str, text: str, name: str | None, counted: Counted) -> bool:
+    """Keep `text` as the last version, unless it is; whether it is a new one."""
+    row = found(cat, id_)
+    last = cat.text(id_, row.latest)
+    assert last is not None  # a document has its versions
+    if text == last:
+        return False
+    changed = counted.get((last, text)) or _changed(last, text)
+    cat.add_version(id_, row.latest + 1, text, stamp(clock.now()), name, changed)
+    return True
+
+
+def _aside(cat: DocsCatalog, id_: str, text: str, name: str | None, counted: Counted) -> Cut:
+    """`aside`, with the catalog locked."""
+    now = holding(cat, id_)
+    latest = now.row.latest
+    before = cat.version(id_, latest - 1)
+    is_there = before is not None and before.name == name and cat.text(id_, latest - 1) == text
+    if new := not (text == now.text or (is_there and now.row.draft_at is None)):
+        _add(cat, id_, now.text, None, counted)  # a draft: it stays the text, as a version
+        _add(cat, id_, text, name, counted)
+        _add(cat, id_, now.text, None, counted)
+        cat.drop_draft(id_)
+    row = found(cat, id_)
+    version = cat.version(id_, row.latest - (text != now.text))
+    assert version is not None  # it was just looked up, or kept
+    return Cut(version, new, row)
+
+
+def _cut(cat: DocsCatalog, id_: str, new: Text | None, name: str | None, counted: Counted) -> Cut:
     """`cut`, with the catalog locked."""
-
-    def add(text: str, name: str | None) -> bool:
-        """Keep `text` as the last version, unless it is."""
-        row = found(cat, id_)
-        last = cat.text(id_, row.latest)
-        assert last is not None  # a document has its versions
-        if text == last:
-            return False
-        changed = counted.get((last, text)) or _changed(last, text)
-        cat.add_version(id_, row.latest + 1, text, stamp(clock.now()), name, changed)
-        return True
-
     kept: bool | None = None
     draft_kept_as = None
     if new is not None:
         now = holding(cat, id_)
-        if new.unconditional and new.text != now.text and add(now.text, None):
+        if new.unconditional and new.text != now.text and _add(cat, id_, now.text, None, counted):
             draft_kept_as = now.row.latest + 1  # nobody saw it: it is not lost
         kept = write(cat, id_, new).kept
-    made = add(holding(cat, id_).text, name)
+    made = _add(cat, id_, holding(cat, id_).text, name, counted)
     cat.drop_draft(id_)
     row = found(cat, id_)
     version = cat.version(id_, row.latest)
@@ -281,6 +319,8 @@ def saved(found: Document, done: Cut) -> dict[str, Any]:
         "kept": done.kept is not False,
         "edit": done.row.edit,
     }
+    if done.version.version != done.row.latest:  # it was kept aside
+        report["latest"] = done.row.latest
     if done.draft_kept_as is not None:
         report["draft_kept_as"] = done.draft_kept_as
     if done.was_named is not None:

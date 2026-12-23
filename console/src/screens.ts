@@ -5,6 +5,10 @@ import type { Component } from 'vue'
 import ArtifactPage from './screens/artifacts/ArtifactPage.vue'
 import ArtifactsAcross from './screens/artifacts/ArtifactsAcross.vue'
 import ArtifactsPage from './screens/artifacts/ArtifactsPage.vue'
+import DocumentPage from './screens/documents/DocumentPage.vue'
+import KnowledgeAcross from './screens/documents/KnowledgeAcross.vue'
+import KnowledgePage from './screens/documents/KnowledgePage.vue'
+import LastDocument from './screens/documents/LastDocument.vue'
 import PresetPage from './screens/runs/PresetPage.vue'
 import PresetsPage from './screens/runs/PresetsPage.vue'
 import RunPage from './screens/runs/RunPage.vue'
@@ -103,6 +107,27 @@ const TENANTS: Screen = {
   ],
 }
 
+const KNOWLEDGE: Screen = {
+  number: 9,
+  label: 'Knowledge home',
+  path: 'knowledge',
+  about: 'The way into the documents and the library.',
+  pages: [{ path: 'knowledge', view: KnowledgePage, title: 'Knowledge base' }],
+  across: KnowledgeAcross,
+}
+
+const DOCUMENTS: Screen = {
+  number: 10,
+  label: 'Document page',
+  path: 'documents',
+  about: 'Read and edit a document.',
+  pages: [
+    { path: 'documents', view: LastDocument, title: 'Document page' },
+    { path: 'documents/:id', view: DocumentPage, title: 'Document' },
+  ],
+  across: KnowledgeAcross,
+}
+
 export const STORAGE: Screen = {
   number: 33,
   label: 'Storage and Doctor',
@@ -145,10 +170,10 @@ export const GROUPS: Group[] = [
   },
   {
     name: 'Knowledge base',
-    open: false,
+    open: true,
     screens: [
-      later(9, 'Knowledge home', 'knowledge', 'The way into the documents and the library.'),
-      later(10, 'Document page', 'documents', 'Read and edit a document.'),
+      KNOWLEDGE,
+      DOCUMENTS,
       later(11, 'Daily log', 'daily', 'A page for each day.'),
       later(12, 'Library', 'library', 'Books, papers and files that were kept.'),
       later(13, 'Knowledge graph', 'graph', 'How the documents link to each other.'),

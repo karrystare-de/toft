@@ -152,6 +152,20 @@ class ShowParams(DocParams):
         default=None,
         metadata={"help": "The text of version N (default: the draft, or the last version)."},
     )
+    unless_edit: int | None = field(
+        default=None,
+        metadata={
+            "help": "Leave the text out while the document is still this `edit`, as show, draft "
+            "and save gave it: for a page that asks again and again."
+        },
+    )
+
+    def __post_init__(self) -> None:
+        if self.from_version is not None and self.unless_edit is not None:
+            raise invalid(
+                "`unless_edit` is of the text there is now, and `from_version` asks for another",
+                "Pass one of them, or none.",
+            )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -250,9 +264,23 @@ class SaveParams(DocParams, Writing):
     from_version: int | None = field(
         default=None, metadata={"help": "Make the text of version N the last one again."}
     )
+    aside: bool = field(
+        default=False,
+        metadata={
+            "help": "Keep the text as a version before the document's own, which stays its text."
+        },
+    )
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        if self.aside:
+            if self.text is None and self.file is None and self.from_version is None:
+                raise invalid("`aside` keeps a text, and none is given", "Pass `text` or `file`.")
+            if self.base is not None or self.writer is not None:
+                raise invalid(
+                    "`aside` goes with neither `base` nor `writer`",
+                    "Leave them out: a text kept aside takes the place of none.",
+                )
         if sum(given is not None for given in (self.text, self.file, self.from_version)) > 1:
             raise invalid(
                 "`text`, `file` and `from_version` each give the text", "Pass one of them, or none."

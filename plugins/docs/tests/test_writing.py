@@ -8,7 +8,9 @@ import dataclasses
 import pytest
 
 import toft_docs
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.testing import inline_session
+from toft_docs.catalog import DocsCatalog
 from toft_docs.params import DraftParams
 
 from .conftest import TEXT, new, not_kept, ok, refused, rows, runs, show
@@ -225,6 +227,65 @@ def test_a_page_saves_its_last_text_and_the_version_in_one_call(s):
     refused(s.dispatch("docs.save", doc=id_, text="other", base=1, writer="other", number=1),
             "DRAFT_STALE")  # fmt: skip
     assert len(texts()) == 3
+
+
+def aside(s, id_, text, name="Kept aside"):
+    return ok(s.dispatch("docs.save", doc=id_, text=text, name=name, aside=True))
+
+
+def test_a_text_kept_aside_is_a_version_before_the_documents_own(s):
+    id_ = new(s)
+    theirs = draft(s, id_, "theirs", 1, writer="page", number=1)
+    done = aside(s, id_, "mine")
+    assert (done["version"], done["name"], done["new"], done["latest"]) == (
+        3,
+        "Kept aside",
+        True,
+        4,
+    )
+    assert texts() == [TEXT, "theirs", "mine", "theirs"]
+    shown = show(s, id_)
+    assert (shown["text"], shown["draft"], shown["latest"]) == ("theirs", False, 4)
+    assert (shown["edit"], done["edit"]) == (theirs["edit"], theirs["edit"])  # it is as it was
+    draft(s, id_, "theirs, on", theirs["edit"], writer="page", number=2)
+    lines = {v["version"]: (v["added"], v["removed"]) for v in ok(
+        s.dispatch("docs.versions", doc=id_))["versions"]}  # fmt: skip
+    assert lines[3] == lines[4] == (1, 1)
+
+
+def test_a_text_kept_aside_twice_is_there_once(s):
+    """The answer to the first try may have been lost."""
+    id_ = new(s)
+    first = aside(s, id_, "mine")
+    again = aside(s, id_, "mine")
+    assert (again["version"], again["latest"], again["new"]) == (first["version"], 3, False)
+    assert aside(s, id_, TEXT)["new"] is False  # the document has that text
+    assert texts() == [TEXT, "mine", TEXT]
+    aside(s, id_, "mine", name="another name")
+    assert texts() == [TEXT, "mine", TEXT, "mine", TEXT]
+
+
+def test_the_document_never_has_the_text_that_is_kept_aside(s, monkeypatch):
+    """Both versions are one change: what fails in the middle of it leaves nothing."""
+    id_ = new(s)
+    was = DocsCatalog.add_version
+
+    def fails_second(self, id_, version, *args, **kwargs):
+        if version == 3:
+            raise HandlerError(ErrorCategory.RESOURCE, "DISK_FULL", "no room", "Make some.")
+        was(self, id_, version, *args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(DocsCatalog, "add_version", fails_second)
+        refused(s.dispatch("docs.save", doc=id_, text="mine", aside=True), "DISK_FULL")
+    assert (texts(), show(s, id_)["text"]) == ([TEXT], TEXT)
+
+
+@pytest.mark.parametrize(
+    "params", [{}, {"text": "x", "base": 1}, {"text": "x", "writer": "w", "number": 1}]
+)
+def test_only_a_text_is_kept_aside_and_it_writes_over_nothing(s, params):
+    refused(s.dispatch("docs.save", doc=new(s), aside=True, **params), "INVALID_PARAMS")
 
 
 def test_an_older_versions_text_comes_back_as_a_new_version(s):

@@ -52,6 +52,8 @@ SAME = {
     "saved_at": "2026-12-22T14:00:00.000+00:00",
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "changed_at": "2026-12-22T14:00:00.000+00:00",
+    "draft_at": "2026-12-22T14:00:00.000+00:00",
+    "restore_by": "2027-01-21T14:00:00.000+00:00",
     "sized_at": "2026-12-22T14:00:00.000+00:00",
     "modified": "2026-12-22T14:00:00.000+00:00",
     "oldest": "2026-12-22T14:00:00.000+00:00",
@@ -71,7 +73,8 @@ def settled(value: Any) -> Any:
             return {k: same(v, k) for k, v in value.items()}
         if isinstance(value, list):
             return [same(v) for v in value]
-        return SAME[key] if key in SAME and value is not None else value
+        # a document's `version` is a number, which stays
+        return SAME[key] if isinstance(value, type(SAME.get(key, ...))) else value
 
     text = json.dumps(same(value), indent=2, ensure_ascii=False)
     text = CATALOG.sub("/home/me/toft/storage.sqlite", text)
@@ -195,6 +198,46 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
     }
 
 
+def documents(browser: Browser) -> dict[str, Any]:
+    """What is said of documents: a decision of three versions with a draft, one of personal's, and
+    one in the trash."""
+    at = "/api/levels/acme/documents"
+
+    def get(path: str) -> Any:
+        return browser.get(f"{at}{path}").json()
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"{at}/{path}", body).json()
+
+    with Session("personal", opened_by="script") as mine:
+        mine.dispatch("docs.new", title="Slowly changing", kind="concept").raise_for_error()
+    made = post("new", title="Keep <b>orders</b>", kind="decision", tags=["orders"])
+    doc = made["id"]
+    saved = post(f"{doc}/save", text="# Keep\n\nFor five years.\n", name="first")
+    writing = {"base": saved["edit"], "writer": "w", "number": 1}
+    drafted = post(f"{doc}/draft", text="# Keep\r\n\nFor seven years.", **writing)
+    aside = post(f"{doc}/aside", text="Another\n")
+    old = post("new", title="Old plan")["id"]
+    return {
+        "made": made,
+        "saved": saved,
+        "drafted": drafted,
+        "aside": aside,
+        "fielded": post(f"{doc}/fields", fields={"status": "accepted"}),
+        "kinded": post(f"{old}/kind", kind="idea"),
+        "deleted": post(f"{old}/delete"),
+        "words": get("/words"),
+        "list": get(""),
+        "trash": get("?status=trashed"),
+        "document": get(f"/{doc}"),
+        "same": get(f"/{doc}?unless_edit={aside['edit']}"),
+        "trashed": get(f"/{old}"),
+        "versions": get(f"/{doc}/versions"),
+        "diff": get(f"/{doc}/diff?a=2&b=3&context=0"),
+        "stale": post(f"{doc}/draft", text="late", base=1, writer="v", number=1),
+    }
+
+
 def storage_of(browser: Browser) -> dict[str, Any]:
     """What is said of the level's storage: a lake whose lake.toml is out of step, a scope whose
     folder is gone, a temp scope that could not be removed, and folders with a file each."""
@@ -289,6 +332,7 @@ def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
                 "refused": of(new_id()),
                 **artifacts_of(browser, s),
                 **made_again(browser),
+                "documents": documents(browser),
                 "storage": storage_of(browser),
                 **tenants_of(browser),
             }

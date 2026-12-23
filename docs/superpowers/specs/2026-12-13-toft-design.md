@@ -7031,8 +7031,9 @@ Writing the tickets raised these questions; the owner accepted each answer.
   and restoring brings it back. The date it was trashed is in the `docs` catalog. When the 30 days
   end, `docs.gc` deletes the document and its artifact; its outgoing links go with it and incoming
   ones become broken links. `docs.doctor` only says how many wait for it, as a doctor changes
-  nothing unasked; the console runs `docs.gc` when it starts, once it has the documents' screens
-  (ticket 111).
+  nothing unasked; the console runs `docs.gc` when it starts, in personal and each tenant that is
+  not archived *(ticket 111)*. It looks first, so only a level where something is deleted has a
+  run of it, and one that fails is told and stops neither the console nor the other levels.
 - **`[[name]]` resolution.** A name is looked up among documents first, then among every other
   type. When two artifacts of different types share it, the editor offers both and writes the
   chosen one as `[[type:name]]`. A mention stores the target's id, so renaming the target
