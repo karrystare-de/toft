@@ -63,6 +63,7 @@ screen, 51 Documents
   ticket.
 - 2026-12-23: built. Settled on the way: a text that another one came before is a version named
   `Kept aside`, and its writer says which goes on; a page that closes asks to stay while a text is not
-  kept; the editor is a shadow tree, so the content security policy stays as it is. What a mockup
-  shows of tickets 15, 52, 53, 54, 58 and 62 is theirs to add: `openEditor` takes extensions (`more`),
-  and the page's panel tabs. The console's README says what of a text can't be kept.
+  kept; the editor is a shadow tree, so the content security policy stays as it is. What the mockups
+  show of tickets 52, 53, 54, 58, 61, 62 and 64 is theirs to add: `openEditor` takes extensions
+  (`more`), and the page's side panel takes tabs. The console's README says what of a text can't be
+  kept.
