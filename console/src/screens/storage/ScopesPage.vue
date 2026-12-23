@@ -61,9 +61,9 @@ const making = ref(false)
         <input ref="textBox" v-model="text" type="search" aria-label="Filter scopes" maxlength="200" placeholder="Filter scopes by name or purpose">
         <KeyHint keys="Alt+Q" />
       </label>
+      <ChoiceRow v-for="[filter, called, keys] in FACETS" :key="filter" v-model="chosen[filter]!.value" :name="called" :keys="keys" :choices="choicesOf(filter, all, filters)" chips named />
       <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear filters</KeyButton>
     </div>
-    <ChoiceRow v-for="[filter, called, keys] in FACETS" :key="filter" v-model="chosen[filter]!.value" :name="called" :keys="keys" :choices="choicesOf(filter, all, filters)" chips />
     <div v-if="rows.length" class="scroll">
       <table class="scopes">
         <thead>

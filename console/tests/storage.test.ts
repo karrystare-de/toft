@@ -28,7 +28,7 @@ describe('the scopes of a level', () => {
     expect(said('erp')).toMatch(/read-only here.*lake.*open.*not set.*dataset.*16 B/)
     expect(said('sales')).toMatch(/What the <b>sales<\/b> reports.*folder.*open.*you/)
     expect(said('sales')).not.toContain('read-only')
-    expect(said('kept')).toContain('not all of it')
+    expect(said('kept')).toContain('no folder')
     expect(said('snippets')).toMatch(/Personal.*read-only here/)
     expect(said('../outside')).toContain('TEMP_BAD_NAME')
     expect(page.text).not.toMatch(/\bnull\b|undefined|NaN/)
@@ -67,17 +67,29 @@ describe('the scopes of a level', () => {
     expect(page.text).toContain('10 B')
     expect(page.text).toContain('counting…')
     expect(page.text).toContain('1 size is being counted')
-    expect(page.button('Count sizes again').getAttribute('aria-disabled')).toBe('true')
+    expect(page.button('Count again').getAttribute('aria-disabled')).toBe('true')
     answer = storageOf([line('raw'), line('big', { bytes: 3 * 1024 ** 3, sized_at: '2026-12-22T14:55:00Z' })])
     await later(1600)
     expect(page.text).toContain('3.0 GiB')
-    expect(page.text).toContain('Sizes counted 1 h ago')
+    expect(page.text).toContain('Counted 1 h ago')
     const asked = page.of('/storage/scopes').length
     await later(10_000)
     expect(page.of('/storage/scopes')).toHaveLength(asked)
     expect(page.of('/storage/sizes', 'POST')).toHaveLength(0)
-    await page.click(page.button('Count sizes again'))
+    await page.click(page.button('Count again'))
     expect(page.of('/storage/sizes', 'POST').map(({ body }) => body)).toEqual([{}])
+  })
+  it('says of a size what it leaves out, and that a folder is gone', async () => {
+    const problem = (code: string, message: string) => ({ size_problem: { code, message, hint: 'Look at it.' } })
+    const page = await open('/l/acme/storage', list([
+      line('partly', { bytes: 2048, ...problem('SIZE_INCOMPLETE', '1 folder(s) could not be read') }),
+      line('lost', { bytes: 0, ...problem('SCOPE_FOLDER_MISSING', 'its folder is missing') }),
+      line('refused', { bytes: null, ...problem('PATH_OUTSIDE_SCOPE', 'it leads out') }),
+    ]))
+    expect(page.the('table tbody tr', 'partly').textContent).toMatch(/2\.0 KiB.*not all of it.*could not be read/)
+    expect(page.the('table tbody tr', 'lost').textContent).toMatch(/no folder.*is missing/)
+    expect(page.the('table tbody tr', 'lost').textContent).not.toContain('0 B')
+    expect(page.the('table tbody tr', 'refused').textContent).toMatch(/not counted.*leads out/)
   })
   it('shows a hundred at first, and the others when asked', async () => {
     const page = await open('/l/acme/storage', list(Array.from({ length: 500 }, (_, at) => line(`s${at}`))))
@@ -164,6 +176,7 @@ describe('Doctor', () => {
     }))
     const card = page.the('.finding', 'LAKE_TOML_DRIFT')
     await page.click(buttonIn(card, 'Run'))
+    expect(page.all<HTMLInputElement>('.form-box input[type=text]').filter(({ value }) => value === 'erp')).toHaveLength(2) // the alias too
     await page.press('Ctrl+Enter')
     expect(page.of('/start', 'POST').map(({ body }) => body)).toMatchObject([{ params: { scope: 'erp', alias: 'erp' } }])
     expect(page.of('/storage/doctor', 'POST')).toHaveLength(0)

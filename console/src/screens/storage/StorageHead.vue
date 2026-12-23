@@ -15,9 +15,9 @@ const name = computed(() => visible(labelOf(props.level)))
 const scopes = computed(() => props.storage.found.value)
 const line = computed(() => {
   const { look, going, found } = props.doctor
-  const n = scopes.value?.scopes.length
+  const [n, theirs] = [scopes.value?.scopes.length, scopes.value?.personal.length]
   const said = n === undefined ? [] : [
-    `${n} scope${n === 1 ? '' : 's'} in ${name.value}`,
+    `${n} scope${n === 1 ? '' : 's'} in ${name.value}${theirs ? `, and ${theirs} of Personal to read` : ''}`,
     `${humanSize(props.storage.used.value ?? 0)} used${scopes.value?.left ? ' so far' : ''}`,
   ]
   if (going.value) said.push('Doctor is looking')

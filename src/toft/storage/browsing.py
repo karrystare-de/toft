@@ -65,11 +65,11 @@ class BrowseParams(Params):
 
 
 class Browse(StorageHandler):
-    """List what is in a folder of a scope: its folders first, then its files, each with its
-    size and when it changed.
+    """List what is in a folder of a scope.
 
-    Any scope but a temp scope is listed, whoever owns it. A link is listed and never entered. A
-    folder has no size here: storage show --size counts a whole scope."""
+    Its folders come first, then its files, each with its size and when it changed. Any scope but
+    a temp scope is listed, whoever owns it. A link is listed and never entered. A folder has no
+    size here: storage show --size counts a whole scope."""
 
     name = "storage.browse"
     params_cls = BrowseParams

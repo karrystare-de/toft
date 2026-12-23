@@ -311,6 +311,25 @@ that start with what is typed, 200 at most (`truncated` says when there are more
 path ends in `/`. A link that leaves the scope is left out, and so is a dotted name until its
 dot is typed.
 
+## Looking through a scope
+
+```sh
+toft storage browse work/q3                      # its top folder: folders first, then files
+toft storage browse work/q3 raw --name "*.csv"   # one folder of it, by part of a name or a glob
+toft storage show work/q3 --size                 # what the whole scope takes
+```
+
+`browse` lists one folder, whoever owns the scope: each entry's `name`, `kind` (`folder`, `file`,
+`link` or `other`), `bytes`, and when it was `modified`. It shows 200 (`--limit`, up to 1,000);
+`total` counts all there are, and `more` says that some were left out. A link is listed as one and
+never entered. An entry toft can't look at, or can't open by its name, is still listed, and its
+`why` says what is wrong. A temp scope is `TEMP_MANAGED`. The console's Storage screen reads
+folders through it.
+
+`show --size` holds no catalog while it counts, so other commands go on. When a folder in the scope
+can't be read, it counts the rest and warns (`SIZE_INCOMPLETE`): the size is then too small. A
+scope whose folder is gone counts 0, with the warning `SCOPE_FOLDER_MISSING`.
+
 ## Module scopes
 
 A module that keeps files of its own (`ModuleSpec(owns_scope=True)`) gets a scope named
@@ -1079,7 +1098,9 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `SCOPE_NESTED` | A scope would sit inside another, or above one. |
 | `SCOPE_EXISTS` | The name is taken (by a scope, or a file or folder at its place). |
 | `SCOPE_NOT_FOUND` | No scope has the name; the hint has the closest one, says a module's scope is made on its first write, or that `runtimes` is a plain folder. |
-| `SCOPE_FOLDER_MISSING` | A write into a scope whose folder was deleted or moved by hand. toft never makes it again: put it back, make an empty one, or trash the scope. |
+| `SCOPE_FOLDER_MISSING` | A write into, or a `browse` of, a scope whose folder was deleted or moved by hand (a warning of `show --size`). toft never makes it again: put it back, make an empty one, or trash the scope. |
+| `FOLDER_UNREADABLE` | `browse` of a folder the system does not let toft list. |
+| `SIZE_INCOMPLETE` (warning) | `show --size` could not read every folder: the size is what the rest takes. |
 | `SCOPE_RESERVED` | The name is a module's own scope, or `runtimes` or a name in it (only runtimes and the store sit there). The hint offers only names that would be taken. |
 | `KIND_RESERVED` | `create` of a `temp` scope, or of a `runtime` or `store` scope by anyone but the runtimes module. |
 | `KIND_FIXED` | `mark --kind`: a scope's kind never changes. |
@@ -1101,7 +1122,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `PATH_READ_ONLY`, `PERSONAL_READ_ONLY` | A write through a path given to read, or into personal from a tenant session. |
 | `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name; a staged file that is gone. |
 | `FILE_EXISTS` | `write_file`, `mkdir` or `copy_in` onto a file that exists (`--if-exists fail`); the hint has free names. |
-| `NOT_A_FOLDER` | A file sits where a folder of the path must be; the message names it. |
+| `NOT_A_FOLDER` | A file sits where a folder of the path must be; the message names it. Or `browse` of a file. |
 | `NOT_STAGED` | `staged` is not a file in one of the session's temp scopes (its own, or a finished job's it took over). |
 | `PATH_TOO_LONG` | The system finds the path too long; the hint says how to turn on long paths. No folder is left behind. |
 | `CLASSIFICATION_BLOCKED` | Data stricter than the scope; pass `--allow-classification LEVEL` or raise the scope. |

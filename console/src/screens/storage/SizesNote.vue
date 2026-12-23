@@ -9,8 +9,8 @@ const emit = defineEmits<{ again: [] }>()
 
 <template>
   <div class="row">
-    <span v-if="left" class="muted small" role="status">{{ left }} size{{ left === 1 ? ' is' : 's are' }} being counted; the others show already.</span>
-    <span v-else-if="at" class="muted small" :title="wholeMoment(at)">Sizes counted {{ ago(at) }}.</span>
-    <KeyButton keys="Alt+S" small :unavailable="left ? 'They are being counted' : null" @press="emit('again')">Count sizes again</KeyButton>
+    <span v-if="left" class="muted small" role="status">{{ left }} size{{ left === 1 ? ' is' : 's are' }} being counted.</span>
+    <span v-else-if="at" class="muted small" :title="wholeMoment(at)">Counted {{ ago(at) }}.</span>
+    <KeyButton keys="Alt+S" small :unavailable="left ? 'They are being counted' : null" @press="emit('again')">Count again</KeyButton>
   </div>
 </template>

@@ -60,7 +60,7 @@ const problems = ref<Problem[]>([])
 const problemOf = (field: Field) => problems.value.find((problem) => problem.field === field.name)
 const elsewhere = computed(() => problems.value.filter((problem) => !fields.value.some((field) => field.name === problem.field)))
 const box = useTemplateRef('box')
-const more = ref(false)
+const more = ref(others.value.some(({ name }) => props.filled?.[name])) // what is filled in is seen
 /** Say each problem on its field, and take the reader to the first: not from a field that is typed
  * in, when nobody pressed for it (`later`). */
 async function show(found: Problem[], later = false): Promise<void> {

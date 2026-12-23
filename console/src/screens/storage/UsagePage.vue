@@ -67,7 +67,7 @@ const gc = computed(() => `${start.value?.toft ?? 'toft'} --tenant ${props.level
         <SizesNote :left="found.left" :at="oldestOf(found.scopes)" @again="storage.countAgain()" />
         <p class="muted small">
           Runtimes, the package store and temp scopes can be made again, or are thrown away.
-          <template v-if="level !== 'personal'">Personal’s scopes are not counted here: they are Personal’s.</template>
+          <template v-if="level !== 'personal'">Personal’s scopes are not counted here: they are Personal’s.{{ ' ' }}</template>
           <code>toft storage show SCOPE --size</code> says the same of one scope.
         </p>
       </section>

@@ -54,7 +54,7 @@ const crumbs = computed(() => {
     </div>
     <label class="field short">
       <ShapeIcon shape="search" />
-      <input ref="textBox" v-model="text" type="search" aria-label="Filter this folder" maxlength="200" placeholder="Part of a name, or *.csv"><KeyHint keys="Alt+Q" />
+      <input ref="textBox" v-model="text" type="search" aria-label="Filter this folder" maxlength="200" placeholder="Part of a name"><KeyHint keys="Alt+Q" />
     </label>
   </div>
   <ErrorBox v-if="failure" :issue="failure" />

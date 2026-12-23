@@ -2630,7 +2630,9 @@ Maintenance operations, list size, recent runs, completion.
     again re-arms it. A wheel with no recorded time counts as fetched now, so the first gc
     after the upgrade keeps it, and records now for it.
   - `storage.show --size` reports a scope's bytes (`fsutil.tree_size`: links and junctions
-    counted as themselves, never followed; the trash uses it too). `runs.list --where
+    counted as themselves, never followed; the trash uses it too). *(Ticket 49:)* it counts with
+    no catalog open, and warns `SIZE_INCOMPLETE` when a folder can't be read, or
+    `SCOPE_FOLDER_MISSING` when the scope's is gone. `runs.list --where
     KEY=VALUE` filters on a key run history keeps, compared as text; `true` or `false` (any
     case) match a yes/no value, which SQLite would otherwise read as 1 or 0.
 - **How store users are dropped.** Storage does it, inside the trash of the runtime's scope:
@@ -5106,6 +5108,10 @@ did about a scope or a lake inside a folder is gone.
     for in the folders below it too (`deep`). `NameSource` passes the word (`typed`), and
     `dir` when one is typed (`maybe`). The PATH of storage's `path`, `write_file`, `mkdir`,
     `trash` and `copy_in` completes the same way.
+  - *(Ticket 49:)* `storage.browse(scope, dir, name, limit)` (S0) is what the owner looks through a
+    scope with, in the console and as `toft storage browse`: one folder's entries with their size and
+    time, folders first, 200 at a time (1,000 at most). It lists any scope but a temp one, never
+    enters a link, and says on its own row why an entry can't be opened.
   - `names` are entries of `dir`: a name holding `/` or `\`, `.`, `..`, an empty one or
     none is `INVALID_PARAMS`. A pattern takes the files and folders it matches, leaving out
     dotfiles and `*.part` (a name given whole is taken whatever it is); a folder is packed
@@ -6683,7 +6689,10 @@ terminal, `--json` everywhere, shell completion, `@last` / `@last-run`, notebook
 ## Doctor
 
 `toft doctor` runs the doctors and lists each finding with the command that fixes it. It
-exits 5 when it finds anything. The console's Doctor screen shows the same findings.
+exits 5 when it finds anything. The console's Doctor screen shows the same findings: both gather
+them with one function (`cli/doctor.examine`). *(Ticket 49:)* there it runs when the owner asks, never
+at a poll, in workers beside the page. A doctor that is not done in 15 s shows as running with its
+time, and the others go on without it.
 - **`storage.doctor`:** temp scopes that could not be removed, each with the fix for its
   problem (see "Temp scopes"); what no row owns that the sweep could not remove
   (`TEMP_LEFTOVER`); a sweep that ran out of time (`TEMP_BACKLOG`); a folder of `temp/`
