@@ -19,9 +19,11 @@ tenant and commands that run in inline sessions. `ok` and `failed` assert a call
 `RemoteBox` is a plugin with files somewhere else, for tests of a download and a shortcut, and
 the smallest example of one. `refused_imports` makes packages missing for a block, as a runtime
 without a plugin's driver has them. `on_each_move` acts just before each file is moved into
-place, to fail a move or to make what came meanwhile. `ArrowHeld` says how much Arrow held
-while a block ran, for a test that rows are never all in memory; `ctrl_c` presses Ctrl-C while
-one runs. `FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with
+place, to fail a move or to make what came meanwhile. `killed_mid_job` and `finish_left_jobs`
+are the two halves of a job that outlives its kernel, for a call whose job writes files.
+`ArrowHeld` says how much Arrow held while a block ran, for a test that rows are never all in
+memory; `ctrl_c` presses Ctrl-C while one runs, and `ctrl_c_at` at each step of one that a test
+asks for. `FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with
 `http_answer`s, and keeps what was sent; a server a test really runs on 127.0.0.1 takes its
 certificate from `server_certificate`.
 """
@@ -35,6 +37,7 @@ import ipaddress
 import json
 import os
 import re
+import signal
 import ssl
 import sys
 import threading
@@ -44,6 +47,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatchcase
 from pathlib import Path
+from types import CodeType
 from typing import Any, ClassVar, Literal, Protocol, Self
 from urllib.parse import parse_qsl
 
@@ -52,12 +56,14 @@ from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
 from toft.core.names import validate_tenant_name
 from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import read_tenants, toft_home
 from toft.dispatch import (
     Delivery,
+    Dispatcher,
     FetchConfig,
     FetchHandler,
     Handler,
@@ -68,13 +74,19 @@ from toft.dispatch import (
     Planner,
     RemoteFile,
     Request,
+    RunStart,
+    RunStore,
+    RuntimeCall,
 )
 from toft.dispatch._inline import InlineExecutor
+from toft.dispatch.calls import make_temp, plan_call, ticket_for
+from toft.dispatch.channel import result_payload
 from toft.dispatch.downloads import DownloadInto, would_write
 from toft.dispatch.explain import Explain
 from toft.dispatch.fetch import Ask
 from toft.dispatch.files import ReadOptions
 from toft.dispatch.http import Failure, Sent, TransportFailed
+from toft.dispatch.jobs import grants_for, write_result
 from toft.session import Session, TenantCommands
 
 EXECUTOR_MODULE = "runtimes"
@@ -324,6 +336,71 @@ def ctrl_c(when: Callable[[], bool], presses: int = 1, apart: float = 0.02) -> I
     assert stopped, "Ctrl-C did not stop the block"
 
 
+class Steps:
+    """What `ctrl_c_at` gives: where it pressed (a file, a line and a function, for a failing
+    test to show), and whether the block ended in KeyboardInterrupt."""
+
+    def __init__(self) -> None:
+        self.pressed: list[str] = []
+        self.stopped = False
+
+
+@contextlib.contextmanager
+def ctrl_c_at(at: Callable[[], bool]) -> Iterator[Steps]:
+    """Press Ctrl-C at each step of the block for which `at()` is true: it is asked at every
+    one, in order. A step is a place in toft's own code, run on the main thread, where Python
+    answers a signal: as a function begins, as a generator goes on, and after a call of a
+    function in C. So a test tries each such moment, and needs no luck:
+
+        for step in itertools.count():
+            left = itertools.count()
+            with ctrl_c_at(lambda: next(left) == step) as got:
+                ...
+            if not got.pressed:
+                break  # it has no more steps
+
+    Python answers one at a loop's jump back too, which is left out: what `sys.monitoring`
+    raises there stays `sys.exception()` for good (3.12), and changes the tests after it.
+    """
+    got, on, main = Steps(), sys.monitoring, threading.main_thread()
+    events, tool = on.events, next(n for n in (3, 4) if on.get_tool(n) is None)
+    here = str(Path(__file__).parent)
+
+    def of_toft(code: CodeType) -> bool:
+        return code.co_filename.startswith(here) and code.co_filename != __file__
+
+    def step(code: CodeType, offset: int) -> None:
+        if threading.current_thread() is main and at():
+            line = next((n for start, end, n in code.co_lines() if start <= offset < end), 0)
+            got.pressed.append(f"{Path(code.co_filename).name}:{line} in {code.co_name}")
+            signal.raise_signal(signal.SIGINT)
+
+    def begins(code: CodeType, offset: int) -> Any:
+        return step(code, offset) if of_toft(code) else on.DISABLE
+
+    def calls(code: CodeType, _offset: int, _called: Any, _first: Any) -> Any:
+        return None if of_toft(code) else on.DISABLE  # it is asked for with what C returns
+
+    def returned(code: CodeType, offset: int, _called: Any, _first: Any) -> None:
+        if of_toft(code):
+            step(code, offset)
+
+    on.use_tool_id(tool, "toft.testing.ctrl_c_at")
+    try:
+        on.register_callback(tool, events.PY_START, begins)
+        on.register_callback(tool, events.PY_RESUME, begins)
+        on.register_callback(tool, events.CALL, calls)
+        on.register_callback(tool, events.C_RETURN, returned)
+        on.set_events(tool, events.PY_START | events.PY_RESUME | events.CALL)
+        yield got
+    except KeyboardInterrupt:
+        got.stopped = True
+    finally:
+        on.set_events(tool, 0)
+        on.free_tool_id(tool)
+        on.restart_events()
+
+
 class ArrowHeld:
     """How many bytes Arrow holds of its own while a `with` block runs: `most`, over what it
     held before. It looks every millisecond, so it can miss a short peak and never adds one."""
@@ -468,6 +545,93 @@ def plan_of(session: Session, operation: str, *, dry_run: bool = False, **params
         dispatcher._context(EXECUTOR_MODULE), handler.module, run_id="R", dry_run=dry_run
     )
     return planner.plan(handler, handler.params_cls(**params))
+
+
+# -- a job that outlives its kernel ------------------------------------------------------------
+
+_GONE = "the start of a process long gone"  # its pid is another process's now
+
+
+class _LeftJobs(InlineExecutor):
+    """Runs each call as a job whose kernel dies meanwhile: its grant record is written, and
+    its worker keeps its result in the call's temp scope, where both stay."""
+
+    def execute(self, call: RuntimeCall) -> Outcome:
+        temp = make_temp(self.context, call)
+        ticket = ticket_for(self.context, call, plan_call(self.context, call, temp))
+        granted = grants_for(self.context, ticket, call.request.params)
+        self.context.dispatch(
+            "sessions.job_started",
+            ticket_id=ticket.ticket_id,
+            run_id=ticket.run_id,
+            operation=ticket.operation,
+            runtime="",
+            temp_scope=temp.scope,
+            temp_folder=str(temp.path),
+            grants=granted.text,
+            ends_with_main=granted.ends_with_main,
+            pid=os.getpid(),
+            process_started=_GONE,
+            main_started=_GONE,
+        )
+        result, _ = self.send(ticket, call.request.value)
+        write_result(temp.scoped(writable=True), result_payload(result))
+        return Outcome()  # for a kernel that is no longer there
+
+
+class _KilledHistory:
+    """Run history as a killed kernel leaves it: its call's own run never ends."""
+
+    def __init__(self, store: RunStore) -> None:
+        self._store = store
+        self.max_log_bytes = store.max_log_bytes
+        self.run_id = ""
+
+    def started(self, run: RunStart) -> None:
+        self.run_id = self.run_id or run.run_id  # the first one is the call's
+        self._store.started(run)
+
+    def finished(self, result: ExecutionResult, **how: Any) -> None:
+        if result.run_id != self.run_id:
+            self._store.finished(result, **how)
+
+    def cancelled(self, run_id: str, reason: str, **how: Any) -> None:
+        if run_id != self.run_id:
+            self._store.cancelled(run_id, reason, **how)
+
+
+def killed_mid_job(session: Session, operation: str, /, **params: Any) -> str:
+    """Run `operation` as a job of a kernel that is killed while the job runs: the job ends by
+    itself, and its result and what it staged stay in its temp scope. Its run's id. It is
+    another session's than `session` (an `inline_session`), of its tenant and environment,
+    whose profiles and secrets it uses. `finish_left_jobs` then does what the next session
+    does."""
+    executor = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (), executor=_LeftJobs)
+    history = _KilledHistory(session._store)
+    with _another_session(session, history, executor) as kernel:
+        kernel.dispatch(operation, **params).raise_for_error()
+    return history.run_id  # its Dispatcher is closed, so its session's lock is free
+
+
+def finish_left_jobs(session: Session) -> list[Mapping[str, Any]]:
+    """Finish the jobs killed kernels left in `session`'s tenant, as the next session to open
+    does (`runtimes.collect`, in a session of its own): each run finished, its operation,
+    how it ended and the `files` it wrote."""
+    real = next(s for s in known_modules.MANAGING if s.name == EXECUTOR_MODULE)
+    collect = next(h for h in real.handlers if h.name == f"{EXECUTOR_MODULE}.collect")
+    runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (collect,), executor=_inline_executor)
+    with _another_session(session, session._store, runtimes) as d:
+        done = d.session_call(collect.name).raise_for_error()
+        return list(done.report["collected"])
+
+
+def _another_session(session: Session, store: RunStore, runtimes: ModuleSpec) -> Dispatcher:
+    """Another session's Dispatcher in `session`'s tenant, with its modules and configs, but
+    for the stand-in `runtimes`."""
+    dispatcher = Dispatcher(session.context, session._configs, store, session_id=new_id())
+    for spec in (*without_runtimes(session._specs), runtimes):
+        dispatcher.register(spec)
+    return dispatcher
 
 
 def _with_modules(

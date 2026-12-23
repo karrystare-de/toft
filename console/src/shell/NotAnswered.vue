@@ -2,16 +2,13 @@
 // What the page asked and got no answer to, each reason once, and one way to ask it all again;
 // and an error of the page itself.
 import { computed } from 'vue'
-import { failureOf } from '../api'
+import { failureOf, once } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import KeyButton from '../components/KeyButton.vue'
 import { broken } from '../opened'
 import { failing } from '../poll'
 
-const reasons = computed(() => {
-  const all = [...failing.values()].map(({ failure }) => failure)
-  return [...new Map(all.map((failure) => [`${failure.code} ${failure.message}`, failure])).values()]
-})
+const reasons = computed(() => once([...failing.values()].map(({ failure }) => failure)))
 function again(): void {
   for (const { now } of [...failing.values()]) void now()
 }

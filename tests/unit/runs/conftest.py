@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -162,9 +162,11 @@ class Stop(_Probe):
     """Stopped by Ctrl-C half way."""
 
     name = "probe.stop"
+    stopped: ClassVar[list[str]] = []  # the runs it was stopped in
 
     def on_handle(self, request: Request) -> Outcome:
         print("stopping", file=sys.stderr)
+        self.stopped.append(request.run_id)
         raise KeyboardInterrupt
 
 

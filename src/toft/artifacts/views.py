@@ -4,7 +4,11 @@ refused when `find` would refuse it, so a saved view always runs; run history ke
 length only.
 
 It is S0, as a list is a read: so that it lists in an archived tenant and on personal read
-from a tenant, a change says so (`changes`), and the base refuses it there."""
+from a tenant, a change says so (`changes`), and the base refuses it there.
+
+The console has two of its own: `artifacts.saved` lists the same with recording off (an
+operation that may change something is never read so), and `artifacts.visit` puts an artifact
+its page opened first among the recent ones, which is no run: history holds work."""
 
 from __future__ import annotations
 
@@ -16,15 +20,18 @@ from typing import Any, Literal
 from toft.artifacts import fields
 from toft.artifacts.base import ID, ArtifactsHandler, Report
 from toft.artifacts.catalog import SHOWN, ArtifactCatalog, ViewKind, ViewRow, now
-from toft.artifacts.levels import Levels
-from toft.artifacts.reads import FindParams
+from toft.artifacts.levels import Found, Levels
+from toft.artifacts.reads import FindFilters, Finding, FindParams, Read, refuse_unknown_column
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import Params, parse
 from toft.dispatch import Request
 
 RECENT_KEPT = 20  # the recently opened artifacts a level keeps
-FILTER_KEYS = tuple(f.name for f in dataclasses.fields(FindParams))
+VIEWS_COUNTED = 50  # `saved` counts what at most this many views show
+LISTED = (*SHOWN, "level", "links", "broken")  # the columns a list may show, those of `wide` too
+# find's params a view's filter takes; its columns and sort are the view's own
+FILTER_KEYS = (*(f.name for f in dataclasses.fields(FindFilters)), "limit")
 
 Action = Literal["list", "save", "delete", "pin", "unpin", "visit"]
 
@@ -34,13 +41,18 @@ class ViewsParams(Params):
     action: Action = field(
         default="list",
         metadata={
-            "help": "list (the default), save or delete a view, pin or unpin an artifact, or "
-            "visit one (it goes first among the recent ones).",
+            "help": "list (the default), save or delete a view, pin or unpin a view (NAME) or an "
+            "artifact (--id), or visit an artifact (it goes first among the recent ones).",
             "positional": True,
+            "asks_first": {
+                "save": "A saved view of this name is replaced, and toft keeps no copy of it.",
+                "delete": "The saved view is deleted, and toft keeps no copy of it.",
+            },
         },
     )
     name: str | None = field(
-        default=None, metadata={"help": "The view's name (save, delete).", "positional": True}
+        default=None,
+        metadata={"help": "The view's name (save, delete, pin, unpin).", "positional": True},
     )
     id: str | None = field(
         default=None,
@@ -61,8 +73,20 @@ class ViewsParams(Params):
     )
 
 
+@dataclass(frozen=True, kw_only=True)
+class SavedParams(Params):
+    counted: bool = field(
+        default=False, metadata={"help": "How many artifacts each view shows too."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class VisitParams(Params):
+    id: str = field(metadata=ID)
+
+
 class Views(ArtifactsHandler):
-    """List, save and delete saved views; pin, unpin and visit artifacts."""
+    """List, save and delete saved views; pin and unpin views and artifacts."""
 
     name = "artifacts.views"
     params_cls = ViewsParams
@@ -75,7 +99,7 @@ class Views(ArtifactsHandler):
 
     def run(self, levels: Levels, p: ViewsParams, r: Request) -> Report:
         if p.action == "list":
-            return self.listed(levels)
+            return listed(levels)
         cat = self.catalog(levels)
         if p.action in ("save", "delete"):
             name = self.view_name(p)
@@ -86,10 +110,13 @@ class Views(ArtifactsHandler):
                 raise not_found(f"no saved view {fields.shown(name)}")
             cat.drop_view(row.id)
             return {"action": "delete", "name": name}
+        if p.action in ("pin", "unpin") and p.name is not None and p.id is None:
+            return self.pin_view(cat, self.view_name(p), p.action)
         if p.id is None:
             raise fields.invalid(
                 f"{p.action} takes an artifact",
-                f"Pass it with --id: toft artifacts views {p.action} --id ID",
+                f"Pass it with --id: toft artifacts views {p.action} --id ID"
+                + ("" if p.action == "visit" else "; for a saved view, pass its NAME instead"),
             )
         found = levels.resolve(p.id)
         ref = found.ref
@@ -101,14 +128,20 @@ class Views(ArtifactsHandler):
             if row is None:
                 raise not_found(f"{found.label} is not pinned")
             cat.drop_view(row.id)
-        else:  # visit: first among the recent ones, the oldest past RECENT_KEPT dropped
-            with cat.transaction():
-                old = cat.view("recent", ref)
-                if old is not None:
-                    cat.drop_view(old.id)
-                cat.add_view(row_for("recent", ref))
-                cat.trim("recent", RECENT_KEPT)
+        else:
+            visit(cat, found)
         return {"action": p.action, "id": ref, "name": found.name}
+
+    @staticmethod
+    def pin_view(cat: ArtifactCatalog, name: str, action: str) -> Report:
+        row = cat.view("view", name)
+        if row is None:
+            near = did_you_mean(name, [str(v.name) for v in cat.views("view")])
+            raise not_found(f"no saved view {fields.shown(name)}", near)
+        if action == "unpin" and not row.pinned:
+            raise not_found(f"the view {fields.shown(name)} is not pinned")
+        cat.change_view(row.id, pinned=action == "pin")
+        return {"action": action, "name": name}
 
     @staticmethod
     def view_name(p: ViewsParams) -> str:
@@ -123,7 +156,7 @@ class Views(ArtifactsHandler):
         """Save view `name` (a view saved again is replaced), when find would take it."""
         given = valid_filter(p.filter)
         for column in p.columns:
-            refuse_unknown_column(column)
+            refuse_unknown_column(column, LISTED)
         if p.sort is not None:
             refuse_unknown_column(p.sort.removeprefix("-"))
         values = {
@@ -139,31 +172,87 @@ class Views(ArtifactsHandler):
                 cat.change_view(old.id, **values)
         return {"action": "save", "name": name}
 
-    def listed(self, levels: Levels) -> Report:
-        cat = levels.own
-        if cat is None:
-            return {"views": [], "pins": [], "recent": []}
 
-        def artifact(row: ViewRow) -> Report:
-            assert row.artifact is not None
-            found = levels.find(row.artifact)
-            name = found.name if found is not None else "(gone)"
-            kind = found.row.type if found is not None else "-"
-            return {"id": row.artifact, "type": kind, "name": name, "at": row.updated_at}
+class Saved(Finding, Read):
+    """List the level's saved views, pinned artifacts and recently opened ones, as the console
+    reads them."""
 
-        return {
-            "views": [
-                {
-                    "name": v.name,
-                    "filter": json.loads(v.filter),
-                    "columns": json.loads(v.columns),
-                    "sort": v.sort,
-                }
-                for v in cat.views("view")
-            ],
-            "pins": [artifact(v) for v in cat.views("pin")],
-            "recent": [artifact(v) for v in cat.views("recent")],
-        }
+    name = "artifacts.saved"
+    params_cls = SavedParams
+    hidden = True
+    recorded = False
+
+    def run(self, levels: Levels, p: SavedParams, r: Request) -> Report:
+        report = listed(levels)
+        for view in report["views"][:VIEWS_COUNTED] if p.counted else ():
+            view["artifacts"] = self.counted(levels, view["filter"])
+        return report
+
+    def counted(self, levels: Levels, given: dict[str, Any]) -> int | None:
+        """How many artifacts a view shows; None for one an older toft saved with a filter this
+        one does not take: the view says so itself when it is opened."""
+        try:
+            places = self.looked_in(levels, parse(FindParams, given, from_cli=True))
+        except HandlerError:
+            return None
+        return sum(at.catalog.count(narrowed) for at, narrowed in places if at.catalog is not None)
+
+
+class Visit(ArtifactsHandler):
+    """Put an artifact first among the recently opened ones: its page was opened."""
+
+    name = "artifacts.visit"
+    params_cls = VisitParams
+    safety_tier = "S0"  # as `views visit` is; refused where a change is (`changes`)
+    hidden = True
+    recorded = False
+    touches = False
+
+    def changes(self, params: Any) -> bool:
+        return True
+
+    def run(self, levels: Levels, p: VisitParams, r: Request) -> Report:
+        found = levels.resolve(p.id)
+        visit(self.catalog(levels), found)
+        return {"id": found.ref, "name": found.name}
+
+
+def visit(cat: ArtifactCatalog, found: Found) -> None:
+    """First among the recent ones, the oldest past `RECENT_KEPT` dropped."""
+    with cat.transaction():
+        old = cat.view("recent", found.ref)
+        if old is not None:
+            cat.drop_view(old.id)
+        cat.add_view(row_for("recent", found.ref))
+        cat.trim("recent", RECENT_KEPT)
+
+
+def listed(levels: Levels) -> Report:
+    cat = levels.own
+    if cat is None:
+        return {"views": [], "pins": [], "recent": []}
+
+    def artifact(row: ViewRow) -> Report:
+        assert row.artifact is not None
+        found = levels.find(row.artifact)
+        name = found.name if found is not None else "(gone)"
+        kind = found.row.type if found is not None else "-"
+        return {"id": row.artifact, "type": kind, "name": name, "at": row.updated_at}
+
+    return {
+        "views": [
+            {
+                "name": v.name,
+                "filter": json.loads(v.filter),
+                "columns": json.loads(v.columns),
+                "sort": v.sort,
+                "pinned": v.pinned,
+            }
+            for v in cat.views("view")
+        ],
+        "pins": [artifact(v) for v in cat.views("pin")],
+        "recent": [artifact(v) for v in cat.views("recent")],
+    }
 
 
 def row_for(
@@ -194,18 +283,13 @@ def valid_filter(given: dict[str, Any]) -> dict[str, Any]:
     return dict(given)
 
 
-def refuse_unknown_column(column: str) -> None:
-    if column not in SHOWN:
-        raise fields.invalid(
-            f"an artifact has no column {fields.shown(column)}",
-            f"{did_you_mean(column, SHOWN)} Its columns: {', '.join(SHOWN)}.".lstrip(),
-        )
-
-
-def not_found(message: str) -> HandlerError:
+def not_found(message: str, near: str = "") -> HandlerError:
     return HandlerError(
         ErrorCategory.NOT_FOUND,
         "VIEW_NOT_FOUND",
         message,
-        "See the views, pins and recent artifacts: toft artifacts views",
+        f"{near} See the views, pins and recent artifacts: toft artifacts views".lstrip(),
     )
+
+
+HANDLERS = (Views, Saved, Visit)

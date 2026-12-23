@@ -9,7 +9,6 @@ and `sandbox_statements` is text.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import re
 import threading
@@ -21,6 +20,7 @@ from queue import SimpleQueue
 from typing import Any, Protocol
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import finishes, interruptible
 
 READ_ONLY_SQL = "READ_ONLY_SQL"
 SQL_ERROR = "SQL_ERROR"
@@ -30,7 +30,6 @@ SQL_TEXT_ERRORS = frozenset({"ParserException", "BinderException", "CatalogExcep
 SANDBOX_ERROR = "PermissionException"  # DuckDB's, when the sandbox refuses an access
 _LOOK_S = 0.05  # how often a call that waits for a query looks for Ctrl-C
 _STOP_S = 10.0  # the longest wait for a query that was asked to stop
-_END_S = 1.0  # the longest wait for a closed connection's thread, which has nothing left to do
 SPILL_FOLDER = "duckdb"  # under the caller's temp folder: DuckDB's spill files
 # DuckDB's error kinds that hold no value themselves. A failure while a result streams
 # reaches the caller as Arrow's plain OSError whose text starts "<kind> Error: ..."; only a
@@ -299,13 +298,24 @@ class Stoppable[C: Running]:
             self._jobs.put(None)
             raise
 
+    @finishes
     def run[R](self, work: Callable[[C], R]) -> R:
         """What `work` gives of the connection. Stopped by Ctrl-C it is over before this raises
         KeyboardInterrupt, so the caller can close what the query used."""
         # closed, it has its own error for that; and its thread can't wait for itself, as when
         # Python drops there a query that nobody read to its end
-        if self._closed or threading.current_thread() is self._thread:
+        if self._closed or self._on_its_thread():
             return work(self._con)
+        ran, over = self._ask(work)
+        try:
+            interruptible(_until)(over)
+        except BaseException:
+            self._stop(over)
+            raise
+        return ran.result()
+
+    def _ask[R](self, work: Callable[[C], R]) -> tuple[Future[R], threading.Event]:
+        """Have `work` done on the connection's thread: what it will give, and when it has."""
         ran: Future[R] = Future()
         over = threading.Event()
 
@@ -317,28 +327,19 @@ class Stoppable[C: Running]:
             finally:
                 over.set()
 
-        try:
-            self._jobs.put(job)
-            while not over.wait(_LOOK_S):
-                pass
-        except BaseException:
-            self._stop(over)
-            raise
-        return ran.result()
+        self._jobs.put(job)
+        return ran, over
 
     def _stop(self, over: threading.Event) -> None:
-        """Interrupt what runs until it is `over`, whatever else is pressed meanwhile,
-        `_STOP_S` at most. It is asked again and again: what comes before a query starts is
-        lost."""
+        """Interrupt what runs until it is `over`, `_STOP_S` at most. It is asked again and
+        again: what comes before a query starts is lost."""
         until = time.monotonic() + _STOP_S
         while not over.is_set() and time.monotonic() < until:
-            # one more Ctrl-C asks for what is under way. The loop is in here too, so that
-            # there is next to no moment for it outside
-            with contextlib.suppress(BaseException):
-                while time.monotonic() < until:
-                    self._con.interrupt()
-                    if over.wait(_LOOK_S):
-                        return
+            self._con.interrupt()
+            over.wait(_LOOK_S)
+
+    def _on_its_thread(self) -> bool:
+        return threading.current_thread() is self._thread
 
     def execute(self, sql: str, /, *parameters: Any) -> Stoppable[C]:
         self.run(lambda con: con.execute(sql, *parameters))
@@ -360,17 +361,28 @@ class Stoppable[C: Running]:
     def register(self, view_name: str, python_object: Any, /) -> Any:
         return self.run(lambda con: con.register(view_name, python_object))
 
+    @finishes
     def close(self) -> None:
-        """Close the connection, once what it is at is over, and end its thread."""
+        """Close the connection, once what it is at is over, and end its thread, which is gone
+        when this returns. A query that would not stop holds it up for `_STOP_S` at most: the
+        connection is then closed when the query is over."""
         if self._closed:
             return
-        try:
-            self.run(lambda con: con.close())
-        finally:
-            self._closed = True
+        self._closed = True
+        if self._on_its_thread():  # as when Python drops it there: it can't wait for itself
             self._jobs.put(None)
-            if threading.current_thread() is not self._thread:
-                self._thread.join(_END_S)
+            self._con.close()
+            return
+        ran, _ = self._ask(lambda con: con.close())
+        self._jobs.put(None)
+        self._thread.join(_STOP_S)
+        if ran.done():
+            ran.result()
+
+
+def _until(over: threading.Event) -> None:
+    while not over.wait(_LOOK_S):  # in short waits: on Windows a long one hears no Ctrl-C
+        pass
 
 
 def _do_each(jobs: SimpleQueue[Callable[[], None] | None]) -> None:

@@ -394,3 +394,63 @@ def test_the_facade_gives_rows_with_html_and_arrow(s):
     assert table.num_rows == 1 and "snippet" in table.column_names
     none = s.artifacts.search(text="nothing").to_arrow()  # no match: the same typed columns
     assert none.num_rows == 0 and none.schema == table.schema
+
+
+# -- ticket 47: search as you type ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("typed", "found"),
+    [
+        ("orch", ["walnut_ledger 2026", "fct_sales"]),  # the start of a word: the best first
+        ("ORCHARD fig", ["walnut_ledger 2026"]),  # each word
+        ("har", ["fct_sales"]),  # in a tag
+        ("dger", ["walnut_ledger 2026"]),  # inside a word: in a name only
+        ("chard", []),
+        ("led 20", ["walnut_ledger 2026"]),
+        ("alnut 026", ["walnut_ledger 2026"]),
+        ("ct_sa", ["fct_sales"]),
+        ("wz*", []),
+        ('"', []),
+        ("%", []),
+    ],
+)
+def test_part_of_a_word_finds_it_while_it_is_typed(s, typed, found):
+    reg(s, "walnut_ledger 2026", description="orchard figures")
+    reg(s, "fct_sales", tags=["harvest"], description="what each orchard sold in the year")
+    assert names(s, typed, part=True) == found
+    if typed != "ORCHARD fig":
+        assert typed == "orch" or names(s, typed) == []  # whole words only, unless asked
+
+
+def test_a_name_that_holds_it_inside_comes_after_every_match_and_once(s):
+    inside = reg(s, "prereport")
+    whole = [reg(s, f"report {n}") for n in range(3)]
+    found = [r["id"] for r in hits(s, "report", part=True)]
+    assert sorted(found[:3]) == sorted(whole) and found[3:] == [inside]
+    assert len(hits(s, "report", part=True, limit=2)) == 2
+    assert names(s, "straS", part=True) == []
+    reg(s, "Straße")
+    assert names(s, "straS", part=True) == names(s, "STRASS", part=True) == ["Straße"]
+
+
+def test_a_wide_search_says_what_a_result_is(s):
+    aid = reg(s, "ledger", "note", tags=["ops"], kind="design", stage="building")
+    (hit,) = hits(s, "ledger", wide=True)
+    assert (hit["id"], hit["kind"], hit["stage"], hit["tags"]) == (aid, "design", "building", "ops")
+    assert hit["updated_at"].endswith("+00:00") and hit["read_only"] is False
+    assert "kind" not in hits(s, "ledger")[0]
+
+
+def test_part_keeps_to_the_filters_and_the_levels(home):
+    with Session("personal") as me:
+        reg(me, "ledger mine")
+    with Session("beta") as other:
+        reg(other, "ledger theirs")
+    with Session("acme") as s:
+        reg(s, "ledger", "note")
+        reg(s, "preledger", "note", tags=["ops/daily"])
+        assert names(s, "led", part=True, level="tenant") == ["ledger", "preledger"]
+        assert set(names(s, "led", part=True)) == {"ledger", "preledger", "personal:ledger mine"}
+        assert names(s, "led", part=True, tags=["ops"]) == ["preledger"]
+        assert names(s, "led", part=True, type="report") == ["personal:ledger mine"]

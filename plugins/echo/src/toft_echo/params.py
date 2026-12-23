@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+from toft.core.classification import Classification
 from toft.core.params import Params
+from toft.dispatch.downloads import DownloadInto
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -42,6 +44,22 @@ class WaitParams(Params):
             "secret, so the job ends with its kernel.",
             "secret": True,
         },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class StageParams(DownloadInto):
+    text: str = field(default="", metadata={"help": "What the file holds."})
+    level: Classification = field(
+        default=Classification.INTERNAL, metadata={"help": "The file's level."}
+    )
+    folder: bool = field(
+        default=False,
+        metadata={"help": "Stage a folder instead, with this file and `second.txt` in it."},
+    )
+    seconds: float = field(
+        default=0.0,
+        metadata={"help": "The longest it waits for a file named `go` in its temp scope."},
     )
 
 

@@ -29,7 +29,8 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime (sets sorted, paths as text, an outside path as the text it was given, configs as their fields); the rest is refused with the contracts' own `refuse_not_json`. `fields_from_json` gives them back in the shapes a params or config class declares. |
 | `grants.py` | `CallRules`, what a Dispatcher asks of the place it runs in: `IN_MAIN` in main, or `Grants`, what one ticket allows inside a runtime (a child, an answer, a deferred write), each deferred grant once. |
 | `_ticketrun.py` | `TicketRun` (private: the worker's and `toft.testing`'s only): one ticket run as a runtime runs it, its main-side operations replaced by stand-ins (`StandIn`) but those marked `child_in_runtime`; `BufferedRunStore` keeps the runtime's child runs for main. |
-| `apply.py` | `apply_result`: what main does with a runtime's result, once (child runs recorded, then effects in order). |
+| `apply.py` | `apply_result`: what main does with a runtime's result, once (child runs recorded, then effects in order); `Progress`, how far a session that is gone got with it. |
+| `finishing.py` | What a session says on stderr of the jobs it finishes for sessions that are gone: a line each, and one while a job takes long. |
 | `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket; and `own_temp`, a temp scope of its own for an operation that makes a file in main, discarded however the call ends (`TEMP_NOT_REMOVED` when storage can't); the call's children find a file there by its name (`values.shared_file`). |
 | `_inline.py` | `InlineExecutor` (private): the whole ticket path in this process, for tests (`toft.testing.inline_session`). |
 | `channel.py` | The frames between main and a worker (`write_frame`, `read_frame`, `MAX_FRAME`), main's end of them (`WorkerChannel`), the worker's result payload (`result_payload`), the command that starts a worker (`worker_argv`), and how a hint names a runtime and the command that fixes it (`runtime_name`, `doctor_hint`: `toft runtimes doctor NAME, then toft runtimes reset NAME`). See `src/toft/worker/README.md`. |
@@ -249,7 +250,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   `tenant`; its environment; its parent, the nearest recorded run above it; the session's
   id; and its params sanitized: secret fields and bind values redacted, and every text in
   them scrubbed as a log is), then `finished` with the result,
-  or `cancelled` when Ctrl-C (or SIGTERM) stops it; the exception then carries the outermost
+  or `cancelled` when Ctrl-C (or SIGTERM) stops it, however often it is pressed: it stops
+  the handler at once, and what comes after waits for the handler's own clean-up (10 s at
+  most) and for the record. The exception then carries the outermost
   stopped run's id, which `cancelled_run(exc)` reads (the CLI reports that run with
   `--json`). History keeps of a result only the report's `history_keys` with short values,
   and each warning and error redacted; the caller still gets the whole result. An executor
@@ -293,6 +296,11 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   say it (`INVALID_READS_ONLY`). The tier is not enough: `artifacts.doctor --repair`,
   `sessions.finish` and `storage.open` are S0 too. To say it of an operation, add a case to
   `tests/unit/test_reads_only.py`, which runs each one and compares the whole home.
+- **`asks_first`** says in a sentence what a call deletes, stops or replaces that no other call
+  simply puts back (`toft storage gc`). The console asks with it before it runs one. A field one of
+  whose values does so says it for that value (`asks_first` in its metadata). Every
+  operation but a `reads_only` one says it, S0 too, or is listed in
+  `tests/unit/test_asks_first.py` with why it needn't.
 - **Session calls.** `session_call(operation, **params)` runs a `child_only` operation for
   the session itself (the `sessions` module's bookkeeping), with the caller `session`.
   Anything else is `NOT_CHILD_ONLY`; a child-only operation whose handler does not set
@@ -396,7 +404,7 @@ hook may use:
 | `planner.ask(operation, **params)` | Runs a main-side read now and keeps its report for the job, which gets it without asking main again. Only S0 operations: a write is planned with `defer`. Returns the report as the job sees it, in JSON values (a path as text, a set as a sorted list). |
 | `planner.path(scope, relative="", *, write=False)` | `ask("storage.path", ...)`, giving the `ScopedPath` main's answer holds. The answer carries that path as data (`AnsweredPath`: where storage placed the scope and the folder's real path then), so in the job the same `storage.path` call gets, as its value, the same `ScopedPath` (`values.answered_path`). A runtime reaches a granted folder as main does, never by building a path, and a link that replaced the folder since the plan is PATH_OUTSIDE_SCOPE at the use, as in main. |
 | `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime (or a main one marked `child_in_runtime`). It is planned too: its features, profiles, questions and writes join the plan. |
-| `planner.defer(operation, allocate=(), path_under=None, **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only: a relative folder such as `orders/2026` (`""` is the scope itself) whose names Windows takes as they are. |
+| `planner.defer(operation, allocate=(), path_under=None, **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. A session that dies as it runs one leaves it to the next, which runs it again with the same params and ids: defer only an operation that stands that (`storage.write_file` and `storage.write_files` know a file they moved). `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only: a relative folder such as `orders/2026` (`""` is the scope itself) whose names Windows takes as they are. |
 | `planner.use_runtime(name, made_for=None)` | The call must run in this runtime (a pipeline's own). |
 | `planner.resolve_source(params)` | Checks a `FileSource` and asks storage for its file now (`storage.path`), so a scope's rules refuse it before any runtime starts. See "Files: sources and targets". |
 | `planner.stage(path)` | Copies an outside file into the call's temp scope now. |
@@ -707,6 +715,12 @@ with inline_session(modules=(toft_echo.MODULE,)) as s:
 
 A real runtime runs the same `TicketRun` in a worker process, `python -m toft.worker`, one
 ticket per process over its stdin and stdout: see `src/toft/worker/README.md`.
+
+`toft.testing.killed_mid_job(s, operation, **params)` leaves that call's job as a killed kernel
+does: it ran to its end, and its result and staged files wait in its temp scope.
+`finish_left_jobs(s)` then finishes it as the next session does, and returns each run's status
+and `files`. An operation whose job writes files has a test with the two (`test_left_job.py` in
+the db, httpapi and transfer plugins).
 
 **What inline mode can't prove.** The job runs in the test's process, so a handler that keeps
 a context in a global, or finds main's Dispatcher through `gc`, can reach main's Dispatcher

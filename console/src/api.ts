@@ -44,6 +44,15 @@ export const failureOf = (error: unknown): Failure =>
 export const inLevel = (level: string, ...path: string[]): string =>
   ['/api/levels', ...[level, ...path].map(encodeURIComponent)].join('/')
 
+/** What answers said besides, by the signal they were asked with: a level that can't be read
+ * leaves its rows out, and only this says so. `usePoll` has the shell show it. */
+const besides = new WeakMap<AbortSignal, Issue[]>()
+export const warningsOf = (signal: AbortSignal): Issue[] => besides.get(signal) ?? []
+export const warningsIn = (answer: unknown): Issue[] => (answer as { warnings?: Issue[] } | null | undefined)?.warnings ?? []
+/** Each of `issues` once: several questions of a page say the same. */
+export const once = <I extends Issue>(issues: readonly I[]): I[] =>
+  [...new Map(issues.map((issue) => [`${issue.code} ${issue.message}`, issue])).values()]
+
 /** Read something. It never makes a run. */
 export function get<T>(path: string, query: Query = {}, signal?: AbortSignal): Promise<T> {
   const given = Object.entries(query).filter(([, v]) => v !== null && v !== undefined && v !== '')
@@ -75,7 +84,10 @@ async function ask<T>(path: string, init: RequestInit): Promise<T> {
     init.signal?.throwIfAborted()
     throw new Failure(UNREADABLE)
   }
-  if (answer.ok) return said as T
+  if (answer.ok) {
+    if (init.signal) besides.set(init.signal, [...warningsOf(init.signal), ...warningsIn(said)])
+    return said as T
+  }
   const error = (said as { error?: Issue } | null)?.error
   throw new Failure(error?.code ? error : UNREADABLE)
 }

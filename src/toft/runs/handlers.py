@@ -185,6 +185,10 @@ class Cancel(Handler):
     is NOT_A_RUNNING_JOB."""
 
     name = "runs.cancel"
+    asks_first = (
+        "The job stops, and nothing it would have written is applied. It can't go on "
+        "afterwards, only be run again."
+    )
     module = "runs"
     safety_tier = "S1"  # it stops a call's work part way
     params_cls = RunParams

@@ -576,7 +576,7 @@ toft code a module or plugin may import.
       "SQL"). It opens files in the folders `allowed`, and the files `files` themselves.
     - `Stoppable(con)` *(ticket 83's review)*: the same connection, whose queries stop within a
       second of Ctrl-C. DuckDB's client looks for it only between two of its tasks, which for a
-      long sort is minutes.
+      long sort is minutes. Once `close()` returns, its thread has ended too.
 
     `dataset.fetch_*(sql=...)`, the `sql` rule and the pipeline's `sql` step use all of them.
   - **`toft.core.dsl`** (plan Task 20): the expression language, from the old
@@ -954,8 +954,9 @@ to one tenant, an environment, and the jobs it started.
   Doctor finishes it the same way.
 - **Jobs outlive the kernel that started them *(owner)*.** A worker writes its result
   envelope into the job's temp scope as well as to its channel, and runs apart from the
-  kernel's process group. The session that finishes the old one reads that envelope once (by
-  ticket id, so effects are applied once) and applies its effects through the normal gates. A
+  kernel's process group. The session that finishes the old one takes over the job's temp scope,
+  with the files it staged (see "Temp scopes"), reads that envelope (by ticket id) and applies
+  its effects, each once, through the normal gates. A
   cursor is not a job: it closes with its kernel. How *(call)*:
   - **The grant record.** When a job starts, main writes the ticket's grants without a
     secret (ticket id, the effects it may have, its deferred writes and allocated ids) to the
@@ -966,6 +967,23 @@ to one tenant, an environment, and the jobs it started.
   - **Output.** A job's stdout and stderr go to its run log, not to pipes, so they survive
     the kernel; a live call shows them by following the log.
   - **The sweep** skips the temp scopes of every job the `sessions` catalog lists as running.
+  - **Its files *(ticket 104, call)*.** The session takes the temp scope over first and the
+    job's end last: until then the job counts as running, so every sweep keeps its scope.
+    While another open session has the scope, this one leaves the job to it. The deferred
+    writes are judged as a live job's: against the grant record, `if_exists` and the scope's
+    classification, at that moment.
+  - **A session that dies as it finishes a job *(ticket 104's review, call)*,** or is stopped
+    with Ctrl-C, leaves it to the next one, or to its own next call. It says that it began
+    (`tries`; from then on the job can't be cancelled) and keeps what each effect gave, so
+    none is applied again. The one effect that was being applied is: storage keeps each move
+    out of a taken-over scope on the scope's row just before it makes it, so a file that was
+    moved counts as written. Any other deferred operation must stand being run twice for the
+    same call. When 5 sessions in a row end on one effect, the run ends with
+    `EFFECTS_GIVEN_UP`, which names the files not written.
+  - **The owner is told *(ticket 104's review)*.** A session says on stderr which jobs it
+    finished, how they ended and where their files are, and what it is doing when one takes
+    more than 1.5 s. A job that has to wait is a note of `sessions doctor`
+    (`JOB_NOT_FINISHED`), and a lock file no session can use a finding of `storage doctor`.
   - **The trade-off.** A crash of main no longer kills its workers: a job runs until it ends
     or is cancelled. This reverses the earlier rule that nothing outlives the job object's
     handle (see "The worker's process"). How cancel reaches an orphan on Windows is left to
@@ -1043,7 +1061,9 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   Code) on its own `notebooks` scope.
 - **Scoped paths *(owner)*.** Storage alone turns a name into a path and checks it stays
   inside its scope (see `toft.core.scoped_paths`). A scope belongs to one module, the only one
-  that may change what is inside it.
+  that may change what is inside it. Storage never makes a scope's folder again once it was
+  deleted or moved by hand: a write is refused with `SCOPE_FOLDER_MISSING` *(ticket 104's
+  review)*.
 
 ### Scopes and the storage catalog
 
@@ -1275,14 +1295,23 @@ after it.
     files' download, and `dataset.write`'s dry run, which tries an append's columns on an
     empty copy of the table there *(ticket 31, call)*;
   - `storage.temp_discard(scope)`: only by the module it was made for (`SCOPE_OWNED`
-    otherwise), in the session that made it; a scope that is gone already is no error;
+    otherwise), in the session it belongs to; a scope that is gone already is no error;
+  - `storage.temp_take_over(scope)` *(ticket 104, call)*: only by the runtimes module
+    (`NOT_FOR_CALLER` otherwise), as a session finishes a job whose kernel is gone. The
+    scope's row then names this session. Refused for a scope made for another module
+    (`SCOPE_OWNED`), for one of no job that ended and waits to be finished in this tenant and
+    environment (`JOB_NOT_ENDED`), and while the session it belongs to is open
+    (`SESSION_LIVE`): storage holds that session's lock as the row changes hands, so of two
+    sessions at once one has it. A scope that is gone already is no error;
   - `storage.temp_sweep(session, closing=False)`: dispatched by the session for itself
     (`Dispatcher.session_call`, caller `session`); a module gets `SESSION_ONLY`, and no
     module may be named `session` (`MODULE_NAME_RESERVED`).
 
-  A session makes, discards and sweeps its own temp scopes only: a `session` that is not the
+  A session uses, discards and sweeps its own temp scopes only: a `session` that is not the
   Dispatcher's `session_id`, or another session's scope, is refused with `SESSION_MISMATCH`.
-  So no session holds another one's lock or removes its scopes while it is open.
+  The one scope that changes its session is that of a job it finishes for a session that is
+  gone, which it takes over first. So no session holds another one's lock, uses its scopes or
+  removes them while it is open.
 
   A top-level `storage.create --kind temp` is refused with `KIND_RESERVED`. The worker writes
   inside its own temp scope only; in main, `storage.copy_in` into it is allowed for the module
@@ -1320,7 +1349,9 @@ after it.
     row is committed (its first commit runs in `storage.create`), so the sweep reads the
     projects under the catalog's write lock, waiting for a project being made *(call)*. A
     link there is removed as a link, never followed. What it can't remove, `storage.doctor`
-    lists (`TEMP_LEFTOVER`).
+    lists (`TEMP_LEFTOVER`). One sweep at a time removes what no row owns, holding
+    `temp/leftovers.lock`; another at the same moment leaves it to that one, as two that
+    empty one folder each fail on what the other holds *(ticket 104, call)*.
   - The executor asks storage for a call's temp scope, as it asks storage for everything else.
     A crashed session's leftovers go at the next session's sweep.
 - **Windows.** A value file that is still memory-mapped can't be deleted. A failed discard
@@ -1436,10 +1467,17 @@ after it.
   - **owner-only** (`request.caller` must equal the artifact's module): `register`, `rename`,
     `remove`, `set_classification`;
   - **open:** `get`, `find` (type, part of a name or with `exact` the whole name, tags,
-    text), `search`, `recent`, `related` (both directions), `graph` (nodes and links for a
+    text; search's filters, both levels and sorted *(ticket 47)*), `counts` (how many each
+    filter of `find` would leave *(ticket 47)*), `search`, `recent`, `related` (both
+    directions), `graph` (nodes and links for a
     filter, or an artifact's neighbours to a depth), `tag`, `untag`, `describe`, `set_status`
-    (archive, supersede), `set_stage`, `sort` (clears `unsorted`), `link`, `unlink`,
+    (archive, supersede), `set_stage`, `sort` (clears `unsorted`), `link`, `unlink`, `undo`,
     `views` and `doctor`.
+  - **Undo *(call, ticket 47)*.** Each of those changes keeps what it replaced, in the catalog
+    and under its run's id, the last 100 of a level and for an hour: what was replaced may be
+    a secret typed by mistake, so the catalog overwrites what it drops. `artifacts.undo` puts
+    it back in one transaction, and is `CHANGED_SINCE` once a later change set the same thing:
+    it takes back one change, never two.
 - **Types registered by modules:**
   - `scope`, `project`, `lake` (storage);
   - `lake_table` (dataset);
@@ -1489,8 +1527,15 @@ after it.
   operations. `runs.list --where KEY=VALUE` filters on a key run
   history keeps, compared as text; `true` or `false` (any case) match a yes/no value, which
   SQLite would otherwise read as 1 or 0.
-- A call stopped with Ctrl-C is recorded as `cancelled`. A pipeline's dry run is labelled
-  `dry_run` and never counted as a real run (see "Execution").
+- A call stopped with Ctrl-C is recorded as `cancelled`, however often it is pressed. Ctrl-C
+  stops a handler's work at once and waits for the run's record: its start, its end, and what
+  the Dispatcher does between the two (`toft.core.interrupts`: `finishes`, `interruptible`). So
+  no run that started is left `running` by it. The record waits for a locked history for a
+  bounded time, so Ctrl-C does too. A call whose work was done when it was pressed is recorded
+  as it ended, and KeyboardInterrupt is raised then. More presses wait while the work that was
+  stopped cleans up (closes its connections, removes its files); one that comes 10 s after the
+  first (`CLEAN_UP_S`) stops the clean-up too, so that none that hangs holds the caller.
+- A pipeline's dry run is labelled `dry_run` and never counted as a real run (see "Execution").
 
 ## Runtimes
 
@@ -6284,13 +6329,18 @@ criteria come from this text and its mockup.
 ### Console QoL
 
 - **Ctrl+K** opens search and commands from anywhere: any artifact by part of its name, any
-  operation, recent and pinned items.
+  operation, recent and pinned items. An operation whose params or answer are rows for code
+  is not offered *(call, ticket 47)*: a notebook runs it.
 - **Quick capture** is Ctrl+Shift+Space anywhere in the console *(owner)*.
 - Every change shows a notice with **Undo** where it can be undone.
 - Tabs, two pages side by side, back and forward; keyboard hints on every button; empty
-  states that say what to do next.
+  states that say what to do next. The tabs are the page's own, by level, and in its memory
+  only: a reload leaves the page the owner is on *(call, ticket 47)*.
 - Every run form is built from the operation's typed params (`params.describe`,
-  `Dispatcher.operations`), with the same defaults, prompts and validation as the CLI.
+  `Dispatcher.operations`), with the same defaults, prompts and validation as the CLI. A
+  call that deletes, stops or replaces something says so and asks first (the operation's
+  `asks_first`), and each call runs in a session of its own, so a long one holds up nothing
+  *(call, ticket 47)*.
 
 ## Knowledge base *(owner)*
 

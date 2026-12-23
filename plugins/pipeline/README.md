@@ -343,7 +343,8 @@ kept, its run gives this report:
   there: running the pipeline again would add them again.
 - **What is left.** A run that ends in any way but a killed process takes its files with it.
   Ctrl-C stops a query within a second, however often it is pressed; the run is recorded as
-  cancelled, with its writes under it. A second Ctrl-C, pressed while the run removes its files, leaves them until the session
+  cancelled, with its writes under it. More presses wait while the run removes its files; one
+  that comes 10 s after the first stops that too, and the files then stay until the session
   closes. The files of a killed process go when the next session opens.
 - **Refused before a row is read:** a document that does not validate, a list variable
   (`LIST_VARIABLE_NOT_RUNNABLE`), and a step this toft can save and not run

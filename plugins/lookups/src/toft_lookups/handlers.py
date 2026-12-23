@@ -115,6 +115,7 @@ class Set(LookupHandler):
     and then nothing was written."""
 
     name = "lookups.set"
+    asks_first = "A value the lookup has now is replaced, and toft keeps no copy of it."
     params_cls = SetParams
     safety_tier = "S1"
     history_keys = ("name", "changed")
@@ -263,6 +264,7 @@ class Remove(LookupHandler):
     """Remove a lookup; its report is what it held."""
 
     name = "lookups.remove"
+    asks_first = "The lookup is deleted, and toft keeps no copy of it."
     params_cls = NameParams
     safety_tier = "S1"
     history_keys = ("name",)

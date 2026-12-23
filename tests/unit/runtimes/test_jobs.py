@@ -26,12 +26,14 @@ from toft.core.processes import ProcessIdentity
 from toft.core.tenant import toft_home
 from toft.dispatch import Dispatcher, RunStart
 from toft.dispatch.channel import result_payload
-from toft.dispatch.jobs import LOG_FILE, RESULT_FILE, write_result
+from toft.dispatch.jobs import LOG_FILE, RESULT_FILE, open_log, write_result
 from toft.dispatch.values import temp_scope
 from toft.runs.catalog import RunHistory, RunsConfig
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
 
 from ..conftest import job_grants_text, job_record
+from ..storage.test_temp import dispatcher as storage_session
+from ..storage.test_temp import make
 from .conftest import acme, err, ok
 from .executor_helpers import WAIT_S, after, result_of, shown, with_effects
 
@@ -200,6 +202,21 @@ def test_a_job_cancelled_from_another_session_ends_its_call_cancelled(make_d, d,
     after()
 
 
+def test_a_log_open_as_its_job_ends_keeps_no_temp_scope(make_d, d, spawns):
+    """`toft runs cancel` and `toft runs log` read the log of a job from another process, just
+    as the call that waits for the job gives its temp scope back."""
+    ok(d.dispatch("echo.say", text="first"))
+    spawns.mode = "real"
+    thread, box = in_a_thread(d, "echo.wait", name="never", say="hello", seconds=WAIT_S)
+    job = wait_for_a_running_job()
+    with open_log(job.temp_folder) as log:
+        ok(make_d().dispatch("runs.cancel", run_id=job.run_id))
+        thread.join(WAIT_S)
+        assert not thread.is_alive() and not box["res"].warnings
+        after()
+        assert "told to stop" in log.read().decode()  # its reader reads on
+
+
 def test_a_cursor_is_no_job_and_cannot_be_cancelled(d):
     res = d.dispatch("echo.fetch_many", n=8, batch=2, size=2)
     cursor = ok(res)["cursor"]
@@ -292,10 +309,15 @@ def collect(d: Dispatcher) -> list[dict[str, Any]]:
     return ok(d.session_call("runtimes.collect"))["collected"]
 
 
+def row_of(job: JobRecord, status: str) -> dict[str, Any]:
+    """What a collect says of `job`, when it wrote no file."""
+    return {"run_id": job.run_id, "operation": job.operation, "status": status}
+
+
 def test_a_session_finishes_a_job_whose_main_is_gone_once(make_d, d, gone, tmp_path):
     job = orphan(d, gone, tmp_path / "job")
     first, second = make_d(), make_d()
-    assert collect(first) == [{"run_id": job.run_id, "status": "success"}]
+    assert collect(first) == [row_of(job, "success")]
     assert collect(second) == []  # two sessions: its effects apply once
     assert collect(first) == []
     assert found(first) == ["kept"]
@@ -308,7 +330,7 @@ def test_a_session_finishes_a_job_whose_main_is_gone_once(make_d, d, gone, tmp_p
 
 def test_a_kept_result_for_another_ticket_applies_nothing(make_d, d, gone, tmp_path):
     job = orphan(d, gone, tmp_path / "job", effects=(Effect(GRANT),), ticket_id=new_id())
-    assert collect(make_d()) == [{"run_id": job.run_id, "status": "failed"}]
+    assert collect(make_d()) == [row_of(job, "failed")]
     run = shown(d, job.run_id)
     assert run["status"] == "failed"
     assert run["result"]["errors"][0]["code"] == "TICKET_MISMATCH"
@@ -325,7 +347,7 @@ def test_an_effect_with_no_free_grant_is_never_applied(make_d, d, gone, tmp_path
 
 def test_a_job_that_kept_no_result_is_lost_and_applies_nothing(make_d, d, gone, tmp_path):
     job = orphan(d, gone, tmp_path / "job", kept=False)
-    assert collect(make_d()) == [{"run_id": job.run_id, "status": "failed"}]
+    assert collect(make_d()) == [row_of(job, "failed")]
     run = shown(d, job.run_id)
     (error,) = run["result"]["errors"]
     assert error["code"] == "JOB_LOST" and "toft runs log" in error["hint"]
@@ -333,12 +355,25 @@ def test_a_job_that_kept_no_result_is_lost_and_applies_nothing(make_d, d, gone, 
     assert found(d) == []
 
 
+def test_a_job_whose_temp_scope_can_t_be_taken_over_ends_its_run_all_the_same(
+    make_d, d, gone, tmp_path
+):
+    """Its grant record names a temp scope made for another module (SCOPE_OWNED for the
+    collect): nothing in it is this session's to move or discard, and no later try could do
+    better, so the run ends now, with what its result asks for besides files."""
+    with storage_session(toft_home()) as other:
+        folder = Path(make(other, "probe")["path"])
+    job = orphan(d, gone, folder)
+    assert collect(make_d()) == [row_of(job, "success")]
+    assert found(d) == ["kept"] and folder.is_dir()
+
+
 def test_a_job_that_ended_with_main_is_recorded_so_and_applies_nothing(make_d, d, gone, tmp_path):
     """A job that ends with main (a deferred write it asks for holds a secret) and whose
     main died: its run is recorded failed with its own code, whose hint says to run the call
     again, never NOT_GRANTED."""
     job = orphan(d, gone, tmp_path / "job", kept=False, ends_with_main=True)
-    assert collect(make_d()) == [{"run_id": job.run_id, "status": "failed"}]
+    assert collect(make_d()) == [row_of(job, "failed")]
     (error,) = shown(d, job.run_id)["result"]["errors"]
     assert error["code"] == "JOB_ENDED_WITH_MAIN"
     assert "Run the call again" in error["hint"] and f"toft runs show {job.run_id}" in error["hint"]
@@ -363,7 +398,7 @@ def test_a_kept_result_that_is_no_file_of_its_scope_fails_the_run_saying_why(
     elsewhere = tmp_path / "elsewhere.json"
     elsewhere.write_bytes(b"{}")
     os.link(elsewhere, folder / RESULT_FILE)
-    assert collect(make_d()) == [{"run_id": job.run_id, "status": "failed"}]
+    assert collect(make_d()) == [row_of(job, "failed")]
     (error,) = shown(d, job.run_id)["result"]["errors"]
     assert error["code"] == "HARD_LINKED_FILE"
     assert found(d) == []
@@ -372,7 +407,7 @@ def test_a_kept_result_that_is_no_file_of_its_scope_fails_the_run_saying_why(
 def test_a_grant_record_of_another_schema_version_applies_nothing(make_d, d, gone, tmp_path):
     grants = job_grants_text(DeferredGrant(GRANT), schema_version=2)
     job = orphan(d, gone, tmp_path / "job", grants=grants)
-    assert collect(make_d()) == [{"run_id": job.run_id, "status": "failed"}]
+    assert collect(make_d()) == [row_of(job, "failed")]
     (error,) = shown(d, job.run_id)["result"]["errors"]
     assert error["code"] == "UNSUPPORTED_SCHEMA_VERSION"
     assert found(d) == []
@@ -389,7 +424,7 @@ def test_a_long_log_is_redacted_before_it_is_cut_and_its_cut_said(make_d, d, gon
     log += ("y" * 1023 + "\n") * ((limit - len(log) + 145) // 1024 + 1)
     assert len(log) - limit > len("PGPASSWORD=")  # the raw cut falls inside the secret
     job = orphan(d, gone, tmp_path / "job", log=log)
-    assert collect(make_d()) == [{"run_id": job.run_id, "status": "success"}]
+    assert collect(make_d()) == [row_of(job, "success")]
     kept = ok(d.dispatch("runs.log", run_id=job.run_id))
     assert "LEAKMARK" not in kept["log"] and kept["cut"] > 0
     assert kept["written"] == len(log) and kept["log"].startswith("y")

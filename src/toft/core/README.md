@@ -28,6 +28,7 @@ tenant a call runs in:
 | `private_keys.py` | How a private key's text looks: `key_in` (the key in a secret and its passphrase, None for a password, `NotAPrivateKey` for part of a key or another kind), and which line of a paste begins and ends one. It reads no key. |
 | `shell.py` | `word` and `quoted`: a value inside a command a hint shows, quoted so the command pastes into bash, zsh, cmd.exe and PowerShell (`toft runtimes install dev "db[oracle]"`). |
 | `locks.py` | OS file locks that the OS drops when the process dies (msvcrt on Windows, flock on POSIX): `try_lock`, `wait_for`, `unlock`, `drop`. Storage holds each session's lock with them, so a sweep in another process can tell an open session from one that is gone. `LockFolder` is a folder of them a module keeps in the tenant's temp folder, `<area>/<name>/` (the runtimes module's, one per runtime): a gate, `change.lock`, and a `use-<id>.lock` per use; its methods touch the files, so the module never does. |
+| `interrupts.py` | What Ctrl-C (and SIGTERM) waits for: a function that `finishes` reaches its end first, but what it calls that is `interruptible` stops at once. While that cleans up, further presses wait, for 10 s at most (`CLEAN_UP_S`). The Dispatcher records a run with them, so none is left `running`. |
 | `sql.py` | What every DuckDB caller shares: `single_select` (one SELECT only, `READ_ONLY_SQL` else), `sql_error` (a DuckDB failure as `SQL_ERROR`: its words only when they are about the SQL, with `...` for the query's own texts and values, else its type), and `sandboxed`, which opens a connection through the driver's `connect` and locks it in with `sandbox_statements` (no file but its spill files, those in the folders allowed and the files named, no extension, no attached database; given no temp folder it spills nowhere). `Stoppable` is a connection whose queries Ctrl-C stops within a second. |
 | `sql_text.py` | A caller's own SQL as text: `sql_tokens` splits it as Oracle, PostgreSQL or SQLite does (`ORACLE`, `POSTGRES`, `SQLITE`: words, quoted names, strings, comments), and `bind_names` gives the binds it declares outside strings, comments and quoted names (`:region`, or `%(region)s` on PostgreSQL). `SQL_UNREADABLE` for a quote or a comment that never ends, a bind with no plain name (`?`, `:1`, `%s`), and on PostgreSQL a `%` that is no bind in a text with binds (`has_stray_percent`, which db's own binds are held to too). |
 | `arrow.py` | An Arrow type rewritten part by part: `retyped` (each plain type in a list, map, struct or dictionary), `holds`, `inner_types`, `is_list` and `is_list_view`. What a lake or a step's file makes of a type is said with it. |
@@ -181,6 +182,7 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `ask` | The CLI asks for it in a terminal even though it is optional; Enter leaves it out. |
 | `confirm` | A terminal asks for it twice and compares, as for a passphrase. |
 | `ask_after` | The codes of the refusals it answers when it is left out: a terminal shows the refusal, then asks for it once and runs the call again (files' `format`, for `FORMAT_REQUIRED`). |
+| `asks_first` | The field's values that delete or replace something, each with what is lost in a sentence: `{"overwrite": "A file that is already there is replaced, ..."}`. The console asks with it before it runs such a call; an operation that always does so says it on its handler ([dispatch](../dispatch/README.md)). |
 | `params_of` | It holds the params of the operation another field names (`"operation"`). |
 | `rest` | A positional list of the words an operation passes on to a tool, kept as given (never read as JSON): the CLI gives it every word after `--`, options too (`toft storage test SCOPE -- -k name`). |
 
@@ -200,8 +202,12 @@ print(parse(WriteParams, raw, caller="storage").classification)  # internal
 
 `describe(cls)` gives each public field (internal ones are hidden) as a `FieldInfo`: its
 `name`, `type`, `required`, `default`, `help`, `choices` (a `Literal`'s values), `secret`,
-`complete`, `ask`, `confirm`, `positional`, `params_of`, `rest` and `ask_after`, for the CLI, the facade
-and completion to build on:
+`complete`, `ask`, `confirm`, `positional`, `params_of`, `rest`, `ask_after`, `mends` and
+`asks_first`, for the CLI, the facade, completion and the console's forms to build on.
+`problems_in(cls, raw, from_cli=False)` lists what `parse` would refuse, a `Problem` each (its
+`field`, `kind`, `message` and `fix`), so a form shows each where it is. `message` and `fix` are
+for a command line and for code; `kind` (`Wrong.MISSING`, `TYPE`, `TOO_DEEP`, `UNKNOWN`,
+`INTERNAL`) is for whoever says it another way:
 
 ```python
 for info in describe(FetchParams):
@@ -600,7 +606,9 @@ makes or removes a file any other way.
   with a `note` saying why, and each use of it is `INVALID_NAME`. A write is atomic: staged
   beside the file, then moved into place in one rename. `open("w")` replaces what is there;
   `open("x")` writes only where nothing is (`FileExistsError`), also when a file came while
-  this one was written. `replace_from(staged)` and `create_from(staged)` move a staged file or
+  this one was written. `open("rb", shared=True)` lets others move or remove the file while
+  it is read, on Windows too, as POSIX does (a job's log, in a temp scope that goes when its
+  call ends). `replace_from(staged)` and `create_from(staged)` move a staged file or
   folder in the same two ways; for many files, `HeldFolders().of(path)` holds each folder
   from one file to the next (`.move_in(source, path.name, new=True)`, `.create(path.name)`),
   which finds its real place once. `open("a")` or

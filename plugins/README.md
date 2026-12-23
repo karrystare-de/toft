@@ -408,8 +408,9 @@ def list_files(profile, secret, context, transport):
 - `toft.testing` has what plugins' tests share: `add_profile` and `MemorySecrets` (a vault with
   no keyring), `plan_of` (a call's plan), `ok` and `failed` (a result), `tenant_cli` (the plugin's
   commands on a tenant, as a person types them), `answer_prompts`, `refused_imports` (a missing
-  driver), `RemoteBox` (a plugin with files to download) and `FakeServer` (what a plugin's HTTP
-  requests reach, with no network).
+  driver), `RemoteBox` (a plugin with files to download), `FakeServer` (what a plugin's HTTP
+  requests reach, with no network), and `killed_mid_job` with `finish_left_jobs` (a job that
+  outlives its kernel, for an operation whose job writes files).
 - Run one plugin's tests with `uv run pytest plugins/<name>`. Set up the workspace first with
   `uv sync --all-packages --all-extras`, which installs every plugin.
 - Cover the failure paths, and make sure no secret appears in output, errors or stored runs.

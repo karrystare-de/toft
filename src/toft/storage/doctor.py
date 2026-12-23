@@ -1,6 +1,7 @@
 """Storage's doctor: what stays wrong in a tenant's storage until someone fixes it. Temp
 scopes whose discard failed (the next sweep tries again; a busy one needs its session closed
-first), folders of `temp/` that are links leading elsewhere (remove the link), and lakes
+first), folders of `temp/` that are links leading elsewhere (remove the link), lock files
+no session can use (remove them; a job may wait behind one), and lakes
 whose `lake.toml` is missing or out of step with the lake's scope (`toft storage mark`
 rewrites it) or leads out of the lake through a link; projects that lack parts of the
 template (`toft storage project_update` adds them). A missing VS Code `code` command is a
@@ -15,7 +16,7 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext
-from toft.storage import temp_problems, updating
+from toft.storage import temp_locks, temp_problems, updating
 from toft.storage.catalog import ScopeRow, StorageCatalog
 from toft.storage.scopes import LAKE_TOML, checked_folder, named_folder, scoped
 
@@ -31,10 +32,12 @@ def examine(
     """The doctor's report and its findings, one warning each, the hint its fix. `cat` is
     None when the tenant has no storage catalog yet: nothing can be wrong."""
     linked, findings = temp_problems.linked(tenant)
+    locks = temp_locks.unusable(tenant)
+    findings += [Issue.from_error(exc) for _, exc in locks]
     if cat is None:
         empty = ("temp_kept", "temp_leftovers", "lake_toml_drift", "lake_toml_linked")
         report = {**{key: [] for key in empty}, "temp_linked": linked, "temp_backlog": None}
-        return {**report, "project_gaps": []}, findings
+        return {**report, "temp_locks": [str(p) for p, _ in locks], "project_gaps": []}, findings
     kept, found = temp_problems.kept(cat, tenant)
     left, leftover = temp_problems.leftovers(cat, tenant)
     behind, backlog = temp_problems.backlog(tenant)
@@ -64,6 +67,7 @@ def examine(
         "temp_linked": linked,
         "temp_leftovers": left,
         "temp_backlog": behind,
+        "temp_locks": [str(path) for path, _ in locks],
         "lake_toml_drift": [{"scope": row.name, "alias": row.alias} for row in drifted],
         "lake_toml_linked": [{"scope": row.name, "alias": row.alias} for row in led_out],
         "project_gaps": gaps,

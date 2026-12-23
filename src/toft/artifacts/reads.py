@@ -1,52 +1,29 @@
-"""The operations that read: `get`, `find`, `recent`, `related`, the lists the shell completes
-from (`names`, `types`), and what a run's artifacts are called (`named`). A read opens the
-level's catalog only if it exists, so it makes nothing, and touches no artifact (`@last` never
-moves on a read)."""
+"""The operations that read: `get`, `find` and its `counts`, `recent`, `related`, the lists the
+shell completes from (`names`, `types`), and what a run's artifacts are called (`named`). A read
+opens the level's catalog only if it exists, so it makes nothing, and touches no artifact
+(`@last` never moves on a read)."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from toft.artifacts import fields
 from toft.artifacts.base import ID, ArtifactsHandler, Report, lister
-from toft.artifacts.catalog import (
-    ArtifactRow,
-    ArtifactStatus,
-    Filter,
-    LinkRow,
-    Stage,
-)
-from toft.artifacts.levels import RUN, UNREAD, Found, Levels, as_seen, is_run
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.artifacts.catalog import SHOWN, ArtifactStatus, Filter, LinkRow, Sort
+from toft.artifacts.filters import TYPE, FilterParams, Narrow, known_types
+from toft.artifacts.levels import RUN, UNREAD, Found, Levels, Where, as_seen, is_run
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params
 from toft.core.personal import PREFIX
 from toft.core.search import check_limit
-from toft.dispatch import Request
+from toft.dispatch import Level, Request
 
 RECENT_RUNS = 500  # `recent` reads this many of the latest runs
 NAMED_MAX = 1000  # `named` takes at most this many ids
 DEPTH_MAX = 5  # `related` and `graph` follow links at most this many steps
-TYPE: dict[str, Any] = {"complete": "artifact_type"}
-
-
-# The filters `find`, `search` and `graph` share, one field each.
-def type_filter() -> Any:
-    return field(default=None, metadata={"help": "Only this type (toft artifacts types).", **TYPE})
-
-
-def tags_filter() -> Any:
-    return field(
-        default_factory=list,
-        metadata={
-            "help": "Has all these tags, in any case (oracle also finds oracle/performance).",
-            "unrecorded": True,
-        },
-    )
-
-
-def stage_filter() -> Any:
-    return field(default=None, metadata={"help": "Only this stage."})
+TAGS_MAX = 100  # `counts` gives at most this many tags, the most used
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -57,8 +34,16 @@ class GetParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
-class FindParams(Params):
-    type: str | None = type_filter()
+class FindFilters(FilterParams):
+    """What `find` and `counts` keep artifacts by, and what a saved view may hold."""
+
+    level: Level | Literal["all"] | None = field(
+        default=None,
+        metadata={
+            "help": "tenant, personal (read-only from a tenant) or all of what is read here "
+            "(default: the level the command runs at)."
+        },
+    )
     name: str | None = field(
         default=None,
         metadata={
@@ -67,16 +52,36 @@ class FindParams(Params):
         },
     )
     exact: bool = field(default=False, metadata={"help": "Match --name whole, in any case."})
-    tags: list[str] = tags_filter()
     text: str | None = field(
-        default=None, metadata={"help": "Text in the name, description or tags, any case."}
+        default=None,
+        metadata={"help": "Text in the name, description or tags, any case."},
     )
     status: ArtifactStatus | Literal["all"] = field(
         default="active", metadata={"help": "Only this status (default active), or all."}
     )
-    stage: Stage | None = stage_filter()
     unsorted: bool | None = field(
         default=None, metadata={"help": "Only those in the inbox (--unsorted), or the sorted ones."}
+    )
+    broken: bool = field(
+        default=False, metadata={"help": "Only those with a link to an artifact that is gone."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class FindParams(FindFilters):
+    sort: str | None = field(
+        default=None,
+        metadata={
+            "help": "The column to sort by, and -COLUMN for the last first (default "
+            "-updated_at): name, type, stage, updated_at, ..."
+        },
+    )
+    wide: bool = field(
+        default=False,
+        metadata={
+            "help": "More columns: kind, level, classification, its links, and whether one is "
+            "broken."
+        },
     )
     limit: int = field(default=100, metadata={"help": "At most this many (default 100)."})
 
@@ -182,7 +187,50 @@ class Get(Read):
         return Found(rows[0], personal=at.personal)
 
 
-class Find(Read):
+def refuse_unknown_column(column: str, known: tuple[str, ...] = SHOWN) -> None:
+    if column not in known:
+        raise fields.invalid(
+            f"an artifact has no column {fields.shown(column)}",
+            f"{did_you_mean(column, known)} Its columns: {', '.join(known)}.".lstrip(),
+        )
+
+
+class Finding(Read):
+    """What `find` and `counts` share: which catalogs the filters look in, and for what."""
+
+    def looked_in(self, levels: Levels, p: FindFilters) -> list[tuple[Where, Filter]]:
+        if p.exact and p.name is None:
+            raise fields.invalid(
+                "--exact matches --name whole, and no name is given",
+                "Pass --name NAME with --exact, or leave out --exact.",
+            )
+        level = None if p.level == "all" else p.level
+        asked: FilterParams = replace(p, level=level)
+        narrow = Narrow.of(asked, known_types(self.context.dispatcher), levels.from_tenant)
+        at = levels.where(p.name or "")
+        name = fields.name_key(at.key) if p.name else ""  # `personal:` alone: every one
+        if p.level is None or at.personal:
+            places = [at] if at.catalog is not None and narrow.reads(self.level(levels, at)) else []
+        else:
+            places = levels.readable(level)
+        wanted = replace(
+            narrow.filter,
+            name_key=name if p.exact else None,
+            name_parts=(name,) if name and not p.exact else (),
+            text=fields.name_key(p.text) if p.text else None,
+            status=None if p.status == "all" else p.status,
+            unsorted=p.unsorted,
+        )
+        if not p.broken:
+            return [(at, wanted) for at in places]
+        return [(at, replace(wanted, ids=with_broken_link(levels, at))) for at in places]
+
+    @staticmethod
+    def level(levels: Levels, at: Where) -> Level:
+        return "personal" if at.personal or not levels.from_tenant else "tenant"
+
+
+class Find(Finding):
     """Find artifacts by type, name, tags, text, status or stage, the newest change first."""
 
     name = "artifacts.find"
@@ -190,34 +238,117 @@ class Find(Read):
 
     def run(self, levels: Levels, p: FindParams, r: Request) -> Report:
         check_limit(p.limit)
-        if p.exact and p.name is None:
-            raise fields.invalid(
-                "--exact matches --name whole, and no name is given",
-                "Pass --name NAME with --exact, or leave out --exact.",
-            )
-        at = levels.where(p.name or "")
-        name = fields.name_key(at.key) if p.name else ""  # `personal:` alone: every one
-        wanted = fields.tags(p.tags) if p.tags else []
-        found = Filter(
-            type=p.type, name_key=name if p.exact else None,
-            status=None if p.status == "all" else p.status, stage=p.stage, unsorted=p.unsorted,
-        )  # fmt: skip
-        out = []
-        for row in at.catalog.found(found) if at.catalog is not None else []:
-            if self.matches(row, name, wanted, p):
-                out.append(line(Found(row, personal=at.personal)))
-                if len(out) == p.limit:
-                    break
-        return {"artifacts": out}
+        sort = Sort() if p.sort is None else Sort.of(p.sort)
+        refuse_unknown_column(sort.column)
+        places = self.looked_in(levels, p)
+        rows = [
+            (Found(one.row, personal=at.personal), one.by)
+            for at, narrowed in places
+            if at.catalog is not None
+            for one in at.catalog.listed(narrowed, sort, p.limit)
+        ]
+        if len(places) > 1:
+            rows = sort.merged(rows, key=lambda pair: (pair[1], pair[0].row.id))
+        found = [one for one, _ in rows[: p.limit]]
+        return {"artifacts": [line(f) | (wide(levels, f) if p.wide else {}) for f in found]}
 
-    @staticmethod
-    def matches(row: ArtifactRow, name: str, wanted: list[str], p: FindParams) -> bool:
-        if name and not p.exact and name not in row.name_key:
-            return False
-        if not fields.has_tags(row.tags, wanted):
-            return False
-        hay = " ".join([row.name, row.description or "", *row.tags]).casefold()
-        return not p.text or p.text.casefold() in hay
+
+def wide(levels: Levels, found: Found) -> Report:
+    """What a wide list adds to an artifact's line."""
+    out = links_of(levels, found.ref, "out")
+    return {
+        "kind": found.row.kind,
+        "level": levels.level_of(found),
+        "read_only": found.personal,
+        "classification": found.row.classification,
+        "module": found.row.module,
+        "links": len(out) + len(links_of(levels, found.ref, "in")),
+        "broken": any(is_broken(levels, seen.other) for seen in out),
+        "created_at": found.row.created_at,
+        "updated_at": found.row.updated_at,
+    }
+
+
+def is_broken(levels: Levels, target: str) -> bool:
+    """Whether a link's target is an artifact that is gone. A run's is not asked for here: run
+    history says it (`related`)."""
+    return not (is_run(target) or levels.unread(target) or levels.find(target) is not None)
+
+
+def with_broken_link(levels: Levels, at: Where) -> tuple[str, ...]:
+    """The ids, in the catalog of `at`, of the artifacts with a link to one that is gone."""
+    assert at.catalog is not None
+    away = at.catalog.links_away()
+    return tuple({k.source_id for k in away if is_broken(levels, as_seen(k.target, at.personal))})
+
+
+# The filters `counts` counts, each by the column `Catalog.told_apart` gives.
+TOLD_APART = ("type", "kind", "stage", "status")
+
+
+class Counts(Finding):
+    """Count the artifacts each filter of artifacts find would leave, by its values.
+
+    Each filter's counts take every other filter given, so they say what picking another of
+    its values would show. A tag counts the artifacts with one nested under it too."""
+
+    name = "artifacts.counts"
+    params_cls = FindFilters
+
+    def run(self, levels: Levels, p: FindFilters, r: Request) -> Report:
+        total, by = 0, {name: Counter[str]() for name in (*TOLD_APART, "level", "tag")}
+        # the filters that are counted are left out here, and asked of each group below
+        wanted = {
+            "type": p.type,
+            "kind": fields.name_key(p.kind) if p.kind is not None else None,
+            "stage": p.stage,
+            "status": None if p.status == "all" else p.status,
+            "level": None if p.level in (None, "all") else p.level,
+        }
+        every = p if p.level is None else replace(p, level="all")
+        for at, narrowed in self.looked_in(levels, every):
+            assert at.catalog is not None  # only those there are
+            apart = replace(narrowed, type=None, kind=None, stage=None, status=None)
+            level = self.level(levels, at)
+            for group in at.catalog.told_apart(apart):
+                has = {**group, "level": level}
+                missed = [n for n, want in wanted.items() if want not in (None, folded(n, has[n]))]
+                if not missed:
+                    total += group["artifacts"]
+                # what a filter's other value shows: all that only this filter leaves out too
+                for name in missed or wanted:
+                    if len(missed) <= 1 and has[name] is not None:
+                        by[name][has[name]] += group["artifacts"]
+            if wanted["level"] in (None, level):
+                for tags, artifacts in at.catalog.tagged(narrowed):
+                    for tag in {one for each in tags for one in above(each)}:
+                        by["tag"][tag] += artifacts
+        return {
+            "counts": [
+                {"filter": "total", "value": None, "artifacts": total},
+                *(
+                    {"filter": name, "value": value, "artifacts": n}
+                    for name, counted in by.items()
+                    for value, n in most(counted, TAGS_MAX if name == "tag" else None)
+                ),
+            ]
+        }
+
+
+def most(counted: Counter[str], limit: int | None) -> list[tuple[str, int]]:
+    """The highest counts first, and equal ones by their value: the same each time."""
+    return sorted(counted.items(), key=lambda one: (-one[1], one[0]))[:limit]
+
+
+def folded(name: str, value: str | None) -> str | None:
+    """What a filter compares: a kind in any case, any other as it is."""
+    return fields.name_key(value) if name == "kind" and value is not None else value
+
+
+def above(tag: str) -> list[str]:
+    """A tag, and each it is nested under: `a/b/c`, `a/b`, `a`."""
+    parts = tag.split("/")
+    return ["/".join(parts[:n]) for n in range(len(parts), 0, -1)]
 
 
 class Recent(Read):
@@ -439,4 +570,4 @@ class Types(Read):
         }
 
 
-HANDLERS = (Get, Find, Recent, Related, Names, Named, Types)
+HANDLERS = (Get, Find, Counts, Recent, Related, Names, Named, Types)

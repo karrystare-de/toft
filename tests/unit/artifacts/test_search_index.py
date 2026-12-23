@@ -77,6 +77,34 @@ def test_a_catalog_ticket_13_made_gains_the_index_built_from_its_rows(home):
     assert in_step(catalog_path(home))
 
 
+class Ticket14(ArtifactCatalog):
+    """The artifacts catalog as ticket 14 left it: its first two migrations."""
+
+    MIGRATIONS = MIGRATIONS[:2]
+
+
+def test_a_catalog_ticket_14_made_keeps_its_views_and_is_searched_by_parts(home):
+    with Ticket14(catalog_path(home)) as old:
+        old.execute(
+            "INSERT INTO artifacts (id, type, module, name, name_key, description, tags, "
+            "created_at, updated_at) VALUES ('01OLD', 'report', 'maker', 'plum ledger', "
+            "'plum ledger', 'orchard figures', '[\"harvest\"]', '2026-12-01', '2026-12-01')"
+        )
+        old.execute(
+            "INSERT INTO views (id, kind, name, created_at, updated_at) "
+            "VALUES ('01V', 'view', 'weekly', '2026-12-01', '2026-12-01')"
+        )
+    with Session("acme") as s:
+        for part in ("orch", "harv", "edge"):
+            hits = ok(s.dispatch("artifacts.search", text=part, part=True))["artifacts"]
+            assert [r["id"] for r in hits] == ["01OLD"], part
+        (view,) = ok(s.dispatch("artifacts.views"))["views"]
+        assert (view["name"], view["pinned"]) == ("weekly", False)
+        made = s.dispatch("artifacts.tag", id="01OLD", tags=["late"])
+        ok(s.dispatch("artifacts.undo", run_id=made.run_id))
+    assert in_step(catalog_path(home))
+
+
 def test_a_failed_change_leaves_the_rows_and_the_index_as_they_were(s, home):
     """Each write to the rows updates the index in the same statement (a trigger), so there is
     no moment between the two: a transaction that fails takes back both."""

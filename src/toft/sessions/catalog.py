@@ -7,7 +7,11 @@ deferred writes and their allocated ids), where it runs (its temp scope), the se
 holds it, and who runs it: its worker's identity and main's (`toft.core.processes`). A job is
 `running` until its result is taken once (`done`), it is cancelled, or its worker ended
 without a result (`lost`); a claim moves it from `running` only once, so two sessions
-finishing the same job apply its effects once. It holds no secret and never the ticket."""
+finishing the same job apply its effects once. It holds no secret and never the ticket.
+
+A session that finishes a job for a kernel that is gone begins (`tries`), then ends it. In
+between the job is still `running`, and `job_effects` keeps what each deferred write it
+applied gave, so a session that carries on after it died applies none twice."""
 
 from __future__ import annotations
 
@@ -16,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from toft.core.catalog import Catalog
-from toft.core.processes import ProcessIdentity
+from toft.core.processes import Liveness, ProcessIdentity, liveness
 from toft.dispatch import OpenedBy
 
 # A session expires after this long without a call (the design, "Sessions": owner).
@@ -101,7 +105,9 @@ class JobRecord:
     `ends_with_main` keeps none: one of them holds a secret (or main's job object let its
     worker not break away), so its worker ends with main and nothing of it is applied after.
     `tenant` and `environment` are the call's: only a session of both finishes it; `runtime`
-    and `installed` are where it ran, as its run's history keeps them."""
+    and `installed` are where it ran, as its run's history keeps them. `tries`: how many
+    sessions began to finish it since one last applied a deferred write of it, that one too
+    (0: none ever began)."""
 
     ticket_id: str
     run_id: str
@@ -124,6 +130,7 @@ class JobRecord:
     status: JobStatus
     started_at: str
     ended_at: str | None = None
+    tries: int = 0
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "status", JobStatus(self.status))
@@ -136,6 +143,12 @@ class JobRecord:
     @property
     def main(self) -> ProcessIdentity:
         return ProcessIdentity(self.main_pid, self.main_started)
+
+    @property
+    def ended(self) -> bool:
+        """Whether its worker and its main are both gone, so a session finishes it: one that
+        can't be told may still run."""
+        return liveness(self.worker) is liveness(self.main) is Liveness.GONE
 
 
 JOB_COLUMNS = ", ".join(f.name for f in fields(JobRecord))
@@ -192,6 +205,13 @@ class SessionsCatalog(Catalog):
         CREATE INDEX jobs_by_run ON jobs (run_id);
         CREATE INDEX jobs_by_status ON jobs (status, session)""",
         "ALTER TABLE sessions ADD COLUMN opened_by TEXT",
+        """ALTER TABLE jobs ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;
+        CREATE TABLE job_effects (
+            ticket_id TEXT NOT NULL,
+            place INTEGER NOT NULL,
+            result TEXT NOT NULL,
+            PRIMARY KEY (ticket_id, place)
+        )""",
     )
     COLUMNS = (
         "token, tenant, environment, notebook, pid, opened_at, last_call_at, expires_at, "
@@ -302,14 +322,41 @@ class SessionsCatalog(Catalog):
 
     def job_ended(self, ticket_id: str, status: JobStatus) -> JobRecord | None:
         """Move running job `ticket_id` to `status` now: its record, or None when it was not
-        running (another took it first)."""
+        running (another took it first), or can't be cancelled any more: a session began to
+        apply its result."""
+        begun = " AND tries = 0" if status is JobStatus.CANCELLED else ""
+        with self.transaction():
+            found = self.execute(
+                f"""UPDATE jobs SET status = ?, ended_at = ? WHERE ticket_id = ? AND status = ?
+                    {begun} RETURNING {JOB_COLUMNS}""",
+                (status.value, _text(now()), ticket_id, JobStatus.RUNNING.value),
+                row=JobRecord,
+            )
+            if found:
+                self.execute("DELETE FROM job_effects WHERE ticket_id = ?", (ticket_id,))
+        return found[0] if found else None
+
+    def job_finishing(self, ticket_id: str) -> JobRecord | None:
+        """A session begins to finish running job `ticket_id`: its record, this try counted;
+        None when it is not running any more."""
         found = self.execute(
-            f"""UPDATE jobs SET status = ?, ended_at = ? WHERE ticket_id = ? AND status = ?
+            f"""UPDATE jobs SET tries = tries + 1 WHERE ticket_id = ? AND status = ?
                 RETURNING {JOB_COLUMNS}""",
-            (status.value, _text(now()), ticket_id, JobStatus.RUNNING.value),
+            (ticket_id, JobStatus.RUNNING.value),
             row=JobRecord,
         )
         return found[0] if found else None
+
+    def effect_applied(self, ticket_id: str, place: int, result: str) -> None:
+        """Keep what deferred write `place` of job `ticket_id` gave (`result`, JSON)."""
+        with self.transaction():
+            self.execute("INSERT INTO job_effects VALUES (?, ?, ?)", (ticket_id, place, result))
+            self.execute("UPDATE jobs SET tries = 1 WHERE ticket_id = ?", (ticket_id,))
+
+    def effects_applied(self, ticket_id: str) -> list[tuple[int, str]]:
+        """Each deferred write of job `ticket_id` applied so far: its place, what it gave."""
+        kept = "SELECT place, result FROM job_effects WHERE ticket_id = ? ORDER BY place"
+        return [(row["place"], row["result"]) for row in self.query(kept, (ticket_id,))]
 
     def hand_over(self, session: str, to: str) -> list[JobRecord]:
         """Give the running jobs session `session` holds to session `to`; those jobs."""

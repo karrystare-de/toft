@@ -1,10 +1,10 @@
 """Handlers of the echo test plugin (light: no driver at import time). Each is a fixture for
 one part of a runtime call: routing (`say`; `shout` prints), the worker's clean set of
 variables (`env`) and its stdin (`stdin`), answered reads (`ask_path`), deferred writes
-(`register`), a job that waits (`wait`), refusals (`sneak`), child runs (`nested`), secrets
-(`secret`; `token`, a secret param), the fetch verbs and cursors (`fetch_one`, `fetch_many`,
-`fetch_all`, over `Numbered`), and the plugin side of `toft vault test` (`probe`) and of the
-vault's connector tests (`connector_schema`)."""
+(`register`), a job that waits (`wait`), a job that writes files (`stage`), refusals
+(`sneak`), child runs (`nested`), secrets (`secret`; `token`, a secret param), the fetch verbs
+and cursors (`fetch_one`, `fetch_many`, `fetch_all`, over `Numbered`), and the plugin side of
+`toft vault test` (`probe`) and of the vault's connector tests (`connector_schema`)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import (
+    Delivery,
     FetchHandler,
     Handler,
     HandlerContext,
@@ -26,6 +28,7 @@ from toft.dispatch import (
     connector_schema_handler,
 )
 from toft.dispatch.profiles import no_secret
+from toft.dispatch.values import temp_scope
 from toft_echo.params import (
     NameParams,
     OperationParams,
@@ -34,6 +37,7 @@ from toft_echo.params import (
     SayParams,
     ScopeParams,
     ShoutParams,
+    StageParams,
     TokenParams,
     WaitParams,
 )
@@ -157,6 +161,81 @@ class Wait(_Echo):
 def _registered(p: WaitParams) -> dict[str, str]:
     """What echo.wait registers: its artifact, described by its `token` when it has one."""
     return {"type": "echo", "name": p.name, **({"description": p.token} if p.token else {})}
+
+
+class Stage(_Echo):
+    """Stage a file, then ask main to move it into a scope (a fixture for jobs' files).
+
+    It moves as a `download` does (one `storage.write_file`), or with `folder` as many files
+    at once do (one `storage.write_files`). With `seconds` it stops between the two, for that
+    long at most: it makes a file named `ready` in its temp scope, then waits for one named
+    `go`, so a test holds a job half way and lets it go."""
+
+    name = "echo.stage"
+    params_cls = StageParams
+    safety_tier = "S1"
+
+    @classmethod
+    def plan(cls, params: StageParams, planner: Planner) -> None:
+        if params.folder:
+            planner.defer("storage.write_files", **_folder_write(params, planner.temp_scope))
+        else:
+            planner.download_targets(
+                params, classification=params.level, level_from="the echo plugin"
+            )
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: StageParams = request.params
+        assert request.planned is not None and request.planned.temp is not None
+        temp = temp_scope(request.planned.temp, writable=True)
+        if p.folder:
+            write = _folder_write(p, request.planned.temp)
+            _stage_folder(temp / STAGED, p)
+            _held_until_go(temp, p.seconds)
+            self.context.dispatch("storage.write_files", **write)
+            return Outcome(report={"staged": len(write["names"])})
+        delivery = Delivery(self.context, request, classification=p.level)
+        staged: ScopedPath = delivery.staging()
+        staged.write_bytes(p.text.encode("utf-8"))
+        _held_until_go(temp, p.seconds)
+        delivery.put(staged, "echo.txt")
+        return Outcome(report={"staged": 1})
+
+
+STAGED = "staged"  # the folder `echo.stage` stages many files in
+
+
+def _names(p: StageParams) -> tuple[str, ...]:
+    return (p.to_name or "echo.txt", "second.txt")
+
+
+def _folder_write(p: StageParams, temp: str | None) -> dict[str, Any]:
+    """The one write of a staged folder: what the plan defers and the job asks for."""
+    staged = STAGED  # an explain plan has no temp scope
+    if temp is not None:
+        staged = str((temp_scope(temp, writable=True) / STAGED).os_path_itself())
+    return {
+        "scope": p.to_scope,
+        "names": _names(p),
+        "staged": staged,
+        "if_exists": p.if_exists,
+        "classification": p.level,
+    }
+
+
+def _stage_folder(folder: ScopedPath, p: StageParams) -> None:
+    folder.mkdir()
+    for name in _names(p):
+        (folder / name).write_bytes(p.text.encode("utf-8"))
+
+
+def _held_until_go(temp: ScopedPath, seconds: float) -> None:
+    if not seconds:
+        return
+    (temp / "ready").write_bytes(b"")
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not (temp / "go").exists():
+        time.sleep(0.05)
 
 
 class Sneak(_Echo):
@@ -292,6 +371,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     AskPath,
     Register,
     Wait,
+    Stage,
     Sneak,
     Nested,
     Secret,
