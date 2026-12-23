@@ -6603,6 +6603,54 @@ criteria come from this text and its mockup.
   `asks_first`), and each call runs in a session of its own, so a long one holds up nothing
   *(call, ticket 47)*. An operation of tier S2 asks twice *(owner, ticket 67)*.
 
+### The Queries screen's cursor *(ticket 100)*
+
+Rows come to the page from a live cursor, so something has to hold it, and nothing may stay open
+once the owner has turned to something else.
+
+- **Who holds it.** The console's server (`toft.console.cursors`), never the page and never the
+  level's own session: each cursor has a session and a thread of its own, as a started call has.
+  So a slow batch, or a cursor left open, holds back no other request of its level, and two pages
+  with the same query open have two cursors that know nothing of each other. A page holds its
+  cursor's id only. Eight are open at once at most (`TOO_MANY_CURSORS`).
+- **The next batch over HTTP.** A POST asks for the batch after the last one the page has, by its
+  number, and is answered at once; the page then asks how it goes until the batch is there. A
+  second press, or a request sent twice, names the same number and asks for nothing more. The
+  server keeps a batch until the page says that it has it, and no batch before it.
+- **Who closes it.** Whichever comes first:
+  - the rows run out;
+  - the owner presses Close, or runs the query again (the page closes the cursor it had);
+  - the page is left: another screen, query, revision or level, a closed tab or browser, a
+    reload. The page says so as it goes (`keepalive`, so that the request outlives it);
+  - ten minutes pass without a request for rows (`LOOK_S`). Asking how it goes is no such
+    request, so a page left open does not keep its cursor. The time is the clock's and not the
+    process's, so a computer that slept through it closes the cursor as it wakes. The page says
+    "closed after 10 minutes without a look; run it again";
+  - the console stops: it closes them with its sessions. When it is killed, the cursor's worker
+    ends with it, as any cursor's does ("Cursors").
+
+  A browser that crashes, or a network that takes the page's last word, leaves the ten minutes.
+- **Cancel** stops a batch that is on its way, the first one too, as Ctrl-C in a terminal does:
+  `Session.interrupt()` makes the wait for the worker end in another thread, the worker is
+  killed, and the run is recorded as cancelled. It is for a session that has no other use, as
+  every later runtime call of it ends too. *(Call.)* Rejected: `runs.cancel`, which ends jobs and
+  a cursor is none; raising in the thread from outside (`PyThreadState_SetAsyncExc`), which may
+  land in the middle of the record's own writes.
+- **What the server keeps of the rows,** in its memory only: the last batch until the page has
+  it, and the whole text of each cell that was cut (at most 32 MB for a cursor; a cell past that
+  says that its whole text is not kept). They go when the page is left, or ten minutes after the
+  last look. Rows are in no run, no log, no address and no storage of the browser.
+- **Values are text, made by the server** (`toft.console.rows`): a number to its last digit,
+  whatever its size, a moment with its zone, binary as hex, a list as JSON. A null is a null,
+  which the page shows apart from an empty text. A text longer than the grid shows is cut, never
+  a number, and comes whole when it is asked for.
+- **The page keeps at most 5,000 rows:** the oldest go as more come, and it says which it shows.
+- **A production profile** *(owner, ticket 93)*: a profile of an environment is used in a session
+  of that environment, which is the cursor's own, so the rest of the console stays where it is.
+  One of `prod` asks first, each time.
+- **What history has of a run from this page** is what it has of any fetch: the SQL as typed
+  *(owner, 2026-12-22)*, never a bound value or a row. The page says so where edited SQL is run.
+
 ## Knowledge base *(owner)*
 
 The `docs` plugin owns documents, their templates and versions, the library, and the context
