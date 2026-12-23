@@ -383,7 +383,7 @@ def build_parser(ops: list[OperationInfo]) -> Parser:
                 name,
                 aliases=dashed,
                 help=listed,
-                description=info.help,
+                description=f"{info.help} {info.more_help}".rstrip(),
                 fill=partial(_fill, info=info),
             )
     for command in TOP_COMMANDS:

@@ -11,8 +11,8 @@ import pytest
 import toft_lookups
 from toft.contracts import ExecutionResult, Status
 from toft.runtimes.configs import RuntimesConfig
-from toft.session import Session, TenantCommands
-from toft.testing import MemorySecrets, inline_session
+from toft.session import Session
+from toft.testing import MemorySecrets, inline_session, tenant_command
 from toft.vault.configs import VaultConfig
 
 CURRENCY = {"704": "VND", "840": "USD"}  # the README's example
@@ -43,12 +43,6 @@ def main() -> Iterator[Session]:
     }
     with Session("t", configs=configs) as session:
         yield session
-
-
-def tenant_command(operation: str, **params) -> ExecutionResult:
-    """A tenant command (`tenant.create`, `tenant.archive`), as `toft tenant ...` runs it."""
-    with TenantCommands() as tenants:
-        return ok(tenants.dispatch(operation, **params))
 
 
 def ok(result: ExecutionResult) -> ExecutionResult:

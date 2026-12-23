@@ -83,7 +83,8 @@ toft --help                    # every command group and its operations
 - **One short session per command.** Each command runs in a session of its own that records
   nothing of itself (no token, never resumed, not in `toft sessions list`), and closes it
   when it ends, on Ctrl-C (exit 130) and SIGTERM (exit 143) too. The tenant commands run on
-  a Dispatcher with no tenant. Like every session, it sweeps the tenant's temp scopes when it
+  a Dispatcher with no tenant, and each is recorded in the history of the tenant it names
+  (`src/toft/tenants/README.md`, "In run history"). Like every session, it sweeps the tenant's temp scopes when it
   opens and when it closes (`src/toft/storage/README.md`, "Temp scopes and the sweep").
 
 ## `toft doctor`

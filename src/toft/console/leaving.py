@@ -2,10 +2,11 @@
 
 A page sends it once, and is gone before any answer comes (`Route.insists`): from then on nobody
 has it but the console. So what fails only for now (another program holds the level's catalog, or
-another call the level) is done again, in a thread and a session of its own, until it succeeds, is
-refused for good, or the console stops, which waits for it as for any call that runs. What can't be
-kept is told in the terminal, and to the pages that open the document next, by the document's id
-and why: what it said is told nowhere."""
+another call the level; or the tenant is archived, and may be brought back) is done again, in a
+thread and a session of its own, until it succeeds, is refused for good, or the console stops,
+which waits for it as for any call that runs. What can't be kept is told in the terminal, and to
+the pages that open the document next, by the document's id and why: what it said is told
+nowhere."""
 
 from __future__ import annotations
 
@@ -22,11 +23,16 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.terminal import unattended
 
 FOR_NOW = {ErrorCategory.RESOURCE, ErrorCategory.EXTERNAL, ErrorCategory.INTERNAL}
+ARCHIVED = "TENANT_ARCHIVED"
 PAUSES = (1.0, 2.0, 4.0, 8.0, 15.0, 30.0, 60.0)  # before each try; then the last, on and on
 LAST_PAUSE = 0.2  # once the console stops: a try costs nothing, and there is not much time
 LOST_KEPT = 200  # documents of which it is known that a text was lost
 
 type Keep = Callable[[LevelSession], Any]
+
+
+def _for_now(why: HandlerError) -> bool:
+    return why.category in FOR_NOW or why.code == ARCHIVED
 
 
 class _Left:
@@ -54,7 +60,7 @@ class Leaving:
         """Do `keep` until it succeeds, as it failed by `why`; False when that is for good, or
         the console has stopped: then it is lost."""
         left = _Left(level, id_, keep, why)
-        if why.category not in FOR_NOW or self._closed:
+        if not _for_now(why) or self._closed:
             self.lose(level, id_, why)
             return False
         # a daemon: a call that keeps it waiting never keeps the process
@@ -97,7 +103,7 @@ class Leaving:
                     if left not in self._waiting:  # there was no time left (`closed`)
                         return
                 why = self._try(left)
-                if why is not None and why.category in FOR_NOW:
+                if why is not None and _for_now(why):
                     left.why = why
                     continue
                 if self._ends(left) and why is not None:
