@@ -889,10 +889,15 @@ def _forget(target: Path | None) -> None:
 
 
 def open_plain(path: Path) -> IO[bytes]:
-    """The file at `path` itself, open to read, as others may go on using it: no link swapped
-    in for it is followed. A FileNotFoundError when it went while it was opened."""
+    """The file at `path` itself, open to read, as others may go on using it: no link is
+    followed, whether it is swapped in for the file or for a folder above it. A
+    FileNotFoundError when it went while it was opened."""
     if not _WINDOWS:
-        return os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb")
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        if os.path.realpath(path) == os.path.abspath(path):  # O_NOFOLLOW is about its last part
+            return os.fdopen(fd, "rb")
+        os.close(fd)
+        raise PermissionError(errno.EACCES, "it leads somewhere else")
     for _ in range(TRIES):
         fd = open_shared(path)
         if same_path(final_path_of_file(fd), path):

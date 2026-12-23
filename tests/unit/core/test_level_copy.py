@@ -214,6 +214,21 @@ def test_a_file_deleted_meanwhile_is_no_loss(level, tmp_path, monkeypatch):
     assert held.left_out == [] and [e.path for e in listing] == ["a.txt"]
 
 
+@pytest.mark.parametrize("linked", ["a", "a/b"])
+def test_a_file_behind_a_linked_folder_is_not_opened(tmp_path, linked):
+    """Not only the file itself: a folder above it may be swapped for a link as well."""
+    write(tmp_path / "real/b/c.txt")
+    with level_copy.open_plain(tmp_path / "real/b/c.txt") as plain:
+        assert plain.read() == b"data"
+    if linked == "a":
+        link_folder(tmp_path / "a", tmp_path / "real")
+    else:
+        (tmp_path / "a").mkdir()
+        link_folder(tmp_path / "a/b", tmp_path / "real/b")
+    with pytest.raises(PermissionError):
+        level_copy.open_plain(tmp_path / "a/b/c.txt")
+
+
 # -- others go on working while it is copied -------------------------------------------------------
 
 
