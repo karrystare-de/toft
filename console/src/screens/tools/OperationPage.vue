@@ -63,7 +63,7 @@ useTitle(() => props.operation)
     </template>
     <p v-else-if="!failure" class="muted">Asking for its params…</p>
     <RouterLink v-else-if="refused" :to="pageIn(level, 'tools')">Find another operation</RouterLink>
-    <div v-if="form && !noForm" class="with-aside operation">
+    <div v-if="form" class="with-aside operation">
       <RunForm class="grow" :level="level" :form="form" :at="['commands', operation, 'start']">
         <template #command="{ typed, show }"><FormCommand :level="level" :operation="operation" :usage="form.usage" :typed="typed" :show="show" /></template>
         <template #acts="{ typed, show }"><SaveForm :level="level" :operation="operation" :fields="form.fields" :typed="typed" :show="show" @saved="presets?.now()" /></template>

@@ -62,8 +62,7 @@ const asIs = () => JSON.stringify(keepable(fields.value, before(), dropped.value
 const asLeft = ref(Object.keys(kept.value).length > 0 && JSON.stringify(kept.value) !== asIs())
 watch(values, (now) => {
   kept.value = keepable(fields.value, now, dropped.value)
-  if (JSON.stringify(kept.value) === asIs()) left?.drop()
-  else left?.keep(kept.value)
+  left?.keep(kept.value)
 }, { deep: true })
 function startOver(): void {
   values.value = before()

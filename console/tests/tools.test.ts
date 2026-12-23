@@ -59,6 +59,9 @@ describe('the list', () => {
     const page = await list({ [`${LEVEL}/runs`]: { runs: [row('A', { operation: 'storage.list' })], more: false } })
     await page.click(page.the('.lately a', 'storage.list'))
     expect(page.asked.filter(({ method }) => method !== 'GET')).toEqual([])
+    const asked = page.of('/tools').length
+    await later(6000)
+    expect(page.of('/tools')).toHaveLength(asked) // what toft can do does not change while it runs
   })
   it('names a few of the kits without a form, and leads to the rest', async () => {
     const many = Array.from({ length: 40 }, (_, at) => tool(`toolkit.k${at}`, { kit: { title: '', tags: [] }, no_form: { why: '', where: 'alone', how: 'uv run' } }))
@@ -170,8 +173,10 @@ describe('finding one', () => {
 describe('the presets to run', () => {
   const card = (page: Page, name: string) => page.the('.preset-cards article', name)
   it('say what each is for, what it asks for and how it went, the last one that ran first', async () => {
-    const page = await list()
-    expect(page.all('.preset-cards article a.strong').map((a) => a.textContent)).toEqual(['folders', 'personal:folders', 'say-why'])
+    const [folders, why, theirs] = REAL.tools.presets.presets
+    const presets = [folders, { ...why, id: 'x', name: 'x-newer', last_run_at: '2026-12-23T08:00:00.000+00:00', last_run: 'X', last_status: 'failed' }, why, theirs]
+    const page = await list({ [`${LEVEL}/presets`]: { presets } })
+    expect(page.all('.preset-cards article a.strong').map((a) => a.textContent)).toEqual(['x-newer', 'folders', 'personal:folders', 'say-why'])
     const own = card(page, 'Where files land.')
     expect(own.textContent).toContain('storage.list · needs nothing more')
     expect(own.querySelector('.dot.ran-success')).not.toBeNull()

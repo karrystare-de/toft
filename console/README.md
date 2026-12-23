@@ -168,13 +168,21 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   key the editor takes is not the page's too (`defaultPrevented`), and `Tab` always leaves it.
 - **A text that is being typed is never replaced, nor dropped, without a word**: ask the keeper
   (`flush`) before a change that is about the text, and have it show another one (`seen`).
+- **The operations are one list** (`screens/tools/tools.ts`), by module (`groups.ts`): a new module needs
+  its few words there, with the path of the screen that shows what it works on. A test says when one
+  has none.
 - **A call's params are typed in a `RunForm`** (`screens/search/`), on an operation's page, a preset's,
   and over the page (`in-box`) for a run again. There is no second one. What a call is made again
   with comes from the server beside the form (`values`, `again`), and only what was changed or given
   again goes back. A screen that offers an operation of its own uses a `CallBox`: the form over the
   page, `filled` with what the page knows, and `then` once the call has ended (the Storage screen's
   Mark, Trash and fixes). `shown` names the optional params that show at once, and `said` is what the
-  notice says of the answer (a new task).
+  notice says of the answer (a new task). What else a page does with what is typed goes in its slots
+  `command` and `acts`: `typed()` gives the values, never a hidden one, and `show()` says on the
+  fields what is wrong with them (`screens/tools/SaveForm.vue`).
+- **What was typed in a run form and not run is there for who comes back to it** by any way
+  (`screens/search/left.ts`): by level and form, in the page's memory only, and never what is typed
+  hidden. A run that ended well drops it. A form over the page keeps nothing.
 - **What is typed in a run form is not for the browser to remember**: its fields have
   `autocomplete="one-time-code"`. With `off`, Edge writes the text to its profile all the same.
 - **What a level alone may show is in the memory of the component that shows it**: a tenant's promote
@@ -186,7 +194,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   its hint; that of a poll, and an error of the page itself, the shell shows. So it does the
   **warnings** of an answer: a level that can't be read leaves its rows out, and the list would
   look complete. Only a dialog, which covers them, shows its own (`own: 'all'`).
-- **A change that can't be undone is asked about first** (`ConfirmBox`: Esc keeps, Enter does). One
+- **A change that can't be undone is asked about first** (`ConfirmBox`: Esc keeps, Enter does). A second
+  question after the first has another key (`act-keys="Alt+Y"`), or two Enters would answer both. One
   that can is not: its notice has Undo (`changed('…', undo)`).
 - **Nothing is fetched from another site**: no CDN, font or image. A new package needs a reason, an
   exact version, and no install script.

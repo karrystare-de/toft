@@ -107,6 +107,26 @@ describe('a run again', () => {
     expect(sent(page).map(({ confirmed }) => confirmed)).toEqual([undefined, undefined, ['It is deleted.']])
     expect(sent(page)[1]?.once).toBe(sent(page)[2]?.once)
   })
+  it('asks twice where the server does, and two Enters answer one question only', async () => {
+    const once = ['It is deleted.']
+    const twice = [...once, 'toft asks twice before this one.']
+    const page = await show({
+      [`POST ${AT}/rerun`]: ({ body }: Asked) => {
+        const said = (body as Sent).confirmed?.length ?? 0
+        return said === 2 ? BEGUN : { ...BEGUN, asks: said ? twice : once, started: null }
+      },
+    })
+    await page.press('Alt+R')
+    await later(600)
+    await page.press('Enter')
+    await later(600)
+    await page.press('Enter')
+    expect(sent(page).map(({ confirmed }) => confirmed)).toEqual([undefined, once])
+    expect(page.the('dialog[open]', 'toft asks twice').textContent).toContain('Yes, run it')
+    await page.press('Alt+Y')
+    expect(sent(page).at(-1)?.confirmed).toEqual(twice)
+    expect(inBox(page)).toEqual([])
+  })
   it('takes a yes back when a value is changed after it was asked', async () => {
     const answer = ({ body }: Asked) => ((body as Sent).confirmed ? BEGUN : { ...BEGUN, asks: ['It is deleted.'], started: null })
     const page = await show({ [`${AT}/rerun`]: asks, [`POST ${AT}/rerun`]: answer })
