@@ -11,10 +11,10 @@ tenant a call runs in:
 | `params.py` | `Params`, `parse`, `parse_part` (a call that is kept and not made yet: some required fields may lack), `describe`, `sanitize`, `secret_values`, `global_flag_clashes`, what a method made from them shows (`parameters`, `help_lines`), and how the CLI reads words (`cli_value`, `cli_mismatch`, `list_type`, `pairs_type`). |
 | `kept.py` | What run history kept of a call's params, read back to make the call again: `read_back` (the params, and each one that was `Dropped`, with `Why`), `marks` (those that hold the mark history puts in a value's place), `given_again` (the required ones history never keeps whole), `other_types` and `as_text` (those that hold a value JSON has no type for, kept as its text), `left_out` (the values of a call that history leaves out). |
 | `redact.py` | `redact`, `Scrubber` and `is_secret_name`: text with every secret, bound value and connection string taken out (`Scrubber.holds` says whether text holds one of its values); `holds_credential`: whether text holds what `redact` hides, for what refuses it; `holds_unmistakable_credential`: whether it holds a credential beyond doubt, for text that may be SQL or a sentence. |
-| `descriptions.py` | What a person says a thing is for: `description` (the text an artifact keeps, or its refusal: over 2,000 characters, or `SECRET_IN_TEXT`), so that a module refuses a bad one before it makes anything; and `looks_secret` and `refuse_secret`, the rule for any text an artifact keeps. |
+| `descriptions.py` | What a person says a thing is for: `description` (the text an artifact keeps, or its refusal: over 2,000 characters, or `SECRET_IN_TEXT`), so that a module refuses a bad one before it makes anything; `looks_secret` and `refuse_secret`, the rule for any text an artifact keeps; and `shows`, whether every character of a name or a word can be seen. |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
-| `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `validate_row_name` (a catalog row's name, such as a lookup's: the segment's pattern alone, as it is no file), `is_reserved`, `slug`. |
+| `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `validate_row_name` (a catalog row's name, such as a lookup's: the segment's pattern alone, as it is no file), `is_reserved`, `slug` and `tenant_slug` (the closest name that follows the rule). |
 | `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`; `parse_moment`: an age back from now, or an ISO time; `stamp`: a moment as UTC ISO text to the millisecond, so stamps compare as text. |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps; `for_tenant` gives a tenant's, `existing` gives it only when the file is there (a read makes nothing). |
@@ -563,9 +563,10 @@ files temp
 - **The tenant list** is `TenantCatalog`, one file for the whole home,
   `TOFT_HOME/tenants.sqlite`: name, display name, status (`active` or `archived`), created
   and archived times, and each tenant's settings (`SettingRecord`). Its statements are its methods
-  (`records`, `record`, `add`, `set_archived`; `setting`, `setting_sizes`, `keep_setting`,
-  `forget_replaced`, `empty_log`); only the tenants module writes it, and only it reads a setting's
-  value: any other reader asks for sizes. `read_tenants(home)` reads it, and
+  (`records`, `record`, `add`, `set_archived`; `setting`, `setting_changed_by`, `has_settings`,
+  `setting_sizes`, `keep_setting`). Every change is made in `changing()`, one transaction that also
+  erases what the settings' changes replaced once their undo is over. Only the tenants module
+  writes it, and only it reads a setting's value: any other reader asks for sizes. `read_tenants(home)` reads it, and
   makes nothing when there is none yet.
 - **`resolve_tenant(home, requested=None)`** gives the context a session runs in: the
   tenant named, then `TOFT_TENANT`, then the only employer tenant that is not archived

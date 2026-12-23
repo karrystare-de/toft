@@ -47,19 +47,22 @@ view", "Screens", "Console QoL"
 - 2026-12-23, built:
   - **Where a tenant command stands:** in the history of the tenant it names, reads too, as if that
     tenant's own session had made it. `tenant.create` is a tenant's first run. `tenant.list`, a
-    refused create, and a tenant that is not there or out of `TOFT_TENANT`'s reach leave no run.
-    Personal's own stand in personal's. An archived tenant's history takes its archive and unarchive.
+    refused create, and a tenant that is not there or is not the one `TOFT_TENANT` names leave no
+    run. Personal's own stand in personal's. An archived tenant's history takes its archive and unarchive.
   - **The operations:** `tenant.settings` shows, `tenant.set_promote_words` replaces the list, and
     `tenant.undo_settings` puts back what the last change replaced, within an hour. They run without
     a tenant and in the tenant's own session; the console uses the second, so only that level's
     address answers with a word.
   - **For ticket 95:** the words are in `toft.tenants.settings`, cleaned, each once, and
     `toft.tenants.words.word_key` is what two are compared by. Reading them changes nothing, also in
-    an archived tenant.
+    an archived tenant. `tenant.settings` gives each setting's last change under its name
+    (`changes`), and an undo finds the setting by the run, so a second setting needs no new shape.
   - **For ticket 96:** `word_count` is in `tenant.list` and `tenant.show`. "Last active", what a
     tenant holds and a colour for each tenant are in the mockup, and in no operation: the page leaves
-    them out.
+    them out, and ticket 96 has a criterion for each.
   - An older toft can't open a home that this one opened: `CATALOG_TOO_NEW`.
 - 2026-12-23, from the reviews: **a job that has ended in an archived tenant waits.** To finish it
   there lost what it made. Its run and its temp scope stay as they are until the tenant is brought
   back, and archiving says how many runs go on and how many jobs wait (`RUNS_GO_ON`, `JOBS_WAIT`).
+  **A read erases nothing:** what Undo kept is in no answer after its hour, and the next change of
+  the tenant list erases it from the disk.

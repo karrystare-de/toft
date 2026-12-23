@@ -1058,11 +1058,12 @@ to one tenant, an environment, and the jobs it started.
   three also run in a session of the tenant they name, which reaches no other tenant's settings.
 - **Tenant settings** hold the promote word list. They are records in `TenantCatalog`, set
   through operations, never a settings file. The words show in that tenant alone: every other
-  answer, error and run has how many there are. What a change replaced stays in the record for an
-  hour, for Undo.
+  answer, error and run has how many there are. What a change replaced stays in the record for
+  Undo, for an hour: then no answer has it, and the next change of the tenant list erases it from
+  the disk. A read erases nothing.
 - **In run history** *(call, ticket 94)* a tenant command stands with the tenant it names, reads
-  too: `create` is its first run. `tenant list`, a refused `create` and a tenant that is not there
-  leave none, as they belong to no history.
+  too: `create` is its first run. `tenant list`, a refused `create`, a tenant that is not there and,
+  while `TOFT_TENANT` is set, any other tenant leave none, as they belong to no history it may write.
 - **Archiving** *(call, ticket 94)* stops what comes after it. An open session goes on as it began;
   the console opens its own again. What still runs goes to its end. A job that has ended with its
   session gone **waits**: its run and its temp scope stay as they are, and the first session after

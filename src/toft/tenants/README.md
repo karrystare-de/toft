@@ -65,14 +65,14 @@ the only employer tenant.
 
 | Operation | Tier | What it does |
 |---|---|---|
-| `tenant.create(name, display_name=None)` | S1 | Makes the tenant's folders and its row; on a home without personal, makes personal first. |
+| `tenant.create(name, display_name=None)` | S1 | Makes the tenant's folders and its row; on a home without personal, makes personal first. The display name is what the console calls it: at most 200 characters on one line, and none when it is empty. |
 | `tenant.list` | S0 | Every tenant, personal first, with its status; marks personal and the current one. |
 | `tenant.show(name)` | S0 | One tenant: status, display name, when it was created and archived, its folder. |
 | `tenant.archive(name)` | S1 | Sessions opened in it from now on can read but not change it. Says how many runs still go on there, and how many jobs wait. |
 | `tenant.unarchive(name)` | S1 | Makes it writable again. |
-| `tenant.settings(name)` | S0 | The tenant's settings: its promote word list, when it was last changed, and the run whose change can still be undone. |
+| `tenant.settings(name)` | S0 | The tenant's settings: its promote word list; and for each setting its last change (`changes`): when, how many there were (`edit`), and the run whose change can still be undone (`undo`). |
 | `tenant.set_promote_words(name, words, base=None, dry_run=False)` | S1 | Replaces the promote word list. |
-| `tenant.undo_settings(name, run_id)` | S1 | Takes back the last change of the settings, within an hour of it. |
+| `tenant.undo_settings(name, run_id)` | S1 | Takes back the last change of a setting, within an hour of it: the one that run made. |
 
 Archiving or unarchiving a tenant that already is changes nothing; the report says
 `already: True`. An archived tenant still runs its `S0` operations (reads); the Dispatcher
@@ -116,24 +116,26 @@ any case and inside longer words.
 toft tenant set-promote-words acme "Acme Retail" ORA7 legacy-dw   # replaces the whole list
 toft tenant set-promote-words acme - < words.txt                  # one a line, from a file
 toft tenant set-promote-words acme ORA7 --dry-run                 # how many would come and go
-toft tenant settings acme                                         # the list, and how to undo
+toft tenant settings acme                                         # the list, and its last change
 toft tenant undo-settings acme RUN_ID                             # `undo` in what they printed
 toft tenant set-promote-words acme '[]'                           # clears it
 ```
 
 - **What a word is.** Up to 200 characters, spaces inside it included; a list holds up to 1,000.
   Each is trimmed, an empty one is dropped, and one given twice in another case is kept once
-  (`repeated` says how many). One that shows nothing in part (a zero-width space, a control
-  character), is too long or looks like a secret is `INVALID_WORD`, which names its place, never
-  the word. One under three characters is kept with a warning (`WORD_SHORT`): it is inside many
+  (`repeated` says how many). One that holds a character that shows nothing (a zero-width space, a
+  control character, a Hangul filler), is too long or looks like a secret is `INVALID_WORD`, which
+  names its place, never the word. One under three characters is kept with a warning (`WORD_SHORT`): it is inside many
   other words.
 - **The words stay in their tenant.** Only `tenant.settings` gives them. Every other answer, each
   error, warning and run says how many there are (`word_count` in `tenant list` and `tenant show`)
   or a word's place. Personal has none, as nothing is promoted out of it
   (`PERSONAL_HAS_NO_WORDS`).
-- **Undo.** The list that the last change replaced is kept in the tenant's record for an hour, then
-  the next tenant command erases it from the disk. An undo is a change too, so it can be undone.
-  Once another change came, it is `CHANGED_SINCE`.
+- **Undo.** The list that the last change replaced is kept in the tenant's record for an hour. Then
+  no answer has it, also when the clock was set back meanwhile, and the next change of the tenant
+  list (a tenant made, archived or brought back, words set or undone in any tenant) erases it from
+  the disk. Reading erases nothing. An undo is a change too, so it can be undone. Once another
+  change came, an undo of that same change included, it is `CHANGED_SINCE`.
 - **Two at once.** `edit` counts the changes. Pass the one your list was made from as `--base`: when
   the list was changed since, yours is refused (`CHANGED_SINCE`) and nothing is lost. The console
   always does.
@@ -149,7 +151,8 @@ no run, as there is no history they belong to:
 
 - `tenant list`, which is about no one tenant;
 - a command that names a tenant there is none of, and a `tenant create` that was refused;
-- one that `TOFT_TENANT` keeps from its tenant.
+- while `TOFT_TENANT` is set, one about any other tenant. Personal can be seen from there, and
+  `tenant show personal` leaves no run in it, as a session of that tenant could not either.
 
 A run of `tenant.set_promote_words` keeps how many words were given, never one of them.
 
@@ -181,7 +184,8 @@ to a tenant: every tenant may read it. A personal session reaches no tenant's fo
 
 | Code | When | Hint |
 |---|---|---|
-| `INVALID_NAME` | The name breaks `^[a-z0-9][a-z0-9_-]{0,99}$` or is a Windows reserved name (`con`, `nul`, `com1`, ...). | The rule. |
+| `INVALID_NAME` | The name breaks `^[a-z0-9][a-z0-9_-]{0,99}$` or is a Windows reserved name (`con`, `nul`, `com1`, ...). | The rule, and a name that would do: `Acme Retail` could be `acme-retail`. |
+| `INVALID_PARAMS` | A display name over 200 characters, or with a line break or a character that does not show. | Pass a shorter one, or none. |
 | `TENANT_NAME_RESERVED` | `tenant.create personal`. | Pick another name. |
 | `TENANT_EXISTS` | The name is taken. | `toft tenant show NAME`, or another name. |
 | `TENANT_FOLDER_BLOCKED` | A link or a file is where one of the tenant's folders goes. | Move it aside, then create the tenant again. |
@@ -190,8 +194,8 @@ to a tenant: every tenant may read it. A personal session reaches no tenant's fo
 | `PERSONAL_HAS_NO_WORDS` | Personal's promote word list set or undone. | Set the words of the tenant you promote from. |
 | `INVALID_WORD` | A word that can't be kept, or that no text would ever match. | What to do about it, by the word's place. |
 | `TOO_MANY_WORDS` | More than 1,000 words. | Keep the words that give the tenant away. |
-| `CHANGED_SINCE` | The settings were changed since `--base`, or since the change to undo. | Read them as they are now: `toft tenant settings NAME`. |
-| `CHANGE_NOT_FOUND` | The change to undo is over an hour old, or was undone. | Set the words as you want them now. |
+| `CHANGED_SINCE` | The settings were changed since `--base`, or since the change to undo, by its own undo too. | Read them as they are now: `toft tenant settings NAME`. |
+| `CHANGE_NOT_FOUND` | The change to undo is over an hour old, or the settings were never changed. | Set the words as you want them now. |
 | `TENANT_ARCHIVED` | The settings of an archived tenant changed or undone. | `toft tenant unarchive NAME`. |
 | `TENANT_REQUIRED` | No tenant named, and not exactly one active employer tenant. | The tenants, `toft tenant unarchive NAME` when all are archived, or `toft tenant create NAME`. |
 | `TENANT_COMMAND_IN_TENANT` | A tenant command on a tenant's Dispatcher (a session in a tenant), or another tenant's settings there. | Run it on its own, with no tenant: `toft tenant list`. |
