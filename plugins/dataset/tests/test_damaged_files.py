@@ -91,17 +91,35 @@ def test_what_reads_a_damaged_file_says_what_is_wrong(one_file, damage, answer):
     with damaged(damage, file):
         for name, read in READS.items():
             says(name, read(s), answer, folder)
+    assert shown(s, "sales.t")["version"] == 0
+
+
+@pytest.mark.parametrize(("damage", "answer"), cases(FILES))
+def test_what_reads_no_damaged_file_goes_on(one_file, damage, answer):
+    """And a contract makes a write one that reads the table's files, but for an overwrite."""
+    s, folder = one_file, lake_folder(one_file)
+    (file,) = files(s)
+    with damaged(damage, file):
         ok(contract(s, "sales.t", rules=READS_ALL))
         says("an append's contract", write(s, "sales.t", rows(1)), answer, folder)
         says("a merge's contract", merge(s), answer, folder)
-        ok(contract(s, "sales.t", clear=True))
-        # what reads no data file goes on, and nothing above made a version
         for go_on in OF_NO_FILE.values():
             ok(go_on(s))
-        assert shown(s, "sales.t")["version"] == 0
+        assert shown(s, "sales.t")["version"] == 0  # nothing above made a version
+        assert ok(write(s, "sales.t", rows(3), mode="overwrite")).report["version"] == 1
+        assert ok(s.dispatch("dataset.fetch_all", table="sales.t")).value.num_rows == 3
+        ok(contract(s, "sales.t", clear=True))
+        assert ok(write(s, "sales.t", rows(1))).report["version"] == 2
+
+
+@pytest.mark.parametrize(("damage", "answer"), cases(FILES))
+def test_an_append_beside_a_damaged_file_goes_on(one_file, damage, answer):
+    s = one_file
+    (file,) = files(s)
+    with damaged(damage, file):
         assert ok(write(s, "sales.t", rows(1))).report["version"] == 1
-        assert ok(write(s, "sales.t", rows(2), mode="overwrite")).report["version"] == 2
-    assert ok(s.dispatch("dataset.fetch_all", table="sales.t")).value.num_rows == 2
+        res = s.dispatch("dataset.fetch_all", table="sales.t")
+        says("the next read", res, answer, lake_folder(s))
 
 
 @pytest.mark.parametrize(("damage", "answer"), cases(FILES))

@@ -132,13 +132,21 @@ def test_what_reads_a_damaged_log_says_what_is_wrong(one_file, damage, answer):
     with damaged(damage, folder / "t"):
         for name, read in OF_THE_LOG.items():
             says(name, read(s), answer, folder)
+    assert not list((folder / "t" / "_delta_log").glob(f"{3:020}.json"))
+
+
+@pytest.mark.parametrize(("damage", "answer"), cases(LOGS))
+def test_what_needs_no_damaged_log_goes_on(one_file, damage, answer):
+    s, folder = one_file, lake_folder(one_file)
+    for _ in range(2):
+        ok(write(s, "sales.t", rows(1)))
+    with damaged(damage, folder / "t"):
         for name, go_on in OF_NO_FILE.items():
             assert {e.code for e in go_on(s).errors} <= {"TABLE_UNREADABLE"}, name
         assert ok(s.dispatch("dataset.fetch_all", table="sales.good")).value.num_rows == 1000
         good = ok(s.dispatch("dataset.fetch_all", sql="SELECT count(*) AS n FROM sales.good"))
         (skipped,) = good.warnings
         assert skipped.code == "TABLE_SKIPPED" and "sales.t cannot be read" in skipped.message
-    assert not list((folder / "t" / "_delta_log").glob(f"{3:020}.json"))
 
 
 @pytest.mark.parametrize(
