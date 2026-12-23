@@ -277,7 +277,8 @@ A name with spaces or a character the shell reads (`$`, a quote, `#`) is written
 backslashes it needs, so `toft work show Rep<Tab>` gives toft the one title; a quote you began is
 kept in bash and zsh, and PowerShell gets a single-quoted name. Nothing in the line is run. bash cuts
 a word at each `:`, `=` and `@`, so its script hands toft the line, which answers with what takes the
-place of the last piece.
+place of the last piece. After a name that a value follows (`since=`) there is no space, but in
+bash 3.2, which macOS has: delete it there.
 
 Completion never prints a traceback: a bug is one line on stderr, `toft _complete:
 RuntimeError at complete.py:212`, which the scripts drop, and exit 1. Its lines end in `\n`

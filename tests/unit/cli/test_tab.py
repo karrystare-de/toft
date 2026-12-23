@@ -120,6 +120,8 @@ def test_tab_runs_nothing_of_a_line(bash, tmp_path):
 @needs_bash
 def test_no_space_follows_a_name_that_a_value_follows_in_bash(bash):
     """`since= 2026` would be two words."""
+    if subprocess.run([str(BASH), "-c", "type compopt"], capture_output=True).returncode:
+        pytest.skip("bash 3.2, as macOS has it, can't leave the space out: it has no compopt")
     names = ["since=", "until"]
     assert bash("toft si\t2026", "toft un\t2026", names=names) == [
         ["since=2026"], ["until", "2026"],
