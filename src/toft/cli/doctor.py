@@ -13,13 +13,16 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from toft.cli.render import EXIT_PARTIAL, issue_lines, json_text, render
-from toft.cli.runners import Runner, runner_for
+from toft.cli.runners import runner_for
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import HandlerError
 from toft.dispatch import OperationInfo, failed_result, is_doctor, notes_of
+
+if TYPE_CHECKING:
+    from toft.console.levels import Calls
 
 DOCTOR = "doctor"  # the command
 
@@ -46,7 +49,7 @@ def doctors(ops: Sequence[OperationInfo]) -> list[OperationInfo]:
 
 
 def examine(
-    every: Sequence[OperationInfo], open_runner: Callable[[bool], Runner]
+    every: Sequence[OperationInfo], open_runner: Callable[[bool], Calls]
 ) -> Iterator[Examined]:
     """Run `every` doctor, one after another, and give what became of each as it ends.
     `open_runner(needs_tenant)` gives what runs those of a tenant, and those of none."""

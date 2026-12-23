@@ -1,0 +1,209 @@
+"""Screen 33, Storage and Doctor: a level's scopes with what each takes, one scope with its
+folders and files, what the level's storage takes in all, and what Doctor finds, each finding
+with the commands that fix it.
+
+Everything here is read through storage, with recording off, so looking is no run; and storage
+refuses every path that leaves a scope, whatever a page asks. The sizes are counted beside the
+page (`console/sizes.py`), and Doctor runs beside it (`console/doctors.py`) when the owner asks:
+each doctor is a recorded run, as `toft doctor` makes it.
+
+From a tenant, personal's scopes show beside its own, to read. Backups are ticket 79's."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from toft.cli.doctor import issues, state
+from toft.console.screens.base import Action, Asked, Report, Route
+from toft.console.screens.commands import ONCE_MAX, redacted, why_not
+from toft.console.screens.fields import invalid
+from toft.console.screens.fixes import Fix, fixes_in
+from toft.console.sizes import Known, shown
+from toft.contracts import ExecutionResult, Issue
+from toft.core.errors import HandlerError
+from toft.core.personal import PERSONAL
+from toft.core.redact import redact
+from toft.dispatch import OperationInfo
+from toft.session import operations
+
+OF_PERSONAL = f"{PERSONAL}:"  # before the name of personal's scope, from a tenant
+SHOWN = 100  # findings of one doctor in an answer
+FILES = 200  # entries of a folder in an answer, unless the page asks for more
+
+# -- scopes and what they take ---------------------------------------------------------------------
+
+
+def scopes(asked: Asked) -> Report:
+    """Every scope of the level, and personal's beside a tenant's, each with what is known of its
+    size; and the trash. A size that nobody counted yet is started on, and comes later."""
+    own = _all(asked.read)
+    known = asked.sizes.of(asked.level, _names(own))
+    of_personal, more = _personal(asked)
+    return {
+        "scopes": _sized(own, known),
+        "personal": of_personal,
+        "trash": _trash(asked),
+        "left": known.left + more,
+    }
+
+
+def _all(read: Any) -> list[Report]:
+    """A level's scopes, its temp scopes last: `storage.list` lists those only by their kind."""
+    return [*read("storage.list")["scopes"], *read("storage.list", kind="temp")["scopes"]]
+
+
+def _names(rows: Sequence[Report]) -> dict[str, str]:
+    return {row["id"]: row["name"] for row in rows}
+
+
+def _sized(rows: Sequence[Report], known: Known) -> list[Report]:
+    return [{**row, **shown(known.sizes.get(row["id"]))} for row in rows]
+
+
+def _personal(asked: Asked) -> tuple[list[Report], int]:
+    """Personal's scopes, from a tenant, and how many of their sizes are still to come; none,
+    with a warning, when they can't be read."""
+    if asked.level == PERSONAL:
+        return [], 0
+    try:
+        rows = asked.personal("storage.list")["scopes"]
+    except HandlerError as exc:  # its catalog is older than this toft, say
+        asked.warnings.append(Issue.from_error(exc))
+        return [], 0
+    known = asked.sizes.of(PERSONAL, _names(rows), whole=False)
+    return _sized(rows, known), known.left
+
+
+def _trash(asked: Asked) -> Report:
+    """How much the trash takes; what is in it is `storage.trash_list`'s to say."""
+    items = asked.read("storage.trash_list")["trash"]  # the oldest first
+    taken = sum(item["bytes"] for item in items)
+    return {
+        "entries": len(items),
+        "bytes": taken,
+        "oldest": items[0]["deleted_at"] if items else None,
+    }
+
+
+def count_again(asked: Action) -> Report:
+    """Count the sizes again: every scope's, or that of one (`scope`)."""
+    name = asked.given.get("scope")
+    rows = _all(asked.read)
+    if name is not None:
+        rows = [row for row in rows if row["name"] == name]
+    return {"left": asked.sizes.again(asked.level, _names(rows), whole=name is None).left}
+
+
+def used(asked: Asked) -> Report:
+    """What Global shows of a level: how many scopes and how many bytes, never a name."""
+    rows = _all(asked.read)
+    known = asked.sizes.of(asked.level, _names(rows))
+    taken = sum(size.bytes or 0 for size in known.sizes.values())
+    return {"scopes": len(rows), "bytes": taken + _trash(asked)["bytes"], "left": known.left}
+
+
+# -- one scope -------------------------------------------------------------------------------------
+
+
+def _reached(asked: Asked) -> tuple[Any, str, str]:
+    """How the scope the path names is read, the level it is of, and its name there."""
+    name = asked.path["scope"]
+    if asked.level != PERSONAL and name.startswith(OF_PERSONAL):
+        return asked.personal, PERSONAL, name.removeprefix(OF_PERSONAL)
+    return asked.read, asked.level, name
+
+
+def scope(asked: Asked) -> Report:
+    """One scope, with what is known of its size. Where its folder is stays out."""
+    read, level, name = _reached(asked)
+    row = read("storage.show", scope=name)
+    known = asked.sizes.of(level, {row["id"]: row["name"]}, whole=False)
+    kept = {key: value for key, value in row.items() if key not in ("path", "snapshot")}
+    return {"scope": {**kept, **shown(known.sizes.get(row["id"]))}, "level": level,
+            "left": known.left}  # fmt: skip
+
+
+def files(asked: Asked) -> Report:
+    """What is in a folder of the scope, its first `limit` entries."""
+    read, _, name = _reached(asked)
+    return read("storage.browse", scope=name, **{"limit": FILES, **asked.given})
+
+
+# -- Doctor ----------------------------------------------------------------------------------------
+
+
+def doctor(asked: Asked) -> Report:
+    """What the last look found, and how it goes while it runs. `look` is None until the owner
+    asks for one."""
+    look = asked.looked()
+    if look is None:
+        return {"look": None}
+    doctors = []
+    for name in look.names:
+        said = look.said.get(name)
+        if said is None:
+            taking = look.taking(name)
+            doing = "waiting" if taking is None else "running"
+            said = {"state": doing, "issues": [], "more": 0, "seconds": round(taking or 0)}
+        doctors.append({"operation": name, "seconds": None, **said})
+    return {"look": {"at": look.at, "going": look.going, "doctors": doctors}}
+
+
+def examine(asked: Action) -> Report:
+    """Run every doctor, once: the same `once` again, or while one runs, starts nothing more."""
+    once = asked.given.get("once")
+    if not (isinstance(once, str) and 0 < len(once) <= ONCE_MAX):
+        raise invalid("a look of Doctor needs `once`", "Reload the page.")
+    ops, level, environment = operations(), asked.level, asked.environment
+
+    def tell(result: ExecutionResult) -> Report:
+        return _told(result, ops, level, environment)
+
+    asked.look(ops, once, tell)
+    return doctor(asked)
+
+
+def _told(
+    result: ExecutionResult, ops: Sequence[OperationInfo], level: str, environment: str | None
+) -> Report:
+    """What a doctor said, as `toft doctor` says it, each issue with its commands."""
+    every = issues(result)
+    said = [
+        {
+            "kind": kind,
+            "code": issue.code,
+            "message": redact(issue.message),
+            "hint": redact(issue.hint or ""),
+            "fixes": [_fix(fix, ops) for fix in fixes_in(issue.hint or "", ops, level, environment)
+                      if redact(fix.command) == fix.command],
+        }
+        for kind, issue in every[:SHOWN]
+    ]  # fmt: skip
+    return {"state": state(result), "issues": said, "more": max(0, len(every) - SHOWN)}
+
+
+def _fix(fix: Fix, ops: Sequence[OperationInfo]) -> Mapping[str, Any]:
+    """A command to copy; with `values`, one that the console can run, in its form."""
+    info = next((op for op in ops if op.name == fix.operation), None)
+    runs = info is not None and info.needs_tenant and why_not(info) is None
+    return {
+        "command": fix.command,
+        "operation": fix.operation if runs else None,
+        "level": fix.level,
+        "values": redacted(fix.values) if runs else None,
+        "fill": list(fix.fill),
+        "folder": fix.in_folder,
+        "checkout": fix.in_checkout,
+    }
+
+
+ROUTES = (
+    Route("GET", "storage/scopes", scopes),
+    Route("GET", "storage/scopes/{scope}", scope),
+    Route("GET", "storage/scopes/{scope}/files", files, takes=("dir", "name", "limit")),
+    Route("GET", "storage/used", used, opens=False),
+    Route("POST", "storage/sizes", count_again, takes=("scope",)),
+    Route("GET", "storage/doctor", doctor),
+    Route("POST", "storage/doctor", examine, takes=("once",)),
+)

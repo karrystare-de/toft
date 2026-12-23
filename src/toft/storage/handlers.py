@@ -53,7 +53,7 @@ from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_catalog
 from toft.storage.configs import ProjectConfig
 from toft.storage.temp_folders import check_session
-from toft.storage.temp_problems import not_removed
+from toft.storage.temp_problems import hint_for, not_removed
 from toft.storage.trash import gc, restore, trash, trash_list
 
 type Report = dict[str, Any]
@@ -274,7 +274,10 @@ class Show(StorageHandler):
             row = scopes.find_scope(cat, name)
         # counting the bytes may take minutes: the catalog is closed
         if held is not None:
-            return Outcome(report=temp.show(self.tenant, row, held, p.size))
+            report = temp.show(self.tenant, row, held, p.size)
+            if held.discard_failed:
+                report["fix"] = hint_for(self.tenant, held, held.discard_problem or "")
+            return Outcome(report=report)
         report = scopes.describe(self.tenant, row)
         if not p.size:
             return Outcome(report=report)

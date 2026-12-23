@@ -915,16 +915,21 @@ def list_scopes(
     cat: StorageCatalog | None, kind: str | None, status: str | None, under: str | None
 ) -> list[dict[str, Any]]:
     """The scopes of `kind` and `status` under the group `under` (a scope, or the start of
-    some scopes' names), with what each list shows."""
+    some scopes' names), with what each list shows; a temp scope with the problem that kept it,
+    if one did."""
     if under is not None:
         under = validate_scope_name(under.rstrip("/"))
     rows = [] if cat is None else cat.scopes(kind, status, under)
     keep = ("id", "name", "kind", "status", "classification", "alias", "owner", "purpose")
-    return [
+    listed = [
         {**{k: getattr(r, k) for k in keep}, "artifact_type": r.artifact_type,
          "updated_at": r.updated_at}
         for r in rows
     ]  # fmt: skip
+    if kind == "temp" and cat is not None:
+        kept = {row.name: row.discard_problem for row in cat.temps(kept=True)}
+        return [{**row, "discard_problem": kept.get(row["name"])} for row in listed]
+    return listed
 
 
 def mark(
