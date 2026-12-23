@@ -124,12 +124,13 @@ class Doctors:
             look.began[name] = time.monotonic()
             found = run()
             self._running[look.level, name] = found, look.began[name]
-        found.add_done_callback(lambda _: self._ended(look.level, name))
+        found.add_done_callback(lambda _: self._ended(look.level, name, found))
         return found, False
 
-    def _ended(self, level: str, name: str) -> None:
-        with self._lock:
-            self._running.pop((level, name), None)
+    def _ended(self, level: str, name: str, ended: Running) -> None:
+        with self._lock:  # a look that began just now may have put a new call in its place
+            if self._running.get((level, name), (None,))[0] is ended:
+                del self._running[level, name]
 
     def worker(self, opened: Callable[[], Calls], level: str) -> Worker[Calls]:
         with self._lock:

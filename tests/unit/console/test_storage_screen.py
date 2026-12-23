@@ -8,6 +8,7 @@ import gc
 import json
 import threading
 import weakref
+from concurrent.futures import Future
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from urllib.parse import quote
 import pytest
 
 from toft.cli.main import main
+from toft.console.doctors import Doctors, Look
 from toft.console.server import Limits
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.ages import stamp
@@ -517,6 +519,22 @@ def test_nothing_of_a_doctors_answer_is_kept_but_what_shows(start):
         return all(ref() is None for ref in held) or None
 
     assert len(held) == 2 and until(gone)
+
+
+def test_a_doctor_that_has_just_ended_never_hides_the_next_one_that_runs():
+    """A look may begin between the end of a doctor's call and what is done about it."""
+
+    def nothing() -> Any:
+        raise AssertionError("no session is opened, and no second call made")
+
+    doctors, name = Doctors(lambda level: nothing(), nothing), "docs.doctor"
+    looks = [Look("acme", str(n), (name,)) for n in range(3)]
+    old: Future[ExecutionResult] = Future()
+    new: Future[ExecutionResult] = Future()
+    old.add_done_callback(lambda _: doctors.begin(looks[1], name, lambda: new))
+    doctors.begin(looks[0], name, lambda: old)
+    old.set_result(result(name, {}))
+    assert doctors.begin(looks[2], name, nothing) == (new, True)
 
 
 def test_a_level_whose_session_does_not_open_still_shows_the_other_doctors(start):
