@@ -96,7 +96,7 @@ def _register(con: Lake, found: Located, name: str) -> int:
     names there (`refuse_missing_files`); that version."""
     table = tables.open_table(found)
     tables.refuse_missing_files(found, table)
-    con.register(name, tables.to_filter(table))
+    con.register(name, tables.to_filter(found, table))
     return table.version()
 
 

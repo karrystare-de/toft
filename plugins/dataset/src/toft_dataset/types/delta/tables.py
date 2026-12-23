@@ -12,12 +12,14 @@ import contextlib
 import errno
 import functools
 import operator
+import sys
 import threading
 import time
 from collections import deque
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING, Any, TypeVar
 from urllib.parse import unquote
 
@@ -218,7 +220,37 @@ def refuse_damaged_files(found: Located) -> None:
         ) from None
 
 
-def to_filter(table: Any) -> pads.Dataset:
+def _dataset(found: Located, table: Any) -> pads.FileSystemDataset:
+    """The opened table's files as an Arrow dataset. TABLE_UNREADABLE when its log names one
+    outside the table's folder.
+
+    Arrow's threads read on after a scan is dropped, and let go of its bytes after its last
+    row. deltalake has them read through Python, which ends a thread that asks for it once the
+    process ends: that crashes the process on Linux, and on macOS it never ends. So there Arrow
+    opens the files itself. On Windows an ended thread does no harm, and a file that Arrow
+    holds open would keep the table from being dropped."""
+    import pyarrow.fs as pafs
+
+    folder = None  # deltalake's own way
+    if sys.platform != "win32":
+        folder = pafs.SubTreeFileSystem(_read_form(found.path), pafs.LocalFileSystem())
+    dataset = table.to_pyarrow_dataset(filesystem=folder)
+    # Arrow follows a `..`, and on Windows deltalake follows one before a backslash
+    out = sum(1 for path in dataset.files if ".." in PureWindowsPath(path).parts)
+    if out:
+        ref = found.ref
+        raise HandlerError(
+            ErrorCategory.EXTERNAL,
+            "TABLE_UNREADABLE",
+            f"the log of {ref.name} (version {table.version()}) names {out} data "
+            f"{'file' if out == 1 else 'files'} outside the table's folder",
+            "The log was changed outside toft: put the table back from a backup, or read a "
+            f"version from before that (toft dataset history {ref.name}).",
+        )
+    return dataset
+
+
+def to_filter(found: Located, table: Any) -> pads.Dataset:
     """The table's files as an Arrow dataset, for a query that filters them.
 
     deltalake tells Arrow each file's smallest and largest values from the Delta log, so that a
@@ -228,7 +260,7 @@ def to_filter(table: Any) -> pads.Dataset:
     file itself says, which it reads right. (Of a struct's fields deltalake says nothing.)"""
     import pyarrow.dataset as pads
 
-    given = table.to_pyarrow_dataset()
+    given = _dataset(found, table)
     if all(_exact_in_json(field.type) for field in given.schema):
         return given
 
@@ -309,13 +341,13 @@ def read_batches(found: Located, size: int) -> tuple[int, Iterator[pa.RecordBatc
     """The version read (the latest, or `@N`) and its rows in batches of up to `size`,
     one empty batch when it has none. The table is opened now, the files as they are read."""
     table = open_table(found)
-    return table.version(), _batches(table, size)
+    return table.version(), _batches(_dataset(found, table), size)
 
 
-def _batches(table: Any, size: int) -> Iterator[pa.RecordBatch]:
+def _batches(dataset: pads.FileSystemDataset, size: int) -> Iterator[pa.RecordBatch]:
     import pyarrow as pa
 
-    dataset, empty = table.to_pyarrow_dataset(), True
+    empty = True
     scans = (part.to_batches(batch_size=size) for part in _parts(dataset))
     scan = next(scans, None)
     while scan is not None:
