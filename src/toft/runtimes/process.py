@@ -24,6 +24,7 @@ from typing import IO, Any
 
 from toft.contracts import BatchMessage, BatchRequest, RuntimeResult, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import pressed_again
 from toft.dispatch.channel import WorkerChannel, WorkerProcess, close_quietly, doctor_hint
 
 JOIN_S = 5.0  # how long main waits for its own helper threads once the worker is gone
@@ -147,9 +148,10 @@ class Worker:
         return box["value"]
 
     def wait_for_its_end(self, seconds: float) -> None:
-        """Wait until the worker, which was told to stop, has exited: `seconds` at most."""
+        """Wait until the worker, which was told to stop, has exited: `seconds` at most, and no
+        longer once Ctrl-C is pressed again."""
         deadline = time.monotonic() + seconds
-        while self.process.poll() is None and time.monotonic() < deadline:
+        while self.process.poll() is None and time.monotonic() < deadline and not pressed_again():
             time.sleep(POLL_S)
 
     def stop(self) -> None:

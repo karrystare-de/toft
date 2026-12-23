@@ -12,7 +12,7 @@ import threading
 
 import pytest
 
-from toft.core.interrupts import finishes, interruptible, unbroken
+from toft.core.interrupts import finishes, interruptible, pressed_again, unbroken
 from toft.testing import ctrl_c_at
 
 
@@ -115,6 +115,25 @@ def test_what_a_press_stopped_cleans_up_before_the_next_one_is_answered():
     with pytest.raises(KeyboardInterrupt):
         finishes(work)()
     assert done == ["one", "two"]
+
+
+def test_a_clean_up_that_waits_can_ask_whether_one_pressed_again():
+    asked = []
+
+    @interruptible
+    def work() -> None:
+        asked.append(pressed_again())
+        try:
+            press()
+        finally:
+            asked.append(pressed_again())
+            press()
+            asked.append(pressed_again())
+
+    with pytest.raises(KeyboardInterrupt):
+        finishes(work)()
+    assert asked == [False, False, True]
+    assert not pressed_again()  # that call is over, and answered it
 
 
 def test_a_clean_up_that_takes_too_long_is_stopped_by_one_more(monkeypatch):

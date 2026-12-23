@@ -277,7 +277,7 @@ class RuntimeExecutor:
                 # so that what it commits as the stop comes is told of, too
                 if call.tells_its_end and ask_to_stop(str(temp.path)):
                     worker.wait_for_its_end(STOP_WAIT_S)
-            finally:  # a second press ends the wait
+            finally:
                 worker.stop()
             try:
                 self._take_end(call, ticket.ticket_id, temp, "cancelled")

@@ -19,6 +19,7 @@ import pytest
 
 from toft.core.processes import Liveness, liveness
 from toft.core.tenant import toft_home
+from toft.dispatch.jobs import STOP_WAIT_S
 from toft.dispatch.progress import read_progress
 from toft.runs.handlers import Cancel
 from toft.sessions.catalog import SessionsCatalog
@@ -308,8 +309,12 @@ def test_ctrl_c_in_a_source_that_never_answers_ends_the_run_there(saved, process
         assert left_in_temp() == NOTHING and jobs() == [] and kept_nowhere()
 
 
-def test_ctrl_c_in_a_query_that_can_t_be_stopped_ends_its_worker(saved, process_watch, tmp_path):
-    """SQLite computes in C, where Python hears no Ctrl-C: the worker has its 5 s, and is killed."""
+@pytest.mark.parametrize("presses", [1, 2])
+def test_ctrl_c_in_a_query_that_can_t_be_stopped_ends_its_worker(
+    presses, saved, process_watch, tmp_path
+):
+    """SQLite computes in C, where Python hears no Ctrl-C: the worker has its 5 s, and is killed;
+    at once when one presses again."""
     sqlite3.connect(tmp_path / "app.db").close()
     ever = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n"
     asks = {**STEPS[2], "op": "source", "args": {"profile": "app", "query": ever}}
@@ -320,9 +325,9 @@ def test_ctrl_c_in_a_query_that_can_t_be_stopped_ends_its_worker(saved, process_
                 "pipeline.save", document={**DOCUMENT, "steps": [*STEPS[:2], asks, STEPS[3]]}
             )
         )
-        with ctrl_c(lambda: bool(in_the_api())) as stop:
+        with ctrl_c(lambda: bool(in_the_api()), presses=presses, apart=0.5) as stop:
             s.dispatch(RUN, name="p")
-        assert stop.after < 20
+        assert stop.after < STOP_WAIT_S if presses == 2 else STOP_WAIT_S <= stop.after < 20
         run = past(s)
         assert run["status"] == "cancelled"
         half_kept(s, run["run_id"])
