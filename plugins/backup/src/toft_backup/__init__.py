@@ -1,11 +1,21 @@
-"""toft-backup: back up one level (its catalogs, its scopes' files and its secrets,
-encrypted), list the backups, restore one and prune the old ones. Everything runs in main."""
+"""toft-backup: one level backed up, listed, restored and pruned (the design, "Backup"). Each
+operation runs in main. What touches a folder is in the core modules `level_backup`,
+`level_copy` and `level_swap`; the vault's secrets go through its own operations."""
 
 from __future__ import annotations
 
-from toft.dispatch import ModuleSpec
+from toft.dispatch import ModuleSpec, NameSource
 from toft_backup.configs import BackupConfig
+from toft_backup.doctor import Doctor
+from toft_backup.handlers import Create, Delete, List, Prune
+from toft_backup.params import BACKUP
+from toft_backup.restoring import Restore
 
-MODULE = ModuleSpec("backup", BackupConfig, ())
+MODULE = ModuleSpec(
+    "backup",
+    BackupConfig,
+    (Create, List, Restore, Prune, Delete, Doctor),
+    names={BACKUP: NameSource("backup.list", key="backups")},
+)
 
 __all__ = ["MODULE"]

@@ -1,0 +1,130 @@
+"""What the backup operations share: the level's backups (`Level`, which does all that touches
+a folder), what the level holds beside its files, and how a backup is reported."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from typing import Any, cast
+
+from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.level_backup import Backup, Holds, Level
+from toft.core.level_copy import LeftOut, Skips
+from toft.core.sizes import human_size
+from toft.core.tenant import TenantContext
+from toft.dispatch import Handler
+from toft_backup.configs import BackupConfig
+
+SHOWN = 20  # how many names a report or a message lists; it counts them all
+COPIED = ("folder", "project", "lake")  # the kinds of scope whose files a backup holds
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+class BackupHandler(Handler):
+    module = "backup"
+    safety_tier = "S0"
+
+    @property
+    def tenant(self) -> TenantContext:
+        return cast(TenantContext, self.context.tenant)  # every backup operation needs one
+
+    @property
+    def config(self) -> BackupConfig:
+        return cast(BackupConfig, self.context.config)  # the Dispatcher checked its class
+
+    def level(self) -> Level:
+        """The level's backups; refused when the folder they go to is no place for them."""
+        return Level.of(self.tenant, self.config)
+
+    def scopes(self) -> dict[str, list[str]]:
+        """The level's scopes by kind, but for the temp ones, whose files are in `temp/`."""
+        found: dict[str, list[str]] = {}
+        for scope in self.context.read("storage.list").report["scopes"]:
+            found.setdefault(scope["kind"], []).append(scope["name"])
+        return found
+
+    def with_secret(self) -> tuple[str, ...]:
+        """The names of the profiles that have a secret."""
+        profiles = self.context.read("vault.list").report["profiles"]
+        return tuple(p["name"] for p in profiles if p["has_secret"])
+
+    def holds(self, passphrase: str, skips: Skips) -> tuple[Holds, tuple[Issue, ...]]:
+        """The vault's secrets, encrypted with `passphrase`, and who has one; with a warning
+        for a profile whose secret is gone. The bytes are the call's value, which no run or
+        log keeps."""
+        names = self.with_secret()
+        got = self.context.dispatch("vault.export", passphrase=passphrase)
+        gone = tuple(got.report["needs_secret"])
+        holds = Holds(
+            secrets=got.value,
+            with_secret=tuple(n for n in names if n not in gone),
+            needs_secret=gone,
+            skips=skips,
+        )
+        return holds, got.warnings
+
+
+def skips_of(scopes: Mapping[str, Sequence[str]]) -> Skips:
+    """The scopes a copy treats apart, of the level's `scopes` by kind."""
+    return Skips(
+        runtimes=frozenset(scopes.get("runtime", ())),
+        stores=frozenset(scopes.get("store", ())),
+        projects=frozenset(scopes.get("project", ())),
+    )
+
+
+def needed(passphrase: str | None, operation: str) -> str:
+    """The passphrase, or PASSPHRASE_REQUIRED."""
+    if passphrase:
+        return passphrase
+    raise HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "PASSPHRASE_REQUIRED",
+        "a backup's secrets are encrypted with a passphrase, and none was given",
+        f"Give it: toft backup {operation} --passphrase - asks for it, typed hidden (in Python: "
+        "passphrase=...).",
+    )
+
+
+def sized(count: int) -> dict[str, Any]:
+    return {"bytes": count, "size": human_size(count)}
+
+
+def line(backup: Backup, level: Level) -> dict[str, Any]:
+    """A backup as `list` shows it."""
+    m = backup.manifest
+    return {
+        "name": backup.name,
+        "level": m.level,
+        "made_at": m.made_at,
+        **sized(m.bytes),
+        "catalogs": len(m.catalogs),
+        "files": m.files,
+        "secrets": len(m.with_secret),
+        "whole": m.whole,
+        "left_out": m.left_out_count,
+        "replaced": m.replaced,
+        "elsewhere": not level.is_from_here(backup),
+    }
+
+
+def left_out_issue(left: Sequence[LeftOut], count: int, *, restoring: bool = False) -> Issue:
+    """BACKUP_LEFT_OUT: what of the level is not in the copy, each with why."""
+    named = "; ".join(f"{one.path}: {one.why}" for one in left[:SHOWN])
+    more = f"; and {count - SHOWN} more" if count > SHOWN else ""
+    if restoring:
+        what, fix = (
+            "of the replaced level could not be copied back",
+            "They are still in the level as it was: toft backup list shows it (replaced).",
+        )
+    else:
+        what, fix = (
+            "of the level are not in the backup",
+            "Close the programs that use them, or replace a link by what it leads to; then back "
+            "up again: toft backup create",
+        )
+    return Issue("BACKUP_LEFT_OUT", f"{count} file(s) or folder(s) {what}: {named}{more}", fix)

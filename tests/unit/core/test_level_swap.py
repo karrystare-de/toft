@@ -199,7 +199,7 @@ def test_a_settle_killed_at_any_step_is_settled_by_the_next(tmp_path, renamed):
 def half_moved(root: Path, renamed: int) -> None:
     """The level as a restorer that died after `renamed` renames left it."""
     restore = staged(root)
-    real, calls = level_swap._rename, []
+    real, calls = level_swap.rename_folder, []
 
     def rename(source: Path, target: Path) -> None:
         if len(calls) == renamed:
@@ -208,7 +208,7 @@ def half_moved(root: Path, renamed: int) -> None:
         real(source, target)
 
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(level_swap, "_rename", rename)
+        mp.setattr(level_swap, "rename_folder", rename)
         restore.close("acme-1")
         restore.keep("acme-2-replaced", {})
         with pytest.raises(KeyboardInterrupt):

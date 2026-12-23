@@ -149,7 +149,7 @@ def _settle(root: Path) -> None:
             f"a restore of {journal.backup} was cut short, and is finished but for its secrets: "
             f"run toft backup restore {journal.backup} again to put them back"
         )
-    _remove(root / RESTORE / STAGE)
+    remove_folder(root / RESTORE / STAGE)
 
 
 def _say(line: str) -> None:
@@ -190,12 +190,12 @@ def _forward(root: Path, moves: Sequence[Move]) -> OSError | None:
         if move.rebuilt:
             with contextlib.suppress(OSError):
                 if os.path.lexists(source):
-                    _rename(source, target)
+                    rename_folder(source, target)
             with contextlib.suppress(OSError):  # its scope's folder, for toft to fill again
                 os.makedirs(target, exist_ok=True)
             continue
         try:
-            _rename(source, target)
+            rename_folder(source, target)
         except OSError as exc:
             return exc
     return None
@@ -207,16 +207,16 @@ def _back(root: Path, moves: Sequence[Move]) -> bool:
     if len(made) == len([m for m in moves if not m.rebuilt]):
         for move in moves[len(made) :]:  # the package store goes back with its own files
             with contextlib.suppress(OSError):
-                _rename(root / move.target, root / move.source)
+                rename_folder(root / move.target, root / move.source)
     try:
         for move in reversed(made):
-            _rename(root / move.target, root / move.source)
+            rename_folder(root / move.target, root / move.source)
     except OSError:
         return False
     return True
 
 
-def _rename(source: Path, target: Path) -> None:
+def rename_folder(source: Path, target: Path) -> None:
     """Rename a folder to a name nothing has. Windows refuses while any program has a file in
     it open (a virus scanner, for a moment): it is tried again for RENAME_S."""
     until = time.monotonic() + RENAME_S
@@ -236,21 +236,27 @@ def _rename(source: Path, target: Path) -> None:
 def _reopen(root: Path, journal: Journal) -> None:
     """The level is as it was: drop what was made for the restore, then its journal."""
     if journal.replaced:
-        _remove(root / REPLACED / journal.replaced)
+        remove_folder(root / REPLACED / journal.replaced)
     (root / RESTORE / JOURNAL).unlink(missing_ok=True)
 
 
-def _remove(folder: Path) -> None:
-    """Delete a folder toft staged. One that can't go now is in nobody's way: the next restore
-    deletes it."""
+def remove_folder(folder: Path) -> OSError | None:
+    """Delete a folder of toft's own with all in it, read-only files too, following no link: as
+    much of it as goes. Returns the first refusal (a file a program has open), or None."""
+    refused: list[OSError] = []
 
     def writable(remove: Any, path: str, _: BaseException) -> None:
-        with contextlib.suppress(OSError):
+        try:
             os.chmod(path, 0o700)
             remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            refused.append(exc)
 
     if os.path.lexists(folder):
         shutil.rmtree(long_form(folder), onexc=writable)
+    return refused[0] if refused else None
 
 
 # -- the restore -----------------------------------------------------------------------------------
@@ -282,7 +288,14 @@ class Restore:
                 "Wait for it to end: one restore of a level runs at a time.",
             )
         try:
-            _remove(root / RESTORE / STAGE)  # a dead restore's
+            if remove_folder(root / RESTORE / STAGE) is not None:  # a dead restore's
+                raise HandlerError(
+                    ErrorCategory.CONFLICT,
+                    "LEVEL_IN_USE",
+                    "another program has a file open that a restore cut short had copied",
+                    "Close what works in the level's folder (an editor, Excel, a terminal, a file "
+                    "browser), then restore again.",
+                )
             make_private_folder(root / RESTORE / STAGE)
             make_private_folder(root / RESTORE / STAGE / CATALOGS)
         except BaseException:
@@ -316,7 +329,7 @@ class Restore:
                 self.stop()
             elif journal is not None:
                 _settle(self.root)
-            _remove(self.root / RESTORE / STAGE)
+            remove_folder(self.root / RESTORE / STAGE)
         finally:
             if self._token is not None:
                 _inside.reset(self._token)
@@ -349,7 +362,7 @@ class Restore:
         moves += [Move(f"{RESTORE}/{STAGE}/{f}", f) for f in (CATALOGS, FILES)]
         for store in stores:
             if (self.root / FILES / store).is_dir():
-                _remove(self.files / store)  # the empty folder in its place
+                remove_folder(self.files / store)  # the empty folder in its place
                 os.makedirs((self.files / store).parent, exist_ok=True)
                 moves.append(Move(f"{aside}/{FILES}/{store}", f"{FILES}/{store}", rebuilt=True))
         journal = replace(self._journal, state=State.MOVING, moves=tuple(moves))

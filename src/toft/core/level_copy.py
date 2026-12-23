@@ -41,6 +41,7 @@ TRIES = 3  # how often a file that changes while it is read is read again
 SUFFIX = ".sqlite"
 DELTA_LOG, LAST_CHECKPOINT = "_delta_log", "_last_checkpoint"
 RUNTIME_TOML = "runtime.toml"
+UNREADABLE = frozenset({"CATALOG_CORRUPT", "CATALOG_TOO_NEW"})  # no toft here reads it again
 REBUILT = frozenset({".venv", "node_modules", "__pycache__"})  # in a project: its tools make them
 _WINDOWS = sys.platform == "win32"
 _FULL = (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
@@ -192,7 +193,9 @@ def carry_over(folder: Path, today: Path, classes: Classes) -> list[str]:
             try:
                 with cls(today / f"{name}{SUFFIX}") as old:
                     new.carry_over(old)
-            except HandlerError:  # in one transaction, so it took nothing over
+            except HandlerError as exc:  # in one transaction, so it took nothing over
+                if exc.code not in UNREADABLE:
+                    raise
                 unread.append(name)
                 new.carry_over(None)
     return unread

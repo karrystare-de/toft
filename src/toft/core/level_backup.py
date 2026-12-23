@@ -1,0 +1,663 @@
+"""A level's backups, as folders: how one is made, found, read back and deleted (the design,
+"Settled when it was built (ticket 79): what a backup is"). `toft-backup`'s operations are
+built on it, since a plugin builds no path itself.
+
+A backup of level `acme` is `<dir>/acme-2026-12-20T0805/`: `catalogs/`, `files/`,
+`secrets.tftvault` (the vault's own encrypted export), `files.jsonl` (each file with its
+SHA-256) and `backup.json`, its manifest. It is made as `.making-<name>/`, with a lock beside
+it that its maker holds, and renamed when it is whole; one that is deleted is renamed to
+`.deleting-<name>/` first. So a folder with a backup's name is always a whole one, and what a
+killed process left is told from it (`leftovers`).
+
+A level that a restore replaced is a backup too (`<level>/replaced/<name>/`, the core module
+`level_swap`): its catalogs and files are the very folders that were moved there, so its
+manifest has no SHA-256 of them.
+
+Whatever lies in the folder may come from anywhere (a synced folder, another machine): a
+manifest is read with a cap, and one that toft did not write is refused, by itself."""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+from collections.abc import Iterator
+from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime
+from pathlib import Path
+from typing import IO, Any, Protocol, Self
+
+from toft.core.ages import stamp
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.level_copy import (
+    SUFFIX,
+    CatalogCopy,
+    Classes,
+    Files,
+    LeftOut,
+    Report,
+    Skips,
+    catalog_names,
+    copy_catalog,
+    copy_files,
+    damaged,
+    disk_full,
+    is_full,
+    measure_files,
+    migrate_catalogs,
+    put_back,
+    put_catalog_back,
+    read_listing,
+)
+from toft.core.level_swap import (
+    Restore,
+    remove_folder,
+    rename_folder,
+    replaced,
+    settle,
+    unfinished,
+)
+from toft.core.locks import drop, try_lock
+from toft.core.packages import toft_version
+from toft.core.params import bind_outside_paths
+from toft.core.paths import CATALOGS, FILES, make_private_folder, write_atomic
+from toft.core.scoped_paths import OutsidePath, long_form
+from toft.core.tenant import TenantContext, toft_home
+
+MANIFEST, SECRETS, LISTING = "backup.json", "secrets.tftvault", "files.jsonl"
+MAKING, DELETING, LOCK = ".making-", ".deleting-", ".lock"
+FORMAT, SCHEMA = "toft-backup", 1
+MANIFEST_MAX = 8 * 1024 * 1024  # bytes; a manifest names scopes and profiles, never files
+SECRETS_MAX = 64 * 1024 * 1024  # more than the vault takes back
+NAMED = 200  # how many of the things left out a manifest names; it counts them all
+SPARE = 32 * 1024 * 1024  # room a copy wants beside its own size
+BACKUP_ROOM = ("the backup", "the backup folder")  # what a full disk has no room for, and where
+RESTORE_ROOM = ("the backup beside the level", "TOFT_HOME")
+_TIME = r"\d{4}-\d{2}-\d{2}T\d{4}"
+_NAME = re.compile(rf"[a-z0-9][a-z0-9_-]{{0,99}}-{_TIME}(-replaced)?(-\d{{1,4}})?")
+
+
+@dataclass(frozen=True, kw_only=True)
+class Holds:
+    """What a level's backup holds besides its catalogs and files: the vault's export, the
+    profiles whose secret it has and those whose secret was gone already; and the scopes a
+    copy treats apart."""
+
+    secrets: bytes
+    with_secret: tuple[str, ...] = ()
+    needs_secret: tuple[str, ...] = ()
+    skips: Skips = field(default_factory=Skips)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Manifest:
+    """What `backup.json` says of its backup. `origin` tells the levels of two TOFT_HOMEs, or
+    of two machines, apart that have one name; `replaced`: it is a level a restore replaced."""
+
+    level: str
+    origin: str
+    made_at: str
+    toft: str | None
+    catalogs: tuple[CatalogCopy, ...]
+    files: int
+    bytes: int  # of everything in it
+    skips: Skips
+    with_secret: tuple[str, ...]
+    needs_secret: tuple[str, ...]
+    secrets_sha256: str | None  # None: a replaced level whose vault could not be read
+    listing_sha256: str | None  # None: a replaced level
+    left_out: tuple[LeftOut, ...] = ()
+    left_out_count: int = 0
+    replaced: bool = False
+
+    @property
+    def whole(self) -> bool:
+        return self.left_out_count == 0
+
+    def text(self) -> bytes:
+        body = asdict(self)
+        body["skips"] = {k: sorted(v) for k, v in asdict(self.skips).items()}
+        head = {"format": FORMAT, "schema_version": SCHEMA}
+        return (json.dumps({**head, **body}, indent=2) + "\n").encode()
+
+    @classmethod
+    def parsed(cls, data: bytes) -> Self:
+        """The manifest `data` holds. BACKUP_TOO_NEW for a later toft's, BACKUP_UNREADABLE for
+        what no toft wrote; unknown fields are ignored."""
+        try:
+            read = json.loads(data)
+            if read["format"] != FORMAT or type(read["schema_version"]) is not int:
+                raise ValueError
+            if read["schema_version"] > SCHEMA:
+                raise HandlerError(
+                    ErrorCategory.UNSUPPORTED,
+                    "BACKUP_TOO_NEW",
+                    "a newer toft made this backup",
+                    "Update toft here, then try again.",
+                )
+            return cls(
+                level=_text(read["level"]),
+                origin=_text(read["origin"]),
+                made_at=_moment(read["made_at"]),
+                toft=None if read.get("toft") is None else _text(read["toft"]),
+                catalogs=tuple(_catalog(c) for c in _items(read["catalogs"])),
+                files=_count(read["files"]),
+                bytes=_count(read["bytes"]),
+                skips=Skips(**{k: frozenset(_names(read["skips"][k])) for k in _SKIPS}),
+                with_secret=_names(read["with_secret"]),
+                needs_secret=_names(read["needs_secret"]),
+                secrets_sha256=_digest(read["secrets_sha256"]),
+                listing_sha256=_digest(read["listing_sha256"]),
+                left_out=tuple(
+                    LeftOut(_text(o["path"]), _text(o["why"])) for o in _items(read["left_out"])
+                ),
+                left_out_count=_count(read["left_out_count"]),
+                replaced=read["replaced"] is True,
+            )
+        except (ValueError, TypeError, KeyError, RecursionError):
+            raise _unreadable() from None
+
+
+_SKIPS = ("runtimes", "stores", "projects")
+_DIGEST = re.compile(r"[0-9a-f]{64}")
+
+
+def _unreadable() -> HandlerError:
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "BACKUP_UNREADABLE",
+        f"the backup's {MANIFEST} can't be read, so toft can't tell what is in it",
+        "Restore another one: toft backup list shows them.",
+    )
+
+
+def _text(value: object) -> str:
+    if not isinstance(value, str):
+        raise TypeError
+    return value
+
+
+def _count(value: object) -> int:
+    if type(value) is not int or value < 0:
+        raise TypeError
+    return value
+
+
+def _items(value: object) -> list[Any]:
+    if not isinstance(value, list):
+        raise TypeError
+    return value
+
+
+def _names(value: object) -> tuple[str, ...]:
+    return tuple(_text(v) for v in _items(value))
+
+
+def _digest(value: object) -> str | None:
+    if value is not None and not (isinstance(value, str) and _DIGEST.fullmatch(value)):
+        raise TypeError
+    return value
+
+
+def _moment(value: object) -> str:
+    moment = datetime.fromisoformat(_text(value))
+    if moment.tzinfo is None:
+        raise ValueError
+    return stamp(moment)  # one form, so that moments compare as text
+
+
+def _catalog(value: Any) -> CatalogCopy:
+    name = _text(value["name"])
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,99}", name):  # it becomes a file's name
+        raise ValueError
+    return CatalogCopy(
+        name=name,
+        bytes=_count(value["bytes"]),
+        sha256=_text(value["sha256"]),
+        version=_count(value["version"]),
+    )
+
+
+@dataclass(frozen=True)
+class Backup:
+    """A backup there is: its name, its folder, and what its manifest says."""
+
+    name: str
+    folder: Path
+    manifest: Manifest
+
+
+@dataclass(frozen=True)
+class Unreadable:
+    """A folder with the name of this level's backup that can't be read as one."""
+
+    name: str
+    error: HandlerError
+
+
+@dataclass(frozen=True)
+class Measured:
+    """What a backup made now would hold."""
+
+    catalogs: tuple[str, ...]
+    catalog_bytes: int
+    files: Files
+
+    @property
+    def bytes(self) -> int:
+        return self.catalog_bytes + self.files.bytes
+
+
+class KeptIn(Protocol):
+    """The config that names the folder backups go to: backup's `BackupConfig`, a dataclass
+    whose field `dir` says how it is used (`Outside`)."""
+
+    dir: OutsidePath
+
+
+class Level:
+    """The backups of the level `name`, whose own folder is `root`: those in `place`, the
+    folder it is configured to keep them in, and the earlier states its restores set aside."""
+
+    def __init__(self, name: str, root: Path, place: Path) -> None:
+        self.name = name
+        self.root = Path(os.fspath(root))
+        self.place = place
+        self.origin = _origin(self.root)
+
+    @classmethod
+    def of(cls, tenant: TenantContext, config: KeptIn) -> Self:
+        """The backups of `tenant`'s level, kept in the folder `config.dir`, which is outside
+        TOFT_HOME (INSIDE_TOFT_HOME) and in no git worktree (PATH_IN_SOURCE_TREE)."""
+        place = bind_outside_paths(config, toft_home(), tenant.name).dir
+        if (place / "in").in_git_worktree():  # the folder itself, and every one above it
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "PATH_IN_SOURCE_TREE",
+                "`dir`, the folder backups go to, is inside a git worktree",
+                "Keep backups outside source control: set TOFT_BACKUP_DIR to a folder such as "
+                "~/.toft-backups, or unset it. A backup holds all of a level's data and its "
+                "secrets, and git holds source only.",
+            )
+        return cls(tenant.name, tenant.root, Path(place.os_path_to_write()))
+
+    # -- finding -----------------------------------------------------------------------------
+
+    def found(self) -> tuple[list[Backup], list[Unreadable]]:
+        """The level's backups, newest first, and the folders that should be one and can't be
+        read. A folder of another level's backup, or of anything else, is none of them."""
+        settle(self.root)  # what a restore sets aside is no backup until it is through
+        backups: list[Backup] = []
+        unreadable: list[Unreadable] = []
+        own = re.compile(rf"{re.escape(self.name)}-{_TIME}(-\d{{1,4}})?")
+        names = [self.place / n for n in _folders(self.place) if own.fullmatch(n)]
+        for folder in [*names, *replaced(self.root)]:
+            try:
+                manifest = _read_manifest(folder)
+            except HandlerError as exc:
+                unreadable.append(Unreadable(folder.name, exc))
+                continue
+            if manifest.level == self.name:
+                backups.append(Backup(folder.name, folder, manifest))
+        backups.sort(key=lambda b: (b.manifest.made_at, b.name), reverse=True)
+        return backups, unreadable
+
+    def get(self, name: str) -> Backup:
+        """The backup `name`: BACKUP_NOT_FOUND, with the closest name; BACKUP_UNREADABLE or
+        BACKUP_TOO_NEW; BACKUP_OF_ANOTHER_LEVEL."""
+        settle(self.root)
+        folder = self._folder(name)
+        if folder is None:
+            near = did_you_mean(name, [b.name for b in self.found()[0]])
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "BACKUP_NOT_FOUND",
+                "this level has no such backup",
+                f"{near} toft backup list shows them.".strip(),
+            )
+        manifest = _read_manifest(folder)
+        if manifest.level != self.name:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "BACKUP_OF_ANOTHER_LEVEL",
+                "the backup is another level's, and a backup goes back only into the level it "
+                "was made of",
+                "Run it at that level: --tenant NAME, or no tenant for personal.",
+            )
+        return Backup(name, folder, manifest)
+
+    def _folder(self, name: str) -> Path | None:
+        if not _NAME.fullmatch(name):  # so nothing else is made a path
+            return None
+        aside = {folder.name: folder for folder in replaced(self.root)}
+        return aside.get(name) or (self.place / name if name in _folders(self.place) else None)
+
+    def is_from_here(self, backup: Backup) -> bool:
+        """Whether this very level made it: not one of that name in another TOFT_HOME, or on
+        another machine, that keeps its backups in the same folder."""
+        return backup.manifest.origin == self.origin
+
+    def to_prune(self, keep_last: int) -> tuple[list[Backup], list[Backup]]:
+        """The backups that pruning keeps and those it deletes: of those this level made, the
+        newest `keep_last` stay, and the newest whole one when none of them is whole. A level
+        set aside by a restore is neither."""
+        mine = [b for b in self.found()[0] if self.is_from_here(b) and not b.manifest.replaced]
+        keep, old = mine[:keep_last], mine[keep_last:]
+        if not any(b.manifest.whole for b in keep):
+            whole = next((b for b in old if b.manifest.whole), None)
+            if whole is not None:
+                keep.append(whole)
+                old.remove(whole)
+        return keep, old
+
+    # -- making ------------------------------------------------------------------------------
+
+    def measure(self, skips: Skips) -> Measured:
+        """What a backup made now would hold; nothing is read but names and sizes."""
+        folder = self.root / CATALOGS
+        names = catalog_names(folder)
+        # with what is still in each one's -wal file
+        size = sum(_size(folder / f"{n}{SUFFIX}{part}") for n in names for part in ("", "-wal"))
+        return Measured(tuple(names), size, measure_files(self.root / FILES, skips))
+
+    def make(self, holds: Holds, moment: datetime, report: Report) -> Backup:
+        """Back the level up as it is now, `moment` being now: see the module. DISK_FULL when
+        the disk has no room, BACKUP_NOT_WRITTEN when the folder refuses it; nothing of it
+        stays then."""
+        try:
+            os.makedirs(self.place, mode=0o700, exist_ok=True)
+            _refuse_no_room(self.place, self.measure(holds.skips).bytes, *BACKUP_ROOM)
+            name, making, lock = self._begin(moment)
+        except OSError as exc:
+            raise _not_written(exc) from None
+        try:
+            manifest = self._fill(making, holds, moment, report)
+            write_atomic(making / MANIFEST, manifest.text(), flush=True)
+            rename_folder(making, self.place / name)
+        except BaseException as exc:
+            remove_folder(making)
+            if isinstance(exc, OSError):
+                raise _not_written(exc) from None
+            raise
+        finally:
+            drop(lock, self.place / f"{MAKING}{name}{LOCK}")
+        return Backup(name, self.place / name, manifest)
+
+    def _begin(self, moment: datetime) -> tuple[str, Path, IO[bytes]]:
+        """The new backup's name, its folder, made, and the lock held on it."""
+        for name in _numbered(f"{self.name}-{moment.astimezone():%Y-%m-%dT%H%M}"):
+            lock = try_lock(self.place / f"{MAKING}{name}{LOCK}")
+            if lock is None:
+                continue  # another process is making it
+            making = self.place / f"{MAKING}{name}"
+            taken = os.path.lexists(self.place / name) or remove_folder(making) is not None
+            if not taken:
+                try:
+                    make_private_folder(making)
+                    return name, making, lock
+                except BaseException:
+                    drop(lock, self.place / f"{MAKING}{name}{LOCK}")
+                    raise
+            drop(lock, self.place / f"{MAKING}{name}{LOCK}")
+        raise AssertionError("names never end")
+
+    def _fill(self, making: Path, holds: Holds, moment: datetime, report: Report) -> Manifest:
+        write_atomic(making / SECRETS, holds.secrets, flush=True)
+        make_private_folder(making / CATALOGS)
+        catalogs = []
+        for name in catalog_names(self.root / CATALOGS):
+            catalogs.append(copy_catalog(self.root / CATALOGS, name, making / CATALOGS))
+            report(catalogs[-1].bytes)
+        with open(making / LISTING, "x", encoding="ascii", newline="\n") as listing:
+            files = copy_files(self.root / FILES, making / FILES, holds.skips, listing, report)
+        with open(making / LISTING, "rb") as fh:
+            listed = hashlib.file_digest(fh, "sha256").hexdigest()
+        return self._manifest(
+            holds,
+            moment,
+            catalogs=tuple(catalogs),
+            files=files,
+            listing_sha256=listed,
+            other_bytes=_size(making / LISTING),
+        )
+
+    def _manifest(
+        self,
+        holds: Holds,
+        moment: datetime,
+        *,
+        catalogs: tuple[CatalogCopy, ...],
+        files: Files,
+        listing_sha256: str | None = None,
+        other_bytes: int = 0,
+    ) -> Manifest:
+        size = sum(c.bytes for c in catalogs) + files.bytes + len(holds.secrets) + other_bytes
+        secrets = hashlib.sha256(holds.secrets).hexdigest() if holds.secrets else None
+        return Manifest(
+            level=self.name,
+            origin=self.origin,
+            made_at=stamp(moment),
+            toft=toft_version(),
+            catalogs=catalogs,
+            files=files.files,
+            bytes=size,
+            skips=holds.skips,
+            with_secret=holds.with_secret,
+            needs_secret=holds.needs_secret,
+            secrets_sha256=secrets,
+            listing_sha256=listing_sha256,
+            left_out=tuple(files.left_out[:NAMED]),
+            left_out_count=len(files.left_out),
+        )
+
+    # -- restoring -----------------------------------------------------------------------------
+
+    def restoring(self) -> Restore:
+        """Begin a restore of the level (`level_swap`). RESTORE_RUNNING while another runs."""
+        return Restore.begin(self.root)
+
+    def unfinished(self) -> str | None:
+        """The backup whose restore ended before its secrets were back, if one did."""
+        return unfinished(self.root)
+
+    def room_to_restore(self, backup: Backup) -> None:
+        """DISK_FULL when the level's disk can't hold the backup beside the level."""
+        _refuse_no_room(self.root, backup.manifest.bytes, *RESTORE_ROOM)
+
+    def stage(
+        self, restore: Restore, backup: Backup, classes: Classes, report: Report
+    ) -> tuple[LeftOut, ...]:
+        """Copy `backup` into the stage of `restore`, each file the one that was backed up, and
+        bring its catalogs to this toft's. BACKUP_DAMAGED for any that is not. Returns what of
+        a replaced level can't be copied."""
+        left_out: tuple[LeftOut, ...] = ()
+        manifest, folder = backup.manifest, backup.folder
+        try:
+            if manifest.replaced:
+                for name in catalog_names(folder / CATALOGS):
+                    copy_catalog(folder / CATALOGS, name, restore.catalogs)
+                with open(os.devnull, "w", encoding="ascii") as nowhere:
+                    held = copy_files(
+                        folder / FILES, restore.files, manifest.skips, nowhere, report
+                    )
+                left_out = tuple(held.left_out)
+            else:
+                for held_catalog in manifest.catalogs:
+                    put_catalog_back(folder / CATALOGS, held_catalog, restore.catalogs)
+                    report(held_catalog.bytes)
+                self._put_files_back(backup, restore, report)
+        except OSError as exc:
+            if is_full(exc):
+                raise disk_full(*RESTORE_ROOM) from None
+            raise damaged(f"it can't be read ({type(exc).__name__})") from None
+        migrate_catalogs(restore.catalogs, classes)
+        return left_out
+
+    def _put_files_back(self, backup: Backup, restore: Restore, report: Report) -> None:
+        listing = long_form(backup.folder / LISTING)
+        with open(listing, "rb") as fh:  # first: a list cut short would only restore less
+            if hashlib.file_digest(fh, "sha256").hexdigest() != backup.manifest.listing_sha256:
+                raise damaged("its list of files is not the one that was made")
+        with open(listing, encoding="ascii") as lines:
+            put_back(backup.folder / FILES, read_listing(lines), restore.files, report)
+
+    def set_aside(self, restore: Restore, holds: Holds, moment: datetime) -> str:
+        """Make the folder the level as it is goes to as `restore` replaces it, with the
+        manifest and the secrets that make it a backup. Returns its name."""
+        folder = self.root / CATALOGS
+        measured = self.measure(holds.skips)
+        catalogs = tuple(
+            CatalogCopy(name=n, bytes=_size(folder / f"{n}{SUFFIX}"), sha256="", version=0)
+            for n in measured.catalogs
+        )
+        manifest = self._manifest(holds, moment, catalogs=catalogs, files=measured.files)
+        # nothing is left out of a folder that is moved whole
+        manifest = replace(manifest, replaced=True, left_out=(), left_out_count=0)
+        taken = {f.name for f in replaced(self.root)}
+        names = _numbered(f"{self.name}-{moment.astimezone():%Y-%m-%dT%H%M}-replaced")
+        name = next(n for n in names if n not in taken)
+        files = {MANIFEST: manifest.text()}
+        if holds.secrets:
+            files[SECRETS] = holds.secrets
+        restore.keep(name, files)
+        return name
+
+    # -- deleting ------------------------------------------------------------------------------
+
+    def delete(self, backup: Backup) -> None:
+        """Delete `backup`. BACKUP_IN_USE, and all of it stays, when a program has a file of it
+        open; a kill half way leaves nothing with a backup's name."""
+        going = backup.folder.with_name(f"{DELETING}{backup.name}")
+        remove_folder(going)
+        try:
+            rename_folder(backup.folder, going)
+        except OSError as exc:
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "BACKUP_IN_USE",
+                f"the backup can't be deleted ({type(exc).__name__}): a program has it open, or "
+                "the folder is read-only",
+                "Close what works in the backup's folder, then try again.",
+            ) from None
+        remove_folder(going)
+
+    def leftovers(self) -> list[str]:
+        """What killed processes left of this level's backups, half made or half deleted."""
+        return [folder.name for folder, _ in self._dead(remove=False)]
+
+    def clear_leftovers(self) -> list[str]:
+        """Remove what killed processes left; the names of what went."""
+        return [folder.name for folder, gone in self._dead(remove=True) if gone]
+
+    def _dead(self, *, remove: bool) -> Iterator[tuple[Path, bool]]:
+        """Each folder nobody works on any more, and whether it went. One that is being made
+        is held by a lock; one that is being deleted has nothing anyone needs."""
+        own = re.compile(
+            rf"({re.escape(MAKING)}|{re.escape(DELETING)}){re.escape(self.name)}-{_TIME}"
+            r"(-replaced)?(-\d{1,4})?"
+        )
+        for parent in (self.place, self.root / "replaced"):
+            for name in _folders(parent):
+                if not own.fullmatch(name):
+                    continue
+                folder, held = parent / name, parent / f"{name}{LOCK}"
+                making = name.startswith(MAKING)
+                try:
+                    lock = try_lock(held) if making else None
+                except OSError:
+                    continue  # it can't be told whether it is dead
+                if making and lock is None:
+                    continue
+                try:
+                    yield folder, remove and remove_folder(folder) is None
+                finally:
+                    if lock is not None:
+                        drop(lock, held)
+
+
+def read_secrets(backup: Backup) -> bytes | None:
+    """The vault's export in `backup`, or None for a replaced level that has none.
+    BACKUP_DAMAGED unless it is the one that was made."""
+    if backup.manifest.secrets_sha256 is None:
+        return None
+    try:
+        with open(long_form(backup.folder / SECRETS), "rb") as fh:
+            data = fh.read(SECRETS_MAX + 1)
+    except OSError as exc:
+        raise damaged(f"its secrets can't be read ({type(exc).__name__})") from None
+    if hashlib.sha256(data).hexdigest() != backup.manifest.secrets_sha256:
+        raise damaged("its secrets are not the ones that were exported")
+    return data
+
+
+def _refuse_no_room(place: Path, size: int, what: str, where: str) -> None:
+    """DISK_FULL when the disk of `place` has no room for `size` bytes and a little more."""
+    if shutil.disk_usage(place).free < size + SPARE:
+        raise disk_full(what, where)
+
+
+def _not_written(exc: OSError) -> HandlerError:
+    if is_full(exc):
+        return disk_full(*BACKUP_ROOM)
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "BACKUP_NOT_WRITTEN",
+        f"the backup can't be written to its folder ({type(exc).__name__})",
+        "Look at the folder backups go to (TOFT_BACKUP_DIR, or ~/.toft-backups): it must be a "
+        "folder you may write to, on a drive that is there.",
+    )
+
+
+def _origin(root: Path) -> str:
+    """Tells this level's folder from any other: no name in it, only a digest."""
+    where = os.path.normcase(os.path.realpath(root))
+    return hashlib.sha256(f"{platform.node()}\0{where}".encode()).hexdigest()[:16]
+
+
+def _numbered(name: str) -> Iterator[str]:
+    """`name`, `name-2`, `name-3`, and so on."""
+    yield name
+    n = 2
+    while True:
+        yield f"{name}-{n}"
+        n += 1
+
+
+def _folders(place: Path) -> list[str]:
+    """The names of the folders in `place`, links left out; none when it isn't there."""
+    try:
+        with os.scandir(place) as found:
+            return sorted(
+                e.name for e in found if e.is_dir(follow_symlinks=False) and not e.is_junction()
+            )
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        raise HandlerError(
+            ErrorCategory.RESOURCE,
+            "BACKUPS_NOT_READ",
+            f"the folder backups go to can't be read ({type(exc).__name__})",
+            "Look at it (TOFT_BACKUP_DIR, or ~/.toft-backups): its drive must be there, and you "
+            "must be allowed to read it.",
+        ) from None
+
+
+def _read_manifest(folder: Path) -> Manifest:
+    try:
+        with open(long_form(folder / MANIFEST), "rb") as fh:
+            data = fh.read(MANIFEST_MAX + 1)
+    except OSError:
+        raise _unreadable() from None
+    if len(data) > MANIFEST_MAX:
+        raise _unreadable()
+    return Manifest.parsed(data)
+
+
+def _size(path: Path) -> int:
+    with contextlib.suppress(OSError):
+        return path.stat().st_size
+    return 0
