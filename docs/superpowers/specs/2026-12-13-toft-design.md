@@ -3925,6 +3925,14 @@ docs.
   log is `TABLE_UNREADABLE` whatever N is. N above the newest is `TABLE_VERSION_NOT_FOUND`,
   naming the newest, before deltalake looks for it (it can search for a huge N for minutes);
   an older N whose log entry is gone is the same code.
+- **Arrow opens a table's files itself,** but on Windows. deltalake's own dataset has Arrow's
+  threads read them through Python, and those threads read on after a read has ended: a
+  `fetch_one` drops a scan that is under way. Python ends a thread that asks for it once the
+  process ends. That crashed the process on Linux, its output complete, and on macOS the process
+  never ended. On Windows it does no harm, and there a table whose files Arrow holds open can't
+  be dropped (`RESOURCE_BUSY`), so its files are read deltalake's way. Arrow follows a `..`,
+  which deltalake does not, so a log that names a file outside the table's folder is
+  `TABLE_UNREADABLE`, on every system.
 - **`dataset.write`** (S1):
   - `merge` without `keys` is refused while planning with `INVALID_PARAMS`, and `keys` with
     another mode with `KEYS_NEED_MERGE`. How it merges is under "Settled when it was built
@@ -4161,7 +4169,7 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in cor
   own; with the temp folder allowed, a query could list and read it), and no setting changes
   after them (`lock_configuration`). The runtime lists
   each lake's table folders and registers each table as a view `"<alias>"."<table>"`
-  (identifiers quoted, a `"` doubled) over the table's latest Arrow dataset, read by
+  (identifiers quoted, a `"` doubled) over the table's latest Arrow dataset, made by
   deltalake (`types/delta`): DuckDB's own file system never touches a lake.
 - **The statement test runs where the read runs,** on that connection
   (`toft.core.sql.single_select`): in main for a read from main, in the runtime for a
