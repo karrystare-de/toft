@@ -3,6 +3,7 @@
 // types.
 import type { Changed } from '../src/changes'
 import type { Counts } from '../src/counts'
+import type { GraphAnswer } from '../src/graph/shapes'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
 import type { Aside, Diff, Document, Drafted, Found as Documents, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
@@ -35,6 +36,7 @@ interface Real {
   changed: Changed & Warned
   search: Hits & Warned
   matches: { artifacts: number; more: boolean } & Warned
+  graph: { level: GraphAnswer & Warned; near: GraphAnswer & Warned }
   views: Saved & Warned
   operations: Operation[]
   forms: Record<keyof typeof answers.forms, Omit<Form, 'fields'> & { fields: object[] }>

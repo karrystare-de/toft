@@ -1,0 +1,513 @@
+// The graph: where things go and what stands out, by themselves; its drawing, with the real
+// Cytoscape.js; and screen 13 and an artifact's own graph as a person has them.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { place, type Point } from '../src/graph/layout'
+import { litOf } from '../src/graph/lit'
+import { besideName, colourOf, isRound, lineOf, nameOf } from '../src/graph/look'
+import { directionOf, fitting, shortened } from '../src/graph/names'
+import { forgetPlaces } from '../src/graph/places'
+import type { GraphAnswer, GraphLink, GraphNode } from '../src/graph/shapes'
+import { toward } from '../src/graph/walk'
+import { artifactOf, REAL, taskOf } from './answers'
+import { drawing, drawings } from './drawing'
+import { addressesSeen, type Answers, type Asked, close, later, open, refused, settled } from './page'
+
+beforeEach(() => { drawings.length = 0; forgetPlaces() })
+afterEach(close)
+const node = (id: string, more: Partial<GraphNode> = {}): GraphNode =>
+  ({ id, type: 'document', kind: 'design', name: `the ${id}`, level: 'tenant', stage: null, status: 'active', tags: [], ...more })
+const link = (source: string, target: string, type = 'explains'): GraphLink => ({ id: `${source}-${type}-${target}`, source, type, target, written_by: 'owner' })
+
+describe('where things go', () => {
+  const ids = Array.from({ length: 60 }, (_, at) => `n${at}`)
+  const links = ids.slice(1).map((id, at) => [id, `n${Math.floor(at / 4)}`] as const)
+  const placed = (...given: Parameters<typeof place>) => {
+    const placing = place(...given)
+    let turns = 0
+    while (placing.go(5)) if ((turns += 1) > 5000) throw new Error('it never ends')
+    return placing.places()
+  }
+  it('is the same each time, in whatever order they are given, and none is on another', () => {
+    const first = placed(ids, links)
+    expect(placed([...ids].reverse(), [...links].reverse().map(([a, b]) => [b, a] as const))).toEqual(first)
+    const all = [...first.values()]
+    const far = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
+    for (const [at, one] of all.entries()) for (const other of all.slice(at + 1)) expect(far(one, other)).toBeGreaterThan(28)
+  })
+  it('leaves each that has its place there, and puts a new one beside what it is linked to', () => {
+    const first = placed(ids, links)
+    const again = placed([...ids, 'new'], [...links, ['new', 'n59']], first)
+    for (const id of ids) expect(again.get(id)).toEqual(first.get(id))
+    const [at, beside] = [again.get('new'), first.get('n59')]
+    expect(Math.hypot((at?.x ?? 0) - (beside?.x ?? 0), (at?.y ?? 0) - (beside?.y ?? 0))).toBeLessThan(250)
+  })
+  it('takes a link to itself, two of the same, one that leads out of it, and nothing at all', () => {
+    const places = placed(['a', 'b'], [['a', 'a'], ['a', 'b'], ['b', 'a'], ['a', 'gone']])
+    expect([...places.keys()]).toEqual(['a', 'b'])
+    for (const { x, y } of places.values()) expect(Number.isFinite(x + y)).toBe(true)
+    expect(placed([], []).size).toBe(0)
+  })
+  it('gives the page its turn: no more than it is given', () => {
+    const many = place(Array.from({ length: 500 }, (_, at) => `m${at}`), [])
+    expect(many.go(1)).toBe(true)
+  })
+})
+
+describe('what stands out', () => {
+  const links = [link('a', 'b'), link('c', 'a'), link('b', 'c'), link('d', 'd')]
+  it('is one with its links and what they lead to; or what was looked for; or all of it', () => {
+    expect(litOf(links, 'a', null)).toEqual({ nodes: new Set(['a', 'b', 'c']), links: new Set(['a-explains-b', 'c-explains-a']) })
+    expect(litOf(links, 'd', null)).toEqual({ nodes: new Set(['d']), links: new Set(['d-explains-d']) })
+    expect(litOf(links, null, new Set(['b']))).toEqual({ nodes: new Set(['b']), links: new Set() })
+    expect(litOf(links, null, null)).toBeNull()
+  })
+  it('an arrow goes to the nearest that way that is linked to it, else to any', () => {
+    const places = new Map([['a', { x: 0, y: 0 }], ['near', { x: 10, y: 2 }], ['far', { x: 90, y: 30 }], ['up', { x: 5, y: -40 }]])
+    expect(toward('a', 'ArrowRight', places, new Set(['far']))).toBe('far')
+    expect(toward('a', 'ArrowRight', places, new Set())).toBe('near')
+    expect(toward('a', 'ArrowUp', places, new Set(['far']))).toBe('up')
+    expect(toward('a', 'ArrowLeft', places, new Set())).toBeNull()
+    expect(toward('gone', 'ArrowLeft', places, new Set())).toBeNull()
+  })
+  it('a document is round and all else is square, and no colour is the only sign', () => {
+    expect([isRound(node('a')), isRound(node('a', { type: 'scope', kind: null }))]).toEqual([true, false])
+    expect(colourOf('Design')).toBe(colourOf('design'))
+    expect(colourOf('my own kind')).toBe(colourOf('another'))
+    expect(lineOf('explains').line).not.toBe(lineOf('supports').line)
+    expect(lineOf('not_one').line).toBe('solid')
+    expect(besideName(node('personal:A', { status: 'archived' }))).toEqual(['personal', 'archived'])
+    expect(besideName(node('A'))).toEqual([])
+    expect(nameOf(node('personal:A', { name: 'personal:personal:x' }))).toBe('personal:x')
+    expect(nameOf(node('A', { name: 'personal:x' }))).toBe('personal:x') // its own name
+  })
+})
+
+describe('the names on it', () => {
+  it('are cut by whole letters, and each goes the way it is written', () => {
+    expect(shortened('x'.repeat(28))).toBe('x'.repeat(28))
+    expect([...shortened('𝒳'.repeat(200))]).toHaveLength(28)
+    expect(shortened('𝒳'.repeat(200))).toMatch(/^(𝒳)+…$/u)
+    expect(shortened('two\n lines')).toBe('two lines')
+    expect([directionOf('תקציר 2026'), directionOf('2026 تقرير'), directionOf('2026 plan')]).toEqual(['rtl', 'rtl', 'ltr'])
+  })
+  it('have room, or their second place, or are left out: none is on another', () => {
+    const at = (name: string, x: number, y: number) => ({ name, x, y, width: 50, height: 14 })
+    const said = fitting([[at('a', 0, 0)], [at('b', 20, 5), at('b above', 20, -20)], [at('c', 30, 10), at('c above', 30, -25)], [at('d', 50, 0)]])
+    expect(said.map(({ name }) => name)).toEqual(['a', 'b above', 'd'])
+  })
+})
+
+describe('the drawing', () => {
+  /** What was written on a canvas of the test's own. */
+  let written: string[]
+  const NODES = [
+    node('A', { name: '<b>Bold</b>' }), node('personal:B', { name: 'personal:orders', status: 'archived' }),
+    node('S', { type: 'scope', kind: null, name: 'sales' }),
+  ]
+  const LINKS = [link('A', 'S'), link('S', 'A', 'mentions'), link('A', 'A', 'supports'), link('A', 'personal:B')]
+  const PLACES = new Map([['A', { x: 0, y: 0 }], ['personal:B', { x: 200, y: 0 }], ['S', { x: 0, y: 200 }]])
+  async function draw(more = {}) {
+    written = []
+    const pen: object = new Proxy({}, {
+      get: (_, name) => name === 'measureText' ? (text: string) => ({ width: text.length * 6 })
+        : name === 'fillText' ? (text: string) => { written.push(text) }
+          : name === 'canvas' ? document.createElement('canvas') : () => pen,
+      set: () => true,
+    })
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(pen as never)
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400)
+    const outer = document.createElement('div')
+    const [box, names] = [document.createElement('div'), document.createElement('canvas')]
+    outer.append(box, names)
+    document.body.replaceChildren(outer)
+    const none = () => undefined
+    vi.useFakeTimers() // no frame is drawn: none could be
+    const { openDrawing } = await vi.importActual<typeof import('../src/graph/draw')>('../src/graph/draw')
+    const drawn = openDrawing({ box, names, wheel: true, pressed: none, opened: none, over: none, zoomed: none, ...more })
+    drawn.show(NODES, LINKS, PLACES, 'A', true)
+    written = []
+    drawn.light(null, null, null)
+    return { drawn, box, outer }
+  }
+  it('puts no style in the page, which the console’s content rules would refuse', async () => {
+    const add = vi.spyOn(document.head, 'insertBefore')
+    const { drawn } = await draw()
+    expect(document.querySelectorAll('style')).toHaveLength(0)
+    expect(add).not.toHaveBeenCalled()
+    drawn.close()
+    await vi.advanceTimersByTimeAsync(1000) // Cytoscape says it was resized after it was closed
+  })
+  it('writes names as text, with whose they are and what became of them', async () => {
+    const { drawn, box } = await draw()
+    expect(written).toEqual(['<b>Bold</b>', 'this one', 'sales', 'orders', 'personal, archived'])
+    written = []
+    drawn.light(litOf(LINKS, 'S', null), 'S', 'S') // with what its links mean, and no other name
+    expect(written).toEqual(expect.arrayContaining(['sales', '<b>Bold</b>', 'explains']))
+    expect(written).not.toContain('orders')
+    expect(box.title).toBe('sales') // the whole of a name that is cut
+    drawn.close()
+  })
+  it('leaves Ctrl and the wheel to the browser, which zooms the page', async () => {
+    const { drawn, box } = await draw()
+    const turn = (ctrlKey: boolean) => {
+      const wheel = Object.assign(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 100 }), { ctrlKey })
+      const inner = vi.fn()
+      box.addEventListener('wheel', inner)
+      box.dispatchEvent(wheel)
+      box.removeEventListener('wheel', inner)
+      return [inner.mock.calls.length, wheel.defaultPrevented]
+    }
+    expect(turn(true)).toEqual([0, false])
+    expect(turn(false)[0]).toBe(1)
+    drawn.close()
+  })
+})
+
+const LEVEL = '/api/levels/acme'
+const GRAPH = REAL.graph.level
+const [SALES, OLD, SNIPPETS] = GRAPH.nodes.map(({ id }) => id) as [string, string, string]
+type Page = Awaited<ReturnType<typeof open>>
+const show = (query = '', more: Answers = {}, name = '', level = 'acme') =>
+  open(`/l/${level}/graph${query}`, { [`/api/levels/${level}/graph`]: GRAPH, ...more }, name ? { name } : {})
+const asked = (page: Page) => page.of('/graph').at(-1)?.query
+const headed = (page: Page) => page.the('main h1 + .muted', '').textContent
+const card = (page: Page) => page.the('section[aria-label=Picked]', '')
+const at = (page: Page) => document.getElementById(page.the('.graph', '').getAttribute('aria-activedescendant') ?? '')?.textContent ?? null
+const query = () => Object.fromEntries(new URLSearchParams(location.search))
+const checks = (page: Page, group: string) => [...page.the(`[role=group][aria-label="${group}"]`, '').querySelectorAll('label')].map((label) => label.textContent)
+const EMPTY: GraphAnswer = { nodes: [], links: [], counts: [{ filter: 'total', value: null, count: 0 }], more_links: false }
+
+describe('screen 13', () => {
+  it('draws every artifact of the level and personal’s, with the links between them', async () => {
+    const page = await show()
+    expect(asked(page)).toEqual({ limit: '500' })
+    expect(headed(page)).toBe('acme and Personal · 4 artifacts · 3 links')
+    const [first, ...others] = drawing().shown
+    expect(others).toEqual([])
+    expect(first).toMatchObject({ nodes: GRAPH.nodes.map(({ id }) => id), links: GRAPH.links.map(({ id }) => id), middle: null, anew: true })
+    expect(first?.places.size).toBe(4)
+    // and the same as a list, for who does not see it
+    const options = page.all('.graph [role=option]').map((e) => e.textContent)
+    expect(options).toEqual(['old, scope, superseded, 2 links', 'raw, scope, 1 link', 'sales, scope, 3 links', 'snippets, scope, personal, 0 links'])
+  })
+  it('narrows by level, kind, tag and type of link, each in the address and each a step back', async () => {
+    const page = await show()
+    expect(checks(page, 'Kind')).toEqual(['scope4'])
+    expect(checks(page, 'Link type')).toEqual(['derived_from1', 'references1', 'supersedes1'])
+    await page.click(page.the('[aria-label=Level] input[type=radio][value=personal]', ''))
+    await page.click(page.the('[aria-label=Kind] input', ''))
+    await page.click(page.button('#eu'))
+    for (const label of page.all('[aria-label="Link type"] label').slice(0, 2)) await page.click(label)
+    await page.press('Alt+W')
+    expect(asked(page)).toEqual({ level: 'personal', kinds: 'scope', tags: 'eu', link_types: 'derived_from,references', linked: 'true', limit: '500' })
+    expect(query()).toEqual({ level: 'personal', kinds: 'scope', tags: 'eu', links: 'derived_from,references', linked: 'true' })
+    await page.click(page.the('[aria-label="Link type"] label', 'derived_from'))
+    expect(asked(page)?.link_types).toBe('references')
+    await page.press('Alt+X')
+    expect(query()).toEqual({})
+    expect(asked(page)).toEqual({ limit: '500' })
+    window.history.back()
+    await later(100)
+    expect(query().links).toBe('references')
+  })
+  it('keeps a filter that is ticked and has nothing left, to be taken away again', async () => {
+    const page = await show('?kinds=runbook&links=explains', { [`${LEVEL}/graph`]: { ...EMPTY, counts: GRAPH.counts } })
+    expect(checks(page, 'Kind')).toEqual(['runbook0', 'scope4'])
+    expect(checks(page, 'Link type')[1]).toBe('explains0')
+    expect(page.the('.empty', '').textContent).toContain('Nothing matches these filters')
+    expect(page.all('.graph')).toEqual([])
+  })
+  it('one that is pressed is picked: it and its links stand out, and the card says them', async () => {
+    const page = await show()
+    expect(card(page).textContent).toContain('Nothing picked')
+    drawing().opening.pressed(SALES)
+    await settled()
+    expect(drawing().picked).toBe(SALES)
+    expect(drawing().lit?.nodes.size).toBe(3)
+    const said = card(page).textContent
+    expect(said).toMatch(/scope · acme.*sales.*building.*#orders.*3 links in this graph/)
+    expect(said).toMatch(/derived_from →\s*raw.*← references\s*old.*supersedes →\s*old/)
+    expect(query()).toEqual({}) // the arrows may pass many in a second
+    await later(300)
+    expect(query()).toEqual({ picked: SALES })
+    await page.click([...card(page).querySelectorAll('button')].find((e) => e.textContent?.includes('raw')) as HTMLElement)
+    expect(at(page)).toContain('raw')
+    expect(document.activeElement?.className).toBe('graph') // the button went with the card
+    drawing().opening.pressed(null) // the ground
+    await settled()
+    expect([drawing().picked, drawing().lit]).toEqual([null, null])
+  })
+  it('opens the page of one that is pressed twice, and Back finds it picked', async () => {
+    const page = await show()
+    drawing().opening.pressed(SALES)
+    drawing().opening.opened(SALES)
+    await later(300)
+    expect(location.pathname).toBe(`/l/acme/artifacts/${SALES}`)
+    expect(drawings[0]?.closed).toBe(true)
+    window.history.back()
+    await later(100)
+    expect([location.pathname, query()]).toEqual(['/l/acme/graph', { picked: SALES }])
+    expect(at(page)).toContain('sales')
+  })
+  it('is walked by keys alone: the arrows along the links, Enter opens, Esc lets go', async () => {
+    const page = await show()
+    await page.press('Alt+G')
+    expect(document.activeElement?.getAttribute('role')).toBe('listbox')
+    expect(at(page)).toBeNull()
+    await page.press('ArrowRight')
+    expect(at(page)).toContain('sales') // the one with the most links
+    const seen = new Set<string | null>()
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
+      drawing().opening.pressed(SALES)
+      await settled()
+      await page.press(key)
+      seen.add(at(page))
+    }
+    expect([...seen].join()).toMatch(/old|raw/)
+    await page.press('Home')
+    expect(at(page)).toContain('old')
+    await page.press('PageDown')
+    expect(at(page)).toContain('raw')
+    await page.press('End')
+    await page.press('PageDown')
+    expect(at(page)).toContain('snippets')
+    expect(drawing().calls).toContain(`reveal ${SNIPPETS}`)
+    await page.press('Escape')
+    expect(at(page)).toBeNull()
+    for (const key of ['=', '-', '0']) await page.press(key)
+    expect(drawing().calls.slice(-3)).toEqual(['zoom 1.25', 'zoom 0.8', 'fit'])
+    await page.press('Home')
+    await page.press('Enter')
+    await later(300)
+    expect(location.pathname).toBe(`/l/acme/artifacts/${OLD}`)
+  })
+  it('zooms and fits by its buttons, and says how large it is', async () => {
+    const page = await show()
+    await page.press('Alt+I')
+    await page.press('Alt+O')
+    await page.press('Alt+F')
+    expect(drawing().calls).toEqual(['zoom 1.25', 'zoom 0.8', 'fit'])
+    drawing().opening.zoomed(0.791)
+    await settled()
+    expect(page.the('.graph-scale', '').textContent).toBe('79%')
+    expect(drawing().opening.wheel).toBe(true)
+  })
+  it('shows only the neighbours of one, to a depth, and everything again', async () => {
+    const page = await show('', { [`${LEVEL}/graph`]: ({ query: q }: Asked) => (q.id ? REAL.graph.near : GRAPH) })
+    drawing().opening.pressed(SALES)
+    await settled()
+    await page.press('Alt+N')
+    expect(asked(page)).toEqual({ id: SALES, depth: '1', limit: '500' })
+    expect(page.text).toContain('Only what is linked to sales')
+    expect(drawing().shown.at(-1)).toMatchObject({ middle: SALES, anew: true })
+    expect(document.activeElement?.className).toBe('graph')
+    await page.click(page.the('[aria-label="Steps away"] input[value="3"]', ''))
+    expect(asked(page)).toEqual({ id: SALES, depth: '3', limit: '500' })
+    expect(query()).toEqual({ near: SALES, depth: '3', picked: SALES })
+    await page.press('Alt+E')
+    expect(asked(page)).toEqual({ limit: '500' })
+    expect(query()).toEqual({ picked: SALES })
+  })
+  it('says that the one it is about is gone, with the way back', async () => {
+    const page = await show(`?near=${OLD}`, { [`${LEVEL}/graph`]: ({ query: q }: Asked) => (q.id ? refused(404, 'ARTIFACT_NOT_FOUND', 'no', 'Look.') : GRAPH) })
+    expect(page.the('.empty', '').textContent).toContain('not here any more')
+    await page.press('Alt+E')
+    expect(headed(page)).toContain('4 artifacts')
+    expect(document.activeElement?.className).toBe('graph')
+  })
+  it('lights up what is typed, asks nothing for it, and has it in no address', async () => {
+    const page = await show()
+    const seen = addressesSeen()
+    await page.type('Light up by name', 'S') // in any case
+    expect(drawing().lit?.nodes).toEqual(new Set([SALES, SNIPPETS]))
+    expect(page.the('main [role=status]', '').textContent).toContain('“S” is in 2 names here')
+    expect(page.of('/graph')).toHaveLength(1)
+    await page.press('Enter', page.the('input[type=search]', 'Light up'))
+    expect([at(page), document.activeElement?.className]).toEqual(['sales, scope, 3 links', 'graph'])
+    await page.press('PageDown') // the next of them, not of all
+    expect(at(page)).toContain('snippets')
+    await page.type('Light up by name', 'zebra')
+    expect(page.the('main [role=status]', '').textContent).toContain('“zebra” is in no name here')
+    expect(drawing().lit?.nodes.size).toBe(0)
+    expect(seen()).not.toContain('zebra')
+  })
+  it('Enter right after typing goes by what was typed', async () => {
+    const page = await show()
+    await page.fill('Light up by name', 'old')
+    await page.press('Enter')
+    expect(at(page)).toContain('old')
+  })
+  it('says what a cut left out: artifacts, links, and those to runs', async () => {
+    const counts = [{ filter: 'total', value: null, count: 5005 }, { filter: 'links', value: null, count: 20_000 }]
+    const page = await show('', { [`${LEVEL}/graph`]: { ...GRAPH, counts, more_links: true, links: [...GRAPH.links, link(SALES, 'run:01K0000000000000000000RUN1', 'produced_by')] } })
+    expect(headed(page)).toBe('acme and Personal · 4 of 5,005 artifacts · 3 of 20,000 links')
+    const notes = page.all('.is-cut').map((e) => e.textContent)
+    expect(notes[0]).toContain('4 artifacts that changed last, of 5,005. Pick a filter')
+    expect(notes[1]).toContain('Pick a type of link')
+    expect(notes[2]).toContain('1 link to runs is not drawn')
+    expect(drawing().shown[0]?.links).toHaveLength(3) // no picture has a run
+    drawing().opening.pressed(SALES)
+    await settled()
+    expect(card(page).querySelector('a[href="/l/acme/runs/01K0000000000000000000RUN1"]')).not.toBeNull()
+    expect(card(page).textContent).toContain('does not have every link')
+  })
+  it('is drawn again only when it changed, and then has all where it was', async () => {
+    const page = await show()
+    await later(16_000)
+    expect(page.of('/graph').length).toBeGreaterThan(1)
+    expect(drawing().shown).toHaveLength(1)
+    page.answers[`${LEVEL}/graph`] = { ...GRAPH, nodes: [...GRAPH.nodes, node('NEW')] }
+    await later(16_000)
+    const [first, second] = drawing().shown
+    expect(second).toMatchObject({ anew: false, nodes: expect.arrayContaining(['NEW']) })
+    for (const [id, place] of first?.places ?? []) expect(second?.places.get(id)).toEqual(place)
+  })
+  it('what was picked and is gone meanwhile is said, and nothing breaks', async () => {
+    const page = await show(`?picked=${SALES}`)
+    expect(at(page)).toContain('sales')
+    page.answers[`${LEVEL}/graph`] = { ...GRAPH, nodes: GRAPH.nodes.filter(({ id }) => id !== SALES) }
+    await later(16_000)
+    expect(card(page).textContent).toContain('What was picked is not in this graph now')
+    expect(drawing().picked).toBeNull()
+    expect(drawing().shown.at(-1)?.links).toEqual([]) // each led to it
+  })
+  it('an answer for filters that were left is dropped, and nothing is asked once it is left', async () => {
+    let late: (value: unknown) => void = () => undefined
+    const page = await show('', { [`${LEVEL}/graph`]: ({ query: q }: Asked) => (q.linked ? new Promise((resolve) => { late = resolve }) : GRAPH) })
+    await page.press('Alt+W')
+    await page.press('Alt+W')
+    late(EMPTY)
+    await settled()
+    expect(headed(page)).toContain('4 artifacts')
+    await page.click(page.link('Artifacts'))
+    const before = page.of('/graph').length
+    await later(60_000)
+    expect(page.of('/graph')).toHaveLength(before)
+  })
+  it('a level with no artifacts says what to do next', async () => {
+    const page = await show('', { [`${LEVEL}/graph`]: EMPTY })
+    expect(page.the('.empty', '').textContent).toMatch(/No artifacts in acme yet.*\[\[title\]\]/)
+    expect(page.the('.empty a', 'Write a document').getAttribute('href')).toBe('/l/acme/knowledge')
+    expect(drawings).toEqual([]) // Cytoscape.js is not even loaded
+    close()
+    // and one that has only personal's says it over them
+    const mine = GRAPH.nodes.filter(({ id }) => id === SNIPPETS)
+    const other = await show('', { [`${LEVEL}/graph`]: { ...GRAPH, nodes: mine, links: [], counts: [{ filter: 'total', value: null, count: 1 }, { filter: 'level', value: 'personal', count: 1 }] } })
+    expect(other.the('.personal-note', '').textContent).toContain('acme has no artifacts yet: these are Personal’s')
+  })
+  it('a failure is said with its fix, and over the last picture there was', async () => {
+    const page = await show('', { [`${LEVEL}/graph`]: refused(500, 'BROKEN', 'it broke', 'Look.') })
+    expect(page.the('main [role=alert]', '').textContent).toContain('BROKEN')
+    page.answers[`${LEVEL}/graph`] = GRAPH
+    await later(20_000)
+    expect(page.all('main [role=alert]')).toEqual([])
+    page.answers[`${LEVEL}/graph`] = refused(500, 'BROKEN', 'it broke', 'Look.')
+    await later(20_000)
+    expect(page.the('main [role=alert]', '').textContent).toContain('BROKEN')
+    expect(page.all('.graph')).toHaveLength(1)
+  })
+  it('at personal has no filter for the level and nothing of a tenant', async () => {
+    const page = await show('', {}, '', 'personal')
+    expect(page.all('[aria-label=Filters] [aria-label=Level]')).toEqual([])
+    expect(page.text).toContain('Personal alone: what tenants hold is not shown.')
+    expect(headed(page)).toMatch(/^Personal · /)
+  })
+  it('one of personal’s is marked, and opens read-only in the tenant', async () => {
+    const page = await show()
+    drawing().opening.pressed(SNIPPETS)
+    await settled()
+    expect(card(page).textContent).toMatch(/Personal · read-only here/)
+    expect(card(page).querySelector('.lock')).not.toBeNull()
+    drawing().opening.opened(SNIPPETS)
+    await later(300)
+    expect(location.pathname).toBe(`/l/acme/artifacts/${encodeURIComponent(SNIPPETS)}`)
+  })
+  it('a name from the server is text everywhere on it', async () => {
+    const name = `<b>x</b>${'long '.repeat(40)}`
+    const page = await show('', { [`${LEVEL}/graph`]: { ...GRAPH, nodes: [node('A', { name, tags: ['<i>'] }), node('B')], links: [link('A', 'B')] } })
+    drawing().opening.pressed('A')
+    await settled()
+    expect(page.all('main b b, main i')).toEqual([])
+    expect(card(page).textContent).toContain(name.trim())
+  })
+})
+
+it('Global has no graph: it says why, and each level is a way to one', async () => {
+  const page = await open('/global/graph', { [`${LEVEL}/artifacts/counts`]: REAL.artifact_counts })
+  expect(page.the('h1', '').textContent).toBe('No graph at Global')
+  expect(page.text).toContain('the names of several tenants’ documents side by side')
+  const all = REAL.artifact_counts.counts.find(({ filter }) => filter === 'total')?.artifacts
+  expect(page.the('a.level', 'acme').textContent).toContain(`${all} artifacts`)
+  expect(page.the('a.level', 'Personal').getAttribute('href')).toBe('/l/personal/graph')
+  expect(page.text).not.toContain('sales')
+  expect(page.of('/artifacts/counts').map(({ query: q }) => q)).toEqual([{ status: 'all' }, { status: 'all' }, { status: 'all' }])
+  expect(page.of('/graph')).toEqual([]) // which would open a session in every level
+  expect(drawings).toEqual([])
+})
+
+describe('an artifact’s own graph', () => {
+  const linked = artifactOf('linked')
+  const artifact = (more: Answers = {}) => open(`/l/acme/artifacts/${linked.artifact.id}`, {
+    [`${LEVEL}/artifacts/${linked.artifact.id}`]: linked, [`${LEVEL}/graph`]: REAL.graph.near, ...more,
+  })
+  const whole = (page: Page) => page.link('Open in the knowledge graph').getAttribute('href')
+  it('shows its neighbours on the artifact’s page, and leads to the whole graph', async () => {
+    const page = await artifact()
+    expect(asked(page)).toEqual({ id: linked.artifact.id, limit: '60' })
+    expect(drawing().shown[0]).toMatchObject({ nodes: REAL.graph.near.nodes.map(({ id }) => id), middle: SALES })
+    expect(drawing().opening.wheel).toBe(false) // it goes on moving the page
+    expect(page.the('section[aria-label=Graph] .graph-types', '').textContent).toMatch(/derived_from.*references.*supersedes/)
+    expect(whole(page)).toBe(`/l/acme/graph?near=${linked.artifact.id}`)
+    drawing().opening.opened(SALES) // the one whose page it is
+    await settled()
+    expect(location.pathname).toBe(`/l/acme/artifacts/${linked.artifact.id}`)
+    drawing().opening.opened(OLD)
+    await settled()
+    expect(location.pathname).toBe(`/l/acme/artifacts/${OLD}`)
+  })
+  it('is asked for after the page is there, whose own failure does not take the page', async () => {
+    const page = await artifact({ [`${LEVEL}/graph`]: refused(500, 'BROKEN', 'no graph', 'Look.') })
+    const order = page.asked.map(({ path }) => path)
+    expect(order.indexOf(`${LEVEL}/graph`)).toBeGreaterThan(order.indexOf(`${LEVEL}/artifacts/${linked.artifact.id}`))
+    expect(page.the('section[aria-label=Graph]', '').textContent).toContain('BROKEN')
+    expect(page.the('h1', '').textContent).toBe(linked.artifact.name)
+  })
+  it('of one with no links says how to get some, and loads nothing to draw with', async () => {
+    const page = await artifact({ [`${LEVEL}/graph`]: { ...REAL.graph.near, nodes: REAL.graph.near.nodes.slice(0, 1), links: [] } })
+    expect(page.the('section[aria-label=Graph]', '').textContent).toContain('No other artifact is linked to it yet')
+    expect(drawings).toEqual([])
+  })
+  it('says how many of its neighbours it shows, when there are more', async () => {
+    const counts = [{ filter: 'total', value: null, count: 301 }]
+    const page = await artifact({ [`${LEVEL}/graph`]: { ...REAL.graph.near, counts } })
+    expect(page.the('section[aria-label=Graph]', '').textContent).toContain('2 of its 300 neighbours show here')
+  })
+  it('is on a task’s page too', async () => {
+    const task = taskOf('waiting')
+    const page = await open(`/l/acme/tasks/${task.id}`, { [`${LEVEL}/tasks/${task.id}`]: task, [`${LEVEL}/graph`]: REAL.graph.near })
+    expect(asked(page)).toEqual({ id: task.id, limit: '60' })
+    expect(whole(page)).toBe(`/l/acme/graph?near=${task.id}`)
+    expect(drawings).toHaveLength(1)
+  })
+  it('is a panel of a document’s page, asked for when it is opened', async () => {
+    const { document: doc } = REAL.documents
+    const page = await open(`/l/acme/documents/${doc.id}`, {
+      [`${LEVEL}/documents/${doc.id}`]: doc, [`${LEVEL}/documents/words`]: REAL.documents.words, [`${LEVEL}/graph`]: REAL.graph.near,
+      [`${LEVEL}/artifacts/${doc.id}`]: { ...linked, artifact: { ...linked.artifact, id: doc.id, type: 'document' } },
+    })
+    expect(page.of('/graph')).toEqual([])
+    await page.press('Alt+O')
+    await settled()
+    expect(asked(page)).toEqual({ id: doc.id, limit: '60' })
+    expect(drawings).toHaveLength(1)
+    await later(16_000) // the same answer: it is not drawn again, and takes no focus
+    expect(drawing().shown).toHaveLength(1)
+    expect(document.activeElement?.className).not.toBe('graph')
+    await page.press('Alt+Q')
+    expect(drawing().closed).toBe(true)
+    const before = page.of('/graph').length
+    await later(60_000)
+    expect(page.of('/graph')).toHaveLength(before)
+  })
+})

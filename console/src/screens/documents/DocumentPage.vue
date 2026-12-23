@@ -12,6 +12,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { followLost } from '../../focus'
+import NeighboursGraph from '../../graph/NeighboursGraph.vue'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
@@ -136,13 +137,14 @@ const follow = useFollow({
   level: () => props.level, id: () => props.id,
   goTo: (heading) => { if (heading) editorBox.value?.goTo(heading); else tell('It is a link to this document itself.') },
 })
-type Panel = 'backlinks' | 'versions' | 'links'
+type Panel = 'backlinks' | 'versions' | 'links' | 'graph'
 const panel = shallowRef<Panel>('backlinks')
 useKept('panel', panel)
 const panels = computed<{ name: Panel; label: string; keys: string; count?: number }[]>(() => [
   { name: 'backlinks', label: 'Backlinks', keys: 'Alt+Q', count: artifact.value ? backlinksOf(artifact.value.links).length : undefined },
   { name: 'versions', label: 'Versions', keys: 'Alt+I', count: document.value?.versions },
   { name: 'links', label: 'Links', keys: 'Alt+L' },
+  { name: 'graph', label: 'Graph', keys: 'Alt+O' },
 ])
 // what had the focus in one goes with it
 followLost(panel, () => page.value?.querySelector<HTMLElement>('.document-panel .segment[aria-current]'))
@@ -198,7 +200,7 @@ const size = computed(() => {
       <UnkeptBox v-else-if="keeper.state.phase === 'failing'" :keeper="keeper" :title="title" :kind="document?.kind ?? 'note'" @dropped="letGo" />
       <div v-if="!gone || keeper.state.phase !== 'kept'" class="document">
         <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :first="first" :heading="heading" @follow="follow" />
-        <aside v-if="document && !gone" class="document-panel" aria-label="Backlinks, versions and links">
+        <aside v-if="document && !gone" class="document-panel" aria-label="Backlinks, versions, links and graph">
           <div class="segments">
             <KeyButton v-for="one in panels" :key="one.name" :keys="one.keys" look="segment" :current="panel === one.name" @press="panel = one.name">{{ one.label }} <span v-if="one.count !== undefined" class="count">{{ one.count }}</span></KeyButton>
           </div>
@@ -206,6 +208,7 @@ const size = computed(() => {
           <BacklinksPanel v-if="panel === 'backlinks' && (artifact || !notLinked)" :level="level" :links="artifact?.links ?? null" />
           <VersionsPanel v-else-if="panel === 'versions'" :id="document.id" :level="level" :latest="Math.max(document.latest, keeper.state.latest)" :fixed="fixed" :bring-back="acts.restoreVersion" />
           <LinksPanel v-else-if="panel === 'links'" :level="level" :page="artifact" :fixed="fixed" :change="changeArtifact" />
+          <NeighboursGraph v-else-if="panel === 'graph'" :id="document.id" :level="level" :name="title" :links="artifact?.links ?? null" />
         </aside>
       </div>
     </template>
