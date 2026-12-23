@@ -3,7 +3,7 @@
 // Backups (ticket 79) are one more tab here, and a page of their own.
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import { labelOf, pageIn } from '../../levels'
+import { labelOf, notActive, pageIn } from '../../levels'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
 import { startedAt } from '../../time'
@@ -39,4 +39,5 @@ const line = computed(() => {
     <RouterLink :to="pageIn(level, 'storage', 'usage')">Usage <span class="count">{{ scopes ? humanSize(storage.used.value ?? 0) : '' }}</span></RouterLink>
     <RouterLink :to="pageIn(level, 'storage', 'doctor')">Doctor <span class="count">{{ doctor.found.value ?? '' }}</span></RouterLink>
   </div>
+  <div v-if="notActive(level)" class="personal-note">{{ notActive(level) }}</div>
 </template>

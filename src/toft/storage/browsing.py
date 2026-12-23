@@ -1,8 +1,8 @@
 """`storage.browse`: what is in one folder of a scope, for the owner to look through (the
 console's Storage screen, `toft storage browse`). Every path goes through a scoped path, so
-nothing outside the scope is ever listed; a link is listed as one and never entered. An entry
-toft can't look at, or can't open by its name, is listed as that: one bad entry breaks only
-itself."""
+nothing outside the scope is ever listed. A link is listed as one, and a path through it is taken
+as every operation takes one: only to a place inside the scope. An entry toft can't look at, or
+can't open by its name, is listed as that: one bad entry breaks only itself."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import stat
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
+from itertools import islice
 from typing import Any
 
 from toft.core.ages import stamp
@@ -33,6 +34,7 @@ from toft.storage.scopes import (
 
 SHOWN = 200
 MOST = 1000  # entries in one answer: more are found by part of a name
+COUNTED = 1000  # entries counted of a folder that is listed: it may hold millions
 
 
 class Entry(StrEnum):
@@ -68,8 +70,9 @@ class Browse(StorageHandler):
     """List what is in a folder of a scope.
 
     Its folders come first, then its files, each with its size and when it changed. Any scope but
-    a temp scope is listed, whoever owns it. A link is listed and never entered. A folder has no
-    size here: storage show --size counts a whole scope."""
+    a temp scope is listed, whoever owns it. A link is listed as one, and followed only to a place
+    in the scope. A folder has no size here (storage show --size counts a whole scope), but how
+    many entries it has: 1,000 stands for any more."""
 
     name = "storage.browse"
     params_cls = BrowseParams
@@ -77,7 +80,9 @@ class Browse(StorageHandler):
     reads_only = True
     history_keys = ("total", "more")
     tables = {
-        "entries": {"name": str, "kind": str, "bytes": int, "modified": str, "why": str}
+        "entries": {
+            "name": str, "kind": str, "bytes": int, "entries": int, "modified": str, "why": str,
+        }
     }  # fmt: skip
 
     def on_handle(self, request: Request) -> Outcome:
@@ -143,7 +148,9 @@ def _shown(entry: os.DirEntry[str]) -> dict[str, Any]:
     kind = Entry.LINK if _is_link(entry) else Entry.FOLDER if _is_folder(entry) else Entry.FILE
     size = modified = None
     try:
-        found = entry.stat(follow_symlinks=False)
+        # the file's own word: on Windows its folder's entry (`entry.stat`) has the size it had
+        # when it was last closed, so one that is being written would show 0 B
+        found = os.lstat(entry.path)
     except OSError:  # gone meanwhile, or toft may not look at it: its name is all there is
         pass
     else:
@@ -157,9 +164,19 @@ def _shown(entry: os.DirEntry[str]) -> dict[str, Any]:
         "name": entry.name,
         "kind": kind,
         "bytes": size,
+        "entries": _held(entry.path) if kind is Entry.FOLDER else None,
         "modified": modified,
         "why": None if why is None else f"toft can't open it: its name {why}",
     }
+
+
+def _held(folder: str) -> int | None:
+    """How many entries a folder has, COUNTED at most; None for one toft may not read."""
+    try:
+        with os.scandir(folder) as listing:
+            return sum(1 for _ in islice(listing, COUNTED))
+    except OSError:
+        return None
 
 
 def _moment(seconds: float) -> str | None:

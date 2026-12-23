@@ -67,8 +67,7 @@ const making = ref(false)
       <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear filters</KeyButton>
     </div>
     <EmptyState v-if="none" :title="`No scopes in ${name} yet`">
-      <span v-if="notActive(level)">{{ notActive(level) }}.</span>
-      <span v-else>A scope is a folder toft keeps for you: files, a project or a lake. Make one with New scope, or
+      <span v-if="!notActive(level)">A scope is a folder toft keeps for you: files, a project or a lake. Make one with New scope, or
         <TypedCommand :command="`--tenant ${level} storage create NAME`" />.</span>
     </EmptyState>
     <div v-if="rows.length" class="scroll">

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // One finding of a doctor: its code, what it says, how to fix it, and each command that its fix
 // names, to copy or to run in its form.
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import { notActive, pageIn, withQuery } from '../../levels'
@@ -12,12 +13,14 @@ import type { Finding, Fix } from './shapes'
 const props = defineProps<{ level: string; doctor: string; finding: Finding; state?: string }>()
 const emit = defineEmits<{ run: [fix: Fix] }>()
 
+/** An archived level would refuse the others, however they are run: its page says so once. */
+const fixes = computed(() => props.finding.fixes.filter(({ changes, level }) => !(changes && level && notActive(level))))
 /** Why a command is not run from here. */
 function cannot(fix: Fix): string | null {
   if (fix.checkout) return 'It is run in a terminal, in toft’s checkout'
   if (!fix.operation || !fix.values) return 'It is run in a terminal'
   if (fix.level !== props.level) return `It changes ${fix.level}: open that level to run it`
-  return notActive(props.level)
+  return null
 }
 function where(fix: Fix): string {
   return [
@@ -36,7 +39,7 @@ function where(fix: Fix): string {
     </div>
     <p class="described">{{ visible(finding.message) }}</p>
     <div v-if="finding.hint" class="fix described"><b>How to fix:</b> {{ visible(finding.hint) }}</div>
-    <template v-for="fix in finding.fixes" :key="fix.command">
+    <template v-for="fix in fixes" :key="fix.command">
       <CommandLine :command="fix.command">
         <KeyButton v-if="!fix.only_answers" alike small :unavailable="cannot(fix)" @press="emit('run', fix)">Run…<span class="hidden"> {{ visible(fix.command) }}</span></KeyButton>
       </CommandLine>

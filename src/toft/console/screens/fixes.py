@@ -45,8 +45,9 @@ class Fix:
     `operation` and `values`, what a form of it is filled in with, are there for one of toft's
     (no `values` where it asks for a secret, which a terminal does); `level`: whose it is;
     `fill`: the words a person puts something else for; `only_answers`: it does nothing else, so
-    it is for a terminal, which shows the answer. It works in the folder the console was started
-    in (`in_folder`), or in toft's checkout (`in_checkout`)."""
+    it is for a terminal, which shows the answer; `changes`: an archived tenant refuses it. It
+    works in the folder the console was started in (`in_folder`), or in toft's checkout
+    (`in_checkout`)."""
 
     command: str
     operation: str | None = None
@@ -54,6 +55,7 @@ class Fix:
     values: Mapping[str, Any] | None = None
     fill: tuple[str, ...] = ()
     only_answers: bool = False
+    changes: bool = False
     in_folder: bool = False
     in_checkout: bool = False
 
@@ -163,6 +165,8 @@ def _toft(
         values=None if secrets else values,
         fill=tuple(word.text for word in taken if word.plain and _FILL.fullmatch(word.text)),
         only_answers=_only_answers(info, params),
+        # a doctor is S0, and its repair is refused where any other change is
+        changes=info.needs_tenant and (info.safety_tier != "S0" or bool(params.get("repair"))),
         in_folder=start != TOFT,
     )
 

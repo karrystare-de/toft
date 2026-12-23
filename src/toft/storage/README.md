@@ -324,15 +324,18 @@ toft storage show work/q3 --size                 # what the whole scope takes
 ```
 
 `browse` lists one folder, whoever owns the scope: each entry's `name`, `kind` (`folder`, `file`,
-`link` or `other`), `bytes`, and when it was `modified`. It shows 200 (`--limit`, up to 1,000);
-`total` counts all there are, and `more` says that some were left out. A link is listed as one and
-never entered. An entry toft can't look at, or can't open by its name, is still listed, and its
+`link` or `other`), a file's `bytes`, how many `entries` a folder has (1,000 stands for any more),
+and when it was `modified`. It shows 200 (`--limit`, up to 1,000);
+`total` counts all there are, and `more` says that some were left out. A link is listed as one. It is
+followed only to a place inside the scope (`browse work/q3 latest`), as every path is, and never
+counted, there or by `show --size`. An entry toft can't look at, or can't open by its name, is still listed, and its
 `why` says what is wrong. A temp scope is `TEMP_MANAGED`. The console's Storage screen reads
 folders through it.
 
 `show --size` holds no catalog while it counts, so other commands go on. When a folder in the scope
 can't be read, it counts the rest and warns (`SIZE_INCOMPLETE`): the size is then too small. A
-scope whose folder is gone counts 0, with the warning `SCOPE_FOLDER_MISSING`.
+scope whose folder is gone counts 0, with the warning `SCOPE_FOLDER_MISSING`. On Windows a file that
+a program still writes counts as large as it was when it was last closed; `browse` shows it as it is.
 
 ## Module scopes
 

@@ -4,8 +4,11 @@ run; nothing outside a scope is ever read; and Doctor finds what `toft doctor` f
 
 from __future__ import annotations
 
+import gc
 import json
 import threading
+import weakref
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -13,7 +16,9 @@ from urllib.parse import quote
 import pytest
 
 from toft.cli.main import main
+from toft.console.server import Limits
 from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.scoped_paths import ScopedPath
@@ -68,12 +73,14 @@ def counted(browser: Browser, level: str = "acme") -> dict[str, dict[str, Any]]:
 def test_each_scope_is_listed_with_its_size_and_how_old_that_is(real):
     make(raw="folder", erp="lake")
     write("raw", "a/b.csv", b"x" * 1500)
+    before = stamp(datetime.now(UTC))
     first = got(real, "storage/scopes")
     assert {r["name"] for r in first["scopes"]} == {"raw", "erp"}
     assert "path" not in first["scopes"][0]
     rows = counted(real)
     assert (rows["raw"]["bytes"], rows["raw"]["size_problem"]) == (1500, None)
-    assert rows["raw"]["sized_at"] <= rows["raw"]["sized_at"] and rows["erp"]["bytes"] > 0
+    assert before <= rows["raw"]["sized_at"] <= stamp(datetime.now(UTC))
+    assert rows["erp"]["bytes"] > 0
     assert {k: rows["raw"][k] for k in ("kind", "status", "classification", "owner")} == {
         "kind": "folder", "status": "open", "classification": None, "owner": None,
     }  # fmt: skip
@@ -175,24 +182,26 @@ def test_a_session_that_does_not_open_is_said_of_each_size_and_is_not_tried_at_e
     assert tried == ["acme"]
 
 
-def test_a_console_stops_while_a_size_is_counted(start):
+def test_a_console_that_stops_drops_the_size_it_counts(start):
+    """Nothing is lost with it, and a scope may take minutes: it is not waited for."""
     go, began = threading.Event(), threading.Event()
 
     def show(session: Any, scope: str, size: bool = False) -> dict[str, Any]:
         began.set()
-        assert go.wait(START_S)
+        go.wait(10 * START_S)
         return {"bytes": 7}
 
     rows = [{"id": n, "name": n} for n in "abc"]
-    up = start({"storage.list": lambda _, kind=None: {"scopes": [] if kind else rows},
-                "storage.show": show})  # fmt: skip
-    got(up.browser, "storage/scopes")
-    assert began.wait(START_S)
-    stopping = threading.Timer(0.2, go.set)
-    stopping.start()
-    up.stop()
+    listed = {"storage.list": lambda _, kind=None: {"scopes": [] if kind else rows}}
+    up = start({**listed, "storage.show": show}, limits=Limits(close_s=10 * START_S))
+    try:
+        got(up.browser, "storage/scopes")
+        assert began.wait(START_S)
+        up.stop()  # it waits START_S at most
+        assert all(session.closed for session in up.opened)
+    finally:
+        go.set()
     assert [p["scope"] for _, op, p in up.calls if op == "storage.show"] == ["a"]
-    assert all(session.closed for session in up.opened)
 
 
 def test_the_trash_says_what_it_takes_and_its_oldest_entry(real):
@@ -294,13 +303,15 @@ HOSTILE = {
     **{quote(name, safe=""): "INVALID_NAME" for name in BAD_NAMES},
 }
 
+ANSWERED = {"PATH_OUTSIDE_SCOPE": 403, "FILE_NOT_FOUND": 404, "INVALID_NAME": 400}
+
 
 @pytest.mark.parametrize("path", HOSTILE)
 def test_the_server_refuses_a_folder_outside_the_scope(real, path):
     make(raw="folder")
     reply = real.get(f"{ACME}storage/scopes/raw/files?dir={path}")
-    assert (reply.error["code"], reply.status) == (HOSTILE[path], reply.status)
-    assert reply.status in (400, 403, 404) and reply.error["hint"]
+    assert (reply.error["code"], reply.status) == (HOSTILE[path], ANSWERED[HOSTILE[path]])
+    assert reply.error["hint"]
 
 
 @pytest.mark.parametrize("path", [p for p in HOSTILE if p != "%252e%252e"])
@@ -478,6 +489,34 @@ def test_a_doctor_that_fails_shows_as_failed_and_the_others_still_show(start):
     assert [i["code"] for i in said["vault.doctor"]["issues"]] == ["INTERNAL_ERROR"]
     assert MARK not in json.dumps(said)
     assert said["storage.doctor"]["state"] == "ok"
+
+
+def test_nothing_of_a_doctors_answer_is_kept_but_what_shows(start):
+    """A report may be large, and an exception holds all that its frames held."""
+
+    class Held:
+        pass
+
+    held: list[weakref.ref[Held]] = []
+
+    def answers(session: Any) -> ExecutionResult:
+        inside = Held()
+        held.append(weakref.ref(inside))
+        return result("docs.doctor", {"rows": inside})
+
+    def breaks(session: Any) -> ExecutionResult:
+        inside = Held()
+        held.append(weakref.ref(inside))
+        raise RuntimeError(MARK)
+
+    up = start({"docs.doctor": answers, "vault.doctor": breaks})
+    doctored(up.browser)
+
+    def gone() -> bool | None:
+        gc.collect()
+        return all(ref() is None for ref in held) or None
+
+    assert len(held) == 2 and until(gone)
 
 
 def test_a_level_whose_session_does_not_open_still_shows_the_other_doctors(start):

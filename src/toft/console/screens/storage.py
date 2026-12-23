@@ -207,6 +207,7 @@ def _fix(fix: Fix, ops: Sequence[OperationInfo]) -> Mapping[str, Any]:
         "values": redacted(fix.values) if runs else None,
         "fill": list(fix.fill),
         "only_answers": fix.only_answers,
+        "changes": fix.changes,
         "folder": fix.in_folder,
         "checkout": fix.in_checkout,
     }

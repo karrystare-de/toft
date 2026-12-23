@@ -12,7 +12,8 @@ import { labelOf } from '../../levels'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
 import CallBox from '../search/CallBox.vue'
-import { findingsOf, goesOn, howMany, moduleOf, notesOf, useLook } from './doctor'
+import { useLook } from './doctor'
+import { findingsOf, goesOn, howMany, moduleOf, notesOf } from './look'
 import FindingCard from './FindingCard.vue'
 import { useScopes } from './scopes'
 import type { Doctor, Fix } from './shapes'
@@ -92,7 +93,8 @@ const left = computed(() => picked.value.reduce((sum, { more }) => sum + more, 0
       @begun="fixes.set(fixing.key, 'its fix is running')" @done="fixing = null"
     />
     <template v-if="look">
-      <p role="status">
+      <span class="hidden" role="status">{{ look.going ? `Doctor is looking at ${name}.` : `Doctor found ${found || 'nothing'} in ${name}.` }}</span>
+      <p>
         <template v-if="look.going">Doctor is looking at {{ name }}: what it finds shows as each doctor ends.{{ found ? ' What it found before shows until then.' : '' }}</template>
         <template v-else>
           Doctor looked <span :title="wholeMoment(look.at)">{{ ago(look.at) }}</span> and found {{ found || 'nothing' }}{{ found ? ', each with how to fix it' : '' }}.

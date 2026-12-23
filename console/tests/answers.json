@@ -2179,6 +2179,7 @@
             "name": "2026",
             "kind": "folder",
             "bytes": null,
+            "entries": 1,
             "modified": "2026-12-22T14:00:00.000+00:00",
             "why": null
           },
@@ -2186,6 +2187,7 @@
             "name": "(img src-x onerror-alert(1)).csv",
             "kind": "file",
             "bytes": 1,
+            "entries": null,
             "modified": "2026-12-22T14:00:00.000+00:00",
             "why": null
           },
@@ -2193,6 +2195,7 @@
             "name": "orders.csv",
             "kind": "file",
             "bytes": 5,
+            "entries": null,
             "modified": "2026-12-22T14:00:00.000+00:00",
             "why": null
           }
@@ -2248,6 +2251,7 @@
                     },
                     "fill": [],
                     "only_answers": false,
+                    "changes": true,
                     "folder": false,
                     "checkout": false
                   }
@@ -2268,6 +2272,7 @@
                     },
                     "fill": [],
                     "only_answers": false,
+                    "changes": true,
                     "folder": false,
                     "checkout": false
                   },
@@ -2280,6 +2285,7 @@
                     },
                     "fill": [],
                     "only_answers": false,
+                    "changes": true,
                     "folder": false,
                     "checkout": false
                   }
@@ -2323,6 +2329,7 @@
                     },
                     "fill": [],
                     "only_answers": false,
+                    "changes": true,
                     "folder": false,
                     "checkout": false
                   }

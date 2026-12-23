@@ -82,10 +82,13 @@ const gc = computed(() => `${start.value?.toft ?? 'toft'} --tenant ${props.level
         <section class="card" aria-label="Trash">
           <h2>Trash <span class="count">{{ humanSize(found.trash.bytes) }}</span></h2>
           <p v-if="found.trash.entries" class="muted" :title="wholeMoment(found.trash.oldest)">
-            {{ found.trash.entries }} trashed {{ found.trash.entries === 1 ? 'entry' : 'entries' }}, the oldest from {{ ago(found.trash.oldest) }}. This empties it of what is older than 7 days:
+            {{ found.trash.entries }} trashed {{ found.trash.entries === 1 ? 'entry' : 'entries' }}, the oldest from {{ ago(found.trash.oldest) }}.
           </p>
-          <p v-else class="muted">Nothing is in the trash. What <code>toft storage trash</code> takes away waits here until it is emptied:</p>
-          <CommandLine :command="gc" />
+          <p v-else class="muted">Nothing is in the trash. What <code>toft storage trash</code> takes away waits here until it is emptied.</p>
+          <template v-if="!notActive(level)">
+            <p class="muted">This empties it of what is older than 7 days:</p>
+            <CommandLine :command="gc" />
+          </template>
           <div><KeyButton keys="Alt+E" look="danger" :unavailable="cannotEmpty" @press="emptying = true">Empty trash…</KeyButton></div>
         </section>
       </div>

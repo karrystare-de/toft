@@ -1,6 +1,7 @@
 """storage.browse: what is in a folder of a scope, folders first, each with its size and when it
-changed. It reaches nothing outside the scope, enters no link, and lists what it can't open as
-that, so one bad entry breaks only itself. `storage.show --size` sizes a scope the same way."""
+changed. It reaches nothing outside the scope, follows a link only to a place inside it, and lists
+what it can't open as that, so one bad entry breaks only itself. `storage.show --size` sizes a
+scope the same way."""
 
 from __future__ import annotations
 
@@ -61,6 +62,18 @@ def test_a_folder_lists_its_folders_first_then_its_files_by_name_in_any_case(d, 
     assert (got["scope"], got["dir"], got["total"], got["more"]) == ("work", "", 6, False)
 
 
+def test_a_folder_says_how_many_entries_it_has_and_a_file_does_not(d, work, link, monkeypatch):
+    link(work / "latest", work / "raw")
+    assert [(e["name"], e["entries"]) for e in browse(d)["entries"]][:3] == [
+        ("Archive", 0), ("raw", 1), (".env", None),
+    ]  # fmt: skip
+    assert {e["name"]: e["entries"] for e in browse(d)["entries"]}["latest"] is None
+    for n in range(5):
+        (work / f"Archive/{n}").write_bytes(b"")
+    monkeypatch.setattr(browsing, "COUNTED", 4)  # a folder of millions is counted no further
+    assert browse(d, name="archive")["entries"][0]["entries"] == 4
+
+
 def test_a_folder_in_it_is_listed_by_its_path_whichever_slashes_it_has(d, work):
     (work / "raw/2026/x.csv").write_bytes(b"1")
     for dir in ("raw/2026", "raw\\2026", "./raw//2026/"):
@@ -115,7 +128,9 @@ def test_a_scope_whose_folder_is_gone_says_so_and_how_to_go_on(d, files):
     assert [w.code for w in shown.warnings] == ["SCOPE_FOLDER_MISSING"]
 
 
-def test_a_link_is_listed_as_one_and_never_entered(d, work, tmp_path, link, link_kind):
+def test_a_link_that_leads_out_is_listed_as_one_and_never_entered(
+    d, work, tmp_path, link, link_kind
+):
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "secret.txt").write_bytes(b"marker")
@@ -126,6 +141,29 @@ def test_a_link_is_listed_as_one_and_never_entered(d, work, tmp_path, link, link
     err(result, "PATH_OUTSIDE_SCOPE")
     assert "secret" not in str(result) and str(outside) not in str(result)
     assert ok(d.dispatch("storage.show", scope="work", size=True))["bytes"] < 1000
+
+
+def test_a_link_is_followed_only_to_a_place_in_the_scope_and_never_counted(
+    d, work, link, link_kind
+):
+    before = ok(d.dispatch("storage.show", scope="work", size=True))["bytes"]
+    (work / "raw/2026/big.csv").write_bytes(b"x" * 5000)
+    link(work / "latest", work / "raw/2026", link_kind)
+    (entry,) = browse(d, name="latest")["entries"]
+    assert (entry["kind"], entry["bytes"]) == ("link", None)
+    assert names(d, dir="latest") == ["big.csv"]  # as every operation takes such a path
+    counted = ok(d.dispatch("storage.show", scope="work", size=True))["bytes"]
+    assert before + 5000 <= counted < before + 10_000  # once: not by the link too
+    trashed = ok(d.dispatch("storage.trash", scope="work", path="latest"))
+    assert trashed["bytes"] < 5000 and (work / "raw/2026/big.csv").exists()
+
+
+def test_a_file_that_is_being_written_shows_what_is_in_it(d, work):
+    """Windows keeps the size in the folder's entry as it was until the file is closed."""
+    with (work / "import.csv").open("wb", buffering=0) as writing:
+        writing.write(b"x" * 5000)
+        (entry,) = browse(d, name="import")["entries"]
+        assert entry["bytes"] == 5000
 
 
 def test_a_scope_whose_own_folder_is_a_link_is_refused(d, files, home, link, link_kind):
@@ -194,7 +232,8 @@ def test_a_folder_the_disk_fails_to_list_says_so_too(d, work, locked):
 def test_a_folder_that_cannot_be_read_says_so_and_its_size_is_what_the_rest_takes(d, work, locked):
     (work / "raw/2026/x.csv").write_bytes(b"12345")
     locked(work / "raw/2026")
-    assert names(d, dir="raw") == ["2026"]
+    (shut,) = browse(d, dir="raw")["entries"]
+    assert (shut["name"], shut["entries"]) == ("2026", None)
     error = err(d.dispatch("storage.browse", scope="work", dir="raw/2026"), "FOLDER_UNREADABLE")
     assert "elsewhere" not in str(error)
     shown = d.dispatch("storage.show", scope="work", size=True)

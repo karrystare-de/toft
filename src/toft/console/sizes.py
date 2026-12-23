@@ -135,10 +135,11 @@ class Sizes:
         for worker in workers:
             worker.stop()
 
-    def closed(self, by: float) -> None:
-        """Wait for the scopes that are counted until `by`, then close their sessions here."""
+    def closed(self, _by: float) -> None:
+        """Close the sessions here, and wait for none: a count that still runs is dropped, and
+        nothing is lost with it."""
         for worker in list(self._workers):
-            worker.closed(by)
+            worker.closed(0)
 
 
 def _counted(session: LevelSession, name: str) -> Size:

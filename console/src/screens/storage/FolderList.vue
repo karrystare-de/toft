@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // A folder of a scope: its folders and files, a part at a time. storage lists them, and refuses
-// whatever leads out of the scope; a link in it shows, and goes nowhere.
+// whatever leads out of the scope; a link in it shows, and is not opened from here.
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
@@ -18,7 +18,7 @@ import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { touched } from './scopes'
-import type { Entry, Folder } from './shapes'
+import { COUNTED, type Entry, type Folder } from './shapes'
 
 const props = defineProps<{ level: string; scope: string; name: string; fixed: boolean }>()
 const emit = defineEmits<{ trash: [path: string] }>()
@@ -43,6 +43,10 @@ const { rows: found, more, failure, loading, loadingMore, full, loadMore, now } 
 })
 watch(touched, () => void now())
 const here = computed(() => pageIn(props.level, 'storage', 'scopes', props.scope))
+function sizeOf({ bytes, entries }: Row): string {
+  if (entries === null) return bytes === null ? '–' : humanSize(bytes)
+  return `${entries.toLocaleString('en')} ${entries === 1 ? 'entry' : 'entries'}${entries >= COUNTED ? ' or more' : ''}`
+}
 const pathOf = ({ dir, name }: Row) => (dir ? `${dir}/${name}` : name)
 /** None of the folder that was left, while the one that shows is still read. */
 const rows = computed(() => found.value.filter(({ dir }) => dir === filters.value.dir))
@@ -75,10 +79,10 @@ const crumbs = computed(() => {
               <ShapeIcon :shape="entry.kind === 'folder' ? 'folder' : entry.kind === 'file' ? 'file' : 'link'" />
               <RouterLink v-if="entry.kind === 'folder' && !entry.why" :to="withQuery(here, { dir: pathOf(entry) })">{{ visible(entry.name) }}</RouterLink>
               <span v-else>{{ visible(entry.name) }}</span>
-              <span v-if="entry.why || entry.kind === 'link'" class="pill is-quiet" :title="visible(entry.why ?? '')">{{ entry.kind === 'link' ? 'link: not followed' : 'toft can’t open it' }}</span>
+              <span v-if="entry.why || entry.kind === 'link'" class="pill is-quiet" :title="visible(entry.why ?? '')">{{ entry.kind === 'link' ? 'link: not opened here' : 'toft can’t open it' }}</span>
             </div>
           </td>
-          <td>{{ entry.bytes === null ? '–' : humanSize(entry.bytes) }}</td>
+          <td>{{ sizeOf(entry) }}</td>
           <td class="muted" :title="wholeMoment(entry.modified)">{{ ago(entry.modified) }}</td>
           <td v-if="!fixed"><KeyButton v-if="!entry.why" alike small look="danger" @press="emit('trash', pathOf(entry))">Trash…<span class="hidden"> {{ visible(entry.name) }}</span></KeyButton></td>
         </tr>

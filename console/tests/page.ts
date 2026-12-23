@@ -7,6 +7,7 @@ import { broken, opened } from '../src/opened'
 import { hide } from '../src/notices'
 import { start } from '../src/levels'
 import { newRouter } from '../src/router'
+import { foundIn } from '../src/shell/findings'
 
 export interface Asked {
   method: string
@@ -193,6 +194,7 @@ export function close(): void {
   broken.value = null
   app = undefined
   start.value = null
+  foundIn.clear()
   hide()
   document.body.replaceChildren()
   vi.useRealTimers()

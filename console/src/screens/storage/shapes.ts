@@ -35,10 +35,13 @@ export interface OneScope {
   level: string
   left: number
 }
+export const COUNTED = 1000
 export interface Entry {
   name: string
   kind: string
   bytes: number | null
+  /** How many entries a folder has: storage counts no further than `COUNTED`. */
+  entries: number | null
   modified: string | null
   /** Why toft can't open it. */
   why: string | null
@@ -56,6 +59,8 @@ export interface Fix {
   fill: string[]
   /** All it does is answer, and a page shows no answer of a call: it is only to copy. */
   only_answers: boolean
+  /** An archived level refuses it. */
+  changes: boolean
   /** It works in the folder the console was started in, or in toft's checkout. */
   folder: boolean
   checkout: boolean

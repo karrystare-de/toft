@@ -24,6 +24,7 @@ export function useScopes(level: string) {
     ask: (signal) => get(inLevel(level, 'storage', 'scopes'), {}, signal),
     got: (answer) => { found.value = answer },
     every: () => every(found.value?.left ?? 0),
+    soon: () => !!found.value?.left,
     key: () => touched.value,
   })
   const used = computed(() => {

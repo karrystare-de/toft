@@ -107,24 +107,29 @@ as open until they expire, or until **Finish now**.
   classification, owner and size; filter by those, or by part of a name or a purpose. A module's
   scope, a lake and a temp scope are read-only here, and in a tenant so are personal's, which show
   after its own. A temp scope that toft could not remove says why, with the fix.
-- **A scope's page** browses its folders and files with their size and time: 50 of a folder at first,
-  and up to 1,000 with **More of this folder**. To find one among more, type part of its name.
-  **Mark**, **Copy in**, **New folder** and **Trash** open the operation's form, filled in: a copy goes
-  into the folder that shows. What went to the trash comes back with **Undo**; a whole scope takes
-  you back to the list. What is in a temp scope does not show: it is its call's own.
+- **A scope's page** browses its folders and files with their size and time, and how many entries a
+  folder has (it stops at 1,000): 50 of a folder at first, and up to 1,000 with **More of this
+  folder**. To find one among more, type part of its name. **Mark**, **Copy in**, **New folder** and
+  **Trash** open the operation's form, filled in: a copy goes into the folder that shows. What went
+  to the trash comes back with **Undo**; a whole scope takes you back to the list. What is in a temp
+  scope does not show: it is its call's own.
 - **Usage** says what the level takes: by kind, the biggest scopes, and the trash, which **Empty
-  trash** empties. Sizes are counted beside the page, one scope after another, and show as they come.
-  A size is kept until you press **Count again**, or change the scope from here, and the page says how
-  old it is. One that is not all of it says so: a folder could not be read.
+  trash** empties. Sizes are counted beside the page, one scope after another, and show as they
+  come. A size is kept until you press **Count again**, or change the scope from here, and the page
+  says how old it is. One that is not all of it says so: a folder could not be read. On Windows a
+  file that a program still writes counts as large as it was when it was last closed.
 - **Doctor** runs every module's doctor when you press **Run Doctor** (`Alt`+`R`), as `toft doctor`
   does and with the same code, and shows each finding with its code, what is wrong and the commands
-  that fix it. **Copy** gives the command as it shows, for bash and PowerShell alike; **Run…** opens its
-  form, and Doctor looks again when it has ended: also when a look runs already, once that one is
-  over. The cards stay meanwhile, each until its doctor has looked again, and the one whose fix you ran
-  says how it goes. A fix that can be taken back has **Undo**. A command that does nothing but answer (`toft
-  storage show erp`, a dry run) has no Run: a terminal shows the answer. A word in capitals (`NAME`)
-  is yours to put in. A finding whose command can't be made out still shows, with its fix in words. A
-  doctor that takes over 15 s shows as running, and the others go on. It never runs by itself.
+  that fix it. **Copy** gives the command as it shows, for bash and PowerShell alike; **Run…** opens
+  its form, and Doctor looks again when it has ended: also when a look runs already, once that one
+  is over. The cards stay meanwhile, each until its doctor has looked again, and the one whose fix
+  you ran says how it goes. A fix that can be taken back has **Undo**. A command that does nothing
+  but answer (`toft storage show erp`, a dry run) has no Run: a terminal shows the answer. A word in
+  capitals (`NAME`) is yours to put in. A finding whose command can't be made out still shows, with
+  its fix in words. A doctor that takes over 15 s shows as running, and the others go on. It never
+  runs by itself. What the last look found stands beside the screen in the navigation.
+- **In an archived tenant** nothing can be changed. The pages say so with the command that ends it
+  (`toft tenant unarchive NAME`), and offer no command that it would refuse.
 - **Keys.** Every button shows its key, in it or in its tip. `Alt`+`1`…`9` picks a level,
   `Alt`+`0` Global, `Alt`+`←` and `Alt`+`→` go back and forward, `Esc` and `Enter` answer a
   question.

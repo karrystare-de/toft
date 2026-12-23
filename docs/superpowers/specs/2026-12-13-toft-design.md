@@ -5117,9 +5117,11 @@ did about a scope or a lake inside a folder is gone.
     `dir` when one is typed (`maybe`). The PATH of storage's `path`, `write_file`, `mkdir`,
     `trash` and `copy_in` completes the same way.
   - *(Ticket 49:)* `storage.browse(scope, dir, name, limit)` (S0) is what the owner looks through a
-    scope with, in the console and as `toft storage browse`: one folder's entries with their size and
-    time, folders first, 200 at a time (1,000 at most). It lists any scope but a temp one, never
-    enters a link, and says on its own row why an entry can't be opened.
+    scope with, in the console and as `toft storage browse`: one folder's entries with their size (of
+    a folder: how many entries it has, 1,000 at most) and time, folders first, 200 at a time (1,000 at most). It lists any scope but a temp one, and
+    says on its own row why an entry can't be opened. A link is listed as one, followed only to a
+    place inside the scope, and never counted. The size of a file is asked of the file itself: on
+    Windows the folder's entry is behind while a program writes it.
   - `names` are entries of `dir`: a name holding `/` or `\`, `.`, `..`, an empty one or
     none is `INVALID_PARAMS`. A pattern takes the files and folders it matches, leaving out
     dotfiles and `*.part` (a name given whole is taken whatever it is); a folder is packed

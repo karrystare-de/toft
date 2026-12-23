@@ -623,7 +623,7 @@ def tree_size(path: Path, unread: Callable[[OSError], None] | None = None) -> in
         found = path.lstat()
     except FileNotFoundError:
         return 0
-    if not stat.S_ISDIR(found.st_mode):
+    if not stat.S_ISDIR(found.st_mode) or path.is_junction():
         return found.st_size
     total, todo = 0, [path]
     while todo:

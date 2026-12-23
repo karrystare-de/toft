@@ -28,6 +28,7 @@ const { failure } = usePoll<OneScope>({
   ask: (signal) => get(inLevel(props.level, 'storage', 'scopes', props.scope), {}, signal),
   got: (answer) => { page.value = answer },
   every: () => every(page.value?.left ?? 0),
+  soon: () => !!page.value?.left,
   key: () => touched.value,
   own: 'failure',
 })

@@ -4,16 +4,10 @@ import { get, inLevel, post } from '../../api'
 import { useOneAtATime } from '../../changes'
 import { attempt } from '../../notices'
 import { usePoll } from '../../poll'
+import { keepFound } from '../../shell/findings'
 import { useKept } from '../../visits'
-import type { Doctor, Finding, Look } from './shapes'
-
-/** What counts as a finding: not what a doctor only mentions. */
-export const findingsOf = ({ issues }: Doctor): Finding[] => issues.filter(({ kind }) => kind !== 'note')
-export const notesOf = ({ issues }: Doctor): Finding[] => issues.filter(({ kind }) => kind === 'note')
-export const howMany = (doctor: Doctor): number => findingsOf(doctor).length + doctor.more
-/** `storage` for `storage.doctor`: whose it is. */
-export const moduleOf = ({ operation }: Pick<Doctor, 'operation'>): string => operation.replace(/\.doctor$/, '')
-export const goesOn = ({ state }: Doctor): boolean => state === 'waiting' || state === 'running'
+import { goesOn, howManyIn } from './look'
+import type { Look } from './shapes'
 
 export function useLook(level: string) {
   const look = shallowRef<Look | null>(null)
@@ -25,9 +19,11 @@ export function useLook(level: string) {
     ask: (signal) => get(inLevel(level, 'storage', 'doctor'), {}, signal),
     got: (answer) => {
       look.value = answer.look
+      keepFound(level, answer.look)
       known.value = true
     },
     every: () => (going.value ? 1000 : 15_000),
+    soon: () => going.value,
   })
   const { alone, making } = useOneAtATime()
   let once = crypto.randomUUID()
@@ -56,6 +52,6 @@ export function useLook(level: string) {
     await idle()
   }
   const busy = computed(() => (look.value?.going ? 'Doctor is looking' : making.value && 'Doctor is starting'))
-  const found = computed(() => look.value?.doctors.reduce((sum, doctor) => sum + howMany(doctor), 0) ?? null)
+  const found = computed(() => look.value && howManyIn(look.value))
   return { look, known, going, busy, found, run, again }
 }

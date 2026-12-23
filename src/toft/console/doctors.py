@@ -5,7 +5,10 @@ while it runs, asking again is the same look.
 **One that hangs hangs alone.** The doctors run one after another in one session, as `toft
 doctor` runs them. One that takes longer than `SLOW_S` keeps that session's thread to itself, and
 the others go on in a new one; what it says in the end still comes. While it runs, a later look
-waits for that one and starts no second."""
+waits for that one and starts no second.
+
+What is kept of a doctor is what a page shows of it, not its result, and no exception: that
+holds the frames it went through."""
 
 from __future__ import annotations
 
@@ -21,7 +24,7 @@ from toft.cli.doctor import doctors, examine
 from toft.console.levels import STOPPING, Calls, OpenCommands, OpenSession, Worker, bug, stopping
 from toft.contracts import ExecutionResult
 from toft.core.ages import stamp
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import HandlerError
 from toft.dispatch import OperationInfo, failed_result
 
 SLOW_S = 15.0
@@ -66,7 +69,8 @@ class Doctors:
         self.slow_s = slow_s
         self._lock = threading.RLock()
         self._looks: dict[str, Look] = {}
-        self._running: dict[tuple[str, str], tuple[Running, float]] = {}  # and since when
+        # the doctors that have not ended, and since when they run
+        self._running: dict[tuple[str, str], tuple[Running, float]] = {}
         self._workers: list[Worker[Calls]] = []  # those whose session may be open
         self._closed = False
 
@@ -118,8 +122,14 @@ class Doctors:
                 look.began[name] = before[1]
                 return before[0], True
             look.began[name] = time.monotonic()
-            self._running[look.level, name] = found = run(), look.began[name]
-            return found[0], False
+            found = run()
+            self._running[look.level, name] = found, look.began[name]
+        found.add_done_callback(lambda _: self._ended(look.level, name))
+        return found, False
+
+    def _ended(self, level: str, name: str) -> None:
+        with self._lock:
+            self._running.pop((level, name), None)
 
     def worker(self, opened: Callable[[], Calls], level: str) -> Worker[Calls]:
         with self._lock:
@@ -152,7 +162,7 @@ class _Runner:
         self._of, self._look, self._opened, self._tell = of, look, opened, tell
         self._worker: Worker[Calls] | None = None
 
-    def dispatch(self, operation: str, /, **params: Any) -> ExecutionResult:
+    def dispatch(self, operation: str, /, **params: Any) -> None:
         def run() -> Running:
             if self._worker is None:
                 self._worker = self._of.worker(self._opened, self._look.level)
@@ -160,14 +170,12 @@ class _Runner:
 
         future, before = self._of.begin(self._look, operation, run)
         futures.wait({future}, 0 if before else self._of.slow_s)
-        if future.done():
-            return self._ended(operation, future)
-        future.add_done_callback(lambda done: self._ended(operation, done))
-        if not before:
+        slow = not future.done()
+        future.add_done_callback(lambda done: self._ended(operation, done))  # at once when it is
+        if slow and not before:
             self.close()  # its session, once it ended; the next doctor gets another
-        return failed_result(operation, _still_runs())
 
-    def _ended(self, operation: str, future: Running) -> ExecutionResult:
+    def _ended(self, operation: str, future: Running) -> None:
         exc = future.exception()
         if exc is None:
             result = future.result()
@@ -178,18 +186,8 @@ class _Runner:
         except Exception as wrong:  # a boundary: one doctor's words break no other's
             said = self._tell(failed_result(operation, bug(wrong)))
         self._look.said[operation] = said
-        return result
 
     def close(self) -> None:
         if self._worker is not None:
             self._worker.stop()
             self._worker = None
-
-
-def _still_runs() -> HandlerError:
-    return HandlerError(
-        ErrorCategory.RESOURCE,
-        "DOCTOR_STILL_RUNS",
-        "it has not ended yet",
-        "The others went on without it; what it finds shows when it ends.",
-    )

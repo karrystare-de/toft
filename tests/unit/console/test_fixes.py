@@ -26,7 +26,8 @@ def lines(hint: str, level: str = "acme") -> list[str]:
     return [fix.command for fix in fixes(hint, level)]
 
 
-# a fix of each shape the doctors give, as their code writes it, and the commands it names
+# a fix of each shape the doctors give, and how its commands are written out. That every fix a
+# doctor gives can be read at all, its own tests say (`_doctors_fixes_open` in conftest.py).
 KNOWN = {
     "Rewrite it: toft storage mark erp --alias erp": ["storage mark --alias erp erp"],
     "Add them: toft storage project_update tools (--dry-run lists them first); it changes no "
@@ -174,6 +175,20 @@ def test_a_command_that_takes_a_file_outside_toft_has_its_path_as_text():
 def test_a_command_that_only_answers_is_told_from_one_that_does_something(hint, command):
     (fix,) = fixes(hint)
     assert fix.only_answers is command
+
+
+@pytest.mark.parametrize(
+    ("hint", "changes"),
+    [
+        ("Rewrite it: toft storage mark erp --alias erp", True),
+        ("toft docs doctor --repair makes it again", True),  # S0, and refused there all the same
+        ("Look again: toft dataset doctor --deep", False),
+        ("Stop it: toft --tenant acme notebook stop", False),  # an archived tenant's fix
+    ],
+)
+def test_a_command_that_an_archived_tenant_refuses_is_told(hint, changes):
+    (fix,) = fixes(hint)
+    assert fix.changes is changes
 
 
 @pytest.mark.parametrize(

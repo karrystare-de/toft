@@ -18,6 +18,7 @@ const buttonIn = (card: HTMLElement, name: string): HTMLElement => {
   if (!found || others.length) throw new Error(`not one ${name}: ${card.textContent}`)
   return found
 }
+const ARCHIVED = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
 const names = (page: ShownPage) => page.all('table.scopes tbody a').map((a) => a.textContent)
 
 describe('the scopes of a level', () => {
@@ -63,8 +64,7 @@ describe('the scopes of a level', () => {
     await page.type('Filter scopes', 'snip')
     expect(page.text).not.toContain('storage create NAME') // the reader looks for one there is
     close()
-    const levels = START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one))
-    const archived = await open('/l/acme/storage', { '/api/start': { ...START, levels }, [`${AT}/scopes`]: storageOf([]) })
+    const archived = await open('/l/acme/storage', { '/api/start': ARCHIVED, [`${AT}/scopes`]: storageOf([]) })
     expect(archived.text).toContain('acme is archived: nothing in it can be changed')
     expect(archived.text).not.toContain('storage create NAME')
   })
@@ -102,6 +102,39 @@ describe('the scopes of a level', () => {
     await page.click(page.button('Count again'))
     expect(page.of('/storage/sizes', 'POST').map(({ body }) => body)).toEqual([{}])
   })
+  it('asks soon again while sizes are counted, also after an answer that took long', async () => {
+    let answer = storageOf([line('big', { bytes: null, sized_at: null })], { left: 1 })
+    let takes = 1000 // the level's session opens for the first one
+    const page = await open('/l/acme/storage', { [`${AT}/scopes`]: () => new Promise((ok) => { setTimeout(() => ok(answer), takes) }) })
+    await later(1000)
+    expect(page.text).toContain('counting…')
+    answer = storageOf([line('big', { bytes: 3 * 1024 ** 3 })])
+    takes = 20
+    await later(3100) // it rested ten times as long as the first answer took
+    expect(page.text).toContain('3.0 GiB')
+    takes = 1000
+    const asked = page.of('/storage/scopes').length
+    await later(14_000)
+    expect(page.of('/storage/scopes')).toHaveLength(asked) // nothing is on its way
+  })
+  it('tells a screen reader that sizes are counted, and that they are there, and nothing between', async () => {
+    let left = 3
+    const page = await open('/l/acme/storage', { [`${AT}/scopes`]: () => storageOf([line('a')], { left }) })
+    const heard = () => page.all('main [role=status]').map((region) => region.textContent)
+    const start = heard()
+    expect(start).toEqual(['Sizes are being counted.'])
+    for (left of [2, 1]) {
+      await later(1600)
+      expect(page.text).toContain(`${left} size${left === 1 ? ' is' : 's are'} being counted`)
+      expect(heard()).toEqual(start)
+    }
+    left = 0
+    await later(1600)
+    expect(heard()).toEqual(['The sizes are counted.'])
+    close()
+    const known = await open('/l/acme/storage', list([line('a')]))
+    expect(known.all('main [role=status]').map((region) => region.textContent)).toEqual([''])
+  })
   it('says of a size what it leaves out, and that a folder is gone', async () => {
     const problem = (code: string, message: string) => ({ size_problem: { code, message, hint: 'Look at it.' } })
     const page = await open('/l/acme/storage', list([
@@ -133,6 +166,24 @@ describe('storage usage', () => {
     expect(bars).toMatchObject({ 'Folders 2': '3.0 KiB', 'Lakes 1': '5.0 KiB', 'Trash 2': '1.0 KiB', 'Runtimes 0': '0 B' })
     expect(page.the('section.card', 'Biggest scopes Biggest').textContent).toMatch(/erp5.0 KiB.*b2.0 KiB.*a1.0 KiB/)
     expect(page.the('section.card', 'Trash Trash').textContent).toContain('the oldest from 21 days ago')
+  })
+  it('offers to empty the trash of what there is, and nothing in an archived level', async () => {
+    const trash = { entries: 2, bytes: 1024, oldest: '2026-12-01T00:00:00Z' }
+    const forms = { '/api/levels/acme/commands/storage.gc': { ...formOf('storage.create'), name: 'storage.gc', fields: [{ ...formOf('storage.create').fields[0], name: 'older_than' }] } }
+    const page = await open('/l/acme/storage/usage', { ...list([line('a')], { trash }), ...forms })
+    expect(page.text).toContain('toft --tenant acme storage gc')
+    await page.press('Alt+E')
+    expect(page.all<HTMLInputElement>('.form-box input[type=text]').map(({ value }) => value)).toEqual(['0d']) // all of it, not what is a week old
+    close()
+    const none = await open('/l/acme/storage/usage', { ...list([line('a')]), ...forms })
+    expect(none.button('Empty trash').textContent).toContain('It is empty')
+    await none.press('Alt+E')
+    expect(none.all('.form-box')).toHaveLength(0)
+    close()
+    const archived = await open('/l/acme/storage/usage', { ...list([line('a')], { trash }), '/api/start': ARCHIVED })
+    expect(archived.text).not.toContain('storage gc')
+    expect(archived.button('Empty trash').getAttribute('aria-disabled')).toBe('true')
+    expect(archived.the('.personal-note', '').textContent).toContain('toft tenant unarchive acme')
   })
   it('writes sizes as toft does', () => {
     expect([0, 1023, 1024, 1536, 50 * 1024 ** 3, 2 * 1024 ** 5].map(humanSize)).toEqual(['0 B', '1023 B', '1.0 KiB', '1.5 KiB', '50.0 GiB', '2048.0 TiB'])
@@ -243,6 +294,20 @@ describe('Doctor', () => {
     expect(page.the('.finding:last-of-type', '').contains(document.activeElement)).toBe(true) // the one in its place
     expect(page.text).not.toMatch(/its fix (is running|has ended)/)
   })
+  it('keeps what is said of a fix on its card when one before it goes', async () => {
+    const mark = LOOK.doctors.flatMap(({ issues }) => issues).find(({ code }) => code === 'LAKE_TOML_DRIFT')
+    const other = { kind: 'warning', code: 'FIRST', message: 'before it', hint: '', fixes: [] }
+    const looks = (...issues: object[]) => ({ ...LOOK, doctors: [{ operation: 'storage.doctor', state: 'found', seconds: null, issues, more: 0 }] })
+    let look = looks(other, { ...mark, message: 'the first' }, { ...mark, message: 'the second' })
+    const page = await open('/l/acme/storage/doctor', doctored({ ...started('storage.mark', () => ({ ended: false })), [`${AT}/doctor`]: () => ({ look }) }))
+    const card = page.the('.finding', 'the first')
+    await page.click(buttonIn(card, 'Run'))
+    await page.press('Ctrl+Enter')
+    look = looks({ ...mark, message: 'the first' }, { ...mark, message: 'the second' })
+    await later(16_000)
+    expect(page.all('.finding').map((each) => each.textContent?.includes('its fix is running'))).toEqual([true, false])
+    expect(page.the('.finding', 'the first')).toBe(card)
+  })
   it('gives the focus to Run Doctor when the last finding has gone', async () => {
     let look: object = { ...LOOK, doctors: [{ ...LOOK.doctors[1], issues: [LOOK.doctors[1]?.issues.at(-1)] }] }
     const page = await open('/l/acme/storage/doctor', doctored({ [`${AT}/doctor`]: () => ({ look }) }))
@@ -315,8 +380,55 @@ describe('Doctor', () => {
     expect(page.all('.note')).toHaveLength(1)
     expect(page.text).toContain('found 1,')
   })
+  it('has its findings beside the screen in the navigation, wherever its reader is in the level', async () => {
+    let look: object | null = LOOK
+    const page = await open('/l/acme/runs', { [`${AT}/doctor`]: () => ({ look }), '/api/levels/borealis/storage/doctor': { look: null } })
+    const go = (screen: string) => page.click(page.the('nav a', screen))
+    const badge = () => page.the('nav a', 'Storage and Doctor').querySelector('.badge')?.textContent
+    expect(badge()).toBe('5 found by Doctor')
+    await later(60_000)
+    expect(page.of('/storage/doctor')).toHaveLength(1) // asked once: only Storage's own pages follow it
+    await go('Storage and Doctor')
+    look = without('LAKE_TOML_DRIFT')
+    await later(16_000)
+    await go('Runs and jobs')
+    expect(badge()).toBe('4 found by Doctor')
+    look = null // the console was started again
+    await go('Storage and Doctor')
+    await later(16_000)
+    expect(badge()).toBeUndefined()
+    look = LOOK
+    await later(16_000)
+    expect(badge()).toBe('5 found by Doctor')
+    await page.press('Alt+3')
+    expect(window.location.pathname).toMatch(/^\/l\/borealis\//)
+    expect(badge()).toBeUndefined()
+  })
+  it('tells a screen reader that Doctor looks, and what it found, and not how long ago', async () => {
+    let look: object = { ...LOOK, at: '2026-12-22T14:59:50Z' }
+    const page = await open('/l/acme/storage/doctor', doctored({ [`${AT}/doctor`]: () => ({ look }) }))
+    const heard = () => page.the('main [role=status]', '').textContent
+    expect(heard()).toBe('Doctor found 5 in acme.')
+    await later(180_000)
+    expect(page.text).toContain('Doctor looked 3 min ago')
+    expect(heard()).toBe('Doctor found 5 in acme.')
+    look = looking
+    await later(16_000)
+    expect(heard()).toBe('Doctor is looking at acme.')
+  })
+  it('shows the first findings, and says how many the server left out once they all show', async () => {
+    const issues = Array.from({ length: 30 }, (_, at) => ({ kind: 'warning', code: 'X', message: `m${at}`, hint: '', fixes: [] }))
+    const page = await open('/l/acme/storage/doctor', doctored({ [`${AT}/doctor`]: { look: { ...LOOK, doctors: [{ operation: 'a.doctor', state: 'found', seconds: null, issues, more: 70 }] } } }))
+    expect(page.all('.finding')).toHaveLength(20)
+    expect(page.text).toContain('20 of 30 shown')
+    expect(page.text).not.toContain('70 more')
+    await page.press('Alt+M')
+    expect(page.all('.finding')).toHaveLength(30)
+    expect(page.text).toContain('70 more: toft --tenant acme doctor lists them all')
+    expect(page.text).toContain('found 100,')
+  })
   it('offers no run of what this level can’t: another level’s, a terminal’s, one in an archived level', async () => {
-    const fix = (more: object) => ({ command: 'toft x', operation: 'a.b', level: 'acme', values: {}, fill: [], folder: false, checkout: false, only_answers: false, ...more })
+    const fix = (more: object) => ({ command: 'toft x', operation: 'a.b', level: 'acme', values: {}, fill: [], folder: false, checkout: false, only_answers: false, changes: true, ...more })
     const fixes = [fix({ command: 'toft 1', level: 'personal' }), fix({ command: 'toft 2', values: null, operation: null }), fix({ command: 'uv sync', checkout: true, operation: null }), fix({ command: 'toft 4', fill: ['NAME'] }), fix({ command: 'toft 5', only_answers: true, operation: null, values: null })]
     const finding = { kind: 'warning', code: 'X', message: 'm', hint: 'h', fixes }
     const page = await open('/l/acme/storage/doctor', doctored({ [`${AT}/doctor`]: { look: { ...LOOK, doctors: [{ ...LOOK.doctors[0], issues: [finding] }] } } }))
@@ -326,6 +438,14 @@ describe('Doctor', () => {
     ])
     expect(page.text).toContain('Put your own for NAME.')
     expect(page.all('.finding button').filter((b) => b.textContent?.startsWith('Copy'))).toHaveLength(5) // the last one has no Run: nobody would see its answer
+  })
+  it('offers in an archived level only what it takes, and says how to change it again', async () => {
+    const fix = (command: string, changes: boolean) => ({ command, operation: 'a.b', level: 'acme', values: {}, fill: [], folder: false, checkout: false, only_answers: false, changes })
+    const finding = { kind: 'warning', code: 'X', message: 'm', hint: 'how', fixes: [fix('toft mark', true), fix('toft stop', false)] }
+    const page = await open('/l/acme/storage/doctor', doctored({ '/api/start': ARCHIVED, [`${AT}/doctor`]: { look: { ...LOOK, doctors: [{ ...LOOK.doctors[0], issues: [finding] }] } } }))
+    expect(page.all('.finding code').map((code) => code.textContent)).toEqual(['toft stop'])
+    expect(buttonIn(page.the('.finding', ''), 'Run').getAttribute('aria-disabled')).toBeNull()
+    expect(page.the('.personal-note', '').textContent).toContain('acme is archived: nothing in it can be changed until you run toft tenant unarchive acme')
   })
   it('shows nothing found as that, and a clean level', async () => {
     const page = await open('/l/acme/storage/doctor', doctored({ [`${AT}/doctor`]: { look: { ...LOOK, doctors: [{ operation: 'a.doctor', state: 'ok', seconds: null, issues: [], more: 0 }] } } }))
@@ -384,6 +504,14 @@ describe('one scope', () => {
     await page.click(page.button('Trash scope'))
     expect(page.all<HTMLInputElement>('.form-box input[type=text]').map(({ value }) => value)).toContain('sales')
   })
+  it.each([
+    ['a module’s own scope', { owner: 'docs' }, {}, /It belongs to docs.*SCOPE_OWNED/],
+    ['a scope of an archived tenant', {}, { '/api/start': ARCHIVED }, /acme is archived.*toft tenant unarchive acme/],
+  ])('changes nothing in %s, and says why', async (_, more, start, why) => {
+    const page = await open('/l/acme/storage/scopes/sales', sales({ [`${AT}/scopes/sales`]: { ...SCOPE.sales, scope: { ...SCOPE.sales.scope, ...more } }, ...start }))
+    expect(page.all('main button').map((b) => b.textContent).join(' ')).not.toMatch(/Mark|Trash|New folder|Copy in/)
+    expect(page.the('.personal-note', '').textContent).toMatch(why)
+  })
   it('copies into the folder that shows, and into the scope at its top', async () => {
     const forms = { '/api/levels/acme/commands/storage.copy_in': { ...formOf('storage.trash'), name: 'storage.copy_in' } }
     const typed = (page: ShownPage) => page.all<HTMLInputElement>('.form-box input[type=text]').map(({ value }) => value)
@@ -418,6 +546,45 @@ describe('one scope', () => {
     expect(page.the('.notice', '').textContent).toContain('Undone.')
     expect(names(page)).toEqual(['raw', 'sales']) // at once, not at the next poll
     expect(page.of('/storage/sizes', 'POST').map(({ body }) => body)).toEqual([{ scope: 'sales' }])
+  })
+  describe('says how a call ended', () => {
+    const file = { trash_id: 'T', kind: 'file', scope: 'sales', path: 'orders.csv' }
+    const issue = (message: string) => ({ code: 'X', message, hint: 'Do this.', field: null })
+    /** The notice after a call of `storage.trash`, made from the page of its scope. */
+    async function trashed(how: object, more: Answers = {}): Promise<ShownPage> {
+      const page = await open('/l/acme/storage/scopes/sales', sales({ [`POST ${AT}/sizes`]: { left: 0 }, ...started('storage.trash', () => how, 'storage.trash'), ...more }))
+      await page.click(page.the('table.files button', 'orders.csv'))
+      await page.press('Ctrl+Enter')
+      await later(1000)
+      return page
+    }
+    const undo = (page: ShownPage) => page.all('.notice button').filter((b) => b.textContent?.startsWith('Undo'))
+    it('that failed: why and how to fix it, and no Undo', async () => {
+      const page = await trashed({ status: 'failed', report: null, errors: [issue('another program holds it')] })
+      expect(page.the('.notice[role=alert]', '').textContent).toMatch(/storage.trash failed: another program holds it.*Do this\./)
+      expect(undo(page)).toHaveLength(0)
+      await later(60_000)
+      expect(page.all('.notice')).toHaveLength(1) // until it is read
+    })
+    it('that can be taken back: with its warnings, and Undo', async () => {
+      const page = await trashed({ report: file, warnings: [issue('its artifact stays')] })
+      expect(page.the('.notice', '').textContent).toMatch(/Moved it to the trash.*its artifact stays/)
+      expect(undo(page)).toHaveLength(1)
+    })
+    it('with a warning, and nothing to take back', async () => {
+      const page = await trashed({ report: { dry_run: true }, warnings: [issue('one folder is left')] })
+      expect(page.the('.notice[role=alert]', '').textContent).toMatch(/storage.trash ended, and says: one folder is left.*Do this\./)
+      expect(undo(page)).toHaveLength(0)
+    })
+    it('whose Undo failed: why, and what there is now', async () => {
+      const page = await trashed({ report: file }, started('storage.restore', () => ({ status: 'failed', errors: [issue('something is in its place')] })))
+      const counts = page.of('/storage/sizes', 'POST').length
+      await page.press('Alt+Z')
+      await later(1000)
+      expect(page.the('.notice[role=alert]', '').textContent).toMatch(/something is in its place.*Do this\./)
+      expect(page.text).not.toContain('Undone.')
+      expect(page.of('/storage/sizes', 'POST')).toHaveLength(counts + 1)
+    })
   })
   it('stays where it is when a file is trashed, and leaves its reader alone who went on', async () => {
     const trash = started('storage.trash', () => ({ report: { trash_id: 'T', kind: 'file', scope: 'sales', path: 'orders.csv' } }), 'storage.trash')
@@ -481,13 +648,19 @@ describe('one scope', () => {
     expect(page.the('[role=alert]', '').textContent).toContain('SCOPE_NOT_FOUND')
     expect(page.link('See the scopes of acme')).toBeTruthy()
   })
-  it('shows a file’s name as text, and a link as one that is not followed', async () => {
-    const entry = (name: string, kind: string, why: string | null = null) => ({ name, kind, bytes: null, modified: null, why })
+  it('says how many entries a folder has, as it has no size of its own', async () => {
+    const entry = (name: string, kind: string, entries: number | null, bytes: number | null = null) => ({ name, kind, bytes, entries, modified: null, why: null })
+    const entries = [entry('one', 'folder', 1), entry('none', 'folder', 0), entry('big', 'folder', 1000), entry('shut', 'folder', null), entry('f.csv', 'file', null, 2048)]
+    const page = await open('/l/acme/storage/scopes/sales', sales({ [`${AT}/scopes/sales/files`]: { ...FILES.top, entries } }))
+    expect(page.all('table.files tbody tr td:nth-child(2)').map((cell) => cell.textContent)).toEqual(['1 entry', '0 entries', '1,000 entries or more', '–', '2.0 KiB'])
+  })
+  it('shows a file’s name as text, and a link as one that is not opened', async () => {
+    const entry = (name: string, kind: string, why: string | null = null) => ({ name, kind, bytes: null, entries: null, modified: null, why })
     const entries = [entry('<img src=x onerror=alert(1)>', 'file'), entry('out', 'link'), entry('tail.', 'folder', 'Windows allows no such name')]
     const page = await open('/l/acme/storage/scopes/sales', sales({ [`${AT}/scopes/sales/files`]: { ...FILES.top, entries } }))
     expect(page.all('table.files img')).toHaveLength(0)
     expect(page.all('table.files a')).toHaveLength(0)
-    expect(page.the('table.files', '').textContent).toMatch(/<img src=x onerror=alert\(1\)>.*link: not followed.*toft can’t open it/)
+    expect(page.the('table.files', '').textContent).toMatch(/<img src=x onerror=alert\(1\)>.*link: not opened here.*toft can’t open it/)
   })
 })
 

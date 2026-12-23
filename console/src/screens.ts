@@ -88,7 +88,7 @@ const ARTIFACTS: Screen = {
   across: ArtifactsAcross,
 }
 
-const STORAGE: Screen = {
+export const STORAGE: Screen = {
   number: 33,
   label: 'Storage and Doctor',
   path: 'storage',
