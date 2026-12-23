@@ -6,6 +6,7 @@ holds a tenant's promote words."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from toft.contracts import Issue
@@ -14,8 +15,12 @@ from toft.core.params import Params
 from toft.core.tenant import toft_home
 from toft.dispatch import Handler, HandlerContext, Outcome, Request
 from toft.tenants import service, settings
+from toft.tenants.configs import TenantConfig
 
-SECRETS_STAY = "SECRETS_STAY"  # what archiving warns of
+# what archiving warns of
+RUNS_GO_ON = "RUNS_GO_ON"
+JOBS_WAIT = "JOBS_WAIT"
+SECRETS_STAY = "SECRETS_STAY"
 
 _NAME = {"help": "The tenant's name.", "positional": True, "complete": "tenant"}
 
@@ -127,17 +132,61 @@ class Show(_TenantHandler):
 class Archive(_TenantHandler):
     """Archive a tenant: sessions opened in it from now on can read but not change it.
 
-    What still runs in it runs to its end: `toft --tenant NAME runs list --status running` shows
-    it. The secrets of its profiles stay in the OS keyring."""
+    What still runs in it runs to its end: it says how many do. A job that has ended with its
+    session closed waits, with what it made, until the tenant is brought back. The secrets of its
+    profiles stay in the OS keyring."""
 
     name = "tenant.archive"
+    full_help = True
     safety_tier = "S1"
-    history_keys = ("already",)
+    history_keys = ("already", "running", "waiting")
 
     def on_handle(self, request: Request) -> Outcome:
         name = request.params.name
         report = service.set_archived(toft_home(), name, True)
-        return Outcome(report=report, warnings=() if report["already"] else (_secrets_stay(name),))
+        if report["already"]:
+            return Outcome(report=report)
+        counts, said = self._goes_on(name)
+        return Outcome(report={**report, **counts}, warnings=(*said, _secrets_stay(name)))
+
+    def _goes_on(self, name: str) -> tuple[Mapping[str, int], list[Issue]]:
+        """How many runs still go on in `name`, how many jobs wait there, and what to say of
+        them. It is archived by now, so what can't be told is a warning, never a failure."""
+        config: TenantConfig = self.context.config  # type: ignore[assignment]
+        if config.goes_on is None:
+            return {}, []
+        try:
+            counts = config.goes_on(name)
+        except HandlerError as exc:
+            what = f"what still runs in {name} could not be read ({exc.code}): {exc.message}"
+            return {}, [Issue(RUNS_GO_ON, what, exc.hint)]
+        said = []
+        if running := counts["running"]:
+            said.append(_runs_go_on(name, running))
+        if waiting := counts["waiting"]:
+            said.append(_jobs_wait(name, waiting))
+        return counts, said
+
+
+def _runs_go_on(name: str, count: int) -> Issue:
+    return Issue(
+        RUNS_GO_ON,
+        f"{count} run{' still goes' if count == 1 else 's still go'} on in {name}, to the end",
+        f"See {'it' if count == 1 else 'them'}: toft --tenant {name} runs list --status running. "
+        "A job that ends after its session has closed waits, with what it made, until you bring "
+        f"{name} back.",
+    )
+
+
+def _jobs_wait(name: str, count: int) -> Issue:
+    return Issue(
+        JOBS_WAIT,
+        f"{count} job{' has' if count == 1 else 's have'} ended and "
+        f"{'waits' if count == 1 else 'wait'} to be collected: "
+        f"{'it stays' if count == 1 else 'they stay'} until you bring {name} back",
+        f"To have what {'it' if count == 1 else 'they'} made now: toft tenant unarchive {name}, "
+        f"then open a session in it (toft --tenant {name} sessions list does).",
+    )
 
 
 def _secrets_stay(name: str) -> Issue:
@@ -200,9 +249,10 @@ class SetPromoteWords(_SettingsHandler):
     """Replace a tenant's promote word list: its companies, systems, hosts and codes.
 
     Promote looks for each in any case and inside longer words. What the list held can be put
-    back for an hour (`tenant undo-settings`)."""
+    back for an hour (toft tenant undo-settings)."""
 
     name = "tenant.set_promote_words"
+    full_help = True
     params_cls = SetPromoteWordsParams
     safety_tier = "S1"
     history_keys = ("word_count", "added", "removed", "changed", "dry_run")
@@ -227,6 +277,7 @@ class UndoSettings(_SettingsHandler):
     It is refused once a later change came, and can be undone itself."""
 
     name = "tenant.undo_settings"
+    full_help = True
     params_cls = UndoSettingsParams
     safety_tier = "S1"
     history_keys = ("word_count", "added", "removed", "undone")

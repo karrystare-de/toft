@@ -268,6 +268,9 @@ sessions that began since one last got further (the runtimes README says what 5 
 A job whose kernel died before its worker had the ticket never began: its run ends
 `interrupted`, and nothing of it has to be applied.
 
+In an archived tenant a job that has ended waits: no session that opened since the archive
+finishes it, and the first one after the tenant is brought back does.
+
 The trade-off: a crash of main no longer stops its jobs. Stop one with `toft runs cancel`.
 A cursor is not a job: it closes with its kernel.
 
@@ -332,6 +335,7 @@ They are not runs (`recorded = False`): run history shows the calls, not their b
 |---|---|---|
 | `sessions.list` | S0 | Each open session: token, notebook, tenant, environment, when it opened, its last call, expiry, `expired`, `current` and `jobs` (each running job's run, operation and whether its worker runs: `running`, `gone` or `unknown`), the newest first; then each finished session that still holds a running job. |
 | `sessions.finish` | S0 | Finishes an open session whose process is gone (`toft sessions finish TOKEN`): its record, temp scopes and runs. |
+| `sessions.waiting_jobs` | S0, hidden | The jobs that have ended with their session gone and that no session has collected yet, in every environment: each one's run, operation and environment. What archiving a tenant counts. |
 | `sessions.doctor` | S0 | Finishes every expired session whose process is gone and lists each (`--dry-run` only lists), and notes each running job no open session holds (`JOB_UNHELD`) and each that ended and no session has finished (`JOB_NOT_FINISHED`). `toft doctor` runs it. |
 | `sessions.open` | S0, hidden | Records the session, or brings its environment up to date. |
 | `sessions.touch` | S0, hidden | Records a call: the last call and the new expiry. |
@@ -366,7 +370,7 @@ tenant with no sessions yet leaves its `catalogs/` folder as it was.
 | `NOT_A_RUNNING_JOB` | `toft runs cancel` of a run that is no running job (it ended, or is a cursor). A conflict: the run is there, in another state. | `toft runs show RUN_ID`; the running jobs: `toft sessions list`. |
 | `JOB_NOT_FOUND` | A job's end was taken for a ticket no grant record names (its catalog was lost). A toft bug. | Report it; the jobs recorded now: `toft sessions list`. |
 | `JOB_UNHELD` (doctor's note) | A running job whose session a CLI command finished: no open session holds it. | Nothing: the next session finishes it once it ends. Stop it: `toft runs cancel RUN_ID`. |
-| `JOB_NOT_FINISHED` (doctor's note) | A job that ended after its kernel was gone, and that no session has finished: what it made is not in place yet. | Nothing: the next session of its environment finishes it, or an open one is doing so. If it stays, `toft storage doctor` names the lock file in the way. |
+| `JOB_NOT_FINISHED` (doctor's note) | A job that ended after its kernel was gone, and that no session has finished: what it made is not in place yet. | Nothing: the next session of its environment finishes it, or an open one is doing so. If it stays, `toft storage doctor` names the lock file in the way. In an archived tenant it waits until you bring the tenant back: `toft tenant unarchive NAME`. |
 | `FACADE_NAME_CLASH` | A module's command group is named like toft's own (`use`, `current`, `personal`, ...). | Rename the operations. |
 
 ## Tests

@@ -60,3 +60,6 @@ view", "Screens", "Console QoL"
     tenant holds and a colour for each tenant are in the mockup, and in no operation: the page leaves
     them out.
   - An older toft can't open a home that this one opened: `CATALOG_TOO_NEW`.
+- 2026-12-23, from the reviews: **a job that has ended in an archived tenant waits.** To finish it
+  there lost what it made. Its run and its temp scope stay as they are until the tenant is brought
+  back, and archiving says how many runs go on and how many jobs wait (`RUNS_GO_ON`, `JOBS_WAIT`).

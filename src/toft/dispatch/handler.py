@@ -330,6 +330,9 @@ class Handler(ABC):
     # True: it opens a program in the person's terminal (`docs.edit`, their editor). The console
     # never runs it: the terminal it would find is the one the console was started in
     needs_terminal: ClassVar[bool] = False
+    # True: `--help` gives its whole docstring, which is then written for the person who runs it.
+    # Else the first line alone, and the rest is for who reads the code
+    full_help: ClassVar[bool] = False
     # True: only a child dispatch runs it; a top-level call gets CHILD_ONLY
     child_only: ClassVar[bool] = False
     # True: a child-only operation the session runs for itself (`Dispatcher.session_call`: its
@@ -440,6 +443,7 @@ class OperationInfo:
     value_required: str | None = None  # `Handler.value_required`: the CLI refuses it itself
     asks_first: str | None = None  # `Handler.asks_first`: a screen asks before it runs it
     needs_terminal: bool = False  # `Handler.needs_terminal`: no screen runs it
+    more_help: str = ""  # what `--help` says after `help` (`Handler.full_help`)
 
     @property
     def late(self) -> bool:

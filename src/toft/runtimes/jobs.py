@@ -30,7 +30,12 @@ Until its end is taken the job counts as running, so every sweep keeps its temp 
 session that dies on the way, or is stopped with Ctrl-C, leaves the job to the next one, or to
 its own next call, which goes on from there: an effect that was applied is not applied again,
 and the one that was being applied is, for which storage knows a file it had moved already. A
-job whose next effect ended `MAX_TRIES` sessions is ended without it (EFFECTS_GIVEN_UP)."""
+job whose next effect ended `MAX_TRIES` sessions is ended without it (EFFECTS_GIVEN_UP).
+
+**In an archived tenant a job that has ended waits.** Nothing there changes, so what the job made
+could not be put in place, and to end its run would lose it. A session that opened once the tenant
+was archived leaves every such job as it is, and says so; the first one to open once the tenant is
+back finishes it. A session that was open already goes on as it began, with this too."""
 
 from __future__ import annotations
 
@@ -269,11 +274,12 @@ class Collect(Handler):
     """Finish the jobs whose session is gone, each once.
 
     What the session runs as it opens and before each call (`toft.session`), so a job a
-    restarted kernel left applies its result once."""
+    restarted kernel left applies its result once. In an archived tenant it finishes none and
+    lists them (`waiting`)."""
 
     name = "runtimes.collect"
     module = "runtimes"
-    safety_tier = "S0"  # a gone call's end: in an archived tenant too
+    safety_tier = "S0"  # the end of a gone call; an archived tenant's session asks what waits
     hidden = True
     child_only = True
     session_runs = True  # Dispatcher.session_call runs it
@@ -286,11 +292,16 @@ class Collect(Handler):
             "Nothing to do: a session finishes the jobs left to it. See them with: toft "
             "sessions list",
         )
-        if self.context.tenant.session_tenant.read_only:
+        home = self.context.tenant.session_tenant
+        if home.read_only:
             return Outcome(report={"collected": []})
-        finished, waiting = collect(self.context)
+        if home.archived:
+            jobs = self.context.dispatch(TO_COLLECT).report["jobs"]
+            waiting = [{"run_id": job["run_id"], "operation": job["operation"]} for job in jobs]
+            return Outcome(report={"collected": [], "waiting": waiting})
+        finished, problems = collect(self.context)
         report = {"collected": [job.to_dict() for job in finished]}
-        return Outcome(report=report, warnings=tuple(waiting))
+        return Outcome(report=report, warnings=tuple(problems))
 
 
 HANDLERS: tuple[type[Handler], ...] = (Collect,)

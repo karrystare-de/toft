@@ -105,8 +105,8 @@ as open until they expire, or until **Finish now**.
   (`SESSION_LIVE`): close it there.
 - **Tenants and settings** (screen 32) has every tenant, active and archived, and personal. Make one,
   archive one that is finished, or bring it back: each is a run in that tenant's own history, and
-  **Undo** takes back an archive. It asks before it archives, and says how many runs still go. A
-  tenant's page has its **promote word list**, in the tenant's own level only: any other level has how
+  **Undo** takes back an archive. It asks before it archives, and says how many runs still go and how
+  many jobs have ended and wait to be collected: they wait until the tenant is back. A tenant's page has its **promote word list**, in the tenant's own level only: any other level has how
   many words there are. When another page or a terminal changed the list while you typed, nothing is
   saved until you say whether to bring that into yours. Global shows the same and changes nothing.
 - **Storage and Doctor** (screen 33) lists the level's scopes, each with its kind, status,
@@ -294,6 +294,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET /api/tenants` | `tenant.list`: every tenant and personal, with how many promote words each has |
 | `POST /api/tenants`, `GET /api/tenants/command` | `tenant.create`; none: the same as a command |
 | `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
+| `GET /api/levels/LEVEL/goes-on` | `runs.counts`, `sessions.waiting_jobs`: what archiving it leaves to go on |
 | `GET /api/levels/LEVEL/settings` | `tenant.settings`, of that level alone: the only answer with a promote word |
 | `POST …/settings/words`, `…/settings/undo` | `tenant.set_promote_words`, for the list as the page showed it (`base`); `tenant.undo_settings` |
 | `GET /api/levels/LEVEL/runs` | `runs.list`, 50 runs; `before=RUN_ID` for older ones |

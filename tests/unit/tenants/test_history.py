@@ -69,7 +69,7 @@ def test_a_tenants_life_stands_in_its_own_history(commands):
     }
     commands.dispatch("tenant.unarchive", name="acme").raise_for_error()
     assert [r["result"]["report"] for r in runs("acme")[1:]] == [
-        {"already": False}, {"already": False}, {"already": True},
+        {"already": False, "running": 0, "waiting": 0}, {"already": False}, {"already": True},
     ]  # fmt: skip
     assert operations("beta") == ["tenant.create"]
     assert operations("personal") == []  # the first tenant's create made it: personal says nothing
@@ -146,7 +146,8 @@ def test_a_run_history_that_cannot_be_written_never_stops_a_tenant_command(comma
     (toft_home() / "tenants" / "acme" / "catalogs" / "runs.sqlite").write_bytes(b"no catalog" * 99)
     done = commands.dispatch("tenant.archive", name="acme")
     assert done.status is Status.SUCCESS and done.report["status"] == "archived"
-    assert [w.code for w in done.warnings] == ["SECRETS_STAY", "RUN_NOT_RECORDED"]
+    # nor can what still runs there be told, which is said too
+    assert [w.code for w in done.warnings] == ["RUNS_GO_ON", "SECRETS_STAY", "RUN_NOT_RECORDED"]
 
 
 def test_an_interrupted_command_is_recorded_as_cancelled(commands, monkeypatch):

@@ -16,7 +16,7 @@ import toft_db
 import toft_query
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.tenant import toft_home
-from toft.session import Session, TenantCommands
+from toft.session import Session
 from toft.testing import TenantCli, add_profile, inline_session, tenant_cli
 
 MODULES = (toft_db.MODULE, toft_query.MODULE)
@@ -95,12 +95,3 @@ def files(level: str = "t") -> dict[str, bytes]:
     """The level's SQL files, by their path in the module's scope."""
     found = [p for p in folder(level).rglob("*") if p.is_file()]
     return {p.relative_to(folder(level)).as_posix(): p.read_bytes() for p in found}
-
-
-def tenant_command(operation: str, **params: Any) -> None:
-    """A tenant command (`tenant.archive`), as `toft tenant ...` runs it."""
-    with TenantCommands() as tenants:
-        done = tenants.dispatch(operation, **params)
-    assert done.status is Status.SUCCESS, done.errors
-    said = ["SECRETS_STAY"] if operation == "tenant.archive" else []
-    assert [warning.code for warning in done.warnings] == said

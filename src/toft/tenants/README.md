@@ -68,7 +68,7 @@ the only employer tenant.
 | `tenant.create(name, display_name=None)` | S1 | Makes the tenant's folders and its row; on a home without personal, makes personal first. |
 | `tenant.list` | S0 | Every tenant, personal first, with its status; marks personal and the current one. |
 | `tenant.show(name)` | S0 | One tenant: status, display name, when it was created and archived, its folder. |
-| `tenant.archive(name)` | S1 | Sessions opened in it from now on can read but not change it. |
+| `tenant.archive(name)` | S1 | Sessions opened in it from now on can read but not change it. Says how many runs still go on there, and how many jobs wait. |
 | `tenant.unarchive(name)` | S1 | Makes it writable again. |
 | `tenant.settings(name)` | S0 | The tenant's settings: its promote word list, when it was last changed, and the run whose change can still be undone. |
 | `tenant.set_promote_words(name, words, base=None, dry_run=False)` | S1 | Replaces the promote word list. |
@@ -90,9 +90,14 @@ reaches its own settings alone: the last three commands, with its own name.
 
 **Archiving stops what comes after it.** A session that is open already, and the calls it makes,
 go on as they began until it closes: they may still write. The console opens its own session of
-that level again, so its pages change nothing from then on. A job runs to its end. When its session
-has closed by then, another session finishes it, which knows that the tenant is archived: the run
-is `partial` with `TENANT_ARCHIVED`, and what the job made is not kept. Wait for a job you need.
+that level again, so its pages change nothing from then on.
+
+What still runs in the tenant runs to its end: archiving says how many runs do (`running`, the
+warning `RUNS_GO_ON`). **A job that has ended waits.** When its session has closed by then, no
+session of the archived tenant finishes it: its run and its temp scope, with the files it made,
+stay as they are, whatever tidies up. A session says so as it opens, and archiving says how many
+wait already (`waiting`, the warning `JOBS_WAIT`). The first session after `toft tenant unarchive
+NAME` finishes them as any other, and what they made is put in place then.
 
 Archiving leaves the tenant's secrets in the OS keyring, and says so (the warning `SECRETS_STAY`).
 Archive its profiles first (`toft --tenant NAME vault archive PROFILE`) when you are done with them

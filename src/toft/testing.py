@@ -93,7 +93,7 @@ from toft.dispatch.fetch import Ask
 from toft.dispatch.files import ReadOptions
 from toft.dispatch.http import Failure, Sent, TransportFailed
 from toft.dispatch.jobs import grants_for, write_result
-from toft.session import Session
+from toft.session import Session, TenantCommands
 from toft.tenants import MODULE as TENANTS
 
 EXECUTOR_MODULE = "runtimes"
@@ -681,6 +681,20 @@ def make_tenants(*names: str) -> None:
             commands.dispatch("tenant.create", name=name).raise_for_error()
 
 
+def tenant_command(
+    operation: str, /, *, warns: Sequence[str] = (), **params: Any
+) -> ExecutionResult:
+    """Run a tenant command (`tenant.archive`) as `toft tenant ...` does, in the history of the
+    tenant it names, and assert that it succeeds, and that it warns of `warns` alone, besides what
+    archiving always says (`SECRETS_STAY`)."""
+    with TenantCommands() as commands:
+        done = commands.dispatch(operation, **params)
+    assert done.status is Status.SUCCESS, done.errors
+    always = ["SECRETS_STAY"] if operation == "tenant.archive" else []
+    assert [warning.code for warning in done.warnings] == [*warns, *always]
+    return done
+
+
 def plan_of(session: Session, operation: str, *, dry_run: bool = False, **params: Any) -> Plan:
     """The plan main makes of runtime call `operation` with `params` in `session` (an
     `inline_session`), as its executor plans one: its answers, children and deferred writes,
@@ -721,6 +735,10 @@ class _LeftJobs(InlineExecutor):
             process_started=_GONE,
             main_started=_GONE,
         )
+        self.context.dispatch(  # its run is its worker's, which is gone
+            "runs.job_running", check=False, run_id=ticket.run_id, pid=os.getpid(),
+            process_started=_GONE, runtime=None,
+        )  # fmt: skip
         result, _ = self.send(ticket, call.request.value)
         write_result(temp.scoped(writable=True), result_payload(result))
         return Outcome()  # for a kernel that is no longer there

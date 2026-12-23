@@ -340,18 +340,49 @@ def test_a_session_finishes_a_job_whose_main_is_gone_once(make_d, d, gone, tmp_p
     assert "the job said this" in ok(first.dispatch("runs.log", run_id=job.run_id))["log"]
 
 
-def test_a_job_that_ends_in_a_tenant_archived_meanwhile_is_finished_and_writes_no_more(
+def test_a_job_that_ended_in_a_tenant_archived_meanwhile_waits_until_it_is_back(
     make_d, d, gone, tmp_path
 ):
-    """The session that takes its end knows the tenant as it is now. The session that started
-    it, still open, would have written it: it goes on as the tenant was."""
+    """An archived tenant takes no change, so what the job made stays where it is: a session that
+    knows the tenant is archived says which jobs wait, and changes nothing. One opened once the
+    tenant is back finishes them as any other."""
     job = orphan(d, gone, tmp_path / "job")
     later = make_d(archived=True)
-    assert collect(later) == [row_of(job, "partial")]
-    run = shown(later, job.run_id)
-    assert run["status"] == "partial"
-    assert [e["code"] for e in run["result"]["errors"]] == ["TENANT_ARCHIVED"]
-    assert found(later) == [] and a_job(job.ticket_id).status is JobStatus.DONE
+    for _ in range(2):
+        report = ok(later.session_call("runtimes.collect"))
+        assert report["collected"] == []
+        assert report["waiting"] == [{"run_id": job.run_id, "operation": job.operation}]
+    assert a_job(job.ticket_id).status is JobStatus.RUNNING and a_job(job.ticket_id).tries == 0
+    assert (tmp_path / "job" / RESULT_FILE).is_file()
+    assert found(later) == [] and shown(later, job.run_id)["result"] is None
+    assert collect(make_d()) == [row_of(job, "success")]
+    assert found(d) == ["kept"] and shown(d, job.run_id)["status"] == "success"
+
+
+def test_a_session_open_before_the_archive_goes_on_as_it_began(make_d, d, gone, tmp_path):
+    """It took the tenant as it was: it finishes what is left to it, as it may still write."""
+    early = make_d()
+    job = orphan(d, gone, tmp_path / "job")
+    assert ok(make_d(archived=True).session_call("runtimes.collect"))["collected"] == []
+    assert collect(early) == [row_of(job, "success")] and found(early) == ["kept"]
+
+
+@pytest.mark.parametrize(
+    ("ends_with_main", "code"), [(True, "JOB_ENDED_WITH_MAIN"), (False, "JOB_LOST")]
+)
+def test_a_job_that_kept_nothing_waits_in_an_archived_tenant_too(
+    make_d, d, gone, tmp_path, ends_with_main, code
+):
+    """One rule for them all: nothing of an archived tenant changes, its runs neither. How such a
+    job ended (one tied to its kernel by a secret, one that crashed) is told once the tenant is
+    back."""
+    job = orphan(d, gone, tmp_path / "job", kept=False, ends_with_main=ends_with_main)
+    waiting = ok(make_d(archived=True).session_call("runtimes.collect"))["waiting"]
+    assert [row["run_id"] for row in waiting] == [job.run_id]
+    assert shown(d, job.run_id)["result"] is None
+    assert collect(make_d()) == [row_of(job, "failed")]
+    (error,) = shown(d, job.run_id)["result"]["errors"]
+    assert error["code"] == code
 
 
 def test_a_kept_result_for_another_ticket_applies_nothing(make_d, d, gone, tmp_path):

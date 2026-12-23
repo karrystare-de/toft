@@ -5,6 +5,7 @@ which is in no answer but that level's."""
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import threading
 import urllib.parse
@@ -12,9 +13,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from toft.core.tenant import toft_home
+from toft.core.processes import ProcessIdentity
+from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session, TenantCommands
+from toft.sessions.catalog import SessionsCatalog
 
+from ..conftest import job_record
 from ..tenants.test_history import WORD, holding, operations, outside_the_list, runs
 from .conftest import START_S, over_own_sessions
 from .test_levels import until
@@ -200,6 +204,23 @@ def test_archiving_twice_says_so_and_does_no_more(real):
     first = said(real.post(f"{ALL}/acme/archive"))
     assert first["already"] is False and first["warnings"] == []  # the page asked first
     assert said(real.post(f"{ALL}/acme/archive"))["already"] is True
+
+
+def test_what_goes_on_in_a_level_is_told_before_it_is_archived(real, tmp_path):
+    """How many runs, and how many jobs that no session has collected: read without a session of
+    the level's, which would collect them, so nothing of it changes."""
+    asked = f"{ACME}/goes-on"
+    assert said(real.get(asked)) == {"running": 0, "waiting": 0, "warnings": []}
+    ended = ProcessIdentity(os.getpid(), "a start long gone")
+    acme = TenantContext.at(toft_home(), "acme")
+    with SessionsCatalog.for_tenant(acme) as catalog:
+        catalog.job_started(job_record(temp=tmp_path / "job", worker=ended))
+    before = operations("acme")
+    assert said(real.get(asked))["waiting"] == 1
+    assert operations("acme") == before
+    done = said(real.post(f"{ALL}/acme/archive"))
+    assert done["warnings"] == []  # the page said it before it was done
+    assert said(real.get(asked))["waiting"] == 1
 
 
 def test_two_that_archive_and_bring_back_at_once_both_get_an_answer(real):

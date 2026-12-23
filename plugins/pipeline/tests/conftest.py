@@ -19,7 +19,7 @@ from toft.core import sql
 from toft.core.config import ModuleConfig
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.runtimes.configs import RuntimesConfig
-from toft.session import Session, TenantCommands
+from toft.session import Session
 from toft.tenants import MODULE as TENANTS
 from toft.testing import MemorySecrets, inline_session
 from toft.vault.configs import VaultConfig
@@ -106,15 +106,6 @@ def real_session(**more: ModuleConfig) -> Session:
         **more,
     }
     return Session("t", configs=configs)
-
-
-def tenant_command(operation: str, **params: Any) -> None:
-    """A tenant command (`tenant.archive`), as `toft tenant ...` runs it."""
-    with TenantCommands() as tenants:
-        done = tenants.dispatch(operation, **params)
-    assert done.status is Status.SUCCESS, done.errors
-    said = ["SECRETS_STAY"] if operation == "tenant.archive" else []
-    assert [warning.code for warning in done.warnings] == said
 
 
 def ok(result: ExecutionResult) -> dict[str, Any]:

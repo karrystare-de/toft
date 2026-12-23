@@ -49,6 +49,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runs.recent": {},
     "runs.show": {"run_id": "{run}"},
     "sessions.list": {},
+    "sessions.waiting_jobs": {},
     "sessions.running_job": "a child of runs.show and runs.log",
     "storage.browse": {"scope": "raw"},
     "storage.list": {},

@@ -1064,9 +1064,10 @@ to one tenant, an environment, and the jobs it started.
   too: `create` is its first run. `tenant list`, a refused `create` and a tenant that is not there
   leave none, as they belong to no history.
 - **Archiving** *(call, ticket 94)* stops what comes after it. An open session goes on as it began;
-  the console opens its own again. What still runs ends by itself, but a job whose session has
-  closed by then can't keep what it made (`partial`, `TENANT_ARCHIVED`). Its secrets stay in the
-  OS keyring.
+  the console opens its own again. What still runs goes to its end. A job that has ended with its
+  session gone **waits**: its run and its temp scope stay as they are, and the first session after
+  the tenant is brought back finishes it, so an archive never loses what a job made. Archiving says
+  how many runs go on and how many jobs wait. The tenant's secrets stay in the OS keyring.
 - `promote` and the global view's operations belong to `tenants` (see "Levels").
 
 ### The CLI

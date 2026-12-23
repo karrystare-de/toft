@@ -113,6 +113,7 @@ HOLD = "storage.temp_hold"  # its lock, from its start: a session whose lock is 
 RESUME = "sessions.resume"  # what a session runs as it opens: finish the one it carries on from
 TENANT_MODULE = "tenant"  # the module of the tenant commands,
 CREATE_TENANT = "tenant.create"  # and the one that makes the tenant it names
+RUNS_MODULE = "runs"  # the module that keeps run history
 LAST = "@last"  # a token that names the tenant's most recent session
 
 # what `toft.session()` was: removed, there is one way in
@@ -587,6 +588,7 @@ class Session(_Facades):
         self._belongs_to = notebook_tenant(self._home, self._notebook)  # its folder's tenant
         self._lock = threading.RLock()
         self._called = False  # set by the first call: the tenant is fixed from then on
+        self._told_of: set[str] = set()  # the runs whose job waits, in an archived tenant
         self._closed = False
         self._resumed: str | None = None  # the token of the session it carries on from
         self._reader: Dispatcher | None = None  # personal, read-only: made on first use
@@ -1062,13 +1064,19 @@ class Session(_Facades):
     def _collect(self, dispatcher: Dispatcher) -> None:
         """Finish the jobs whose worker and main are both gone (`runtimes.collect`): a job a
         restarted kernel left applies its result once, here, and the owner is told
-        (`toft.dispatch.finishing`). What fails goes to the debug log: it never stops the
-        session, and the job is finished at the next try."""
+        (`toft.dispatch.finishing`). In an archived tenant they wait, and that is told once.
+        What fails goes to the debug log: it never stops the session, and the job is finished
+        at the next try."""
         if not self._keeps_runs or COLLECT not in self._ops:
             return
         collected = dispatcher.session_call(COLLECT)
         for row in collected.report.get("collected", ()):
             finishing.say(finishing.finished(row))
+        waiting = {row["run_id"] for row in collected.report.get("waiting", ())}
+        if waiting - self._told_of:  # once, however many calls it makes
+            self._told_of |= waiting
+            assert dispatcher.tenant is not None  # a session's always has one
+            finishing.say(finishing.waiting(len(waiting), dispatcher.tenant.name))
         for issue in (*collected.errors, *collected.warnings):
             log.debug("finishing jobs: %s: %s", issue.code, issue.message)
 
@@ -1239,6 +1247,19 @@ def _closed() -> HandlerError:
 SESSION_NAMES = frozenset(name for name in dir(Session) if not name.startswith("_"))
 
 
+def goes_on(read: Callable[..., Mapping[str, Any]]) -> dict[str, int]:
+    """What archiving a level leaves to go on: how many of its runs are `running`, and how many
+    jobs there have ended with their session gone and are `waiting` to be collected. `read` runs a
+    read there and gives its report. A tenant command (this archive is one) is no work of the
+    level's, so it is not counted."""
+    counts = read("runs.counts", status="running")["counts"]
+    runs = {(count["filter"], count["value"]): count["runs"] for count in counts}
+    return {
+        "running": runs[("total", None)] - runs.get(("module", TENANT_MODULE), 0),
+        "waiting": len(read("sessions.waiting_jobs")["jobs"]),
+    }
+
+
 class _HistoryOfNamed:
     """The run store of the tenant commands, which run in no tenant: a command's run goes to the
     history of the tenant it names, as if that tenant's session had made it. So a tenant's
@@ -1319,13 +1340,23 @@ class TenantCommands:
         opened_by: OpenedBy = "cli",
     ) -> None:
         specs = tuple(modules.MODULES)
-        configs = dict(configs or {})
+        tenants = next(s for s in specs if s.name == TENANT_MODULE)
+        config = tenants.config_cls(goes_on=self._goes_on)  # type: ignore[call-arg]
+        configs = {TENANT_MODULE: config, **(configs or {})}
         _refuse_unknown_modules(configs, specs)
         store = _HistoryOfNamed(functools.partial(run_store_of, specs, configs))
         dispatcher = Dispatcher(None, configs, store, opener=Opener(kind=opened_by))
         self._dispatcher = _registered(dispatcher, specs)
         self._ops = {o.name: o for o in self._dispatcher.operations()}
         self._shortcuts = shortcuts_of(specs)
+
+    @staticmethod
+    def _goes_on(name: str) -> dict[str, int]:
+        """`goes_on` in tenant `name`, read with recording off by the modules that know."""
+        specs = [s for s in modules.MODULES if s.name in (SESSIONS_MODULE, RUNS_MODULE)]
+        reader = Dispatcher(TenantContext.at(toft_home(), name), {}, NullRunStore())
+        with _registered(reader, specs):
+            return goes_on(lambda op, **params: reader.read(op, **params).raise_for_error().report)
 
     def dispatch(
         self, operation: str, /, value: Any = None, *, from_cli: bool = False, **params: Any

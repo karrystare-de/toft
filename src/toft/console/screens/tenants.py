@@ -9,10 +9,11 @@ from __future__ import annotations
 from toft.cli import spell
 from toft.console.screens.again import started_by
 from toft.console.screens.base import Action, Asked, Report, Route
-from toft.session import operations
+from toft.session import goes_on, operations
 
 # where toft's folders are is not the page's to know
 SHOWN = ("name", "display_name", "status", "created_at", "archived_at", "personal", "word_count")
+ASKED_FIRST = {"RUNS_GO_ON", "JOBS_WAIT", "SECRETS_STAY"}  # what archiving warns of
 
 
 def tenants(asked: Asked) -> Report:
@@ -34,10 +35,15 @@ def command(asked: Asked) -> Report:
     return {"command": f"{start} {line}", "folder": start != "toft"}
 
 
+def still(asked: Asked) -> Report:
+    """What archiving the level leaves to go on in it: asked before it is done."""
+    return dict(goes_on(asked.read))
+
+
 def archive(asked: Action) -> Report:
     report = asked.do("tenant.archive", name=asked.path["name"])
     # the page says so before it is done, where the owner can still turn back
-    asked.warnings = [w for w in asked.warnings if w.code != "SECRETS_STAY"]
+    asked.warnings = [w for w in asked.warnings if w.code not in ASKED_FIRST]
     return _done(asked, report)
 
 
@@ -74,6 +80,7 @@ ROUTES = (
     Route("GET", "tenants/command", command, takes=("name", "display_name"), of="tenants"),
     Route("POST", "tenants/{name}/archive", archive, of="tenants"),
     Route("POST", "tenants/{name}/unarchive", unarchive, of="tenants"),
+    Route("GET", "goes-on", still, opens=False),
     Route("GET", "settings", settings),
     Route("POST", "settings/words", set_words, takes=("words", "base")),
     Route("POST", "settings/undo", undo, takes=("run_id",)),

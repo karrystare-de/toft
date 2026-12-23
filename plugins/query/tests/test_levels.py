@@ -8,10 +8,10 @@ import json
 import pytest
 
 from toft.contracts import Status
-from toft.testing import add_profile, inline_session
+from toft.testing import add_profile, inline_session, tenant_command
 from toft_query.catalog import MIGRATIONS, QueryCatalog
 
-from .conftest import MODULES, ORDERS, folder, names, ok, refused, save, tenant_command
+from .conftest import MODULES, ORDERS, folder, names, ok, refused, save
 
 VERBS = ("fetch_one", "fetch_all", "fetch_many")
 

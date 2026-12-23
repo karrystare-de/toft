@@ -7,7 +7,7 @@ import sqlite3
 import stat
 import sys
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -17,11 +17,12 @@ import pytest
 
 from toft import modules
 from toft.contracts import ExecutionResult, Issue, Status
-from toft.core.errors import ErrorCategory
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import TENANT_NAME_RULE
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.tenants import MODULE
+from toft.tenants.configs import TenantConfig
 
 
 def ok(result: ExecutionResult) -> Mapping[str, Any]:
@@ -260,6 +261,39 @@ def test_archiving_says_that_the_secrets_stay_in_the_keyring(tenants, create):
     assert "toft --tenant acme vault archive PROFILE" in warned.hint
     assert tenants.dispatch("tenant.archive", name="acme").warnings == ()  # it was done before
     assert tenants.dispatch("tenant.unarchive", name="acme").warnings == ()
+
+
+def archived(name: str, goes_on: Callable[[str], Mapping[str, int]]) -> ExecutionResult:
+    """`tenant.archive` where `goes_on` says what still goes on in the tenant."""
+    with Dispatcher(None, {"tenant": TenantConfig(goes_on=goes_on)}, NullRunStore()) as d:
+        d.register(MODULE)
+        return d.dispatch("tenant.archive", name=name)
+
+
+def test_archiving_says_what_still_runs_and_which_jobs_wait(create):
+    create("acme", "beta")
+    done = archived("acme", lambda name: {"running": 2, "waiting": 1})
+    assert (ok(done)["running"], ok(done)["waiting"]) == (2, 1)
+    go_on, wait, secrets = done.warnings
+    assert (go_on.code, wait.code, secrets.code) == ("RUNS_GO_ON", "JOBS_WAIT", "SECRETS_STAY")
+    assert go_on.message == "2 runs still go on in acme, to the end"
+    assert "toft --tenant acme runs list --status running" in go_on.hint
+    assert wait.message.startswith("1 job has ended and waits to be collected: it stays until")
+    assert "toft tenant unarchive acme" in wait.hint
+    quiet = archived("beta", lambda name: {"running": 0, "waiting": 0})
+    assert [w.code for w in quiet.warnings] == ["SECRETS_STAY"]
+
+
+def test_a_tenant_is_archived_though_what_runs_in_it_can_t_be_read(create):
+    create("acme")
+
+    def broken(name: str) -> Mapping[str, int]:
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "the runs are busy", "Wait.")
+
+    done = archived("acme", broken)
+    assert ok(done)["status"] == "archived" and "running" not in ok(done)
+    said = done.warnings[0]
+    assert (said.code, said.hint) == ("RUNS_GO_ON", "Wait.") and "CATALOG_BUSY" in said.message
 
 
 def test_the_tenant_commands_are_a_managing_module():

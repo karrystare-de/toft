@@ -11,9 +11,9 @@ import pytest
 
 from toft.contracts import ExecutionResult, Status
 from toft.core.tenant import TenantContext, toft_home
-from toft.testing import inline_session
+from toft.testing import inline_session, tenant_command
 
-from .conftest import MODULES, files, folder, names, ok, refused, save, tenant_command
+from .conftest import MODULES, files, folder, names, ok, refused, save
 
 REPAIR = "toft query doctor --repair"
 STALE = "SEARCH_INDEX_STALE"

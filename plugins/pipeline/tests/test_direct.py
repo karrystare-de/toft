@@ -25,13 +25,13 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Dispatcher
 from toft.session import operations
-from toft.testing import ctrl_c
+from toft.testing import ctrl_c, tenant_command
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import Step
 from toft_pipeline.facade import PipelineFacade
 from toft_pipeline.ops import OPS, Check, Op, OpKind, register
 
-from .conftest import real_session, tenant_command
+from .conftest import real_session
 from .running import orders, run_over
 
 NAN = math.nan

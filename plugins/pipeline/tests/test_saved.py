@@ -18,12 +18,12 @@ from toft.artifacts.catalog import ArtifactCatalog
 from toft.core.errors import ErrorCategory
 from toft.core.names import ROW_NAME_RULE
 from toft.core.tenant import toft_home
-from toft.testing import inline_session
+from toft.testing import inline_session, tenant_command
 from toft_pipeline.catalog import PipelineCatalog, RunRow
 from toft_pipeline.document import PipelineDocument
 from toft_pipeline.ops import OPS, Op, OpKind, register
 
-from .conftest import ok, refused, save, tenant_command
+from .conftest import ok, refused, save
 from .fakes import KeepArgs
 from .operations import document
 
