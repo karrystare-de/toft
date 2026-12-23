@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
 from itertools import starmap
 from typing import Any
 
@@ -21,8 +20,9 @@ from toft.core.arrow import holds, is_list_view, no_file_holds, retyped
 from toft.core.dsl import Compiled
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import needs
-from toft.core.rules import Verdict, evaluate
+from toft.core.rules import Verdict
 from toft.core.sql import Stoppable, ident, sandboxed, sql_error
+from toft_pipeline._common import views
 from toft_pipeline.ops import Check, Input
 from toft_pipeline.types.duckdb import engine
 
@@ -51,15 +51,15 @@ _MORE_MEMORY = (
 
 @contextmanager
 def opened(tables: Sequence[pa.Table], *, memory_bytes: int, threads: int) -> Iterator[Tables]:
-    """`tables` as the views a step's SELECT reads: `input` when there is one, else `input_1`,
-    `input_2` and so on. DuckDB is closed when the block ends."""
+    """`tables` as the views a step's SELECT reads, called as `views` says. DuckDB is
+    closed when the block ends."""
     with needs("duckdb", "a direct function cannot run", engine.IN_MAIN_OR_A_RUNTIME):
         import duckdb
     limits = {
         **engine.limited(memory_bytes, threads),
         "arrow_lossless_conversion": "true",  # else a UUID and JSON come out as plain text
     }
-    names = ["input"] if len(tables) == 1 else [f"input_{n}" for n in range(1, len(tables) + 1)]
+    names = views(len(tables))
     with closing(sandboxed(lambda: duckdb.connect(config=limits), None)) as con:
         yield Tables(con, dict(zip(names, map(read_back, tables), strict=True)))
 
@@ -70,7 +70,6 @@ class Tables:
 
     def __init__(self, con: Stoppable[Any], tables: Mapping[str, pa.Table]) -> None:
         self._con = con
-        self._views = tuple(tables)
         self.inputs = tuple(starmap(self._register, tables.items()))  # as the op is told of them
 
     def _register(self, view: str, table: pa.Table) -> Input:
@@ -101,7 +100,7 @@ class Tables:
         """The rows of a step's SELECT, which is read as a run reads it (`engine.columns_of`)."""
         import duckdb
 
-        engine.columns_of(self._con, query.sql)
+        engine.columns_of(self._con, query)
         try:
             rows = self._con.run(lambda db: _read_all(db, query.sql))
         except (duckdb.Error, pa.ArrowException, OSError) as exc:
@@ -113,7 +112,7 @@ class Tables:
                     "Give each key of a map one value, or leave the column out. DuckDB takes "
                     "such a map from a file alone, as in a pipeline.",
                 ) from None
-            error = sql_error(exc, query.sql)
+            error = sql_error(exc, query.sql, raises=query.raises)
             if "Out of Memory Error" in str(exc) or isinstance(exc, duckdb.OutOfMemoryException):
                 error.hint = _MORE_MEMORY
             raise error from None
@@ -122,8 +121,7 @@ class Tables:
 
     def verdicts(self, check: Check) -> list[Verdict]:
         """Whether the one table keeps each of the check's rules."""
-        (view,) = self._views
-        return evaluate(self._con, view, check.rules, datetime.now(UTC), sample=check.sample)
+        return engine.verdicts(self._con, check)
 
 
 # -- what a file makes of a column -------------------------------------------------------------

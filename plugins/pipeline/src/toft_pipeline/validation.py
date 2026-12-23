@@ -29,7 +29,16 @@ from toft.core.names import SEGMENT_HINT, is_segment
 from toft.core.params import Params, is_option_block
 from toft.core.params import parse as parse_params
 from toft.core.redact import holds_unmistakable_credential
-from toft_pipeline._common import MAX_DOCUMENT_BYTES, entries, inside, is_name, refused, too_big
+from toft_pipeline._common import (
+    MAX_DOCUMENT_BYTES,
+    entries,
+    inside,
+    is_name,
+    place_of,
+    refused,
+    too_big,
+    views,
+)
 from toft_pipeline.ops import BANNED_ARGS, OPS, OVERRIDES, Columns, Op, OpKind, names_given
 
 if TYPE_CHECKING:
@@ -83,8 +92,7 @@ def expressions(op: Op, args: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
             yield f"`{name}`", value
         elif value is not None:
             for n, (key, text) in enumerate(entries(value), 1):
-                named = key is not None and is_name(key)
-                yield f"`{name}`, {f'`{key}`' if named else f'entry {n}'}", text
+                yield place_of(name, n, key), text
 
 
 def validate(document: PipelineDocument) -> None:
@@ -179,6 +187,7 @@ class _StepValidator:
         """The columns of the step's output, from its inputs' columns, once nothing in the
         step is refused."""
         self._refuse_input_count(len(inputs))
+        self._refuse_hidden_input()
         self._refuse_banned()
         args = self._read_args()
         self._refuse_credentials()
@@ -213,6 +222,18 @@ class _StepValidator:
             f"it takes {takes(self.op)}, and has {count:,}",
             "`inputs` lists the ids of the steps whose rows it takes.",
         )
+
+    def _refuse_hidden_input(self) -> None:
+        """Refuse an input whose id is what a person's SQL calls another one by its place: the
+        same SQL would read other rows here than in a direct function."""
+        by_place = [] if self.op.sql is None else views(len(self.step.inputs))
+        for n, step in enumerate(self.step.inputs):
+            if step in by_place and by_place.index(step) != n:
+                raise self._refused(
+                    f"its input {n + 1} is the step `{step}`, and that is what its SQL calls "
+                    f"input {by_place.index(step) + 1}",
+                    f"Give the step `{step}` another id.",
+                )
 
     def _read_args(self) -> Params:
         """The step's args as its op declares them; what is wrong with them all at once."""

@@ -3,8 +3,9 @@
 Each step's rows are a Parquet file, `<step-id>.parquet`, in the run's temp scope; memory holds
 only what a later step needs to know of it (`_Output`). A source brings its rows in through its
 own operation, which streams them into the file (`fetch_all`'s `to_parquet`); an SQL step's
-file is written by DuckDB as it reads its inputs' files, and no others; and a write gives the file
-to `dataset.write`. All of it are children of the one call that runs the pipeline, so a run in
+file is written by DuckDB as it reads its inputs' files, and no others; a check tests its input's
+file with a DuckDB like it, and hands the file on; and a write gives it to `dataset.write`. All that
+is another module's are children of the one call that runs the pipeline, so a run in
 main is one dispatch and one recorded run, with what its steps ran recorded under it. Each is a
 call the run's plan named (`toft_pipeline.plan`): the plan and the run make it with the same
 code, and one the plan did not name is refused.
@@ -14,8 +15,8 @@ scope then discarded, so a run leaves nothing but what it wrote to a lake. Write
 tables are not one transaction: those before a failure stay, and the error says which.
 
 No report, warning or error holds a variable's value, a literal of an expression or a source's
-credential. A dry run's sample rows, and the rows a contract found wrong, are in the report
-only, under `samples` and `verdicts`: the operation that gives it keeps those out of run
+credential. A dry run's sample rows, and the rows a check or a contract found wrong, are in the
+report only, under `samples` and `verdicts`: the operation that gives it keeps those out of run
 history (`history_keys`), and the outcome's level is the strictest of what the report shows.
 
 Light: DuckDB is imported by `types/duckdb`, when a run starts."""
@@ -32,6 +33,7 @@ from toft.contracts import ExecutionResult, Issue, Status, json_value
 from toft.core.classification import Classification, strictest
 from toft.core.errors import HandlerError
 from toft.core.interrupts import committed, finishes, interruptible, unbroken
+from toft.core.rules import RuleNotRun
 from toft.core.sql import ident
 from toft.dispatch.calls import own_temp
 from toft.dispatch.dispatcher import unexpected_error
@@ -40,6 +42,7 @@ from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.ops import Call, Input, OpKind, StepFile, file_name
 from toft_pipeline.plan import Ready, Runnable
+from toft_pipeline.steps.joining import LOOKUP_MISSING
 
 if TYPE_CHECKING:
     from toft_pipeline.types.duckdb.engine import StepFiles
@@ -70,8 +73,8 @@ def run_pipeline(
     seconds, findings and error), `failed` (the id of the first step that failed), `variables`
     (each one's name and kind), `writes` (`report.Write`: each one's step, table, version and
     rows), `samples` (in a dry run the first rows of each step, by its id) and `verdicts` (all
-    that a write's contract said, each with its `step` and `first_rows`). Only the last two
-    hold rows."""
+    that a check or a write's contract said, each with its `step` and `first_rows`). Only the
+    last two hold rows."""
     config: PipelineConfig = context.config
     from toft_pipeline.types.duckdb import engine
 
@@ -98,7 +101,7 @@ class _Output:
 @dataclass(frozen=True)
 class _Ran:
     """How a step went. `output` is what the steps after it take, None when it has none;
-    `count` the rows its line gives; `verdicts` all that its contract said; `wrote` its write,
+    `count` the rows its line gives; `verdicts` all that its rules said; `wrote` its write,
     when that was committed, and `error` why it failed, which can be both."""
 
     output: _Output | None = None
@@ -179,9 +182,10 @@ class _Run:
         failure ends here, whatever it is, as the report must still say what was written before
         it. Ctrl-C goes on: the run is recorded cancelled, with its writes under it.
 
-        A dry run is for finding all that is wrong, so it goes on after a write that is refused,
-        whatever refused it: that changed no table, and the steps after it take the rows it was
-        given. After any other step that fails there are no rows to go on with."""
+        A dry run is for finding all that is wrong, so it goes on after a check that rows break
+        and after a write that is refused, whatever refused it: that changed no table, and the
+        steps after it take the rows it was given. After any other step that fails there are no
+        rows to go on with."""
         start = time.perf_counter()
         inputs = [self.outputs[i] for i in ready.step.inputs]
         # the operation that writes is stopped by itself, and what it answers must not be lost
@@ -268,12 +272,47 @@ class _Run:
             Input(ident(name), given.columns)
             for name, given in zip(ready.step.inputs, inputs, strict=True)
         )
-        query, file = ready.op.select(ready.args, views, self.asked.kinds), file_name(ready.id)
-        count = self.db.make(query, self.values, file, ready.step.inputs)
+        file = file_name(ready.id)
+
+        def make(args: Any) -> int:
+            query = ready.op.select(args, views, self.asked.kinds)
+            return self.db.make(query, self.values, file, ready.step.inputs)
+
+        try:
+            count = make(ready.args)
+        except HandlerError as exc:
+            # in a dry run the table to look in may be cut before the key that is missing
+            cut = inputs[1].first_rows if len(inputs) > 1 else None
+            if exc.code != LOOKUP_MISSING or cut is None:
+                raise
+            count = make(dataclasses.replace(ready.args, on_missing="null"))
+            self.warnings.append(report.of_step(report.not_looked_up(cut), ready.name, None))
         columns = self.db.show(ready.id, file)
+        if ready.op.name == "join" and count > sum(given.count for given in inputs):
+            multiplied = report.rows_multiplied(count, [given.count for given in inputs])
+            self.warnings.append(report.of_step(multiplied, ready.name, None))
         first_rows = next((given.first_rows for given in inputs if given.first_rows), None)
         rows = ready.rows([given.file for given in inputs])
         return _Ran(_Output(rows, columns, count, first_rows), count)
+
+    def _check(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
+        """A check: whether its input's rows keep its rules. They go on as they are, unless a rule
+        of level error is broken."""
+        assert ready.op.check is not None
+        (given,) = inputs
+        if ready.op.columns is not None:
+            ready.op.columns(ready.args, (frozenset(given.columns),))
+        try:
+            found = self.db.verdicts(ready.op.check(ready.args), ready.step.inputs)
+        except RuleNotRun as exc:
+            raise report.rule_not_run(exc) from None
+        self.warnings += [
+            report.of_step(issue, ready.name, given.first_rows)
+            for issue in report.check_warnings(found)
+        ]
+        output = dataclasses.replace(given, columns=self.db.show(ready.id, given.file.name))
+        verdicts = [verdict.to_dict() for verdict in found]
+        return _Ran(output, given.count, verdicts, error=report.check_failed(found))
 
     def _write(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
         """A write: its input's file, through the operation every other write goes through. The
@@ -311,5 +350,6 @@ class _Run:
 _RUNNERS: Mapping[OpKind, Callable[[_Run, Runnable, Sequence[_Output]], _Ran]] = {
     OpKind.SOURCE: _Run._read,
     OpKind.SQL: _Run._select,
+    OpKind.CHECK: _Run._check,
     OpKind.WRITE: _Run._write,
 }

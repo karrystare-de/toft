@@ -16,6 +16,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future
+from dataclasses import dataclass
 from pathlib import Path
 from queue import SimpleQueue
 from typing import Any, Protocol
@@ -40,6 +41,12 @@ _STREAM_KIND = re.compile("(" + "|".join(map(re.escape, STREAM_ERROR_KINDS)) + "
 _WRONG_VALUE = frozenset({"conversion", "invalidinput", "outofrange"})
 _NO_ROOM = frozenset({"outofmemory", "io"})
 
+# how DuckDB says that `+ - * /` have no such types on their sides, and that a product of two
+# decimals would need more digits after the point than a decimal has
+_NO_CALCULATION = re.compile(r"""(?:argument types '|function call ")[-+*/]\(""")
+_TOO_FINE = "Needed scale "
+NUMBER_OVERFLOW = "NUMBER_OVERFLOW"
+
 _JSON_PATH = re.compile(r"(JSON path error)\b.*", re.DOTALL)
 # How SQL writes a text or a long number, and what is passed over to find one: a comment, a
 # name in quotes. One that is left open goes on to the end.
@@ -62,7 +69,7 @@ _ONE_SELECT = (
 # DuckDB parses a PIVOT whose values it must find first as several statements (MULTI)
 _LIST_THE_VALUES = (
     "A PIVOT without IN (...) runs as more than one statement: list its values, as in "
-    "PIVOT sales.orders ON status IN ('open', 'paid') USING count(*). "
+    "PIVOT sales.orders ON status IN ('open' AS open, 'paid' AS paid) USING count(*). "
 )
 
 
@@ -114,6 +121,9 @@ _CHANGES_NOTHING = (
 )
 
 
+_END = re.compile(r"[;\s]+$")
+
+
 def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> None:
     """Refuse anything but exactly one SELECT, with `code` (the caller's: READ_ONLY_SQL for
     a fetch, INVALID_RULES for a rule). Blank SQL is refused before it is parsed; a parse
@@ -143,10 +153,46 @@ def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> No
     raise HandlerError(ErrorCategory.INVALID_INPUT, code, why, hint)
 
 
-def _refuse_changes(con: Statements, sql: str, code: str) -> None:
-    """Refuse a SELECT that holds a part no SELECT is made of (a WITH whose body inserts,
-    updates or deletes), from the query as DuckDB serializes it; and one DuckDB cannot
-    serialize, as nothing then shows it changes nothing."""
+def without_end(sql: str) -> str:
+    """`sql` without the `;` and the white space a person ends it with: toft puts brackets round
+    a query, and none holds a `;`."""
+    return _END.sub("", sql)
+
+
+def names_written(con: Statements, sql: str) -> frozenset[str]:
+    """Every name that `sql`, which `single_select` let through, writes itself, folded: a column's,
+    an alias, a table's, a function's; and none of its constants. A column of its result called
+    otherwise has a name DuckDB made up, from the expression with the literals in it."""
+    return frozenset(name.casefold() for name in _names(_serialized(con, sql)))
+
+
+def _names(tree: Any) -> Iterator[str]:
+    for part in _each(tree, into=_names_in):
+        if isinstance(part, str):
+            yield part
+
+
+def _names_in(part: dict[str, Any]) -> Iterable[Any]:
+    return [part.get("alias")] if part.get("class") == "CONSTANT" else part.values()
+
+
+def _each(
+    tree: Any, into: Callable[[dict[str, Any]], Iterable[Any]] = dict.values
+) -> Iterator[Any]:
+    """Every part of a serialized query, in no set order; of a mapping, those that `into` gives. No
+    recursion: a sum of 300 terms is as many deep."""
+    left = [tree]
+    while left:
+        part = left.pop()
+        yield part
+        if isinstance(part, dict):
+            left += into(part)
+        elif isinstance(part, list):
+            left += part
+
+
+def _serialized(con: Statements, sql: str) -> dict[str, Any]:
+    """`sql` as DuckDB serializes it, with a true `error` when it can't."""
     try:
         # read to its end: DuckDB 2 refuses other work on a connection whose last result is
         # not, and the caller's query runs on it next (a fetch's, unwrapped)
@@ -155,7 +201,22 @@ def _refuse_changes(con: Statements, sql: str, code: str) -> None:
         raise
     except Exception as exc:  # the driver's boundary: core cannot name its classes
         raise sql_error(exc, sql) from None
-    tree = json.loads(rows[0][0]) if rows else {"error": True}
+    try:
+        return json.loads(rows[0][0]) if rows else {"error": True}
+    except RecursionError:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            SQL_ERROR,
+            "the query is nested too deeply to read",
+            "Write it with fewer nested calls, brackets and terms, such as in two queries.",
+        ) from None
+
+
+def _refuse_changes(con: Statements, sql: str, code: str) -> None:
+    """Refuse a SELECT that holds a part no SELECT is made of (a WITH whose body inserts,
+    updates or deletes), from the query as DuckDB serializes it; and one DuckDB cannot
+    serialize, as nothing then shows it changes nothing."""
+    tree = _serialized(con, sql)
     if tree.get("error", True):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
@@ -178,32 +239,64 @@ def _refuse_changes(con: Statements, sql: str, code: str) -> None:
 def _parts(tree: Any) -> Iterator[str]:
     """Every query part's kind (`SELECT_NODE`, `INSERT_QUERY_NODE`, ...) anywhere in the
     serialized query: a subquery's and a CTE's too."""
-    if isinstance(tree, dict):
-        kind = tree.get("type")
+    for part in _each(tree):
+        kind = part.get("type") if isinstance(part, dict) else None
         if isinstance(kind, str) and kind.endswith("_NODE"):
             yield kind
-        for value in tree.values():
-            yield from _parts(value)
-    elif isinstance(tree, list):
-        for value in tree:
-            yield from _parts(value)
 
 
-def sql_error(exc: BaseException, sql: str, bound: Iterable[Any] = ()) -> HandlerError:
+@dataclass(frozen=True)
+class RaisedError:
+    """An error that SQL of toft's own raises, where a value is one toft refuses. DuckDB gives
+    its message back word for word, so it is known again (`sql_error`): it is toft's, and holds
+    no value. SQL that a person wrote may raise any text, so nothing it raises is one of these."""
+
+    code: str
+    message: str
+    hint: str
+
+    @property
+    def sql(self) -> str:
+        """The call that raises it, for a branch of a CASE."""
+        return f"error({literal(self.message)})"
+
+
+def sql_error(
+    exc: BaseException, sql: str, bound: Iterable[Any] = (), raises: Iterable[RaisedError] = ()
+) -> HandlerError:
     """The DuckDB error of `sql`, run with the values `bound`, as a HandlerError that is safe
-    to keep in run history. Errors about the SQL text and the schema keep DuckDB's words,
+    to keep in run history. One of `raises`, which `sql` raises itself, is that error, in its
+    own words. Errors about the SQL text and the schema keep DuckDB's words,
     without the query excerpt and what they repeat of its texts and values
     (`without_literals`); the sandbox's refusal is SQL_SANDBOX_REFUSED; any other error names
     its type only, because DuckDB puts row values in conversion, constraint and range errors. A
     failure while a result streams comes as Arrow's OSError: it names DuckDB's kind instead,
     when that is on the allowlist."""
     kind = type(exc).__name__
+    words = str(exc)
+    for raised in raises:
+        if words == f"Invalid Input Error: {raised.message}":
+            return HandlerError(
+                ErrorCategory.INVALID_INPUT, raised.code, raised.message, raised.hint
+            )
     if kind in SQL_TEXT_ERRORS:
+        hint = calculation_hint(words)
+        if hint is not None:  # every type `+` takes, a line each, says less than the hint
+            words = words.partition("\n\tCandidate functions:")[0]
         return HandlerError(
             ErrorCategory.INVALID_INPUT,
             SQL_ERROR,
-            without_literals(_words(str(exc)), sql, bound) or kind,
-            "Fix the query and run it again: the message says what DuckDB could not read.",
+            without_literals(_words(words), sql, bound) or kind,
+            hint or "Fix the query and run it again: the message says what DuckDB could not read.",
+        )
+    if _TOO_FINE in words:
+        return HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            NUMBER_OVERFLOW,
+            "a product of two decimals would have more digits after the point than the 38 a "
+            "decimal holds",
+            "Cast one of them to a decimal with fewer digits after the point first, or to a "
+            "double.",
         )
     if kind == SANDBOX_ERROR:
         return HandlerError(
@@ -219,6 +312,18 @@ def sql_error(exc: BaseException, sql: str, bound: Iterable[Any] = ()) -> Handle
         f"the query failed ({_stream_kind(exc) or kind}); DuckDB's message is not kept, as it "
         "can hold row values",
         _hint_of(_stream_kind(exc) or kind),
+    )
+
+
+def calculation_hint(words: str) -> str | None:
+    """What to do when DuckDB's `words` are that `+ - * /` don't take the types they were given;
+    None when they say something else."""
+    if _NO_CALCULATION.search(words) is None:
+        return None
+    return (
+        "A calculation takes numbers, or a date and an INTEGER number of days. Cast text to a "
+        "number first, and a BIGINT of days to an INTEGER; join text with concat, move a "
+        "timestamp with date_add, and count a condition with a case that gives 1 or 0."
     )
 
 
