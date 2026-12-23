@@ -106,9 +106,10 @@ class ArtifactsHandler(Handler):
         assert levels.own is not None  # a change opens it with `for_tenant`
         return levels.own
 
-    def changeable(self, levels: Levels, ref: str) -> Found:
-        """The artifact `ref` names, refused when it is personal's read from a tenant."""
-        found = levels.resolve(ref)
+    def changeable(self, levels: Levels, ref: str, type_: str | None = None) -> Found:
+        """The artifact `ref` names (of `type_` alone, when one is given), refused when it is
+        personal's read from a tenant."""
+        found = levels.resolve(ref, type_)
         found.refuse_change(self.name)
         return found
 

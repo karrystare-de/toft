@@ -103,6 +103,10 @@ class LinkParams(Params):
             "complete": "artifact",
         }
     )
+    source_type: str | None = field(
+        default=None,
+        metadata={"help": "The type of the source, when two types have an artifact of its name."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -242,12 +246,13 @@ class Link(Change):
         written leaves it broken, as one that goes later does."""
         if not params.target.startswith(RUN) or params.type == "supersedes":
             return params
-        self.changeable(levels, params.source)  # it is refused before the target is
+        # the source is refused before the target is
+        self.changeable(levels, params.source, params.source_type)
         run = self.context.dispatch("runs.show", run_id=params.target[len(RUN) :])
         return replace(params, target=RUN + str(run.report["run_id"]))
 
     def run(self, levels: Levels, p: LinkParams, r: Request) -> Report:
-        source = self.changeable(levels, p.source)
+        source = self.changeable(levels, p.source, p.source_type)
         target = self.target(levels, p)
         if target == source.ref:
             raise self_link(

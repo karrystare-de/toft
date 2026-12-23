@@ -180,3 +180,12 @@ def test_a_declared_dict_column_is_compact_json_text_in_arrow():
     assert rows[0]["key"] == {"id": 7, "region": "EU"}
     empty = wrap(result({"mismatches": []}), declared).to_arrow()
     assert empty.schema == table.schema and empty.num_rows == 0
+
+
+def test_a_list_of_records_in_a_dict_column_is_json_text_in_arrow_too():
+    """A `list` column is one of text, which a run's steps are not."""
+    declared = {"runs": {"id": str, "steps": dict}}
+    given = {"runs": [{"id": "r1", "steps": [{"id": "s1", "rows": 3}]}, {"id": "r2", "steps": []}]}
+    runs = wrap(result(given), declared)
+    assert runs.to_arrow().column("steps").to_pylist() == ['[{"id":"s1","rows":3}]', "[]"]
+    assert runs[0]["steps"] == [{"id": "s1", "rows": 3}]

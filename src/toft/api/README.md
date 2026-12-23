@@ -92,7 +92,8 @@ declared table is `Rows` of its own (`g.nodes`, `g.links`), shown below the item
 keys, and its `to_arrow()` has those columns and types even with no row, or no value in a
 column. A column declared `list` is a list of text; one declared `dict`, whose keys a call
 chooses (a reconcile's `key`, `{"id": 7}`), is compact JSON text in Arrow
-(`'{"id":7}'`) and stays a mapping in the rows. Such an item makes no single row, so its
+(`'{"id":7}'`) and stays a mapping in the rows; a list of records (the steps of each of a
+pipeline's runs) is declared `dict` too. Such an item makes no single row, so its
 own `to_arrow()` and `to_pandas()` are `RESULT_HAS_TABLES`, whose hint names each table's
 (`.nodes.to_arrow()`).
 

@@ -283,8 +283,9 @@ class _StepValidator:
 
     def _refuse_expression(self, text: str, columns: Columns) -> None:
         """Refuse `text` unless DuckDB SQL can be made from it. With `columns` not known yet,
-        any name is taken for a column, and the rest is read all the same."""
-        expression = parse(text)
+        any name is taken for a column, and the rest is read all the same. A lookup it names
+        need not be there yet: each run reads it."""
+        expression = parse(text, lookups=True)
         for name in expression.variables:
             if name not in self.kinds:
                 near = did_you_mean(name, self.kinds)

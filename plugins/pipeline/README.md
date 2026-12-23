@@ -12,7 +12,17 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 
 ## Operations
 
-None yet.
+| Operation | Runs in | Tier | Help |
+|---|---|---|---|
+| `pipeline.diff` | main | S0 | Compare two revisions of a pipeline: what changed in its document from A to B. |
+| `pipeline.list` | main | S0 | List the pipelines by name, each with its latest revision and its last run. |
+| `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, once it is fit to run. |
+| `pipeline.record_run` | main | S0 | Write in the run index how a run ended, once. |
+| `pipeline.rename` | main | S1 | Give a pipeline another name; its revisions, runs, tags and links stay with it. |
+| `pipeline.run` | main | S1 | Run a saved pipeline: each step in order, as one recorded run. |
+| `pipeline.runs` | main | S0 | List a pipeline's real runs, the newest first, each with what its steps did and wrote. |
+| `pipeline.save` | main | S1 | Keep a pipeline's document: a new pipeline, or a new revision of the one of its name. |
+| `pipeline.show` | main | S0 | Show a pipeline: its steps, what each takes and does, its variables and its revisions. |
 
 ## Features
 
@@ -27,10 +37,9 @@ None yet.
 ## Notes
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-**So far.** The plugin is installed with main and registered in every session: `toft.pipeline`
-has the direct functions and `Pipeline`, with the steps below.
-The operations are not made yet, so `p.save()`, `p.run()`, `p.dry_run()` and
-`toft.pipeline.load()` fail with an `AttributeError` until they are.
+**So far** a pipeline has the steps below; sources other than a lake, and a pipeline's other
+kinds of step, come with the next releases of this plugin. It is installed with main, and its
+operations are in every session.
 
 **Direct functions.** Every op is a function in `toft.pipeline` that takes an Arrow table and
 returns one:
@@ -115,8 +124,8 @@ refused, and nothing is overwritten that you didn't name.
 | `drop` | `columns` | Leaves these out. |
 | `rename` | `columns` | Gives columns other names, as `{old: new}`. All change at once, so two may swap theirs. |
 | `reorder` | `columns` | Puts these first; the others follow as they stood. |
-| `map` | `columns`, `keep` | Makes columns from expressions, `{name: expression}`, and leaves out the others but those in `keep`. |
-| `add` | `columns` | Adds columns made from expressions after the others. One that has the name of a column takes its place. An expression reads the input's columns, not another one made in the same step. |
+| `map` | `columns`, `keep` | Makes columns from expressions, `{name: expression}`, and leaves out the others but those in `keep`. The new ones come in the order of their names, as a saved pipeline keeps no other for a mapping: `select` after it gives another. |
+| `add` | `columns` | Adds columns made from expressions after the others, in the order of their names. One that has the name of a column takes its place. An expression reads the input's columns, not another one made in the same step. |
 | `cast` | `columns`, `on_error` | Gives columns another type: `varchar`, `integer`, `bigint`, `double`, `boolean`, `date`, `timestamp` or `decimal(p,s)`. A value that can't be made the type fails the step (`CAST_FAILED`), or is null with `on_error="null"`; the error names the column and never the value. A number with more places than its type has is rounded, half away from zero: 2.5 is 3 as an `integer`, whether a text, a decimal or a DOUBLE held it. A moment with an offset or a time zone is taken in UTC, from a text too (`2026-03-01T23:30:00-05:00`), and keeps six digits of a second. A text that says anything else beside a moment, as `11:30 PM` does, is none. The `cast()` of an expression is DuckDB's own: it drops an offset and a `PM`. |
 
 ```pycon
@@ -288,8 +297,9 @@ big = p.filter(orders, "amount >= 3")
 p.write(big, "sales.big")
 ```
 
-`p.dry_run()` runs every step on the first rows of each source and writes nothing. In a notebook
-the report shows its steps as a table:
+`p.dry_run()` runs every step on the first rows of each source and writes nothing. It works
+before the pipeline is saved, and keeps nothing of it. In a notebook the report shows its steps
+as a table:
 
 ```python
 report = p.dry_run()
@@ -328,9 +338,11 @@ again = toft.pipeline.load("big_orders")  # in another notebook, or with rev=1
   `p.description`, `p.vars` and `p.runtime` are set in the same way, and nothing else is.
 - **Variables** are given with the pipeline: `pl.Pipeline("x", vars={"since": None})`, null for
   one that is given as it runs, `p.run(since="2026-03-01")`. A run takes no other name: rows and
-  a dry run are `p.dry_run(rows=100)`'s.
+  a dry run are `p.dry_run(rows=100, vars={"since": "2026-03-01"})`'s.
 - **`p.run()` runs a saved revision, never a draft.** After a change it is refused until
-  `p.save()`. `p.dry_run()` takes the draft as it is.
+  `p.save()`. `p.dry_run()` takes the draft as it is. It runs the revision `p` was saved or
+  loaded as, whatever was saved since, and when the name is another pipeline's by now it is
+  refused (`PIPELINE_RENAMED`).
 - **`print(p)`** shows its steps and what each takes, and none of their args. A notebook shows the
   same as a table when `p`, or a chain, is the last line of a cell.
 
@@ -403,10 +415,60 @@ True
 - **Limits.** At most 4 MiB of JSON, nested 100 deep with the document itself. Keep data in a
   lake table or a file, and name that.
 
-**Saved pipelines.** `toft_pipeline.saved.SavedPipelines(self.context)` is what the
-operations call: `save`, `load`, `listing`, `show`, `diff` and `rename`. A saved pipeline is
-rows in the level's `catalogs/pipeline.sqlite` and an artifact of type `pipeline`, with no
-folder and no file.
+**From the command line,** and as `toft.pipeline.<name>(...)` in Python:
+
+```sh
+toft pipeline list                                  # each with its last run
+toft pipeline show big_orders                       # its steps, their args, its variables
+toft pipeline run big_orders --dry-run --rows 100   # what each step gives; writes nothing
+toft pipeline run big_orders --var since=2026-03-01
+toft pipeline run @last                             # the one saved, renamed or run last
+toft pipeline runs big_orders                       # its runs, with what each step did
+toft pipeline diff big_orders 1 2                   # what changed between two revisions
+toft pipeline rename big_orders large_orders
+toft runtimes explain pipeline.run large_orders     # what a run would do
+```
+
+Names, `--rev` and the variables of `--var` complete on Tab, and every command takes `--json`.
+
+**What `--var` makes of a text.** It is JSON when it reads as JSON, and text when it does not:
+
+| You type | The variable is |
+|---|---|
+| `since=2026-03-01`, `region=EU`, `note=a=b` | that text; the name ends at the first `=` |
+| `least=12`, `least=-5`, `share=2.5` | a number |
+| `code=007`, `size=1e5` | the text: as a number it would not read back the same |
+| `paid=true`, `paid=false` | true, false |
+| `flag="true"`, `least="12"`, `note="[1,2]"` | the text between the quotes |
+| `since=null` | null, with a warning (below) |
+| `note=` | the empty text |
+| `few=[1,2]` | a list, for a variable whose value in the document is a list; else it is refused |
+
+- **For the text `true`** the quotes have to reach toft: `--var 'flag="true"'` in bash and in
+  PowerShell 7, `--var 'flag=\"true\"'` in Windows PowerShell 5.1.
+- **A name given twice** has the last value. `--var '{"least": 3, "paid": true}'` gives several
+  at once.
+- **An unknown variable is refused** (`UNKNOWN_VARIABLE`) with the closest one. The error says
+  its place, and never repeats the name: it may be a value typed in the wrong place.
+- **A variable that has no value is refused** (`VARIABLE_NOT_GIVEN`), in a dry run too: null in
+  the document, and not given. A comparison with null is never true, so the run would keep no
+  rows and say nothing. One that is given as null runs, with a `NULL_VARIABLE` warning. Test for
+  it in the expression: `is_null(:since) or day >= :since`.
+
+**What is kept of a value.**
+
+- **A variable's value is kept nowhere:** not in run history, a log, an error, a preset, the
+  report or a lake table's history. History says `<1 not recorded>`, so running it again from
+  there (`toft runs rerun`) asks for the values. DuckDB's own message is left out when it could
+  repeat one.
+- **What is written in the document is kept,** as its owner saved it: a filter's
+  `status == 'paid'`, a variable's value in `vars`, a table's name, the description. `show`,
+  `load` and `diff` give it, and personal's document is read in every tenant. Run history keeps
+  the document's name, revision and sha256, and not its text. Give a value that should not be
+  kept as a variable that is null in the document.
+
+**Saved pipelines.** A saved pipeline is rows in the level's `catalogs/pipeline.sqlite` and an
+artifact of type `pipeline`, with no folder and no file.
 
 - **Revisions.** Saving validates the document and keeps its canonical JSON with its sha256,
   as the next number: 1, 2, 3. A number is never used again, even when its row was lost, as
@@ -454,13 +516,44 @@ folder and no file.
   Ctrl-C, and not when a second save fails as well. To drop the name instead, archive it:
   `toft artifacts set_status ID archived`.
 - **Levels.** From a tenant, `personal:NAME` is one of personal's, to list, load, show and
-  compare; saving or renaming it is `PERSONAL_READ_ONLY`. A tenant reads personal's catalog
-  read-only, so an older one is left out of a listing with a `CATALOG_OUTDATED` warning.
+  compare; saving or renaming it is `PERSONAL_READ_ONLY`. A tenant runs only its own pipelines,
+  so running or dry running one of personal's is `PERSONAL_NOT_COPIED`, and its hint says how to
+  take a copy: load it, set `p.name`, save it. A tenant reads personal's catalog read-only, so an
+  older one is left out of a listing with a `CATALOG_OUTDATED` warning.
 
-**Running a pipeline.** `toft_pipeline.runner.run_pipeline(self.context, request, document)` is
-what the run operation calls; `dry_run=True` and `rows=N` make it a dry run. It runs the steps
-in order, in the process it is called in. With these ops that is main: no runtime starts, and
-run history holds one run, with a child run for each read and write (`toft runs show`).
+**Running a pipeline.** `toft pipeline run NAME`, or `p.run()`, runs the steps in order, in
+main: no runtime starts. Run history holds one run, with a child run for each read and write
+(`toft runs show`).
+
+- **It does what its document names, and no more.** Main plans the run from the saved revision
+  before a step runs: each table it reads, each it writes and with which level, and each lookup.
+  The run may make those calls and no other (`NOT_GRANTED`). What is saved, renamed or set
+  meanwhile changes nothing it does. When a source's rows turn out at another level than the
+  plan had, they are not written (`LEVEL_NOT_PLANNED`): run it again.
+- **`toft runtimes explain pipeline.run`** shows that plan, by names and never values, and runs
+  nothing.
+- **What main can know is refused before the first step,** so nothing is written: a table or a
+  lake that is not there, rows too strict for the lake they go to. A step can't read a table
+  that an earlier step of the same run makes: take that step's rows as its input.
+- **`lookup('NAME')` in an expression** is a value of the lookups plugin, read as the run is
+  planned: one text, number, true or false. Its name is written in the document, never made from
+  a variable.
+- **A document's `runtime` is refused** as it runs (`RUNTIME_NOT_USED`): nothing uses it yet.
+- **An archived tenant** refuses a run and a dry run (`TENANT_ARCHIVED`).
+
+**The runs of a pipeline.** `toft pipeline runs NAME` lists its real runs, the newest first:
+the revision, how each ended, what each step did and what was written. A listing shows each
+pipeline's last run.
+
+- **Each real run is there once,** however it ends: one that its plan refused, one that fails at
+  its first step, one that is stopped. One that is going shows the steps it did so far. One whose
+  process was killed is `interrupted`.
+- **A dry run is not there.** Run history has it, with `dry_run` true. Nor is a call with a
+  mistyped name, revision or variable, which is no run of the pipeline.
+- **Each lake table it wrote is linked to the run** (`produced_by`), as soon as it is written: so
+  the link is there when a later step fails (`toft artifacts related TABLE`).
+- **What can't be written of this** is a warning (`STEPS_NOT_KEPT`, `RUN_NOT_LINKED`,
+  `END_NOT_RECORDED`), and the run goes on.
 
 This document reads `sales.orders`, keeps its big orders since a day, and replaces `sales.big`
 with them:
@@ -480,11 +573,14 @@ with them:
 }
 ```
 
-`PipelineDocument.from_json(text)` reads it. With six orders in the table, of which three are
-kept, its run gives this report:
+`toft pipeline save --document "$(cat big_orders.json)"` saves it. With six orders in the table,
+of which three are kept, its run gives this report:
 
 ```json
 {
+  "id": "01MAH9H1Q0HT1ZSQYZDK2JMQF3",
+  "rev": 1,
+  "sha256": "d4fda206eb67ad3cd25efbd5adc799acf14584636376c12612848cb9d95efdde",
   "name": "big_orders",
   "dry_run": false,
   "steps": [
@@ -512,14 +608,15 @@ kept, its run gives this report:
 
   | Key | What it holds |
   |---|---|
+  | `id`, `rev`, `sha256` | The pipeline and the revision that ran; null for a document that was never saved. |
   | `steps` | Each step that ran: how many rows it made (a write: how many it wrote), their columns with their DuckDB types, its seconds, its error, and as `findings` the contract rules its write failed: each rule's place in the contract, type, level and number of violations. |
   | `failed` | The id of the first step that failed. |
   | `writes` | Each committed write: its step, table, version and rows. In a dry run, those it would have made. |
   | `samples` | In a dry run, the first five rows of each step, by its id, with long values cut. |
   | `verdicts` | All that each write's contract said, passed or not, with the rule's name and up to `sample_rows` rows that broke it. |
 
-  Only `samples` and `verdicts` hold rows. An operation that gives this report leaves those two
-  out of run history (`history_keys`); it may keep `steps` and `writes`.
+  Only `samples` and `verdicts` hold rows, and neither is kept: run history has the revision and
+  what failed, and `toft pipeline runs` has `steps` (without their columns) and `writes`.
 - **A dry run** reads at most `rows` rows of each source (`dry_run_rows` by default, 1000), runs
   every step, tests each target's contract, and writes nothing. A step that reads a table the
   same pipeline writes sees it as it was.
@@ -533,8 +630,9 @@ kept, its run gives this report:
     other columns, no such lake. The write changed nothing, and the steps after it take the rows
     it was given. So one dry run finds every such fault, and it ends as failed.
 - **Levels.** A step's rows are as strict as its strictest input, and so is the report. A write
-  into a lake below them is `CLASSIFICATION_BLOCKED`, before a row is written. No pipeline can
-  override that yet: write to a lake that holds that level.
+  into a lake below them is `CLASSIFICATION_BLOCKED`, before a row is read. Write to a lake that
+  holds that level, or let this one run do it: `--allow-classification restricted`, or
+  `p.run(allow_classification="restricted")`. No saved pipeline can say so for itself.
 - **When a step fails,** the steps after it don't run. The error starts with the step
   (``step `big` (filter): ...``), and its hint lists what was written before it. Those writes
   stay: there is no transaction over several tables. A write can fail after its commit, when the
@@ -545,7 +643,7 @@ kept, its run gives this report:
   cancelled, with its writes under it. More presses wait while the run removes its files; one
   that comes 10 s after the first stops that too, and the files then stay until the session
   closes. The files of a killed process go when the next session opens.
-- **Refused before a row is read:** a document that does not validate, a list variable
+- **Refused before a row is read,** too: a document that does not validate, a list variable
   (`LIST_VARIABLE_NOT_RUNNABLE`), and a step this toft can save and not run
   (`STEP_NOT_RUNNABLE`). Two columns of one name, in any case, are `DUPLICATE_COLUMNS` when
   their step runs, in what a source gives too.
@@ -586,6 +684,10 @@ don't compress: those that do hold less, and say little. Each line is three runs
   took 8 s so, and a join 10 s.
 - **When it isn't enough** the step fails with `SQL_ERROR` and a hint to read fewer or narrower
   columns, to raise `memory_bytes` or to lower `threads`.
+- **What memory does not hold goes to files** in the run's temp folder. On Windows another
+  program can hold one open as DuckDB deletes it, a virus scanner for one, and DuckDB then fails
+  the query. The step is run again, twice at most; after that it is `SPILL_FILE_IN_USE`. Have
+  the scanner leave out toft's temp folder.
 - **Reads and writes don't use DuckDB**, so `memory_bytes` doesn't cap them. A lake read scans
   some 32 MiB of the table at a time, two at once, and hands on 10,000 rows (dataset's
   `fetch_size`); a write takes pieces of some 16 MiB, and of 5,000 rows at least. With rows of
@@ -621,9 +723,11 @@ pipeline is saved, in a run and in a direct function; `Parts`, for expressions a
 its own; and `numbered`, which keeps the rows in order through a join, a group or a sort.
 
 `toft_pipeline.ops.child_call` makes a source's or a write's whole call from that: with the file
-its rows go to or come from, their level, and what a dry run changes. The run dispatches what it
-gives, and a plan has to name the same, so both ask it. A source op that gives `max_rows` itself
-keeps it: the lower of it and a dry run's cap holds.
+its rows go to or come from, their level, and what a dry run changes. The run's plan names what
+it gives, and the run dispatches the same, so `call` has to give one call for the same args. A
+source op that gives `max_rows` itself keeps it: the lower of it and a dry run's cap holds. The
+operation a source calls says the level of its rows in its plan
+(`FetchHandler.planned_classification`), since the plan of each write after it names that level.
 
 **Config.** `PipelineConfig(dry_run_rows=1000, memory_bytes=2 * 2**30, threads=4)`: the most
 rows a dry run reads from each source when it is given no `rows` of its own, and the most

@@ -11,7 +11,6 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
-from .conftest import ok
 from .running import run
 from .stepping import SECRET, all_refuse, both_refuse, same
 
@@ -37,11 +36,14 @@ def test_filter_keeps_the_rows_it_is_true_for(lakes):
 
 
 def test_a_variable_that_is_null_keeps_no_row_unless_it_is_asked_for(lakes):
-    """As a null in a column: nothing is above it. One that is not given yet is null."""
+    """As a null in a column: nothing is above it. The run warns of one that is given as null."""
 
     def kept(expr: str, least: float | None) -> int:
         steps = (("lake", {"table": "sales.orders"}), ("filter", {"expr": expr}))
-        return ok(run(lakes, *steps, vars={"least": least}))["steps"][1]["rows"]
+        res = run(lakes, *steps, vars={"least": least})
+        assert res.ok, res.errors
+        assert [w.code for w in res.warnings] == ["NULL_VARIABLE"] * (least is None)
+        return res.report["steps"][1]["rows"]
 
     assert kept("amount > :least", 2.0) == 3 and kept("amount > :least", None) == 0
     assert kept(":least == None or amount > :least", None) == 6

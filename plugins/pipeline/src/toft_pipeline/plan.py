@@ -1,0 +1,391 @@
+"""What a run of a pipeline reaches, worked out in main from its document before a step runs.
+
+Main plans the run and then runs it (`Handler.planned_in_main`). Both go through `asked` and
+`ready`, which put the same questions: the plan asks them, and the run gets the answers its plan
+heard. So a run goes by the document, the variables and the lookups that were looked at, whatever
+is saved, renamed or set meanwhile. `plan_steps` then names the operation of each source and each
+write with every param it will have, and the run may make those calls and no other
+(NOT_GRANTED).
+
+What is wrong with a call (an unknown variable, a name another pipeline has now) is refused by
+`asked`; what is wrong with the pipeline or what it reaches (a step this toft can't run, a table
+that is gone, rows too strict for their lake), by `ready` and `plan_steps`. The first is no run of
+the pipeline's; the second is one that failed before its first step.
+
+No message holds a variable's value, nor the name given for one that the document doesn't have:
+it may be a value typed in the wrong place.
+
+Light: no driver."""
+
+from __future__ import annotations
+
+import datetime as dt
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any
+
+from toft.contracts import Issue
+from toft.core.classification import Classification, strictest
+from toft.core.dsl import VariableKind, lookup_parameter, parse
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.dispatch import Planner
+from toft.dispatch.fetch import LAKE_TABLE
+from toft_pipeline import report
+from toft_pipeline.configs import PipelineConfig
+from toft_pipeline.document import PipelineDocument, Step
+from toft_pipeline.ops import OPS, Call, Op, OpKind, StepFile, child_call, file_name
+from toft_pipeline.params import RunParams
+from toft_pipeline.saved import ignored
+from toft_pipeline.validation import expressions, read_args, variable_kinds
+
+# Asks main a question while the run is planned (`planner.ask`), and gives the run the answer
+type Ask = Callable[..., Mapping[str, Any]]
+
+LAKE_WRITE = "dataset.write"
+_RUNNABLE = (OpKind.SOURCE, OpKind.SQL, OpKind.WRITE)
+_NO_TABLE = ("TABLE_NOT_FOUND",)
+# what a variable may be given: what JSON has for one value, and what a notebook has beside it
+_ONE_VALUE = (str, bool, int, float, Decimal, dt.date, dt.time, type(None))
+
+
+@dataclass(frozen=True, kw_only=True)
+class Asked:
+    """What a call of `pipeline.run` asks for: the document, each variable's kind and value, and
+    which revision it is (`id`, `rev` and `sha256`: None for a document that was never saved).
+    `cap` is a dry run's rows of each source, None in a real run, and `allow` the level this run
+    may write into a lake that holds less strict rows."""
+
+    document: PipelineDocument
+    kinds: Mapping[str, VariableKind]
+    values: Mapping[str, Any] = field(repr=False)
+    cap: int | None
+    allow: Classification | None = None
+    id: str | None = None
+    rev: int | None = None
+    sha256: str | None = None
+    warnings: tuple[Issue, ...] = ()
+
+    @property
+    def dry_run(self) -> bool:
+        return self.cap is not None
+
+
+@dataclass(frozen=True)
+class Runnable:
+    """A step with its op and its args, read."""
+
+    step: Step
+    op: Op
+    args: Any
+
+    @property
+    def id(self) -> str:
+        assert self.step.id is not None  # a document names each of its steps
+        return self.step.id
+
+    @property
+    def name(self) -> str:
+        return f"step `{self.id}` ({self.op.name})"
+
+    @property
+    def lake_table(self) -> str | None:
+        """The lake table the step writes, or None when it writes none."""
+        if self.op.kind is not OpKind.WRITE or self.op.call is None:
+            return None
+        call = self.op.call(self.args)
+        return str(call.params["table"]) if call.operation == LAKE_WRITE else None
+
+    def call(self, asked: Asked, rows: StepFile | None = None) -> Call:
+        """What the step runs, for a source or a write (`child_call`)."""
+        return child_call(self.id, self.op, self.args, rows=rows, cap=asked.cap, allow=asked.allow)
+
+    def rows(
+        self, inputs: Sequence[StepFile], level: Classification | str | None = None
+    ) -> StepFile:
+        """What the steps after it are told of its rows. A source's are at the `level` it gives;
+        an SQL step's are as strict as its strictest input, which they name; a write's are the
+        ones it was given."""
+        if self.op.kind is OpKind.WRITE:
+            return inputs[0]
+        file = file_name(self.id)
+        if self.op.kind is OpKind.SOURCE:
+            return StepFile(file, strictest(level), self.name)
+        most = strictest(*(given.level for given in inputs))
+        named = (given.level_from for given in inputs if given.level is most)
+        return StepFile(file, most, next(named, self.name))
+
+
+@dataclass(frozen=True, kw_only=True)
+class Ready:
+    """A run that nothing in its document refuses: its steps, each after those it takes rows
+    from, and the lookups their expressions read, by name."""
+
+    asked: Asked
+    steps: tuple[Runnable, ...]
+    lookups: Mapping[str, Any] = field(repr=False)
+
+    @property
+    def values(self) -> dict[str, Any]:
+        """What each parameter of a step's SQL is bound to: the variables, and the lookups."""
+        read = {lookup_parameter(name): value for name, value in self.lookups.items()}
+        return {**self.asked.values, **read}
+
+
+# -- what was asked for ----------------------------------------------------------------------
+
+
+def asked(p: RunParams, ask: Ask, config: PipelineConfig) -> Asked:
+    """What the call asks for: the saved revision (`pipeline.load`) or the document given, with
+    the values given for its variables."""
+    cap = None
+    if p.dry_run:
+        cap = config.dry_run_rows if p.rows is None else p.rows
+    saved: Mapping[str, Any] = {}
+    if p.document is not None:
+        document = PipelineDocument.from_dict(p.document, strict=True)
+        document.validate()
+    else:
+        saved = ask("pipeline.load", name=p.name, rev=p.rev)
+        if p.id is not None and p.id != saved["id"]:
+            raise _renamed(saved["name"])
+        document = PipelineDocument.from_dict(saved["document"])
+    kinds = variable_kinds(document.vars)
+    values, warnings = _values(document, kinds, p.vars, p.dry_run)
+    unread = saved.get("ignored")
+    return Asked(
+        document=document,
+        kinds=kinds,
+        values=values,
+        cap=cap,
+        allow=p.allow_classification,
+        **{name: saved.get(name) for name in ("id", "rev", "sha256")},
+        warnings=(*(ignored(saved["name"], saved["rev"], unread) if unread else ()), *warnings),
+    )
+
+
+def _renamed(name: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "PIPELINE_RENAMED",
+        f"the pipeline that was saved or loaded here is no longer called `{name}`: another "
+        "one is, and it was not run",
+        f"See what there is: toft pipeline list. For the one called `{name}` now: "
+        f"toft.pipeline.load({name!r}).",
+    )
+
+
+def _values(
+    document: PipelineDocument,
+    kinds: Mapping[str, VariableKind],
+    given: Mapping[str, Any],
+    dry_run: bool,
+) -> tuple[dict[str, Any], list[Issue]]:
+    """Each variable's value: the one given, else the document's own. One that has neither is
+    refused, as a comparison with null is never true: the run would keep no rows, and say
+    nothing."""
+    for place, name in enumerate(given, 1):
+        if name not in kinds:
+            raise _unknown(place, name, sorted(kinds))
+        _refuse_kind(name, given[name], kinds[name])
+    values = {**document.vars, **given}
+    missing = [name for name in kinds if values[name] is None and name not in given]
+    if missing:
+        raise _not_given(missing, dry_run)
+    warnings = [_null(name) for name in kinds if name in given and given[name] is None]
+    return values, warnings
+
+
+def _unknown(place: int, name: str, known: Sequence[str]) -> HandlerError:
+    hint = "The pipeline has no variables: `vars` in its document declares them."
+    if known:
+        hint = f"The pipeline's variables are {_listed(known)}."
+        hint = f"{did_you_mean(name, known)} {hint}".lstrip()
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "UNKNOWN_VARIABLE",
+        f"variable {place} of those given is none of the pipeline's",
+        hint,
+    )
+
+
+def _refuse_kind(name: str, value: Any, kind: VariableKind) -> None:
+    """Refuse a list for a variable of one value, one value for a list, and what is neither."""
+    many = isinstance(value, list | tuple)
+    each = value if many else (value,)
+    if kind is VariableKind.LIST and not many:
+        what = "takes a list, and was given one value"
+        hint = f"Give it a list of its own: --var '{name}=[\"a\",\"b\"]', or {name}=['a', 'b']."
+    elif kind is VariableKind.SCALAR and many:
+        what = "takes one value, and was given a list"
+        hint = (
+            f"Give it one value. For text that reads as JSON, put it in quotes: "
+            f"--var '{name}=\"[1,2]\"'. A list needs a variable whose value in the document is one."
+        )
+    elif not all(isinstance(one, _ONE_VALUE) for one in each):
+        what = "was given what is no value of a variable"
+        hint = "Give it text, a number, true, false, null, a date or a time."
+    else:
+        return
+    raise HandlerError(
+        ErrorCategory.INVALID_INPUT, "INVALID_VARIABLE", f"the variable `{name}` {what}", hint
+    )
+
+
+def _not_given(missing: Sequence[str], dry_run: bool) -> HandlerError:
+    several = len(missing) > 1
+    named = " ".join(f"--var {name}=VALUE" for name in missing[:3])
+    call = f"p.run({missing[0]}=...)"
+    if dry_run:
+        call = f"p.dry_run(vars={{'{missing[0]}': ...}})"
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "VARIABLE_NOT_GIVEN",
+        f"the variable{'s' * several} {_listed(missing)} {'have' if several else 'has'} no value "
+        "in the document, and the run gives none",
+        f"Give {'each' if several else 'it'} a value: {named}, or {call}. A comparison with null "
+        "is never true, so a run without one could keep no rows; --var NAME=null says that null "
+        "is meant.",
+    )
+
+
+def _null(name: str) -> Issue:
+    return Issue(
+        "NULL_VARIABLE",
+        f"the variable `{name}` is null in this run",
+        f"A comparison with null is never true, so a filter on it keeps no rows. Test for it in "
+        f"the expression (is_null(:{name}) or ...), or give it a value.",
+    )
+
+
+def _listed(names: Sequence[str], most: int = 10) -> str:
+    more = len(names) - most
+    shown = [f"`{name}`" for name in names[:most]]
+    return ", ".join([*shown, *([f"{more} more"] if more > 0 else [])])
+
+
+# -- whether it can run ----------------------------------------------------------------------
+
+
+def ready(run: Asked, ask: Ask) -> Ready:
+    """The steps and the lookups of a document that this toft can run (see the module)."""
+    document = run.document
+    if document.runtime is not None:
+        raise HandlerError(
+            ErrorCategory.UNSUPPORTED,
+            "RUNTIME_NOT_USED",
+            f"the pipeline names the runtime `{document.runtime}`, and nothing uses it yet: every "
+            "step would run in main",
+            "Leave the runtime out and save it: p.runtime = None, then p.save().",
+        )
+    lists = [name for name, kind in run.kinds.items() if kind is VariableKind.LIST]
+    if lists:
+        raise HandlerError(
+            ErrorCategory.UNSUPPORTED,
+            "LIST_VARIABLE_NOT_RUNNABLE",
+            f"the variable `{lists[0]}` is a list: this toft can save it, and not run it yet",
+            "Name each value in the expression instead, as in status in ('new', 'paid').",
+        )
+    steps = tuple(_runnable(step) for step in document.order())
+    lookups: dict[str, Any] = {}
+    for step in steps:
+        for _, text in expressions(step.op, step.step.args):
+            for name in parse(text, lookups=True).lookups:
+                if name not in lookups:
+                    lookups[name] = _lookup(step, name, ask)
+    return Ready(asked=run, steps=steps, lookups=lookups)
+
+
+def _runnable(step: Step) -> Runnable:
+    op = OPS[step.op]
+    made = Runnable(step, op, read_args(op, step.args))
+    if op.kind not in _RUNNABLE or (op.select is None and op.call is None):
+        raise HandlerError(
+            ErrorCategory.UNSUPPORTED,
+            "STEP_NOT_RUNNABLE",
+            f"{made.name}: this toft can save a pipeline with a `{op.kind}` step like it, and "
+            "not run it yet",
+            "Run a pipeline without it, or a newer toft.",
+        )
+    return made
+
+
+def _lookup(step: Runnable, name: str, ask: Ask) -> Any:
+    """A lookup's value, for a step whose expression reads it."""
+    try:
+        value = ask("lookups.get", name=name)["value"]
+    except HandlerError as exc:
+        raise _of(step, exc, exc.hint) from None
+    if value is None or not isinstance(value, str | bool | int | float):
+        kind = "null" if value is None else "a list" if isinstance(value, list) else "an object"
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "LOOKUP_NOT_ONE_VALUE",
+            f"{step.name}: the lookup `{name}` is {kind}, and an expression reads one value",
+            f"Keep one text, number, true or false under a name: toft lookups set {name} VALUE. "
+            "Or write the values in the expression.",
+        )
+    return value
+
+
+def _of(step: Runnable, exc: HandlerError, hint: str | None) -> HandlerError:
+    return HandlerError(exc.category, exc.code, f"{step.name}: {exc.message}", hint)
+
+
+# -- what it calls ---------------------------------------------------------------------------
+
+
+def plan_steps(run: Ready, planner: Planner) -> None:
+    """Name each call the run makes: every source's and every write's, with the level its rows
+    will have, and the link of each lake table to the run. What refuses one of them refuses the
+    run here, before it reads a row or writes one.
+
+    A dry run is for finding all that is wrong, so it takes no such refusal for its answer: the
+    call is named all the same, and its step says what is wrong when it comes."""
+    made: dict[str, StepFile] = {}  # by the step's id
+    tables: dict[str, Runnable] = {}  # each lake table written so far, with its step
+    for step in run.steps:
+        inputs = [made[i] for i in step.step.inputs]
+        level = None
+        if step.op.call is not None:
+            rows = inputs[0] if step.op.kind is OpKind.WRITE else None
+            call = step.call(run.asked, rows)
+            try:
+                level = planner.child(call.operation, **call.params)
+            except HandlerError as exc:
+                if not run.asked.dry_run:
+                    raise _step_refused(step, exc, rows, call, tables) from None
+        if step.lake_table is not None:
+            tables.setdefault(step.lake_table, step)
+        made[step.id] = step.rows(inputs, level)
+    for table in tables:
+        planner.defer("artifacts.link", **produced_by(table, planner.run_id))
+
+
+def _step_refused(
+    step: Runnable,
+    exc: HandlerError,
+    rows: StepFile | None,
+    call: Call,
+    tables: Mapping[str, Runnable],
+) -> HandlerError:
+    writer = tables.get(call.params.get("table", ""))
+    if exc.code in _NO_TABLE and rows is None and writer is not None:
+        hint = (
+            f"{writer.name} writes that table, and a run is planned before any step of it "
+            f"writes. Take that step's rows instead: they are what it is given (`inputs`: "
+            f"[{writer.id!r}])."
+        )
+        return _of(step, exc, hint)
+    return _of(step, exc, report.child_hint(Issue.from_error(exc), rows))
+
+
+def produced_by(table: str, run_id: str) -> dict[str, str]:
+    """The link that says which run a lake table's rows come from, as `artifacts.link` takes
+    it."""
+    return {
+        "source": table,
+        "source_type": LAKE_TABLE,
+        "type": "produced_by",
+        "target": f"run:{run_id}",
+    }

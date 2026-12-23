@@ -148,7 +148,8 @@ _EXPRESSIONS = {
 
 @dataclass(frozen=True, kw_only=True)
 class MapArgs(Params):
-    """Make columns from expressions, and leave out the others but those in `keep`."""
+    """Make columns from expressions, and leave out the others but those in `keep`. The new ones
+    come in the order of their names."""
 
     columns: Mapping[str, str] = field(metadata=_EXPRESSIONS)
     keep: tuple[str, ...] = field(
@@ -164,8 +165,8 @@ class MapArgs(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class AddArgs(Params):
-    """Add columns made from expressions, after the others. One that has the name of a column
-    takes its place."""
+    """Add columns made from expressions, after the others and in the order of their names. One
+    that has the name of a column takes its place."""
 
     columns: Mapping[str, str] = field(metadata=_EXPRESSIONS)
 
@@ -192,10 +193,13 @@ def _added(args: AddArgs, inputs: tuple[Columns, ...]) -> Columns:
 
 
 def _made(parts: Parts, columns: Mapping[str, str]) -> dict[str, str]:
-    return {
+    """Each new column's SQL, in the order of their names: a saved document keeps no other, and a
+    step must give one order before it is saved and after."""
+    sql = {
         name: parts.expression(text, place_of("columns", n, name))
         for n, (name, text) in enumerate(columns.items(), 1)
     }
+    return dict(sorted(sql.items()))
 
 
 def _map(args: MapArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]) -> Compiled:

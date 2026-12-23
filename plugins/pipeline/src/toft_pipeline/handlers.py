@@ -1,0 +1,354 @@
+"""The pipeline operations. Every one runs in main, on the catalogs of the call's level.
+
+`pipeline.run` is planned as a job is (`Handler.planned_in_main`): its plan reads the document
+and names each call its steps will make, so what an explain shows is all it can do, and what
+refuses one of them refuses the run before it reads a row (`toft_pipeline.plan`). It then runs the
+steps (`toft_pipeline.runner`). A real run has a row in the run index from its start, which
+`pipeline.record_run` ends once, however the run ends; a dry run has none.
+
+A save, a rename and a real run name the pipeline's artifact on their run, which `@last` reads.
+Ported from debox dc3289409f21, `debox.pipelines.handlers`."""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from toft.contracts import Issue, json_value
+from toft.core.errors import HandlerError
+from toft.core.search import check_limit
+from toft.dispatch import Handler, HandlerContext, Outcome, Planner, Request
+from toft.dispatch.dispatcher import refuse_unless_caller
+from toft_pipeline import report
+from toft_pipeline.catalog import PipelineCatalog
+from toft_pipeline.configs import PipelineConfig
+from toft_pipeline.params import (
+    DiffParams,
+    LoadParams,
+    RecordRunParams,
+    RenameParams,
+    RunParams,
+    RunsParams,
+    SaveParams,
+    ShowParams,
+)
+from toft_pipeline.plan import Asked, Ready, asked, plan_steps, produced_by, ready
+from toft_pipeline.runner import run_pipeline
+from toft_pipeline.saved import SavedPipelines, ignored
+
+RECORD_RUN = "pipeline.record_run"
+LINE = {
+    "id": str,
+    "name": str,
+    "rev": int,
+    "description": str,
+    "saved_at": str,
+    "problem": dict,
+    "last_run": str,
+    "last_status": str,
+    "last_started": str,
+}
+STEP = {"id": str, "op": str, "inputs": list, "args": dict, "sql_sha256": str}
+VARIABLE = {"name": str, "kind": str, "required": bool}
+REVISION = {"rev": int, "saved_at": str, "sha256": str, "description": str, "problem": dict}
+PAST_RUN = {
+    "run_id": str,
+    "rev": int,
+    "status": str,
+    "started_at": str,
+    "finished_at": str,
+    "steps": dict,  # a list of records, which a table of the runs has as JSON text
+    "writes": dict,
+    "error": dict,
+}
+
+
+class PipelineHandler(Handler):
+    module = "pipeline"
+    safety_tier = "S0"
+
+    @property
+    def saved(self) -> SavedPipelines:
+        return SavedPipelines(self.context)
+
+
+class Save(PipelineHandler):
+    """Keep a pipeline's document: a new pipeline, or a new revision of the one of its name.
+
+    It is validated first, and every revision is kept. A document that the pipeline has kept
+    before is that revision again, the latest from now on."""
+
+    name = "pipeline.save"
+    params_cls = SaveParams
+    safety_tier = "S1"
+    history_keys = ("id", "name", "rev", "sha256", "new")
+
+    def on_handle(self, request: Request[SaveParams]) -> Outcome:
+        kept = self.saved.save(request.params.document)
+        return Outcome(report=dataclasses.asdict(kept), artifacts=(kept.id,))
+
+
+class Load(PipelineHandler):
+    """Load a pipeline's document, the latest or another revision, once it is fit to run."""
+
+    name = "pipeline.load"
+    params_cls = LoadParams
+    history_keys = ("id", "name", "rev", "sha256")
+    reads_only = True
+
+    def on_handle(self, request: Request[LoadParams]) -> Outcome:
+        p, saved = request.params, self.saved
+        if request.caller is not None:  # a run's plan: it runs only its own level's
+            saved.refuse_personal(p.name)
+        loaded = saved.load(p.name, p.rev)
+        kept = {
+            "id": loaded.id,
+            "name": loaded.name,
+            "rev": loaded.rev,
+            "sha256": loaded.sha256,
+            "saved_at": loaded.saved_at,
+            "document": loaded.document.to_dict(),
+            "ignored": list(loaded.unread),
+        }
+        return Outcome(report=kept, warnings=ignored(loaded.name, loaded.rev, loaded.unread))
+
+
+class List(PipelineHandler):
+    """List the pipelines by name, each with its latest revision and its last run.
+
+    From a tenant, personal's come after its own, as personal:NAME."""
+
+    name = "pipeline.list"
+    reads_only = True
+    tables = {"pipelines": LINE}
+
+    def on_handle(self, request: Request) -> Outcome:
+        found = self.saved.listing()
+        lines = [dataclasses.asdict(line) for line in found.pipelines]
+        return Outcome(
+            report={"pipelines": lines},
+            warnings=found.warnings,
+            metrics={"pipelines": len(lines)},
+        )
+
+
+class Show(PipelineHandler):
+    """Show a pipeline: its steps, what each takes and does, its variables and its revisions."""
+
+    name = "pipeline.show"
+    params_cls = ShowParams
+    history_keys = ("id", "name", "rev", "latest", "count")
+    reads_only = True
+    tables = {"steps": STEP, "variables": VARIABLE, "revisions": REVISION}
+
+    def on_handle(self, request: Request[ShowParams]) -> Outcome:
+        p = request.params
+        check_limit(p.limit)
+        shown = self.saved.show(p.name, p.rev, p.limit)
+        return Outcome(report=json_value(dataclasses.asdict(shown)))
+
+
+class Runs(PipelineHandler):
+    """List a pipeline's real runs, the newest first, each with what its steps did and wrote.
+
+    A run that is going shows the steps it has done so far."""
+
+    name = "pipeline.runs"
+    params_cls = RunsParams
+    history_keys = ("id", "name")
+    reads_only = True
+    tables = {"runs": PAST_RUN}
+
+    def on_handle(self, request: Request[RunsParams]) -> Outcome:
+        p = request.params
+        check_limit(p.limit)
+        id_, name, runs = self.saved.runs(p.name, p.limit)
+        lines = [json_value(dataclasses.asdict(run)) for run in runs]
+        for line in lines:
+            del line["pipeline_id"]
+        return Outcome(report={"id": id_, "name": name, "runs": lines})
+
+
+class Diff(PipelineHandler):
+    """Compare two revisions of a pipeline: what changed in its document from A to B."""
+
+    name = "pipeline.diff"
+    params_cls = DiffParams
+    # the changes hold what the document's args do: history keeps how many there are
+    history_keys = ("id", "name", "a", "b", "changed")
+    reads_only = True
+
+    def on_handle(self, request: Request[DiffParams]) -> Outcome:
+        p = request.params
+        found = dataclasses.asdict(self.saved.diff(p.name, p.a, p.b))
+        return Outcome(report={**found, "changed": len(found["changes"])})
+
+
+class Rename(PipelineHandler):
+    """Give a pipeline another name; its revisions, runs, tags and links stay with it."""
+
+    name = "pipeline.rename"
+    params_cls = RenameParams
+    safety_tier = "S1"
+
+    def on_handle(self, request: Request[RenameParams]) -> Outcome:
+        p = request.params
+        id_, name = self.saved.rename(p.name, p.to)
+        return Outcome(report={"name": name, "id": id_}, artifacts=(id_,))
+
+
+class Run(PipelineHandler):
+    """Run a saved pipeline: each step in order, as one recorded run.
+
+    With dry_run it reads the first rows of each source, runs every step and writes nothing; a
+    document that was never saved can only be run so."""
+
+    name = "pipeline.run"
+    params_cls = RunParams
+    safety_tier = "S1"
+    planned_in_main = True
+    ends_with = RECORD_RUN
+    # never `samples` or `verdicts`, which hold rows; the run index has `steps` and `writes`
+    history_keys = ("id", "name", "rev", "sha256", "dry_run", "failed")
+    tables = report.TABLES
+
+    @classmethod
+    def plan(cls, params: RunParams, planner: Planner) -> None:
+        config = planner.config
+        assert isinstance(config, PipelineConfig)
+        what = asked(params, planner.ask, config)
+        if what.id is not None:
+            planner.at_end(pipeline=what.id, rev=what.rev)
+        plan_steps(ready(what, planner.ask), planner)
+
+    def on_handle(self, request: Request[RunParams]) -> Outcome:
+        def ask(operation: str, /, **params: Any) -> Mapping[str, Any]:
+            return self.context.dispatch(operation, **params).report
+
+        config = self.context.config
+        assert isinstance(config, PipelineConfig)
+        what = asked(request.params, ask, config)
+        run = ready(what, ask)
+        revision = {"id": what.id, "rev": what.rev, "sha256": what.sha256}
+        if what.dry_run:
+            done = run_pipeline(self.context, request, run)
+            return dataclasses.replace(done, report={**revision, **done.report})
+        assert what.id is not None  # the params run a document only with dry_run
+        kept = _Kept(self.context, request.run_id, run)
+        kept.start(what)
+        done = run_pipeline(self.context, request, run, step_done=kept.step_done)
+        return dataclasses.replace(
+            done, report={**revision, **done.report}, artifacts=(what.id, *done.artifacts)
+        )
+
+
+class _Kept:
+    """What a real run keeps of itself as it goes: its row in the run index, and the link of
+    each lake table it wrote to it, made as the write is done, so it stands when a later step
+    fails. Nothing it can't keep stops the run: that is a warning."""
+
+    def __init__(self, context: HandlerContext, run_id: str, run: Ready) -> None:
+        self.context, self.run_id = context, run_id
+        self.tables = {step.id: step.lake_table for step in run.steps}
+        self.linked: set[str] = set()
+        self.behind = False  # whether it has said that the index can't be written
+
+    def start(self, what: Asked) -> None:
+        assert what.id is not None and what.rev is not None
+        with self._catalog() as catalog:
+            catalog.start_run(self.run_id, what.id, what.rev)
+
+    def step_done(
+        self, steps: Sequence[report.StepLine], writes: Sequence[report.Write]
+    ) -> Sequence[Issue]:
+        return [*self._went_on(steps, writes), *self._link(writes)]
+
+    def _went_on(
+        self, steps: Sequence[report.StepLine], writes: Sequence[report.Write]
+    ) -> Sequence[Issue]:
+        lines = [line.to_dict() for line in steps]
+        for line in lines:
+            del line["columns"]  # a wide table's are most of it, and its lake has them
+        try:
+            with self._catalog() as catalog:
+                catalog.run_went_on(self.run_id, lines, [write.to_dict() for write in writes])
+        except HandlerError as exc:
+            if self.behind:
+                return ()
+            self.behind = True
+            why = f"the run index can't be written ({exc.message}): it does not show every step"
+            return (Issue("STEPS_NOT_KEPT", why, "The run goes on, and its report has them all."),)
+        return ()
+
+    def _link(self, writes: Sequence[report.Write]) -> Sequence[Issue]:
+        """Link the table the last write went to, the first time the run writes it."""
+        table = self.tables.get(writes[-1].step) if writes else None
+        if table is None or table in self.linked:
+            return ()
+        self.linked.add(table)
+        done = self.context.dispatch(
+            "artifacts.link", check=False, **produced_by(table, self.run_id)
+        )
+        if done.ok:
+            return ()
+        why = ", ".join(dict.fromkeys(error.code for error in done.errors))
+        return (
+            Issue(
+                "RUN_NOT_LINKED",
+                f"{table} was written, and not linked to this run ({why})",
+                f"Its rows are there, and its history names the run: toft dataset history {table}",
+            ),
+        )
+
+    def _catalog(self) -> PipelineCatalog:
+        return PipelineCatalog.for_tenant(self.context.tenant)
+
+
+class RecordRun(PipelineHandler):
+    """Write in the run index how a run ended, once.
+
+    The Dispatcher runs it as each real run ends; the runs module, for one whose process was
+    killed. A run that its plan refused has no row yet, so it gets one here."""
+
+    name = RECORD_RUN
+    params_cls = RecordRunParams
+    safety_tier = "S0"  # it ends a run in a tenant that was archived meanwhile too
+    hidden = True
+    child_only = True
+    recorded = False
+
+    def on_handle(self, request: Request[RecordRunParams]) -> Outcome:
+        refuse_unless_caller(
+            request,
+            self.name,
+            ("pipeline", "runs"),
+            "A run records itself: toft pipeline run NAME, and toft pipeline runs NAME lists them.",
+        )
+        p = request.params
+        with PipelineCatalog.for_tenant(self.context.tenant) as catalog:
+            if p.pipeline is not None and p.rev is not None:
+                catalog.start_run(p.run, p.pipeline, p.rev)
+            ended = catalog.end_run(p.run, p.status, _ended_by(request.value))
+        return Outcome(report={"run": p.run, "recorded": ended})
+
+
+def _ended_by(result: Any) -> Mapping[str, Any] | None:
+    """The first error of a run's result (JSON, with no secret of the call in it)."""
+    errors = result.get("errors") if isinstance(result, Mapping) else None
+    if not errors:
+        return None
+    return {name: errors[0].get(name) for name in ("code", "message", "hint")}
+
+
+HANDLERS: tuple[type[Handler], ...] = (
+    Save,
+    Load,
+    List,
+    Show,
+    Runs,
+    Diff,
+    Rename,
+    Run,
+    RecordRun,
+)

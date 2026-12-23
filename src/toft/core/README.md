@@ -38,7 +38,7 @@ tenant a call runs in:
 | `sql.py` | What every DuckDB caller shares: `single_select` (one SELECT only, `READ_ONLY_SQL` else), `sql_error` (a DuckDB failure as `SQL_ERROR`: its words only when they are about the SQL, with `...` for the query's own texts and values, else its type), and `sandboxed`, which opens a connection through the driver's `connect` and locks it in with `sandbox_statements` (no file but its spill files, those in the folders allowed and the files named, no extension, no attached database; given no temp folder it spills nowhere). The connection it gives is a `Stoppable`: Ctrl-C stops its queries within a second, as nothing of DuckDB's runs on the main thread; closed, its thread has ended too. |
 | `sql_text.py` | A caller's own SQL as text: `sql_tokens` splits it as Oracle, PostgreSQL or SQLite does (`ORACLE`, `POSTGRES`, `SQLITE`: words, quoted names, strings, comments), and `bind_names` gives the binds it declares outside strings, comments and quoted names (`:region`, or `%(region)s` on PostgreSQL). `SQL_UNREADABLE` for a quote or a comment that never ends, a bind with no plain name (`?`, `:1`, `%s`), and on PostgreSQL a `%` that is no bind in a text with binds (`has_stray_percent`, which db's own binds are held to too). |
 | `arrow.py` | An Arrow type rewritten part by part: `retyped` (each plain type in a list, map, struct or dictionary), `holds`, `inner_types`, `structs`, `is_list` and `is_list_view`. What a lake makes of a type, and what a pipeline step's file does, is said with it. `no_file_holds` names the first column of a type that no Parquet file has. |
-| `dsl.py` | The expression language of a pipeline step and of an `expect` rule (`amount >= 0 and status in ('open', 'paid')`), compiled to DuckDB SQL: `parse` (the syntax only: an `Expression`, with the `variables` it names) and `to_sql`, of a text or of what `parse` gave (`Compiled`: the SQL and the variables it binds, by `VariableKind`), columns and variables matched to the caller's, calls to `FUNCTIONS` (a `Function` each: its arguments, its literal one, its SQL); a bad one is `ExpressionError` (`EXPRESSION_INVALID`). See "Expressions". |
+| `dsl.py` | The expression language of a pipeline step and of an `expect` rule (`amount >= 0 and status in ('open', 'paid')`), compiled to DuckDB SQL: `parse` (the syntax only: an `Expression`, with the `variables` and the `lookups` it names) and `to_sql`, of a text or of what `parse` gave (`Compiled`: the SQL and the variables it binds, by `VariableKind`), columns and variables matched to the caller's, calls to `FUNCTIONS` (a `Function` each: its arguments, its literal one, its SQL); a bad one is `ExpressionError` (`EXPRESSION_INVALID`). See "Expressions". |
 | `rules.py` | Quality rules (`RuleType`, `RuleLevel`): `parse_rules_toml` reads a file of `[[rules]]` tables (a TOML error names the file and the line), `load_rules` validates them (`INVALID_RULES`, naming the rule), `compile_rule` turns one into SQL over a view (a lake table's or a pipeline step's alike), `evaluate` runs them on a DuckDB connection into `Verdict`s (a rule that cannot run is a `RuleNotRun`, which names it by its place), and `json_safe` makes sample rows JSON. It imports no driver. |
 
 ## Errors
@@ -181,10 +181,12 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `help` | The field's help, for `--help`, the facade's docstring and the console's forms. |
 | `secret` | Never recorded: run history keeps `<redacted>`. The CLI asks for it hidden. |
 | `unrecorded` | Run history keeps how many items it holds (`<2 not recorded>`; a number is one), never the items. None stays None. |
+| `bound` | With `unrecorded`, a mapping of values under names the caller chose (a pipeline's variables): each value is also taken out of every other text run history keeps, as a `binds` value is. |
 | `names_only` | A mapping: run history keeps its names, sorted, never its values, and `<redacted>` for a key no name looks like (a profile's settings and connector values, where a person may type a secret by mistake). |
 | `complete` | What the shell completes for it: `profile`, `scope`, `file` (a file of the scope given before it, by its path in the scope, or in the `dir` given before it), `scope_path` (the same for any path, a folder at a time), `dir_entry` (the name of a file or folder right in `dir`) or `operation`. |
 | `internal` | Only a child call may set it. A top-level caller gets `INVALID_PARAMS`. |
 | `positional` | The CLI takes it without its flag. |
+| `flag` | What the CLI calls its flag when that is not the field's name: `vars`, given one at a time, is `--var K=V`. |
 | `ask` | The CLI asks for it in a terminal even though it is optional; Enter leaves it out. |
 | `confirm` | A terminal asks for it twice and compares, as for a passphrase. |
 | `ask_after` | The codes of the refusals it answers when it is left out: a terminal shows the refusal, then asks for it once and runs the call again (files' `format`, for `FORMAT_REQUIRED`). |
@@ -929,6 +931,18 @@ print(recent.sql)
 #   (SELECT "_list"."v" FROM read_parquet($ids) AS "_list")))
 print(recent.scalars, recent.lists)  # ('since',) ('ids',)
 ```
+
+### Lookups
+
+In a pipeline's step, `lookup('vat_rate')` is the value kept under that name in the lookups
+(`toft lookups get vat_rate`): one text, number or yes/no.
+
+- **The name is a text literal.** `lookup(:which)` and `lookup(code)` are refused, so an
+  expression says before it runs which lookups it reads (`Expression.lookups`).
+- **Its value is bound, never written into the SQL:** as the parameter `lookup_parameter(name)`,
+  beside the variables (`Compiled.lookups`).
+- **Only a caller that reads lookups takes one,** and says so (`lookups=True`). A
+  check's `expect` rule and a direct function ask nobody for a value, so they refuse it.
 
 ## Contracts
 

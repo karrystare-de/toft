@@ -4,6 +4,7 @@ a direct function, and what is refused as the pipeline is written."""
 from __future__ import annotations
 
 import datetime as dt
+import json
 import math
 from decimal import Decimal
 from typing import Any
@@ -11,6 +12,8 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from .conftest import ok
+from .running import Look, run
 from .stepping import SECRET, all_refuse, both_refuse, same
 
 SMALL = pa.table({"id": [1, 2], "name": ["Ann", None], "amount": [0.5, 2.0]})
@@ -88,6 +91,15 @@ def test_add_keeps_every_column_and_puts_the_new_ones_last(lakes):
         "tax": [0.125, 0.5],
         "big": [False, True],
     }
+
+
+@pytest.mark.parametrize("op", ["map", "add"])
+def test_new_columns_come_in_the_order_of_their_names(lakes, op):
+    """A saved document keeps a mapping's names sorted, so they can't come as they were written:
+    a run from before the save and one from after it would differ."""
+    for names in (["b", "c", "a"], ["a", "b", "c"]):
+        got = same(lakes, SMALL, op, columns=dict.fromkeys(names, "id"))
+        assert got.column_names[-3:] == ["a", "b", "c"]
 
 
 def test_add_changes_a_column_it_names_where_it_stands(lakes):
@@ -339,3 +351,26 @@ def test_an_expression_s_place_is_said(lakes):
         table = pa.table({"a": [SECRET, "1"]})
         for error in both_refuse(lakes, table, op, columns={"x": "cast(a, 'bigint') / 0.0"}):
             assert "`columns`, `x`: " in error.message
+
+
+# -- values from outside the document ----------------------------------------------------------
+
+
+def test_a_calculation_takes_values_of_the_lookups_plugin_and_variables(lakes):
+    """In several columns of one step, each of which may name the same one."""
+    ok(lakes.dispatch("lookups.set", name="vat_rate", data=0.25))
+    ok(lakes.dispatch("lookups.set", name="unit", data=SECRET))
+    columns = {
+        "vat": "amount * lookup('vat_rate')",
+        "gross": "amount * (1 + lookup('vat_rate')) + :fee",
+        "unit": "lookup('unit')",
+        "kept": "case(amount > :fee, 'yes', 'no')",
+    }
+    taxed = {"id": "taxed", "op": "add", "args": {"columns": columns}}
+    kept = ("filter", {"expr": "gross / lookup('vat_rate') > 8 and kept == 'yes'"})
+    source = ("lake", {"table": "sales.orders"})
+    res = run(lakes, source, taxed, kept, ("look", {}), vars={"fee": 0.5})
+    ok(res)
+    found = Look.seen[-1].table.select(["id", "vat", "gross", "unit"]).to_pylist()
+    assert found[0] == {"id": 2, "vat": 0.5, "gross": 3.0, "unit": SECRET} and len(found) == 4
+    assert SECRET not in json.dumps(res.to_dict())

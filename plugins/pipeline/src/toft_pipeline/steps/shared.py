@@ -223,7 +223,7 @@ class Parts:
     def expression(self, text: str, place: str) -> str:
         """The SQL of the expression at `place`, which its errors begin with."""
         with expression_at(place):
-            part = to_sql(text, self._columns, variables=self._kinds, place=place)
+            part = to_sql(text, self._columns, variables=self._kinds, lookups=True, place=place)
         self._parts.append(part)
         return part.sql
 
@@ -239,6 +239,7 @@ class Parts:
             sql,
             scalars=_once(name for part in self._parts for name in part.scalars),
             lists=_once(name for part in self._parts for name in part.lists),
+            lookups=_once(name for part in self._parts for name in part.lookups),
             raises=_once(raised),
         )
 

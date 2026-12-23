@@ -141,7 +141,8 @@ def test_a_failed_contract_s_hint_fits_a_run(lakes):
     assert alone.startswith("This step wrote nothing. The report's `verdicts` hold")
 
 
-def test_a_blocked_level_s_hint_names_no_override_as_no_pipeline_takes_one(lakes):
+def test_a_blocked_level_s_hint_names_each_way_out(lakes):
+    """The last is this run's alone to take: no saved step may."""
     steps = ({"id": "n", "op": "numbers", "args": {"n": 3, "level": "restricted"}}, write("hr.n"))
     error = refused(run(lakes, *steps), "CLASSIFICATION_BLOCKED")
     assert error.hint.startswith(
@@ -151,8 +152,12 @@ def test_a_blocked_level_s_hint_names_no_override_as_no_pipeline_takes_one(lakes
     )
     assert "scope 'work/hr'" in error.message
     assert "toft storage mark SCOPE --classification restricted" in error.hint
-    assert "allow" not in error.hint
-    # and it works
+    assert error.hint.endswith(
+        "Or let this one run write them there: --allow-classification restricted, or "
+        "p.run(allow_classification='restricted')."
+    )
+    # and each works
+    ok(run(lakes, *steps, allow_classification="restricted"))
     lakes.dispatch(
         "storage.create", scope="work/top", kind="lake", classification="restricted"
     ).raise_for_error()
@@ -170,10 +175,8 @@ def test_a_hint_s_flag_is_said_as_the_step_s_arg(lakes):
 @pytest.mark.parametrize(
     ("steps", "failed", "code"),
     [
-        ((("lake", {"table": "sales.gone"}),), "s1", "TABLE_NOT_FOUND"),
         ((LAKE, ("filter", {"expr": "nothing > 1"})), "s2", "EXPRESSION_INVALID"),
         ((LAKE, ("filter", {"expr": "cast(note, 'integer') > 1"})), "s2", "SQL_ERROR"),
-        ((LAKE, write("nolake.t")), "s2", "LAKE_NOT_FOUND"),
         ((("numbers", {"n": 30, "fault": "expected"}),), "s1", "SOURCE_BROKE"),
         ((("numbers", {"n": 30, "fault": "bug"}),), "s1", "UNEXPECTED_ERROR"),
     ],
@@ -187,6 +190,31 @@ def test_a_failure_names_its_step_and_keeps_nothing(lakes, steps, failed, code):
     done = res.report["steps"][:-1]
     assert all(step["rows"] == 6 and step["error"] is None for step in done)
     ok(run(lakes, LAKE))
+
+
+@pytest.mark.parametrize(
+    ("steps", "step", "code"),
+    [
+        ((LAKE, write("sales.a"), ("lake", {"table": "sales.gone"})), "s3", "TABLE_NOT_FOUND"),
+        ((LAKE, write("sales.a"), write("nolake.t")), "s3", "LAKE_NOT_FOUND"),
+    ],
+)
+def test_what_main_can_know_of_a_step_refuses_the_run_before_its_first(lakes, steps, step, code):
+    """So a run writes nothing, where it would have stopped after its first write."""
+    before = lake_files(lakes)
+    res = run(lakes, *steps)
+    error = refused(res, code)
+    assert error.message.startswith(f"step `{step}` (") and error.hint
+    assert res.report == {} and lake_files(lakes) == before and nothing_left(lakes)
+
+
+def test_a_table_the_pipeline_makes_is_taken_from_the_step_that_does(lakes):
+    """A run is planned before it writes, so its first run could not read the table."""
+    steps = (LAKE, write("sales.new"), ("lake", {"table": "sales.new"}), write("sales.copy"))
+    error = refused(run(lakes, *steps), "TABLE_NOT_FOUND")
+    assert error.message.startswith("step `s3` (lake): ")
+    assert "step `s2` (write) writes that table" in error.hint and "['s2']" in error.hint
+    ok(run(lakes, *steps[:2], write("sales.copy")))
 
 
 def test_the_columns_a_filter_can_t_find_are_named_with_the_close_one(lakes):
@@ -238,6 +266,46 @@ def test_a_sort_that_does_not_fit_in_memory_spills_into_the_run_s_scope(lakes, m
         watcher.join()
     assert any(any("duckdb_temp" in name for name in names) for names in seen)
     assert nothing_left(lakes)
+
+
+class HeldSpill:
+    """A DuckDB whose first `times` queries that write a file fail as they do on Windows while
+    another program, such as a virus scanner, holds one of its spill files open."""
+
+    left = 0
+
+    def __init__(self, real: Any) -> None:
+        self.real = real
+
+    def execute(self, sql: str, *more: Any) -> Any:
+        if sql.startswith("COPY") and HeldSpill.left:
+            HeldSpill.left -= 1
+            raise duckdb.IOException(
+                f'IO Error: Failed to delete file "C:\\{MARKER}\\duckdb_temp_1.tmp": The process '
+                "cannot access the file because it is being used by another process."
+            )
+        return self.real.execute(sql, *more)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.real, name)
+
+
+@pytest.mark.parametrize("times", [2, 3])
+def test_a_spill_file_another_program_holds_open_is_tried_again(lakes, monkeypatch, times):
+    """DuckDB fails the whole query when it can't delete one. The step only reads, so it is run
+    again, twice at most."""
+    real, HeldSpill.left = duckdb.connect, times
+    with monkeypatch.context() as patched:
+        patched.setattr(duckdb, "connect", lambda config: HeldSpill(real(config=config)))
+        res = run(lakes, LAKE, ("filter", {"expr": "id > 1"}), write("sales.a"))
+    assert HeldSpill.left == 0 and nothing_left(lakes)
+    if times == 2:
+        ok(res)
+        assert ids(lakes, "sales.a") == [2, 3, 4, 5]
+        return
+    error = refused(res, "SPILL_FILE_IN_USE")
+    assert "another program" in error.message and "Run the pipeline again" in error.hint
+    assert MARKER not in json.dumps(res.to_dict())
 
 
 def test_a_step_whose_file_cannot_be_written(lakes):
@@ -320,7 +388,7 @@ import json, os, sys
 from pathlib import Path
 
 sys.path.insert(0, sys.argv[1])
-import operations, running
+import running
 from toft import modules
 from toft.core.config import ModuleConfig
 from toft.runtimes.configs import RuntimesConfig
@@ -329,7 +397,7 @@ from toft.testing import MemorySecrets
 from toft.vault.configs import VaultConfig
 from toft_pipeline.ops import register
 
-modules.MODULES = (*operations.specs(), running.PROBE)
+modules.MODULES = (*modules.MODULES, running.PROBE)
 for op in running.RUNNABLE:
     register(op)
 running.Look.act = lambda folder: os._exit(9)
@@ -338,7 +406,8 @@ configs = {
     "runtimes": RuntimesConfig(auto_create=False, auto_install=False),
 }
 with Session("t", configs=configs) as s:
-    s.dispatch("pipeline.run", document=json.loads(sys.argv[2]))
+    s.dispatch("pipeline.save", document=json.loads(sys.argv[2])).raise_for_error()
+    s.dispatch("pipeline.run", name="p")
 """
 
 

@@ -101,7 +101,7 @@ class NameFinder:
         wanted = source.where.items()
         return sorted(  # each once: a plugin has a row per feature
             {
-                str(r[source.field])
+                f"{r[source.field]}{source.suffix}"
                 for r in records
                 if isinstance(r, Mapping)
                 and source.field in r

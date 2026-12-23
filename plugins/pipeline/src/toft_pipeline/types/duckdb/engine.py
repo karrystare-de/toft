@@ -14,6 +14,7 @@ which may open the run's files."""
 
 from __future__ import annotations
 
+import itertools
 import os
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
@@ -52,6 +53,12 @@ _AS_PARQUET = "(FORMAT parquet, ROW_GROUP_SIZE_BYTES '16MiB')"
 _WORK = "sql"  # a folder of the run's own for a step's spill files; no step's file is called so
 
 
+# How DuckDB says that it could not delete a spill file it was done with. On Windows a file that
+# another program holds open (a virus scanner, a backup) can't be deleted, and DuckDB then fails
+# the query, though it needs nothing of that file
+_HELD = "IO Error: Failed to delete file"
+SPILL_FILE_IN_USE = "SPILL_FILE_IN_USE"
+_TRIES = 3  # for a step whose query failed so: it only reads, and its scanner has moved on
 MORE_MEMORY = (
     "The step's DuckDB ran out of memory, or the disk with the run's temp folder is full. Read "
     "fewer or narrower columns before this step, or give it more memory or fewer threads, as "
@@ -109,24 +116,42 @@ class StepFiles:
     ) -> int:
         """Run a step's SELECT over `inputs`, the steps it declares, into the new file `file`;
         how many rows it has. Each is a view called as its step, and as `views` calls it.
-        `values` holds every variable's: only those `query` names are
-        bound. Its SQL is read as exactly one SELECT first, so no text a step takes from its
-        owner ends the COPY round it."""
+        `values` holds every parameter's (a variable's, a lookup's): only those `query` names are
+        bound. Its SQL is read as exactly one SELECT first, so no text a step takes from its owner
+        ends the COPY round it."""
         target = (self._folder / file).os_path_to_write()
-        sources = {step: self._source(step) for step in inputs}
         # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
         copy = f"COPY (\n{query.sql}\n) TO {literal(str(target))} {_AS_PARQUET}"
-        bound = {name: values[name] for name in query.scalars}
-        by_place = dict(zip(views(len(inputs)), inputs, strict=True))
-        with closing(self._alone([*sources.values(), target])) as con:
-            for step, source in sources.items():
-                ran(con, f"CREATE VIEW {ident(step)} AS SELECT * FROM {_read(source)}")
-            for view, step in by_place.items():
-                if view not in sources:  # a step called so is that input (`validation`)
-                    ran(con, f"CREATE VIEW {ident(view)} AS SELECT * FROM {ident(step)}")
+        bound = {name: values[name] for name in query.values}
+
+        def copied(con: Stoppable[Any]) -> int:
             columns_of(con, query, bound)
-            _, copied = ran(con, copy, bound, query.raises)
-        return int(copied[0][0])
+            _, rows = ran(con, copy, bound, query.raises)
+            return int(rows[0][0])
+
+        return self._over(inputs, copied, target)
+
+    def _over[T](
+        self, inputs: Sequence[str], work: Callable[[Stoppable[Any]], T], *files: Path
+    ) -> T:
+        """What `work` gives on a DuckDB of its own that has a view for each of `inputs`, called as
+        its step and as `views` calls it, and may open their files and `files`. It is done again
+        when another program held a spill file open."""
+        sources = {step: self._source(step) for step in inputs}
+        by_place = dict(zip(views(len(inputs)), inputs, strict=True))
+        for tried in itertools.count(1):
+            with closing(self._alone([*sources.values(), *files])) as con:
+                for step, source in sources.items():
+                    ran(con, f"CREATE VIEW {ident(step)} AS SELECT * FROM {_read(source)}")
+                for view, step in by_place.items():
+                    if view not in sources:  # a step called so is that input (`validation`)
+                        ran(con, f"CREATE VIEW {ident(view)} AS SELECT * FROM {ident(step)}")
+                try:
+                    return work(con)
+                except HandlerError as exc:
+                    if exc.code != SPILL_FILE_IN_USE or tried == _TRIES:
+                        raise
+        raise AssertionError  # the count never ends
 
     def show(self, step: str, file: str) -> dict[str, str]:
         """Take `file` as `step`'s; its columns with their DuckDB types, in order."""
@@ -250,6 +275,14 @@ def ran(
         cursor = con.execute(sql, dict(bound))
         return [column[0] for column in cursor.description or ()], list(cursor.fetchall())
     except duckdb.Error as exc:
+        if isinstance(exc, duckdb.IOException) and str(exc).startswith(_HELD):
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                SPILL_FILE_IN_USE,
+                "another program held one of DuckDB's temp files open, so the query was stopped",
+                "Run the pipeline again. If it goes on, have your virus scanner or backup program "
+                "leave out toft's temp folder (TOFT_HOME, tenants/<tenant>/temp).",
+            ) from None
         error = sql_error(exc, sql, bound.values(), raises)
         if isinstance(exc, duckdb.OutOfMemoryException):
             error.hint = MORE_MEMORY
