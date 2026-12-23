@@ -6366,8 +6366,8 @@ viewer and a data grid.
   13 Knowledge graph, 14 Templates, 15 Review queue.
 - **Design space:** 16 Design library, 17 New design, 18 Design page.
 - **Data:** 19 Lakes and the table page, 20 Sources (later phase), 21 Queries (library, editor
-  and results grid), 22 Pipelines (list, step diagram, runs per step), 23 Dictionaries (later
-  phase).
+  and results grid; edited SQL runs without being saved *(owner, ticket 67)*), 22 Pipelines
+  (list, step diagram, runs per step), 23 Dictionaries (later phase).
 - **Build:** 24 Projects (list and project page), 25 Notebooks (JupyterLab with the jobs
   sidebar), 26 Tools (every operation and kit, with run forms and presets), 27 Runtimes.
 - **Operations:** 28 Runs and jobs (live and past, with log, cancel and re-run, and open
@@ -6397,7 +6397,7 @@ criteria come from this text and its mockup.
   `Dispatcher.operations`), with the same defaults, prompts and validation as the CLI. A
   call that deletes, stops or replaces something says so and asks first (the operation's
   `asks_first`), and each call runs in a session of its own, so a long one holds up nothing
-  *(call, ticket 47)*.
+  *(call, ticket 47)*. An operation of tier S2 asks twice *(owner, ticket 67)*.
 
 ## Knowledge base *(owner)*
 
