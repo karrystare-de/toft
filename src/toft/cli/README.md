@@ -15,7 +15,7 @@ toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value
 | `render.py` | What is printed: a short table or `key: value` lines, the result contract with `--json`, each warning and error with its hint, and the exit code. |
 | `commands.py` | toft's own commands beside the command groups (`completion`, `doctor`, `console`): one table the parser, completion and the unknown-flag hint read. No module may take their names (`MODULE_NAME_RESERVED`). |
 | `escaped.py`, `spell.py` | A command written for a person to paste: `spell.command` spells a call as its words, `escaped.command_line` quotes them for any shell, and `unescaped` reads an `--escaped` one back. |
-| `complete.py` | The hidden `toft _complete WORDS...`: what Tab offers. |
+| `complete.py`, `bash_line.py` | The hidden `toft _complete WORDS...`: what Tab offers; and how bash's typed line is read and a name written into it. |
 | `runners.py` | What runs an operation: a session on the chosen tenant, or the tenant commands' runner for one that needs no tenant. Running an operation and `toft doctor` both choose it here. |
 | `scripts.py` | The scripts `toft completion SHELL` prints. |
 | `doctor.py` | `toft doctor`: every module's doctor in one summary. |
@@ -271,7 +271,15 @@ only candidate, so delete it to go on into the folder. Both come from `storage.e
 at most: type more of the name to see the others. A dotted name is offered once its dot is
 typed. A value with no names, such as an outside path (`--outside`, copy-in's
 SOURCE), gets the shell's own path completion: bash's `-o default`, zsh's `_files` and
-PowerShell's own. Completion never prints a traceback: a bug is one line on stderr, `toft _complete:
+PowerShell's own.
+
+A name with spaces or a character the shell reads (`$`, a quote, `#`) is written with the quotes or
+backslashes it needs, so `toft work show Rep<Tab>` gives toft the one title; a quote you began is
+kept in bash and zsh, and PowerShell gets a single-quoted name. Nothing in the line is run. bash cuts
+a word at each `:`, `=` and `@`, so its script hands toft the line, which answers with what takes the
+place of the last piece.
+
+Completion never prints a traceback: a bug is one line on stderr, `toft _complete:
 RuntimeError at complete.py:212`, which the scripts drop, and exit 1. Its lines end in `\n`
 alone on every OS, so Git Bash keeps no `\r` in a candidate.
 

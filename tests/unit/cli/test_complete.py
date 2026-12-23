@@ -4,11 +4,8 @@ known names, records no run and sweeps nothing."""
 
 from __future__ import annotations
 
-import os
-import shutil
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
@@ -19,6 +16,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import ModuleSpec, RunLog, RunStart, Shortcut
 
 from .conftest import DEMO, MANAGING, fill_shortcut
+from .test_tab import BREAKS
 
 
 @pytest.fixture
@@ -69,9 +67,10 @@ def test_a_tenant_command_offers_no_tenant_flags(complete):
 
 
 def test_a_flag_typed_with_equals_completes_as_each_shell_sends_it(complete):
-    assert complete("demo", "say", "--mode", "=", "") == ["loud", "soft"]  # bash: --mode=
-    assert complete("demo", "say", "--mode", "=", "l") == ["loud"]
     assert complete("demo", "say", "--mode=l") == ["--mode=loud"]  # zsh, PowerShell
+    bash = lambda line: complete("--bash", line, BREAKS)  # noqa: E731
+    assert bash("toft demo say --mode=") == ["loud", "soft"]  # bash keeps what is before the `=`
+    assert bash("toft demo say --mode=l") == bash("toft demo say --mode l") == ["loud"]
 
 
 def test_names_complete_through_each_field_s_complete_type(acme, run, complete):
@@ -201,69 +200,3 @@ def test_a_value_toft_has_no_names_for_gets_the_shell_s_file_completion(run):
 def test_an_unknown_shell_names_the_ones_there_are(run):
     code, _, err = run("completion", "fish")
     assert code == 2 and "bash" in err and "powershell" in err
-
-
-def posix_bash() -> str | None:
-    """A POSIX bash: on Windows, Git's (`bash` in System32 is the WSL launcher)."""
-    found = shutil.which("bash")
-    if sys.platform != "win32":
-        return found
-    if found and "system32" not in found.lower():
-        return found
-    git = shutil.which("git")
-    for root in Path(git).parents if git else ():
-        for bash in (root / "bin" / "bash.exe", root / "usr" / "bin" / "bash.exe"):
-            if bash.is_file():
-                return str(bash)
-    return None
-
-
-BASH = posix_bash()
-needs_bash = pytest.mark.skipif(BASH is None, reason="needs a POSIX bash (Git's, on Windows)")
-
-
-@needs_bash
-def test_the_bash_script_passes_each_word(run):
-    script = run("completion", "bash")[1]
-    probe = (
-        script
-        + 'toft() { shift; for w in "$@"; do echo "[$w]"; done; }\n'
-        + 'COMP_WORDS=(toft tenant ""); COMP_CWORD=2; _toft; printf "%s|" "${COMPREPLY[@]}"\n'
-    )
-    out = subprocess.run([BASH, "-c", probe], capture_output=True, text=True).stdout
-    assert out == "[tenant]|[]|"
-
-
-@needs_bash
-def test_the_bash_script_adds_no_space_after_an_equals_sign(run):
-    """A shell adds one after the only name there is, and `since= 2026` is two words."""
-    script = run("completion", "bash")[1]
-    probe = (
-        script
-        + 'compopt() { echo "compopt $1 $2"; }\n'
-        + 'toft() { echo "${NAMES}"; }\n'
-        + 'COMP_WORDS=(toft x ""); COMP_CWORD=2\n'
-        + "NAMES='since='; _toft; NAMES='since'; _toft\n"
-    )
-    out = subprocess.run([BASH, "-c", probe], capture_output=True, text=True).stdout
-    assert out == "compopt -o nospace\n"
-
-
-@needs_bash
-def test_the_bash_script_completes_through_the_real_cli(run):
-    """The script, the CLI and the shell together: each candidate arrives whole (no `\\r`)."""
-    script = run("completion", "bash")[1]
-    probe = (
-        script
-        + 'toft() { "$TOFT_PY" -c "$TOFT_CLI" "$@"; }\n'
-        + 'COMP_WORDS=(toft tenant ""); COMP_CWORD=2; _toft; printf "[%s]" "${COMPREPLY[@]}"\n'
-    )
-    env = {
-        **os.environ,
-        "TOFT_PY": Path(sys.executable).as_posix(),
-        "TOFT_CLI": "import sys; from toft.cli import main; sys.exit(main())",
-    }
-    out = subprocess.run([BASH, "-c", probe], capture_output=True, env=env).stdout
-    assert out == (
-        b"[archive][create][list][set_promote_words][settings][show][unarchive][undo_settings]"
-    )
