@@ -1632,6 +1632,14 @@ plugin's light part, and goes through the normal gates.
   call would; a dry run, which defers nothing, adds none for its writes *(ticket 73)*.
 - **Explain mode.** `Planner.for_explain` plans like a dry run: a write ask is refused, no
   grant is deferred, and no secret is fetched. `profile` still resolves the profile.
+- **A call in main can be planned too *(ticket 85)*.** An operation whose params say which calls
+  it makes (a pipeline's run) sets `planned_in_main`. Main plans it with the same hook, and its
+  handler may then make the calls the plan named and no other (`NOT_GRANTED`): a child runs, in
+  main or in a runtime, a read that was asked gives the answer the plan heard, and a deferred
+  write runs at once, once. Explain lists them. No secret is fetched for it: each child is
+  planned again as it runs. `planner.at_end(**params)` has the operation it `ends_with` run once
+  as the call ends, whatever ended it; one whose process was killed is told of when its session
+  is finished.
 - **Planner errors.** Each one has a hint that says how to fix it:
   - `NOT_EXECUTOR`: a module other than the executor's called `dispatch_for`;
   - `EXECUTOR_EXISTS`: a second module tried to provide the executor;

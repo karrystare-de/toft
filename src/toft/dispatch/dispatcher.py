@@ -26,6 +26,10 @@
   then goes to the executor that one module provides (`ModuleSpec.executor`) instead of to
   its handler; without one it is refused with NO_EXECUTOR. The executor's module records
   the runs a runtime sends back under the call's run (`record_imported`).
+- An operation in main may be `planned_in_main`: its call is planned first, as a job's is, and
+  its handler then runs in a temp scope of its own and is held to that plan (`_Frame.bounds`,
+  the same `Grants` a ticket gives). When the plan said so (`Planner.at_end`), the operation it
+  `ends_with` is run once as the call ends, whatever ended it.
 - Cursors (fetch_many): a call that leaves a cursor open is one run, `running` until the
   cursor closes; its id is the run's. `next_batch` and `close_cursor` go to the executor
   inside that run (its log, its secrets, its effects' parent) and are no runs of their own;
@@ -97,6 +101,7 @@ from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.redact import Scrubber, redact
 from toft.core.scoped_paths import OutsidePlacement, ScopedPath
 from toft.core.tenant import tenant_required, toft_home
+from toft.dispatch.calls import own_temp
 from toft.dispatch.channel import doctor_hint
 from toft.dispatch.connectors import (
     refuse_connector_without_default,
@@ -107,7 +112,7 @@ from toft.dispatch.debug import print_where
 from toft.dispatch.doctor import refuse_unrunnable_doctor
 from toft.dispatch.executor import Executor, RuntimeCall, cursor_not_found, no_executor
 from toft.dispatch.fetch import HeldCursor, SourceCursor
-from toft.dispatch.grants import IN_MAIN, CallRules, Grants
+from toft.dispatch.grants import IN_MAIN, CallRules, Grants, not_granted
 from toft.dispatch.handler import (
     Handler,
     HandlerContext,
@@ -126,8 +131,10 @@ from toft.dispatch.handler import (
 )
 from toft.dispatch.handoff import HandedBy, HandOff, handed_on, refuse_hand_off, refuse_target
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
-from toft.dispatch.planner import Planner
+from toft.dispatch.planner import Ending, Planner, call_of
 from toft.dispatch.runlog import Capture, RunLog, capturing
+from toft.dispatch.values import answered_path
+from toft.dispatch.wire import to_json
 
 logger = logging.getLogger("toft.dispatch")
 
@@ -242,7 +249,8 @@ class _Frame:
     either. `started`: when the last recorded run started. `module` and `caller`: whose operation
     it is, and who called it (`Request.caller`). `applied`: the runs whose runtime result was
     applied in this call (`record_imported`), so none is applied twice. `operation`: the last
-    run's; "" for a finished job, whose result main applies."""
+    run's; "" for a finished job, whose result main applies. `bounds`: what main's plan of the
+    call allows its handler (`Handler.planned_in_main`); None when it had none."""
 
     runs: tuple[str, ...]
     recorded: tuple[str, ...]
@@ -254,6 +262,7 @@ class _Frame:
     started: datetime | None = None
     applied: set[str] = field(default_factory=set, compare=False)
     operation: str = ""
+    bounds: Grants | None = None
 
     def log(self) -> RunLog | None:
         """The call's log, for the run that keeps it."""
@@ -641,14 +650,20 @@ class Dispatcher:
         raw: dict[str, Any],
         quiet: bool = False,
         handed_by: HandedBy | None = None,
+        at_once: bool = True,
     ) -> ExecutionResult:
+        """`at_once`: whether Ctrl-C stops the handler itself, as it does but for the end of
+        a planned call (`_end`), which is written whole."""
         rules = self._rules
         ticket = rules.ticket_call if caller is None else None  # a runtime's own call
         ticket_call = ticket is not None  # main records this run, not the runtime
         run_id = ticket.run_id if ticket is not None else new_id()
         outer = self._frame.get()
         runs = outer.runs if outer else ()
+        bounds = outer.bounds if outer is not None else None
         try:
+            if bounds is not None and not bounds.plans_operation(caller or "", operation):
+                raise not_granted(caller or bounds.module, operation)
             cls = self._preflight(operation, depth=len(runs), caller=caller)
             if ticket is not None:
                 rules.take_ticket_call(operation, cls.runs_in)
@@ -665,6 +680,13 @@ class Dispatcher:
                 rules.allow(cls, caller, operation, params)
             if caller is None and not ticket_call and value is None and cls.value_required:
                 raise value_required_error(operation, cls.value_required)
+            if bounds is not None and caller is not None:
+                answer, ids = _granted(bounds, caller, operation, params)
+                if answer is not None:
+                    return _result(run_id, operation, answer)
+                if ids:  # a param the plan allocated is main's, whatever the handler gives
+                    params = parse(cls.params_cls, {**raw, **ids}, caller=caller)
+                    params = self.bound(params, rules.outside)
         except HandlerError as exc:
             return _failed(run_id, operation, exc)
         except Exception as exc:  # a params class's own bug: its message may hold a value
@@ -688,7 +710,7 @@ class Dispatcher:
             if capture is not None:
                 capture.add_secrets(secret_values(params))
             with self._in(cls.module, frame):
-                result = self._outcome(cls, request, handed_by)
+                result = self._outcome(cls, request, handed_by, at_once)
             result, given = self._open_handed(result, HandedBy(None, capture))
             self._keep_if_open(cls, result, frame, recorded=False)
             return given
@@ -719,7 +741,7 @@ class Dispatcher:
         note = self._record("started", lambda: self._store.started(start))
         try:
             with self._in(cls.module, frame), _caught(frame):
-                result = self._outcome(cls, request, handed_by)
+                result = self._outcome(cls, request, handed_by, at_once)
             if handed_by is not None and handed_by.capture is not None:
                 handed_by.capture.add_secrets(call.secrets)
             result, given = self._open_handed(result, HandedBy(run_id, call))
@@ -942,13 +964,20 @@ class Dispatcher:
             self._frame.reset(token)
 
     def _outcome(
-        self, cls: type[Handler], request: Request, handed_by: HandedBy | None = None
+        self,
+        cls: type[Handler],
+        request: Request,
+        handed_by: HandedBy | None = None,
+        at_once: bool = True,
     ) -> ExecutionResult:
-        """The result of running the request, a failure included."""
+        """The result of running the request, a failure included; the end of a planned call
+        written (`_end`), whatever ended it."""
         run_id, operation = request.run_id, request.operation
         notes: list[Issue] = []  # what went wrong around the call, though not in it
+        ending = Ending()  # what its plan says its end is told, when it says so
         try:
-            outcome = self._run(cls, request, notes)
+            run = interruptible(self._run) if at_once else self._run
+            outcome = run(cls, request, notes, ending)
             if not isinstance(outcome, Outcome):
                 raise TypeError("on_handle must return an Outcome")
             if isinstance(outcome.value, HandOff):  # before its run ends: its bug, its failure
@@ -961,12 +990,82 @@ class Dispatcher:
             result = ExecutionResult.failed(
                 run_id, operation, unexpected_error(run_id, operation, exc)
             )
+        except BaseException:  # Ctrl-C, SIGTERM
+            self._end(cls, request, ending, None)
+            raise
         if notes:
             result = dataclasses.replace(result, warnings=(*result.warnings, *notes))
-        return result
+        return _noted(result, self._end(cls, request, ending, result))
 
-    @interruptible
-    def _run(self, cls: type[Handler], request: Request, notes: list[Issue]) -> Outcome:
+    def _end(
+        self,
+        cls: type[Handler],
+        request: Request,
+        ending: Ending,
+        result: ExecutionResult | None,
+    ) -> Issue | None:
+        """Run the operation `cls` ends with, once, when the call's plan said to: with what it
+        gave, the run, how it ended (`result`; None: it was stopped) and the result as JSON,
+        its texts redacted with the call's secrets. A problem doing so, as a warning: the call
+        did what it did. Ctrl-C waits for it (`_dispatch` finishes)."""
+        if cls.ends_with is None or ending.params is None:
+            return None
+        frame = self._frame.get()
+        secrets = frame.secrets if frame is not None else frozenset()
+        given, status = None, "cancelled"
+        if result is not None:
+            given = _plain(result.to_dict(), Scrubber(secrets).scrub)
+            status = result.status.value
+        done = self._dispatch(
+            cls.ends_with,
+            given,
+            caller=cls.module,
+            parent_run_id=request.run_id,
+            from_cli=False,
+            raw={**ending.params, "run": request.run_id, "status": status},
+            at_once=False,
+        )
+        if done.ok:
+            return None
+        why = ", ".join(dict.fromkeys(e.code for e in done.errors))
+        return Issue(
+            "END_NOT_RECORDED",
+            f"{cls.name} ran, but {cls.ends_with} did not write how it ended ({why})",
+            f"What the run did stands, and so does its own record: toft runs show "
+            f"{request.run_id}. `toft doctor` looks at the tenant's catalogs.",
+        )
+
+    def _run_planned(
+        self, cls: type[Handler], request: Request, notes: list[Issue], ending: Ending
+    ) -> Outcome:
+        """Run a call in main as its plan says (`Handler.planned_in_main`): plan it, make its
+        temp scope, then run its handler with nothing granted but what the plan named."""
+        context = self._context(cls.module)
+        planner = Planner(
+            context,
+            contexts=self._context,
+            run_id=request.run_id,
+            temp_scope=None,  # made once the plan stands: a call it refuses makes none
+            dry_run=getattr(request.params, "dry_run", False) is True,
+            ending=ending,
+        )
+        plan = planner.plan(cls, request.params)
+        handler = self._acquire(cls, notes)  # its start is no part of the call
+        with own_temp(context, request) as temp:
+            folder = str(temp.folder.placed().folder)
+            bounds = Grants.from_plan(plan, cls.name, request.caller, folder)
+            frame = self._frame.get()
+            assert frame is not None  # `_dispatch` runs every call in one
+            with self._in(cls.module, dataclasses.replace(frame, bounds=bounds)):
+                outcome = handler.handle(dataclasses.replace(request, planned=bounds.planned))
+        notes.extend(temp.left)
+        return outcome
+
+    def _run(
+        self, cls: type[Handler], request: Request, notes: list[Issue], ending: Ending
+    ) -> Outcome:
+        if cls.planned_in_main and not self._rules.in_runtime:
+            return self._run_planned(cls, request, notes, ending)
         if cls.runs_in == "runtime" and not self._rules.in_runtime:
             call = RuntimeCall(request, cls, dict(self._configs))
             outcome = self._executor_for_call().execute(call)
@@ -1623,6 +1722,19 @@ def _noted(result: ExecutionResult, note: Issue | None) -> ExecutionResult:
     return dataclasses.replace(result, warnings=(*result.warnings, note)) if note else result
 
 
+def _granted(
+    bounds: Grants, caller: str, operation: str, params: Params
+) -> tuple[Outcome | None, Mapping[str, str]]:
+    """How a planned call's handler may make this one (`bounds`): answered as its plan heard
+    it, or run here, once for a deferred write, with the ids its plan allocated. NOT_GRANTED."""
+    call = call_of(caller, operation, params)
+    kind, grant = bounds.find(call)
+    if kind == "answer":
+        path = None if grant.path is None else answered_path(grant.path)
+        return Outcome(report=to_json(grant.report), value=path), {}  # a copy of its own
+    return None, bounds.use(call).ids if kind == "deferred" else {}
+
+
 def _held_step(held: HeldCursor, size: int | None, *, close: bool) -> Outcome:
     """One step of a cursor main holds. A bug or Ctrl-C in it closes its source on the way
     out: the cursor ends with the step."""
@@ -1991,6 +2103,23 @@ def _check_handler(h: type[Handler], module: str) -> None:
             f"handler {h.__name__} says it only reads, and is {h.safety_tier} in {h.runs_in}: "
             "only an S0 operation that runs in main can say that",
             f"Remove `reads_only` from {h.__name__}: its calls are recorded, as every run is.",
+        )
+    if h.planned_in_main and (h.runs_in != "main" or h.returns is Returns.CURSOR):
+        raise _internal(
+            "INVALID_PLANNED_IN_MAIN",
+            f"handler {h.__name__} is planned in main, and "
+            + ("opens a cursor" if h.runs_in == "main" else f"runs in {h.runs_in}"),
+            f"Remove `planned_in_main` from {h.__name__}: main plans an operation that runs in "
+            "a runtime anyway, and holds a cursor open past its call.",
+        )
+    ends = h.ends_with
+    if ends is not None and not (h.planned_in_main and ends.startswith(f"{module}.")):
+        raise _internal(
+            "INVALID_ENDS_WITH",
+            f"handler {h.__name__} ends with {ends!r}: only one planned in main ends with an "
+            "operation, and that is one of its own module",
+            f"Set `planned_in_main = True` on {h.__name__} and name one of {module}'s "
+            "operations, or remove `ends_with`.",
         )
     if not has_late_params(h):  # late ones are held to it as they are read
         refuse_reserved_params(h.name, h.params_cls)

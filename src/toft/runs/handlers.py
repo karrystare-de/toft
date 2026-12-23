@@ -5,6 +5,7 @@ a finished session left running, its jobs still running aside."""
 
 from __future__ import annotations
 
+import functools
 import json
 from dataclasses import dataclass, field
 
@@ -154,8 +155,8 @@ class SessionFinishedParams(Params):
 class SessionFinished(Handler):
     """End each run a finished session left running, so it shows as interrupted.
 
-    Its process is gone. The sessions module runs it as it finishes the session; it is never
-    a run itself."""
+    Its process is gone. An operation that keeps how its runs end (`Handler.ends_with`) is told
+    of each. The sessions module runs it as it finishes the session; it is never a run itself."""
 
     name = "runs.session_finished"
     module = "runs"
@@ -175,8 +176,34 @@ class SessionFinished(Handler):
         if cat is None:  # no history yet: no run to end, and nothing is made
             return Outcome(report={"session": p.session, "interrupted": 0})
         with cat:
-            count = end_session(cat, p.session, utc_now(), p.keep)
-        return Outcome(report={"session": p.session, "interrupted": count})
+            ended = end_session(cat, p.session, utc_now(), p.keep)
+        told = [self._tell(run, operation) for run, operation in ended]  # the catalog is closed
+        return Outcome(
+            report={"session": p.session, "interrupted": len(ended)},
+            warnings=[why for why in told if why is not None],
+        )
+
+    def _tell(self, run: str, operation: str) -> Issue | None:
+        """Have the operation that `operation` ends with write that `run` was interrupted: its
+        own process was gone before it could. A problem doing so, as a warning."""
+        cls = self._operations.get(operation)  # none: its plugin is not installed now
+        if cls is None or cls.ends_with is None:
+            return None
+        done = self.context.dispatch(cls.ends_with, check=False, run=run, status="interrupted")
+        if done.ok:
+            return None
+        why = ", ".join(dict.fromkeys(e.code for e in done.errors))
+        return Issue(
+            "END_NOT_RECORDED",
+            f"{cls.ends_with} did not write that run {run} was interrupted ({why})",
+            f"Run history has it: toft runs show {run}. `toft doctor` looks at the tenant's "
+            "catalogs.",
+        )
+
+    @functools.cached_property
+    def _operations(self) -> dict[str, type[Handler]]:
+        modules = self.context.dispatcher.modules()
+        return {handler.name: handler for spec in modules for handler in spec.handlers}
 
 
 class Cancel(Handler):

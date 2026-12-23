@@ -470,10 +470,13 @@ def interrupted_result(run_id: str, operation: str, session: str) -> ExecutionRe
     return failed_result(operation, error, run_id=run_id)
 
 
-def end_session(cat: RunCatalog, session: str, moment: datetime, keep: Sequence[str] = ()) -> int:
+def end_session(
+    cat: RunCatalog, session: str, moment: datetime, keep: Sequence[str] = ()
+) -> list[tuple[str, str]]:
     """End each run session `session` left `running` at `moment`, with its result contract
     (`interrupted_result`), so readers show it `interrupted` whatever process now has its
-    pid: how many. The runs in `keep` (its jobs still running) go on."""
+    pid: the id and the operation of each. The runs in `keep` (its jobs still running) go
+    on."""
     with cat.transaction():
         left = cat.query(
             "SELECT id, operation FROM runs "
@@ -487,7 +490,7 @@ def end_session(cat: RunCatalog, session: str, moment: datetime, keep: Sequence[
                 "UPDATE runs SET finished_at = ?, result_json = ? WHERE id = ?",
                 (stamp(moment), json.dumps(_fit(result.to_dict()), default=str), row["id"]),
             )
-    return len(left)
+    return [(row["id"], row["operation"]) for row in left]
 
 
 def job_running(cat: RunCatalog, run_id: str, pid: int, runtime: str | None = None) -> bool:

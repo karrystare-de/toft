@@ -13,6 +13,7 @@ import pytest
 
 from toft.contracts import ExecutionResult, Status
 from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.params import Params
 from toft.core.tenant import TenantContext
@@ -21,6 +22,7 @@ from toft.runs import MODULE as RUNS
 from toft.runs.catalog import RunHistory, RunsConfig
 
 OLD, OTHER = new_id(), new_id()
+BROKEN = new_id()  # a run whose end can't be written
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -49,14 +51,58 @@ def caller(name: str) -> ModuleSpec:
 SESSIONS, PROBE = caller("sessions"), caller("probe")
 
 
-def started(history: RunHistory, session: str, parent: str | None = None) -> str:
+ENDS: list[tuple[str, str]] = []  # what `kept.closed` was told, in order
+
+
+@dataclass(frozen=True, kw_only=True)
+class ClosedParams(Params):
+    run: str = field(metadata={"help": "The run."})
+    status: str = field(metadata={"help": "How it ended."})
+
+
+class Closed(Handler):
+    """Write down how a run of `kept.work` ended."""
+
+    name = "kept.closed"
+    module = "kept"
+    params_cls = ClosedParams
+    safety_tier = "S0"
+    hidden = child_only = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: ClosedParams = request.params
+        ENDS.append((p.run, p.status))
+        if p.run == BROKEN:
+            raise HandlerError(ErrorCategory.EXTERNAL, "KEPT_BUSY", "no", "Try again.")
+        return Outcome()
+
+
+class Work(Handler):
+    """A call that keeps a record of how it ended."""
+
+    name = "kept.work"
+    module = "kept"
+    safety_tier = "S1"
+    planned_in_main = True
+    ends_with = "kept.closed"
+
+    def on_handle(self, request: Request) -> Outcome:
+        raise AssertionError("not run here")
+
+
+KEPT = ModuleSpec("kept", ModuleConfig, (Work, Closed))
+
+
+def started(
+    history: RunHistory, session: str, parent: str | None = None, operation: str = "probe.call"
+) -> str:
     """A run that started in `session` and never ended: its process stopped mid-call."""
     run_id = new_id()
     history.started(
         RunStart(
             run_id=run_id,
-            operation="probe.call",
-            module="probe",
+            operation=operation,
+            module=operation.partition(".")[0],
             safety_tier="S0",
             caller=None if parent is None else "probe",
             parent_run_id=parent,
@@ -78,7 +124,7 @@ def history(home) -> RunHistory:
 def dispatcher(home: Path, store: Any = None, **context: Any) -> Dispatcher:
     tenant = TenantContext.at(home, context.pop("tenant", "acme"), **context)
     d = Dispatcher(tenant, {}, store or NullRunStore())
-    for spec in (RUNS, SESSIONS, PROBE):
+    for spec in (RUNS, SESSIONS, PROBE, KEPT):
         d.register(spec)
     return d
 
@@ -134,6 +180,36 @@ def test_a_run_that_ended_keeps_its_status(d, history, home):
         ended = old.dispatch("probe.call", op="runs.list").run_id
     finished(d, old.session_id).raise_for_error()
     assert statuses(d)[ended] == "success"
+
+
+def test_an_operation_that_keeps_its_runs_ends_is_told_of_each_one_it_lost(d, history):
+    """`Handler.ends_with`: main was killed, so nothing told it as the run ended."""
+    ENDS.clear()
+    kept = started(history, OLD, operation="kept.work")
+    again = started(history, OLD, operation="kept.work")
+    started(history, OLD)  # an operation that keeps nothing
+    started(history, OLD, operation="gone.work")  # and one no plugin has now
+    running = started(history, OLD, operation="kept.work")
+    theirs = started(history, OTHER, operation="kept.work")
+    args = {"session": OLD, "keep": [running]}
+    done = d.dispatch("sessions.call", op="runs.session_finished", args=args).raise_for_error()
+    assert done.report["interrupted"] == 4 and not done.warnings
+    assert sorted(ENDS) == sorted([(kept, "interrupted"), (again, "interrupted")])
+    assert theirs not in {run for run, _ in ENDS}
+    finished(d, OLD).raise_for_error()
+    assert [run for run, _ in ENDS] == [*[run for run, _ in ENDS[:2]], running]  # each once
+
+
+def test_an_end_that_can_not_be_written_is_said_and_stops_no_other(d, history, monkeypatch):
+    ENDS.clear()
+    monkeypatch.setitem(globals(), "BROKEN", started(history, OLD, operation="kept.work"))
+    other = started(history, OLD, operation="kept.work")
+    done = finished(d, OLD).raise_for_error()
+    assert done.report["interrupted"] == 2
+    assert {run for run, _ in ENDS} == {BROKEN, other}
+    (warning,) = done.warnings
+    assert warning.code == "END_NOT_RECORDED"
+    assert "KEPT_BUSY" in warning.message and BROKEN in warning.message
 
 
 def test_no_history_yet_is_nothing_to_end_and_makes_nothing(d, home):

@@ -90,11 +90,12 @@ class HandlerStateError(RuntimeError):
 
 @dataclass(frozen=True)
 class Planned:
-    """How main planned a runtime call: the run it planned it as (the ticket's, which a
-    child's own `run_id` is not), when, in main's local time with its UTC offset, and the
-    folder of the call's temp scope (`temp`, None outside a ticket). A runtime fills
-    `{run_id}`, `{date}` and `{time}` with these, as the plan did, and finds a file main
-    staged with `files.staged_file`."""
+    """How main planned a runtime call, or one it planned to run itself
+    (`Handler.planned_in_main`): the run it planned it as (the ticket's, which a child's own
+    `run_id` is not), when, in main's local time with its UTC offset, and the folder of the
+    call's temp scope (`temp`, None outside a ticket). A runtime fills `{run_id}`, `{date}` and
+    `{time}` with these, as the plan did, and finds a file main staged with
+    `files.staged_file`."""
 
     run_id: str
     at: datetime
@@ -104,8 +105,8 @@ class Planned:
 @dataclass(frozen=True)
 class Request:
     """One call as a handler gets it: its run, its operation, its parsed params, the value
-    it was given, who called it (None at the top level), and, inside a runtime, how main
-    planned the call (`planned`; None in main)."""
+    it was given, who called it (None at the top level), and how main planned the call
+    (`planned`), when it did: inside a runtime, and for a `planned_in_main` operation."""
 
     run_id: str
     operation: str
@@ -114,7 +115,7 @@ class Request:
     value: Any = field(default=None, compare=False, repr=False)
     caller: str | None = None  # the module of the handler that dispatched this child call
     parent_run_id: str | None = None
-    planned: Planned | None = None  # set inside a runtime, from the ticket
+    planned: Planned | None = None  # from the ticket, or main's plan of its own call
 
 
 def _empty() -> Mapping[str, Any]:
@@ -335,6 +336,20 @@ class Handler(ABC):
     # True: a child-only operation the session runs for itself (`Dispatcher.session_call`: its
     # record, its temp scopes). Any other child-only one needs a module's handler as caller
     session_runs: ClassVar[bool] = False
+    # True: main plans the call before it runs it, as it plans a job's (`plan`), and its handler
+    # then makes the calls its plan named and no other: a child as planned, a read it asked for
+    # answered as the plan heard it, a deferred write once. Any other is NOT_GRANTED. It works
+    # in a temp scope of its own (`request.planned`). For an operation whose params say what it
+    # calls (a pipeline's document), so that what an explain shows is all it can do. What its
+    # children call is theirs. In main only, and never a cursor's
+    planned_in_main: ClassVar[bool] = False
+    # an operation of its own module that main runs once as each call whose plan said so ends
+    # (`Planner.at_end`): done, failed, refused by the rest of its plan, or stopped. It takes
+    # `run` and `status` (`cancelled` for one that was stopped), what the plan gave, and as its
+    # value the result as JSON (None for `cancelled`), with no secret of the call in it. A run
+    # whose process was killed gets it from the next session, as `interrupted`, with no more
+    # than its `run`. Only with `planned_in_main`
+    ends_with: ClassVar[str | None] = None
     # False only for the tenant commands, which run on a Dispatcher without a tenant
     needs_tenant: ClassVar[bool] = True
     # False: run history never records it (the session's own bookkeeping, reads of history)
@@ -393,10 +408,10 @@ class Handler(ABC):
 
     @classmethod  # noqa: B027 - optional hook
     def plan(cls, params: Params, planner: Planner) -> None:
-        """Optional, for a runtime operation: tell main's planner what a call needs before it
-        runs (features, reads answered now, children, deferred writes; see `Planner`). Main
-        has already added the plugin's base feature and planned every `complete="profile"`
-        param."""
+        """Optional, for a runtime operation, or one `planned_in_main`: tell main's planner what
+        a call needs before it runs (features, reads answered now, children, deferred writes;
+        see `Planner`). Main has already added the plugin's base feature and planned every
+        `complete="profile"` param."""
 
     @classmethod
     def runtime_call(cls, params: Params, planner: Planner) -> tuple[str, Mapping[str, Any]] | None:

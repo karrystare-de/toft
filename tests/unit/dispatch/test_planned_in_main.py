@@ -1,0 +1,406 @@
+"""An operation that runs in main and is planned there (`Handler.planned_in_main`): main plans it
+as it plans a job, and its handler then makes the calls its plan named, and no other. What its
+plan gives `planner.at_end` is written once as the call ends, whatever ended it."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from typing import Any, ClassVar
+
+import pytest
+
+from toft.contracts import ExecutionResult, Status
+from toft.core.classification import Classification
+from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
+from toft.dispatch import (
+    Dispatcher,
+    FetchConfig,
+    FetchHandler,
+    Handler,
+    HandlerContext,
+    ModuleSpec,
+    Outcome,
+    Planner,
+    Request,
+)
+from toft.testing import inline_session
+
+MARKER = "MARKER-VALUE-85"
+
+
+@dataclass(frozen=True, kw_only=True)
+class NameParams(Params):
+    name: str = "a"
+    note: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class ChainParams(Params):
+    name: str = "a"
+    dry_run: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class EndParams(Params):
+    run: str
+    status: str
+    name: str | None = None
+
+
+class _Shop(Handler):
+    module = "shop"
+    safety_tier = "S0"
+    done: ClassVar[list[tuple[str, Any]]] = []  # what ran, in order
+
+    def on_handle(self, request: Request) -> Outcome:
+        self.done.append((self.name, request.params))
+        return Outcome(report={"name": request.params.name, "planned": request.planned is None})
+
+
+class Look(_Shop):
+    """A read main answers."""
+
+    name = "shop.look"
+    params_cls = NameParams
+
+
+class Read(_Shop):
+    """A read the chain makes itself, which looks at something of its own."""
+
+    name = "shop.read"
+    params_cls = NameParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        self.context.dispatch("shop.look", name="its-own")  # nobody planned that for it
+        return super().on_handle(request)
+
+
+class Keep(_Shop):
+    """A write."""
+
+    name = "shop.keep"
+    params_cls = NameParams
+    safety_tier = "S1"
+
+
+class Ended(_Shop):
+    """How a chain ended."""
+
+    name = "shop.ended"
+    params_cls = EndParams
+    hidden = child_only = True
+    refuses: ClassVar[bool] = False
+
+    def on_handle(self, request: Request) -> Outcome:
+        if self.refuses:
+            raise HandlerError(ErrorCategory.EXTERNAL, "SHELF_FULL", "no room", "Make some.")
+        self.done.append((self.name, (request.params, request.value)))
+        return Outcome()
+
+
+class Chain(Handler):
+    """Read, keep, and say how it ended. `act` is what its handler does."""
+
+    name = "shop.chain"
+    module = "shop"
+    safety_tier = "S1"
+    params_cls = ChainParams
+    planned_in_main = True
+    ends_with = "shop.ended"
+    act: ClassVar[Callable[[HandlerContext, Request], Any]]
+    planned: ClassVar[Callable[[Planner], None] | None] = None
+
+    @classmethod
+    def plan(cls, params: ChainParams, planner: Planner) -> None:
+        planner.at_end(name=params.name)
+        planner.ask("shop.look", name=params.name)
+        planner.child("shop.read", name=params.name)
+        if not planner.dry_run or planner.explain:
+            planner.defer("shop.keep", name=params.name)
+        if cls.planned is not None:
+            cls.planned(planner)
+
+    def on_handle(self, request: Request) -> Outcome:
+        made = type(self).act(self.context, request)
+        return made if isinstance(made, Outcome) else Outcome(report={"made": made})
+
+
+@dataclass(frozen=True, kw_only=True)
+class RowsParams(Params):
+    level: Classification | None = None
+
+
+class Rows(FetchHandler):
+    """Rows whose level is a param."""
+
+    module = "rows"
+    source_cls = RowsParams
+    runs_in = "main"
+
+    @classmethod
+    def planned_classification(cls, params: RowsParams, ask: Any) -> Classification | None:
+        return params.level
+
+    def batches(self, params: RowsParams, context: HandlerContext) -> Iterator[Any]:
+        raise AssertionError("a plan reads no row")
+        yield
+
+
+ROWS = ModuleSpec("rows", FetchConfig, Rows.verbs())
+SHOP = ModuleSpec("shop", ModuleConfig, (Look, Read, Keep, Ended, Chain))
+
+
+@pytest.fixture
+def s() -> Iterator[Any]:
+    _Shop.done.clear()
+    Ended.refuses, Chain.planned = False, None
+    Chain.act = staticmethod(lambda context, request: None)
+    with inline_session(modules=(SHOP, ROWS)) as session:
+        yield session
+
+
+def acts(act: Callable[[HandlerContext, Request], Any]) -> None:
+    Chain.act = staticmethod(act)
+
+
+def ran() -> list[str]:
+    return [name for name, _ in _Shop.done]
+
+
+def ends() -> list[tuple[str, str | None, Any]]:
+    """What `shop.ended` was told: the run's status, its param `name`, and its value."""
+    told = [given for name, given in _Shop.done if name == "shop.ended"]
+    return [(params.status, params.name, value) for params, value in told]
+
+
+def refused(result: ExecutionResult, code: str) -> None:
+    assert result.status is Status.FAILED and [e.code for e in result.errors] == [code], result
+
+
+# -- the plan is the boundary ----------------------------------------------------------------------
+
+
+def test_it_makes_the_calls_its_plan_named(s):
+    acts(
+        lambda context, request: [
+            context.dispatch(f"shop.{op}", name="a").report["name"] for op in ("read", "keep")
+        ]
+    )
+    res = s.dispatch("shop.chain")
+    assert res.status is Status.SUCCESS and res.report["made"] == ["a", "a"], res.errors
+    # its plan looked first; the read looked at something of its own, which no plan holds back
+    assert ran() == ["shop.look", "shop.look", "shop.read", "shop.keep", "shop.ended"]
+
+
+@pytest.mark.parametrize(
+    ("operation", "params"),
+    [
+        ("shop.read", {"name": "b"}),  # another value
+        ("shop.read", {"name": "a", "note": "x"}),  # a param more
+        ("shop.look", {"name": "b"}),  # another answer
+        ("shop.keep", {"name": "b"}),
+        ("shop.ended", {"run": "r", "status": "success"}),  # main's alone to call
+        ("storage.list", {}),  # another operation
+        ("shop.nothing", {}),
+    ],
+)
+def test_any_other_call_is_refused_and_does_nothing(s, operation, params):
+    acts(lambda context, request: context.dispatch(operation, **params))
+    before = "shop.look"
+    refused(s.dispatch("shop.chain"), "NOT_GRANTED")
+    assert ran() == [before, "shop.ended"]
+
+
+def test_a_refusal_names_no_value_it_was_given(s):
+    acts(lambda context, request: context.dispatch("shop.read", name=MARKER))
+    res = s.dispatch("shop.chain")
+    refused(res, "NOT_GRANTED")
+    assert MARKER not in str(res.to_dict())
+
+
+def test_a_read_it_asked_for_is_answered_as_its_plan_heard_it(s):
+    """So what changed meanwhile can't make the run another than its plan."""
+    acts(lambda context, request: dict(context.dispatch("shop.look", name="a").report))
+    res = s.dispatch("shop.chain")
+    assert res.report["made"] == {"name": "a", "planned": True}
+    assert ran() == ["shop.look", "shop.ended"]  # asked once, while it was planned
+
+
+def test_a_write_is_granted_once_for_each_time_it_was_planned(s):
+    acts(lambda context, request: [context.dispatch("shop.keep", name="a") for _ in range(2)])
+    refused(s.dispatch("shop.chain"), "NOT_GRANTED")
+    assert ran().count("shop.keep") == 1
+
+
+def test_a_thread_of_its_handler_s_is_held_to_the_plan_too(s):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def act(context: HandlerContext, request: Request) -> list[str]:
+        def call(name: str) -> str:
+            res = context.dispatch("shop.read", name=name, check=False)
+            return str(res.status) if res.ok else res.errors[0].code
+
+        with ThreadPoolExecutor(2) as pool:
+            return list(pool.map(call, ["a", "b"]))
+
+    acts(act)
+    assert s.dispatch("shop.chain").report["made"] == ["success", "NOT_GRANTED"]
+
+
+def test_what_its_plan_refuses_never_reaches_its_handler(s):
+    acts(lambda context, request: pytest.fail("it ran"))
+
+    def bad(planner: Planner) -> None:
+        planner.child("shop.read", nmae="a")
+
+    Chain.planned = staticmethod(bad)
+    refused(s.dispatch("shop.chain"), "INVALID_PARAMS")
+
+
+def test_its_plan_is_told_the_level_a_fetch_will_have(s):
+    """So it can plan what is written with it at that level."""
+    levels: list[Any] = []
+
+    def look(planner: Planner) -> None:
+        levels.append(planner.child("rows.fetch_all", level="restricted"))
+        levels.append(planner.child("rows.fetch_all"))
+        levels.append(planner.child("shop.read", name="z"))
+
+    Chain.planned = staticmethod(look)
+    s.dispatch("shop.chain").raise_for_error()
+    assert levels == ["restricted", None, None]
+
+
+def test_it_works_in_a_temp_scope_of_its_own_that_goes_with_it(s):
+    seen: list[Any] = []
+
+    def act(context: HandlerContext, request: Request) -> None:
+        from pathlib import Path
+
+        assert request.planned is not None and request.planned.run_id == request.run_id
+        folder = Path(str(request.planned.temp))
+        assert folder.is_dir()
+        seen.append(folder)
+
+    acts(act)
+    assert s.dispatch("shop.chain").status is Status.SUCCESS
+    assert not seen[0].exists()
+
+
+# -- explained ------------------------------------------------------------------------------------
+
+
+def test_explain_names_what_the_call_may_do_and_runs_none_of_it(s):
+    report = s.dispatch("runtimes.explain", operation="shop.chain").raise_for_error().report
+    assert (report["runs_in"], report["reads"], report["children"], report["writes"]) == (
+        "main",
+        ["shop.look"],
+        ["shop.read"],
+        ["shop.ended", "shop.keep"],
+    )
+    assert "runtime" not in report and "features" not in report
+    assert ran() == ["shop.look"]
+
+
+def test_a_dry_run_is_granted_no_write_and_ends_with_none(s):
+    acts(lambda context, request: context.dispatch("shop.keep", name="a"))
+    refused(s.dispatch("shop.chain", dry_run=True), "NOT_GRANTED")
+    assert ran() == ["shop.look"]
+    explained = s.dispatch(
+        "runtimes.explain", operation="shop.chain", params={"dry_run": True}
+    ).raise_for_error()
+    assert explained.report["writes"] == []
+
+
+# -- how it ended ---------------------------------------------------------------------------------
+
+
+def test_its_end_is_written_once_with_what_it_gave(s):
+    acts(lambda context, request: Outcome(report={"rows": 3}, value=object()))
+    res = s.dispatch("shop.chain", name="b")
+    ((status, name, value),) = ends()
+    assert (status, name) == ("success", "b")
+    assert value["report"] == {"rows": 3} and value["run_id"] == res.run_id
+    assert "value" not in value
+
+
+def test_a_call_that_fails_is_written_too(s):
+    def act(context: HandlerContext, request: Request) -> None:
+        raise HandlerError(ErrorCategory.EXTERNAL, "BROKE", "it broke", "Mend it.")
+
+    acts(act)
+    refused(s.dispatch("shop.chain"), "BROKE")
+    ((status, _, value),) = ends()
+    assert status == "failed" and value["errors"][0]["code"] == "BROKE"
+
+
+def test_so_is_one_the_rest_of_its_plan_refused(s):
+    Chain.planned = staticmethod(lambda planner: planner.child("shop.read", nmae="a"))
+    refused(s.dispatch("shop.chain"), "INVALID_PARAMS")
+    assert [status for status, _, _ in ends()] == ["failed"]
+
+
+@pytest.mark.parametrize("stop", [KeyboardInterrupt, SystemExit])
+def test_so_is_one_that_was_stopped(s, stop):
+    def act(context: HandlerContext, request: Request) -> None:
+        raise stop
+
+    acts(act)
+    with pytest.raises(stop):
+        s.dispatch("shop.chain")
+    assert ends() == [("cancelled", "a", None)]
+
+
+def test_an_end_that_can_t_be_written_is_a_warning_and_the_call_stands(s):
+    Ended.refuses = True
+    res = s.dispatch("shop.chain")
+    assert res.status is Status.SUCCESS
+    (warning,) = res.warnings
+    assert warning.code == "END_NOT_RECORDED" and "SHELF_FULL" in warning.message
+
+
+def test_what_its_end_is_told_holds_no_secret_of_the_call(s):
+    def act(context: HandlerContext, request: Request) -> None:
+        context.mark_secret(MARKER)
+        raise HandlerError(ErrorCategory.EXTERNAL, "BROKE", f"it broke on {MARKER}", "Mend it.")
+
+    acts(act)
+    s.dispatch("shop.chain")
+    assert MARKER not in str(ends())
+
+
+# -- what a module may declare --------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Nothing(Params):
+    x: int = field(default=1)
+
+
+@pytest.mark.parametrize(
+    ("attributes", "code"),
+    [
+        ({"planned_in_main": True, "runs_in": "runtime"}, "INVALID_PLANNED_IN_MAIN"),
+        ({"ends_with": "shop.ended"}, "INVALID_ENDS_WITH"),
+        ({"planned_in_main": True, "ends_with": "other.ended"}, "INVALID_ENDS_WITH"),
+    ],
+)
+def test_a_declaration_nothing_can_keep_is_refused(tenant, store, attributes, code):
+    bad = type(
+        "Bad",
+        (Handler,),
+        {
+            "name": "shop.bad",
+            "module": "shop",
+            "safety_tier": "S1",
+            "params_cls": _Nothing,
+            "on_handle": lambda self, request: Outcome(),
+            **attributes,
+        },
+    )
+    with Dispatcher(tenant, {}, store) as d, pytest.raises(HandlerError) as err:
+        d.register(ModuleSpec("shop", ModuleConfig, (bad,)))
+    assert err.value.code == code

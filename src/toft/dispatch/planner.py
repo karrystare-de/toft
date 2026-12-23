@@ -29,6 +29,11 @@ fetches a secret, so neither changes anything; what it leaves out it names inste
 (`Plan.would_ask`, `Plan.would_defer`), so `runtimes explain` can say what the call would be
 granted.
 
+An operation that runs in main and says so (`Handler.planned_in_main`) is planned the same way,
+for the Dispatcher to hold its handler to (`Grants.from_plan`): its `child` may name any
+operation, which main plans again when it is called. So this plan keeps no secret and copies
+nothing for a child, and `at_end` says what the operation it ends with is told.
+
 A plan has one time, `planned_at`: main's local time with its UTC offset, fixed when planning
 starts, so the runtime fills `{date}` and `{time}` as main would have, after midnight too.
 
@@ -60,7 +65,7 @@ from toft.core.tenant import tenant_required
 from toft.dispatch import downloads, files
 from toft.dispatch.connectors import platform_owner
 from toft.dispatch.executor import no_executor
-from toft.dispatch.fetch import LAKE_WRITE, LakeTarget, lake_write_params
+from toft.dispatch.fetch import LAKE_WRITE, FetchHandler, LakeTarget, lake_write_params
 from toft.dispatch.handler import Handler, HandlerContext
 from toft.dispatch.values import temp_scope
 from toft.dispatch.wire import fields_to_json, to_json
@@ -243,6 +248,15 @@ class _State:
     runtime: str | None = None
     made_for: str | None = None
     chain: list[str] = field(default_factory=list)  # operations being planned, outermost first
+    in_main: bool = False  # main runs the planned call itself, and each child is a call of its own
+
+
+@dataclass
+class Ending:
+    """What a plan said of its call's end (`Planner.at_end`), for the Dispatcher to pass on
+    even when the rest of the plan was refused; None: nothing is to be written of it."""
+
+    params: dict[str, Any] | None = None
 
 
 class Planner:
@@ -260,6 +274,7 @@ class Planner:
         temp_scope: str | None,
         dry_run: bool = False,
         explain: bool = False,
+        ending: Ending | None = None,
     ) -> None:
         self._context = context
         self.run_id = run_id
@@ -268,6 +283,7 @@ class Planner:
         self.explain = explain
         self.call_dry_run = dry_run  # the call's own: explaining one names no write
         self._contexts = contexts
+        self._ending = Ending() if ending is None else ending
         self._state = _State(planned_at=_local_now())
 
     def __repr__(self) -> str:
@@ -309,6 +325,7 @@ class Planner:
 
     def plan(self, handler: type[Handler], params: Params) -> Plan:
         """Plan one call: its base feature, its profile params, then its own `plan` hook."""
+        self._state.in_main = handler.planned_in_main
         self._plan_handler(handler, params)
         return self.finish()
 
@@ -418,7 +435,7 @@ class Planner:
             self.feature(f"{owner.name}[{platform}]")
             secret = None
             _, parsed = self._parse(_Verb.ASK, SECRET_OPERATION, {"name": name})
-            if self.explain:
+            if self.explain or self._state.in_main:  # the call that uses it fetches it
                 self._would_ask(parsed)
             else:  # the planner's own read: `ask` refuses it
                 secret, _ = self._answer(SECRET_OPERATION, {"name": name}, parsed)
@@ -431,7 +448,7 @@ class Planner:
             _, parsed = self._parse(_Verb.ASK, operation, {"name": name})
             if report is not None:
                 self._keep(operation, parsed, report)
-            elif self.explain:  # another module's planning names it too
+            elif self.explain or self._state.in_main:  # another module's planning names it too
                 self._would_ask(parsed)
         return known.resolved
 
@@ -528,10 +545,14 @@ class Planner:
         secret = operation == SECRET_OPERATION
         self._state.answers[call.key()] = Answer(call, report, secret=secret, path=path)
 
-    def child(self, operation: str, /, **params: Any) -> None:
+    def child(self, operation: str, /, **params: Any) -> Classification | None:
         """The job may run the runtime operation `operation` itself, in the same runtime (or a
-        main one marked `child_in_runtime`: dataset's lake reads and writes, ADR 0004). It is
-        planned too (its features, profiles, questions and writes join this plan)."""
+        main one marked `child_in_runtime`: dataset's lake reads and writes, ADR 0004); a call
+        that is `planned_in_main` may name any operation. It is planned too (its features,
+        profiles, questions and writes join this plan), so what refuses it refuses this call;
+        it is granted before that, for a plan that takes its refusal for an answer. Returns the
+        level its rows will have, when it is a fetch that knows it
+        (`FetchHandler.planned_classification`)."""
         cls, parsed = self._parse(_Verb.CHILD, operation, params)
         self._context.dispatcher.refuse_by_tenant(cls)
         # its outside paths checked now, as the Dispatcher checks a call's: the runtime binds
@@ -539,7 +560,11 @@ class Planner:
         parsed = self._context.dispatcher.bound(parsed)
         call = call_of(self._context.module, operation, parsed)
         self._state.children.setdefault(call.key(), call)
-        self._for_module(cls.module)._plan_handler(cls, parsed)
+        planner = self._for_module(cls.module)
+        planner._plan_handler(cls, parsed)
+        if not issubclass(cls, FetchHandler):
+            return None
+        return cls.planned_classification(parsed, planner.ask)
 
     def defer(
         self,
@@ -576,6 +601,21 @@ class Planner:
         elif not self.dry_run:
             self._state.deferred.append(grant)
         return ids
+
+    def at_end(self, **params: Any) -> None:
+        """From here on, however the call ends, main runs the operation it `ends_with` once,
+        with these params, the call's `run` and its `status`. Say it once the call is known to
+        be a real one: a call refused before it leaves no end. A dry run never has one, nor
+        does a child's plan: main plans that call again."""
+        planned = self._state.chain
+        handler = self._handler(planned[0]) if len(planned) == 1 else None
+        if handler is None or handler.ends_with is None:
+            return
+        if self.explain and not self.call_dry_run:
+            call = Call(self.module, handler.ends_with, params)
+            self._state.would_defer.append(DeferredGrant(call))
+        elif not self.dry_run:
+            self._ending.params = params
 
     def use_runtime(self, name: str, *, made_for: str | None = None) -> None:
         """The call must run in runtime `name` (a pipeline's own, or one its document names),
@@ -615,7 +655,7 @@ class Planner:
         STAGE_WITHOUT_TEMP for a call with no temp scope and NO_EXECUTOR with no executor."""
         files.validate_outside(path)
         name = files.staged_name(path)
-        if self.dry_run:
+        if self.dry_run or self._state.in_main:  # the call that reads it copies it in
             return name
         if not self.temp_scope:
             raise HandlerError(
@@ -772,6 +812,11 @@ class Planner:
                 )
         return {name: new_id() for name in names}
 
+    def _runs_in_main(self) -> bool:
+        """Whether main itself runs the call whose hook plans now, and its children."""
+        chain = self._state.chain
+        return bool(chain) and self._handler(chain[-1]).planned_in_main
+
     def _handler(self, operation: str) -> type[Handler]:
         return self._context.dispatcher.handler_for(operation)
 
@@ -781,7 +826,8 @@ class Planner:
         """The handler and parsed params of a call the plan declares through `verb`, parsed
         as a child of this module would be, once the operation runs where `verb` needs it."""
         cls = self._handler(operation)
-        if cls.runs_in != verb.runs_in and not (verb is _Verb.CHILD and cls.child_in_runtime):
+        anywhere = verb is _Verb.CHILD and (cls.child_in_runtime or self._runs_in_main())
+        if cls.runs_in != verb.runs_in and not anywhere:
             raise _runs_elsewhere(verb, operation)
         return cls, parse(cls.params_cls, raw, caller=self._context.module)
 

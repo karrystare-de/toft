@@ -49,6 +49,10 @@ class ExplainParams(Params):
 
 
 MAIN_NOTE = "{operation} runs in main, in this process: it uses no runtime, so nothing is planned."
+IN_MAIN_NOTE = (
+    "Planned only: nothing was run or written. {operation} runs in main, in this process, and may "
+    "make only the calls named here. Names only, never values."
+)
 CALLS_NOTE = (
     "{operation} runs in main, and runs {called} in a runtime: this is what that call needs. "
 )
@@ -74,6 +78,11 @@ class Explain(Handler):
             note = MAIN_NOTE.format(operation=handler.name)
             return Outcome(report={"operation": handler.name, "runs_in": "main", "note": note})
         asked = self.context.dispatcher.handler_for(p.operation)
+        if handler.planned_in_main and handler is asked:
+            note = IN_MAIN_NOTE.format(operation=handler.name)
+            allowed = granted(self.context.dispatcher, plan)
+            report = {"operation": asked.name, "runs_in": asked.runs_in, **allowed, "note": note}
+            return Outcome(report=report)
         report: dict[str, Any] = {"operation": asked.name, "runs_in": asked.runs_in}
         note = NOTE
         if handler is not asked:
