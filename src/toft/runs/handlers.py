@@ -29,6 +29,7 @@ from toft.runs.catalog import (
     RunRow,
     TreeRow,
     end_session,
+    end_unbegun,
     job_running,
     status_of,
     utc_now,
@@ -265,6 +266,41 @@ class JobRunning(Handler):
         return Outcome(report={"run_id": p.run_id, "running": running})
 
 
+@dataclass(frozen=True, kw_only=True)
+class JobUnbegunParams(Params):
+    run_id: str = field(metadata={"help": "The job's run."})
+    operation: str = field(metadata={"help": "The operation it was to run."})
+
+
+class JobUnbegun(Handler):
+    """End the run of a job that never began, so it shows as interrupted: main, which started
+    it, was gone before its worker had the call (the runtimes module's collect runs it)."""
+
+    name = "runs.job_unbegun"
+    module = "runs"
+    safety_tier = "S0"  # a gone call's end: in an archived tenant too
+    params_cls = JobUnbegunParams
+    hidden = True
+    child_only = True
+    recorded = False
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: JobUnbegunParams = request.params
+        refuse_unless_caller(
+            request,
+            self.name,
+            ("runtimes",),
+            "Nothing to do here: a session ends such a run itself. See the running jobs with: "
+            "toft sessions list",
+        )
+        cat = RunCatalog.existing(self.context.tenant)
+        if cat is None or self.context.tenant.read_only:  # no history kept here
+            return Outcome(report={"run_id": p.run_id, "ended": False})
+        with cat:
+            ended = end_unbegun(cat, p.run_id, p.operation, utc_now())
+        return Outcome(report={"run_id": p.run_id, "ended": ended})
+
+
 def _not_cancelled(row: RunRow, refused: Issue) -> HandlerError:
     """The cancel's refusal: the sessions module's NOT_A_RUNNING_JOB (its hint), saying what
     the run is; with no sessions module no job runs at all, and it is that refusal too."""
@@ -287,5 +323,5 @@ def _not_cancelled(row: RunRow, refused: Issue) -> HandlerError:
 
 HANDLERS: tuple[type[Handler], ...] = (
     ListRuns, CountRuns, Show, Recent, Log, Cancel, Rerun, *presets.HANDLERS,
-    SessionFinished, JobRunning,
+    SessionFinished, JobRunning, JobUnbegun,
 )  # fmt: skip

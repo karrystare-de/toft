@@ -1,6 +1,7 @@
 """`runs.session_finished`: when the sessions module finishes a session that is gone, each run
 it left `running` ends as `interrupted`, whatever process now has its pid. Only the sessions
-module runs it, as a child call; it is never a run of its own."""
+module runs it, as a child call; it is never a run of its own. `runs.job_unbegun` does the same
+for the run of one job, which never began, for the runtimes module."""
 
 from __future__ import annotations
 
@@ -46,7 +47,7 @@ def caller(name: str) -> ModuleSpec:
     return ModuleSpec(name, ModuleConfig, (Call,))
 
 
-SESSIONS, PROBE = caller("sessions"), caller("probe")
+SESSIONS, PROBE, RUNTIMES = caller("sessions"), caller("probe"), caller("runtimes")
 
 
 def started(history: RunHistory, session: str, parent: str | None = None) -> str:
@@ -78,7 +79,7 @@ def history(home) -> RunHistory:
 def dispatcher(home: Path, store: Any = None, **context: Any) -> Dispatcher:
     tenant = TenantContext.at(home, context.pop("tenant", "acme"), **context)
     d = Dispatcher(tenant, {}, store or NullRunStore())
-    for spec in (RUNS, SESSIONS, PROBE):
+    for spec in (RUNS, SESSIONS, PROBE, RUNTIMES):
         d.register(spec)
     return d
 
@@ -163,6 +164,47 @@ def test_it_is_hidden_child_only_s0_unrecorded_and_runs_in_an_archived_tenant(ho
         recorded = d.dispatch("runs.list", all=True).raise_for_error().report["runs"]
     # the caller's run is recorded; the call it made is part of it, not a run of its own
     assert [r["operation"] for r in recorded if r["run_id"] != run] == ["sessions.call"]
+
+
+# -- a job that never began ---------------------------------------------------------------------
+
+
+def unbegun(d: Dispatcher, run: str, who: str = "runtimes") -> ExecutionResult:
+    args = {"run_id": run, "operation": "probe.call"}
+    return d.dispatch(f"{who}.call", op="runs.job_unbegun", args=args)
+
+
+def test_the_run_of_a_job_that_never_began_is_interrupted_and_says_nothing_ran(d, history):
+    run, other = started(history, OLD), started(history, OLD)
+    assert unbegun(d, run).raise_for_error().report == {"run_id": run, "ended": True}
+    assert unbegun(d, run).raise_for_error().report["ended"] is False  # once
+    assert (statuses(d)[run], statuses(d)[other]) == ("interrupted", "running")
+    stored = d.dispatch("runs.show", run_id=run).raise_for_error().report["result"]
+    (error,) = ExecutionResult.from_dict(stored).errors
+    assert error.code == "INTERRUPTED" and "never began" in error.message
+    assert "Nothing of it ran" in (error.hint or "")
+
+
+def test_a_job_s_run_that_ended_stays_as_it_is(d, history, home):
+    with dispatcher(home, history) as old:
+        ended = old.dispatch("probe.call", op="runs.list").run_id
+    assert unbegun(d, str(ended)).raise_for_error().report["ended"] is False
+    assert statuses(d)[str(ended)] == "success"
+
+
+def test_only_the_runtimes_module_ends_a_job_that_never_began(d, history, home):
+    run = started(history, OLD)
+    e = unbegun(d, run, who="probe").errors[0]
+    assert e.code == "NOT_FOR_CALLER" and "toft sessions list" in (e.hint or "")
+    assert d.dispatch("runs.job_unbegun", run_id=run, operation="x.y").errors[0].code == (
+        "CHILD_ONLY"
+    )
+    assert statuses(d)[run] == "running"
+
+
+def test_a_job_that_never_began_makes_no_history(d, home):
+    assert unbegun(d, new_id()).raise_for_error().report["ended"] is False
+    assert not (home / "tenants" / "acme" / "catalogs" / "runs.sqlite").exists()
 
 
 def test_personal_read_from_a_tenant_session_ends_nothing(home):

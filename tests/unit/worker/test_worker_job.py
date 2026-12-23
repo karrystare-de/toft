@@ -5,6 +5,7 @@ running to its end, on every OS."""
 
 from __future__ import annotations
 
+import io
 import os
 import time
 from pathlib import Path
@@ -15,12 +16,16 @@ from toft.dispatch.jobs import (
     LOG_FILE,
     RESULT_FILE,
     STOP_FILE,
+    UNSENT_FILE,
     ask_to_stop,
     log_chunks,
+    mark_unsent,
+    never_began,
     read_result,
 )
 from toft.dispatch.runlog import Capture
-from toft.worker.__main__ import STDIN_GRACE_S
+from toft.dispatch.values import ticket_temp
+from toft.worker.__main__ import EXIT_NO_TICKET, EXIT_OK, STDIN_GRACE_S, serve
 
 from ..conftest import start_main
 
@@ -46,6 +51,60 @@ def test_a_jobs_result_is_kept_in_its_temp_scope_as_the_frame_says(worker, make_
     assert result is not None and result.ticket_id == ticket.ticket_id
     assert result.outcome.status is Status.SUCCESS, result.outcome.errors
     assert [e.call for e in result.effects] == [KEEP]
+
+
+def test_a_job_begins_only_once_its_ticket_is_whole(start_worker, make_ticket):
+    """`unsent`, which main leaves in the temp scope before it starts the worker, tells a later
+    session that nothing of the job ran (`never_began`): it goes with the whole ticket, before
+    the job runs, and stays when the ticket's end never comes. The worker then ends itself."""
+    ticket = make_ticket("probe.job", {"wait": True}, deferred=(DeferredGrant(KEEP),))
+    frame = io.BytesIO()
+    write_frame(frame, "ticket", ticket.to_bytes())
+    mark_unsent(ticket_temp(ticket))
+    for part in (b"", frame.getvalue()[:-1]):
+        killed = start_worker()
+        killed.process.stdin.write(part)
+        killed.process.stdin.close()  # as main's death closes it
+        assert killed.exit_code() == EXIT_NO_TICKET
+        assert never_began(ticket.temp)
+    worker = start_worker()
+    worker.process.stdin.write(frame.getvalue())
+    worker.process.stdin.flush()
+    _wait_for(Path(ticket.temp) / "waiting", 60, alive=lambda: worker.process.poll() is None)
+    assert not never_began(ticket.temp)  # it runs
+    ask_to_stop(ticket.temp)
+    assert worker.exit_code() == 0
+
+
+def test_a_job_whose_begin_can_not_be_said_is_not_run(probe_here, make_ticket, monkeypatch):
+    """Another program holds `unsent` (a virus scanner): the job would look as if it had never
+    begun, whatever it did, so it isn't run, and says what to do."""
+    ticket = make_ticket("probe.job", {"wait": False}, deferred=(DeferredGrant(KEEP),))
+    mark_unsent(ticket_temp(ticket))
+    unlink = os.unlink
+
+    def held(path, *args, **kwargs) -> None:
+        if os.path.basename(path) == UNSENT_FILE:
+            raise PermissionError(13, "in use")
+        unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", held)
+    sent, got = io.BytesIO(), Kept()
+    write_frame(sent, "ticket", ticket.to_bytes())
+    sent.seek(0)
+    assert serve(sent, got) == EXIT_OK
+    result = RuntimeResult.from_bytes(read_frame(io.BytesIO(got.getvalue()))[1])
+    (error,) = result.outcome.errors
+    assert error.code == "JOB_NOT_BEGUN" and "Run the call again" in (error.hint or "")
+    assert result.effects == () and never_began(ticket.temp)
+    assert not (Path(ticket.temp) / RESULT_FILE).exists()
+
+
+class Kept(io.BytesIO):
+    """A channel whose bytes can still be read once the worker closed it."""
+
+    def close(self) -> None:
+        self.flush()
 
 
 def test_what_a_job_prints_is_scrubbed_of_its_secrets(worker, make_ticket):

@@ -28,7 +28,13 @@ from toft.dispatch import (
     refuse_unless_session,
 )
 from toft.sessions import catalog as sessions_catalog  # its `now` is the clock tests set
-from toft.sessions.catalog import JobRecord, Opening, SessionRecord, SessionsCatalog
+from toft.sessions.catalog import (
+    JobRecord,
+    Opening,
+    SessionRecord,
+    SessionsCatalog,
+    SessionStatus,
+)
 from toft.sessions.finish import (
     LAST,
     Finished,
@@ -49,6 +55,10 @@ class OpenParams(Params):
     )
     opened_by: OpenedBy | None = field(
         default=None, metadata={"help": "What opened it: a notebook, a script or the console."}
+    )
+    resumed: str | None = field(
+        default=None,
+        metadata={"help": "The session it finished and carries on from: its jobs are now its own."},
     )
 
 
@@ -190,7 +200,9 @@ class _Bookkeeping(_SessionOnly):
 
 
 class Open(_Bookkeeping):
-    """Record the session: when it opened, its tenant, environment, notebook and process."""
+    """Record the session: when it opened, its tenant, environment, notebook and process.
+
+    The jobs that still run of the session it carries on from are its own from then on."""
 
     name = "sessions.open"
     params_cls = OpenParams
@@ -203,7 +215,12 @@ class Open(_Bookkeeping):
         opening = Opening(
             token, tenant.name, tenant.environment, p.notebook, os.getpid(), p.opened_by
         )
-        return catalog.opened(opening)
+        with catalog.transaction():
+            record = catalog.opened(opening)
+            before = catalog.record(p.resumed) if p.resumed else None
+            if record and before and before.status is SessionStatus.FINISHED:  # never an open one's
+                catalog.hand_over(before.token, record.token)
+        return record
 
 
 class Touch(_Bookkeeping):

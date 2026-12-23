@@ -470,6 +470,18 @@ def interrupted_result(run_id: str, operation: str, session: str) -> ExecutionRe
     return failed_result(operation, error, run_id=run_id)
 
 
+def never_began_result(run_id: str, operation: str) -> ExecutionResult:
+    """The result contract of the run of a job whose main died before it had sent the job to
+    its worker: INTERRUPTED too, but nothing of it ran."""
+    error = HandlerError(
+        ErrorCategory.EXTERNAL,
+        "INTERRUPTED",
+        "the job never began: the session that started it was gone before its worker had the call",
+        "Nothing of it ran. Run it again (toft runs show shows its params).",
+    )
+    return failed_result(operation, error, run_id=run_id)
+
+
 def end_session(cat: RunCatalog, session: str, moment: datetime, keep: Sequence[str] = ()) -> int:
     """End each run session `session` left `running` at `moment`, with its result contract
     (`interrupted_result`), so readers show it `interrupted` whatever process now has its
@@ -482,12 +494,30 @@ def end_session(cat: RunCatalog, session: str, moment: datetime, keep: Sequence[
         )
         left = [row for row in left if row["id"] not in keep]
         for row in left:
-            result = interrupted_result(row["id"], row["operation"], session)
-            cat.execute(
-                "UPDATE runs SET finished_at = ?, result_json = ? WHERE id = ?",
-                (stamp(moment), json.dumps(_fit(result.to_dict()), default=str), row["id"]),
-            )
+            _interrupt(cat, interrupted_result(row["id"], row["operation"], session), moment)
     return len(left)
+
+
+def end_unbegun(cat: RunCatalog, run_id: str, operation: str, moment: datetime) -> bool:
+    """End run `run_id`, a job's that never began, at `moment` (`never_began_result`), so
+    readers show it `interrupted`; False when it had ended."""
+    return _interrupt(cat, never_began_result(run_id, operation), moment)
+
+
+def _interrupt(cat: RunCatalog, result: ExecutionResult, moment: datetime) -> bool:
+    """End `result`'s run at `moment` with it, its stored status left `running`: what readers
+    show as `interrupted`. False when it was not running."""
+    found = cat.execute(
+        "UPDATE runs SET finished_at = ?, result_json = ? "
+        "WHERE id = ? AND status = ? AND finished_at IS NULL RETURNING id",
+        (
+            stamp(moment),
+            json.dumps(_fit(result.to_dict()), default=str),
+            result.run_id,
+            RUNNING,
+        ),
+    )
+    return bool(found)
 
 
 def job_running(cat: RunCatalog, run_id: str, pid: int, runtime: str | None = None) -> bool:

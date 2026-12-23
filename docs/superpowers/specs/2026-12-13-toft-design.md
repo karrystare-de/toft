@@ -991,6 +991,18 @@ to one tenant, an environment, and the jobs it started.
     finished, how they ended and where their files are, and what it is doing when one takes
     more than 1.5 s. A job that has to wait is a note of `sessions doctor`
     (`JOB_NOT_FINISHED`), and a lock file no session can use a finding of `storage doctor`.
+  - **Killed as it starts *(ticket 110)*.** A main that dies between its worker's creation and
+    the ticket leaves nothing: the worker ends (see "When main dies as it starts a worker"),
+    the run is `interrupted` and the next sweep takes its temp scope. Where the grant record
+    was written already, the session that finishes the job tells it from a lost one *(call)*:
+    main leaves an empty file, `unsent`, in the temp scope before it writes the record, and the
+    worker deletes it once it has its whole ticket, before it loads or runs anything. Still
+    there, nothing of the job ran: the run ends `interrupted`, never `JOB_LOST`.
+  - **The notebook's next session holds them *(ticket 110)*.** The session that resumes takes
+    the old one's running jobs as it records itself (`sessions.open` names the session it
+    carries on from), so `current()` and `sessions list` show them as its own and it doesn't
+    expire while they run. Not as it finishes the old one: it isn't recorded yet then, and a
+    job held by a session no record names would be shown nowhere.
   - **The trade-off.** A crash of main no longer kills its workers: a job runs until it ends
     or is cancelled. This reverses the earlier rule that nothing outlives the job object's
     handle (see "The worker's process"). How cancel reaches an orphan on Windows is left to
@@ -2437,10 +2449,13 @@ Running a call in a worker; cursors are 15c.
 - **The tickets name main's plugin versions:** each `toft-<name>` distribution the ticket's
   calls name (the modules the worker loads), so `RUNTIME_STALE` covers plugins.
 - **The worker's process** (`storage.procs`). Windows: a venv's `python.exe` is a launcher
-  that starts the base interpreter, so the process starts suspended, joins a job object of
-  its own and is then resumed: `kill()` ends the job, the real Python and whatever it
-  started included. *(Changed by this design: the job object no longer kills on close, so a
-  job outlives main; see "Jobs outlive the kernel" under Sessions.)* Chosen over
+  that starts the base interpreter, so the process is created inside a job object of its own:
+  `kill()` ends the job, the real Python and whatever it started included. *(Changed by ticket
+  110: it was created suspended, put in the job, then resumed, and main killed in between left
+  it suspended for good.)* Windows puts it there as it creates it
+  (`PROC_THREAD_ATTRIBUTE_JOB_LIST`, Windows 10 and Server 2016 or later), which Python's own
+  `CreateProcess` can't ask for, so toft makes that one call itself (`storage.job_objects`).
+  Chosen over
   killing the process tree (a pid can be reused between finding and killing it, and a child
   started in between is missed) and over starting the base interpreter `pyvenv.cfg` names
   (that relies on the launcher's undocumented set-up). It runs in a new process group
@@ -2478,11 +2493,26 @@ Running a call in a worker; cursors are 15c.
   exit needs the leader kept unreaped until then (`os.waitid` with `WNOWAIT`), and macOS has
   no `os.waitid`: the first plugin that starts processes owns that change, in its own task
   (the plan's rule under Task 16).
+- **When main dies as it starts a worker *(ticket 110, call)*,** the worker ends by itself, at
+  every step up to the whole ticket, so no later session has a process to look for and none is
+  ever ended by a guess at whose it is (a pid is used again within seconds, and another
+  builder's or home's worker looks the same). Windows: every worker's job object ends what is
+  in it once its last handle closes, and main holds that handle before there is a process: main
+  dies, the worker dies. That holds until a job's worker is given a handle of its own, the
+  moment it can outlive main. From there on, and on POSIX from the fork, its stdin does it:
+  main's end of the pipe closes with main, and a worker that reads the end of its stdin before
+  a whole ticket exits (code 2) as soon as its Python runs, a tenth of a second or so after its
+  creation. Nothing bounds a start: a worker that takes 30 s (a virus scanner) is left alone by
+  every session, and a main that is only slow holds the pipe open, so its worker waits.
+  Rejected: sweeping up suspended processes (what makes one certainly toft's, before it ran a
+  line?), and putting a process that already runs in its job (what it started before then is
+  outside it).
 - **When main dies without warning *(call, ticket 27; changed by ticket 30)*,** a job runs on
   to its end (see "Jobs outlive the kernel" under Sessions): on Windows its job object is
-  named, kills on nothing, and the worker holds a handle to it; on POSIX it leads a session
-  of its own. A cursor, and a job whose deferred write holds a secret, close with main
-  instead. Windows: their job object kills on close, and main holds its only handle. POSIX:
+  named, and the worker holds a handle to it, so it lasts as long as the worker, and what the
+  worker leaves running ends with it; on POSIX it leads a session of its own. A cursor, and a
+  job whose deferred write holds a secret, close with main instead. Windows: main holds their
+  job object's only handle. POSIX:
   the worker keeps stdin open, and a thread watches it for its hang-up while a batch (or such
   a job) runs (poll; kqueue on macOS, whose poll says nothing of a pipe polled for no
   event); once it hangs up and the call has not ended within `STDIN_GRACE_S` (5 s), the

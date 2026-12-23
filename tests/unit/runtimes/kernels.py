@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import io
 import json
 import os
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -24,12 +26,15 @@ import pytest
 
 import toft_echo
 from toft.core.catalog import Catalog
-from toft.dispatch import ModuleSpec
+from toft.dispatch import ModuleSpec, channel
+from toft.dispatch.channel import write_frame
 from toft.modules import MODULES
 from toft.session import Session
+from toft.sessions.catalog import SessionsCatalog
 from toft.testing import MemorySecrets
 from toft.vault.configs import VaultConfig
 
+from ..conftest import started_by
 from .conftest import Defined, FakeStorage
 from .executor_helpers import Spawns, executor_storage
 
@@ -44,10 +49,11 @@ class _Built(FakeStorage):
         return self.defs.setdefault(scope, Defined())
 
 
-def specs() -> tuple[ModuleSpec, ...]:
-    """Every module main registers and echo, storage with its runtimes faked."""
+def specs(worker: str | None = None) -> tuple[ModuleSpec, ...]:
+    """Every module main registers and echo, storage with its runtimes faked. `worker`: the
+    Python code a worker runs instead of toft's own."""
     spawns = Spawns()
-    spawns.mode = "real"
+    spawns.mode, spawns.arg = "real", worker
     fakes = executor_storage(_Built(), spawns).handlers
     envs = {h.name: h for h in fakes if h.name.startswith("storage.env_")}
 
@@ -60,24 +66,66 @@ def specs() -> tuple[ModuleSpec, ...]:
     return (*map(faked, MODULES), toft_echo.MODULE)
 
 
-def session(tenant: str = "acme", environment: str | None = None, **options: Any) -> Session:
+def session(
+    tenant: str = "acme",
+    environment: str | None = None,
+    *,
+    worker: str | None = None,
+    **options: Any,
+) -> Session:
     configs = {"vault": VaultConfig(secret_store=MemorySecrets())}
-    return Session(tenant, environment, configs=configs, specs=specs(), **options)
+    return Session(tenant, environment, configs=configs, specs=specs(worker), **options)
 
 
 _KERNEL = """
 import json, sys
 sys.path.insert(0, sys.argv[1])
-from tests.unit.runtimes.kernels import session
-tenant, environment, operation, params = json.loads(sys.argv[2])
-result = session(tenant, environment).dispatch(operation, **params)
+from tests.unit.runtimes.kernels import halt_at, session
+tenant, environment, operation, params, halts, worker = json.loads(sys.argv[2])
+halt_at(halts)
+result = session(tenant, environment, worker=worker).dispatch(operation, **params)
 print(json.dumps([result.status.value, [e.code for e in result.errors]]), flush=True)
 """
 
+# a worker whose start takes as long as a test wants, as under a virus scanner: it is toft's own
+# once a file named `begin` is in its temp scope
+SLOW_WORKER = """
+import pathlib, runpy, sys, time
+while not pathlib.Path("begin").exists():
+    time.sleep(0.02)
+sys.argv[1:] = []
+runpy.run_module("toft.worker", run_name="__main__")
+"""
+
+
+def halt_at(step: str | None) -> None:
+    """This process goes no further than `step` of starting a worker, and says "halted" there:
+    `unrecorded` (the worker runs, its job has no grant record yet), `unsent` (its ticket is
+    still to be sent) or `half` (half of the ticket is). What it is then, main killed there or
+    only slow, is the test's to say. None: it never halts."""
+
+    def halt(*_: Any) -> None:
+        print("halted", flush=True)
+        time.sleep(600)
+
+    def half(stream: Any, kind: Any, payload: bytes) -> None:
+        whole = io.BytesIO()
+        write_frame(whole, kind, payload)
+        stream.write(whole.getvalue()[: len(whole.getvalue()) // 2])
+        stream.flush()
+        halt()
+
+    if step == "unrecorded":
+        SessionsCatalog.job_started = halt  # type: ignore[method-assign, assignment]
+    elif step is not None:
+        channel.write_frame = {"unsent": halt, "half": half}[step]
+
 
 class Kernel:
-    """A process with a session in `tenant`, running `operation`. `watch` (the `process_watch`
-    fixture) ends it if the test fails first."""
+    """A process with a session in `tenant`, running `operation`; with `halts` no further than
+    a step of its worker's start (`halt_at`), with `worker` that code as its worker. `watch`
+    (the `process_watch` fixture) ends it, and the workers it is asked for (`workers`), if the
+    test fails first."""
 
     def __init__(
         self,
@@ -86,9 +134,11 @@ class Kernel:
         *,
         tenant: str = "acme",
         environment: str | None = None,
+        halts: str | None = None,
+        worker: str | None = None,
         **params: Any,
     ) -> None:
-        call: Sequence[Any] = (tenant, environment, operation, params)
+        call: Sequence[Any] = (tenant, environment, operation, params, halts, worker)
         self._process = subprocess.Popen(
             [sys.executable, "-c", _KERNEL, str(REPO), json.dumps(call)],
             env=dict(os.environ),
@@ -96,7 +146,16 @@ class Kernel:
             stderr=subprocess.PIPE,
             text=True,
         )
+        self._watch = watch
         watch(self._process.pid)
+
+    def workers(self) -> list[Any]:
+        """The processes it started, watched, once it halts (`halts`): on Windows a venv's
+        Python is two, a launcher and the real one, the kernel's own too."""
+        assert self._process.stdout is not None
+        said = self._process.stdout.readline()
+        assert said == "halted\n", said + "".join(self._process.communicate())
+        return [self._watch(pid) for pid in started_by(self._process.pid)]
 
     @property
     def said(self) -> str | None:
