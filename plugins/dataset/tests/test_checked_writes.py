@@ -708,13 +708,13 @@ def test_a_table_whose_folder_was_removed_by_hand_is_made_again_under_its_contra
     assert res.report["version"] == 0 and not lock_file(t).exists()
 
 
-def test_a_file_where_the_table_was_refuses_a_checked_write_by_its_type(t):
+def test_a_file_where_the_table_was_refuses_a_checked_write(t):
     ok(contract(t, rules=UNIQUE))
     folder = lake_folder(t) / "orders"
     folder.rename(lake_folder(t).parent / "moved")
     folder.write_text("mine", encoding="utf-8")  # no folder for the table
     e = error(write(t, "sales.orders", with_ids(5)))
-    assert (e.code, e.category) == ("TABLE_NOT_WRITTEN", ErrorCategory.EXTERNAL)
+    assert (e.code, e.category) == ("TABLE_UNREADABLE", ErrorCategory.EXTERNAL)
     assert str(folder.parent) not in e.message
     assert folder.read_text(encoding="utf-8") == "mine"
 

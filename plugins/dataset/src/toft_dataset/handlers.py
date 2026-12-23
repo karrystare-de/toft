@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import sys
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -55,7 +56,7 @@ if TYPE_CHECKING:
 # to= passes `classification`); a value from the top level is internal.
 VALUE_LEVEL = Classification.INTERNAL
 NOT_GRANTED = "NOT_GRANTED"  # a job's answer to an ask its plan did not make (toft.dispatch)
-MERGE_TRIES = 5  # how often a merge begins with a table that changes under it each time
+TRIES = 5  # how often a staged write begins with a table that changes under it each time
 
 
 def delta_engine() -> Any:
@@ -177,9 +178,10 @@ class Write(DatasetHandler):
                 if there and not delta.exists(found):  # a drop moved it before this write's hold
                     raise delta.table_gone(found)
                 write = self._begin(request, found, data, override, stamp)
-                if write.contract.rules or p.mode == "merge":
-                    return self._checked(write)
-                return self._unchecked(write)
+                with _telling_what_was_committed(found, request):
+                    if write.contract.rules or p.mode == "merge":
+                        return self._staged(write)
+                    return self._streamed(write)
 
     @contextlib.contextmanager
     def _rows(self, request: Request) -> Iterator[pa.Table | pa.RecordBatchReader]:
@@ -226,9 +228,9 @@ class Write(DatasetHandler):
             raise delta_engine().table_gone(found)
         return _Writing(request, found, data, contract, artifact, override)
 
-    def _unchecked(self, write: _Writing) -> Outcome:
-        """An append or overwrite of a table with no contract: straight from its rows to the
-        commit."""
+    def _streamed(self, write: _Writing) -> Outcome:
+        """An append or overwrite of a table with no contract: its rows go straight to the
+        table's files as they are read, and then it commits."""
         p, delta, batch_rows = write.params, delta_engine(), self.context.config.write_batch_rows
         if p.dry_run:
             with own_temp(self.context, write.request, purpose="dry run") as scratch:
@@ -250,14 +252,15 @@ class Write(DatasetHandler):
         )
         return self._written(write, done)
 
-    def _checked(self, write: _Writing) -> Outcome:
-        """A merge, or a write to a table with a contract; the outcome is as strict as what its
-        verdicts' samples hold: the table's rows, the new ones and the targets'."""
+    def _staged(self, write: _Writing) -> Outcome:
+        """A merge, or a write to a table with a contract: its rows are kept in a temp scope of
+        its own first, as they are read more than once. Under a contract the outcome is as strict
+        as what the verdicts' samples hold: the table's rows, the new ones and the targets'."""
         ruled = bool(write.contract.rules)
         with own_temp(
             self.context, write.request, purpose="contract" if ruled else "merge"
         ) as scratch:
-            outcome = self._looked_through(write, scratch.folder)
+            outcome = self._stage_test_and_commit(write, scratch.folder)
         if not ruled:
             return dataclasses.replace(outcome, warnings=(*outcome.warnings, *scratch.left))
         rows = write.params.classification or VALUE_LEVEL
@@ -266,15 +269,15 @@ class Write(DatasetHandler):
             outcome, warnings=(*outcome.warnings, *scratch.left), classification=level
         )
 
-    def _looked_through(self, write: _Writing, scratch: ScopedPath) -> Outcome:
+    def _stage_test_and_commit(self, write: _Writing, scratch: ScopedPath) -> Outcome:
         """In this order: the rows' columns compared with the table's (a quick refusal, before
         a reader's source is read or a lock waited for); the rows staged once, cast to the
         types the table keeps, so the contract reads the values the table will hold (staging
         reads only the producer: a slow source holds no write lock meanwhile); a merge's new
         keys, each of which may come once; the write lock, held until the commit (a dry run
         takes none); the columns again, only if the table changed meanwhile; the contract, over
-        the table as the write would leave it; then the commit. A merge whose table was changed
-        by what takes no write lock does the last three again."""
+        the table as the write would leave it; then the commit. If what takes no write lock
+        changed the table meanwhile, the last three are done again."""
         p, found, delta = write.params, write.found, delta_engine()
         batch_rows = self.context.config.write_batch_rows
         first = delta.fit_for_write(found, write.data.schema, p.mode, scratch, p.keys)
@@ -283,7 +286,7 @@ class Write(DatasetHandler):
             nulls = _nulls_in_keys(found.ref, rows.source, first.keys, scratch)
             if not p.dry_run:
                 held.enter_context(locking.one_write(found))
-            for _ in range(MERGE_TRIES):
+            for _ in range(TRIES):
                 fits, verdicts = first, []
                 if not delta.unchanged(found, first):
                     fits = delta.fit_for_write(found, rows.schema, p.mode, scratch, p.keys)
@@ -295,7 +298,7 @@ class Write(DatasetHandler):
                 if done is not None:
                     break
             else:
-                raise _never_rests(found.ref)
+                raise _never_rests(found.ref, p.mode)
         outcome = self._written(write, done)
         return _with_verdicts(outcome, found.ref, verdicts) if write.contract.rules else outcome
 
@@ -319,10 +322,10 @@ class Write(DatasetHandler):
     def _commit(
         self, write: _Writing, rows: Any, fits: Any, nulls: Collection[str], *, there: bool
     ) -> Any:
-        """Write the staged rows, or count them (a dry run); None for a merge whose table is
-        not as `fits` saw it. TABLE_GONE when the table that was there is not: toft's own drop
-        waits for this write, a folder removed by hand does not, and a new table would lack
-        what the contract tested."""
+        """Write the staged rows, or count them (a dry run); None when the table is not as `fits`
+        saw it. TABLE_GONE when the table that was there is not: toft's own drop waits for this
+        write, a folder removed by hand does not, and a new table would lack the old one's rows,
+        and what the contract tested."""
         p, found, delta = write.params, write.found, delta_engine()
         batch_rows = self.context.config.write_batch_rows
         if p.dry_run:
@@ -332,11 +335,15 @@ class Write(DatasetHandler):
         elif there and not delta.exists(found):
             raise delta.table_gone(found)
         else:
-            how = {"run_id": write.request.run_id, "batch_rows": batch_rows}
-            if p.mode == "merge":
-                done = delta.merge(found, rows.rows(), seen=fits, nulls=nulls, **how)
-            else:
-                done = delta.write(found, rows.rows(), mode=p.mode, **how)
+            done = delta.write_as_seen(
+                found,
+                rows.rows(),
+                mode=p.mode,
+                seen=fits,
+                nulls=nulls,
+                run_id=write.request.run_id,
+                batch_rows=batch_rows,
+            )
         # cut by the staging
         return None if done is None else dataclasses.replace(done, truncated=rows.truncated)
 
@@ -416,6 +423,32 @@ def _held(found: refs.Located, request: Request) -> Iterator[str | None]:
     named = run if request.parent_run_id is None else f"{request.parent_run_id}-{run}"
     with locking.writing(found, named) as stamp:
         yield stamp
+
+
+@contextlib.contextmanager
+def _telling_what_was_committed(found: refs.Located, request: Request) -> Iterator[None]:
+    """Ctrl-C (or SIGTERM) while deltalake writes is answered once that is done: the rows may be
+    in the table then, and the run is only `cancelled`. So say on stderr, which the run's log
+    keeps, the version this run made. The look hides no Ctrl-C, whatever becomes of it."""
+    delta, before = delta_engine(), None
+    with contextlib.suppress(OSError):  # the write itself says what is wrong with the log
+        before = delta.newest_version(found)
+    try:
+        yield
+    except Exception:
+        raise
+    except BaseException as stop:
+        with contextlib.suppress(Exception):
+            version = delta.version_made_by(found, request.run_id, after=before)
+            if version is not None:
+                by = (
+                    "Ctrl-C was answered"
+                    if isinstance(stop, KeyboardInterrupt)
+                    else "it was stopped"
+                )
+                said = f"version {version} of {found.ref.name} was committed before {by}"
+                print(said, file=sys.stderr, flush=True)
+        raise
 
 
 def _contract_changed(ref: refs.TableRef) -> HandlerError:
@@ -518,13 +551,14 @@ def _nulls_in_keys(
     return nulls
 
 
-def _never_rests(ref: refs.TableRef) -> HandlerError:
+def _never_rests(ref: refs.TableRef, mode: str) -> HandlerError:
+    left = "" if mode == "append" else delta_engine().FILES_LEFT
     return HandlerError(
         ErrorCategory.CONFLICT,
         "TABLE_BUSY",
-        f"{ref.name} was changed {MERGE_TRIES} times while this merge ran: nothing was written",
-        "A merge begins again when the table it looked at changes. Run it again when the other "
-        f"writes are done (toft dataset history {ref.name} says whose they are).",
+        f"{ref.name} was changed {TRIES} times while this {mode} ran: no version was made",
+        f"The {mode} begins again when the table it looked at changes. Run it again when the "
+        f"other writes are done (toft dataset history {ref.name} says whose they are).{left}",
     )
 
 

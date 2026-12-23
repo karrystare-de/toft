@@ -115,8 +115,47 @@ toft dataset restore TRASH_ID
   leave it out with a `TABLE_SKIPPED` warning, and the doctor names it.
 - **Errors.** deltalake's own messages never reach a result: a failed write is
   `TABLE_NOT_WRITTEN`, naming the exception's type only.
+- **Ctrl-C.** deltalake answers it once its write is done. So the run can be `cancelled` and its
+  rows in the table: stderr, which the run's log keeps, then says `version 3 of sales.orders was
+  committed before Ctrl-C was answered`. Look for that (or in `toft dataset history`) before you
+  run an append again, or its rows are there twice.
 - **Not installed.** Main gets the plugin with its `main` extra (`uv sync --extra main`); a
   runtime gets its drivers with the `dataset` feature (`toft runtimes install RUNTIME dataset`).
+
+### Writes that meet
+
+A write to a table with no contract waits for no other append or overwrite. When another write
+commits while its rows are still being read:
+
+| This write | meets | what happens |
+|---|---|---|
+| append | an append, an overwrite, a merge, a delete | It goes through, after the other one, and its rows are read once. |
+| append | other columns, partitions or table rules | `TABLE_CHANGED`: its rows were made for the table as it was. |
+| overwrite with the same columns | an append | Both go through: the rows appended meanwhile stay. |
+| overwrite with other columns | an append | `TABLE_CHANGED`: those rows would have lost columns. |
+| overwrite | an overwrite, a merge, a delete | `TABLE_CHANGED`. |
+| merge | any of them | It begins again with the table as it is then, five times at most (`TABLE_BUSY`). |
+| the table's first write | another first write | An append goes after it when its rows can be read again (a table's, or a few MB from a reader); else `TABLE_CHANGED`. |
+
+- **`TABLE_CHANGED` and `TABLE_BUSY`** made no version. Run the write again: it begins with the
+  table as it is now.
+- **Under a contract** writes take turns, and so do merges into any table: the next one waits up
+  to a minute. Only another tool's write can come between. The contract is then tested again,
+  with that one's rows, five times at most.
+- **Files no version names.** An overwrite or merge that another write came before has written
+  its files by then, and they stay in the table's folder: they look like those of a write that
+  is still under way, so toft removes none. An append's files are marked as its own, and go when
+  it fails. A write that is killed leaves its files too. No read sees them, but they take space.
+  deltalake removes the ones that are more than a week old, and with them those that no version
+  of the last week has, so older versions can't be read any more:
+
+  ```python
+  import deltalake
+
+  table = deltalake.DeltaTable("PATH")  # toft storage show SCOPE gives the lake's folder
+  table.vacuum(full=True)  # what it would remove
+  table.vacuum(full=True, dry_run=False)
+  ```
 
 ### Merging rows by key
 
@@ -136,9 +175,8 @@ merge that was cut short is safe to run again.
   nothing is written. A key the *table* has twice is updated twice, and stays twice: a `unique`
   contract keeps that from happening.
 - **One merge at a time.** A merge holds the table's write lock, contract or not, so two of them
-  can't both add the same new row. An append or overwrite of a table with no contract waits for
-  no lock. When one commits while a merge runs, or another tool does, the merge begins again
-  with the table as it is then, five times at most (`TABLE_BUSY`).
+  can't both add the same new row. What takes no lock can still come between (see "Writes that
+  meet").
 - **Memory and time.** Every row of a file that may hold a match is in memory at once, the wide
   columns too, and such a file is written again whole. 100,000 rows merged into 5 million
   (120 MiB of files) took 2.5 s and 1.2 GB; an append of them, 0.4 s and 0.13 GB. 10,000 rows
@@ -147,10 +185,9 @@ merge that was cut short is safe to run again.
   count on 0.6 GB and twice what the rows of those files take unpacked, and merge into a table
   much larger than your memory by a key that grows with time. toft sets no limit: a merge that
   needs more memory than there is can end the process it runs in. The table stays as it was.
-- **Ctrl-C** stops a merge within a second while it tests the rows. While deltalake writes, it is
-  answered once that is done: the run is recorded as cancelled, though its version may be in
-  `toft dataset history`. A process that is killed leaves the table as it was, and at most some
-  files no version names.
+- **Ctrl-C** stops a merge within a second while it tests the rows, and once deltalake is done
+  while it writes. The same merge may then be run again, whatever was committed. A process that
+  is killed leaves the table as it was, and at most some files no version names.
 - **No rows** make no version. The report's `rows` are the new rows it was given, and so are the
   `rows` of a merge in the history. deltalake writes the smallest and the largest new key into
   the table's log, as it does of every column of each file; `history` never shows them.

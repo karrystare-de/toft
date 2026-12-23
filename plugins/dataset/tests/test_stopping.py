@@ -14,6 +14,7 @@ import pyarrow as pa
 import pytest
 
 from toft.testing import ctrl_c
+from toft_dataset.types.delta import commits
 
 from .conftest import contract, ok, orders, read, shown, table_locks, with_ids, write
 
@@ -103,6 +104,75 @@ def test_nothing_of_duckdb_s_runs_on_the_main_thread(t, monkeypatch):
     ok(t.dispatch("dataset.fetch_all", sql="SELECT count(*) AS n FROM sales.orders"))
     assert {"connect", "execute", "register", "fetchall", "sql", "close"} <= used["toft-duckdb"]
     assert set(used) == {"toft-duckdb"}, used
+
+
+def as_deltalake_commits(monkeypatch: Any, stop: type[BaseException], *, done: bool) -> None:
+    """Ctrl-C is raised as deltalake returns from the table, `done` or before it begins."""
+
+    def stopped(real: Any) -> Any:
+        def call(target: Any, *args: Any, **kwargs: Any) -> Any:
+            if isinstance(target, str) and "probe-" in target:  # the columns tried out
+                return real(target, *args, **kwargs)
+            if done:
+                real(target, *args, **kwargs)
+            raise stop
+
+        return call
+
+    for owner, name in (
+        (deltalake, "write_deltalake"),
+        (deltalake.table.TableMerger, "execute"),
+    ):
+        monkeypatch.setattr(owner, name, stopped(getattr(owner, name)))
+
+
+HOW = {"append": {}, "overwrite": {"mode": "overwrite"}, "merge": {"mode": "merge", "keys": ["id"]}}
+
+
+@pytest.mark.parametrize("mode", HOW)
+@pytest.mark.parametrize(
+    ("table", "ruled"), [("sales.orders", True), ("sales.orders", False), ("sales.new", False)]
+)
+def test_a_stopped_write_says_which_version_it_had_committed(
+    t, monkeypatch, capfd, table, mode, ruled
+):
+    """Its run is only cancelled, and to run it again would add an append's rows twice."""
+    if ruled:
+        ok(contract(t, table, rules=[{"type": "not_null", "column": "id"}]))
+    as_deltalake_commits(monkeypatch, KeyboardInterrupt, done=True)
+    with pytest.raises(KeyboardInterrupt):
+        write(t, table, with_ids(5), **HOW[mode])
+    version = 1 if table == "sales.orders" else 0
+    assert shown(t, table)["version"] == version
+    said = f"version {version} of {table} was committed before Ctrl-C was answered"
+    assert said in capfd.readouterr().err
+    (run, *_) = ok(t.dispatch("runs.list", operation="dataset.write", limit=1)).report["runs"]
+    assert run["status"] == "cancelled"
+    assert said in ok(t.dispatch("runs.log", run_id=run["run_id"])).report["log"]
+
+
+@pytest.mark.parametrize("mode", HOW)
+def test_a_stopped_write_that_had_committed_nothing_says_nothing(t, monkeypatch, capfd, mode):
+    """Also when others did meanwhile, and when it is stopped by something else."""
+
+    class Stopped(BaseException):
+        pass
+
+    as_deltalake_commits(monkeypatch, Stopped, done=False)
+    with pytest.raises(Stopped):
+        write(t, "sales.orders", with_ids(5), **HOW[mode])
+    assert "committed" not in capfd.readouterr().err and shown(t)["version"] == 0
+
+
+def test_a_look_that_fails_hides_no_ctrl_c(t, monkeypatch, capfd):
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise OSError("the lake's disk is gone")
+
+    as_deltalake_commits(monkeypatch, KeyboardInterrupt, done=True)
+    monkeypatch.setattr(commits, "made_by", broken)
+    with pytest.raises(KeyboardInterrupt):
+        write(t, "sales.orders", with_ids(5))
+    assert "committed" not in capfd.readouterr().err
 
 
 @pytest.mark.parametrize("presses", [1, 3])
