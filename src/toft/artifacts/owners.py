@@ -147,14 +147,14 @@ class Register(ArtifactsHandler):
         cat = self.catalog(levels)
         if p.id and (there := cat.artifact(p.id)) is not None:
             owned(there, r.caller)  # registering again is nothing new for its owner
-            return {"id": there.id, "type": there.type, "note": "already registered"}
+            return _already(there)
         try:
             cat.add(row)
         except HandlerError as exc:
             if exc.code != "CATALOG_DUPLICATE":
                 raise
             return self.taken(cat, row)
-        return {"id": row.id, "type": row.type, "name": row.name}
+        return {"id": row.id, "type": row.type, "name": row.name, "created": True}
 
     def taken(self, cat: ArtifactCatalog, row: ArtifactRow) -> Report:
         """An active artifact has the name."""
@@ -187,7 +187,8 @@ class Register(ArtifactsHandler):
 
 
 class Ensure(Register):
-    """Register an artifact, or give the module's active one that has the name (modules only)."""
+    """Register an artifact, or give the module's active one that has the name (modules only).
+    `created` in the report says which."""
 
     name = "artifacts.ensure"
 
@@ -205,7 +206,12 @@ class Ensure(Register):
         if there is None:  # archived meanwhile
             return super().taken(cat, row)
         owned(there, row.module)
-        return {"id": there.id, "type": there.type, "note": "already registered"}
+        return _already(there)
+
+
+def _already(there: ArtifactRow) -> Report:
+    note = "already registered"
+    return {"id": there.id, "type": there.type, "created": False, "note": note}
 
 
 class Update(ArtifactsHandler):

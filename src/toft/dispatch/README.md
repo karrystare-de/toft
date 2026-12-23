@@ -753,7 +753,8 @@ Dispatcher in worker mode (`Dispatcher(..., grants=Grants.from_ticket(ticket))`)
   a runtime operation planned with `child` runs here, and so does a main one marked
   `child_in_runtime` (only as a planned child); a main-side read planned with `ask`
   gets the stored report; a main-side write planned with `defer` is recorded as an effect
-  and returns `{"deferred": true}` at once, with the ids main allocated. Calls match exactly
+  and returns `{"deferred": true}` at once, with the ids main allocated (and `"again": true` when
+  the job asked for the very same write before, which its plan had twice). Calls match exactly
   on `call_of(caller, operation, params)`, so a param left out matches its default, and a
   grant belongs to the module whose plan declared it: a child in another module cannot use
   it. A folder grant (`path_under=`) takes `storage.write_file` of a file strictly inside

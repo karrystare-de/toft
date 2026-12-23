@@ -385,7 +385,9 @@ class Write(DatasetHandler):
         """The new table's artifact, and whether this write registered it: another first write,
         done since this one began, may have. (None in a job: main registers it, and lists it.)"""
         made = self.context.dispatch("artifacts.ensure", **_registration(found)).report
-        return (str(made["id"]) if "id" in made else None), "note" not in made
+        if "id" in made:
+            return str(made["id"]), made["created"]
+        return None, not made.get("again", False)  # an earlier write of this job asked for it
 
 
 @dataclasses.dataclass(frozen=True)

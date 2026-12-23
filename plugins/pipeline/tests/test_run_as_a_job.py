@@ -170,6 +170,15 @@ def test_two_steps_may_write_one_table(table, jobs):
     ok(res)
     assert ids(jobs, table) == [0, 1, 2]
     assert linked(jobs, table) == [f"run:{res.run_id}"]
+    # a new table is made once: the second write finds the one that the job already asked for
+    wrote = [
+        ok(jobs.dispatch("runs.show", run_id=child["run_id"]))["result"]["report"]
+        for child in ok(jobs.dispatch("runs.show", run_id=res.run_id))["children"]
+        if child["operation"].strip() == "dataset.write"
+    ]
+    assert [(line["version"], line["created"]) for line in wrote] == (
+        [(0, True), (1, False)] if table == "sales.new" else [(1, False), (2, False)]
+    )
 
 
 def test_rows_too_strict_for_their_lake_refuse_it_before_a_step_runs(jobs, tickets):

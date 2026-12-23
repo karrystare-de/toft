@@ -499,9 +499,11 @@ class TicketRun:
             )
         used = self._grants.use(call)
         params = {**call.params, **used.ids}  # allocated params carry main's ids
-        self._effects.append(Effect(Call(call.module, call.operation, params)))
+        effect = Effect(Call(call.module, call.operation, params))
+        again = {"again": True} if effect in self._effects else {}
+        self._effects.append(effect)
         self._planned.append({**used.call.to_dict()["params"], **used.ids})
-        return Outcome(report={"deferred": True, **used.ids})
+        return Outcome(report={"deferred": True, **again, **used.ids})
 
     def _run(self, dispatcher: Dispatcher, *, cursor: bool) -> ExecutionResult:
         t = self.ticket

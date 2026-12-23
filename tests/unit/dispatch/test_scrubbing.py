@@ -91,6 +91,27 @@ def test_what_main_planned_of_an_effect_reaches_it_whatever_secret_it_holds(make
     assert effect.call.params["name"] == "sales.a"
 
 
+def test_a_job_that_asks_for_one_write_twice_is_told_so(make_ticket):
+    """Main does both, as it was planned to; the second finds what the first made."""
+    grants = [
+        DeferredGrant(Call("probe", "probe.keep", {"name": name, "binds": {}}))
+        for name in ("a", "a", "b")
+    ]
+
+    def act(context: HandlerContext) -> dict[str, Any]:
+        asked = [dict(context.dispatch("probe.keep", name=n).report) for n in ("a", "b", "a")]
+        return {"asked": asked}
+
+    run = work(make_ticket, act, deferred=tuple(grants))
+    first = {"deferred": True}
+    assert [dict(r) for r in run.outcome.report["asked"]] == [
+        first,
+        first,
+        {**first, "again": True},
+    ]
+    assert len(run.effects) == 3
+
+
 def test_what_a_job_names_itself_is_scrubbed_of_an_effect(make_ticket):
     """A folder grant takes the name of any file, so main knows no such text."""
     write = {"scope": "in", "path": "out", "staged": None, "if_exists": "fail"}
