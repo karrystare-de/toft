@@ -139,6 +139,17 @@ def test_the_next_one_has_the_subtasks_again_open_and_as_much_later(s):
     assert [one["status"] for one in was] == ["done", "open", "dropped"]
 
 
+def test_a_subtask_that_was_archived_does_not_go_along(s):
+    id_ = new(s, "Read the alerts", due="today", repeat="weekly")
+    new(s, "Open them", parent=id_)
+    away = new(s, "Print them", parent=id_)
+    ok(s.dispatch("artifacts.set_status", id=away, status="archived"))
+    report = ok(s.dispatch("work.set_status", status="done", tasks=[id_]))
+    assert report["tasks"][0]["subtasks_open"] == 1
+    after = show(s, report["tasks"][0]["next_id"])
+    assert [sub["title"] for sub in after["subtasks"]] == ["Open them"]
+
+
 def test_a_subtask_that_repeats_comes_back_under_the_same_task(s):
     parent = new(s, "Move house")
     sub = new(s, "Pack a box", parent=parent, due="today", repeat="daily")

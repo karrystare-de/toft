@@ -6755,9 +6755,9 @@ starts that time again *(owner, ticket 56)*.
     often it is set done. That one is due on the rule's first day after both the day this one was
     due and today, so what was left for three weeks comes back once. It takes along the title,
     tags, priority, rule (a `COUNT` one smaller), description, the links the task makes (but
-    `supersedes`), and its subtasks but the dropped ones, open again and as many days later. What
-    it waited for, and the links to it, stay with the done one. A `dropped` task does not come
-    back: that ends the series.
+    `supersedes`), and its subtasks but those dropped or archived, open again and as many days
+    later. What it waited for, and the links to it, stay with the done one. A `dropped` task does
+    not come back: that ends the series.
   - **A rule with no due date** makes the task due on the rule's next day from today. When the
     owner takes that date away, the next one counts from the day the task is done.
   - **Undo** (`work.undo RUN_ID`) takes back one of the last 100 changes, within an hour, as the

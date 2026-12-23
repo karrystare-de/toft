@@ -240,10 +240,9 @@ class SetStatus(WorkChange):
         ids = [task.id for task in found]
         with self.tasks.to_write() as catalog:
             rows = catalog.tasks(ids)
-            open_ = {
-                id_: sum(not sub.closed for sub in catalog.subtasks(id_)) if p.status in CLOSED
-                else 0 for id_ in rows
-            }  # fmt: skip
+            subs = {id_: catalog.subtasks(id_) for id_ in rows} if p.status in CLOSED else {}
+        open_ = {id_: {sub.id for sub in each if not sub.closed} for id_, each in subs.items()}
+        away = self.tasks.put_away() if any(open_.values()) else set()
         today, moves = clock.today(), []
         for task in found:
             row = rows.get(task.id)
@@ -257,7 +256,8 @@ class SetStatus(WorkChange):
                 new["waiting_for"] = waiting_for
             done = p.status == "done" and row.status != "done"
             following = next_of(row, today) if done else None
-            moves.append(Move(task, row, new, following, open_[task.id]))
+            left = len(open_.get(task.id, set()) - away)
+            moves.append(Move(task, row, new, following, left))
         return moves
 
     def made(self, request: Request[StatusParams], moves: list[Move]) -> Outcome:

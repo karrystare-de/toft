@@ -111,6 +111,16 @@ def test_an_archived_task_is_in_no_list_and_no_count(s):
     assert titles(s) == ["x"]
 
 
+def test_an_archived_subtask_is_no_part_of_its_task_any_more(s):
+    parent = new(s, "Compare the engines")
+    new(s, "Run them", parent=parent)
+    away = new(s, "Draw a chart", parent=parent)
+    ok(s.dispatch("artifacts.set_status", id=away, status="archived"))
+    assert [sub["title"] for sub in show(s, parent)["subtasks"]] == ["Run them"]
+    (line,) = listed(s)
+    assert line["subtasks"] == 1
+
+
 def test_a_subtask_of_an_archived_task_is_put_away_with_it(s):
     parent = new(s, "x")
     new(s, "part", parent=parent, due="today")

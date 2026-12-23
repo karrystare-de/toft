@@ -4,9 +4,16 @@ from __future__ import annotations
 
 import pytest
 
+import toft_work
+
 from .conftest import listed, new, ok, refused, rows, runs, show, titles
 
 DBA = "Reply to the DBA team about SCN retention"
+
+
+def test_every_operation_runs_in_main_and_the_module_registers_tasks():
+    assert {handler.runs_in for handler in toft_work.MODULE.handlers} == {"main"}
+    assert toft_work.MODULE.artifact_types == ("task",)
 
 
 def test_a_task_needs_only_a_title_and_starts_open_with_no_date(s):

@@ -193,15 +193,17 @@ class WorkCatalog(Catalog):
         return {t.id: t for t in self.query(sql, (json.dumps(list(ids)),), row=TaskRow)}
 
     def listed(self, wanted: Wanted, limit: int) -> list[ListedTask]:
-        """At most `limit` of the tasks `wanted` keeps, what is left to do first."""
+        """At most `limit` of the tasks `wanted` keeps, what is left to do first. No subtask among
+        `wanted.but` is counted."""
         where, values = wanted.where()
+        subtasks = """SELECT count(*) FROM tasks s
+            WHERE s.parent_id = t.id AND s.id NOT IN (SELECT value FROM json_each(?))"""
+        but = json.dumps(list(wanted.but))
         rows = self.query(
-            f"""SELECT {_OF},
-                (SELECT count(*) FROM tasks s WHERE s.parent_id = t.id) AS subtasks,
-                (SELECT count(*) FROM tasks s WHERE s.parent_id = t.id AND s.status = 'done')
-                    AS subtasks_done
+            f"""SELECT {_OF}, ({subtasks}) AS subtasks,
+                ({subtasks} AND s.status = 'done') AS subtasks_done
             FROM tasks t WHERE {where} {_ORDER} LIMIT ?""",
-            (*values, limit),
+            (but, but, *values, limit),
         )
         return [_listed(row) for row in rows]
 

@@ -7,8 +7,8 @@ today. When the rule has ended, none is made.
 
 **It takes along** the title, the tags, the priority, the rule, the description and the links from
 it, but for `supersedes`, which would replace what it names again. It takes a new copy of each
-subtask that was not dropped, open, its date moved by as many days. What the done one waited for,
-the runs that touched it and the links to it stay with it.
+subtask that was not dropped or archived, open, its date moved by as many days. What the done one
+waited for, the runs that touched it and the links to it stay with it.
 
 Its artifacts are made first and its rows are written with the `done`, in one transaction. A call
 killed between the two leaves the old task as it was, and artifacts with no row, which
@@ -107,7 +107,8 @@ def make_next(making: Making, task: Task, row: TaskRow, following: Next) -> Made
         )
     ]
     for sub in subs:
-        if sub.id not in about:  # its artifact is lost: `work.doctor` finds it
+        # its artifact is lost, which `work.doctor` finds, or it was archived
+        if sub.id not in about or about[sub.id]["status"] != "active":
             continue
         id_ = making.one(about[sub.id]["name"], about[sub.id]["tags"])
         later = replace(_again(sub, id_), parent_id=made[0].id)
