@@ -25,7 +25,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.kinds` | main | S0 | List the kinds of document: what each is for, its template, and the fields it has. |
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |
 | `docs.new` | main | S1 | Write a new document: a note from its template, or any other kind, or your own text. |
-| `docs.rename` | main | S1 | Give a document another title; its versions, tags and links stay with it. |
+| `docs.rename` | main | S1 | Give a document another title, and write it in the other documents that name this one. |
 | `docs.restore` | main | S1 | Bring a document back from the trash, its text and every version, within 30 days. |
 | `docs.save` | main | S1 | Keep a document's draft as a version, or a text, a file's or an earlier version's. |
 | `docs.search` | main | S0 | Search the text of the documents for words, the best match first, with snippets. |
@@ -61,7 +61,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   toft docs show "Kafka naming"                 # --from-version 1 for an older text
   toft docs list --kind decision --title kafka  # --tags, --stage, --status archived|trashed
   toft docs search "reload hours"               # each word is in the text; --kind, --since 7d
-  toft docs rename "Kafka naming" --to "Topic names" --dry-run   # which texts would say the new title
+  toft docs rename "Kafka naming" "Topic names" --dry-run   # which texts would say the new title
   toft docs versions "Kafka naming"
   toft docs diff "Kafka naming"                 # its last change; `... 1 3` for any two
   toft docs save "Kafka naming" --from-version 1   # that text again, as a new version
@@ -157,13 +157,20 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 - **`docs.rename`** also puts the new title in the `[[links]]` of every document of the level that
   names it: each is a new version, with a draft it had in it, and its links stay as they are. The
   section, the words after `|` and the rest of the text stay. `--dry-run` lists those documents and
-  changes nothing. Renaming it back puts the old title in again, and leaves what was written since.
+  changes nothing.
+  - Renaming it back is another rename, not an undo. A text may say `[[B]]` already, for something
+    else or for nothing yet. Once A is renamed to B, that link leads to it, and renaming B back
+    changes it to `[[A]]` with the others. The rename and its dry run say how many such texts there
+    are (`TITLE_LINKED_ALREADY`).
   - A text in the trash is not changed, nor a tenant's that names a personal document: the old title
     still leads there.
   - Someone who writes in one of them goes on: the text they send next gets the same names changed,
     and the answer has it as it is kept (`text`). `show` with `unless_edit` says so too (`renamed`).
-  - When it stops halfway (Ctrl-C, a computer that goes off), no link breaks. The next rename of the
-    document does the rest, or `docs doctor --repair`.
+  - When it stops halfway (Ctrl-C, a computer that goes off), no link breaks: the old title still
+    leads there. The next rename of the document does the rest, or `docs doctor --repair`; and so
+    does whatever gives the old title to another document (`rename`, `new`, `add`, `restore`,
+    `unarchive`), before it does, so that no link comes to lead to that one. A text that someone
+    keeps writing in is left for later, and the call says so (`DOCUMENT_BEING_WRITTEN`).
   - Another artifact that is renamed (`artifacts`, a query, a pipeline) changes no text: its former
     name goes on naming it.
 - **`docs.edit`** opens a copy in your editor, waits until it ends, and keeps what you saved as one
@@ -211,9 +218,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   logs keep ids, version numbers and sizes only, never a title, a text, a tag, a version's name or a
   file's name; of a search by hand, how long its words were and which filters it had. A search's
   snippets are pieces of the texts: whoever reads the output of one reads them. `docs.sqlite` holds
-  no text of a document once `gc` has deleted it; a backup made before still does. With `docs.edit`,
-  the text is also in a temp folder while the editor is open, in `library/unsaved/` when no document
-  could take it, and in whatever your editor keeps (a swap file, a history).
+  no text of a document once `gc` has deleted it, and its search index no word of one; a backup made
+  before still does. With `docs.edit`, the text is also in a temp folder while the editor is open,
+  in `library/unsaved/` when no document could take it, and in whatever your editor keeps (a swap
+  file, a history).
 - **How big.** A list reads the artifacts and a page of rows, never a text. Each version is a whole
   text, so a long document saved often is what makes the catalog grow: 20 saves of a text of 10 MB,
   one line changed in each, took it from 30 to 228 MB. `gc` does not make the file smaller; what a
@@ -253,9 +261,12 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     it out;
   - `DOCUMENT_TEXT_UNSAVED`: a text from `docs edit` that its document could not take is in a file.
     Open it, and delete it when you have what you need;
-  - `DOCUMENT_MENTIONS_STALE`: a document's `mentions` links are not those of its text (what it
-    names came later from another module, or a call stopped halfway). Repair adds and drops what is
-    wrong;
+  - `DOCUMENT_UNREADABLE`: the page of the file that a text is on is damaged. The other documents are
+    listed, read and searched as ever, and this one can't be shown, saved or deleted for good. Only
+    a backup has its text; an earlier version may be whole;
+  - `DOCUMENT_MENTIONS_STALE`: the `mentions` links of documents are not those of their texts (what
+    they name came later from another module, or a call stopped halfway). Repair adds and drops what
+    is wrong;
   - `DOCUMENT_RENAME_UNFINISHED`: some texts still say the old title of a document whose rename
     stopped halfway. Repair changes them;
   - `SEARCH_INDEX_STALE`: the search index is damaged, gone, or holds other text than the documents.

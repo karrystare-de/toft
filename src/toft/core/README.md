@@ -16,7 +16,7 @@ tenant a call runs in:
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
 | `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `validate_row_name` (a catalog row's name, such as a lookup's: the segment's pattern alone, as it is no file), `is_reserved`, `slug` and `tenant_slug` (the closest name that follows the rule). |
-| `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
+| `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, the progress lines of a long copy, or of anything counted. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`; `parse_moment`: an age back from now, or an ISO time; `stamp`: a moment as UTC ISO text to the millisecond, so stamps compare as text. |
 | `days.py` | `parse_day`: a day as a person types it (`24 Dec`, `fri`, `tomorrow`, `2026-12-24`), or its refusal; `monday`, `day_text`. Which day today is, its caller says: the computer's own, never UTC's. |
 | `repeats.py` | `parse_repeat`: a repeat rule, the part of iCalendar's `RRULE` toft has (every day, week, month or year, with an end or none), or its refusal with what to write; `Repeat` keeps it in one form (`text`), says it (`words`: every Mon, Thu) and gives its dates (`dates`). |
@@ -478,7 +478,10 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
   own `BEGIN IMMEDIATE`, which reads the version again under the lock, so two processes
   apply each step exactly once. A migration is never edited or removed once it is out:
   change a table with a new migration at the end. A migration holds no `BEGIN` or `COMMIT`
-  of its own.
+  of its own. What SQL can't say a subclass does in `migrated(version)`, with its own reads and
+  writes, in the same transaction.
+- **A damaged page.** Once a transaction reads one, SQLite refuses each write of it. `beside()` is
+  the catalog through another connection, which only reads: what may be damaged is read there.
 - **Transactions.** `transaction()` commits every write inside it, or none when the block
   raises. It does not nest. A write outside it is a transaction of its own.
 - **Rows.** `query` gives every row, `one` the first or None, and `execute` the rows a

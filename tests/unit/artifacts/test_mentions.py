@@ -287,6 +287,15 @@ def test_only_the_module_of_the_text_writes_its_links(s, a):
     err(s.dispatch("artifacts.mention", texts={a: []}), "NOT_OWNER")
 
 
+def test_texts_that_are_written_together_are_linked_all_or_none(s, a):
+    doc(s, "Orders")
+    theirs = reg(s, "Theirs", "report", "maker")
+    texts = {a: ["Orders"], theirs: ["Orders"]}
+    err(as_(s, "writer", "artifacts.mention", texts=texts), "NOT_OWNER")
+    err(as_(s, "writer", "artifacts.mention", texts=dict(reversed(texts.items()))), "NOT_OWNER")
+    assert links(s, a) == links(s, theirs) == set()
+
+
 def test_the_run_keeps_no_name(s, a, home):
     doc(s, "Orders")
     mention(s, a, "zebra-crossing", "Orders")

@@ -16,6 +16,7 @@ import pytest
 
 from toft.artifacts.owners import Rename
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.mentions import LONGEST
 from toft.testing import act_before, ctrl_c
 from toft_docs import clock, writing
 from toft_docs.catalog import DocsCatalog
@@ -178,6 +179,27 @@ def test_a_page_that_was_writing_goes_on_with_the_new_title_in_its_text(s, writt
     assert links(s, written) == [show(s, "Sales")["id"]]
 
 
+def test_a_page_that_waited_for_no_answer_is_still_the_writer_after_a_rename(s, written):
+    ok(s.dispatch("docs.draft", id=written, text="see [[Orders]] and", base=1, writer="w",
+                  number=2))  # fmt: skip
+    rename(s, "Orders", "Sales")
+    said = ok(s.dispatch("docs.draft", id=written, text="see [[Orders]] and so", base=1,
+                         writer="w", number=3))  # fmt: skip
+    assert said["kept"] and text(s, written) == "see [[Sales]] and so"
+    late = s.dispatch("docs.draft", id=written, text="see", base=1, writer="w", number=2)
+    assert late.report["kept"] is False and text(s, written) == "see [[Sales]] and so"
+
+
+def test_a_link_that_would_get_too_long_to_be_one_stays_as_it_is(s):
+    orders = new(s, "Orders")
+    long = f"see [[Orders#{'h' * (LONGEST - 20)}]]"
+    a, b = new(s, "A", long), new(s, "B", f"{long} and [[Orders]]")
+    assert changed(rename(s, "Orders", "S" * 100)) == {"B": 1}
+    assert text(s, a) == long and text(s, b) == f"{long} and [[{'S' * 100}]]"
+    assert links(s, a) == links(s, b) == [orders]
+    assert ok(s.dispatch("docs.doctor"))["found"] == 0
+
+
 def test_a_text_that_was_opened_and_not_written_yet_goes_on_too(s):
     new(s, "Orders")
     a = new(s, "A", "see [[Orders]]")
@@ -253,6 +275,20 @@ def test_one_that_is_stopped_goes_on_with_the_doctor(s, monkeypatch):
     ok(s.dispatch("docs.doctor", repair=True))
     assert {text(s, id_) for id_ in ids} == {"see [[Sales]]"}
     assert all(links(s, id_) == [orders] for id_ in ids)
+    assert ok(s.dispatch("docs.doctor"))["found"] == 0
+
+
+def test_a_repaired_rename_links_the_text_to_the_renamed_one_again(s, monkeypatch):
+    """Until then its old title is the scope's of that name, as an active one goes before one that
+    had it."""
+    orders, a = new(s, "Orders"), new(s, "A", "see [[Orders]]")
+    ok(s.dispatch("storage.create", scope="orders", kind="project"))
+    with monkeypatch.context() as patched:
+        act_before(patched, DocsCatalog, "add_version", locked)
+        s.dispatch("docs.rename", doc="Orders", to="Sales")
+    assert text(s, a) == "see [[Orders]]" and links(s, a) not in ([], [orders])
+    ok(s.dispatch("docs.doctor", repair=True))
+    assert text(s, a) == "see [[Sales]]" and links(s, a) == [orders]
     assert ok(s.dispatch("docs.doctor"))["found"] == 0
 
 
@@ -502,3 +538,11 @@ def test_a_personal_document_is_renamed_in_personals_texts_only(s, personal):
     assert text(personal, mine) == "see [[Sales]] and [[personal:Sales]]"
     assert text(s, ours) == "see [[personal:Orders]]"
     refused(s.dispatch("docs.rename", doc="personal:Sales", to="X"), "PERSONAL_READ_ONLY")
+
+
+def test_the_help_says_first_that_it_writes_in_other_documents(cli, capsys):
+    with pytest.raises(SystemExit):
+        cli("docs", "rename", "--help")
+    out = capsys.readouterr().out
+    assert "other documents" in next(line for line in out.splitlines() if "another title" in line)
+    assert "--dry-run" in out

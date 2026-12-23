@@ -30,6 +30,7 @@ from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
+from functools import partial
 from itertools import batched
 
 from toft.core.ages import stamp
@@ -39,7 +40,7 @@ from toft.core.interrupts import finishes
 from toft.core.mentions import LONGEST, escaped, mentions_in, readings, renames
 from toft.core.names import same_name_key
 from toft_docs import clock
-from toft_docs.catalog import DocsCatalog, Renaming
+from toft_docs.catalog import UNREADABLE, DocsCatalog, Renaming, unless_damaged
 from toft_docs.documents import REPAIR, Documents, left_halfway
 from toft_docs.linking import AT_ONCE
 from toft_docs.writing import renamed
@@ -92,9 +93,8 @@ def naming_texts(documents: Documents, name: str) -> tuple[dict[str, Counter[str
     if catalog is None:
         return said, edits
     with catalog:
-        drafts = set(catalog.drafts_with_links())
-        for one in sorted(drafts.union(catalog.mentioning([name]))):
-            now = catalog.current(one)
+        for one in sorted({*catalog.drafts(), *catalog.mentioning([name])}):
+            now = unless_damaged(partial(catalog.current, one))
             if now is not None and now.row.trashed_at is None:
                 targets = Counter(targets_of(now.text, name))
                 if targets:
@@ -208,6 +208,8 @@ def change_texts(documents: Documents, change: str) -> Done:
                         links = change_text(documents, catalog, one, looked_at)
                     except HandlerError as exc:  # one that can't be changed keeps none back
                         failed, why = failed + 1, why or exc
+                        if exc.code in UNREADABLE:  # nor will it ever be: no other waits for it
+                            forget(catalog, one)
                         continue
                     if links:
                         changed[one.document_id] = links
@@ -216,6 +218,10 @@ def change_texts(documents: Documents, change: str) -> Done:
             if not over:  # a Ctrl-C too
                 say_stopped(catalog, change)
     return Done(changed, failed, why)
+
+
+def forget(catalog: DocsCatalog, one: Renaming) -> None:
+    catalog.forget_renamings("document_id = ? AND change = ?", one.document_id, one.change)
 
 
 @finishes
@@ -263,7 +269,7 @@ def change_text(
     for _ in range(TRIES):
         now = looked_at.get(id_)
         if now is None or not now.targets:  # in the trash it keeps the old title, and its links
-            catalog.forget_renamings("document_id = ? AND change = ?", id_, one.change)
+            forget(catalog, one)
             return 0
         links = renamed(catalog, now)
         if links is not None:
@@ -346,7 +352,7 @@ def links_left(documents: Documents, them: Iterable[Unfinished]) -> Counter[str]
         return changed
     with catalog:
         for one in (left for each in them for left in each.left):
-            now = catalog.current(one.document_id)
+            now = unless_damaged(partial(catalog.current, one.document_id))
             if now is not None:
                 changed[one.document_id] += renames(now.text, one.targets)
     return +changed

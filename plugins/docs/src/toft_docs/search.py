@@ -101,9 +101,8 @@ def level_hits(
             rows, told = kept(documents, p, kind, personal, ids)
             for id_ in ids:
                 if (row := rows.get(id_)) is not None and len(found) < p.limit:
-                    text = catalog.last_text(id_)
-                    if text is not None:
-                        found.append((ranks[id_], hit(row, snippet_of(text, words, starts=p.part))))
+                    _, text = catalog.last(id_) or (0, "")  # its words are found all the same
+                    found.append((ranks[id_], hit(row, snippet_of(text, words, starts=p.part))))
             if len(found) == p.limit:
                 break
         else:

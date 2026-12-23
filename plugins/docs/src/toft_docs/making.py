@@ -10,6 +10,7 @@ from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 from toft.core.titles import of_title
 from toft_docs import clock
+from toft_docs.catalog import names_in
 from toft_docs.documents import Documents, exists_error
 from toft_docs.kinds import STAGE, Kind
 from toft_docs.params import DOCUMENT
@@ -92,8 +93,9 @@ def in_place_of(documents: Documents, new: NewDocument) -> str:
 
 def add_text(documents: Documents, id_: str, text: str) -> bool:
     """Keep `text` as the document's first version; False when it has one already."""
+    names = names_in(text)
     with documents.to_write() as catalog, catalog.transaction():
         if catalog.document(id_) is not None:
             return False
-        catalog.add(id_, text, stamp(clock.now()))
+        catalog.add(id_, text, stamp(clock.now()), names)
     return True

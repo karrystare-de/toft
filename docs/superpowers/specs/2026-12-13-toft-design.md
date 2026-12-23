@@ -6788,13 +6788,16 @@ package's contents.
 - **Full-text search.** An FTS5 index over document text, with highlighted matches and
   filters for kind, tag, level, stage and date. It holds the last version of each text, not its
   draft, so a draft stays a change of one row *(call, ticket 52)*. A damaged index stops no save:
-  the save warns, and `docs.doctor` makes the index again.
+  the save warns, and `docs.doctor` makes the index again. A text on a damaged page hides no other
+  document, and `docs.doctor` names it. The console keeps what is searched for out of every address:
+  it may be words of a text.
 - **Links.** `[[name]]` links to any artifact by name and `[[name#heading]]` to a section;
   saving a document keeps its `mentions` links in step (see "Artifacts"). Renaming a document
   puts its new title in every text of its level that links to it, each as a new version, and
   their links stay *(ticket 52)*. A page that is writing in one of them goes on: the names are
-  changed in what it sends next too. A rename that is stopped halfway breaks no link, and the
-  document's next rename or `docs.doctor --repair` does the rest.
+  changed in what it sends next too. A rename that is stopped halfway breaks no link: the
+  document's next rename or `docs.doctor --repair` does the rest, and so does whatever gives its old
+  title to another document, before it does.
 
 ### Library files
 
@@ -7095,12 +7098,13 @@ Writing the tickets raised these questions; the owner accepted each answer.
 - **Trash and artifacts.** Trashing a document (or any artifact's item) archives its artifact, as a
   trashed scope's is (`because` it is `gone`): it is hidden, its title is free, its links stay, and
   restoring brings it back. The date it was trashed is in the `docs` catalog. When the 30 days end,
-  `docs.gc` deletes the document and its artifact; its outgoing links go with it. An incoming
-  `mentions` link that `docs` wrote goes too, as its text names nothing any more, and any other
-  becomes a broken link *(ticket 52)*. `docs.doctor` only says how many wait for it, as a doctor
-  changes nothing unasked; the console runs `docs.gc` when it starts, in personal and each tenant
-  that is not archived *(ticket 111)*. It looks first, so only a level where something is deleted
-  has a run of it, and one that fails is told and stops neither the console nor the other levels.
+  `docs.gc` deletes the document, its words in the search index and its artifact; its outgoing links
+  go with it. An incoming `mentions` link that `docs` wrote goes too, as its text names nothing any
+  more, and any other becomes a broken link *(ticket 52)*. `docs.doctor` only says how many wait for
+  it, as a doctor changes nothing unasked; the console runs `docs.gc` when it starts, in personal
+  and each tenant that is not archived *(ticket 111)*. It looks first, so only a level where
+  something is deleted has a run of it, and one that fails is told and stops neither the console nor
+  the other levels.
 - **`[[name]]` resolution.** A name is looked up among documents first, then among every other
   type. When two artifacts of different types share it, the editor offers both and writes the
   chosen one as `[[type:name]]`. A mention stores the target's id, so renaming the target

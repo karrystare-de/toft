@@ -32,8 +32,7 @@ none of it for a statement that names only the columns before it."""
 from __future__ import annotations
 
 import json
-import sqlite3
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -47,19 +46,19 @@ SEARCH = "documents_search"
 INDEX = SearchIndex(
     name=SEARCH,
     what="the documents",
-    statements=(
+    statements=(  # made empty: FTS5's own 'rebuild' stops at the first text it can't read
         f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(text, content = 'last_texts',
             content_rowid = 'num', tokenize = 'unicode61 remove_diacritics 2')""",
-        f"INSERT INTO {SEARCH} ({SEARCH}) VALUES ('rebuild')",
     ),
     repair="toft docs doctor --repair",
     personal_repair="toft --tenant personal docs doctor --repair",
     copied=False,
 )
+# how reading a text fails when a page of it is damaged, or holds other bytes than text; the first
+# when the search index is broken too, or not there yet
+UNREADABLE = frozenset({INDEX_STALE, "CATALOG_CORRUPT", "CATALOG_STATEMENT_FAILED"})
 # how a statement fails when the search index alone is broken: SQLite has no one code for it
-_INDEX_FAILS = frozenset(
-    {INDEX_STALE, "CATALOG_CORRUPT", "CATALOG_CONSTRAINT", "CATALOG_STATEMENT_FAILED"}
-)
+_INDEX_FAILS = UNREADABLE | {"CATALOG_CONSTRAINT"}
 MOST_NAMES = 5000  # rows of `mentions` a document has: what is linked after them is not
 
 # A row put there by another program, with a list where the fields go, would break what reads it.
@@ -100,7 +99,8 @@ MIGRATIONS = (
         text TEXT NOT NULL
     ) STRICT;
     """,
-    # 2: the search index over each last version, the names it mentions, and what a rename changes
+    # 2: the search index over each last version, the names it mentions, and what a rename changes.
+    # `DocsCatalog.migrated` fills the first two.
     ";\n".join(
         (
             """
@@ -115,10 +115,7 @@ MIGRATIONS = (
         name_key TEXT NOT NULL,
         PRIMARY KEY (document_id, target, name_key)
     ) STRICT, WITHOUT ROWID;
-    CREATE INDEX mentions_named ON mentions (name_key);
-    INSERT INTO mentions SELECT d.id, m.value ->> 0, m.value ->> 1
-        FROM documents d JOIN last_texts t ON t.num = d.rowid, json_each(names_in(t.text)) m
-        WHERE instr(t.text, '[[')""",
+    CREATE INDEX mentions_named ON mentions (name_key)""",
             """
     CREATE TABLE renamings (
         document_id TEXT NOT NULL REFERENCES documents (id) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -136,6 +133,7 @@ MIGRATIONS = (
         )
     ),
 )
+_ADD_WORDS = f"INSERT INTO {SEARCH} (rowid, text) SELECT rowid, ? FROM documents WHERE id = ?"
 _ROW = """d.id, d.fields, d.edit, d.writer, d.number, d.trashed_at,
     (SELECT max(version) FROM versions v WHERE v.document_id = d.id) AS latest,
     r.saved_at AS draft_at"""
@@ -274,6 +272,17 @@ def names_in(text: str) -> Names:
     return Names(rows)
 
 
+def unless_damaged[T](read: Callable[[], T]) -> T | None:
+    """What `read` gives, or None when it can't be read: a page of the file is damaged. One text
+    that is hides no other, and stops nothing that is done with the others."""
+    try:
+        return read()
+    except HandlerError as exc:
+        if exc.code not in UNREADABLE:
+            raise
+        return None
+
+
 class DocsCatalog(IndexedCatalog):
     NAME = "docs"
     MIGRATIONS = MIGRATIONS
@@ -284,12 +293,12 @@ class DocsCatalog(IndexedCatalog):
         super().__init__(path, read_only=read_only)
         self.left = Left()
 
-    def _set_up(self, con: sqlite3.Connection, synchronous: str | None) -> None:
-        super()._set_up(con, synchronous)
-        # for the documents made before their names were kept (migration 2)
-        con.create_function(
-            "names_in", 1, lambda text: json.dumps(names_in(text).rows), deterministic=True
-        )
+    def migrated(self, version: int) -> None:
+        """For the documents made before: their words, and the names they mention."""
+        if version == 2 and self.one("SELECT 1 AS one FROM documents LIMIT 1") is not None:
+            for id_, text in self.last_texts():
+                self._add_words(id_, text)
+                self._put_names(id_, names_in(text))
 
     # -- reads -------------------------------------------------------------------------------
 
@@ -341,6 +350,26 @@ class DocsCatalog(IndexedCatalog):
         )
         return None if row is None else row["text"]
 
+    def last(self, id_: str) -> tuple[int, str] | None:
+        """The document's last version, its number and its text; None when it can't be read."""
+        sql = (
+            "SELECT version, text FROM versions WHERE document_id = ? ORDER BY version DESC LIMIT 1"
+        )
+        row = unless_damaged(lambda: self.one(sql, (id_,)))
+        return None if row is None else (row["version"], row["text"])
+
+    def last_texts(self) -> Iterator[tuple[str, str]]:
+        """Each document's last version, but for one that can't be read, as they are without the
+        transaction that is open here: it goes on when one is damaged."""
+        with self.beside() as cat:
+            for id_ in unless_damaged(cat.ids) or ():
+                if (last := cat.last(id_)) is not None:
+                    yield id_, last[1]
+
+    def unreadable(self) -> list[str]:
+        """The documents whose last version can't be read: a page of the file is damaged."""
+        return sorted(set(self.ids()).difference(id_ for id_, _ in self.last_texts()))
+
     def matching(self, query: str) -> list[tuple[str, float]]:
         """The documents whose last version an FTS5 `query` matches, but for those in the trash,
         each with its rank (lower is better), the best first."""
@@ -376,20 +405,9 @@ class DocsCatalog(IndexedCatalog):
         rows = self.query(f"{sql} (SELECT value FROM json_each(?)) ORDER BY id", (keys,))
         return [r["id"] for r in rows]
 
-    def drafts_with_links(self) -> list[str]:
-        """The documents whose draft may have a link."""
-        sql = "SELECT document_id AS id FROM drafts WHERE instr(text, '[[') ORDER BY id"
-        return [r["id"] for r in self.query(sql)]
-
-    def texts_with_links(self) -> Iterator[tuple[str, str]]:
-        """Each document whose last version may have a link, with that text, or whose text had one
-        when its links were kept."""
-        sql = """SELECT d.id FROM documents d JOIN last_texts t ON t.num = d.rowid
-            WHERE instr(t.text, '[[') OR d.id IN (SELECT document_id FROM mentions) ORDER BY d.id"""
-        for r in self.query(sql):
-            text = self.last_text(r["id"])
-            if text is not None:
-                yield r["id"], text
+    def drafts(self) -> list[str]:
+        """The documents that have a draft."""
+        return [r["id"] for r in self.query("SELECT document_id AS id FROM drafts")]
 
     def current(self, id_: str) -> Current | None:
         """The document with its current text: its draft's, or its last version's. One statement
@@ -415,19 +433,23 @@ class DocsCatalog(IndexedCatalog):
 
     # -- writes: each a caller's transaction, or one of its own ------------------------------
 
-    def add(self, id_: str, text: str, at: str, fields: Mapping[str, str] | None = None) -> None:
+    def add(
+        self, id_: str, text: str, at: str, names: Names, fields: Mapping[str, str] | None = None
+    ) -> None:
         """A new document: its row (unless one is left of it), and `text` as its first version.
         Run it in a transaction."""
         self.execute(
             "INSERT INTO documents (id, fields) VALUES (?, ?) ON CONFLICT (id) DO NOTHING",
             (id_, json.dumps(fields or {})),
         )
-        self.add_version(id_, 1, text, at)
+        self.add_version(id_, 1, text, at, names=names)
 
     def add_version(
-        self, id_: str, version: int, text: str, at: str, name: str | None = None,
-        changed: tuple[int, int] = (0, 0),
+        self, id_: str, version: int, text: str, at: str, name: str | None = None, *,
+        changed: tuple[int, int] = (0, 0), names: Names,
     ) -> None:  # fmt: skip
+        """Keep `text` as the document's last version. `names` are those in it (`names_in`), which
+        a caller reads before it locks the catalog: a long text takes a while."""
         last = self.last_text(id_)
         self.execute(
             "INSERT INTO versions (document_id, version, name, saved_at, bytes, added, removed, "
@@ -435,11 +457,19 @@ class DocsCatalog(IndexedCatalog):
             (id_, version, name, at, size(text), *changed, text),
         )
         self._index(id_, last, text)
-        self.keep_names(id_, text)
+        if self._put_names(id_, names):
+            self.left.linked.add(id_)
+        self.left.names_left_out |= names.left_out
 
-    def keep_names(self, id_: str, text: str) -> None:
-        """Keep what the links of the document's text name."""
-        names = names_in(text)
+    def keep_names(self, id_: str, version: int, names: Names) -> None:
+        """Keep what the links of the document's last version name, as read again; not when another
+        than `version` is the last one by now: its own were kept with it."""
+        row = self.document(id_)
+        if row is not None and row.latest == version:
+            self._put_names(id_, names)
+
+    def _put_names(self, id_: str, names: Names) -> bool:
+        """Whether the document has any now, or had."""
         had = self.one("SELECT 1 AS one FROM mentions WHERE document_id = ? LIMIT 1", (id_,))
         if had is not None:
             self.execute("DELETE FROM mentions WHERE document_id = ?", (id_,))
@@ -448,19 +478,15 @@ class DocsCatalog(IndexedCatalog):
                 "INSERT INTO mentions SELECT ?, value ->> 0, value ->> 1 FROM json_each(?)",
                 (id_, json.dumps(names.rows)),
             )
-        if had is not None or names.rows:
-            self.left.linked.add(id_)
-        self.left.names_left_out |= names.left_out
+        return had is not None or bool(names.rows)
 
     def _index(self, id_: str, last: str | None, text: str | None) -> None:
         """Have the search index hold `text` for the document, in place of `last` (None: none)."""
-        its = "FROM documents WHERE id = ?"
         if last is not None:
-            drop = f"INSERT INTO {SEARCH} ({SEARCH}, rowid, text) SELECT 'delete', rowid, ? {its}"
-            self._to_index(drop, (last, id_))
+            drop = f"INSERT INTO {SEARCH} ({SEARCH}, rowid, text) SELECT 'delete', rowid, ? "
+            self._to_index(f"{drop} FROM documents WHERE id = ?", (last, id_))
         if text is not None:
-            add = f"INSERT INTO {SEARCH} (rowid, text) SELECT rowid, ? {its}"
-            self._to_index(add, (text, id_))
+            self._to_index(_ADD_WORDS, (text, id_))
 
     def _to_index(self, sql: str, args: tuple[str, ...] = ()) -> None:
         """Write to the search index. One that is broken is left so: what it is made from is kept
@@ -474,6 +500,16 @@ class DocsCatalog(IndexedCatalog):
                 raise
             self.left.index_broken = True
 
+    def rebuild_index(self, fill: Callable[[], None] | None = None) -> None:
+        super().rebuild_index(fill or self._fill_index)
+
+    def _fill_index(self) -> None:
+        for id_, text in self.last_texts():
+            self._add_words(id_, text)
+
+    def _add_words(self, id_: str, text: str) -> None:
+        self.execute(_ADD_WORDS, (text, id_))
+
     def forget_words(self) -> None:
         """Have the search index drop the words of what is gone. It marks them only, as a text is
         replaced, and holds them until its parts are merged."""
@@ -481,9 +517,14 @@ class DocsCatalog(IndexedCatalog):
 
     def index_in_step(self) -> bool:
         """Whether the search index holds the words of each document's last version, which FTS5
-        reads there and compares."""
+        reads there and compares. Where one can't be read it could not: the others' are there at
+        least."""
         if self.read_only:
             return True  # the test is an INSERT
+        if unread := self.unreadable():
+            held = f"SELECT d.id FROM {SEARCH}_docsize s LEFT JOIN documents d ON d.rowid = s.id"
+            indexed = {r["id"] for r in self.query(held)}
+            return indexed.difference(unread) == set(self.ids()).difference(unread)
         try:
             self.execute(f"INSERT INTO {SEARCH} ({SEARCH}, rank) VALUES ('integrity-check', 1)")
         except HandlerError as exc:
@@ -565,13 +606,18 @@ class DocsCatalog(IndexedCatalog):
             (at, id_),
         )
 
-    def delete_trashed(self, id_: str, before: str) -> bool:
-        """Delete a document for good, its versions and its draft with it, if it was in the
-        trash by `before`; whether it was."""
+    def delete_trashed(self, ids: Collection[str], before: str) -> int:
+        """Delete for good those of `ids` that were in the trash by `before`, each with its
+        versions, its draft and its words in the search index; how many were. All of it is one
+        transaction, so no word stays of a document that is gone."""
+        gone = 0
         with self.transaction():
-            if not self.was_trashed_before(id_, before):
-                return False
-            self._index(id_, self.last_text(id_), None)
-            self.execute("DELETE FROM documents WHERE id = ?", (id_,))
-            self.forget_renamings("renamed = ?", id_)
-        return True
+            for id_ in ids:
+                if not self.was_trashed_before(id_, before):
+                    continue
+                self._index(id_, self.last_text(id_), None)
+                self.execute("DELETE FROM documents WHERE id = ?", (id_,))
+                self.forget_renamings("renamed = ?", id_)
+                gone += 1
+            self.forget_words()
+        return gone

@@ -430,11 +430,12 @@ class Save(DocsChange):
 
 
 class Rename(DocsChange):
-    """Give a document another title; its versions, tags and links stay with it.
+    """Give a document another title, and write it in the other documents that name this one.
 
     Each document whose text names it in a [[link]] says the new title then, as a new version of
     it; --dry-run lists them and changes nothing. One in the trash, and a tenant's that names a
-    personal document, keep the old title: it goes on naming the document until another has it."""
+    personal document, keep the old title: it goes on naming the document until another has it.
+    Its own text, versions, tags and links stay as they are."""
 
     name = "docs.rename"
     params_cls = RenameParams

@@ -31,6 +31,8 @@ from toft_docs.renaming import change_texts, unfinished
 from toft_docs.titles import put_away
 from toft_docs.unsaved import unsaved_texts
 
+SHOWN = 5  # documents that one finding of many names
+
 
 class Doctor(DocsHandler):
     """List what is out of step in the level's documents, each with its fix; --repair fixes it.
@@ -40,12 +42,13 @@ class Doctor(DocsHandler):
     since when it is in the trash; repair makes it whole without them. DOCUMENT_UNREGISTERED: a
     text's artifact is gone, and its title with it; repair lists it again as "Recovered document
     ID". DOCUMENT_TRASH_STALE: a document in the trash is still listed as an artifact; repair
-    takes it out. SEARCH_INDEX_STALE: the search index is damaged, or holds other words than the
+    takes it out. DOCUMENT_UNREADABLE: a page of the catalog that a text is on is damaged; a backup
+    has it. SEARCH_INDEX_STALE: the search index is damaged, or holds other words than the
     documents; repair makes it again. DOCUMENT_RENAME_UNFINISHED: a rename stopped before every
-    text said the new title; repair does the rest. DOCUMENT_MENTIONS_STALE: a document's mentions
-    links are not those its [[links]] ask for; repair makes them so. DOCUMENT_TEXT_UNSAVED: what
-    docs edit could not keep in a document is still in its file, for you to open. From a tenant,
-    also why personal's documents can't be read, such as CATALOG_OUTDATED. A document past
+    text said the new title; repair does the rest. DOCUMENT_MENTIONS_STALE: the mentions links of
+    documents are not those their [[links]] ask for; repair makes them so. DOCUMENT_TEXT_UNSAVED:
+    what docs edit could not keep in a document is still in its file, for you to open. From a
+    tenant, also why personal's documents can't be read, such as CATALOG_OUTDATED. A document past
     restoring is a note: docs gc deletes it."""
 
     name = "docs.doctor"
@@ -126,7 +129,15 @@ class Doctor(DocsHandler):
         if catalog is None:
             return
         with catalog:
-            problem = catalog.index_problem()
+            unread, problem = catalog.unreadable(), catalog.index_problem()
+        for id_ in unread:
+            yield Finding(
+                "DOCUMENT_UNREADABLE",
+                f"the text of the document {id_} can't be read: a page of {catalog.path.name} is "
+                "damaged",
+                "Restore a backup of the level (toft backup restore NAME). A version before may be "
+                f"whole: toft docs versions {id_}",
+            )
         if problem is not None:
             yield Finding(INDEX_STALE, problem, documents.repair, partial(index_again, documents))
         for one in unfinished(documents):
@@ -138,12 +149,14 @@ class Doctor(DocsHandler):
                 documents.repair,
                 partial(go_on, documents, one.change),
             )
-        for id_ in out_of_step(documents):
+        if stale := out_of_step(documents):
+            few = ", ".join(stale[:SHOWN]) + (", ..." if len(stale) > SHOWN else "")
             yield Finding(
                 "DOCUMENT_MENTIONS_STALE",
-                f"the document {id_} has other mentions links than the [[links]] of its text",
+                f"{len(stale)} document(s) have other mentions links than the [[links]] of their "
+                f"text: {few}",
                 documents.repair,
-                partial(link_again, documents, id_),
+                partial(link_again, documents, stale),
             )
 
     @staticmethod

@@ -11,15 +11,18 @@ puts it all the way in the trash; restoring it again brings it all the way back.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from itertools import batched
 from typing import Any
 
-from toft.contracts import Issue
+from toft.contracts import Issue, Status
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.search import INDEX_STALE
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange
-from toft_docs.catalog import DocsCatalog
+from toft_docs.catalog import UNREADABLE, DocsCatalog
 from toft_docs.documents import (
     RENAME,
     TRASH_DAYS,
@@ -33,6 +36,7 @@ from toft_docs.linking import linked_to
 from toft_docs.params import DocParams, GcParams, RestoreParams
 from toft_docs.titles import activate, first_stage, put_away, rename
 
+AT_ONCE = 200  # documents `docs.gc` deletes in one transaction
 RESTORE_AS = "Bring it back under another title: toft docs restore {id} --as NEW-TITLE"
 
 
@@ -166,33 +170,62 @@ class Gc(DocsChange):
         catalog = documents.catalog()
         if catalog is None:
             return Outcome(report={"deleted": 0, "dry_run": dry_run})
+        gone, before = 0, past_restoring()
         warnings: list[Issue] = []
-        gone = 0
-        before = past_restoring()
+        errors: tuple[Issue, ...] = ()
         with catalog:
+            old = catalog.trashed_before(before)
+            if dry_run:
+                return Outcome(report={"deleted": len(old), "dry_run": True})
             try:
-                for id_ in catalog.trashed_before(before):
-                    linked = [] if dry_run else linked_to(documents, id_)
-                    if dry_run or self.is_deleted(catalog, id_, before, warnings):
-                        gone += 1
-                        documents.left.linked.update(linked)  # its title names nothing now
-            finally:
-                if gone and not dry_run:  # also when a Ctrl-C ends it
-                    catalog.forget_words()
-        return Outcome(report={"deleted": gone, "dry_run": dry_run}, warnings=tuple(warnings))
+                # with none too: each clears the words that an earlier one left
+                for some in list(batched(old, AT_ONCE)) or [()]:
+                    gone += self.delete(catalog, some, before, warnings)
+                catalog.empty_log()
+            except HandlerError as exc:
+                if not gone:
+                    raise
+                hint = f"{exc.hint} Then delete the rest: toft docs gc"
+                errors = (Issue(exc.code, exc.message, hint, exc.category),)
+            if catalog.left.index_broken:
+                what = "the search index is damaged, and may hold words of deleted documents"
+                hint = f"Make it again from the documents: {documents.repair}"
+                warnings.append(Issue(INDEX_STALE, what, hint, ErrorCategory.RESOURCE))
+        status = Status.PARTIAL if errors else Status.SUCCESS
+        return Outcome(status, {"deleted": gone, "dry_run": False}, tuple(warnings), errors)
 
-    def is_deleted(
-        self, catalog: DocsCatalog, id_: str, before: str, warnings: list[Issue]
-    ) -> bool:
-        """Delete one, if it was in the trash by `before`; whether it is gone now."""
-        if not catalog.was_trashed_before(id_, before):  # it is back meanwhile
-            return False
-        # its artifact first: with its text still here, this can be done again
-        removed = self.context.dispatch("artifacts.remove", check=False, id=id_)
-        if not removed.ok and removed.errors[0].code != "ARTIFACT_NOT_FOUND":
-            warnings += removed.errors
-            return False
-        return catalog.delete_trashed(id_, before)
+    def delete(
+        self, catalog: DocsCatalog, ids: Iterable[str], before: str, warnings: list[Issue]
+    ) -> int:
+        """Delete those that were in the trash by `before`; how many are gone now."""
+        going = []
+        for id_ in ids:
+            if not catalog.was_trashed_before(id_, before):  # it is back meanwhile
+                continue
+            linked = linked_to(self.documents, id_)
+            # its artifact first: with its text still here, this can be done again
+            removed = self.context.dispatch("artifacts.remove", check=False, id=id_)
+            if not removed.ok and removed.errors[0].code != "ARTIFACT_NOT_FOUND":
+                warnings += removed.errors
+                continue
+            self.documents.left.linked.update(linked)  # its title names nothing now
+            going.append(id_)
+        return self.delete_for_good(catalog, going, before, warnings)
+
+    def delete_for_good(
+        self, catalog: DocsCatalog, ids: list[str], before: str, warnings: list[Issue]
+    ) -> int:
+        """All of them in one transaction, or each in its own when a page of one is damaged."""
+        try:
+            return catalog.delete_trashed(ids, before)
+        except HandlerError as exc:
+            if exc.code not in UNREADABLE:
+                raise
+            if len(ids) == 1:
+                message = f"the document {ids[0]} can't be deleted: {exc.message}"
+                warnings.append(Issue(exc.code, message, exc.hint, exc.category))
+                return 0
+        return sum(self.delete_for_good(catalog, [id_], before, warnings) for id_ in ids)
 
 
 HANDLERS = (Delete, Restore, Archive, Unarchive, Gc)

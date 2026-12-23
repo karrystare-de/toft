@@ -25,6 +25,7 @@ from itertools import batched
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.core.search import INDEX_STALE
+from toft.core.sizes import Progress
 from toft_docs.catalog import MOST_NAMES, DocsCatalog, Left, names_in
 from toft_docs.documents import REPAIR, Documents
 
@@ -116,8 +117,8 @@ def out_of_step(documents: Documents) -> list[str]:
         return []
     wrong: set[str] = set()
     with catalog:
-        said: dict[str, list[str]] = {id_: [] for id_ in catalog.ids()}
-        for id_, text in catalog.texts_with_links():
+        said: dict[str, list[str]] = {}
+        for id_, text in catalog.last_texts():
             names = names_in(text)  # what is kept beside the text is looked at too
             said[id_] = names.targets
             if set(names.rows) != catalog.names_kept(id_):
@@ -129,10 +130,30 @@ def out_of_step(documents: Documents) -> list[str]:
     return sorted(wrong)
 
 
-def link_again(documents: Documents, id_: str) -> None:
-    """Make a document's links what its text asks for, read again."""
-    with documents.to_write() as catalog, catalog.transaction():
-        text = catalog.last_text(id_)
-        if text is not None:
-            catalog.keep_names(id_, text)
-    make_links(documents, [id_])
+def link_again(documents: Documents, ids: Collection[str]) -> None:
+    """Make these documents' links what their texts ask for, read again: some hundred at a time,
+    with progress in a terminal. Those of some that can't be keep no other's back."""
+    verbs = ("linking documents:", "linked documents:")
+    progress = Progress(len(ids), verbs=verbs, counted="{:,}".format)
+    why: HandlerError | None = None
+    for some in batched(ids, AT_ONCE):
+        try:
+            read_again(documents, some)
+            make_links(documents, some)
+        except HandlerError as exc:
+            why = why or exc
+        else:
+            progress.add(len(some))
+    if len(ids) > AT_ONCE:
+        progress.finish()
+    if why is not None:
+        raise why
+
+
+def read_again(documents: Documents, ids: Collection[str]) -> None:
+    with documents.to_write() as catalog:
+        last = {id_: one for id_ in ids if (one := catalog.last(id_)) is not None}
+        read = {id_: (version, names_in(text)) for id_, (version, text) in last.items()}
+        with catalog.transaction():
+            for id_, (version, names) in read.items():
+                catalog.keep_names(id_, version, names)

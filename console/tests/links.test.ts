@@ -159,6 +159,35 @@ describe('a [[link]] in the text', () => {
     expect(at()).toBe(`/l/acme/documents/${OTHER}`)
     expect(document.activeElement?.className).toBe('editor')
   })
+  it('is followed with Ctrl and a click, which leaves the cursor where it is, and with nothing less', async () => {
+    const page = await show()
+    const view = editor(page)
+    const shown = view.contentDOM.querySelector('.cm-mention') as HTMLElement
+    const send = (type: string, how: MouseEventInit) =>
+      shown.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, ...how }))
+    /** How many were followed after a click. */
+    const clicked = async (how: MouseEventInit) => {
+      send('click', how)
+      await settled()
+      return page.of('/follow', 'POST').length
+    }
+    page.answers[`POST ${LEVEL}/documents/${ID}/follow`] = DOCS.named_nothing
+    expect([await clicked({}), await clicked({ ctrlKey: true, button: 1 }), await clicked({ metaKey: true, button: 2 })]).toEqual([0, 0, 0])
+    view.dispatch({ selection: { anchor: 1 } })
+    expect(send('mousedown', { ctrlKey: true })).toBe(false) // the editor puts no cursor there
+    expect([await clicked({ ctrlKey: true }), await clicked({ metaKey: true })]).toEqual([1, 2])
+    expect(view.state.selection.main.head).toBe(1)
+    expect(page.of('/follow', 'POST')[0]?.body).toEqual({ target: 'Orders#Set up|the setup' })
+  })
+  it('is one up to 1,000 characters, as on the server', async () => {
+    const [longest, longer] = [1000, 1001].map((many) => 'x'.repeat(many))
+    const text = `[[${longest}]] and [[${longer}]]\n`
+    const page = await show({ [`${LEVEL}/documents/${ID}`]: document_({ text }), [`POST ${LEVEL}/documents/${ID}/follow`]: DOCS.named_nothing })
+    expect([...editor(page).contentDOM.querySelectorAll('.cm-mention')].map((e) => e.textContent)).toEqual([`[[${longest}]]`])
+    await follow(page, longest as string)
+    await follow(page, longer as string)
+    expect(page.of('/follow', 'POST').map(({ body }) => body)).toEqual([{ target: longest }])
+  })
   it('has nothing of the text in an address, nor in what the browser keeps', async () => {
     const page = await show()
     await follow(page, 'Orders')
