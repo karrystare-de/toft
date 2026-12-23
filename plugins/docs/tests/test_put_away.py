@@ -3,6 +3,7 @@ is only out of sight, and what the artifacts module does to either leaves it who
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -228,6 +229,26 @@ def test_a_title_names_the_active_document_before_an_archived_one(s):
     ok(s.dispatch("docs.archive", doc=now))
     e = refused(s.dispatch("docs.show", doc="Plan"), "DOCUMENT_AMBIGUOUS")
     assert old in e.hint and now in e.hint
+
+
+def test_a_rename_never_replaces_a_title_someone_else_just_gave(s, monkeypatch):
+    """Two at once, of the document "Plan": the second finds that it has no such title now."""
+    id_ = new(s, "Plan")
+    real, theirs = HandlerContext.dispatch, "Theirs, walnut"
+
+    def dispatch(self, operation, **params):
+        if operation == "artifacts.rename" and params["name"] == "Mine":
+            with ThreadPoolExecutor(1) as other:  # a call of its own, as another program's
+                ok(other.submit(s.dispatch, "docs.rename", doc=id_, to=theirs).result())
+        return real(self, operation, **params)
+
+    monkeypatch.setattr(HandlerContext, "dispatch", dispatch)
+    e = refused(s.dispatch("docs.rename", doc="Plan", to="Mine"), "DOCUMENT_RENAMED")
+    assert id_ in e.hint and "walnut" not in f"{e.message} {e.hint}"
+    assert show(s, id_)["title"] == theirs
+    assert "walnut" not in str(
+        [rows(f"SELECT * FROM {t}", module="runs") for t in ("runs", "logs")]
+    )
 
 
 # -- what the artifacts module's operations do to one -----------------------------------------

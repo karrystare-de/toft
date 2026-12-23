@@ -339,11 +339,20 @@ class Documents:
         )
 
 
-def rename(documents: Documents, id_: str, title: str) -> None:
+def rename(documents: Documents, id_: str, title: str, was: str) -> None:
+    """Give the document that has the title `was` another. DOCUMENT_RENAMED when someone else
+    did meanwhile: theirs stays."""
     documents.with_title(title)  # a refusal would name the one that has it
     try:
-        documents.context.dispatch("artifacts.rename", id=id_, name=title)
+        documents.context.dispatch("artifacts.rename", id=id_, name=title, expected=was)
     except HandlerError as exc:
+        if exc.code == "ARTIFACT_RENAMED":
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "DOCUMENT_RENAMED",
+                "someone else gave the document another title meanwhile, so it was not renamed",
+                f"See the title it has: toft docs show {id_}",
+            ) from None
         if exc.code != "ARTIFACT_EXISTS":
             raise of_title(exc) from None
         raise taken(documents, title, "Pick another title.") from None

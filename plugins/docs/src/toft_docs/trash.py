@@ -101,14 +101,14 @@ class Restore(DocsChange):
         """Make its artifact active again, under `title` when one is given; one archived on
         purpose before it was deleted stays archived."""
         if title is not None:
-            rename(documents, found.id, title)
+            rename(documents, found.id, title, found.title)
         if found.about["archived_because"] != "gone":
             return
         try:
             activate(documents, found.id, title or found.title)
         except HandlerError as exc:
             if title is not None:  # in the trash, under the title it had
-                rename(documents, found.id, found.title)
+                rename(documents, found.id, found.title, title)
             if exc.code != "ARTIFACT_EXISTS":
                 raise
             another = RESTORE_AS.format(id=found.id)

@@ -408,7 +408,7 @@ class Rename(DocsChange):
         p, documents = request.params, self.documents
         title = documents.new_title(p.to, self.name, "to")
         found = documents.to_change(p.doc, self.name)
-        rename(documents, found.id, title)
+        rename(documents, found.id, title, found.title)
         report = {"id": found.id, "title": title, "was": found.title}
         return Outcome(report=report, artifacts=(found.id,))
 

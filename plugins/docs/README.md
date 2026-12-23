@@ -80,7 +80,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   names, so give the other's id. A title is one line of 1-200 characters and starts with neither
   `@` nor `personal:`. An unknown one is `DOCUMENT_NOT_FOUND`, with the closest title, from a
   tenant also when only personal has it (`Did you mean personal:Plan?`). Titles complete on Tab,
-  and `@last` is the document made or changed last.
+  and `@last` is the document made or changed last. When someone else renames a document while you
+  do, theirs stays and yours is `DOCUMENT_RENAMED`.
 - **Kinds.** A document is a note until it is given another kind, at `new` or with `set-kind`.
   `toft docs kinds` lists them, with the sections a new one starts with. A `set-kind` leaves the
   text alone, unless it is still the old kind's template: then it becomes the new one's. A

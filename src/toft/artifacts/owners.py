@@ -181,11 +181,10 @@ class Rename(ArtifactsHandler):
             row = self.changeable(levels, p.id).row
             owned(row, r.caller)
             if p.expected is not None and row.name != p.expected:
-                raise HandlerError(
+                raise HandlerError(  # no name: run history keeps this, and never a document's
                     ErrorCategory.CONFLICT,
                     RENAMED,
-                    f"the {row.type} {row.id} is called {row.name!r} now, not "
-                    f"{fields.shown(p.expected)}",
+                    f"the {row.type} {row.id} has another name by now than the one expected",
                     f"Another call renamed it: see toft artifacts get {row.id}",
                 )
             name = fields.name(p.name)

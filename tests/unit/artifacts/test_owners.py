@@ -123,7 +123,8 @@ def test_a_rename_that_expects_a_name_changes_no_artifact_that_has_another(s):
     a = reg(s, "q3")
     ok(as_(s, "maker", "artifacts.rename", id=a, name="q4", expected="q3"))
     e = err(as_(s, "maker", "artifacts.rename", id=a, name="q5", expected="q3"), "ARTIFACT_RENAMED")
-    assert "'q4' now, not 'q3'" in e.message and "toft artifacts get" in e.hint
+    assert a in e.message and f"toft artifacts get {a}" in e.hint
+    assert not {"q3", "q4"} & set(e.message.split())  # a document's is never in run history
     assert ok(s.dispatch("artifacts.get", id=a))["name"] == "q4"
     err(as_(s, "other", "artifacts.rename", id=a, name="q5", expected="q3"), "NOT_OWNER")
 
