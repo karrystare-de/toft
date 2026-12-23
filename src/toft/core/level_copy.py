@@ -1,13 +1,13 @@
 """A level's folder copied whole, and put back: what a backup is made of (the design, "Backup").
 
-- Each catalog is copied through SQLite's backup API, which is safe while it is open, into one
-  file with nothing beside it, and tested (`PRAGMA integrity_check`).
-- Files are copied as they are found, with the SHA-256 of each in a listing (`files.jsonl`).
-  What toft or a project's own tools make again is skipped (`Skips`), a link is never
-  followed, and what can't be copied is given back by its name (`LeftOut`), so nobody takes
-  the copy for whole.
-- In a folder that holds a Delta table, its log is copied before the folder is listed: each
-  file the copied log names was there before the copy came to it.
+- The catalogs are copied as they all were at one moment (`one_moment`), through SQLite's backup
+  API, which is safe while they are open: each into one file with nothing beside it, and tested
+  (`PRAGMA integrity_check`).
+- Files are copied while others work on them, so the folder is gone over again until nothing in
+  it moved (`Copying`), with the SHA-256 of each in a listing (`files.jsonl`). What toft or a
+  project's own tools make again is skipped (`Skips`), a link is never followed, and what can't
+  be copied is given back by its name (`LeftOut`), so nobody takes the copy for whole.
+- A Delta table is copied at one version: its log, then the files that version is made of.
 - A copy goes back by its listing: each file must be what the listing says, and no path of it
   leads out of its folder.
 
@@ -25,19 +25,26 @@ import re
 import sqlite3
 import stat
 import sys
-from collections.abc import Callable, Iterable, Iterator, Mapping
+import time
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, NamedTuple
+from urllib.parse import unquote
 
 from toft.core import catalog
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import is_segment
-from toft.core.paths import held_open, make_private_folder
+from toft.core.paths import held_open, make_private_folder, while_held
 from toft.core.scoped_paths import final_path_of_file, long_form, open_shared, same_path
 
 CHUNK = 1024 * 1024
-TRIES = 3  # how often a file that changes while it is read is read again
+ROUNDS = 3  # how often what moves while it is copied is copied again
+TRIES = 3  # how often a lake's table is copied, and a file that is swapped is opened
+MOVED = f"it moved or changed again after {ROUNDS} tries to copy it"
+SPARE = ".copying"  # a file that is copied again, beside the copy until it is whole
+LOCK_MS = 50  # how long one catalog's lock is waited for while others are held
 SUFFIX = ".sqlite"
 DELTA_LOG, LAST_CHECKPOINT = "_delta_log", "_last_checkpoint"
 RUNTIME_TOML = "runtime.toml"
@@ -90,27 +97,110 @@ def catalog_names(folder: Path) -> list[str]:
     return sorted(n for n in ours if is_segment(n))
 
 
-def copy_catalog(folder: Path, name: str, target: Path) -> CatalogCopy:
-    """Copy catalog `name` of `folder` into folder `target` as it is now, whoever has it open:
-    one file, with nothing beside it. CATALOG_CORRUPT when it can't be read, or fails SQLite's
-    own test; CATALOG_BUSY while another process keeps it locked."""
-    source, made = folder / f"{name}{SUFFIX}", target / f"{name}{SUFFIX}"
-    failed: HandlerError | None = None
+class Moment:
+    """The catalogs of a folder as they all were at one moment (`one_moment`)."""
+
+    def __init__(self, readers: Mapping[Path, sqlite3.Connection]) -> None:
+        self._readers = readers
+
+    def check(self) -> None:
+        """CATALOG_CORRUPT when one of them is damaged: before hours of copying, not after."""
+        for path, reader in self._readers.items():
+            _attempt(path, partial(_refuse_damaged, reader))
+
+    def copy(self, target: Path, report: Report = lambda _: None) -> tuple[CatalogCopy, ...]:
+        """Copy each into folder `target`: one file, with nothing beside it. CATALOG_CORRUPT for
+        one that can't be read, or fails SQLite's own test."""
+        copies = []
+        for path, reader in self._readers.items():
+            made = target / path.name
+            version = _attempt(path, partial(_copy_out, reader, made))
+            copies.append(_described(made, version))
+            report(copies[-1].bytes)
+        return tuple(copies)
+
+
+def _copy_out(reader: sqlite3.Connection, made: Path) -> int:
+    with contextlib.closing(sqlite3.connect(made)) as new:
+        reader.backup(new)
+        new.execute("PRAGMA journal_mode = DELETE")
+    return verify_catalog(made)
+
+
+@contextlib.contextmanager
+def one_moment(folder: Path) -> Iterator[Moment]:
+    """Each catalog of `folder` as it is at one moment, for the `with` block, whoever has it
+    open.
+
+    Every catalog is locked for writers only while a read of each is begun, some milliseconds; a
+    writer waits that long, and goes on. One that another program does not let go of is read as
+    it was before that write. CATALOG_CORRUPT for one that is damaged."""
+    with contextlib.ExitStack() as opened:
+
+        def connect(path: Path, wait_ms: int) -> sqlite3.Connection:
+            uri = _writable_uri(path)
+            made = sqlite3.connect(uri, uri=True, isolation_level=None, timeout=wait_ms / 1000)
+            return opened.enter_context(contextlib.closing(made))
+
+        writers, readers = {}, {}
+        for path in [folder / f"{name}{SUFFIX}" for name in catalog_names(folder)]:
+            writers[path] = _attempt(path, partial(connect, path, LOCK_MS))
+            readers[path] = _attempt(path, partial(connect, path, catalog.BUSY_TIMEOUT_MS))
+        locked = _lock_all(writers)
+        for path, reader in readers.items():
+            _attempt(path, partial(_begin_reading, reader))
+        for writer in locked:
+            writer.execute("ROLLBACK")
+        yield Moment(readers)
+
+
+def _begin_reading(reader: sqlite3.Connection) -> None:
+    reader.execute("BEGIN")
+    reader.execute("SELECT count(*) FROM sqlite_schema").fetchone()  # the first read is what counts
+
+
+def _lock_all(writers: Mapping[Path, sqlite3.Connection]) -> list[sqlite3.Connection]:
+    """Hold the write lock of every catalog at once, but for one that stays busy for as long as a
+    call waits. While one is, none is held: nobody is made to wait for what this waits for."""
+    until, wanted = time.monotonic() + catalog.BUSY_TIMEOUT_MS / 1000, dict(writers)
+    while True:
+        locked: list[sqlite3.Connection] = []
+        for path, writer in wanted.items():
+            try:
+                _attempt(path, partial(writer.execute, "BEGIN IMMEDIATE"))
+            except HandlerError as exc:
+                if exc.code != "CATALOG_BUSY":
+                    raise
+                break
+            locked.append(writer)
+        else:
+            return locked
+        for held in locked:
+            held.execute("ROLLBACK")
+        if time.monotonic() >= until:
+            del wanted[path]
+        time.sleep(LOCK_MS / 1000)
+
+
+def _attempt[T](path: Path, work: Callable[[], T]) -> T:
+    """`work()`, with what SQLite raises about the catalog at `path` said by `_catalog_failed`."""
     try:
-        with contextlib.closing(sqlite3.connect(_writable_uri(source), uri=True)) as old:
-            old.execute(f"PRAGMA busy_timeout = {catalog.BUSY_TIMEOUT_MS}")
-            with contextlib.closing(sqlite3.connect(made)) as new:
-                old.backup(new)
-                new.execute("PRAGMA journal_mode = DELETE")
-        version = verify_catalog(made)
+        return work()
     except sqlite3.Error as exc:
-        failed = _catalog_failed(source, exc)
-    if failed is not None:
-        raise failed
-    _flush(made)
-    return CatalogCopy(
-        name=name, bytes=made.stat().st_size, sha256=sha256_of(made), version=version
-    )
+        failed = _catalog_failed(path, exc)
+    raise failed  # outside the handler, so SQLite's error is chained to nothing
+
+
+def _refuse_damaged(con: sqlite3.Connection) -> None:
+    if con.execute("PRAGMA integrity_check(1)").fetchone()[0] != "ok":
+        raise sqlite3.DatabaseError("integrity_check")
+
+
+def _described(path: Path, version: int) -> CatalogCopy:
+    """The catalog at `path`, one file now, flushed to disk."""
+    _flush(path)
+    name, size = path.name.removesuffix(SUFFIX), path.stat().st_size
+    return CatalogCopy(name=name, bytes=size, sha256=sha256_of(path), version=version)
 
 
 def verify_catalog(path: Path) -> int:
@@ -118,29 +208,23 @@ def verify_catalog(path: Path) -> int:
     nothing wrong; it is not changed. A sqlite3.Error for one that is damaged."""
     uri = catalog.read_only_uri(path.absolute(), immutable=True)
     with contextlib.closing(sqlite3.connect(uri, uri=True)) as con:
-        if con.execute("PRAGMA integrity_check(1)").fetchone()[0] != "ok":
-            raise sqlite3.DatabaseError("integrity_check")
+        _refuse_damaged(con)
         return int(con.execute("PRAGMA user_version").fetchone()[0])
 
 
 def settle_catalog(folder: Path, name: str) -> CatalogCopy:
-    """Catalog `name` of `folder`, which nobody has open, as `copy_catalog` would describe a copy:
-    what is still in its -wal file is put into its own first, so that it is one file from now on.
+    """Catalog `name` of `folder`, which nobody has open, described as a copy of it would be: what
+    is still in its -wal file is put into its own first, so that it is one file from now on.
     CATALOG_CORRUPT when it can't be read, or fails SQLite's own test."""
-    path, failed = folder / f"{name}{SUFFIX}", None
-    try:
-        with contextlib.closing(sqlite3.connect(_writable_uri(path), uri=True)) as con:
-            con.execute(f"PRAGMA busy_timeout = {catalog.BUSY_TIMEOUT_MS}")
-            con.execute("PRAGMA journal_mode = DELETE")
-        version = verify_catalog(path)
-    except sqlite3.Error as exc:
-        failed = _catalog_failed(path, exc)
-    if failed is not None:
-        raise failed
-    _flush(path)
-    return CatalogCopy(
-        name=name, bytes=path.stat().st_size, sha256=sha256_of(path), version=version
-    )
+    path = folder / f"{name}{SUFFIX}"
+    return _described(path, _attempt(path, partial(_one_file, path)))
+
+
+def _one_file(path: Path) -> int:
+    with contextlib.closing(sqlite3.connect(_writable_uri(path), uri=True)) as con:
+        con.execute(f"PRAGMA busy_timeout = {catalog.BUSY_TIMEOUT_MS}")
+        con.execute("PRAGMA journal_mode = DELETE")
+    return verify_catalog(path)
 
 
 def _writable_uri(path: Path) -> str:
@@ -271,42 +355,76 @@ class _File:
 
 
 @dataclass(frozen=True)
+class _TableAt:
+    """A folder with a Delta table in it, and whether it is in a project."""
+
+    path: str
+    at: str
+    project: bool
+
+
+@dataclass(frozen=True)
 class _Skipped:
     path: str
 
 
-type Found = _Folder | _File | _Skipped | LeftOut
+type Found = _Folder | _File | _TableAt | _Skipped | LeftOut
 
 
-def _walk(root: Path, skips: Skips) -> Iterator[Found]:
-    """What a copy of folder `root` meets, in the order it is to be copied: lazily, so that a
-    table's log is copied before its folder is listed."""
+def _walk(root: Path, skips: Skips, *, tables: bool = False) -> Iterator[Found]:
+    """What is in folder `root`, a folder before what is in it. With `tables`, a Delta table's
+    folder is one thing, for the caller to look into (`_log`, `_beside_log`)."""
     if root.is_dir():
-        yield from _in_folder(str(root), "", skips, project=False)
+        yield from _in_folder(str(root), "", skips, project=False, tables=tables)
 
 
-def _in_folder(at: str, inside: str, skips: Skips, *, project: bool) -> Iterator[Found]:
-    prefix = f"{inside}/" if inside else ""
+def _in_folder(
+    at: str, inside: str, skips: Skips, *, project: bool, tables: bool
+) -> Iterator[Found]:
     log = os.path.join(at, DELTA_LOG)
-    logged = os.path.isdir(log) and not _is_link(log)
-    if logged:
-        yield _Folder(f"{prefix}{DELTA_LOG}")
-        last = os.path.join(log, LAST_CHECKPOINT)
-        with contextlib.suppress(OSError):  # before the checkpoint it names is listed
-            size = os.lstat(last).st_size
-            yield _File(f"{prefix}{DELTA_LOG}/{LAST_CHECKPOINT}", last, size)
-        done = frozenset({LAST_CHECKPOINT})
-        yield from _entries(log, f"{prefix}{DELTA_LOG}/", skips, project=project, done=done)
-    done = frozenset({DELTA_LOG}) if logged else frozenset()
-    yield from _entries(at, prefix, skips, project=project, done=done)
+    if not inside or not os.path.isdir(log) or _is_link(log):
+        prefix = f"{inside}/" if inside else ""
+        yield from _entries(at, prefix, skips, project=project, tables=tables)
+        return
+    table = _TableAt(inside, at, project)
+    if tables:
+        yield table
+    else:
+        yield from _log(table, skips)
+        yield from _beside_log(table, skips)
+
+
+def _log(table: _TableAt, skips: Skips) -> Iterator[Found]:
+    """A table's log, lazily: `_last_checkpoint` first, before the checkpoint it names is
+    listed."""
+    log, folder = os.path.join(table.at, DELTA_LOG), f"{table.path}/{DELTA_LOG}"
+    yield _Folder(folder)
+    last = os.path.join(log, LAST_CHECKPOINT)
+    with contextlib.suppress(OSError):
+        size = os.lstat(last).st_size
+        yield _File(f"{folder}/{LAST_CHECKPOINT}", last, size)
+    but = frozenset({LAST_CHECKPOINT})
+    yield from _entries(log, f"{folder}/", skips, project=table.project, tables=False, but=but)
+
+
+def _beside_log(table: _TableAt, skips: Skips) -> Iterator[Found]:
+    """What is in a table's folder but for its log."""
+    prefix, but = f"{table.path}/", frozenset({DELTA_LOG})
+    yield from _entries(table.at, prefix, skips, project=table.project, tables=False, but=but)
 
 
 def _entries(
-    at: str, prefix: str, skips: Skips, *, project: bool, done: frozenset[str]
+    at: str,
+    prefix: str,
+    skips: Skips,
+    *,
+    project: bool,
+    tables: bool,
+    but: frozenset[str] = frozenset(),
 ) -> Iterator[Found]:
     try:
         with os.scandir(at) as listing:
-            entries = sorted((e for e in listing if e.name not in done), key=lambda e: e.name)
+            entries = sorted((e for e in listing if e.name not in but), key=lambda e: e.name)
     except FileNotFoundError:
         return  # deleted since its own folder was listed
     except OSError as exc:
@@ -328,7 +446,7 @@ def _entries(
             else:
                 yield _Folder(name)
                 inside = project or name in skips.projects
-                yield from _in_folder(entry.path, name, skips, project=inside)
+                yield from _in_folder(entry.path, name, skips, project=inside, tables=tables)
         elif entry.is_file(follow_symlinks=False):
             with contextlib.suppress(FileNotFoundError):
                 yield _File(name, entry.path, entry.stat(follow_symlinks=False).st_size)
@@ -350,6 +468,70 @@ def _is_link(path: str) -> bool:
     return os.path.islink(path) or os.path.isjunction(path)
 
 
+# -- a lake's table --------------------------------------------------------------------------------
+
+_COMMIT = re.compile(r"(\d{20})\.json")
+_CHECKPOINT = re.compile(r"(\d{20})\.checkpoint(\.\d{10}\.\d{10})?\.parquet")
+
+
+@dataclass(frozen=True)
+class _Version:
+    """A version of a Delta table, and the files it is made of, by their paths in its folder."""
+
+    number: int
+    files: frozenset[str]
+
+
+def _version(log: Path) -> _Version | None:
+    """The version that a table's copied `log` ends at. None when that can't be told: a log of
+    another form (a checkpoint of Delta's second kind, after its commits were cleaned up), or a
+    damaged one."""
+    commits: set[int] = set()
+    checkpoints: dict[int, list[Path]] = {}
+    files: set[str] = set()
+    try:
+        for path in log.iterdir():
+            if commit := _COMMIT.fullmatch(path.name):
+                commits.add(int(commit[1]))
+            elif checkpoint := _CHECKPOINT.fullmatch(path.name):
+                checkpoints.setdefault(int(checkpoint[1]), []).append(path)
+        first = last = max(commits)
+        while first - 1 in commits:
+            first -= 1
+        if first > 0:  # its older commits were cleaned up: a checkpoint has what they said
+            begun = max(n for n in checkpoints if first - 1 <= n <= last)
+            files, first = _of_checkpoint(checkpoints[begun]), begun + 1
+        for number in range(first, last + 1):
+            _replay(log / f"{number:020}.json", files)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
+        return None
+    return _Version(last, frozenset(files))
+
+
+def _replay(commit: Path, files: set[str]) -> None:
+    """What a commit adds to a table's `files`, and takes from them."""
+    with open(commit, "rb") as fh:
+        actions = [json.loads(line) for line in fh]
+        if not actions:
+            raise ValueError  # no commit is empty
+        for action in actions:
+            if (gone := action.get("remove")) is not None:
+                files.discard(unquote(gone["path"]))
+            if (new := action.get("add")) is not None:
+                files.add(unquote(new["path"]))
+
+
+def _of_checkpoint(parts: Sequence[Path]) -> set[str]:
+    import pyarrow.parquet as pq
+
+    files: set[str] = set()
+    for part in parts:
+        with open(part, "rb") as checkpoint:
+            adds = pq.read_table(checkpoint, columns=["add.path"])["add"].to_pylist()
+        files |= {unquote(add["path"]) for add in adds if add is not None and add["path"]}
+    return files
+
+
 # -- files: out ------------------------------------------------------------------------------------
 
 
@@ -362,17 +544,9 @@ class Files:
     skipped: list[str] = field(default_factory=list)
     left_out: list[LeftOut] = field(default_factory=list)
 
-    def report(self) -> dict[str, Any]:
-        return {
-            "files": self.files,
-            "bytes": self.bytes,
-            "skipped": self.skipped,
-            "left_out": [vars(entry) for entry in self.left_out],
-        }
-
 
 def measure_files(root: Path, skips: Skips) -> Files:
-    """What `copy_files` would copy now, and what it would leave out for being a link or no
+    """What `Copying` would copy now, and what it would leave out for being a link or no
     file; nothing is read or written."""
     held = Files()
     for found in _walk(long_form(root), skips):
@@ -385,122 +559,348 @@ def measure_files(root: Path, skips: Skips) -> Files:
     return held
 
 
-def copy_files(
-    root: Path,
-    target: Path | None,
-    skips: Skips,
-    listing: IO[str],
-    report: Report = lambda _: None,
-) -> Files:
-    """Copy folder `root` into the new folder `target`, writing each file and folder to
-    `listing`, a line of JSON each. What can't be copied is left out and named; a file that is
-    gone when the copy comes to it was deleted, and is no loss. Without a `target` nothing is
-    copied: each file is only read, for its line."""
-    root = long_form(root)
-    held = Files()
-    if target is not None:
-        target = long_form(target)
-        make_private_folder(target)
-    for found in _walk(root, skips):
-        if isinstance(found, _Skipped):
-            held.skipped.append(found.path)
-        elif isinstance(found, LeftOut):
-            held.left_out.append(found)
-        elif isinstance(found, _Folder):
-            _write_line(listing, {"path": found.path, "folder": True})
-            if target is None:
-                continue
+class _Line(NamedTuple):
+    """What a copy knows of a file it has: its line in the listing, but for the path."""
+
+    bytes: int
+    sha256: str
+    modified_ns: int
+    mode: int
+
+
+type _Lines = dict[str, _Line | None]  # by path; None for a folder
+
+
+@dataclass
+class _Table:
+    """What a copy has of a lake's table: its log, the rest, and whether that is one version of
+    it, whole."""
+
+    log: _Lines = field(default_factory=dict)
+    rest: _Lines = field(default_factory=dict)
+    whole: bool = False
+
+
+class Copying:
+    """Folder `root` of a level on its way into the new folder `target`, while others go on
+    working in it. A `round` goes over all of `root` and copies what the copy has not, or has as
+    it was before: after a round that found nothing to do, the copy is `root` as that round saw
+    it. What still moves after the last one, `look` names.
+
+    A lake's table is copied at one version: its log first, then what that version is made of.
+    One that others go on writing to is whole all the same, without their later versions.
+
+    Without a `target` nothing is copied: each file is only read, for its line in the listing."""
+
+    def __init__(
+        self, root: Path, target: Path | None, skips: Skips, report: Report = lambda _: None
+    ) -> None:
+        self._root, self._skips, self._report = long_form(root), skips, report
+        self._target = None if target is None else long_form(target)
+        self._lines: _Lines = {}
+        self._tables: dict[str, _Table] = {}
+        self._skipped: dict[str, None] = {}
+        self._left_out: dict[str, LeftOut] = {}
+        if self._target is not None:
+            make_private_folder(self._target)
+
+    # -- what it has -----------------------------------------------------------------------------
+
+    def files(self) -> Files:
+        lines = [line for line in self._all().values() if line is not None]
+        size = sum(line.bytes for line in lines)
+        return Files(len(lines), size, list(self._skipped), list(self._left_out.values()))
+
+    def write(self, listing: IO[str]) -> None:
+        """The listing: a line of JSON for each file and folder, a folder before what is in it."""
+        for path, line in sorted(self._all().items()):
+            entry = {"folder": True} if line is None else line._asdict()
+            # ASCII only: a name that is no text survives too
+            listing.write(json.dumps({"path": path, **entry}) + "\n")
+
+    def _all(self) -> _Lines:
+        every = dict(self._lines)
+        for table in self._tables.values():
+            every |= {**table.log, **table.rest}
+        return every
+
+    # -- going over the folder -------------------------------------------------------------------
+
+    def round(self, *, last: bool = False) -> bool:
+        """Copy what is new or changed since the round before, and drop what went; whether
+        anything had moved. The `last` one drops nothing: what went a moment ago may be on its way
+        to where this round has been already. A disk with no room raises: nothing more fits."""
+        found = self._look_over()
+        gone = [path for path in self._tables if path not in _tables(found)]
+        moved = False
+        if not last:
+            for path in gone:
+                table = self._tables.pop(path)
+                self._drop(table.rest, frozenset())
+                self._drop(table.log, frozenset())
+            moved = self._drop(self._lines, _there(found)) or bool(gone)
+        for one in found:
+            if isinstance(one, _TableAt):
+                moved |= self._table(self._tables.setdefault(one.path, _Table()), one)
+            else:
+                moved |= self._take(self._lines, one)
+        return moved
+
+    def look(self) -> None:
+        """Name what moved or changed again since the last round: the copy has it as that round
+        did, or not at all."""
+        before = self._left_out
+        for one in self._look_over():
+            if isinstance(one, _TableAt):
+                self._look_at_table(self._tables.get(one.path) or _Table(), one, before)
+            elif not self._note(one) and not self._stays(self._lines, one):
+                self._leave(one.path, before[one.path].why if one.path in before else MOVED)
+
+    def _look_over(self) -> list[Found]:
+        """What is in the folder now. What is skipped and what can't be copied is noted anew."""
+        self._skipped, self._left_out = {}, {}
+        return list(_walk(self._root, self._skips, tables=self._target is not None))
+
+    def _take(self, lines: _Lines, found: Found) -> bool:
+        """Copy what was found, unless `lines` have it as it is; whether it had moved."""
+        if self._note(found) or self._stays(lines, found):
+            return False
+        if isinstance(found, _File):
+            return self._file(lines, found)
+        self._folder(lines, found.path)
+        return True
+
+    def _note(self, found: Found) -> bool:
+        """Note what is not to be copied; whether it is that."""
+        if isinstance(found, LeftOut):
+            self._left_out[found.path] = found
+        elif isinstance(found, _Skipped):
+            self._skipped[found.path] = None
+        return isinstance(found, LeftOut | _Skipped)
+
+    def _stays(self, lines: _Lines, found: Found) -> bool:
+        """Whether the copy has the file or folder as it is now. Windows' list of a folder is late
+        with a file that is still open, so the file itself is asked."""
+        if not isinstance(found, _File):
+            return found.path in lines
+        line = lines.get(found.path)
+        if line is None:
+            return False
+        try:
+            now = os.lstat(found.at)
+        except FileNotFoundError:
+            return True  # it went since: there is nothing to copy
+        except OSError:
+            return False
+        return (now.st_size, now.st_mtime_ns) == (line.bytes, line.modified_ns)
+
+    def _drop(self, lines: _Lines, there: Collection[tuple[str, bool]]) -> bool:
+        """Drop from the copy each of `lines` that is not `there` any more, as the file or the
+        folder it was; whether there was any."""
+        gone = [(path, line) for path, line in lines.items() if (path, line is None) not in there]
+        for path, line in sorted(gone, key=lambda one: one[0], reverse=True):  # a folder last
+            if self._target is not None:
+                place = _below(self._target, path)
+                with contextlib.suppress(OSError):
+                    os.rmdir(place) if line is None else _forget(place)
+            del lines[path]
+        return bool(gone)
+
+    def _leave(self, path: str, why: str) -> None:
+        self._left_out[path] = LeftOut(path, why)
+
+    # -- a folder and a file -----------------------------------------------------------------------
+
+    def _folder(self, lines: _Lines, path: str) -> None:
+        try:
+            if self._target is not None:
+                os.mkdir(_below(self._target, path))
+        except FileExistsError:
+            pass  # another folder's name but for the case, on a disk that tells none apart
+        except OSError as exc:
+            if is_full(exc):
+                raise
+            self._leave(path, f"it can't be copied ({type(exc).__name__})")
+        lines[path] = None
+
+    def _file(self, lines: _Lines, found: _File) -> bool:
+        """Copy a file that is new, or not as the copy has it; whether it had moved. What the copy
+        has of it stays until there is a whole new one."""
+        try:
+            source = open_plain(Path(found.at))
+        except FileNotFoundError:
+            return True  # wherever it went, the next round finds it there
+        except OSError as exc:
+            held = held_open(exc)
+            why = "another program holds it open" if held else type(exc).__name__
+            self._leave(found.path, f"it can't be read ({why})")
+            return False
+        with source:
+            before = os.fstat(source.fileno())
+            if (why := _not_ours(before)) is not None:
+                self._leave(found.path, why)
+                return False
+            to = self._place(found.path, again=found.path in lines)
             try:
-                os.mkdir(_below(target, found.path))
-            except FileExistsError:
-                pass  # another folder's name but for the case, on a disk that tells none apart
+                digest, size = _stream(source, to, self._report)
             except OSError as exc:
                 if is_full(exc):
                     raise
-                held.left_out.append(
-                    LeftOut(found.path, f"it can't be copied ({type(exc).__name__})")
-                )
+                if not isinstance(exc, FileExistsError):  # another file's, but for the case
+                    _forget(to)
+                self._leave(found.path, f"it can't be copied ({type(exc).__name__})")
+                return False
+            after = os.fstat(source.fileno())
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            _forget(to)
+            self._leave(found.path, "it changed while it was copied, each time")
+            return True
+        if to is not None and self._target is not None:
+            place = _below(self._target, found.path)
+            if to != place and not _put_over(to, place):
+                self._leave(found.path, "it can't be copied over an earlier try")
+                return False
+            _dress(place, after.st_mtime_ns, after.st_mode)
+        mode = stat.S_IMODE(after.st_mode)
+        lines[found.path] = _Line(size, digest, after.st_mtime_ns, mode)
+        self._left_out.pop(found.path, None)  # an earlier try of this round
+        return True
+
+    def _place(self, path: str, *, again: bool) -> Path | None:
+        """Where the bytes of the file at `path` go: beside the copy when it has one of them."""
+        if self._target is None:
+            return None
+        return self._target.with_name(SPARE) if again else _below(self._target, path)
+
+    # -- a lake's table --------------------------------------------------------------------------
+
+    def _table(self, table: _Table, found: _TableAt) -> bool:
+        """Copy a lake's table as its log has it now, unless the copy has a version of it whole;
+        whether anything had moved. One that is overwritten and vacuumed meanwhile loses files
+        that its copied log names: then the log is copied again."""
+        moved = False
+        if table.whole and self._log_stays(table, found):
+            for one in self._not_in_a_version(found):
+                moved |= self._take(table.rest, one)
+            return moved
+        table.whole, tried = False, None
+        for _ in range(TRIES):
+            log = []
+            for one in _log(found, self._skips):  # lazily: see there
+                log.append(one)
+                moved |= self._take(table.log, one)
+            moved |= self._drop(table.log, _there(log))
+            version = self._version(found)
+            needed = version.files if version is not None else frozenset()
+            rest = list(_beside_log(found, self._skips))
+            moved |= self._drop(table.rest, _there(rest) | {(path, False) for path in needed})
+            for one in rest:
+                moved |= self._take(table.rest, one)
+            missing = needed - table.rest.keys()
+            if version is None or any((path, False) in _there(rest) for path in missing):
+                return moved  # it can't be told, or a file is there and can't be copied (named)
+            # the same version once more: it lacks them in the level too
+            if not missing or version.number == tried:
+                table.whole = True
+                return moved
+            tried = version.number
+        self._leave(found.path, "a lake's table that is written faster than it can be copied")
+        return True
+
+    def _version(self, found: _TableAt) -> _Version | None:
+        """The version the copied log ends at, its files by their paths in the copy."""
+        if self._target is None:
+            return None
+        version = _version(_below(self._target, f"{found.path}/{DELTA_LOG}"))
+        if version is None:
+            return None
+        return _Version(version.number, frozenset(f"{found.path}/{f}" for f in version.files))
+
+    def _log_stays(self, table: _Table, found: _TableAt) -> bool:
+        """Whether the table's log only went on since it was copied: each commit the copy has is
+        there as it was, or was cleaned up. Another table may have its name by now."""
+        log = f"{found.path}/{DELTA_LOG}/"
+        return all(
+            self._stays(table.log, _File(path, os.path.join(found.at, DELTA_LOG, name), 0))
+            for path in table.log
+            if (name := path.removeprefix(log)) != path and name != LAST_CHECKPOINT
+        )
+
+    def _not_in_a_version(self, found: _TableAt) -> Iterator[Found]:
+        """What is in the table's folder that no version of it is made of, and what holds it."""
+        for one in _beside_log(found, self._skips):
+            if not (isinstance(one, _File) and one.path.endswith(".parquet")):
+                yield one
+
+    def _look_at_table(self, table: _Table, found: _TableAt, before: Mapping[str, LeftOut]) -> None:
+        if found.path in before:
+            self._leave(found.path, before[found.path].why)
+        if table.whole and self._log_stays(table, found):
+            files = [(table.rest, one) for one in self._not_in_a_version(found)]
         else:
-            to = None if target is None else _below(target, found.path)
-            got = _copy_file(found, to, report)
-            if isinstance(got, LeftOut):
-                held.left_out.append(got)
-            elif got is not None:
-                held.files, held.bytes = held.files + 1, held.bytes + got["bytes"]
-                _write_line(listing, got)
-    return held
+            files = [(table.log, one) for one in _log(found, self._skips)]
+            files += [(table.rest, one) for one in _beside_log(found, self._skips)]
+        for lines, one in files:
+            if not self._note(one) and isinstance(one, _File) and not self._stays(lines, one):
+                left = before.get(one.path) or LeftOut(found.path, MOVED)
+                self._left_out.setdefault(left.path, left)
 
 
-def _write_line(listing: IO[str], line: dict[str, Any]) -> None:
-    listing.write(json.dumps(line) + "\n")  # ASCII only: a name that is no text survives too
+def _there(found: Iterable[Found]) -> set[tuple[str, bool]]:
+    """What `Copying._drop` leaves: each file and folder found, and whether it is a folder."""
+    kinds = (_File, _Folder)
+    return {(one.path, isinstance(one, _Folder)) for one in found if isinstance(one, kinds)}
+
+
+def _tables(found: Iterable[Found]) -> set[str]:
+    return {one.path for one in found if isinstance(one, _TableAt)}
+
+
+def _not_ours(found: os.stat_result) -> str | None:
+    """Why an open file is not one to copy, or None."""
+    if not stat.S_ISREG(found.st_mode):
+        return "neither a file nor a folder"
+    if found.st_nlink > 1:
+        return "it has other names (it is hard-linked): toft reads none such"
+    return None
 
 
 def _below(folder: Path, path: str) -> Path:
     return folder.joinpath(*path.split("/"))
 
 
-def _copy_file(
-    found: _File, target: Path | None, report: Report
-) -> dict[str, Any] | LeftOut | None:
-    """Copy one file; its line in the listing, or why it is left out, or None when it is gone.
-    A disk with no room raises: nothing after it would fit either."""
-    for _ in range(TRIES):
-        try:
-            source = open_plain(Path(found.at))
-        except FileNotFoundError:
-            return None
-        except OSError as exc:
-            held = held_open(exc)
-            why = "another program holds it open" if held else type(exc).__name__
-            return LeftOut(found.path, f"it can't be read ({why})")
-        with source:
-            before = os.fstat(source.fileno())
-            if not stat.S_ISREG(before.st_mode):
-                return LeftOut(found.path, "neither a file nor a folder")
-            if before.st_nlink > 1:
-                return LeftOut(
-                    found.path, "it has other names (it is hard-linked): toft reads none such"
-                )
-            try:
-                digest, size = _stream(source, target, report)
-            except OSError as exc:
-                if is_full(exc):
-                    raise
-                if not isinstance(exc, FileExistsError):  # another file's, but for the case
-                    _forget(target)
-                return LeftOut(found.path, f"it can't be copied ({type(exc).__name__})")
-            after = os.fstat(source.fileno())
-        if (before.st_size, before.st_mtime_ns) == (after.st_size, after.st_mtime_ns):
-            _dress(target, after.st_mtime_ns, after.st_mode)
-            return {
-                "path": found.path,
-                "bytes": size,
-                "sha256": digest,
-                "modified_ns": after.st_mtime_ns,
-                "mode": stat.S_IMODE(after.st_mode),
-            }
-        _forget(target)
-    return LeftOut(found.path, f"it changed while it was copied, {TRIES} times")
+def _put_over(new: Path, place: Path) -> bool:
+    """Put the file `new` in place of the one at `place`, read-only or not; whether it went."""
+    try:
+        os.chmod(place, 0o600)
+        while_held(lambda: os.replace(new, place))
+    except OSError:  # a folder has that name
+        _forget(new)
+        return False
+    return True
 
 
 def _forget(target: Path | None) -> None:
     if target is None:
         return
     with contextlib.suppress(OSError):
+        os.chmod(target, 0o600)  # Windows deletes no read-only file
         target.unlink()
 
 
 def open_plain(path: Path) -> IO[bytes]:
     """The file at `path` itself, open to read, as others may go on using it: no link swapped
-    in for it is followed."""
-    if _WINDOWS:
+    in for it is followed. A FileNotFoundError when it went while it was opened."""
+    if not _WINDOWS:
+        return os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb")
+    for _ in range(TRIES):
         fd = open_shared(path)
-        if not same_path(final_path_of_file(fd), path):
-            os.close(fd)
-            raise PermissionError(errno.EACCES, "it leads somewhere else")
-    else:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    return os.fdopen(fd, "rb")
+        if same_path(final_path_of_file(fd), path):
+            return os.fdopen(fd, "rb")
+        os.close(fd)  # renamed right after it was opened, or never the file of this name
+    if os.path.lexists(path):
+        raise PermissionError(errno.EACCES, "it leads somewhere else")
+    raise FileNotFoundError(errno.ENOENT, "it went while it was opened")
 
 
 def _stream(source: IO[bytes], target: Path | None, report: Report) -> tuple[str, int]:

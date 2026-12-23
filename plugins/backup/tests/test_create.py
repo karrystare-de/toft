@@ -13,7 +13,7 @@ from contextlib import closing
 import pytest
 
 from toft.contracts import Status
-from toft.core import level_backup
+from toft.core import level_backup, level_copy
 from toft.core.tenant import toft_home
 from toft.runs.catalog import RunCatalog
 from toft.testing import add_profile
@@ -233,7 +233,7 @@ def test_a_full_disk_leaves_nothing_of_the_backup(filled, monkeypatch, when):
         def full(*_):
             raise OSError(28, "No space left on device")
 
-        monkeypatch.setattr(level_backup, "copy_files", full)
+        monkeypatch.setattr(level_copy, "_stream", full)
     failed(filled.dispatch("backup.create", passphrase=PASSPHRASE), "DISK_FULL")
     assert list(place().iterdir()) == []
 

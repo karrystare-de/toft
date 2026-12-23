@@ -6629,14 +6629,32 @@ can, otherwise in their own runtime.
   cut short is never listed; the next `create` or `prune` of the level removes what a dead
   one left, and the doctor names it. `delete` and `prune` rename a backup to
   `.deleting-<name>/` before they empty it, for the same reason.
-- **The order.** The secrets, then the catalogs, then the files: a file made meanwhile is one
-  too many, never a row without its file. In a lake each table's `_delta_log` is copied before
-  the table's folder is even listed (and `_last_checkpoint` before the rest of the log), so
-  each file the copied log names was there when the copy came to it. Each copied catalog
-  passes `PRAGMA integrity_check`; a damaged one stops the backup (`CATALOG_CORRUPT`), because
-  a backup of it would only push out the good ones.
+- **Others go on working meanwhile** *(call, after the review of losses)*. One pass over a level
+  misses what is moved from a place it has still to see to one it has seen: a scope renamed, a file
+  taken out of the trash, an Office save. So the files are **gone over again until nothing in them
+  moved**, three rounds at most (`level_copy.Copying`): what came or changed is copied again, what
+  went is dropped. What still moves after the third is named, and the backup is not whole.
+- **One moment for all catalogs** (`level_copy.one_moment`). Each catalog's write lock is taken,
+  a read is begun on every one, and the locks are let go some milliseconds later; the copies are
+  made from those reads. While one is busy none is held, so no writer waits for what the backup
+  waits for. A catalog whose writer holds on past the busy timeout is read as it was before that
+  write.
+- **The order.** The secrets; a test of each catalog; the first round over the files, the long
+  one; then, for each later round, the catalogs' moment **before** the round. When a round finds
+  nothing moved, the files are what the catalogs of that moment know, and those are copied. Options:
+  A, the catalogs' moment first and the files after it once; B, this. With A, a document saved
+  during the long copy is in the files and in no list after a restore. **B.** What is saved in the
+  last look itself can still be a file too many, never a row without its file. Each copied catalog
+  passes `PRAGMA integrity_check`; a damaged one stops the backup (`CATALOG_CORRUPT`), because a
+  backup of it would only push out the good ones.
+- **A lake's table is copied at one version.** First its log (`_last_checkpoint`, then the rest),
+  then the files that the copied log's last version is made of, and what else lies there. When
+  one of them is gone by then (the table was overwritten and vacuumed), the log is copied again,
+  three times at most. A table that others go on writing to is whole all the same, without their
+  later versions. A log that can't be read this way (a checkpoint of Delta's second kind whose
+  commits were cleaned up, a damaged one) is copied as files like any other.
 - **What can't be copied is named, and the backup says so.** A link or a junction (never
-  followed), a file another program locks, one that changes on each of three tries: each is
+  followed), a file another program locks, one that moves or changes in each round: each is
   a `BACKUP_LEFT_OUT` warning, the call is `partial`, and the manifest keeps the list, so
   `list` and `restore` say the backup is not whole. A file that is gone by the time the copy
   comes to it was deleted, and is no loss. **A job that has ended and waits** for a session of its

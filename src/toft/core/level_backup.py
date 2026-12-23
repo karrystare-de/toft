@@ -37,22 +37,23 @@ from typing import IO, Any, Protocol, Self
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.level_copy import (
+    ROUNDS,
     SUFFIX,
     UNREADABLE,
     CatalogCopy,
     Classes,
+    Copying,
     Files,
     LeftOut,
     Report,
     Skips,
     catalog_names,
-    copy_catalog,
-    copy_files,
     damaged,
     disk_full,
     is_full,
     measure_files,
     migrate_catalogs,
+    one_moment,
     open_plain,
     put_back,
     put_catalog_back,
@@ -449,17 +450,26 @@ class Level:
         write_atomic(making / SECRETS, holds.secrets, flush=True)
         write_atomic(making / SETTINGS, holds.settings, flush=True)
         make_private_folder(making / CATALOGS)
-        catalogs = []
-        for name in catalog_names(self.root / CATALOGS):
-            catalogs.append(copy_catalog(self.root / CATALOGS, name, making / CATALOGS))
-            report(catalogs[-1].bytes)
+        with one_moment(self.root / CATALOGS) as now:
+            now.check()
+        copying = Copying(self.root / FILES, making / FILES, holds.skips, report)
+        copying.round()  # the long one
+        for last in (n == ROUNDS for n in range(2, ROUNDS + 1)):
+            # a round that finds nothing moved shows the files as the catalogs before it know them
+            with one_moment(self.root / CATALOGS) as now:
+                moved = copying.round(last=last)
+                if last or not moved:
+                    catalogs = now.copy(making / CATALOGS, report)
+                    break
+        if moved:
+            copying.look()
         with open(making / LISTING, "x", encoding="ascii", newline="\n") as listing:
-            files = copy_files(self.root / FILES, making / FILES, holds.skips, listing, report)
+            copying.write(listing)
         return self._manifest(
             holds,
             moment,
-            catalogs=tuple(catalogs),
-            files=files,
+            catalogs=catalogs,
+            files=copying.files(),
             listing_sha256=sha256_of(making / LISTING),
             other_bytes=_size(making / LISTING),
         )
@@ -570,9 +580,11 @@ class Level:
                 if exc.code not in UNREADABLE:
                     raise
                 left_out.append(LeftOut(f"{CATALOGS}/{name}{SUFFIX}", "it is damaged"))
-        staged = folder / f".{LISTING}"
+        reading = Copying(folder / FILES, None, aside.manifest.skips, report)
+        reading.round()
+        staged, files = folder / f".{LISTING}", reading.files()
         with open(staged, "w", encoding="ascii", newline="\n") as listing:
-            files = copy_files(folder / FILES, None, aside.manifest.skips, listing, report)
+            reading.write(listing)
         left_out += files.left_out
         digest, size = sha256_of(staged), _size(staged)
         os.replace(staged, folder / LISTING)

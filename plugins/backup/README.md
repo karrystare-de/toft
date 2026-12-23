@@ -63,10 +63,12 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   runtime is built from it when it is next used), the package store, temp scopes, the storage
   trash and logs, and `.venv`, `node_modules` and `__pycache__` in a project. So a file that
   lies in the trash is in no backup.
-- **While you work.** A backup can be made while sessions are open and jobs run. A file that is
-  written meanwhile is read again, three times at most. What can't be copied (another program
-  locks it, it is a link) is a `BACKUP_LEFT_OUT` warning that names it, the call is
-  `partial`, and `list` shows the backup as not whole. A damaged catalog stops the backup
+- **While you work.** A backup can be made while sessions are open and jobs run. toft goes over
+  the files again until nothing in them moved, three times at most, so a file you save, rename or
+  take out of the trash meanwhile is in it, where it went. A lake's table is copied at one version,
+  whoever writes to it. What can't be copied (another program locks it, it is a link, it moves
+  all the time) is a `BACKUP_LEFT_OUT` warning that names it, the call is `partial`, and `list`
+  shows the backup as not whole. A damaged catalog stops the backup
   (`CATALOG_CORRUPT`), as a copy of it would restore nothing.
 - **Jobs.** What a job makes is in no backup until it is in place. So a job that has ended while
   its session was gone, and waits for the next one with its environment, is named in
