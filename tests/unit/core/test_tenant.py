@@ -325,8 +325,7 @@ def test_a_runtimes_tenant_refuses_a_name_the_rule_refuses(tmp_path):
 
 
 def is_a_test_runs_own(home: Path) -> bool:
-    temp = Path(tempfile.gettempdir()).resolve()
-    return home != Path.home() / ".toft" and home.resolve().is_relative_to(temp)
+    return home.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
 
 
 def test_a_test_that_undoes_its_monkeypatch_is_not_in_the_owners_home(monkeypatch, tmp_path):
@@ -337,8 +336,20 @@ def test_a_test_that_undoes_its_monkeypatch_is_not_in_the_owners_home(monkeypatc
     assert os.environ["PYTHON_KEYRING_BACKEND"] == "keyring.backends.fail.Keyring"
 
 
-def test_nor_is_a_program_it_starts_then(monkeypatch):
+@pytest.mark.parametrize("given", [None, ""])
+def test_nor_is_one_that_takes_toft_home_away(monkeypatch, given):
+    """The user's folder is the test run's own as well."""
+    monkeypatch.delenv("TOFT_HOME")
+    if given is not None:
+        monkeypatch.setenv("TOFT_HOME", given)
+    assert toft_home().name == ".toft" and is_a_test_runs_own(toft_home())
+
+
+@pytest.mark.parametrize("without", [(), ("TOFT_HOME",)])
+def test_nor_is_a_program_it_starts_then(monkeypatch, without):
     monkeypatch.undo()
+    for name in without:
+        monkeypatch.delenv(name)
     code = (
         "import os; from toft.core.tenant import toft_home; "
         "print(toft_home()); print(os.environ['PYTHON_KEYRING_BACKEND'])"
