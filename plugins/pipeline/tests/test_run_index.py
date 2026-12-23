@@ -5,9 +5,12 @@ step fails."""
 from __future__ import annotations
 
 import itertools
+import json
 import os
 import signal
+import sys
 import threading
+import traceback
 from pathlib import Path
 from typing import Any
 
@@ -15,12 +18,13 @@ import pytest
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.testing import ctrl_c
+from toft.testing import ctrl_c, ctrl_c_at
 from toft_pipeline.catalog import PipelineCatalog
+from toft_pipeline.saved import SavedPipelines
 
 from .conftest import ok, real_session, refused
 from .running import Look, Numbers, chain, ids, lake_files, run
-from .test_runner_failures import run_and_be_killed, scope_folders
+from .test_runner_failures import nothing_left, run_and_be_killed, scope_folders
 
 LAKE = ("lake", {"table": "sales.orders"})
 BROKEN = ("raw", {"sql": "SELECT nope FROM {0}"})
@@ -78,8 +82,22 @@ def test_a_run_that_fails_at_its_first_step_is_kept(lakes):
     (kept,) = past(lakes)
     assert (kept["run_id"], kept["status"], kept["writes"]) == (res.run_id, "failed", [])
     (step,) = kept["steps"]
-    assert step["id"] == "s1" and step["error"] == {"code": "SOURCE_BROKE", "message": "it broke"}
+    assert step["id"] == "s1" and step["error"] == {"code": "SOURCE_BROKE"}
     assert kept["error"]["code"] == "SOURCE_BROKE" and kept["error"]["hint"]
+    assert "it broke" in kept["error"]["message"]
+
+
+def test_a_secret_that_a_step_s_error_quotes_is_kept_nowhere(lakes, monkeypatch):
+    """The Dispatcher takes it out of the run's error, and knows nothing of a step's own."""
+
+    def broken(self: Any, params: Any, context: Any) -> Any:
+        context.mark_secret("hunter2-PASS")
+        raise HandlerError(ErrorCategory.EXTERNAL, "SOURCE_BROKE", "no login: hunter2-PASS", "Ask.")
+
+    monkeypatch.setattr(Numbers, "batches", broken)
+    refused(run(lakes, ("numbers", {"n": 3}), write("sales.a")), "SOURCE_BROKE")
+    (kept,) = past(lakes)
+    assert "no login" in kept["error"]["message"] and "hunter2" not in json.dumps(kept)
 
 
 def test_a_run_its_plan_refused_is_kept_too(lakes):
@@ -121,6 +139,35 @@ def test_a_run_that_is_stopped_is_kept_once_as_cancelled(lakes):
     assert kept["status"] == "cancelled" and kept["finished_at"]
     assert [step["id"] for step in kept["steps"]] == ["s1", "s2"]
     assert linked(lakes, "sales.a") == [f"run:{kept['run_id']}"]
+
+
+# once the table has its new version: as the write lets the table go, as its own run is recorded,
+# as the index is told of the step, and as the table is linked to the run
+AFTER_ITS_COMMIT = ("writing", "finished", "run_went_on", "_link")
+
+
+@pytest.mark.parametrize("within", AFTER_ITS_COMMIT)
+def test_a_write_committed_as_ctrl_c_arrives_is_the_run_s_and_linked_to_it(lakes, within):
+    ok(run(lakes, LAKE, write("sales.a")))
+    files = [Path(f) for f in lake_files(lakes)]
+    (first,) = [f for f in files if f.name == f"{0:020}.json" and "a" in f.parts]
+    second, once = first.with_name(f"{1:020}.json"), itertools.count()
+
+    def committed() -> bool:
+        if not second.exists():
+            return False
+        running = {frame.f_code.co_name for frame, _ in traceback.walk_stack(sys._getframe())}
+        return within in running and next(once) == 0
+
+    with ctrl_c_at(committed) as got:
+        lakes.dispatch("pipeline.run", name="p")
+    assert got.pressed and got.stopped
+    newest, _ = past(lakes)
+    assert newest["status"] == "cancelled" and newest["finished_at"]
+    assert newest["writes"] == [{"step": "s2", "table": "sales.a", "version": 1, "rows": 6}]
+    assert [(step["id"], step["error"]) for step in newest["steps"]] == [("s1", None), ("s2", None)]
+    assert f"run:{newest['run_id']}" in linked(lakes, "sales.a")
+    assert nothing_left(lakes)
 
 
 def test_each_table_is_linked_once_to_the_run_that_wrote_it_and_stays_so_when_it_fails(lakes):
@@ -203,12 +250,20 @@ def test_a_dry_run_that_is_killed_is_no_run_and_nothing_is_said_of_it(lakes):
         assert finish_dead_sessions(s) == [] and past(s) == []
 
 
-def test_one_stopped_as_it_is_planned_is_kept(lakes, monkeypatch):
-    def stopped(params: Any, ask: Any) -> None:
+@pytest.mark.parametrize("as_it", ["is planned", "is loaded"])
+def test_one_stopped_before_its_first_step_is_kept(lakes, monkeypatch, as_it):
+    """Ctrl-C waits while its document is loaded, which tells which pipeline it is."""
+    load = SavedPipelines.load
+
+    def stopped(*args: Any, **kwargs: Any) -> Any:
         signal.raise_signal(signal.SIGINT)
+        return load(*args, **kwargs) if as_it == "is loaded" else None
 
     ok(lakes.dispatch("pipeline.save", document=chain(("numbers", {"n": 3}), write("sales.a"))))
-    monkeypatch.setattr(Numbers, "planned_classification", stopped)
+    if as_it == "is loaded":
+        monkeypatch.setattr(SavedPipelines, "load", stopped)
+    else:
+        monkeypatch.setattr(Numbers, "planned_classification", stopped)
     with pytest.raises(KeyboardInterrupt):
         lakes.dispatch("pipeline.run", name="p")
     (kept,) = past(lakes)

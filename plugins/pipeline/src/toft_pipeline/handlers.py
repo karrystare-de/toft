@@ -18,6 +18,7 @@ from typing import Any
 
 from toft.contracts import Issue, json_value
 from toft.core.errors import HandlerError
+from toft.core.interrupts import unbroken
 from toft.core.search import check_limit
 from toft.dispatch import Handler, HandlerContext, Outcome, Planner, Request
 from toft.dispatch.dispatcher import refuse_unless_caller
@@ -34,7 +35,7 @@ from toft_pipeline.params import (
     SaveParams,
     ShowParams,
 )
-from toft_pipeline.plan import Ready, asked, plan_steps, produced_by, ready
+from toft_pipeline.plan import Asked, Ready, asked, plan_steps, produced_by, ready
 from toft_pipeline.runner import run_pipeline
 from toft_pipeline.saved import SavedPipelines, ignored
 
@@ -218,10 +219,7 @@ class Run(PipelineHandler):
     def plan(cls, params: RunParams, planner: Planner) -> None:
         config = planner.config
         assert isinstance(config, PipelineConfig)
-        what = asked(params, planner.ask, config)
-        if what.id is not None:
-            planner.at_end(pipeline=what.id, rev=what.rev)
-        plan_steps(ready(what, planner.ask), planner)
+        plan_steps(ready(_begun(params, planner, config), planner.ask), planner)
 
     def on_handle(self, request: Request[RunParams]) -> Outcome:
         def ask(operation: str, /, **params: Any) -> Mapping[str, Any]:
@@ -241,6 +239,15 @@ class Run(PipelineHandler):
         return dataclasses.replace(
             done, report={**revision, **done.report}, artifacts=(what.id, *done.artifacts)
         )
+
+
+@unbroken  # so a run that Ctrl-C stops as its document is loaded is in the run index as well
+def _begun(params: RunParams, planner: Planner, config: PipelineConfig) -> Asked:
+    """What the call asks for, and that a real run of it began, as soon as that is known."""
+    what = asked(params, planner.ask, config)
+    if what.id is not None:
+        planner.at_end(pipeline=what.id, rev=what.rev)
+    return what
 
 
 class _Kept:
@@ -265,6 +272,9 @@ class _Kept:
         lines = [line.to_dict() for line in steps]
         for line in lines:
             del line["columns"]  # a wide table's are most of it, and its lake has them
+            if (error := line["error"]) is not None:
+                # its message may quote a secret, which the Dispatcher takes out of the run's own
+                line["error"] = {"code": error["code"]}
         try:
             with PipelineCatalog.for_tenant(self.context.tenant) as catalog:
                 wrote = [write.to_dict() for write in writes]

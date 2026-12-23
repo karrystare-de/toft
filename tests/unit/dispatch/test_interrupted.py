@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import itertools
 import signal
+import sys
 import traceback
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -298,12 +299,16 @@ def test_how_a_planned_call_ended_is_written_whole(operation, ended):
     assert Kept.ends == [(run["run_id"], ended)]
 
 
-def of_the_call_itself() -> bool:
-    """Whether the step at hand (asked by `ctrl_c_at`) is the Dispatcher's own, of the outermost
-    call and of no call that one makes."""
-    stack = [frame.f_code for frame, _ in traceback.walk_stack(None)]
+# where the Dispatcher holds a planned call's handler to its plan, and lets it go
+HOLDS = ("_run_planned", "_held_to", "_in", "_outcome", "_end")
+
+
+def holds_the_call() -> bool:
+    """Whether the step at hand (asked by `ctrl_c_at`) is one of `HOLDS`, for the outermost call
+    and for no call that one makes."""
+    stack = [frame.f_code for frame, _ in traceback.walk_stack(sys._getframe())]
     code = next(c for c in stack if c.co_filename not in (__file__, testing.__file__))
-    own = code.co_filename == dispatcher.__file__
+    own = code.co_filename == dispatcher.__file__ and code.co_name in HOLDS
     return own and sum(c.co_name == "_dispatch" for c in stack) == 1
 
 
@@ -322,7 +327,7 @@ def test_a_press_at_any_step_of_a_planned_call_leaves_its_end_written_and_no_pla
             steps = itertools.count()
 
             def at(steps=steps, step=step) -> bool:
-                if not Whole.planned_now or not of_the_call_itself():
+                if not Whole.planned_now or not holds_the_call():
                     return False
                 taken = next(steps)
                 return taken == step if once else taken >= step

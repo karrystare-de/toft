@@ -47,6 +47,16 @@ def visible(text: str) -> str:
     return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in text)
 
 
+def _is_lines(value: Any) -> bool:
+    """Whether a value is a text of several lines, which a record shows as lines: a log, or a
+    pipeline's graph."""
+    return isinstance(value, str) and "\n" in value
+
+
+def _lines(text: str) -> list[str]:
+    return [visible(line) for line in text.splitlines()]
+
+
 def _clip(text: str, width: int = TEXT_WIDTH) -> str:
     return text if len(text) <= width else text[: width - 1] + "…"
 
@@ -203,16 +213,27 @@ class Item(_Table, Mapping[str, Any]):
         return [*super().__dir__(), *self._data]
 
     def __repr__(self) -> str:
-        flat = [f"{visible(k)}: {cell(v)}" for k, v in self._data.items() if k not in self._tables]
+        flat = [
+            "\n  ".join([f"{visible(k)}:", *_lines(v)])
+            if _is_lines(v)
+            else f"{visible(k)}: {cell(v)}"
+            for k, v in self._data.items()
+            if k not in self._tables
+        ]
         tables = [f"{visible(k)}:\n{self._data[k]!r}" for k in self._tables]
         return "\n".join(flat + tables) or "(empty)"
 
     def _repr_html_(self) -> str:
-        """A key and value table, and each table below it, under its key."""
-        flat = [[k, v] for k, v in self._data.items() if k not in self._tables]
-        out = [html_table(["key", "value"], flat)] if flat or not self._tables else []
+        """A key and value table, and below it each text of several lines and each table, under
+        its key."""
+        e, texts = html.escape, [k for k, v in self._data.items() if _is_lines(v)]
+        flat = [[k, v] for k, v in self._data.items() if k not in (*self._tables, *texts)]
+        out = [html_table(["key", "value"], flat)] if flat or not self._data else []
+        for key in texts:
+            shown = "\n".join(_lines(self._data[key]))
+            out.append(f"<p>{e(heading(key))}</p>\n<pre>{e(shown)}</pre>")
         for key in self._tables:
-            out.append(f"<p>{html.escape(key)}</p>\n{self._data[key]._repr_html_()}")
+            out.append(f"<p>{e(key)}</p>\n{self._data[key]._repr_html_()}")
         return "\n".join(out)
 
     def _records(self) -> list[dict[str, Any]]:

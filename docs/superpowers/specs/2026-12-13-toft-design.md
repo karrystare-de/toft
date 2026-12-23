@@ -1566,6 +1566,9 @@ after it.
   as it ended, and KeyboardInterrupt is raised then. More presses wait while the work that was
   stopped cleans up (closes its connections, removes its files); one that comes 10 s after the
   first (`CLEAN_UP_S`) stops the clean-up too, so that none that hangs holds the caller.
+- A pipeline's write that was committed as Ctrl-C came is the run's all the same: dataset says on
+  the exception which version it made (`say_committed`), and the run keeps it in its index and
+  links the table to itself before it ends, which Ctrl-C waits for (`unbroken`) *(ticket 85)*.
 - A pipeline's dry run is labelled `dry_run` and never counted as a real run (see "Execution").
 
 ## Runtimes
@@ -6319,7 +6322,9 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
     may be a value typed in the wrong place. What the document holds is its owner's saved text,
     and stays in the pipeline: run history keeps the revision, and not the document.
   - **The run index has a run from its start,** with what each step did as it ends (without its
-    columns) and what was written, so `pipeline.runs` shows a run while it goes. Run history has
+    columns, and with the code alone of its error: its message may quote a secret, which the
+    Dispatcher takes out of the run's own) and what was written, so `pipeline.runs` shows a run
+    while it goes. Run history has
     the rest. A call refused for its own params (a mistyped name, revision or variable) is no run
     of the pipeline; one refused for what the document reaches is.
   - **Each lake table's `produced_by` link is made as the table is written,** so it stands when a
