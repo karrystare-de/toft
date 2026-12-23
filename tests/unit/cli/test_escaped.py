@@ -27,6 +27,9 @@ AWKWARD = [
     "/", "https://h/x?a=1&b=2", "‘curly’", "“double”", "‚low‛", "Đặng Tuấn", "日本語", "😀",
     "a\u200bb", "a\u00a0b", "\u202eevil", "*.csv", "a?b", "(x)", "$x'y\"z", "'", '"', "\\", "\\n",
     "\\u0041", "--%", "--escaped", "^caret^", "a=b", "=", "x`ny", "\x1b[31m",
+    "-I/foo", "--text=-I/foo", "x=-b/foo", "@-b/foo", "_/foo", "x=_/foo", "a -b/c", "a-b/c",
+    "=~/x", "@~/x", "select total/100::numeric from t", "a/b::int", "raw/x:.y", "a/b:c/d",
+    "-a.txt", "-p3.12", "-x:", "-x:y", "--a.b", "--a:b", "-1.50", "-1", "1.50", "10kb", "0x10",
 ]  # fmt: skip
 
 
@@ -73,26 +76,31 @@ def _run(shell: str, line: str, tmp_path: Path) -> list[str]:
     return json.loads(done.stdout)
 
 
-def random_words(seed: int, n: int) -> list[str]:
+ODD = "'\"$`%!\\/ \n\t-=,;&|<>^(){}[]@#~*?:.é日😀’“a1Z_"
+FLAGS = "--//aI1_=:.,@~+ é"  # what Git Bash and PowerShell read flags and paths by
+
+
+def random_words(seed: int, n: int, of: str = ODD) -> list[str]:
     pick = random.Random(seed)
-    odd = "'\"$`%!\\/ \n\t-=,;&|<>^(){}[]@#~*?:.é日😀’“a1Z_"
-    return ["".join(pick.choices(odd, k=pick.randint(0, 12))) for _ in range(n)]
+    return ["".join(pick.choices(of, k=pick.randint(0, 12))) for _ in range(n)]
 
 
 @pytest.mark.parametrize("shell", shells())
 def test_each_shell_gives_the_program_the_words_that_were_written(shell, tmp_path):
     assert heard(shell, AWKWARD, tmp_path) == AWKWARD
-    words = random_words(68, 300)
-    assert heard(shell, words, tmp_path) == words
+    for words in (random_words(68, 300), random_words(4, 800, FLAGS)):
+        assert heard(shell, words, tmp_path) == words
 
 
 @pytest.mark.parametrize("shell", shells())
 def test_words_that_need_no_escape_are_given_whole_too(shell, tmp_path):
     words = [
-        w for w in [*AWKWARD, *random_words(7, 2000)] if not command_line([w]).startswith("--e")
+        w
+        for w in [*AWKWARD, *random_words(7, 2000), *random_words(9, 1500, FLAGS)]
+        if not command_line([w]).startswith("--e")
     ]
-    assert len(words) > 30 and ESCAPED not in command_line(words[:200])
-    assert heard(shell, words[:200], tmp_path) == words[:200]
+    assert len(words) > 400 and ESCAPED not in command_line(words)
+    assert heard(shell, words, tmp_path) == words
 
 
 def test_a_plain_command_is_written_as_a_person_types_it():
@@ -100,6 +108,8 @@ def test_a_plain_command_is_written_as_a_person_types_it():
     assert command_line(words) == "storage search raw --limit 5 --find 'two words'"
     assert command_line(["runs", "rerun", "@last-run"]) == "runs rerun '@last-run'"
     assert command_line(["x", "it's"]) == 'x "it\'s"'
+    assert command_line(["x", "raw/a-b/c.csv", "a_b/c"]) == "x raw/a-b/c.csv a_b/c"
+    assert command_line(["x", "select a/100::int"]) == "x 'select a/100::int'"
     assert command_line(["x", "Đặng Tuấn"]) == "x 'Đặng Tuấn'"
 
 

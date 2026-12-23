@@ -26,12 +26,19 @@ from toft.core.errors import ErrorCategory, HandlerError
 ESCAPED = "--escaped"
 WINDOWS = sys.platform == "win32"
 
-_BARE = re.compile(r"-{0,2}[A-Za-z0-9_](?:[A-Za-z0-9_./:-]*[A-Za-z0-9_])?")
+# PowerShell takes `-a.txt` and `-a:b` without quotes for a flag and its value: two words
+_BARE = re.compile(
+    r"(?:--)?[A-Za-z0-9_](?:[A-Za-z0-9_./:-]*[A-Za-z0-9_])?|-(?:[A-Za-z0-9_-]*[A-Za-z0-9_])"
+)
 _SINGLE = "'\u2018\u2019\u201a\u201b"  # PowerShell ends a single-quoted text at each of these
 _STOP = "--%"  # to PowerShell, even in quotes: take the rest of the line as it is
 # what a double-quoted text gives a meaning to, in one shell or another
 _IN_DOUBLE = set('"\u201c\u201d\u201e$`\\!')
 BATCH = '%&|<>^,;=!()"'  # cmd's own, some even between quotes
+# what stands before a `/` that is one of a name's (`a/b`, `~/x`), and what looks like it but has
+# Git Bash see a path begin there: a flag of one letter (`-I/usr`, `x=-I/usr`), `=~/x`, `_/x`
+_IN_A_NAME = re.compile(r"[\w.~-]\Z")
+_AT_A_FLAG = re.compile(r"(?:\A|[^A-Za-z0-9])(?:-[A-Za-z]|_+)\Z|[^A-Za-z0-9]~\Z")
 _ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|(.)|$)", re.DOTALL)
 _NAMED = {"n": "\n", "t": "\t", "\\": "\\", "z": ""}
 
@@ -87,17 +94,20 @@ def _by_number(c: str) -> str:
 
 
 def _rewritten(word: str) -> set[int]:
-    """Where a `/` of `word` may begin what Git Bash takes for a path of its own, and gives a
-    Windows program as `C:/Program Files/Git/...`: one that follows no name (`a/b`, `C:/x`)."""
-    if not WINDOWS:
+    """The characters of `word` by which Git Bash may take it for a path of its own, and give a
+    Windows program another word: a `/` that follows no name (`a/b`, `C:/x`) becomes
+    `C:/Program Files/Git/`, and in a word with a `/` the `:` of `a/b:.c` a `;`, as in a list of
+    paths."""
+    if not WINDOWS or "/" not in word:
         return set()
     drive = re.match(r"[A-Za-z]:/", word) is not None
-    return {
+    paths = {
         i
         for i, c in enumerate(word)
-        if c == "/" and not (i and (word[i - 1].isalnum() or word[i - 1] in "._-~"))
-        if not (drive and i == 2)
+        if c == "/" and not (drive and i == 2)
+        if not _IN_A_NAME.search(word, 0, i) or _AT_A_FLAG.search(word, 0, i)
     }
+    return paths | {found.start() for found in re.finditer(r":(?=\.)", word)}
 
 
 def unescaped(words: Iterable[str]) -> list[str]:
