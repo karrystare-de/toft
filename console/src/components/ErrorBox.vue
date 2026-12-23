@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// What went wrong and how to fix it, in the server's words.
+// What went wrong and how to fix it, in the server's words; and in the slot, what only the page
+// knows of it.
 import type { Issue } from '../api'
 import { visible } from '../text'
 
@@ -13,5 +14,6 @@ defineProps<{ issue: Issue }>()
       <span>{{ visible(issue.message) }}</span>
     </div>
     <div v-if="issue.hint" class="fix"><b>How to fix:</b> {{ visible(issue.hint) }}</div>
+    <slot />
   </div>
 </template>

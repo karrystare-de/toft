@@ -13,7 +13,7 @@ import subprocess
 import sys
 import threading
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any
@@ -22,10 +22,12 @@ import pytest
 
 from toft.contracts import Call, DeferredGrant, Effect, Issue, RuntimeResult, Ticket
 from toft.core import processes
+from toft.core.config import ModuleConfig
 from toft.core.ids import new_id
+from toft.core.params import Params
 from toft.core.processes import ProcessIdentity
 from toft.core.tenant import toft_home
-from toft.dispatch import Dispatcher, Outcome, Request, RunStart
+from toft.dispatch import Dispatcher, Handler, ModuleSpec, Outcome, Request, RunStart
 from toft.dispatch.channel import result_payload
 from toft.dispatch.jobs import LOG_FILE, RESULT_FILE, mark_unsent, open_log, write_result
 from toft.dispatch.values import temp_scope
@@ -261,6 +263,7 @@ def orphan(
     *,
     effects: tuple[Effect, ...] | None = None,
     ticket_id: str | None = None,
+    operation: str = "echo.register",
     kept: bool = True,
     worker: ProcessIdentity | None = None,
     log: str = "the job said this\n",
@@ -277,7 +280,7 @@ def orphan(
         tenant="acme",
         runtime="default",
         run_id=new_id(),
-        operation="echo.register",
+        operation=operation,
         params={"name": "kept"},
         deferred=(DeferredGrant(GRANT),),
         temp=str(folder),
@@ -340,6 +343,110 @@ def test_a_session_finishes_a_job_whose_main_is_gone_once(make_d, d, gone, tmp_p
     assert [c["operation"] for c in run["children"]] == ["artifacts.register"]  # its effect
     assert a_job(job.ticket_id).status is JobStatus.DONE
     assert "the job said this" in ok(first.dispatch("runs.log", run_id=job.run_id))["log"]
+
+
+def test_a_job_that_ended_in_a_tenant_archived_meanwhile_waits_until_it_is_back(
+    make_d, d, gone, tmp_path
+):
+    """An archived tenant takes no change, so what the job made stays where it is: a session that
+    knows the tenant is archived says which jobs wait, and changes nothing. One opened once the
+    tenant is back finishes them as any other."""
+    job = orphan(d, gone, tmp_path / "job")
+    later = make_d(archived=True)
+    for _ in range(2):
+        report = ok(later.session_call("runtimes.collect"))
+        assert report["collected"] == []
+        assert report["waiting"] == [{"run_id": job.run_id, "operation": job.operation}]
+    assert a_job(job.ticket_id).status is JobStatus.RUNNING and a_job(job.ticket_id).tries == 0
+    assert (tmp_path / "job" / RESULT_FILE).is_file()
+    assert found(later) == [] and shown(later, job.run_id)["result"] is None
+    assert collect(make_d()) == [row_of(job, "success")]
+    assert found(d) == ["kept"] and shown(d, job.run_id)["status"] == "success"
+
+
+def test_a_session_open_before_the_archive_goes_on_as_it_began(make_d, d, gone, tmp_path):
+    """It took the tenant as it was: it finishes what is left to it, as it may still write."""
+    early = make_d()
+    job = orphan(d, gone, tmp_path / "job")
+    assert ok(make_d(archived=True).session_call("runtimes.collect"))["collected"] == []
+    assert collect(early) == [row_of(job, "success")] and found(early) == ["kept"]
+
+
+@pytest.mark.parametrize(
+    ("ends_with_main", "code"), [(True, "JOB_ENDED_WITH_MAIN"), (False, "JOB_LOST")]
+)
+def test_a_job_that_kept_nothing_waits_in_an_archived_tenant_too(
+    make_d, d, gone, tmp_path, ends_with_main, code
+):
+    """One rule for them all: nothing of an archived tenant changes, its runs neither. How such a
+    job ended (one tied to its kernel by a secret, one that crashed) is told once the tenant is
+    back."""
+    job = orphan(d, gone, tmp_path / "job", kept=False, ends_with_main=ends_with_main)
+    waiting = ok(make_d(archived=True).session_call("runtimes.collect"))["waiting"]
+    assert [row["run_id"] for row in waiting] == [job.run_id]
+    assert shown(d, job.run_id)["result"] is None
+    assert collect(make_d()) == [row_of(job, "failed")]
+    (error,) = shown(d, job.run_id)["result"]["errors"]
+    assert error["code"] == code
+
+
+ENDS: list[tuple[str, str]] = []  # what `kept.closed` was told, in order
+
+
+@dataclass(frozen=True, kw_only=True)
+class ClosedParams(Params):
+    run: str
+    status: str
+
+
+class Closed(Handler):
+    """Write down how a run of `kept.work` ended."""
+
+    name = "kept.closed"
+    module = "kept"
+    params_cls = ClosedParams
+    safety_tier = "S0"
+    hidden = child_only = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        ENDS.append((request.params.run, request.params.status))
+        return Outcome(warnings=(Issue("KEPT_NOTHING", request.params.run),))
+
+
+class Work(Handler):
+    """A call that keeps a record of how it ended."""
+
+    name = "kept.work"
+    module = "kept"
+    safety_tier = "S1"
+    planned_in_main = True
+    ends_with = "kept.closed"
+
+    def on_handle(self, request: Request) -> Outcome:
+        raise AssertionError("not run here")
+
+
+def test_an_operation_that_keeps_its_runs_ends_is_told_of_one_that_waited_once_it_is_collected(
+    make_d, d, gone
+):
+    """`Handler.ends_with`: in an archived tenant there is no end yet to tell it of, and it may
+    write nothing there."""
+    ENDS.clear()
+    kept = ModuleSpec("kept", ModuleConfig, (Work, Closed))
+    with storage_session(toft_home()) as other:
+        folder = Path(make(other)["path"])
+    job = orphan(d, gone, folder, kept=False, operation="kept.work")
+    mark_unsent(temp_scope(str(folder), writable=True))
+    for archived in (True, True, False, False):
+        later = make_d(archived=archived)
+        later.register(kept)
+        told = later.session_call("runtimes.collect")
+        if archived:
+            assert [w["run_id"] for w in ok(told)["waiting"]] == [job.run_id]
+            assert ENDS == [] and not told.warnings
+        elif ok(told)["collected"]:
+            assert [w.code for w in told.warnings] == ["KEPT_NOTHING"]
+    assert [(job.run_id, "interrupted")] == ENDS
 
 
 def test_a_kept_result_for_another_ticket_applies_nothing(make_d, d, gone, tmp_path):

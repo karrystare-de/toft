@@ -19,6 +19,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,7 @@ from toft.dispatch.jobs import LOG_FILE, RESULT_FILE
 from toft.runtimes.jobs import MAX_TRIES
 from toft.session import Session
 from toft.sessions import MODULE as SESSIONS
+from toft.sessions import catalog as sessions_catalog
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
 from toft.storage import MODULE as STORAGE
 from toft.storage import temp
@@ -48,6 +50,7 @@ from toft.testing import (
     killed_mid_job,
     ok,
     on_each_move,
+    tenant_command,
 )
 
 from ..storage.test_temp import RUNTIMES, by
@@ -454,6 +457,89 @@ def test_one_job_that_cannot_be_finished_whole_stops_no_other(s):
     done = {row["run_id"]: row["status"] for row in finish_left_jobs(s)}
     assert done == {broken: "partial", fine: "success"}
     assert files() == {"fine.txt": "the job's"} and left_in_temp() == NOTHING
+
+
+# -- in a tenant that was archived meanwhile -------------------------------------------------------
+
+
+def unchanged(run_id: str) -> None:
+    """The job is as its worker left it: its record, its temp scope with the staged file."""
+    (job,) = jobs()
+    assert (job.run_id, job.tries) == (run_id, 0)
+    assert staged_file(Path(job.temp_folder)).read_text(encoding="utf-8") == "the job's"
+    assert len(left_in_temp()[0]) == len(left_in_temp()[1]) == 1 and files() == {}
+
+
+def test_a_job_that_ended_waits_in_an_archived_tenant_and_is_collected_once_it_is_back(s, capfd):
+    run_id = left(s)
+    s.close()
+    tenant_command("tenant.archive", name="acme", warns=["JOBS_WAIT"])
+    capfd.readouterr()
+    for _ in range(2):  # each session says it, once however many calls it makes
+        with session() as archived:
+            for _ in range(2):
+                ok(archived.dispatch("storage.list"))
+            run = shown(archived, run_id)
+        said = capfd.readouterr().err
+        assert said.count("toft tenant unarchive acme") == said.count("toft:") == 1
+        assert "1 job has ended" in said
+        assert run["result"] is None and run["finished_at"] is None
+        unchanged(run_id)
+    tenant_command("tenant.unarchive", name="acme")
+    with session() as back:
+        assert files() == {"a.txt": "the job's"}
+        assert shown(back, run_id)["status"] == "success"
+    assert "finished echo.stage" in capfd.readouterr().err
+    assert left_in_temp() == NOTHING and jobs() == []
+
+
+def test_nothing_that_tidies_up_takes_a_job_that_waits(s, monkeypatch):
+    """A sweep, and every doctor, a month after."""
+    run_id = left(s)
+    s.close()
+    tenant_command("tenant.archive", name="acme", warns=["JOBS_WAIT"])
+    long_after = sessions_catalog.now() + timedelta(days=30)
+    monkeypatch.setattr(sessions_catalog, "now", lambda: long_after)
+    with session() as archived:
+        ok(archived.dispatch("sessions.doctor"))
+        assert not ok(archived.dispatch("storage.doctor")).warnings
+    assert main(["--tenant", "acme", "doctor"]) == 0
+    unchanged(run_id)
+
+
+def test_the_doctor_says_that_it_waits_and_for_what(s):
+    run_id = left(s)
+    s.close()
+    tenant_command("tenant.archive", name="acme", warns=["JOBS_WAIT"])
+    with session() as archived:
+        notes = ok(archived.dispatch("sessions.doctor")).report["notes"]
+        (note,) = [n for n in notes if n["code"] == "JOB_NOT_FINISHED"]
+        assert run_id in note["message"] and "toft tenant unarchive acme" in note["hint"]
+        waiting = ok(archived.dispatch("sessions.waiting_jobs")).report["jobs"]
+        assert waiting == [{"run_id": run_id, "operation": "echo.stage", "environment": None}]
+        log = ok(archived.dispatch("runs.log", run_id=run_id)).report
+        assert "still running" not in log["note"] and "ended" in log["note"]
+    tenant_command("tenant.unarchive", name="acme")
+    with session() as back:
+        assert ok(back.dispatch("sessions.waiting_jobs")).report["jobs"] == []
+
+
+def test_a_job_that_runs_on_as_its_tenant_is_archived_waits_too(half_way):
+    """Its kernel is gone, and the tenant is archived before the job is at its end."""
+    kernel, job = half_way(to_scope="raw", to_name="a.txt", text="kept")
+    kernel.kill()
+    done = tenant_command("tenant.archive", name="acme", warns=["RUNS_GO_ON"])
+    assert (done.report["running"], done.report["waiting"]) == (1, 0)
+    let_go(job)
+    until(lambda: liveness(job.worker) is Liveness.GONE, "the job never ended")
+    with session() as archived:  # nor does it go with the session that started it
+        ok(archived.dispatch("sessions.finish", token=job.session))
+        assert files() == {} and [j.run_id for j in jobs()] == [job.run_id]
+    assert Path(job.temp_folder).is_dir()
+    tenant_command("tenant.unarchive", name="acme")
+    with session() as back:
+        assert run_of(back, job)["status"] == "success" and files() == {"a.txt": "kept"}
+    assert left_in_temp() == NOTHING
 
 
 # -- one session finishes it, whole or not at all --------------------------------------------------

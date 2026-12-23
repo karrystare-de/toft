@@ -19,6 +19,12 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import Scrubber, is_secret_name
 
 DESCRIPTION_MAX = 2000
+# What `str.isprintable` lets by, as Unicode has them as letters, marks or symbols, and yet shows
+# nothing: the grapheme joiner, Hangul's fillers, two Khmer vowels, Mongolian's own selectors and
+# the empty braille cell.
+_UNSEEN = re.compile(r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u2800\u3164\uffa0]")
+# How the character before one of them looks (an emoji in colour): nothing without that one.
+_SELECTORS = re.compile(r"[\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 SECRET_MIN = 8  # a value after a secret's name shorter than this is no secret
 SECRET_PLAIN = 20  # one this long is a secret whatever its characters
 
@@ -41,6 +47,13 @@ def description(value: str | None) -> str | None:
         )
     refuse_secret(text, "description")
     return text
+
+
+def shows(text: str) -> bool:
+    """Whether `text` is on one line and each character of it shows: a name that shows nothing
+    can't be told from none, and a word that hides a character is not the word it looks like."""
+    seen = _SELECTORS.sub("", text).strip()
+    return bool(seen) and text.isprintable() and not _UNSEEN.search(text)
 
 
 def looks_secret(text: str) -> bool:

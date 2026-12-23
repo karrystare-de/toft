@@ -550,16 +550,17 @@ def make_d_fixture(storage, checkout, tenant, spawns) -> Iterator[Callable[..., 
     executor), the fake storage with the real temp-scope operations and a fake env_spawn
     (`spawns`), the real artifacts module, run history, the vault (its secrets in memory,
     never the OS keyring), the sessions module (its jobs' grant records) and the echo
-    plugin, whose runtime calls run in the fake workers. `history=False` records no run."""
+    plugin, whose runtime calls run in the fake workers. `history=False` records no run;
+    `archived=True` is a session opened once acme was archived."""
     from .executor_helpers import executor_storage  # imported here, as in `spawns`
 
     made: list[Dispatcher] = []
     secrets = MemorySecrets()  # shared by its Dispatchers
 
-    def make(*, history: bool = True, **configs: Any) -> Dispatcher:
+    def make(*, history: bool = True, archived: bool = False, **configs: Any) -> Dispatcher:
         configs.setdefault("vault", VaultConfig(secret_store=secrets))
         runs = RUNS.run_store(tenant, RunsConfig()) if history else NullRunStore()
-        disp = Dispatcher(tenant, configs, runs)
+        disp = Dispatcher(dataclasses.replace(tenant, archived=archived), configs, runs)
         specs = (executor_storage(storage, spawns), RUNTIMES, ARTIFACTS, RUNS, VAULT, SESSIONS)
         for spec in specs:
             disp.register(spec)

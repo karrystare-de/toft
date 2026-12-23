@@ -12,11 +12,11 @@ from typing import Any
 
 import pytest
 
-from toft.testing import plan_of
+from toft.testing import plan_of, tenant_command
 from toft_pipeline.handlers import Run
 from toft_pipeline.ops import Call, Op, OpKind, register
 
-from .conftest import ok, real_session, refused, tenant_command
+from .conftest import ok, real_session, refused
 from .running import Look, NoArgs, Numbers, chain, ids, lake_files, orders, run
 
 LAKE = ("lake", {"table": "sales.orders"})

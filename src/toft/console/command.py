@@ -107,12 +107,15 @@ def _console(args: argparse.Namespace) -> Console:
     def open_reader(level: str) -> Session:
         return reader(level, environment)
 
+    def open_commands() -> TenantCommands:
+        return TenantCommands(opened_by="console")
+
     return Console(
         open_session=open_session,
         open_reader=open_reader,
         open_passing=lambda level: passing(level, environment),
-        open_commands=TenantCommands,
-        tidy=Tidy(TenantCommands, open_reader, open_session, _untidied),
+        open_commands=open_commands,
+        tidy=Tidy(open_commands, open_reader, open_session, _untidied),
         unkept=_unkept,
         pages=pages.Pages.read(pages.WEB),
         selected=selected,

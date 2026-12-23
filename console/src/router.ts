@@ -2,12 +2,12 @@ import { createMemoryHistory, createRouter, createWebHistory, type Router, type 
 import GlobalPage from './shell/GlobalPage.vue'
 import LaterPage from './shell/LaterPage.vue'
 import OpeningPage from './shell/OpeningPage.vue'
-import { GLOBAL, GROUPS, type Screen } from './screens'
+import { GLOBAL, GROUPS, type Page, type Screen } from './screens'
 import { followTabs, resumed, startsAt } from './tabs'
 import { followVisits } from './visits'
 
-const pagesOf = (screen: Screen, before: string): RouteRecordRaw[] =>
-  (screen.pages ?? []).map(({ path, view, title }) => ({ path: `${before}/${path}`, component: view, props: true, meta: { title } }))
+const pagesOf = (screen: Screen, before: string, only: (page: Page) => boolean = () => true): RouteRecordRaw[] =>
+  (screen.pages ?? []).filter(only).map(({ path, view, title }) => ({ path: `${before}/${path}`, component: view, props: true, meta: { title } }))
 
 function routesOf(screen: Screen): RouteRecordRaw[] {
   if (!screen.pages) {
@@ -29,6 +29,7 @@ const routes = (): RouteRecordRaw[] => {
     // Global's own addresses begin with /global; a level's screen under it asks for a level
     ...(GLOBAL.pages ? pagesOf(GLOBAL, '') : [{ path: '/global', component: GlobalPage, meta: { title: 'Global' } }]),
     ...screens.flatMap(({ path, label, across }) => (across ? [{ path: `/global/${path}`, component: across, meta: { title: label } }] : [])),
+    ...screens.flatMap((screen) => pagesOf(screen, '/global', (page) => !!page.global)),
     { path: '/global/:path(.+)', component: GlobalPage, props: true, meta: { title: 'Global' } },
     { path: '/', component: OpeningPage },
     { path: '/:path(.*)', component: OpeningPage, props: { lost: true } },
