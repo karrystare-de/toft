@@ -150,8 +150,7 @@ def test_an_op_registered_later_is_a_method_of_pipelines_and_handles(lakes, pl):
     assert not hasattr(p, "first") and not hasattr(rows, "first")
     register(Op("first", OpKind.SQL, FirstArgs, select=_first))
     for method in (p.first, rows.first):
-        assert str(inspect.signature(method)).startswith("(*handles: ")
-        assert list(inspect.signature(method).parameters) == ["handles", "n", "column", "id"]
+        assert list(inspect.signature(method).parameters) == ["n", "column", "id"]
         assert method.__doc__.startswith("Keep the first rows.\n\nAdds a step")
     assert "first" in dir(p) and "first" in dir(rows) and "save" in dir(rows)
     rows.first(2).write("sales.first")
@@ -159,6 +158,54 @@ def test_an_op_registered_later_is_a_method_of_pipelines_and_handles(lakes, pl):
     p.run()
     assert ids(lakes, "sales.first") == [0, 1]
     assert p.document.steps[1].args == {"n": 2}
+
+
+@pytest.mark.parametrize("on", ["pipeline", "handle"])
+def test_a_signature_takes_what_the_readme_passes(pl, on):
+    """By place: `p.filter("id > 1")`, `p.write("sales.x", "overwrite")`."""
+    register(Op("pair", OpKind.SQL, PairArgs, min_inputs=2, max_inputs=2, select=_first))
+    p = pl.Pipeline("x")
+    h = p.lake("a.b")
+    owner = p if on == "pipeline" else h
+    bound = inspect.signature(owner.filter).bind("id > 1", id="big")
+    assert bound.arguments == {"expr": "id > 1", "id": "big"}
+    assert inspect.signature(owner.write).bind("a.b", "overwrite").arguments == {
+        "table": "a.b",
+        "mode": "overwrite",
+    }
+    assert inspect.signature(owner.lake).bind("a.b").arguments == {"table": "a.b"}
+    assert inspect.signature(owner.stack).bind(h, h).arguments == {"handles": (h, h)}
+    handles = [h, h] if on == "pipeline" else [h]  # a handle's own rows are the first
+    assert inspect.signature(owner.pair).bind(*handles, "id").arguments["column"] == "id"
+    with pytest.raises(TypeError):
+        inspect.signature(owner.filter).bind()
+
+
+def test_an_op_of_one_to_three_inputs(pl):
+    register(Op("few", OpKind.SQL, PairArgs, max_inputs=3, select=_first))
+    p = pl.Pipeline("x")
+    h = p.lake("a.b")
+    assert list(inspect.signature(p.few).parameters) == ["handles", "column", "id"]
+    assert h.few(h, column="id").document.steps[-1].inputs == ("s1", "s1")
+    error = refusal(lambda: h.few(h, h, h, column="id"), "INVALID_PARAMS")
+    assert "it takes 1 to 3 inputs, and was given 4" in error.message
+    assert error.hint == "Call it so: few(handle_1, handle_2, ..., column)."
+
+
+def test_a_method_s_help_says_whose_rows_it_takes(pl):
+    p = pl.Pipeline("x")
+    h = p.lake("a.b")
+    assert "the rows of the step added last, or of a handle given first: filter(handle, expr)" in (
+        " ".join(p.filter.__doc__.split())
+    )
+    assert "It takes this step's rows." in h.filter.__doc__
+    assert "of the handles given, or of the step added last" in p.stack.__doc__
+    assert "this step's rows, then those of the handles given" in " ".join(h.stack.__doc__.split())
+    for owner in (p, h):
+        assert "It brings rows in, so it takes no handle." in owner.lake.__doc__
+    assert h.lake("a.d").document.steps[-1].inputs == ()
+    before, third = p.lake("a.c"), h.stack()
+    assert third.document.steps[-1].inputs == ("s1",) and before.id == "s3"  # as the help says
 
 
 def test_every_op_has_a_method_with_a_real_signature(pl):
@@ -191,16 +238,16 @@ def test_an_option_block_is_held_as_the_fields_that_say_something(pl):
 @pytest.mark.parametrize(
     ("build", "code", "said"),
     [
-        (lambda p: p.filter("id > 1"), "INVALID_PIPELINE", "it takes 1 input, and has 0"),
+        (lambda p: p.filter("id > 1"), "INVALID_PIPELINE", "no step yet whose rows it takes"),
         (lambda p: p.lake("a.b").filter("id >"), "INVALID_PIPELINE", "step `s2` (filter): `expr`"),
         (lambda p: p.lake("a.b").filter("id > :n"), "INVALID_PIPELINE", "`n` is no variable here"),
         (lambda p: p.lake("a.b").filter(), "INVALID_PIPELINE", "missing required parameter `expr`"),
         (lambda p: p.lake("a.b", tabel="c"), "INVALID_PIPELINE", "unknown parameter `tabel`"),
         (lambda p: p.lake("a.b", id="A"), "INVALID_PIPELINE", "its id breaks the rule for ids"),
         (lambda p: p.lake("a", id="x").filter("b > 1", id="x"), "INVALID_PIPELINE", "both called"),
-        (lambda p: p.lake("a.b").filter("id > 1", 2), "INVALID_PARAMS", "1 args at most"),
+        (lambda p: p.lake("a.b").filter("id > 1", 2), "INVALID_PARAMS", "1 arg at most, and"),
         (lambda p: p.filter(orders(1), "id > 1"), "INVALID_PARAMS", "a Table, and a step takes"),
-        (lambda p: p.lake(p.lake("a.b"), "a.c"), "INVALID_PIPELINE", "it takes no input"),
+        (lambda p: p.lake(p.lake("a.b"), "a.c"), "INVALID_PARAMS", "it takes no input"),
     ],
 )
 def test_a_wrong_step_is_refused_as_it_is_added(pl, build, code, said):
@@ -209,6 +256,92 @@ def test_a_wrong_step_is_refused_as_it_is_added(pl, build, code, said):
     error = refusal(lambda: build(p), code)
     assert said in error.message and error.__notes__ == [f"hint: {error.hint}"]
     assert len(p.document.steps) - len(before.steps) <= 1  # what was right before it stays
+
+
+@pytest.mark.parametrize(
+    ("build", "said", "fix"),
+    [
+        # what is given as the rows is none, whatever comes with it
+        (lambda p, h: p.filter("o", "id > 1"), "input 1 is text", "p['orders']"),
+        (lambda p, h: p.stack("o", "s2"), "input 1 is text", "p['orders']"),
+        (lambda p, h: p.stack(h, "s2"), "input 2 is text", "p['orders']"),
+        (lambda p, h: p.filter(None, "id > 1"), "input 1 is None", "rows = p.lake('sales.orders')"),
+        (
+            lambda p, h: p.filter({"id": [1]}, "id > 1"),
+            "input 1 is a dict",
+            "start it with a source",
+        ),
+        (lambda p, h: p.filter(p, "id > 1"), "input 1 is a Pipeline", "start it with a source"),
+        (
+            lambda p, h: p.stack([h, h]),
+            "input 1 is a list",
+            "one by one: stack(handle_1, handle_2, ...).",
+        ),
+        (
+            lambda p, h: p.write([h], "a.c"),
+            "input 1 is a list",
+            "one by one: write(handle, table, mode=...).",
+        ),
+        (
+            lambda p, h: h.raw((h,), sql="x"),
+            "input 2 is a tuple",
+            "one by one: raw(handle_1, handle_2, ..., sql).",
+        ),
+        (lambda p, h: h.filter("id > 1", 2), "1 arg at most", "Call it so: filter(expr)."),
+        (lambda p, h: p.filter(h, "a", 2), "1 arg at most", "Call it so: filter(handle, expr)."),
+        (lambda p, h: p.stack(h, h, "x", n=1), "input 3 is text", "p['orders']"),
+        (lambda p, h: p.filter("id > 1", h), "comes after an arg", "first: filter(handle, expr)."),
+        (lambda p, h: p.lake(h), "it takes no input, and was given 1", "Call it so: lake(table)."),
+        (lambda p, h: p.pair(h, "id"), "2 inputs, and was given 1", "pair(handle_1, handle_2, col"),
+        (
+            lambda p, h: h.pair("id"),
+            "2 inputs, and was given 1",
+            "Call it so: pair(handle, column)",
+        ),
+    ],
+)
+def test_a_call_that_is_wrong_says_how_it_should_be(pl, build, said, fix):
+    p = pl.Pipeline("x")
+    rows = p.lake("a.b", id="o")
+    register(Op("pair", OpKind.SQL, PairArgs, min_inputs=2, max_inputs=2, select=_first))
+    error = refusal(lambda: build(p, rows), "INVALID_PARAMS")
+    assert said in error.message, error.message
+    assert fix in error.hint, error.hint
+    assert len(p.document.steps) == 1
+
+
+@dataclass(frozen=True, kw_only=True)
+class PairArgs(Params):
+    """Put two side by side."""
+
+    column: str
+
+
+@pytest.mark.parametrize("name", ["filter", "stack", "write"])
+def test_a_pipeline_starts_with_a_source(pl, name):
+    for build in (
+        lambda p: getattr(p, name)(*(["x.y"] if name != "stack" else [])),
+        lambda p: pl.Pipeline("y", [Step(op=name)]),
+    ):
+        error = refusal(lambda build=build: build(pl.Pipeline("x")), "INVALID_PIPELINE")
+        assert "no step yet whose rows it takes" in error.message
+        assert "lake('sales.orders')" in error.hint
+
+
+def test_the_handle_of_a_step_by_its_id(pl):
+    """That of a loaded pipeline's step, which no call returned."""
+    p = pl.Pipeline("x")
+    p.lake("sales.orders", id="orders").filter("id > 1").write("sales.big")
+    p.save()
+    loaded = pl.load("x")
+    for owner in (loaded, loaded["s2"]):
+        assert isinstance(owner["orders"], Handle) and owner["orders"].id == "orders"
+    assert loaded["orders"].filter("id > 2").document.steps[-1].inputs == ("orders",)
+    error = refusal(lambda: loaded["order"], "INVALID_PARAMS")
+    assert "no step `order`" in error.message
+    assert error.hint == "Did you mean `orders`? Its steps: orders, s2, s3, s4."
+    refusal(lambda: loaded[0], "INVALID_PARAMS")
+    assert "no steps yet" in refusal(lambda: pl.Pipeline("y")["a"], "INVALID_PARAMS").hint
 
 
 def test_a_refused_step_is_not_in_the_pipeline(pl):
@@ -227,6 +360,23 @@ def test_a_handle_of_another_pipeline_is_refused(pl):
     )
 
 
+def test_steps_and_vars_of_another_shape_are_refused_with_a_fix(pl):
+    step = pl.lake("a.b")
+    for wrong, said in ((step, "a Step"), (None, "None"), (5, "an int"), (step.id, "None")):
+        error = refusal(lambda wrong=wrong: pl.Pipeline("x", wrong), "INVALID_PARAMS")
+        assert f"`steps` is {said}, and no list" in error.message
+        assert "Pipeline(name, [step])" in error.hint
+    for wrong, said in ((["since"], "a list"), ([1], "a list"), ("since", "text"), (0, "an int")):
+        for change in (
+            lambda wrong=wrong: pl.Pipeline("x", [step], vars=wrong),
+            lambda wrong=wrong: setattr(pl.Pipeline("x"), "vars", wrong),
+        ):
+            error = refusal(change, "INVALID_PARAMS")
+            assert f"`vars` is {said}, and no dict" in error.message
+            assert "vars={'since': None}" in error.hint
+    assert dict(pl.Pipeline("x", vars=None).vars) == {}
+
+
 def test_a_list_holds_steps_only(pl):
     for wrong in (orders(1), "lake", {"op": "lake"}, pl.Pipeline("y").lake("a.b")):
         error = refusal(lambda wrong=wrong: pl.Pipeline("x", [wrong]), "INVALID_PARAMS")
@@ -234,11 +384,27 @@ def test_a_list_holds_steps_only(pl):
     refusal(lambda: pl.Pipeline("x", [Step(op="fliter")]), "INVALID_PIPELINE")
 
 
-def test_a_name_that_is_nothing_gets_the_closest_op(pl):
+@pytest.mark.parametrize(
+    ("typed", "meant"),
+    [
+        ("filtr", "filter"),
+        ("dryrun", "dry_run"),
+        ("dry_rn", "dry_run"),
+        ("sav", "save"),
+        ("documnt", "document"),
+        ("nmae", "name"),
+        ("pipline", "pipeline"),
+    ],
+)
+def test_a_name_that_is_nothing_gets_the_closest_one(pl, typed, meant):
     p = pl.Pipeline("x")
     for owner in (p, p.lake("a.b")):
-        with pytest.raises(AttributeError, match="Did you mean `filter`"):
-            owner.filtr  # noqa: B018
+        with pytest.raises(AttributeError) as e:
+            getattr(owner, typed)
+        said = str(e.value)
+        if hasattr(owner, meant):  # a pipeline has no `pipeline`
+            assert f"Did you mean `{meant}`?" in said
+        assert said.count("Did you mean") <= 1 and "document, dry_run, filter" in said
 
 
 # -- saved and run -----------------------------------------------------------------------------
@@ -392,6 +558,8 @@ def test_the_end_of_a_chain_runs_saves_and_tells_its_document(lakes, pl):
 def test_a_dry_run_shows_a_table_of_its_steps(pl):
     report = small(pl).dry_run()
     assert isinstance(report, Item)
+    kinds = report.steps.to_arrow().schema
+    assert (str(kinds.field("columns").type), str(kinds.field("rows").type)) == ("string", "int64")
     page = report._repr_html_()
     assert "<p>steps</p>" in page
     for cell in ("<th>op</th>", "<td>lake</td>", "<td>filter</td>", "<td>write</td>"):
@@ -507,7 +675,7 @@ def test_a_change_that_is_wrong_is_refused_and_changes_nothing(pl):
         for name, wrong, code in (
             ("vars", {"since": None}, "INVALID_PIPELINE"),  # a step names `least`
             ("vars", {"least": [1, 2]}, "INVALID_PIPELINE"),  # a list is compared with `in`
-            ("vars", ["least"], "INVALID_PIPELINE"),
+            ("vars", ["least"], "INVALID_PARAMS"),
             ("name", 5, "INVALID_PIPELINE"),
             ("description", b"x", "INVALID_PIPELINE"),
         ):
@@ -561,6 +729,31 @@ def test_rename_is_the_op_and_with_its_params_the_operation(lakes, pl):
     assert pl.rename(name="big", to="bigger")["id"]
     assert pl.load("bigger").name == "bigger"
     assert "Give columns other names." in pl.rename.__doc__ and "to: " in pl.rename.__doc__
+    named = pl.rename(columns={"id": "n"})  # an arg of the op's alone, and no table
+    assert named == Step(op="rename", args={"columns": {"id": "n"}})
+    assert pl.rename(orders(1), columns={"id": "n"}).column_names == ["n"]
+
+
+def test_a_wrong_call_of_either_rename_leads_to_the_one_that_was_meant(pl):
+    small(pl).save()
+    register(Op("rename", OpKind.SQL, RenameArgs, select=_renamed))
+    with pytest.raises(OperationError) as e:
+        pl.rename(name="big", too="bigger")
+    assert "`too`" in e.value.message and "Did you mean `to`?" in e.value.hint
+    for wrong in (("big", "bigger"), ("big",), ()):
+        error = refusal(lambda wrong=wrong: pl.rename(*wrong), "INVALID_PARAMS")
+        assert error.hint.endswith("The operation of this name is rename(name=..., to=...).")
+        assert error.__notes__ == [f"hint: {error.hint}"]
+    of_a_table = refusal(lambda: pl.rename(orders(1), colums={"id": "n"}), "INVALID_PARAMS")
+    assert of_a_table.hint.endswith("Valid parameters: columns.")
+
+
+def test_an_operation_that_needs_nothing_is_what_a_call_with_nothing_is(pl):
+    small(pl).save()
+    register(Op("list", OpKind.SQL, RenameArgs, select=_renamed))
+    assert [line["name"] for line in pl.list()] == ["big"]
+    assert pl.list(orders(1), {"id": "n"}).column_names == ["n"]
+    assert pl.list({"id": "n"}) == Step(op="list", args={"columns": {"id": "n"}})
 
 
 # -- in a notebook ----------------------------------------------------------------------------
@@ -568,7 +761,14 @@ def test_rename_is_the_op_and_with_its_params_the_operation(lakes, pl):
 
 def test_its_text_shows_the_steps_and_no_arg(pl):
     p = pl.Pipeline("x")
+    assert p._repr_html_() == "<p>pipeline &#x27;x&#x27; (unsaved)</p>"
     end = p.lake("sales.orders").filter(f"note == '{SECRET}'")
+    page = p._repr_html_()
+    for part in ("(unsaved)", "<th>id</th><th>op</th><th>takes</th>", "<td>filter</td><td>s1</td>"):
+        assert part in page, page
+    assert SECRET not in page and end._repr_html_() == page.replace(
+        "<p>", "<p>step &#x27;s2&#x27; of ", 1
+    )
     assert repr(p) == "pipeline 'x' (unsaved)\n  s1: lake\n  s2: filter <- s1"
     assert repr(end) == f"step 's2' of {p!r}"  # a chain ends in a handle, so `print(p)` shows it
     p.save()
@@ -578,8 +778,16 @@ def test_its_text_shows_the_steps_and_no_arg(pl):
     assert SECRET not in repr(p.document) + repr(pl.filter(f"note == '{SECRET}'"))
 
 
+def test_a_page_shows_no_name_as_markup(pl):
+    p = pl.Pipeline("<script>")
+    p.lake("a.b")
+    assert "<script>" not in p._repr_html_() + p["s1"]._repr_html_()
+
+
 def test_a_copy_goes_its_own_way(pl):
     p = small(pl)
     other = copy.copy(p)
     other.filter("id > 1")
     assert (len(p.document.steps), len(other.document.steps)) == (3, 4)
+    p.lake("a.b")  # the fourth step here, whose columns the copy's fourth has nothing to do with
+    assert other.filter("id > 2").id == "s5" and p.filter("day > 2").id == "s5"

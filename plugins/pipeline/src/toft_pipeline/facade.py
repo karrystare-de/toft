@@ -12,16 +12,19 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Iterable, Mapping
+from functools import partial
 from typing import Any
 
-from toft.core.errors import did_you_mean
+from toft.core.params import describe
 from toft_pipeline.builder import Pipeline
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.direct import direct_function
 from toft_pipeline.document import PipelineDocument, Step
-from toft_pipeline.ops import OPS
+from toft_pipeline.ops import OPS, Op
 
-_OWN = ("Pipeline", "load")
+_OWN = ("Pipeline", "load")  # what is here beside the operations and the ops
+_ON_A_TABLE = "on an Arrow table you hold, or without one a step for a pipeline:"
+_ALONE = "steps for a pipeline alone:"
 
 
 class PipelineFacade:
@@ -50,8 +53,9 @@ class PipelineFacade:
         )
 
     def load(self, name: str, rev: int | None = None) -> Pipeline:
-        """The saved pipeline `name` at its latest revision, or at `rev`: to run it, or to change
-        it and save a new revision."""
+        """A saved pipeline, at its latest revision or at `rev`: to run it, or to change it.
+
+        A changed one is saved as a new revision (`p.save()`)."""
         kept = self._facade.load(name=name, rev=rev)
         return Pipeline.of_revision(
             PipelineDocument.from_dict(kept["document"]), kept["rev"], self._facade
@@ -63,36 +67,50 @@ class PipelineFacade:
             raise AttributeError(name)
         operation = getattr(facade, name) if name in dir(facade) else None
         if name in OPS:
-            direct = direct_function(OPS[name], facade.module_config or PipelineConfig())
-            return direct if operation is None else _both(direct, operation)
-        if operation is not None:
-            return operation
-        try:
-            return getattr(facade, name)
-        except AttributeError as exc:
-            said = (str(exc), did_you_mean(name, OPS), f"Ops: {', '.join(sorted(OPS))}.")
-            raise AttributeError(" ".join(filter(None, said))) from None
+            return self._function(OPS[name], operation)
+        return facade.other(name, {*_OWN, *OPS}) if operation is None else operation
+
+    def _function(self, op: Op, operation: Callable[..., Any] | None) -> Callable[..., Any]:
+        """The direct function of `op`, which is the `operation` of its name too, if one is."""
+        facade = self._facade
+        make = partial(direct_function, op, facade.module_config or PipelineConfig(), facade)
+        return make() if operation is None else _both(op, make, operation)
 
     def __dir__(self) -> list[str]:
         return sorted({*_OWN, *dir(self._facade), *OPS})
 
     def __repr__(self) -> str:
-        lines = [f"{self._facade!r}", "ops, each on an Arrow table or as a step of a pipeline:"]
-        for name in sorted(OPS):
-            function = getattr(self, name)
-            head = (function.__doc__ or "").splitlines()[0]
-            shown = inspect.signature(function).replace(return_annotation=inspect.Signature.empty)
-            lines.append(f"  {name}{shown}  {head}")
+        """What there is to begin with, then the operations, then the ops by what they work on."""
+        group, *operations = repr(self._facade).splitlines()
+        alone = {name for name, op in OPS.items() if op.call is not None}
+        lines = [group, *(_line(name, getattr(self, name)) for name in _OWN)]
+        lines += [line for line in operations if not line.startswith("  load(")]  # it is above
+        for title, names in ((_ON_A_TABLE, OPS.keys() - alone), (_ALONE, alone)):
+            lines += [title, *(_line(name, getattr(self, name)) for name in sorted(names))]
         return "\n".join(lines)
 
 
-def _both(direct: Callable[..., Any], operation: Callable[..., Any]) -> Callable[..., Any]:
-    """An op and an operation of one name (`rename`): called with the operation's params, by
-    their names, it is the operation; else the op."""
+def _line(name: str, function: Callable[..., Any]) -> str:
+    """`function` as the generic facade lists an operation: its signature and what it does."""
+    shown = inspect.signature(function, eval_str=True)
+    shown = shown.replace(return_annotation=inspect.Signature.empty)
+    return f"  {name}{shown}  {(inspect.getdoc(function) or '').splitlines()[0]}"
+
+
+def _both(
+    op: Op, make: Callable[..., Callable[..., Any]], operation: Callable[..., Any]
+) -> Callable[..., Any]:
+    """An op and an operation of one name (`rename`): called with a param that is the
+    operation's alone, or with nothing when it needs nothing, it is the operation; else the op,
+    whose refusals name the operation too."""
     params = inspect.signature(operation).parameters
+    needed = [f"{p.name}=..." for p in params.values() if p.default is inspect.Parameter.empty]
+    form = f"The operation of this name is {op.name}({', '.join(needed)})."
+    direct = make(more=form)
+    own = params.keys() - {field.name for field in describe(op.args)}
 
     def either(*given: Any, **named: Any) -> Any:
-        is_operation = not given and named and named.keys() <= params.keys()
+        is_operation = not given and not (own.isdisjoint(named) if named else needed)
         return (operation if is_operation else direct)(*given, **named)
 
     either.__name__ = either.__qualname__ = direct.__name__

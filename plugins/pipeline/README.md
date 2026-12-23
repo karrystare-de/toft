@@ -70,7 +70,9 @@ print(new.to_pydict())
   `memory_bytes` fails with `SQL_ERROR`. Raise it with `toft.init(pipeline=PipelineConfig(
   memory_bytes=N))`, or save a pipeline: a run spills to disk.
 - **An expression has no variables.** Write the value itself: `amount > 1`, not `amount > :least`.
-- **A check** returns its findings, a `Verdict` for each rule, and no table.
+- **A check** returns its findings and no table: `Rows` with one verdict for each rule, as
+  `toft.dataset.check` gives and shows them. A `relationship` rule, which looks in another table,
+  is refused: here is only the one given.
 - **Without a table it is a step,** for a pipeline's list (below). A source and a write always
   are: `toft.pipeline.lake("sales.orders")`. For a table you hold, or want to, call
   `toft.dataset.write` and `toft.dataset.fetch_all`.
@@ -123,7 +125,8 @@ again = toft.pipeline.load("big_orders")  # in another notebook, or with rev=1
 - **Every op is a method** of a pipeline and of a handle. It adds a step and returns its handle.
   The step takes the rows of the handles it is given: `p.filter(orders, ...)`, or
   `orders.filter(...)`. With none it takes those of the step added last. `id="orders"` names a
-  step; others are `s1`, `s2`, by their place.
+  step; others are `s1`, `s2`, by their place. `p["orders"]` is the handle of the step called so,
+  such as one of a pipeline you loaded.
 - **What is wrong shows at the line that wrote it.** Each step is validated as it is added, and
   one that is refused is not added.
 - **A handle does what its pipeline does,** so a chain can end in `.save()` or `.dry_run()`, and
@@ -137,7 +140,8 @@ again = toft.pipeline.load("big_orders")  # in another notebook, or with rev=1
   a dry run are `p.dry_run(rows=100)`'s.
 - **`p.run()` runs a saved revision, never a draft.** After a change it is refused until
   `p.save()`. `p.dry_run()` takes the draft as it is.
-- **`print(p)`** shows its steps and what each takes, and none of their args.
+- **`print(p)`** shows its steps and what each takes, and none of their args. A notebook shows the
+  same as a table when `p`, or a chain, is the last line of a cell.
 
 **The document.** A saved pipeline is one JSON document, `PipelineDocument`:
 

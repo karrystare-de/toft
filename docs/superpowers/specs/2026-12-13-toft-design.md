@@ -4228,9 +4228,10 @@ The expression language and the rule engine in `toft.core`.
   connection, and splitting it would reorder or repeat work); every target's level counts in
   the result's classification. It never sees other lake tables. Profile's is the table's lake.
   Metrics: `rules`, `failed` (error-level), `warned` (warn-level).
-- **Facade.** `Facade.as_rows(records, result)` (in `toft.api`) lets the dataset facade return
-  `Rows` over `columns` and `verdicts` without importing `toft.api`, which a plugin may not;
-  `table` and `version` stay on `rows.result.report`.
+- **Facade.** The dataset facade returns `columns` and `verdicts` as `Rows` with no import of
+  `toft.api`, which a plugin may not have: they are tables the operations declare
+  (`Handler.tables`). `table` and `version` stay on `rows.result.report`. A module's face that
+  makes records with no operation has them shown so by `Facade.as_rows(records, columns)`.
 
 ### Settled when it was built (Task 20c)
 
@@ -6234,8 +6235,10 @@ can, otherwise in their own runtime.
   `toft.dataset.write`.
 - **An expression in a direct function has no variables:** `:since` is refused, with the hint to
   write the value.
-- **An op and an operation may share a name** (`rename`): called with only the operation's own
-  params, by name, it is the operation, and else the op.
+- **An op and an operation may share a name** (`rename`): called with a param that only the
+  operation has, or with nothing when that needs nothing, it is the operation, and else the op.
+- **A check's findings are `Rows`,** as `dataset.check` gives its verdicts. A `relationship` rule
+  is refused: there is no lake to find its other table in.
 - **Its DuckDB takes the session's `PipelineConfig`,** which the session gives the plugin's face
   (`Facade.module_config`).
 

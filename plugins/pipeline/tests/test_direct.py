@@ -8,6 +8,7 @@ import datetime as dt
 import decimal
 import inspect
 import math
+import re
 import subprocess
 import sys
 import threading
@@ -17,14 +18,17 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from toft.api import Facade, Rows
 from toft.core.dsl import Compiled
-from toft.core.errors import HandlerError
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Dispatcher
+from toft.session import operations
 from toft.testing import ctrl_c
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import Step
-from toft_pipeline.ops import Check, Op, OpKind, register
+from toft_pipeline.facade import PipelineFacade
+from toft_pipeline.ops import OPS, Check, Op, OpKind, register
 
 from .conftest import real_session, tenant_command
 from .running import orders, run_over
@@ -186,6 +190,16 @@ def test_a_decimal_of_more_digits_than_duckdb_has_is_the_double_a_run_reads(lake
     price = decimal.Decimal("8464189488.65")
     one = pa.table({"price": pa.array([price], pa.decimal256(50, 2))})
     assert same(lakes, one, "filter", expr="price == 8464189488.65").num_rows == 1
+
+
+@pytest.mark.parametrize(
+    "kind", [pa.list_(pa.int64(), 2), pa.decimal256(38, 2), pa.decimal256(39, 2), pa.float16()]
+)
+def test_sql_reads_a_column_as_the_type_it_has_in_a_run(lakes, kind):
+    """What it makes of one may be the same whichever it reads, so it is asked which it is."""
+    table = pa.table({"c": pa.array([None], kind)})
+    got = same(lakes, table, "raw", sql="SELECT typeof(c) AS t FROM {0}")
+    assert got.column("t").to_pylist()[0] in ("BIGINT[]", "DECIMAL(38,2)", "DOUBLE", "FLOAT")
 
 
 def _ree(values: Any) -> pa.Array:
@@ -489,6 +503,13 @@ def test_it_takes_the_memory_the_session_s_config_gives_it(lakes):
         assert usual.pipeline.raw(wide, sql=sql).num_rows == 300_000
 
 
+def test_it_takes_the_threads_the_session_s_config_gives_it(lakes):
+    lakes.close()
+    with real_session(pipeline=PipelineConfig(threads=1)) as one:
+        sql = "SELECT current_setting('threads') AS n FROM {0}"
+        assert one.pipeline.raw(orders(1), sql=sql).column("n").to_pylist() == [1]
+
+
 # -- how it is called ------------------------------------------------------------------------------
 
 
@@ -527,6 +548,7 @@ def test_an_op_registered_later_has_a_direct_function_with_a_signature_and_help(
     assert doubled.__doc__.startswith("Keep the rows whose number, twice over, is at most a limit.")
     assert "    note: - (default: 'x')" in doubled.__doc__
     assert "  doubled(table: 'pyarrow.Table', /, column: str" in repr(lakes.pipeline)
+    assert doubled.__doc__.count("returns an Arrow table") == 1
     table = pa.table({"n": [1, 2, 3]})
     same(lakes, table, "doubled", column="n", most=4)
     assert doubled(table, "n", 4).to_pydict() == {"n": [1, 2]}  # those it needs come first
@@ -535,10 +557,32 @@ def test_an_op_registered_later_has_a_direct_function_with_a_signature_and_help(
 def test_a_check_gives_its_findings_and_no_table(lakes):
     register(Op("tested", OpKind.CHECK, RulesArgs, check=_tested))
     signature = inspect.signature(lakes.pipeline.tested)
-    assert "Verdict" in str(signature.return_annotation)
-    nulls, count = lakes.pipeline.tested(pa.table({"a": [1, None, None]}), "a")
-    assert (nulls.type, nulls.passed, nulls.violations) == ("not_null", False, 2)
-    assert nulls.sample == [{"a": None}, {"a": None}] and count.passed
+    assert signature.return_annotation == "toft.api.rows.Rows"
+    table = pa.table({"a": [1, None, None]})
+    found = lakes.pipeline.tested(table, "a")
+    nulls, count = found
+    assert (nulls["type"], nulls["passed"], nulls["violations"]) == ("not_null", False, 2)
+    assert nulls["sample"] == [{"a": None}, {"a": None}] and count["passed"]
+
+
+def test_a_check_s_findings_are_shown_as_dataset_check_shows_its_own(lakes):
+    register(Op("tested", OpKind.CHECK, RulesArgs, check=_tested))
+    found = lakes.pipeline.tested(pa.table({"a": [1, 2]}), "a")
+    (check,) = (o for o in operations() if o.name == "dataset.check")
+    assert type(found) is Rows and found.columns == dict(check.tables["verdicts"])
+    assert found.to_arrow().column("passed").to_pylist() == [True, True]
+    assert found.to_arrow().schema.field("detail").type == pa.string()  # though none has one
+    assert "<th>violations</th>" in found._repr_html_() and "2:row_count" in repr(found)
+
+
+def test_a_rule_that_reads_another_table_is_refused_here(lakes):
+    """There is no lake to find it in, and naming one would not help."""
+    rule = {"type": "relationship", "column": "a", "to": "sales.b", "to_column": "id"}
+    rules = ({"type": "not_null", "column": "a"}, rule)
+    register(Op("tested", OpKind.CHECK, RulesArgs, check=lambda args: Check(rules, 5)))
+    error = refusal(lambda: lakes.pipeline.tested(pa.table({"a": [1]}), "a"))
+    assert error.code == "INVALID_PARAMS" and "rule 2 (relationship)" in error.message
+    assert "toft.dataset.check" in error.hint
 
 
 def test_an_op_on_several_tables_takes_them_first(lakes):
@@ -550,6 +594,61 @@ def test_an_op_on_several_tables_takes_them_first(lakes):
     assert str(inspect.signature(lakes.pipeline.pair)).startswith("(table_1: 'pyarrow.Table', ")
     assert lakes.pipeline.pair(one, two, "a").to_pydict() == {"a": [1], "b": [2]}
     assert "2 inputs, and was given 1" in refusal(lambda: lakes.pipeline.pair(one, "a")).message
+
+
+class Batch:
+    """Rows as Arrow's PyCapsule interface gives a single batch, and no stream."""
+
+    def __arrow_c_array__(self, requested_schema: Any = None) -> Any:
+        raise NotImplementedError
+
+
+@dataclass(frozen=True, kw_only=True)
+class NamedArgs(Params):
+    """Args called as what an op works on is."""
+
+    table: str
+    tables: int = 1
+    handles: int = 2
+
+
+def test_an_op_s_own_arg_may_be_called_table_or_handles(lakes):
+    """Python would refuse a signature with one name twice, and so would its help."""
+
+    def named(args: NamedArgs, inputs: Any, kinds: Any) -> Compiled:
+        return Compiled(f"SELECT '{args.table}' AS t, {args.handles} AS h FROM {inputs[0].view}")
+
+    pl, one = lakes.pipeline, pa.table({"a": [1]})
+    register(Op("odd", OpKind.SQL, NamedArgs, select=named))
+    register(Op("odds", OpKind.SQL, NamedArgs, max_inputs=None, select=named))
+    assert list(inspect.signature(pl.odd).parameters) == ["table_", "table", "tables", "handles"]
+    assert list(inspect.signature(pl.odds).parameters)[0] == "tables_"
+    assert list(inspect.signature(pl.Pipeline("x").odds).parameters)[0] == "handles_"
+    for op in (pl.odd, pl.odds):
+        assert op(one, "b", handles=3).to_pydict() == {"t": ["b"], "h": [3]}
+    assert "Call it so: odd(table_, table, tables=..., handles=...)" in (
+        refusal(lambda: pl.odd(one, "a", 1, 2, 3)).hint
+    )
+
+
+def test_an_op_s_columns_are_asked_as_when_a_pipeline_is_saved(lakes):
+    """What it refuses there, such as a column that is not one, is refused here in its words."""
+
+    def columns(args: RulesArgs, inputs: tuple[Any, ...]) -> Any:
+        (known,) = inputs
+        if args.column not in known:
+            raise HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", "no such one", "Fix.")
+        return known
+
+    op = Op("kept", OpKind.SQL, RulesArgs, columns=columns, select=lambda a, i, k: _all(i))
+    register(op)
+    table = pa.table({"a": [1]})
+    assert lakes.pipeline.kept(table, "a").num_rows == 1
+    assert "no such one" in refusal(lambda: lakes.pipeline.kept(table, "b")).message
+
+
+def _all(inputs: Any) -> Compiled:
+    return Compiled(f"SELECT * FROM {inputs[0].view}")
 
 
 def _paired(args: RulesArgs, inputs: Any, kinds: Any) -> Compiled:
@@ -564,12 +663,25 @@ def test_without_a_table_it_is_a_step_for_a_pipeline(lakes):
     assert pl.filter("a > 1", id="big") == Step(op="filter", args={"expr": "a > 1"}, id="big")
     assert inspect.signature(pl.lake).return_annotation is Step
     assert list(inspect.signature(pl.write).parameters) == ["table", "mode", "id"]
-    for call, operation in (
-        (lambda: pl.write(orders(1), "sales.x"), "toft.dataset.write"),
-        (lambda: pl.lake(orders(1), "sales.x"), "toft.dataset.fetch_all"),
+    t = orders(1)
+    for call, operation, step in (
+        (lambda: pl.write(t, "sales.x"), "toft.dataset.write", "write(table, mode=...)"),
+        (lambda: pl.write(t), "toft.dataset.write", "write(table, mode=...)"),
+        (lambda: pl.write("sales.x", t), "toft.dataset.write", "write(table, mode=...)"),
+        (lambda: pl.write(table=t), "toft.dataset.write", "write(table, mode=...)"),
+        (lambda: pl.lake(t, "sales.x"), "toft.dataset.fetch_all", "lake(table)"),
+        (lambda: pl.lake(t), "toft.dataset.fetch_all", "lake(table)"),
     ):
         error = refusal(call)
-        assert error.code == "INVALID_PARAMS" and operation in error.hint
+        assert error.code == "INVALID_PARAMS", error
+        assert operation in error.hint and step in error.hint, error.hint
+
+
+def test_every_source_and_write_names_its_operation_to_who_gives_it_a_table(lakes):
+    """Whatever its args are: the op is asked for its operation with none of them."""
+    for op in [op for op in OPS.values() if op.call is not None]:
+        error = refusal(lambda op=op: getattr(lakes.pipeline, op.name)(orders(1)))
+        assert re.search(r"toft\.\w+\.\w+", error.hint), op.name
 
 
 @pytest.mark.parametrize(
@@ -578,7 +690,7 @@ def test_without_a_table_it_is_a_step_for_a_pipeline(lakes):
         (lambda pl, t: pl.filter(t), "missing required parameter `expr`"),
         (lambda pl, t: pl.filter(), "missing required parameter `expr`"),
         (lambda pl, t: pl.filter(t, "id > 1", exp="x"), "unknown parameter `exp`"),
-        (lambda pl, t: pl.filter(t, "id > 1", "id > 2"), "1 args at most, and was given 2"),
+        (lambda pl, t: pl.filter(t, "id > 1", "id > 2"), "1 arg at most, and was given 2"),
         (lambda pl, t: pl.filter(t, "id > 1", expr="id > 2"), "`expr` was given twice"),
         (lambda pl, t: pl.filter(t, 5), "`expr`"),
         (lambda pl, t: pl.filter("id > 1", t), "comes after an arg"),
@@ -595,6 +707,80 @@ def test_a_call_that_is_wrong_says_how_it_should_be(lakes, call, said):
     assert said in error.message and error.hint, error.message
 
 
-def test_a_name_that_is_nothing_gets_the_closest_op(lakes):
-    with pytest.raises(AttributeError, match="Did you mean `filter`"):
-        lakes.pipeline.filtr  # noqa: B018
+@pytest.mark.parametrize(
+    ("call", "said", "fix"),
+    [
+        (lambda pl, t: pl.filter(None, "a > 1"), "input 1 is None", "a call that returns nothing"),
+        (lambda pl, t: pl.filter({"a": [1]}, "a > 1"), "input 1 is a dict", "pyarrow.table(data)"),
+        (lambda pl, t: pl.filter({"a": [1]}, expr="a > 1"), "input 1 is a dict", "pyarrow.table("),
+        (lambda pl, t: pl.filter([{"a": 1}], "a > 1"), "input 1 is a list", "Table.from_pylist("),
+        (lambda pl, t: pl.filter("a.b", "a > 1"), "input 1 is text", "fetch_all(table='a.b')"),
+        (
+            lambda pl, t: pl.stack([t, t]),
+            "input 1 is a list",
+            "one by one: stack(table_1, table_2, ...).",
+        ),
+        (
+            lambda pl, t: pl.raw([t, t], sql="x"),
+            "input 1 is a list",
+            "one by one: raw(table_1, table_2, ..., sql).",
+        ),
+        (lambda pl, t: pl.stack(t, None), "input 2 is None", "a call that returns nothing"),
+        (lambda pl, t: pl.filter(pl.Pipeline("p"), "a"), "input 1 is a Pipeline", "own method"),
+        (lambda pl, t: pl.filter(pl.Pipeline("p").lake("a.b"), "a"), "is a Handle", "own method"),
+        (lambda pl, t: pl.filter(t, "id > 1", 2), "1 arg at most", "so: filter(table, expr)."),
+        (lambda pl, t: pl.filter("a", t), "comes after an arg", "first: filter(table, expr)."),
+        (lambda pl, t: pl.stack(t, n=1), "unknown parameter `n`", "Remove `n`"),
+    ],
+)
+def test_what_is_no_table_is_named_with_the_way_to_one(lakes, call, said, fix):
+    """The same is said of what only another library calls a table (`Batch`)."""
+    assert "input 1 is a Batch" in refusal(lambda: lakes.pipeline.filter(Batch())).message
+    error = refusal(lambda: call(lakes.pipeline, orders(2)))
+    assert error.code == "INVALID_PARAMS" and said in error.message, error.message
+    assert fix.replace("a.b", "sales.orders") in error.hint, error.hint
+
+
+@pytest.mark.parametrize(
+    ("typed", "meant"),
+    [
+        ("filtr", "filter"),
+        ("fliter", "filter"),
+        ("Pipline", "Pipeline"),
+        ("pipeline", "Pipeline"),
+        ("lod", "load"),
+        ("sav", "save"),
+    ],
+)
+def test_a_name_that_is_nothing_gets_the_closest_one(lakes, typed, meant):
+    with pytest.raises(AttributeError) as e:
+        getattr(lakes.pipeline, typed)
+    said = str(e.value)
+    assert f"Did you mean `{meant}`?" in said and said.count("Did you mean") == 1
+    assert "Pipeline, diff, filter" in said
+
+
+def test_before_there_is_an_operation_a_name_says_what_there_is(tmp_path):
+    """`load` works through one, and says so in the end; nothing says `Operations: .`"""
+    face = PipelineFacade(Facade("pipeline", (), lambda *a, **k: None))
+    for name in ("save", "lod"):
+        with pytest.raises(AttributeError) as e:
+            getattr(face, name)
+        assert ": ." not in str(e.value) and "Pipeline, filter" in str(e.value)
+    with pytest.raises(AttributeError) as e:
+        face.load("x")
+    assert str(e.value) == "pipeline has no operation 'load'."
+
+
+def test_its_text_begins_with_pipeline_and_says_what_works_on_a_table(lakes):
+    shown = repr(lakes.pipeline).splitlines()
+    assert shown[0] == "pipeline:"
+    assert shown[1].startswith("  Pipeline(name: ") and shown[2].startswith("  load(name: ")
+    names = [re.match(r"  (\w+)\(", line) for line in shown]
+    listed = [m[1] for m in names if m]
+    assert sorted(listed) == sorted({*dir(lakes.pipeline)})  # each once
+    on_a_table = shown.index("on an Arrow table you hold, or without one a step for a pipeline:")
+    alone = shown.index("steps for a pipeline alone:")
+    place = {name: next(i for i, m in enumerate(names) if m and m[1] == name) for name in listed}
+    assert on_a_table < place["filter"] < alone and place["save"] < on_a_table
+    assert place["lake"] > alone and place["write"] > alone

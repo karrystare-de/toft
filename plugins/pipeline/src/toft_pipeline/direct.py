@@ -13,57 +13,83 @@ Light: DuckDB is imported when a function runs."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from toft.core.dsl import parse
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.rules import Verdict
-from toft_pipeline.builder import Handle, is_input
-from toft_pipeline.calls import TABLE, OpCall, bad_call, hinted, method, read_call, usage
+from toft.core.params import describe
+from toft.core.rules import VERDICT_COLUMNS, RuleType
+from toft_pipeline.builder import Handle, Operations, Pipeline, is_input
+from toft_pipeline.calls import (
+    Holds,
+    OpCall,
+    WorksOn,
+    bad_call,
+    hinted,
+    holds_inputs,
+    in_words,
+    method,
+    read_call,
+    refuse_count,
+    usage,
+)
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import Step
 from toft_pipeline.ops import Op, OpKind
-from toft_pipeline.validation import expressions, read_args, takes
+from toft_pipeline.validation import expressions, read_args
 
 if TYPE_CHECKING:
     import pyarrow as pa
 
-    from toft_pipeline.types.duckdb.tables import Tables
-
-_AN_ARROW_TABLE = "pyarrow.Table"  # named, not imported: it loads with the first table
+_ON_TABLES = WorksOn(Holds.TABLE, "pyarrow.Table")  # named, not imported: it loads with a table
 _STEP_NOTE = "A step for a pipeline: put it in `Pipeline(name, [...])`."
 _TABLE_NOTE = (
     "Runs on {rows} you hold, in this process, and returns {gives}. Without a table it is a step "
     "for a pipeline: put it in `Pipeline(name, [...])`."
 )
-_FINDINGS = "its findings, a Verdict for each rule"
+_FINDINGS = "its findings: Rows, one verdict per rule, as `toft.dataset.check` gives them"
 
 
-def direct_function(op: Op, config: PipelineConfig) -> Callable[..., Any]:
-    """The direct function of `op`, whose DuckDB takes what `config` allows a step's."""
+def direct_function(
+    op: Op, config: PipelineConfig, operations: Operations, more: str = ""
+) -> Callable[..., Any]:
+    """The direct function of `op`, whose DuckDB takes what `config` allows a step's. A check's
+    findings are shown as `operations` shows records, and the hint of a call without a table
+    ends with `more`."""
+    on = _ON_TABLES if op.call is None else None
 
     def call(*given: Any, **named: Any) -> Any:
-        with hinted(f"pipeline.{op.name}"):
-            asked = read_call(op, given, named, is_input)
+        has_table = any(map(is_input, (*given, *named.values())))
+        with hinted(f"pipeline.{op.name}", "" if has_table else more):
+            if has_table and op.call is not None:
+                raise _only_a_step(op)
+            asked = read_call(op, given, named, is_input, on)
             if not asked.inputs:
                 return _step(op, asked)
-            return _run(op, asked, config)
+            return _run(op, asked, config, operations)
 
-    if op.call is not None:
-        return method(op, call, takes=None, returns=Step, note=_STEP_NOTE, named=True)
+    if on is None:
+        return method(op, call, on=None, returns=Step, note=_STEP_NOTE, named=True)
     is_check = op.kind is OpKind.CHECK
-    return method(
-        op,
-        call,
-        takes=TABLE,
-        of=_AN_ARROW_TABLE,
-        returns=list[Verdict] if is_check else _AN_ARROW_TABLE,
-        note=_TABLE_NOTE.format(
-            rows="an Arrow table" if op.max_inputs == 1 else "Arrow tables",
-            gives=_FINDINGS if is_check else "an Arrow table",
-        ),
-        named=False,
+    note = _TABLE_NOTE.format(
+        rows="an Arrow table" if op.max_inputs == 1 else "Arrow tables",
+        gives=_FINDINGS if is_check else "an Arrow table",
+    )
+    returns = "toft.api.rows.Rows" if is_check else on.of
+    return method(op, call, on=on, returns=returns, note=note, named=False)
+
+
+def _only_a_step(op: Op) -> HandlerError:
+    """The refusal of a table given to a source or a write. It names the operation the op's
+    steps go through, which is one whatever their args say: so it is asked for with none."""
+    assert op.call is not None
+    operation = op.call(SimpleNamespace(**{f.name: None for f in describe(op.args)})).operation
+    now = "read rows now" if op.kind is OpKind.SOURCE else "write a table you hold"
+    return bad_call(
+        "it takes no table: it only makes a step, for a pipeline",
+        f"To {now}, call toft.{operation}. A step is made so: {usage(op, None)}.",
     )
 
 
@@ -74,14 +100,8 @@ def _step(op: Op, asked: OpCall) -> Step:
     return Step(op=op.name, args=asked.args, id=asked.id)
 
 
-def _run(op: Op, asked: OpCall, config: PipelineConfig) -> pa.Table | list[Verdict]:
-    if op.call is not None:
-        operation = op.call(read_args(op, asked.args)).operation
-        raise bad_call(
-            "it takes no table: it only makes a step, for a pipeline",
-            f"Call toft.{operation} for a table you hold, or build a pipeline with the step.",
-        )
-    if op.kind not in _RUNNERS or (op.select is None and op.check is None):
+def _run(op: Op, asked: OpCall, config: PipelineConfig, operations: Operations) -> Any:
+    if op.select is None and op.check is None:
         raise HandlerError(
             ErrorCategory.UNSUPPORTED,
             "STEP_NOT_RUNNABLE",
@@ -91,9 +111,7 @@ def _run(op: Op, asked: OpCall, config: PipelineConfig) -> pa.Table | list[Verdi
     if asked.id is not None:
         raise bad_call("`id` names a step, and with a table there is none", "Leave `id` out.")
     tables = [_table(op, n, given) for n, given in enumerate(asked.inputs, 1)]
-    most = op.max_inputs
-    if len(tables) < op.min_inputs or (most is not None and len(tables) > most):
-        raise bad_call(f"it takes {takes(op)}, and was given {len(tables)}", f"Use {usage(op)}.")
+    refuse_count(op, len(tables), _ON_TABLES)
     args = read_args(op, asked.args)
     _refuse_variables(op, asked.args)
     from toft_pipeline.types.duckdb import tables as memory
@@ -101,7 +119,12 @@ def _run(op: Op, asked: OpCall, config: PipelineConfig) -> pa.Table | list[Verdi
     with memory.opened(tables, memory_bytes=config.memory_bytes, threads=config.threads) as db:
         if op.columns is not None:  # what it refuses, as a pipeline is refused before it runs
             op.columns(args, tuple(frozenset(given.columns) for given in db.inputs))
-        return _RUNNERS[op.kind](op, args, db)
+        if op.check is None:
+            return db.select(op.select(args, db.inputs, {}))
+        check = op.check(args)
+        _refuse_other_tables(check.rules)
+        found = [verdict.to_dict() for verdict in db.verdicts(check)]
+    return operations.as_rows(found, VERDICT_COLUMNS)
 
 
 def _table(op: Op, place: int, given: Any) -> pa.Table:
@@ -111,15 +134,39 @@ def _table(op: Op, place: int, given: Any) -> pa.Table:
         return given
     if isinstance(given, pa.RecordBatch):
         return pa.Table.from_batches([given])
-    if isinstance(given, Handle):
-        raise bad_call(
-            f"input {place} is a handle, and a direct function works on a table",
-            f"For a step in the handle's pipeline, call its own method: handle.{op.name}(...).",
-        )
     raise bad_call(
-        f"input {place} is a {type(given).__name__}, and no pyarrow.Table",
-        "Make it one first: pyarrow.table(data).",
+        f"input {place} is {in_words(given)}, and a direct function works on a pyarrow.Table",
+        _way_to_a_table(op, given),
     )
+
+
+def _way_to_a_table(op: Op, given: Any) -> str:
+    """The hint for what was given where a table is taken."""
+    if isinstance(given, Handle | Pipeline):
+        return f"For a step in a pipeline, call its own method, or its handle's: p.{op.name}(...)."
+    if given is None:
+        return (
+            "That is what a call that returns nothing gives. Give the table itself: "
+            f"{usage(op, _ON_TABLES)}."
+        )
+    if isinstance(given, str):
+        return "For a lake table, read it first: toft.dataset.fetch_all(table='sales.orders')."
+    if holds_inputs(given, is_input):
+        return f"Give them one by one: {usage(op, _ON_TABLES)}."
+    if isinstance(given, list | tuple):
+        return "Make rows a table first: pyarrow.Table.from_pylist(rows)."
+    return "Make it one first: pyarrow.table(data)."
+
+
+def _refuse_other_tables(rules: Iterable[Mapping[str, Any]]) -> None:
+    """A rule that looks in another table: there is no lake here to find it in."""
+    for n, rule in enumerate(rules, 1):
+        if rule["type"] == RuleType.RELATIONSHIP:
+            raise bad_call(
+                f"rule {n} ({rule['type']}) reads another table, and there is only the one given",
+                "Write the table to a lake and check it there: toft.dataset.check(table=..., "
+                "rules=[...]).",
+            )
 
 
 def _refuse_variables(op: Op, args: Mapping[str, Any]) -> None:
@@ -129,19 +176,3 @@ def _refuse_variables(op: Op, args: Mapping[str, Any]) -> None:
                 f"{place} names the variable `{name}`, and only a pipeline has variables",
                 f"Write the value itself, or build a Pipeline with vars={{'{name}': ...}}.",
             )
-
-
-def _select(op: Op, args: Any, db: Tables) -> pa.Table:
-    assert op.select is not None
-    return db.select(op.select(args, db.inputs, {}))
-
-
-def _check(op: Op, args: Any, db: Tables) -> Sequence[Verdict]:
-    assert op.check is not None
-    return db.verdicts(op.check(args))
-
-
-_RUNNERS: Mapping[OpKind, Callable[[Op, Any, Tables], Any]] = {
-    OpKind.SQL: _select,
-    OpKind.CHECK: _check,
-}
