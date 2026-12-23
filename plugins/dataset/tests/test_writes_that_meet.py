@@ -166,6 +166,27 @@ def test_an_append_that_was_committed_after_all_is_not_committed_twice(t, monkey
     assert notes(t) == [(11, "x")]
 
 
+@pytest.mark.parametrize("unreadable", [1, 99], ids=["at first", "each time"])
+def test_a_failed_append_s_files_stay_if_a_version_may_have_them(t, monkeypatch, unreadable):
+    """deltalake lost the answer, and the log can't be read as the write looks for its commit."""
+    write_, made_by, left = deltalake.write_deltalake, commits.made_by, [unreadable]
+
+    def unsure(*args: Any, **kwargs: Any) -> None:
+        write_(*args, **kwargs)
+        raise deltalake.exceptions.CommitFailedError("no answer")
+
+    def looked(*args: Any, **kwargs: Any) -> int | None:
+        if left[0]:
+            left[0] -= 1
+            raise PermissionError("another program has it open")
+        return made_by(*args, **kwargs)
+
+    monkeypatch.setattr(deltalake, "write_deltalake", unsure)
+    monkeypatch.setattr(commits, "made_by", looked)
+    error(write(t, TABLE, with_ids(10)))
+    assert notes(t) == [(0, "x"), (1, "x"), (10, "x")] and data_files(t) == named(t)
+
+
 def test_only_an_append_s_own_files_are_committed_again(t):
     """Not another write's, which has them in the folder before it has a version."""
     (theirs,) = folder(t).glob("*.parquet")

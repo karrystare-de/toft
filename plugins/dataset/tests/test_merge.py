@@ -492,6 +492,20 @@ def test_a_table_with_a_damaged_file_is_not_merged_into(s, damage, ruled):
     assert shown(s, "sales.t")["version"] == 0 and file.name not in as_json(res)
 
 
+def test_an_overwrite_never_blames_a_damaged_file_it_does_not_read(s):
+    ok(write(s, "sales.t", keyed([1], "old")))
+    (file,) = (lake_folder(s) / "t").glob("*.parquet")
+    file.write_bytes(b"")
+    failing = {"type": "sql", "sql": "SELECT * FROM data WHERE error('no') IS NULL"}
+    ok(contract(s, "sales.t", rules=[failing]))
+    new = keyed([2], "new")
+    assert error(write(s, "sales.t", new, mode="overwrite")).code == "SQL_ERROR"
+    assert error(merge(s, new, "k", table="sales.t")).code == "TABLE_UNREADABLE"
+    ok(contract(s, "sales.t", rules=[{"type": "unique", "columns": ["k"]}]))
+    ok(write(s, "sales.t", new, mode="overwrite"))
+    assert tags(s) == ["new"]
+
+
 def test_a_merge_that_fails_for_another_reason_says_the_table_is_as_it_was(t, monkeypatch):
     def failing(self: Any) -> None:
         raise deltalake.exceptions.DeltaError(SENTINEL)
@@ -599,6 +613,18 @@ def add(s: Any, *ids: int, note: str = "other") -> Callable[[], Any]:
     """An append no lock holds up: another tool's, or toft's to a table with no contract."""
     rows = with_ids(*ids, note=note)
     return lambda: deltalake.write_deltalake(folder(s), rows, mode="append")
+
+
+def test_a_merge_s_verdicts_are_as_strict_as_the_table_s_lake(s):
+    """Their samples hold rows the table had, whatever the new ones are."""
+    ok(s.dispatch("storage.create", scope="work/hr", kind="lake", classification="restricted"))
+    pay = {"table": "hr.pay", "allow_classification": "restricted"}
+    ok(merge(s, with_ids(1), **pay))
+    assert ok(merge(s, with_ids(2), **pay)).classification is None  # no verdicts: no rows
+    ok(contract(s, "hr.pay", rules=[{"type": "row_count", "max": 3}]))
+    assert ok(merge(s, with_ids(3), **pay)).classification == "restricted"
+    res = merge(s, with_ids(4), **pay)
+    assert error(res).code == "CONTRACT_FAILED" and res.classification == "restricted"
 
 
 def test_rows_added_while_a_merge_runs_are_merged_too(t, monkeypatch):
