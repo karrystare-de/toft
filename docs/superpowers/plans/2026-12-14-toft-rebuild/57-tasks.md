@@ -9,7 +9,7 @@ task page.
 **Blocked by:** 13 Artifacts, 46 The console, with Runs and jobs, 56 Mockups: tasks, schedule,
 initiatives, templates, review queue
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Tasks and initiatives (`work` plugin)", "Artifacts (module `artifacts`)", "The
 plugins at a glance", "What runs where", "Personal, tenant and global", "Screens", "Console
