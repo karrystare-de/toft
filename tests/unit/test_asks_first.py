@@ -41,6 +41,7 @@ NEEDS_NO_QUESTION = {
     "docs.add": "it makes a new document; with mode=move the file's text is kept, and only then "
     "the file deleted",
     "docs.archive": PUT_BACK,
+    "docs.daily": MAKES,
     "docs.draft": "it replaces the document's draft with its next text, as a page does every few "
     "seconds, and never one its caller has not seen",
     "docs.edit": "it opens your editor, and every version is kept",
