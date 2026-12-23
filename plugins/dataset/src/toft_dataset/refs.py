@@ -22,6 +22,10 @@ from toft.core.scoped_paths import ScopedPath
 from toft.dispatch.fetch import LAKE_TABLE, Ask
 
 DELTA_LOG = "_delta_log"
+MAKE_READABLE = (
+    "Make the files in the table's folder readable to you, then run it again: toft storage show "
+    "{scope} gives the lake's folder."
+)
 # a table is a folder name: the rule a tenant's and a lake alias's name follow
 TABLE_NAME = re.compile(TENANT_NAME_RULE)
 MAX_VERSION = 2**63 - 1  # a Delta version is a signed 64-bit integer
@@ -350,10 +354,31 @@ def locate(ask: Locator, ref: TableRef, *, write: bool = False) -> Located:
     return Located(ref, scope, level, path, lake_id)
 
 
+def is_there(found: Located) -> bool:
+    """Whether the folder holds a Delta log. TABLE_UNREADABLE when this user may not look: a
+    table that can't be read is no table that is gone."""
+    try:
+        return stat.S_ISDIR((found.path / DELTA_LOG).stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except PermissionError:
+        raise log_denied(found) from None
+
+
+def log_denied(found: Located) -> HandlerError:
+    """TABLE_UNREADABLE for a table whose Delta log this user may not read."""
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "TABLE_UNREADABLE",
+        f"the Delta log of {found.ref.name} can't be opened: you may not read it",
+        MAKE_READABLE.format(scope=found.scope),
+    )
+
+
 def require_table(found: Located) -> None:
     """TABLE_NOT_FOUND unless the folder holds a Delta table (checked while planning, so
     a wrong name fails before a runtime starts)."""
-    if not (found.path / DELTA_LOG).is_dir():
+    if not is_there(found):
         raise table_not_found(found.ref, found.lake_root)
 
 

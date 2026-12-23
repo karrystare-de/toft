@@ -26,7 +26,7 @@ from toft.core.ids import new_id
 from toft.core.packages import needs
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import ident
-from toft_dataset.refs import DELTA_LOG, Located, table_not_found
+from toft_dataset.refs import DELTA_LOG, Located, is_there, table_not_found
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME
 from toft_dataset.types.delta import commits, damage
 from toft_dataset.types.delta.columns import Fit, fits, key_columns
@@ -105,7 +105,8 @@ def _write_form(path: ScopedPath) -> str:
 
 
 def exists(found: Located) -> bool:
-    return (found.path / DELTA_LOG).is_dir()
+    """Whether the table is there (`refs.is_there`)."""
+    return is_there(found)
 
 
 def newest_version(found: Located) -> int:
@@ -139,7 +140,7 @@ def open_table(found: Located) -> Any:
     ref = found.ref
     table = _opened(found, _read_form(found.path))
     if table is None:
-        raise table_not_found(ref, found.lake_root)
+        raise _no_version(found) if exists(found) else table_not_found(ref, found.lake_root)
     newest = table.version()
     if ref.version is None or ref.version == newest:
         return table
@@ -169,9 +170,23 @@ def open_table(found: Located) -> Any:
     return table
 
 
+def _no_version(found: Located) -> HandlerError:
+    """TABLE_NOT_FOUND for a table whose log's folder is there, with nothing in it."""
+    name = found.ref.name
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "TABLE_NOT_FOUND",
+        f"{name} has no version: its Delta log is empty",
+        "A first write that was stopped leaves that: write the table again. If it had rows, its "
+        "folder was changed outside toft: put it back from a backup.",
+    )
+
+
 def _opened(found: Located, path: str) -> Any | None:
     """The table in the folder `path`, at its latest version; None when it holds none. A log
     that can't be read is TABLE_UNREADABLE (`damage.why_unopened`)."""
+    if not exists(found):  # deltalake's word for a file there is not the same on every system
+        return None
     dl = deltalake()
     try:
         return dl.DeltaTable(path)
@@ -471,11 +486,11 @@ def fit_for_write(
     (`key_columns`); then the rows' types are tried on an empty copy of the table in
     `scratch` (a writable folder of the call's own), where deltalake refuses missing and
     extra columns. A merge needs the table's files too (`damage.refuse_lost_files`)."""
-    if not exists(found):
+    table = _existing(found, _read_form(found.path))
+    if table is None:
         named = key_columns(found.ref.name, keys, schema, None)
         return Writable(0, Fit(found.ref.name, schema, None), keys=named)
     dl = deltalake()
-    table = open_table(found)
     table_id, version = _identity(table)
     if mode == "overwrite":
         return Writable(version + 1, _fit(found, table, schema, None), table_id)
@@ -510,7 +525,8 @@ def unchanged(found: Located, seen: Writable) -> bool:
 
 def _now(found: Located) -> tuple[str, int] | None:
     """The table's `_identity` as it is now; None when there is no table."""
-    return _identity(open_table(found)) if exists(found) else None
+    table = _opened(found, _read_form(found.path))
+    return None if table is None else _identity(table)
 
 
 def _identity(table: Any) -> tuple[str, int]:
@@ -550,7 +566,7 @@ def write(
     whose rows stay. Otherwise the table is no longer the one this write began with, and it is
     TABLE_CHANGED. So is a first write whose table another write makes, unless it is an append
     whose rows can be read again: they are appended to that one."""
-    table = _existing(found)
+    table = _existing(found, _write_form(found.path))
     try:
         return _write(found, table, data, mode=mode, run_id=run_id, batch_rows=batch_rows)
     except _Beaten as beaten:
@@ -580,7 +596,7 @@ def write_as_seen(
 
     None when the table is not as it was seen, now or as the write commits: another tool wrote
     it, or a write that takes no lock. deltalake would commit after some of those."""
-    table = _existing(found)
+    table = _existing(found, _write_form(found.path))
     if (None if table is None else _identity(table)) != seen.identity:
         return None
     how = {"run_id": run_id, "batch_rows": batch_rows}
@@ -964,9 +980,22 @@ def _schema(table: Any) -> pa.Schema:
     return pa.schema(table.schema().to_arrow())
 
 
-def _existing(found: Located) -> Any | None:
-    """The table a write goes to, or None when it has none yet (the write makes it)."""
-    return _opened(found, _write_form(found.path))
+def _existing(found: Located, path: str) -> Any | None:
+    """The table a write goes to, or None when it has none yet (the write makes it): in that
+    case TABLE_NOT_WRITTEN if a file is in its place."""
+    table = _opened(found, path)
+    if table is None:
+        for place, what in ((found.path, "folder"), (found.path / DELTA_LOG, "Delta log")):
+            if place.is_file():
+                raise HandlerError(
+                    ErrorCategory.EXTERNAL,
+                    "TABLE_NOT_WRITTEN",
+                    f"{found.ref.name} was not written: a file has the name of its {what}",
+                    "The lake's folder was changed outside toft. Move that file out of it (toft "
+                    f"storage show {found.scope} gives the folder), and if the table had rows, "
+                    "put it back from a backup. Then run it again.",
+                )
+    return table
 
 
 def _from_the_writer(exc: Exception) -> bool:

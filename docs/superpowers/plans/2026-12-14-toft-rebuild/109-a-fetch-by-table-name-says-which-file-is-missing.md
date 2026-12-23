@@ -35,11 +35,16 @@ with `sql=` is skipped with a warning that names it.
   `sql=` the table is skipped (`TABLE_SKIPPED`). `refuse_missing_files` in
   `plugins/dataset/src/toft_dataset/types/delta/tables.py` already gives the right answer; the
   fetches by name don't call it.
-- 2026-12-23, paused with the work built and green on Windows. Open: CI on Linux and macOS for
-  `test_damaged_tables.py`, the whole dataset and pipeline suites once more, and the last
-  measurement below.
 - 2026-12-23, measured so far on a table of 1,000 files of 1,000 rows, on Windows, on a computer
   other work was using. The look alone (`refuse_lost_files`) takes 45 ms (39 at best). With and
   without it, taking turns in one process, 25 times each, the median difference of a pair was 23 ms
   for `fetch_one` (medians 596 and 593 ms) and -13 ms for `fetch_all` (1,553 and 1,646 ms): less
   than the noise. `fetch_many` was not measured that way yet.
+- 2026-12-23, for a later ticket, not fixed here: `dataset.drop` of a table whose `_delta_log`
+  folder is locked by another program, or may not be listed by this user, answers
+  `UNEXPECTED_ERROR` (`PermissionError in storage.trash`), with `--dry-run` and without. A lock on
+  a file in it, or on a data file, is `RESOURCE_BUSY` as it should be. To see it on Windows, with a
+  table `sales.t` in the lake `work/sales`: `icacls <the lake's folder>\t\_delta_log /deny
+  "*S-1-1-0:(RD)"`, then `toft dataset drop sales.t --dry-run`, then `icacls <the same folder>
+  /remove:d "*S-1-1-0"`. On Linux and macOS `chmod 0` of that folder should do the same (not
+  tried).

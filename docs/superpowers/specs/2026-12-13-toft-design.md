@@ -3953,6 +3953,9 @@ docs.
   own queries the tables' rows are then read once more, to tell which it is; a user's query may
   read any number of tables, so there DuckDB's text says which, by the name toft registered its
   view with, and with any other text the error stays `SQL_ERROR`.
+  Whether a table is there is toft's own look too, on every system the same one: a folder that
+  may not be looked into is `TABLE_UNREADABLE`, never `TABLE_NOT_FOUND`, and a write where a file
+  has the name of the table's folder or of its log's is `TABLE_NOT_WRITTEN`.
   A log's file that can't be opened is told in the same way. Of an older version, `@N`, whose log
   entries are there, a damaged one is `TABLE_UNREADABLE`, and only one that is gone is
   `TABLE_VERSION_NOT_FOUND`.

@@ -24,7 +24,7 @@ from urllib.parse import unquote
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.paths import held_open
 from toft.core.scoped_paths import ReadOnlyPath
-from toft_dataset.refs import DELTA_LOG, Located
+from toft_dataset.refs import DELTA_LOG, MAKE_READABLE, Located, is_there, log_denied
 
 UNREADABLE = "TABLE_UNREADABLE"
 _OLDER = (
@@ -76,8 +76,7 @@ _DENIED = _Fault(
     ErrorCategory.PERMISSION,
     "can't be opened: you may not read it",
     "can't be opened: you may not read them",
-    "Make the files in the table's folder readable to you, then run it again: toft storage show "
-    "{scope} gives the lake's folder.",
+    MAKE_READABLE,
 )
 _WORST_FIRST = (_MISSING, _RESIZED, _DAMAGED, _LOCKED, _DENIED)
 
@@ -112,15 +111,15 @@ def why_unread(found: Located, table: Any, exc: BaseException) -> HandlerError:
     """The error for a read of the opened version that `exc` ended. What no look at the files
     explains is told by the exception's type: a damaged page, or what is over by now."""
     name, kind = found.ref.name, type(exc).__name__
-    if not (found.path / DELTA_LOG).is_dir():
-        return HandlerError(
-            ErrorCategory.CONFLICT,
-            "TABLE_GONE",
-            f"{name} was dropped while it was read",
-            "Bring it back with toft dataset restore TRASH_ID (toft storage trash-list shows the "
-            "dropped tables), then read it again.",
-        )
     try:
+        if not is_there(found):
+            return HandlerError(
+                ErrorCategory.CONFLICT,
+                "TABLE_GONE",
+                f"{name} was dropped while it was read",
+                "Bring it back with toft dataset restore TRASH_ID (toft storage trash-list shows "
+                "the dropped tables), then read it again.",
+            )
         refuse_lost_files(found, table)
     except HandlerError as known:
         return known
@@ -150,12 +149,12 @@ def why_unopened(found: Located, exc: BaseException) -> HandlerError:
     """The error for a Delta log that `exc` kept from being read."""
     name, kind = found.ref.name, type(exc).__name__
     faults = set(_log_faults(found))
-    for fault in (_LOCKED, _DENIED):
-        if fault in faults:
-            hint = fault.hint.format(name=name, scope=found.scope)
-            return HandlerError(
-                fault.category, UNREADABLE, f"the Delta log of {name} {fault.one}", hint
-            )
+    if _LOCKED in faults:
+        return HandlerError(
+            _LOCKED.category, UNREADABLE, f"the Delta log of {name} {_LOCKED.one}", _LOCKED.hint
+        )
+    if _DENIED in faults:
+        return log_denied(found)
     return HandlerError(
         ErrorCategory.EXTERNAL,
         UNREADABLE,

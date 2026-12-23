@@ -1,18 +1,19 @@
 """Lake tables whose files were changed outside toft, or that another program keeps: each
 operation that reads them says what is wrong, for its own cause, and nothing of the file.
 
-`FILES` and `LOGS` are the kinds of damage, and what each is answered with; `READS` and
-`OF_THE_LOG` are the operations. Each kind is tried in every one of them, on one table."""
+`FILES` and `LOGS` are the kinds of damage, and what each is answered with; `READS`,
+`OF_THE_LOG` and `OF_NO_FILE` are the operations. Each kind is tried in every one of them, on
+one table."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -159,8 +160,8 @@ def a_part_locked(path: Path) -> Undo:
     return holder.close
 
 
-def denied(path: Path) -> Undo:
-    """`path` as a file or folder this user may not read."""
+def denied(path: Path, rights: str = "(RD)") -> Undo:
+    """`path` as a file or folder this user may not read. `rights`: what Windows denies."""
     if sys.platform != "win32":
         mode = path.stat().st_mode
         path.chmod(0)
@@ -169,8 +170,21 @@ def denied(path: Path) -> Undo:
     def icacls(*args: str) -> None:
         subprocess.run(["icacls", str(path), *args], check=True, capture_output=True)
 
-    icacls("/deny", "*S-1-1-0:(RD)")
-    return lambda: icacls("/remove:d", "*S-1-1-0")
+    def undo() -> None:
+        icacls("/remove:d", "*S-1-1-0")
+
+    icacls("/deny", f"*S-1-1-0:{rights}")
+    if path.is_dir():
+        with contextlib.suppress(PermissionError):
+            os.listdir(path)
+            undo()
+            pytest.skip("this user may list every folder, as an administrator's backup may")
+    return undo
+
+
+def table_denied(folder: Path) -> Undo:
+    """The table's folder, which this user may not look into: not even whether a log is there."""
+    return denied(folder, "(OI)(CI)(RD,RA)")
 
 
 FILES: dict[str, tuple[Damage, Answer] | tuple[Damage, Answer, pytest.MarkDecorator]] = {
@@ -216,6 +230,7 @@ LOGS: dict[str, tuple[Damage, Answer] | tuple[Damage, Answer, pytest.MarkDecorat
     "the log locked": (lambda folder: held(folder / "_delta_log"), LOCKED, WINDOWS),
     "an entry not yours": (lambda folder: denied(entry(folder)), DENIED, NOT_ROOT),
     "the log not yours": (lambda folder: denied(folder / "_delta_log"), DENIED, NOT_ROOT),
+    "the table not yours": (table_denied, DENIED, NOT_ROOT),
 }
 
 
@@ -271,6 +286,12 @@ OF_THE_LOG = READS | {
     "overwrite": lambda s: write(s, "sales.t", rows(1), mode="overwrite"),
     "dry run": lambda s: write(s, "sales.t", rows(1), dry_run=True),
 }
+OF_NO_FILE: dict[str, Callable[[Session], Any]] = {
+    "annotate": by_name("annotate", note="ours"),
+    "tables": lambda s: s.dispatch("dataset.tables"),
+    "inspect_tables": lambda s: s.dispatch("dataset.inspect_tables", lake="sales"),
+    "doctor": lambda s: s.dispatch("dataset.doctor", deep=True),
+}
 
 
 @pytest.fixture
@@ -288,7 +309,7 @@ def one_file(s: Session, capfd: pytest.CaptureFixture[str]) -> Iterator[Session]
     assert kept and [p for p in kept if MARK.encode() in p.read_bytes()] == []
 
 
-@contextmanager
+@contextlib.contextmanager
 def damaged(damage: Damage, path: Path) -> Iterator[None]:
     undo = damage(path)
     try:
@@ -321,6 +342,8 @@ def test_what_reads_a_damaged_file_says_what_is_wrong(one_file, damage, answer):
         says("a merge's contract", merge(s), answer, folder)
         ok(contract(s, "sales.t", clear=True))
         # what reads no data file goes on, and nothing above made a version
+        for go_on in OF_NO_FILE.values():
+            ok(go_on(s))
         assert shown(s, "sales.t")["version"] == 0
         assert ok(write(s, "sales.t", rows(1))).report["version"] == 1
         assert ok(write(s, "sales.t", rows(2), mode="overwrite")).report["version"] == 2
@@ -335,7 +358,12 @@ def test_what_reads_a_damaged_log_says_what_is_wrong(one_file, damage, answer):
     with damaged(damage, folder / "t"):
         for name, read in OF_THE_LOG.items():
             says(name, read(s), answer, folder)
+        for name, go_on in OF_NO_FILE.items():
+            assert {e.code for e in go_on(s).errors} <= {"TABLE_UNREADABLE"}, name
         assert ok(s.dispatch("dataset.fetch_all", table="sales.good")).value.num_rows == 1000
+        good = ok(s.dispatch("dataset.fetch_all", sql="SELECT count(*) AS n FROM sales.good"))
+        (skipped,) = good.warnings
+        assert skipped.code == "TABLE_SKIPPED" and "sales.t cannot be read" in skipped.message
     assert not list((folder / "t" / "_delta_log").glob(f"{3:020}.json"))
 
 
@@ -472,15 +500,50 @@ def test_a_table_with_a_feature_toft_cannot_read_says_so(s):
         assert "a feature of Delta that toft can't read" in e.message
 
 
-def test_a_file_where_the_log_should_be_is_no_bug_of_toft(s):
-    folder = lake_folder(s) / "t"
-    folder.mkdir()
-    (folder / "_delta_log").write_text(MARK, encoding="utf-8")
-    for mode in ("append", "overwrite"):
-        e = error(write(s, "sales.t", orders(1), mode=mode))
-        assert (e.code, e.category) == ("TABLE_NOT_WRITTEN", ErrorCategory.EXTERNAL)
-        assert "toft storage show work/sales" in e.hint
-    assert (folder / "_delta_log").read_text(encoding="utf-8") == MARK
+WRITES = {name: OF_THE_LOG[name] for name in ("append", "overwrite", "merge", "dry run")}
+
+
+@pytest.mark.parametrize("log", [True, False])
+def test_a_file_in_the_place_of_a_table_is_no_table_and_none_is_made(s, log):
+    """At the name of its folder, or of its log's. The drivers' errors for one differ by system."""
+    ok(write(s, "sales.good", rows(1)))
+    in_the_way = lake_folder(s) / "t"
+    if log:
+        in_the_way.mkdir()
+        in_the_way /= "_delta_log"
+    in_the_way.write_text(MARK, encoding="utf-8")
+    was = in_the_lake(lake_folder(s))
+    for name, read in OF_THE_LOG.items():
+        res = read(s)
+        e = error(res)
+        if name in WRITES:
+            assert (e.code, e.category) == ("TABLE_NOT_WRITTEN", ErrorCategory.EXTERNAL), name
+            place = "Delta log" if log else "folder"
+            assert e.message == f"sales.t was not written: a file has the name of its {place}"
+            assert "toft storage show work/sales" in e.hint
+        else:
+            assert (e.code, e.category) == ("TABLE_NOT_FOUND", ErrorCategory.NOT_FOUND), name
+        assert MARK not in as_json(res)
+    assert in_the_lake(lake_folder(s)) == was
+    assert in_the_way.read_text(encoding="utf-8") == MARK
+
+
+def test_a_log_with_nothing_in_it_is_a_table_of_no_version(s):
+    """A first write that was killed leaves one, and the next write makes the table."""
+    log = lake_folder(s) / "t" / "_delta_log"
+    log.mkdir(parents=True)
+    for name, read in OF_THE_LOG.items():
+        if name not in WRITES:
+            e = error(read(s))
+            assert (e.code, e.category) == ("TABLE_NOT_FOUND", ErrorCategory.NOT_FOUND), name
+    e = error(s.dispatch("dataset.fetch_all", table="sales.t"))
+    assert e.message == "sales.t has no version: its Delta log is empty"
+    assert "write" in e.hint and "backup" in e.hint and "Did you mean" not in e.hint
+    for name, make in WRITES.items():
+        res = ok(make(s))
+        assert res.report["version"] == 0, name
+        for entry_ in log.iterdir():
+            entry_.unlink()
 
 
 # -- files outside the table's folder ---------------------------------------------------------
@@ -561,9 +624,8 @@ def nothing_left(s: Session) -> bool:
     return not [p for p in toft_home().rglob("temp/scopes/*/*") if p.is_file()]
 
 
-@pytest.mark.parametrize("source", [{"table": "sales.t"}, {"sql": "SELECT * FROM sales.t"}])
-def test_a_file_that_goes_while_the_cursor_is_open_ends_it(big, source):
-    first = ok(big.dispatch("dataset.fetch_many", size=1_000_000, **source))
+def test_a_file_that_goes_while_the_cursor_is_open_ends_it(big):
+    first = ok(big.dispatch("dataset.fetch_many", size=1_000_000, table="sales.t"))
     for file in files(big):
         file.unlink()
     e = error(ended(big, first))
@@ -571,6 +633,20 @@ def test_a_file_that_goes_while_the_cursor_is_open_ends_it(big, source):
     assert e.message == "6 data files of sales.t (version 5) are missing"
     assert nothing_left(big)
     drop(big, "sales.t")  # nor is a file still held open, which Windows would not move
+
+
+def test_a_file_that_goes_before_a_query_gets_to_it_ends_its_cursor(big):
+    """A scan of one table may have opened every file by its first batch. The second table's
+    begins once the query is through with the first."""
+    ok(write(big, "sales.last", rows(3)))
+    query = "SELECT id FROM sales.t UNION ALL SELECT id FROM sales.last"
+    first = ok(big.dispatch("dataset.fetch_many", size=1_000_000, sql=query))
+    files(big, "last")[0].unlink()
+    e = error(ended(big, first))
+    assert (e.code, e.category) == ("TABLE_UNREADABLE", ErrorCategory.EXTERNAL)
+    assert e.message == "1 data file of sales.last (version 0) is missing"
+    assert nothing_left(big)
+    drop(big, "sales.last")
 
 
 def test_a_table_dropped_while_the_cursor_is_open_ends_it(big):

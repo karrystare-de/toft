@@ -195,6 +195,11 @@ toft dataset fetch-all sales.orders@2        # an older one may still be whole
   lacks reads as null, as Delta has it. A log whose newest entries are gone reads as the version
   before them. toft keeps no checksum: keep a backup.
 - **`TABLE_GONE`** is a table that was dropped while a cursor read it.
+- **A file with the name of the table's folder, or of its `_delta_log`,** is no table: a read is
+  `TABLE_NOT_FOUND`, and a write `TABLE_NOT_WRITTEN`, which says to move the file away.
+- **An empty `_delta_log`** is what a first write leaves that was killed: a read is
+  `TABLE_NOT_FOUND` and says so, and the next write makes the table, at version 0. If the table
+  had rows, put its folder back from a backup before you write to it.
 - **A feature toft can't read** (deletion vectors, column mapping), which another tool turned on,
   is `TABLE_UNREADABLE` too, and says so.
 
