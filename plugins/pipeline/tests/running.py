@@ -270,7 +270,7 @@ def _raw(args: RawArgs, inputs: tuple[Input, ...], kinds: Any) -> Compiled:
     text = args.sql
     for n, given in enumerate(inputs):
         text = text.replace(f"{{{n}}}", given.view)
-    return Compiled(text)
+    return Compiled(text, scalars=tuple(name for name in kinds if f"${name}" in text))
 
 
 def _stacked(args: NoArgs, inputs: tuple[Input, ...], kinds: Any) -> Compiled:

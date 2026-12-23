@@ -56,16 +56,14 @@ class ShowParams(Params):
     rev: int | None = _rev()
     limit: int = field(
         default=SHOWN_REVISIONS,
-        metadata={"help": f"List at most this many revisions (default {SHOWN_REVISIONS})."},
+        metadata={"help": "List at most this many revisions."},
     )
 
 
 @dataclass(frozen=True, kw_only=True)
 class RunsParams(Params):
     name: str = _name()
-    limit: int = field(
-        default=SHOWN_RUNS, metadata={"help": f"At most this many (default {SHOWN_RUNS})."}
-    )
+    limit: int = field(default=SHOWN_RUNS, metadata={"help": "List at most this many."})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -89,7 +87,7 @@ class DiffParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class RenameParams(Params):
-    name: str = _name()
+    name: str = _name("The pipeline to rename: one of this level's own.")
     to: str = field(metadata={"help": "Its new name.", "positional": True})
 
 
