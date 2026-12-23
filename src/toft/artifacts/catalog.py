@@ -712,6 +712,14 @@ class ArtifactCatalog(IndexedCatalog):
     def links_to(self, target: str) -> list[LinkRow]:
         return self._links("target = ?", (target,))
 
+    def link_count(self, artifact_id: str) -> int:
+        """How many links there are from the artifact, or to what this id says."""
+        ends = ("source_id", "target")
+        each = " + ".join(f"(SELECT count(*) FROM links WHERE {end} = ?)" for end in ends)
+        found = self.one(f"SELECT {each} AS n", (artifact_id, artifact_id))
+        assert found is not None  # it counts
+        return int(found["n"])
+
     def links_of_type(self, type_: str, source_ids: Collection[str]) -> list[LinkRow]:
         """The links of one type from any of these artifacts."""
         where = "type = ? AND source_id IN (SELECT value FROM json_each(?))"

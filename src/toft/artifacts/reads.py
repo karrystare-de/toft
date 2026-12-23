@@ -290,7 +290,7 @@ def wide(levels: Levels, found: Found) -> Report:
         "read_only": found.personal,
         "classification": found.row.classification,
         "module": found.row.module,
-        "links": len(links_of(levels, found.ref, "both")),
+        "links": link_count(levels, found.ref),
         "broken": any(is_broken(levels, as_seen(k.target, at.personal)) for k in away),
         "created_at": found.row.created_at,
         "updated_at": found.row.updated_at,
@@ -533,6 +533,14 @@ def links_of(levels: Levels, ref: str, direction: str) -> list[Seen]:
         if mine and levels.own is not None:  # the tenant's own links to it
             found += [Seen("<-", x, x.source_id) for x in levels.own.links_to(ref)]
     return found
+
+
+def link_count(levels: Levels, ref: str) -> int:
+    """How many `links_of` gives in both directions, with none of them read."""
+    at = levels.where(ref)
+    assert at.catalog is not None  # the artifact was read from it
+    theirs = levels.own.link_count(ref) if at.personal and levels.own is not None else 0
+    return at.catalog.link_count(at.key) + theirs
 
 
 class Names(Read):
