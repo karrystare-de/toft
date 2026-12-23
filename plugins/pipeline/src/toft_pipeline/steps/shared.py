@@ -70,15 +70,14 @@ def refuse_list(arg: str, names: Collection[str], example: str) -> None:
 
 
 def refuse_unknown(
-    arg: str, names: Iterable[str], known: Collection[str] | None, whose: str = ITS_INPUT
+    arg: str, names: Iterable[str] | str, known: Collection[str] | None, whose: str = ITS_INPUT
 ) -> None:
-    """Refuse the first of `names` that is no column of the input `whose` columns are `known`;
-    none when those are not known yet."""
-    for n, name in enumerate(names, 1):
+    """Refuse the first of `names`, or the one name `arg` is, that is no column of the input
+    `whose` columns are `known`; none when those are not known yet."""
+    for n, name in enumerate([names] if isinstance(names, str) else names, 1):
         if known is not None and name not in known:
-            raise refused(
-                f"column {n} of `{arg}` is none of {whose}'s", hint_of(name, known, whose)
-            )
+            where = f"`{arg}`" if isinstance(names, str) else f"column {n} of `{arg}`"
+            raise refused(f"{where} is none of {whose}'s", hint_of(name, known, whose))
 
 
 def hint_of(name: str, known: Collection[str], whose: str = ITS_INPUT) -> str:

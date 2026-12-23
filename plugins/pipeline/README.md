@@ -28,7 +28,7 @@ None yet.
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
 **So far.** The plugin is installed with main and registered in every session: `toft.pipeline`
-has the direct functions and `Pipeline`, with the first three ops, `lake`, `filter` and `write`.
+has the direct functions and `Pipeline`, with the steps below.
 The operations are not made yet, so `p.save()`, `p.run()`, `p.dry_run()` and
 `toft.pipeline.load()` fail with an `AttributeError` until they are.
 
@@ -71,11 +71,198 @@ print(new.to_pydict())
   memory_bytes=N))`, or save a pipeline: a run spills to disk.
 - **An expression has no variables.** Write the value itself: `amount > 1`, not `amount > :least`.
 - **A check** returns its findings and no table: `Rows` with one verdict for each rule, as
-  `toft.dataset.check` gives and shows them. A `relationship` rule, which looks in another table,
-  is refused: here is only the one given.
+  `toft.dataset.check` gives and shows them.
 - **Without a table it is a step,** for a pipeline's list (below). A source and a write always
   are: `toft.pipeline.lake("sales.orders")`. For a table you hold, or want to, call
   `toft.dataset.write` and `toft.dataset.fetch_all`.
+
+**The steps.** Each works in a pipeline and, but for `lake` and `write`, as a direct function; the
+examples are direct functions. They share this table, and `pl` is `toft.pipeline`:
+
+```pycon
+>>> orders = pa.table(
+...     {
+...         "id": [1, 2, 3, 4],
+...         "region": ["north", "south", "north", None],
+...         "status": [" new", "PAID", "", "paid"],
+...         "amount": [10.0, 4.0, None, 6.0],
+...     }
+... )
+```
+
+*Lake tables.*
+
+| Step | Args | What it does |
+|---|---|---|
+| `lake` | `table` | Reads a lake table: `sales.orders`, or `sales.orders@3` for version 3. |
+| `write` | `table`, `mode`, `keys` | Appends its input's rows to a lake table (`mode="append"`), replaces the table with them (`"overwrite"`), or merges them by `keys` (`"merge"`): each takes the place of the table's rows with the same key, or is added. Steps after it take the same rows. |
+
+```pycon
+>>> p = pl.Pipeline(
+...     "big_orders", [pl.lake("sales.orders"), pl.filter("amount > 5"), pl.write("sales.big")]
+... )
+>>> [step.op for step in p.document.steps]
+['lake', 'filter', 'write']
+```
+
+*Columns.* Names are matched as they are written, in their case. Two columns of one step can't
+differ in case alone, as DuckDB and a lake take them for one: a step that would make two is
+refused, and nothing is overwritten that you didn't name.
+
+| Step | Args | What it does |
+|---|---|---|
+| `select` | `columns` | Keeps these columns, in this order. |
+| `drop` | `columns` | Leaves these out. |
+| `rename` | `columns` | Gives columns other names, as `{old: new}`. All change at once, so two may swap theirs. |
+| `reorder` | `columns` | Puts these first; the others follow as they stood. |
+| `map` | `columns`, `keep` | Makes columns from expressions, `{name: expression}`, and leaves out the others but those in `keep`. |
+| `add` | `columns` | Adds columns made from expressions after the others. One that has the name of a column takes its place. An expression reads the input's columns, not another one made in the same step. |
+| `cast` | `columns`, `on_error` | Gives columns another type: `varchar`, `integer`, `bigint`, `double`, `boolean`, `date`, `timestamp` or `decimal(p,s)`. A value that can't be made the type fails the step (`CAST_FAILED`), or is null with `on_error="null"`; the error names the column and never the value. A number with more places than its type has is rounded: `'1.5'` and `2.5` are both 2 as an `integer`. A moment with a time zone is taken in UTC. |
+
+```pycon
+>>> pl.select(orders, ["amount", "id"]).to_pydict()
+{'amount': [10.0, 4.0, None, 6.0], 'id': [1, 2, 3, 4]}
+>>> pl.drop(orders, ["region", "status"]).to_pydict()
+{'id': [1, 2, 3, 4], 'amount': [10.0, 4.0, None, 6.0]}
+>>> pl.rename(orders, {"id": "order_id"}).column_names
+['order_id', 'region', 'status', 'amount']
+>>> pl.reorder(orders, ["amount"]).column_names
+['amount', 'id', 'region', 'status']
+>>> pl.map(orders, {"vat": "amount * 0.2"}, keep=["id"]).to_pydict()
+{'id': [1, 2, 3, 4], 'vat': [2.0, 0.8, None, 1.2000000000000002]}
+>>> pl.add(orders, {"id": "id + 100", "big": "amount > 5"}).select(["id", "big"]).to_pydict()
+{'id': [101, 102, 103, 104], 'big': [True, False, None, True]}
+>>> pl.cast(orders, {"amount": "integer"})["amount"].to_pylist()
+[10, 4, None, 6]
+>>> pl.cast(orders, {"status": "integer"}, on_error="null")["status"].to_pylist()
+[None, None, None, None]
+```
+
+*Cleaning.*
+
+| Step | Args | What it does |
+|---|---|---|
+| `trim` | `columns` | Takes white space off both ends of texts, in these columns or in every text column. White space is what Python's `str.strip` takes: spaces of any kind, tabs and line breaks. The `trim()` of an expression takes plain spaces only. |
+| `blank_to_null` | `columns` | Makes a text that is empty, or white space alone, null. |
+| `fill_null` | `columns` | Puts a value in place of each null, as `{column: value}`. The column keeps its type, so a value it can't hold is refused, whether there is a null or not. |
+| `standardize_case` | `columns`, `case` | Writes texts in `"upper"`, `"lower"` or `"title"` case. A word of a title is letters, digits and apostrophes: `O'Neil` becomes `O'neil`. |
+| `dedupe` | `keys`, `keep`, `order_by` | Keeps one row of those with the same keys: the one that came in first, or with `order_by` the first or the last by those columns. `keep="last"` needs `order_by`. Of rows that tie, `first` takes the one that came in first and `last` the one that came in last. A row with a null in `order_by` stays only when no other has a value. Two nulls are the same key. |
+| `drop_empty_rows` | none | Leaves out the rows in which every column is null or a blank text. |
+
+```pycon
+>>> pl.trim(orders)["status"].to_pylist()
+['new', 'PAID', '', 'paid']
+>>> pl.blank_to_null(orders, ["status"])["status"].to_pylist()
+[' new', 'PAID', None, 'paid']
+>>> pl.fill_null(orders, {"region": "unknown", "amount": 0})["region"].to_pylist()
+['north', 'south', 'north', 'unknown']
+>>> pl.standardize_case(orders, ["status"], "lower")["status"].to_pylist()
+[' new', 'paid', '', 'paid']
+>>> pl.dedupe(orders, ["region"])["id"].to_pylist()
+[1, 2, 4]
+>>> pl.dedupe(orders, ["region"], keep="last", order_by=["id"])["id"].to_pylist()
+[2, 3, 4]
+>>> pl.drop_empty_rows(pa.table({"id": [1, None], "note": [None, " "]})).to_pydict()
+{'id': [1], 'note': [None]}
+```
+
+*Rows.*
+
+| Step | Args | What it does |
+|---|---|---|
+| `filter` | `expr` | Keeps the rows for which the expression is true. A comparison with a null, or with a variable that is null, is not true: `amount > :least` keeps no row when `least` is null. Write `:least == None or amount > :least` to keep them all then. |
+| `sort` | `by`, `descending` | Puts the rows in order; `descending` is one for all, or a list with one for each column. A null comes last either way, and rows that tie stay as they stood. |
+| `limit` | `n` | Keeps the first rows, in the order they come in. |
+| `top_n` | `n`, `by`, `per` | Keeps the rows with the highest values, highest first, of all rows or of each group of `per`. A null is lower than any value, and of rows that tie the one that came in first is kept. |
+| `sample` | `n` or `fraction`, `seed` | Keeps some rows at random, in the order they came in: `n` exactly, or about that `fraction`. The same input and `seed` give the same rows, with one version of DuckDB. |
+
+```pycon
+>>> pl.filter(orders, "region == 'north' and amount > 5")["id"].to_pylist()
+[1]
+>>> pl.sort(orders, ["region", "amount"], descending=[False, True])["id"].to_pylist()
+[1, 3, 2, 4]
+>>> pl.limit(orders, 2)["id"].to_pylist()
+[1, 2]
+>>> pl.top_n(orders, 1, ["amount"], per=["region"])["id"].to_pylist()
+[1, 2, 4]
+>>> pl.sample(orders, n=2, seed=7).num_rows
+2
+```
+
+- **Every step keeps the order of its input's rows,** unless it gives them one of its own. So a
+  `limit` after a `sort` is what it says. A lake table has no order of its own: sort before a
+  `limit` or a `dedupe` that has to pick the same rows each time.
+
+*Combining.*
+
+| Step | Args | What it does |
+|---|---|---|
+| `join` | `on`, `how`, `suffix` | Puts the rows of two inputs side by side where their keys are equal. `on` is `["id"]`, or `{first's name: second's name}`; the keys come out once, under the first's name. `how` is `inner`, `left`, `full`, `semi` (the first input's rows that have a match, once each) or `anti` (those that have none). A column of the second that has the name of one of the first gets `suffix`. |
+| `union` | `by_name` | Puts all inputs under each other. Columns of one name go together, in whatever order and case, and a column an input has not is null there. With `by_name=False` the first goes with the first and so on. |
+| `lookup` | `column`, `mapping` or `key` and `value`, `to`, `on_missing` | Gives each row the value its key has in a `mapping`, or in a second input's columns `key` and `value`. It takes the place of the key, or goes in the column `to`. |
+
+```pycon
+>>> names = pa.table({"region": ["north", "south", "west"], "name": ["Noord", "Zuid", "West"]})
+>>> pl.join(orders, names, ["region"]).select(["id", "region", "name"]).to_pydict()
+{'id': [1, 2, 3], 'region': ['north', 'south', 'north'], 'name': ['Noord', 'Zuid', 'Noord']}
+>>> pl.join(orders, names, ["region"], how="anti")["id"].to_pylist()
+[4]
+>>> pl.union(orders.select(["id"]), pa.table({"ID": [9], "note": ["late"]})).to_pydict()
+{'id': [1, 2, 3, 4, 9], 'note': [None, None, None, None, 'late']}
+>>> pl.lookup(orders, "region", {"north": "N", "south": "S"})["region"].to_pylist()
+['N', 'S', 'N', None]
+>>> pl.lookup(orders, names, column="region", value="name", to="label")["label"].to_pylist()
+['Noord', 'Zuid', 'Noord', None]
+```
+
+- **A join of a key that several rows of both inputs have** gives each pair of them, so a key
+  that is there 1,000 times in both makes a million rows. `dedupe` the side that should have
+  one of each.
+- **A null key equals nothing,** not even another null: such a row has no match in a join, and a
+  lookup gives it null.
+- **Keys are compared as what they are.** A text with a number, or a whole number with a `DOUBLE`,
+  which holds some 15 digits, is refused: `cast` one of them first. A union refuses a column that
+  is text in one input and a number in another. Whole numbers with a `DOUBLE` there make a
+  `DOUBLE`.
+- **A lookup fails on a key it has no entry for:** `LOOKUP_MISSING`, "toft pipeline: a lookup has
+  no entry for a source key". The key is never said. `on_missing="null"` gives such a row null, and
+  a `filter` then shows which they are. A key that is in the second input twice fails too
+  (`LOOKUP_KEY_TWICE`), once a row looks it up.
+
+*Your own SQL.*
+
+| Step | Args | What it does |
+|---|---|---|
+| `sql` | `query` | Runs one `SELECT` in DuckDB's SQL. It reads its input as `input`; several as `input_1`, `input_2`. In a pipeline each has the name of its step too. |
+
+```pycon
+>>> pl.sql(
+...     orders, "select region, sum(amount) as total from input group by all order by all"
+... ).to_pydict()
+{'region': ['north', 'south', None], 'total': [10.0, 4.0, 6.0]}
+```
+
+- **It reads its inputs and nothing else** (see "What a step's SQL can reach"). Anything but one
+  `SELECT` is `READ_ONLY_SQL`. DuckDB reads the query when the step runs, not when the pipeline is
+  saved.
+- **Give each column that is calculated a name:** `count(*) AS orders`. One without is
+  `COLUMN_NOT_NAMED`: DuckDB would call it by its text, with the values written in it, and a
+  column's name goes to run history and to the lake.
+- **It takes no variable yet.** End it with `ORDER BY` when the order of the rows matters.
+
+*Tests of the rows.*
+
+| Step | Args | What it does |
+|---|---|---|
+| `check` | `rules` | Tests its input against rules, as `toft.dataset.check` does, and gives the same verdicts. All of its rules but `relationship`, as a step sees no other table: `join` with `how="anti"` finds the rows with no match. So far it runs as a direct function: a pipeline with a `check` can be saved, and a run of it is `STEP_NOT_RUNNABLE`. |
+
+```pycon
+>>> found = pl.check(
+...     orders, [{"type": "not_null", "column": "region"}, {"type": "row_count", "min": 1}]
+... )
+>>> [(verdict["type"], verdict["passed"], verdict["violations"]) for verdict in found]
+[('not_null', False, 1), ('row_count', True, 0)]
+```
 
 **Building a pipeline.** There are three ways, and they make the same document:
 
@@ -315,12 +502,6 @@ kept, its run gives this report:
 }
 ```
 
-| Op | Args | What it does |
-|---|---|---|
-| `lake` | `table` | Reads a lake table: `sales.orders`, or `sales.orders@3` for version 3. |
-| `filter` | `expr` | Keeps the rows for which the expression is true. |
-| `write` | `table`, `mode`, `keys` | Appends its input's rows to a lake table (`mode="append"`), replaces the table with them (`"overwrite"`), or merges them by `keys` (`"merge"`): each takes the place of the table's rows with the same key, or is added. Steps after it take the same rows. |
-
 - **Each step's rows are a file,** `<step id>.parquet`, in a temp scope the run gets and gives
   back. Memory holds a step's file name, columns, row count and level, never its rows.
 - **The report.** A variable's value is never in it.
@@ -371,7 +552,8 @@ kept, its run gives this report:
 **What a step's SQL can reach.** Each step's SELECT runs on a DuckDB of its own, in memory, with
 the sandbox that `dataset.fetch_all(sql=...)` has: it loads no extension, attaches no database
 and changes no setting, and the SQL is read as exactly one SELECT. It sees the inputs the step
-declares, each as a view named for its step, and no other step's rows: not by a name, and not by
+declares, each as a view named for its step and, by its place, as `input` or `input_1`,
+`input_2`; and no other step's rows: not by a name, and not by
 a file, since DuckDB opens only the inputs' files and the step's own. So the level that comes
 from the declared inputs is right for free SQL too.
 
@@ -392,6 +574,12 @@ don't compress: those that do hold less, and say little. Each line is three runs
   they need; at 20,000 there is no room to spare.
 - **Fewer `threads` need less.** Rows of 10,000 characters failed at 512 MiB with four threads,
   and passed with one.
+- **What a step takes,** measured on 5,000,000 rows of six columns (a file of 154 MiB) on the same
+  machine: `select`, `filter`, `add`, `cast`, `union` and `sql` with a `group by` 0.5 to 3 s;
+  `trim` and `blank_to_null` 7 s for one column of text; `dedupe`, `sort`, `join` and `lookup`
+  3 to 5 s, and `top_n` for each of a million groups 7 s. The most memory was a full join's, 1.0
+  GiB. With a limit of 512 MiB they spill to the run's temp folder, and hold under 600 MiB: a sort
+  took 8 s so, and a join 10 s.
 - **When it isn't enough** the step fails with `SQL_ERROR` and a hint to read fewer or narrower
   columns, to raise `memory_bytes` or to lower `threads`.
 - **Reads and writes don't use DuckDB**, so `memory_bytes` doesn't cap them. A lake read scans
@@ -420,7 +608,13 @@ with none can be saved, and not run yet, and so can one of a kind the runner doe
 
 The docstring of its `Params` class is the op's help. In a direct function its inputs' views are
 called `input`, or `input_1`, `input_2` when it takes several; in a run, by their steps' ids. So a
-SELECT takes a view's name from what it is given, never a fixed one.
+SELECT takes a view's name from what it is given, never a fixed one. Each column it makes has a
+name that stands in its SQL or in an input (`COLUMN_NOT_NAMED`).
+
+The ops of this package are in `toft_pipeline.steps`, a module for each group. `steps/shared.py`
+has what a new one needs: `sql_op`, which refuses a wrong column with the same words when a
+pipeline is saved, in a run and in a direct function; `Parts`, for expressions and for errors of
+its own; and `numbered`, which keeps the rows in order through a join, a group or a sort.
 
 `toft_pipeline.ops.child_call` makes a source's or a write's whole call from that: with the file
 its rows go to or come from, their level, and what a dry run changes. The run dispatches what it

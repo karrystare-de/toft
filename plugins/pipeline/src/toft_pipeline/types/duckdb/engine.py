@@ -188,23 +188,20 @@ def _refuse_made_up_names(con: Stoppable[Any], sql: str, made: Iterable[str]) ->
     """COLUMN_NOT_NAMED for a column whose name is neither in the SQL nor an input's: DuckDB calls
     `status || 'x'` by its text, and a PIVOT's columns by the rows' values, and a column's name
     goes where no value may, to run history and a lake."""
-    odd = {place: name.casefold() for place, name in enumerate(made, 1)}
-    _, held = ran(con, "SELECT data_type, column_name FROM duckdb_columns() WHERE NOT internal")
-    theirs = {name.casefold() for _, name in held}
-    odd = {place: name for place, name in odd.items() if name not in theirs}
-    if odd:
-        written = names_written(con, sql)
-        odd = {place: name for place, name in odd.items() if name not in written}
-    if odd:
-        fields = con.run(
-            lambda db: {f for kind in {kind for kind, _ in held} for f in _fields(db.type(kind))}
-        )
-        odd = {place: name for place, name in odd.items() if name not in fields}
+    names = [name.casefold() for name in made]
+    _, held = ran(con, "SELECT column_name, data_type FROM duckdb_columns() WHERE NOT internal")
+    known = {name.casefold() for name, _ in held}
+    if not known.issuperset(names):
+        known |= names_written(con, sql)
+    if not known.issuperset(names):
+        kinds = {kind for _, kind in held}
+        known |= con.run(lambda db: {name for kind in kinds for name in _fields(db.type(kind))})
+    odd = [place for place, name in enumerate(names, 1) if name not in known]
     if odd:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "COLUMN_NOT_NAMED",
-            f"column {min(odd)} of the {len(list(made))} it makes has no name of its own",
+            f"column {odd[0]} of the {len(names)} it makes has no name of its own",
             "Give each column that is calculated a name: SELECT count(*) AS orders. A table "
             "function's columns are named one by one, not with *.",
         )

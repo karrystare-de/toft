@@ -145,6 +145,17 @@ def test_cast_of_a_value_that_does_not_go(lakes, type_, bad):
     assert got.column("n").to_pylist() == [1, 2, 3]
 
 
+def test_cast_takes_a_moment_with_a_time_zone_in_utc(lakes):
+    at = dt.datetime(2026, 3, 1, 23, 30, tzinfo=dt.timezone(dt.timedelta(hours=-5)))
+    table = pa.table({"at": pa.array([at, None], pa.timestamp("us", tz="America/New_York"))})
+    assert same(lakes, table, "cast", columns={"at": "date"})["at"].to_pylist() == [
+        dt.date(2026, 3, 2),
+        None,
+    ]
+    moment = same(lakes, table, "cast", columns={"at": "timestamp"})["at"].to_pylist()[0]
+    assert moment == dt.datetime(2026, 3, 2, 4, 30)
+
+
 def test_cast_of_a_type_that_never_goes_names_the_column(lakes):
     table = pa.table({"day": [dt.date(2026, 3, 1)]})
     for on_error in ("error", "null"):

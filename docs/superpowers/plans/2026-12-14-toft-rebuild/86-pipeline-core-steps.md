@@ -15,13 +15,13 @@ limits", "Quality rules", "SQL"
 
 ## Acceptance criteria
 
-- [ ] Column steps (`select`, `drop`, `rename`, `map` and `add`, `cast`, `reorder`), cleaning
+- [x] Column steps (`select`, `drop`, `rename`, `map` and `add`, `cast`, `reorder`), cleaning
       steps (`trim`, `blank_to_null`, `fill_null`, `standardize_case`, `dedupe(keys,
       keep="first"|"last", order_by)`, `drop_empty_rows`) and row steps (`filter`, `sort`,
       `limit`, `top_n(n, by, per)`, `sample`) are each tested on a small Arrow table against
       exact output rows, as a saved step and as a direct function; `dedupe` with
       `keep="last"` and no `order_by` is refused with a hint.
-- [ ] `join(on, how=inner|left|full|anti|semi)` takes two inputs, `union(by_name=True)` any
+- [x] `join(on, how=inner|left|full|anti|semi)` takes two inputs, `union(by_name=True)` any
       number, and `lookup(column, mapping or table, on_missing="error"|"null")` fails the run
       on a missing key with "toft pipeline: a lookup has no entry for a source key", never the
       key's value.
@@ -29,10 +29,10 @@ limits", "Quality rules", "SQL"
       Parquet with a DuckDB of the step's, in the run's process, with no child and no dataset call;
       an error-level failure stops the run with `CHECK_FAILED` and the verdicts, and the same
       rules on the same rows give the same verdicts as `dataset.check`.
-- [ ] `sql("select ... from input")` sees its inputs as views named by step id and allows
+- [x] `sql("select ... from input")` sees its inputs as views named by step id and allows
       exactly one `SELECT`, through `toft.core.sql` (`single_select`, `sandbox_statements`,
       `sql_error`, none copied); anything else is refused with `READ_ONLY_SQL`.
-- [ ] A join of a `confidential` lake table with an `internal` one, written to an `internal`
+- [x] A join of a `confidential` lake table with an `internal` one, written to an `internal`
       lake, is refused with `CLASSIFICATION_BLOCKED`.
 - [ ] The plugin's README lists the steps with an example each, and this ticket's status in
       the plan is updated.
@@ -55,6 +55,7 @@ limits", "Quality rules", "SQL"
 - 2026-12-22, from ticket 81's review: say which way `rename` maps, `{old: new}` or
   `{new: old}`, in its docstring, the README and a test. The design doesn't, and either
   reads as right.
+  - Built as `{old: new}`; all names change at once, so two may be swapped.
 - 2026-12-23, from ticket 83's review:
   - **The `sql` step's level.** It is its declared inputs' strictest, as for any step: the
     step's DuckDB has a view for each of them and opens no other step's file
@@ -64,3 +65,5 @@ limits", "Quality rules", "SQL"
     every row, so the filter keeps none and the run succeeds. A variable that is null in the
     document is meant to be given when it runs: say so when it is not, or say in the README what
     comes of it.
+  - Built: the `sql` step has that test, and `test_steps_levels.py` tests the level of every step.
+    The README's `filter` says what a null variable does, and how to keep the rows then.

@@ -6154,15 +6154,33 @@ Every step is also a direct function.
 | Columns | `select`, `drop`, `rename`, `map`/`add` (expressions), `cast`, `reorder` |
 | Cleaning | `trim` (all text or named columns), `blank_to_null`, `fill_null`, `standardize_case`, `dedupe(keys, keep="first"\|"last", order_by)`, `drop_empty_rows` |
 | Rows | `filter(expr)`, `sort`, `limit`, `top_n(n, by, per=keys)`, `sample` |
-| Combining | `join(left, right, on, how=inner\|left\|full\|anti\|semi)`, `union(by_name=True)`, `lookup(column, table or inline mapping, on_missing=error\|null)` |
+| Combining | `join(left, right, on, how=inner\|left\|full\|anti\|semi)`, `union(by_name=True)`, `lookup(column, mapping, on_missing=error\|null)`, or `lookup(input, table, column=..., key=..., value=...)` with a second input to look in |
 | Shape | `group_by(keys).agg(...)` with `rollup=True` / `cube=True` / `grouping_sets=[...]` and a `level` column, `pivot`, `unpivot`, `explode(list column)` |
 | Analytics | `window` with `row_number`, `rank`, `dense_rank`, `lag`/`lead`, `first`/`last`, cumulative `sum`/`count`/`min`/`max`/`product`, moving average; `ratio_to_total(col, per)`; `pct_change(col, order_by, per)`; geometric mean (`geomean`), compound growth (`cagr`) |
 | JSON | `json_flatten(col, prefix)`, `json_explode(col, path)` |
 | XML | `xml_get(col, path)`, `xml_explode(col, path, fields)`: parsed in Python with `defusedxml`; paths are an XPath subset (element steps, `//`, `@attr`, `text()`) |
-| Escape hatch | `sql("select ... from input")`; inputs are visible as views by step id; only one `SELECT` statement is allowed, using the old statement-type check (`toft.core.sql`) |
-| Checks | the ten rules (see "Quality rules"), each `level="error"\|"warn"` (an error stops the run); they are compiled by `toft.core.rules` and run on the step's Parquet with the run's DuckDB, in the run's process (main or the pipeline's runtime), with no dataset call |
+| Escape hatch | `sql("select ... from input")`; inputs are visible as views by step id, and as `input`, or `input_1`, `input_2` when there are several; only one `SELECT` statement is allowed, using the old statement-type check (`toft.core.sql`) |
+| Checks | the rules of "Quality rules" but `relationship`, which reads another table, each `level="error"\|"warn"` (an error stops the run); they are compiled by `toft.core.rules` and run on the step's Parquet with the run's DuckDB, in the run's process (main or the pipeline's runtime), with no dataset call |
 | Slices and variables | `slice(name, from_=step or table, where=expr, columns=[...], offset=, length=, distinct=True)`: an operation that cuts rows and columns out of its input and **stores the result under `name`, not in the step chain**. One column gives a variable: a distinct list (the usual case, for example the customer ids touched today) or a scalar. Later steps use it as `filter("id in :ids")`, or `:ids` in a `sql` step. A list compiles to a subquery over its Parquet file, and a scalar to a bound parameter. Several columns give a temporary table, visible by `name` to later `sql`, `join` and `lookup` steps for the rest of the run. `var(name, value)` sets a constant. Any variable can be overridden with `p.run(name=value)` |
 | Writes | `write(table, mode=append\|overwrite\|merge, keys=...)` through `dataset.write`; `merge` is a Delta upsert by keys |
+
+**Settled when it was built *(ticket 86, calls)*.** The plugin's README has each step's args and an
+example.
+- **`rename` maps `{old: new}`,** all at once, so two columns may swap names.
+- **Every step keeps its input's order** unless it gives one of its own, and of rows that tie the
+  one that came in first is first. DuckDB keeps an order through a scan and a projection only, so
+  a join, a `dedupe` or a sort numbers the rows and puts them in order again. `sample` picks by a
+  hash of that number, as DuckDB's own samples differ from run to run on several threads.
+- **What DuckDB would settle by a cast is refused:** a join, a lookup or a union of a text with a
+  number, and a join of a whole number with a DOUBLE.
+- **A name is never made twice or made up.** A step that would make two columns of one name, in any
+  case, is refused as the pipeline is saved where its columns are known. A column that is
+  calculated has a name somebody wrote (`COLUMN_NOT_NAMED`): DuckDB calls `status || 'x'` by its
+  text, and a PIVOT's columns by the rows' values, and names go to run history and to a lake.
+- **A lookup's null key gives null.** A key that is in the table twice fails, as one that is
+  missing does; neither error says the key.
+- **DuckDB reads a `sql` step's text when it runs.** Main saves a pipeline without DuckDB, so there
+  only a blank text is refused.
 
 ### Execution
 
@@ -6348,7 +6366,7 @@ can, otherwise in their own runtime.
 - **An op and an operation may share a name** (`rename`): called with a param that only the
   operation has, or with nothing when that needs nothing, it is the operation, and else the op.
 - **A check's findings are `Rows`,** as `dataset.check` gives its verdicts. A `relationship` rule
-  is refused: there is no lake to find its other table in.
+  is refused, in a pipeline too *(ticket 86)*: a step sees no table but its input.
 - **Its DuckDB takes the session's `PipelineConfig`,** which the session gives the plugin's face
   (`Facade.module_config`).
 

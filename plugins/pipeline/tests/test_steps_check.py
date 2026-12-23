@@ -14,6 +14,7 @@ import pytest
 from toft.core.errors import HandlerError
 
 from .conftest import ok
+from .running import run_over
 from .stepping import SECRET, pipeline_with, refusal
 
 ROWS = pa.table(
@@ -200,3 +201,11 @@ def test_a_sql_rule_reads_its_input_alone(lakes, tmp_path):
         with pytest.raises(HandlerError) as e:
             lakes.pipeline.check(ROWS, [{"type": "sql", "sql": sql}])
         assert "rule 1 (sql)" in e.value.message and SECRET not in e.value.message + e.value.hint
+
+
+def test_a_pipeline_with_a_check_is_refused_until_a_run_can_do_it(lakes):
+    """Refused by its name before a row is read, and never passed over."""
+    rules = [{"type": "not_null", "column": "id"}]
+    error = refusal(lambda: run_over(lakes, ROWS, ("check", {"rules": rules})))
+    assert error.code == "STEP_NOT_RUNNABLE" and error.hint
+    assert error.message.startswith("step `over` (check): this toft can save a pipeline with")

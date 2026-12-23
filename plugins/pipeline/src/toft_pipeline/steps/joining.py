@@ -339,10 +339,10 @@ def _looked_up(args: LookupArgs, inputs: tuple[Columns, ...]) -> Columns:
     if (len(inputs) == 2) == (args.mapping is not None):
         both = "a `mapping` and a second input" if args.mapping is not None else "no second input"
         raise refused(f"it has {both} to look in", _LOOK_IN)
-    refuse_unknown("column", [args.column], known, _LEFT)
+    refuse_unknown("column", args.column, known, _LEFT)
     if args.value is not None:
-        refuse_unknown("key", [args.key or args.column], table, _RIGHT)
-        refuse_unknown("value", [args.value], table, _RIGHT)
+        refuse_unknown("key", args.key or args.column, table, _RIGHT)
+        refuse_unknown("value", args.value, table, _RIGHT)
     if known is None:
         return None
     to = args.to or args.column

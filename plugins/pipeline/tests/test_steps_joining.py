@@ -401,13 +401,13 @@ def test_a_mapping_of_many_entries(lakes):
         (
             1,
             {"column": "c", "mapping": MAPPING},
-            "column 1 of `column` is none of the first input's",
+            "`column` is none of the first input's",
         ),
-        (2, {"column": "cc", "value": "name"}, "column 1 of `key` is none of the second input's"),
+        (2, {"column": "cc", "value": "name"}, "`key` is none of the second input's"),
         (
             2,
             {"column": "cc", "key": "code", "value": "nme"},
-            "column 1 of `value` is none of the second input's",
+            "`value` is none of the second input's",
         ),
         (
             1,
