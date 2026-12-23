@@ -1,15 +1,22 @@
 """Ctrl-C while DuckDB works for dataset: an SQL fetch, and a write's contract. DuckDB's own
-answer to it comes between two of its tasks, which for these queries is minutes away."""
+answer to it comes between two of its tasks, which for these queries is minutes away. And
+while deltalake merges, which answers it when it is done."""
 
 from __future__ import annotations
 
+import sys
 import threading
+from typing import Any
 
+import deltalake
+import duckdb
+import pyarrow as pa
 import pytest
 
 from toft.testing import ctrl_c
+from toft_dataset.types.delta import commits
 
-from .conftest import contract, ok, orders, read, write
+from .conftest import contract, ok, orders, read, shown, table_locks, with_ids, write
 
 FOREVER = "SELECT count(DISTINCT md5(i::VARCHAR)) AS n FROM range(3000000000) t(i)"
 A_WHILE = 1.0  # seconds: any moment will do, and by then the query runs
@@ -45,3 +52,162 @@ def test_ctrl_c_stops_a_write_s_contract_and_nothing_is_written(t, presses):
     assert (run["operation"], run["status"]) == ("dataset.write", "cancelled")
     ok(contract(t, clear=True))
     assert ok(read(t, "sales.orders")).value.num_rows == 2
+
+
+def test_ctrl_c_in_deltalake_s_first_import_breaks_no_later_call(t, monkeypatch):
+    """Python drops the package then, but keeps the parts it had: imported again, the package
+    has no `exceptions`."""
+    monkeypatch.delitem(sys.modules, "deltalake")
+    got = ok(t.dispatch("dataset.fetch_all", sql="SELECT count(*) AS n FROM sales.orders"))
+    assert got.value.to_pylist() == [{"n": 2}]
+
+
+class Seen:
+    """A DuckDB object, and the threads it is used on."""
+
+    def __init__(self, own: Any, used: dict[str, set[str]]) -> None:
+        self._own, self._used = own, used
+
+    def __getattr__(self, name: str) -> Any:
+        self._used.setdefault(threading.current_thread().name, set()).add(name)
+        got = getattr(self._own, name)
+        if not callable(got):
+            return got
+
+        def call(*args: Any, **kwargs: Any) -> Any:
+            made = got(*args, **kwargs)
+            return Seen(made, self._used) if type(made).__module__.endswith("duckdb") else made
+
+        return call
+
+
+def test_nothing_of_duckdb_s_runs_on_the_main_thread(t, monkeypatch):
+    """It runs Python there and drops what is raised in it: a Ctrl-C would be lost."""
+    used: dict[str, set[str]] = {}
+    real = duckdb.connect
+
+    def connect(*args: Any, **kwargs: Any) -> Any:
+        used.setdefault(threading.current_thread().name, set()).add("connect")
+        return Seen(real(*args, **kwargs), used)
+
+    monkeypatch.setattr(duckdb, "connect", connect)
+    rules = [
+        {"type": "unique", "columns": ["id"]},
+        {"type": "sql", "sql": "SELECT * FROM data WHERE id < 0"},
+        {"type": "relationship", "column": "id", "to": "sales.orders", "to_column": "id"},
+    ]
+    ok(contract(t, rules=rules))
+    ok(write(t, "sales.orders", with_ids(2), mode="merge", keys=["id"]))
+    ok(t.dispatch("dataset.check", table="sales.orders"))
+    ok(t.dispatch("dataset.stats", table="sales.orders"))
+    ok(t.dispatch("dataset.reconcile", left="sales.orders", right="sales.orders", keys=["id"]))
+    ok(t.dispatch("dataset.fetch_all", sql="SELECT count(*) AS n FROM sales.orders"))
+    assert {"connect", "execute", "register", "fetchall", "sql", "close"} <= used["toft-duckdb"]
+    assert set(used) == {"toft-duckdb"}, used
+
+
+def as_deltalake_commits(monkeypatch: Any, stop: type[BaseException], *, done: bool) -> None:
+    """Ctrl-C is raised as deltalake returns from the table, `done` or before it begins."""
+
+    def stopped(real: Any) -> Any:
+        def call(target: Any, *args: Any, **kwargs: Any) -> Any:
+            if isinstance(target, str) and "probe-" in target:  # the columns tried out
+                return real(target, *args, **kwargs)
+            if done:
+                real(target, *args, **kwargs)
+            raise stop
+
+        return call
+
+    for owner, name in (
+        (deltalake, "write_deltalake"),
+        (deltalake.table.TableMerger, "execute"),
+    ):
+        monkeypatch.setattr(owner, name, stopped(getattr(owner, name)))
+
+
+HOW = {"append": {}, "overwrite": {"mode": "overwrite"}, "merge": {"mode": "merge", "keys": ["id"]}}
+
+
+@pytest.mark.parametrize("mode", HOW)
+@pytest.mark.parametrize(
+    ("table", "ruled"), [("sales.orders", True), ("sales.orders", False), ("sales.new", False)]
+)
+def test_a_stopped_write_says_which_version_it_had_committed(
+    t, monkeypatch, capfd, table, mode, ruled
+):
+    """Its run is only cancelled, and to run it again would add an append's rows twice."""
+    if ruled:
+        ok(contract(t, table, rules=[{"type": "not_null", "column": "id"}]))
+    as_deltalake_commits(monkeypatch, KeyboardInterrupt, done=True)
+    with pytest.raises(KeyboardInterrupt):
+        write(t, table, with_ids(5), **HOW[mode])
+    version = 1 if table == "sales.orders" else 0
+    assert shown(t, table)["version"] == version
+    said = f"version {version} of {table} was committed before Ctrl-C was answered"
+    assert said in capfd.readouterr().err
+    (run, *_) = ok(t.dispatch("runs.list", operation="dataset.write", limit=1)).report["runs"]
+    assert run["status"] == "cancelled"
+    assert said in ok(t.dispatch("runs.log", run_id=run["run_id"])).report["log"]
+
+
+@pytest.mark.parametrize("mode", HOW)
+def test_a_stopped_write_that_had_committed_nothing_says_nothing(t, monkeypatch, capfd, mode):
+    """Also when others did meanwhile, and when it is stopped by something else."""
+
+    class Stopped(BaseException):
+        pass
+
+    as_deltalake_commits(monkeypatch, Stopped, done=False)
+    with pytest.raises(Stopped):
+        write(t, "sales.orders", with_ids(5), **HOW[mode])
+    assert "committed" not in capfd.readouterr().err and shown(t)["version"] == 0
+
+
+def test_a_look_that_fails_hides_no_ctrl_c(t, monkeypatch, capfd):
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise OSError("the lake's disk is gone")
+
+    as_deltalake_commits(monkeypatch, KeyboardInterrupt, done=True)
+    monkeypatch.setattr(commits, "made_by", broken)
+    with pytest.raises(KeyboardInterrupt):
+        write(t, "sales.orders", with_ids(5))
+    assert "committed" not in capfd.readouterr().err
+
+
+@pytest.mark.parametrize("presses", [1, 3])
+def test_ctrl_c_in_a_merge_leaves_a_whole_table_that_the_same_merge_completes(
+    t, monkeypatch, presses
+):
+    """The run is recorded as cancelled, though the merge may have gone through: deltalake looks
+    for no Ctrl-C while it merges. It gets no row before Ctrl-C is pressed, so that it can't be
+    done by then."""
+    real = deltalake.DeltaTable.merge
+    begun, pressed = threading.Event(), threading.Event()
+
+    def merging(self: Any, source: Any, *args: Any, **kwargs: Any) -> Any:
+        def rows() -> Any:
+            for batch in source:
+                begun.set()
+                assert pressed.wait(30)
+                yield batch
+
+        given = pa.RecordBatchReader.from_batches(source.schema, rows())
+        return real(self, given, *args, **kwargs)
+
+    def merges() -> bool:
+        if begun.is_set():
+            pressed.set()
+        return begun.is_set()
+
+    monkeypatch.setattr(deltalake.DeltaTable, "merge", merging)
+    how = {"mode": "merge", "keys": ["id"]}
+    with ctrl_c(merges, presses):
+        write(t, "sales.orders", with_ids(*range(1, 20_000)), **how)
+    (run, *_) = ok(t.dispatch("runs.list", limit=1)).report["runs"]
+    assert (run["operation"], run["status"]) == ("dataset.write", "cancelled")
+    assert not (table_locks(t) / "write.lock").exists()
+    assert (shown(t)["version"], shown(t)["rows"]) in ((0, 2), (1, 20_000))
+    ok(write(t, "sales.orders", with_ids(*range(1, 20_000)), **how))
+    ids = ok(read(t, "sales.orders")).value.column("id").to_pylist()
+    assert sorted(ids) == list(range(20_000))

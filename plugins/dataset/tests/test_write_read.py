@@ -426,10 +426,10 @@ def test_unknown_names(s):
     assert error(write(s, "sales.Bad", orders())).code == "INVALID_NAME"
 
 
-def test_merge_not_yet(s):
-    e = error(write(s, "sales.orders", orders(), mode="merge", keys=("id",)))
-    assert (e.code, e.category) == ("MERGE_NOT_YET", ErrorCategory.UNSUPPORTED)
-    assert "append" in e.hint and "overwrite" in e.hint
+def test_a_merge_without_keys_makes_no_table(s):
+    e = error(write(s, "sales.orders", orders(), mode="merge"))
+    assert (e.code, e.category) == ("INVALID_PARAMS", ErrorCategory.INVALID_INPUT)
+    assert "keys" in e.hint and "append" in e.hint
     assert lake_table_artifacts(s) == [] and not (lake_folder(s) / "orders").exists()
 
 
@@ -1151,5 +1151,4 @@ def test_a_write_of_rows_with_no_columns_is_refused_before_delta_sees_it(s):
 
 
 def test_write_keys_take_a_list_from_python(s):
-    e = error(write(s, "sales.orders", orders(), mode="merge", keys=["id"]))
-    assert e.code == "MERGE_NOT_YET"  # past the params check
+    ok(write(s, "sales.orders", orders(), mode="merge", keys=["id"]))

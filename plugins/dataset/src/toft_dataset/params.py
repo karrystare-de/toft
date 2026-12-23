@@ -122,11 +122,16 @@ class WriteParams(Params):
         default="append",
         metadata={
             "help": "append adds the rows; overwrite replaces the table, its columns too "
-            "(older versions stay readable); merge is not built yet."
+            "(older versions stay readable); merge puts each new row in place of the rows with "
+            "the same `keys`, or adds it when there is none."
         },
     )
     keys: tuple[str, ...] = field(
-        default=(), metadata={"help": "The key columns of a merge (merge only)."}
+        default=(),
+        metadata={
+            "help": "The columns that say which rows are the same one (with merge, which needs "
+            "them; e.g. order_id)."
+        },
     )
     dry_run: bool = field(
         default=False,

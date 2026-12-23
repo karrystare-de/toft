@@ -124,6 +124,8 @@ def test_an_interrupted_run_keeps_a_result_contract_like_any_run(d, history):
     assert (result.run_id, result.operation, result.status) == (top, "probe.call", Status.FAILED)
     (error,) = result.errors
     assert error.code == "INTERRUPTED" and OLD in error.message
+    # it may have written: an append that is run again adds its rows twice
+    assert error.hint.index("look at what it wrote") < error.hint.index("run it again")
     assert error.hint and "run it again" in error.hint.lower()
 
 

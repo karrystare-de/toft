@@ -500,6 +500,12 @@ def test_ctrl_c_with_json_prints_the_result_of_the_cancelled_run(acme, run, inte
     error = data["errors"][0]
     assert error["code"] == "INTERRUPTED" and "Ctrl-C" in error["message"]
     assert "cancelled" in error["hint"] and data["run_id"]
+    # a write may have gone through: an append that is run again adds its rows twice
+    look, again = (
+        error["hint"].index("toft dataset history"),
+        error["hint"].index("run the command"),
+    )
+    assert look < again
 
 
 def test_sigterm_while_a_call_runs_closes_the_session_and_exits_143(acme, run, interrupted):
