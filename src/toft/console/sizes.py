@@ -92,13 +92,25 @@ class Sizes:
                 mine.todo = [*names, *(id_ for id_ in mine.todo if id_ not in names)]
         return self.of(level, names, whole=whole)
 
+    def give_way(self, level: str) -> None:
+        """Stop counting in `level` and forget what is known: something is about to replace its
+        scopes, and needs the level closed. A count that runs is dropped."""
+        with self._lock:
+            mine = self._levels.pop(level, None)
+            if mine is not None:
+                mine.todo = []
+            workers = [worker for worker in self._workers if worker.name == _named(level)]
+        for worker in workers:
+            worker.stop()
+            worker.closed(0)
+
     def _go_on(self, level: str, mine: _Level) -> None:
         """Start counting when there is something to count and nobody does."""
         if self._closed or mine.working or not mine.todo:
             return
         mine.working = True
         self._workers = [worker for worker in self._workers if worker.open]
-        worker = Worker(f"{level}-sizes", lambda: self._open_reader(level))
+        worker = Worker(_named(level), lambda: self._open_reader(level))
         self._workers.append(worker)
 
         def ended(future: Future[None]) -> None:
@@ -140,6 +152,10 @@ class Sizes:
         nothing is lost with it."""
         for worker in list(self._workers):
             worker.closed(0)
+
+
+def _named(level: str) -> str:
+    return f"{level}-sizes"
 
 
 def _counted(session: LevelSession, name: str) -> Size:

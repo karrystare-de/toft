@@ -9,7 +9,9 @@ A level that is only looked at (Global counts every level's runs) gets no sessio
 answers (`Levels.look`), which leaves nothing in the level and is closed again.
 
 A call that waits (for a job, say) holds its own level's other requests: one that waits more
-than `busy_s` for its turn is LEVEL_BUSY, and was not done."""
+than `busy_s` for its turn is LEVEL_BUSY, and was not done. While a call has the level to itself
+(`Worker.alone`: a restore, which may take minutes) they wait only `alone_s`: a browser asks
+few things at once, and the pages of the other levels would wait with them."""
 
 from __future__ import annotations
 
@@ -96,9 +98,11 @@ class Worker[S: Calls]:
     runs when the console stops never keeps the process."""
 
     def __init__(self, name: str, open_session: Callable[[], S]) -> None:
+        self.name = name
         self._open_session = open_session
         self._session: S | None = None
         self._stopping = False
+        self.alone: str | None = None  # the operation that has the level to itself
         self._asked: queue.SimpleQueue[tuple[Future[Any], Callable[[S], Any]] | None] = (
             queue.SimpleQueue()
         )
@@ -111,6 +115,20 @@ class Worker[S: Calls]:
         future: Future[T] = Future()
         self._asked.put((future, work))
         return future
+
+    def ask_alone[T](self, operation: str, work: Callable[[S], T]) -> Future[T]:
+        """`ask` for a call of `operation` that has the level to itself, until it has ended."""
+
+        self.alone = operation  # from now on: who asks next waits for this one
+
+        def alone(session: S) -> T:
+            self.alone = operation
+            try:
+                return work(session)
+            finally:
+                self.alone = None
+
+        return self.ask(alone)
 
     def _run(self) -> None:
         with unattended():  # who asks is at a page, not at the console's terminal
@@ -165,9 +183,10 @@ class Levels:
         open_commands: OpenCommands,
         *,
         busy_s: float,
+        alone_s: float,
     ) -> None:
         self._open_session, self._open_reader = open_session, open_reader
-        self._busy_s = busy_s
+        self._busy_s, self._alone_s = busy_s, alone_s
         self._commands = Worker("tenants", open_commands)
         self._workers: dict[str, Worker[LevelSession]] = {}
         self._readers: set[Worker[LevelSession]] = set()  # those that answer now
@@ -186,6 +205,10 @@ class Levels:
             if level not in self._workers:  # another request may have made it meanwhile
                 self._workers[level] = Worker(level, lambda: self._open_session(level))
         return await self._answer(self._workers[level], work, of=f"--tenant {level} ")
+
+    def worker(self, level: str) -> Worker[LevelSession]:
+        """The worker of a level whose session has been asked for something."""
+        return self._workers[level]
 
     async def look[T](self, level: str, work: Callable[[LevelSession], T]) -> T:
         """What `work` reads of `level`: through its session when it has one, else a reader."""
@@ -220,8 +243,15 @@ class Levels:
             raise stopping()
         future = worker.ask(work)
         answer = asyncio.wrap_future(future)
-        await asyncio.wait({answer}, timeout=self._busy_s)
+        await asyncio.wait({answer}, timeout=self._alone_s if worker.alone else self._busy_s)
         if not answer.done() and future.cancel():  # it never started
+            if (alone := worker.alone) is not None:
+                raise HandlerError(
+                    ErrorCategory.RESOURCE,
+                    "LEVEL_BUSY",
+                    f"{alone} has this level to itself while it runs, so this was not done",
+                    "Try again when it has ended. The other levels go on.",
+                )
             raise HandlerError(
                 ErrorCategory.RESOURCE,
                 "LEVEL_BUSY",

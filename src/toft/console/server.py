@@ -83,6 +83,7 @@ class Limits:
     connections: int = 100  # at once; a browser holds six to a site
     wait_s: float = 15.0  # for a request to arrive whole, and for its answer to be read
     busy_s: float = 30.0  # for a call's turn in its level
+    alone_s: float = 2.0  # and in one that a restore has to itself
     close_s: float = 10.0  # for the calls that run when the console stops
 
 
@@ -113,7 +114,8 @@ class Console:
         self.address: tuple[str, int] = self._socket.getsockname()
         self.guard = Guard(self.address[1])
         self.toft = toft  # what a command line starts with, as the owner types it
-        self.levels = Levels(open_session, open_reader, open_commands, busy_s=limits.busy_s)
+        waits = {"busy_s": limits.busy_s, "alone_s": limits.alone_s}
+        self.levels = Levels(open_session, open_reader, open_commands, **waits)
         self.starts = Starts(open_session)
         self.sizes = Sizes(open_reader)
         self.doctors = Doctors(open_passing, open_commands)
@@ -193,7 +195,13 @@ class Console:
 
     def place(self, level: str) -> Place:
         return Place(
-            level, self._open_reader, self.starts, self.sizes, self.doctors, self.environment
+            level,
+            self._open_reader,
+            lambda: self.levels.worker(level),
+            self.starts,
+            self.sizes,
+            self.doctors,
+            self.environment,
         )
 
 
@@ -390,9 +398,13 @@ class _Handler(RequestHandler):
         given = self._query() if route.method == "GET" else self._fields()
         _refuse_unknown(given, route.takes)
 
+        place = self.console.place(level)
+        if route.beside is not None and (said := route.beside(place, named)) is not None:
+            return {**said, "warnings": []}
+
         def work(session: LevelSession) -> dict[str, Any]:
             kind = Asked if route.method == "GET" else Action
-            asked = kind(session, named, given, self.console.place(level))
+            asked = kind(session, named, given, place)
             report = route.answer(asked)
             return {**report, "warnings": [_shown(w) for w in asked.warnings]}
 

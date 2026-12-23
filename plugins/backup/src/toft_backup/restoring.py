@@ -36,6 +36,7 @@ class Restore(BackupHandler):
     )
     params_cls = RestoreParams
     safety_tier = "S2"
+    needs_level_alone = True
     history_keys = ("name", "replaced", "catalogs", "files", "secrets", "size", "dry_run")
 
     def on_handle(self, request: Request[RestoreParams]) -> Outcome:

@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from toft import modules
-from toft.console.screens.base import Action, Asked, Report, Route
+from toft.console.screens.base import Action, Asked, Place, Report, Route
 from toft.console.screens.fields import (
     error_said,
     field_of,
@@ -22,6 +22,7 @@ from toft.console.screens.fields import (
     read,
     usage,
 )
+from toft.console.starts import Started
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import FieldInfo, describe, parse, problems_in
@@ -194,7 +195,8 @@ def start(asked: Action) -> Report:
     asks = asked_first(info, parse(info.params_cls, params, from_cli=True))
     if asks and asked.given.get("confirmed") != asks:
         return begun(asks=asks)
-    return begun(started=asked.start(info.name, params, once).id)
+    alone = info.needs_level_alone
+    return begun(started=asked.start(info.name, params, once, alone=alone).id)
 
 
 def filled_in(
@@ -217,11 +219,22 @@ def begun(
     return {"problems": list(problems), "asks": list(asks), "started": started}
 
 
+def going(place: Place, path: Mapping[str, str]) -> Report | None:
+    """How a call goes that has the level to itself, until it has ended: the level's session
+    answers nothing meanwhile."""
+    call = place.starts.alone(place.level, path["started_id"])
+    return None if call is None else _said(call)
+
+
+def _said(call: Started) -> Report:
+    return {"operation": call.operation, "ended": call.ended, "run_id": None}
+
+
 def started(asked: Asked) -> Report:
     """How a started call goes: its run, as soon as history has it, and its answer, once it
     ended."""
     call = asked.started(asked.path["started_id"])
-    said: Report = {"operation": call.operation, "ended": call.ended, "run_id": None}
+    said = _said(call)
     if call.token is not None:  # none for an operation that history leaves out
         try:
             found = asked.read("runs.list", session=call.token, limit=1)["runs"]
@@ -237,6 +250,8 @@ def started(asked: Asked) -> Report:
             "errors": [error_said(call.failure, ())],
         }
     if call.result is not None:
+        if call.alone:
+            said["run_id"] = call.result.run_id
         asked.warnings += call.result.warnings
         fields = next(i.params_cls for i in asked.operations() if i.name == call.operation)
         said |= answer(call.result, describe(fields))
@@ -279,5 +294,5 @@ ROUTES = (
     Route("GET", "commands/{operation}", form),
     Route("GET", "commands/{operation}/names", names, takes=("field", "typed", "given")),
     Route("POST", "commands/{operation}/start", start, takes=("params", "once", "confirmed")),
-    Route("GET", "started/{started_id}", started),
+    Route("GET", "started/{started_id}", started, beside=going),
 )

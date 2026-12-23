@@ -15,7 +15,7 @@ from typing import Any, Literal
 from toft import modules
 from toft.cli.complete import LazyRunner, NameFinder
 from toft.console.doctors import Doctors, Look, Tell
-from toft.console.levels import LevelSession, OpenSession
+from toft.console.levels import LevelSession, OpenSession, Worker
 from toft.console.sizes import Sizes
 from toft.console.starts import Started, Starts
 from toft.contracts import ExecutionResult, Issue
@@ -31,6 +31,7 @@ class Place:
 
     level: str
     open_reader: OpenSession
+    worker: Callable[[], Worker[LevelSession]]  # the level's own, once it has a session
     starts: Starts
     sizes: Sizes
     doctors: Doctors
@@ -106,10 +107,17 @@ class Action(Asked):
         """The report of a change, a recorded run of the level."""
         return self._report(self._session.dispatch(operation, from_cli=True, **params))
 
-    def start(self, operation: str, params: Mapping[str, Any], once: str) -> Started:
+    def start(
+        self, operation: str, params: Mapping[str, Any], once: str, *, alone: bool = False
+    ) -> Started:
         """Start a recorded run and wait for nothing: `started` says how it went. The same
-        `once` again starts nothing more."""
-        return self._place.starts.start(self._place.level, operation, params, once)
+        `once` again starts nothing more. `alone`: it must have the level to itself
+        (`OperationInfo.needs_level_alone`), so nothing of the console's stays in its way."""
+        own = None
+        if alone:
+            own = self._place.worker()
+            self._place.sizes.give_way(self.level)
+        return self._place.starts.start(self.level, operation, params, once, own)
 
     def look(self, ops: Sequence[OperationInfo], once: str, tell: Tell) -> Look:
         """Run every doctor among `ops`, each a recorded run, and wait for none of them."""
@@ -123,13 +131,15 @@ class Route:
     POST's JSON fields). Any other name is refused.
 
     A GET that `opens` nothing is answered without a session of the level's own while it has
-    none: what Global asks of every level."""
+    none: what Global asks of every level. `beside`: what it answers without the level's session,
+    which a long call may have to itself; None when it needs the session."""
 
     method: Literal["GET", "POST"]
     path: str
     answer: Callable[[Any], Report]
     takes: tuple[str, ...] = ()
     opens: bool = True
+    beside: Callable[[Place, Mapping[str, str]], Report | None] | None = None
 
     def match(self, parts: list[str]) -> dict[str, str] | None:
         """The values of the path's `{name}` parts, when `parts` is this route's path."""
