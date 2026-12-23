@@ -19,7 +19,7 @@ from toft.core.checkout import (
     ProjectFile,
     bad_project,
     feature_text,
-    kit_projects,
+    indexed_kits,
     plugin_projects,
     split_feature,
 )
@@ -79,7 +79,9 @@ class Processors:
 def processors_in(checkout: Path, *, internal: bool = False) -> Processors:
     """Every plugin (sorted by name), then every kit, in `checkout`. Plugins only tests use
     (`[tool.toft] internal = true`) are left out unless `internal`. One whose pyproject.toml
-    can't be used is left out too, and named in `broken`."""
+    can't be used is left out too, and named in `broken`. The kits are the index's: a completion
+    asks for them at each Tab, and what is installed for one is the toolkit plugin's extra,
+    which is written with the index."""
     broken: dict[tuple[ProcessorKind, str], ProjectFile] = {}
     plugins: list[ProcessorInfo] = []
     for found in plugin_projects(checkout):
@@ -88,7 +90,7 @@ def processors_in(checkout: Path, *, internal: bool = False) -> Processors:
         elif internal or found.tool.get("internal") is not True:
             plugins.append(_plugin(found))
     kits: dict[str, ProcessorInfo] = {}
-    for found in kit_projects(checkout):  # the toolkit keeps a tool's and a utility's names apart
+    for found in indexed_kits(checkout):  # the toolkit keeps a tool's and a utility's names apart
         if found.name in kits or ("kit", found.name) in broken:
             continue
         if found.problem is not None:

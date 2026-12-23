@@ -15,3 +15,6 @@ script = "splitfile.py"
 kind = "utility"
 shape = "oneshot"
 tags = ["utility", "data", "csv"]
+
+[tool.kit.interface]
+writes = true

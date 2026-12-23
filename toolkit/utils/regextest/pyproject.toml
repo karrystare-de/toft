@@ -15,3 +15,5 @@ script = "regextest.py"
 kind = "utility"
 shape = "oneshot"
 tags = ["utility", "text", "developer"]
+
+[tool.kit.interface]

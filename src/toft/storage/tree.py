@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from toft.core.scoped_paths import ScopedPath
+from toft.core.scoped_paths import ScopedPath, as_named
 
 
 class ReadOnlyLink(PermissionError):
@@ -61,30 +61,47 @@ def remove_tree(holder: ScopedPath, name: str, deadline: Deadline = NO_LIMIT) ->
         deadline.check()
         _delete(entry, lambda: entry.unlink(missing_ok=True, read_only_too=True))
         return
-    # emptied through a path whose own folder is this one: a link swapped in for any folder
-    # in it that leads out of it is refused at its use, never followed
-    inside = ScopedPath(scope=holder.scope, folder=place, writable=True)
-    if os.path.normcase(inside.os_path_to_read()) != os.path.normcase(place):
-        _delete(entry, lambda: entry.unlink(missing_ok=True))  # a link swapped in meanwhile
+    inside = _rooted(holder.scope, place)
+    if inside is None:
+        _delete(entry, lambda: entry.unlink(missing_ok=True))
         return
     _empty(inside, deadline)
     deadline.check()
     _delete(entry, entry.rmdir)
 
 
+def _rooted(scope: str, place: Path) -> ScopedPath | None:
+    """Folder `place` as a path whose own folder it is: a link swapped in for any folder in it
+    that leads out of it is refused at its use, never followed. None when a link was swapped in
+    for `place` itself."""
+    place = as_named(place)
+    inside = ScopedPath(scope=scope, folder=place, writable=True)
+    same = os.path.normcase(inside.os_path_to_read()) == os.path.normcase(place)
+    return inside if same else None
+
+
 def _empty(folder: ScopedPath, deadline: Deadline) -> None:
-    """Delete everything in `folder`: each link and file as itself, each folder emptied."""
+    """Delete everything in `folder`: each link and file as itself, each folder emptied. Its
+    entries are the folder's own listing, never paths made from their names: one may have a
+    name toft can't serve (`CON.txt`, `a:b`, one spelled decomposed or that ends in a dot), and
+    goes all the same."""
     try:
-        with os.scandir(folder.os_path_to_read()) as listing:
-            found = [
-                (e.name, e.is_dir(follow_symlinks=False) and not e.is_junction()) for e in listing
-            ]
+        real = folder.os_path_to_read()
+        with os.scandir(real) as listing:
+            folders = {
+                e.name for e in listing if e.is_dir(follow_symlinks=False) and not e.is_junction()
+            }
+        found = list(folder.iterdir())
     except FileNotFoundError:
         return  # removed meanwhile
-    for name, is_folder in found:
-        entry = folder / name
-        if is_folder:
-            _empty(entry, deadline)
+    for entry in found:
+        if entry.name in folders:
+            # a name toft can't serve is no path to look into; the folder itself is one
+            inside = entry if entry.note is None else _rooted(folder.scope, Path(real) / entry.name)
+            if inside is None:
+                _delete(entry, lambda e=entry: e.unlink(missing_ok=True))
+                continue
+            _empty(inside, deadline)
             deadline.check()
             _delete(entry, entry.rmdir)
         else:

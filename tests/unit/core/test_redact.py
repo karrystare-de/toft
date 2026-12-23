@@ -3,6 +3,7 @@ an error keep (AGENTS.md: no credentials, connection strings or bound values).""
 
 from __future__ import annotations
 
+import json
 import random
 import string
 import time
@@ -360,6 +361,22 @@ def test_a_value_is_redacted_as_typed_percent_encoded_plus_encoded_and_decoded()
     for form in ("p@ss word/1", "p%40ss%20word%2F1", "p%40ss+word%2F1"):
         assert redact(f"x {form} y", secrets) == "x <redacted> y", form
     assert redact("x p@ss y", {"p%40ss"}) == "x <redacted> y"  # given encoded, printed decoded
+
+
+@pytest.mark.parametrize(
+    "secret", ["PLANT\\oth\\77", "PLANT'9\"x\\y", "PLANT\nline", "PLANT-é-7", "a\\b"]
+)
+def test_a_value_is_redacted_as_python_and_json_write_it(secret):
+    """A config that is printed shows `password='...'` with each backslash doubled."""
+    said = [repr({"other": secret}), repr(secret), json.dumps(secret)]
+    said.append(json.dumps({"other": secret}, ensure_ascii=False))
+    scrubbed = [redact(text, secrets=[secret]) for text in said]
+    assert scrubbed == [
+        said[0].replace(repr(secret)[1:-1], "<redacted>"),
+        said[1].replace(repr(secret)[1:-1], "<redacted>"),
+        '"<redacted>"',
+        '{"other": "<redacted>"}',
+    ]
 
 
 def test_a_value_that_is_not_text_is_redacted_and_never_raises():

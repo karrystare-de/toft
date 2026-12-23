@@ -120,6 +120,26 @@ def test_uv_binary_downloads_once_and_verifies_checksum(tmp_path):
     assert len(fetch.calls) == 2  # archive + .sha256, once
 
 
+@pytest.mark.parametrize("damage", ["exe", "record", "no record"])
+def test_uv_that_is_not_what_was_downloaded_is_downloaded_again(tmp_path, damage):
+    fetch, said = FakeFetch(), []
+    rt = CachedDownloads(
+        tmp_path, fetch=fetch, run=RecordRun(), uv_sha256={}, notice=said.append
+    )  # fmt: skip
+    exe = rt.uv_binary("windows")
+    record = exe.with_name("uv.exe.sha256")
+    whole = exe.read_bytes()
+    if damage == "exe":
+        exe.write_bytes(whole[:3])
+    elif damage == "record":
+        record.write_text("\xff", encoding="latin-1")
+    else:  # a cache an older kit made
+        record.unlink()
+    assert rt.uv_binary("windows").read_bytes() == whole
+    assert len(fetch.calls) == 4 and "uv" in said[0]
+    assert rt.uv_binary("windows") == exe and len(fetch.calls) == 4
+
+
 def test_uv_binary_windows_is_exe(tmp_path):
     rt = CachedDownloads(tmp_path, fetch=FakeFetch(), run=RecordRun(), uv_sha256={})
     assert rt.uv_binary("windows").name == "uv.exe"

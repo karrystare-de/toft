@@ -21,7 +21,8 @@ checkout.
 - Main imports no driver but keyring, in its vault's `types/<engine>/`. A plugin imports a
   driver only in its `types/<engine>/`; deltalake and duckdb only in dataset and pipeline.
   What a plugin's extras beyond `run` install (its features: files' openpyxl), read from
-  its `pyproject.toml`, only that plugin's `types/<engine>/` imports, as a driver.
+  its `pyproject.toml`, only that plugin's `types/<engine>/` imports, as a driver. What the
+  toolkit plugin's extra for a kit installs, only the kit's own script does.
 - A plugin's package is `plugins/<name>/src/toft_<name>/`.
 - A module or plugin opens, lists, makes or removes a file or folder only through a
   `ScopedPath` storage gave it (`storage.path`), or an `OutsidePath` it took as one of the
@@ -56,6 +57,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 TOP = "toft"
@@ -92,6 +94,10 @@ PLUGIN_DRIVERS = {
 REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # the extra every call of a plugin needs: what it installs is no feature's
 BASE_EXTRA = "run"
+# the plugin with an extra for each kit, and where the kits are (scripts/gen_kit_extras.py)
+KIT_PLUGIN = "toolkit"
+KITS = ("toolkit/tools", "toolkit/utils")
+KIT_PACKAGE = "kit"  # toft_kit, the package behind the `kit` command: no plugin, and that one's
 # what a module may use of its context's Dispatcher (the design's "Registered modules" and
 # "Session calls"); every call goes through context.dispatch, which records the caller
 DISPATCHER_READS = frozenset({"modules", "session_id"})
@@ -119,7 +125,10 @@ PATH_OWNERS = frozenset({"storage", "tenants"})
 # the params fields that take an OutsidePath, by module, then by params class:
 # storage.copy_in's source, files.fetch_*'s outside, vault.export's and vault.import's path,
 # backup's dir, db.sqlite's database (an sqlite profile's file) and query.save's file. The
-# ticket that builds each one corrects its class's name; docs and schedule add theirs.
+# ticket that builds each one corrects its class's name; docs and schedule add theirs. The
+# toolkit plugin makes a kit's params from the kit's own fields (toft_toolkit/params.py), so no
+# class of it is written down: each `file: input` field is one there, and `Given` holds what the
+# call named.
 OUTSIDE_FIELDS: dict[str, dict[str, frozenset[str]]] = {
     "storage": {"CopyInParams": frozenset({"source"})},
     "files": {"FileSource": frozenset({"outside"})},
@@ -127,6 +136,7 @@ OUTSIDE_FIELDS: dict[str, dict[str, frozenset[str]]] = {
     "backup": {"BackupConfig": frozenset({"dir"})},
     "db": {"FileParams": frozenset({"database"})},
     "query": {"SaveParams": frozenset({"file"})},
+    "toolkit": {"Given": frozenset({"outside"}), "VerifyParams": frozenset({"zip"})},
 }
 PATH_TYPES = ("ScopedPath", "OutsidePath")
 # the one place outside storage that makes a ScopedPath, by file and function: a runtime's,
@@ -429,19 +439,39 @@ def feature_packages(repo: Path) -> dict[str, tuple[tuple[str, str], ...]]:
     `{"openpyxl": (("files", "excel"),)}`. A runtime gets a feature only when a call needs
     it, and main none, so only those plugins' engines import one. `run` is what every call
     needs; the plugin's own name (`toft-files[xml]`) installs nothing new; a driver keeps
-    the driver rule. A folder with no pyproject.toml installs nothing."""
+    the driver rule. A folder with no pyproject.toml installs nothing. The toolkit plugin's
+    extra for a kit is no feature of the plugin's (`kit_packages`)."""
     found: dict[str, list[tuple[str, str]]] = {}
+    kits = {(KIT_PLUGIN, path.name) for where in KITS for path in (repo / where).glob("*/")}
     for folder in plugin_folders(repo):
-        pyproject = folder / "pyproject.toml"
-        if not pyproject.is_file():
-            continue
-        project = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project", {})
+        project = _project(folder)
         own = _import_name(project.get("name", folder.name))
         for extra, requirements in project.get("optional-dependencies", {}).items():
+            if (folder.name, extra) in kits:
+                continue
             for name in {_import_name(r) for r in requirements} if extra != BASE_EXTRA else ():
                 if name != own and name not in DRIVERS:
                     found.setdefault(name, []).append((folder.name, extra))
     return {name: tuple(sorted(owners)) for name, owners in found.items()}
+
+
+def kit_packages(repo: Path) -> frozenset[str]:
+    """The import name of each package only a kit's extra of the toolkit plugin installs: what
+    every install of toft and every call of the plugin have is not there, and a driver keeps the
+    driver rule."""
+    extras = dict(_project(repo / "plugins" / KIT_PLUGIN).get("optional-dependencies", {}))
+    always = [*_project(repo).get("dependencies", ()), *extras.pop(BASE_EXTRA, ())]
+    kits = {path.name for where in KITS for path in (repo / where).glob("*/")}
+    found = {_import_name(r) for extra, rs in extras.items() if extra in kits for r in rs}
+    return frozenset(found - {_import_name(r) for r in always} - DRIVERS)
+
+
+def _project(folder: Path) -> dict[str, Any]:
+    """The [project] table of the pyproject.toml in `folder`; empty when it has none."""
+    pyproject = folder / "pyproject.toml"
+    if not pyproject.is_file():
+        return {}
+    return tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project", {})
 
 
 def plugin_package(folder: Path) -> Path:
@@ -563,6 +593,8 @@ def reaches(imp: Import, top_level: frozenset[str]) -> list[Reach]:
 def _module_rule(source: Source, reach: Reach) -> str | None:
     if reach.plugin == source.plugin and reach.owner == source.owner:
         return None
+    if reach.plugin and reach.owner == KIT_PACKAGE and source.plugin and source.owner == KIT_PLUGIN:
+        return None
     if not reach.plugin and reach.owner in CORE and _private(reach):
         return RUNNER_FIX
     if not reach.plugin and reach.owner in CORE:
@@ -632,6 +664,12 @@ def _feature_rule(source: Source, package: str, owners: Sequence[tuple[str, str]
     features = " or ".join(f"{plugin}'s {extra} feature" for plugin, extra in owners)
     homes = " or ".join(f"plugins/{p}/src/{PLUGIN_PREFIX}{p}/{ENGINE}" for p, _ in owners)
     return f"only {features} installs {package}; import it lazily under {homes}"
+
+
+KIT_PACKAGE_FIX = (
+    "only the kit's own script imports what its extra installs: a runtime has it for that kit, "
+    "and no other call of the plugin does; do it in the script (toolkit/utils/<kit>/)"
+)
 
 
 def _dispatch_bypasses(tree: ast.AST, reads: frozenset[str]) -> Iterator[tuple[int, str]]:
@@ -1346,10 +1384,11 @@ def violations(
     top_level: frozenset[str],
     fields: frozenset[str] = frozenset(),
     features: Mapping[str, Sequence[tuple[str, str]]] | None = None,
+    kits: frozenset[str] = frozenset(),
 ) -> list[Violation]:
     """Each place in `source` that breaks a rule, in line order. `fields` are the names of its
     owner's fields typed ScopedPath or OutsidePath (`path_fields`); `features`, the plugins'
-    feature packages (`feature_packages`)."""
+    feature packages (`feature_packages`), and `kits` the kits' (`kit_packages`)."""
     features = features or {}
     found: list[Violation] = []
 
@@ -1366,6 +1405,8 @@ def violations(
         elif (owners := features.get(imp.target.split(".")[0])) is not None:
             if fix := _feature_rule(source, imp.target.split(".")[0], owners):
                 add(imp.line, Rule.FEATURE, f"imports {imp.target}", fix)
+        elif source.plugin and source.owner == KIT_PLUGIN and imp.target.split(".")[0] in kits:
+            add(imp.line, Rule.FEATURE, f"imports {imp.target}", KIT_PACKAGE_FIX)
         else:
             rule, fix_for = RULES[source.kind]
             for reach in reaches(imp, top_level):
@@ -1421,6 +1462,7 @@ def _owner_violations(
     sources: Sequence[Source],
     top_level: frozenset[str],
     features: Mapping[str, Sequence[tuple[str, str]]],
+    kits: frozenset[str],
 ) -> list[Violation]:
     """The violations in one owner's files: they share its fields typed as a path."""
     parsed = [(source, _parsed(source)) for source in sources]
@@ -1430,7 +1472,7 @@ def _owner_violations(
         if isinstance(tree, Violation):
             found.append(tree)
         else:
-            found += violations(source, tree, top_level, fields, features)
+            found += violations(source, tree, top_level, fields, features, kits)
     return found
 
 
@@ -1447,13 +1489,13 @@ def find_violations(repo: Path) -> list[Violation]:
     top_level = CORE | ROOTS
     if main.is_dir():
         top_level |= {p.stem for p in main.iterdir() if p.is_dir() or p.suffix == ".py"}
-    features = feature_packages(repo)
+    features, kits = feature_packages(repo), kit_packages(repo)
     found = []
     for sources in _by_owner(_main_sources(repo)):
-        found += _owner_violations(sources, top_level, features)
+        found += _owner_violations(sources, top_level, features, kits)
     for folder in plugin_folders(repo):
         found += _layout(repo, folder)
-        found += _owner_violations(list(_plugin_sources(repo, folder)), top_level, features)
+        found += _owner_violations(list(_plugin_sources(repo, folder)), top_level, features, kits)
     return found
 
 

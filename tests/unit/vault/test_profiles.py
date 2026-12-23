@@ -191,7 +191,8 @@ def test_connector_values_validated_via_schema_op(s):
 
 def test_an_unowned_platform_names_the_owned_ones(s):
     e = failed(s.dispatch("vault.add", name="x", platform="ecco"), "PROFILE_PLATFORM_UNOWNED")
-    assert "Did you mean `echo`?" in e.hint and "Platforms here: echo" in e.hint
+    assert "Did you mean `echo`?" in e.hint
+    assert {"echo", "oracle"} <= set(e.hint.partition("Platforms here: ")[2].split(", "))
     assert "--platform" in e.hint  # how to list them: Tab completes them there
     assert "vault edit" not in e.hint  # no profile x, and edit changes no platform
     assert ok(s.dispatch("vault.list"))["profiles"] == []

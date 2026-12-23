@@ -4,15 +4,23 @@ runtimes module reads."""
 
 from __future__ import annotations
 
+import json
+import shutil
 from pathlib import Path
 
 import pytest
 
+from toft.core import checkout as checkout_module
 from toft.core.checkout import (
+    KIT_INDEX,
     ProjectFile,
+    as_it_is,
     bad_project,
     checkout,
     feature_text,
+    file_sha256,
+    indexed_kits,
+    indexed_plugin_extras,
     kit_projects,
     not_a_checkout,
     plugin_project,
@@ -112,6 +120,96 @@ def test_kit_projects_reads_tools_then_utilities_and_never_stops_uv(tmp_path):
     assert not any(k.stops_uv for k in found)  # kits are no members of uv's workspace
 
 
+KIT = """[project]
+name = "kit-{name}"
+version = "1"
+dependencies = ["requests>=2"]
+
+[tool.kit]
+title = "The {name}"
+script = "{name}.py"
+"""
+
+
+def _indexed(root: Path, *names: str) -> None:
+    """Kits `names` in checkout `root`, and the index the generator writes of them."""
+    held = {}
+    for name in names:
+        _write(root / "toolkit" / "utils" / name, KIT.format(name=name))
+        held[name] = {
+            "where": "utils",
+            "sha256": file_sha256(root / "toolkit" / "utils" / name / "pyproject.toml"),
+            "dependencies": ["requests>=2"],
+            "tool": {"title": f"The {name}"},
+        }
+    index = {"schema_version": 1, "kits": held}
+    (root / KIT_INDEX).write_text(json.dumps(index), encoding="utf-8")
+
+
+def test_the_index_answers_for_the_kits_without_their_files(tmp_path, monkeypatch):
+    _indexed(tmp_path, "one", "two")
+    monkeypatch.setattr(checkout_module, "_project", lambda *a, **k: pytest.fail("read a file"))
+    one, two = indexed_kits(tmp_path)
+    assert (one.name, two.name) == ("one", "two")
+    assert one.file == Path("toolkit", "utils", "one", "pyproject.toml")
+    assert one.project == {"dependencies": ["requests>=2"]} and one.tool == {"title": "The one"}
+
+
+def test_a_kit_the_index_does_not_know_is_read_and_one_that_is_gone_is_none(tmp_path):
+    _indexed(tmp_path, "one", "gone")
+    shutil.rmtree(tmp_path / "toolkit" / "utils" / "gone")
+    _write(tmp_path / "toolkit" / "utils" / "new", KIT.format(name="new"))
+    _write(tmp_path / "toolkit" / "tools" / "one", KIT.format(name="one"))  # not the indexed one
+    found = {k.file.as_posix(): k for k in indexed_kits(tmp_path)}
+    assert sorted(found) == [
+        "toolkit/tools/one/pyproject.toml",
+        "toolkit/utils/new/pyproject.toml",
+        "toolkit/utils/one/pyproject.toml",
+    ]
+    assert [bool(k.sha256) for _, k in sorted(found.items())] == [False, False, True]
+    assert found["toolkit/utils/new/pyproject.toml"].tool["title"] == "The new"
+
+
+@pytest.mark.parametrize(
+    "text", [None, "not json", "[]", '{"schema_version": 2, "kits": {}}', '{"schema_version": 1}',
+             '{"schema_version": 1, "kits": {"one": {"where": "utils"}}}'],
+)  # fmt: skip
+def test_an_index_that_cannot_be_used_costs_time_and_nothing_else(tmp_path, text):
+    _indexed(tmp_path, "one")
+    if text is None:
+        (tmp_path / KIT_INDEX).unlink()
+    else:
+        (tmp_path / KIT_INDEX).write_text(text, encoding="utf-8")
+    assert indexed_kits(tmp_path) == kit_projects(tmp_path)
+
+
+def test_the_other_plugins_extras_are_the_indexs_or_their_files(tmp_path):
+    more = "\n[project.optional-dependencies]\n{} = []\n"
+    _write(tmp_path / "plugins" / "db", DB + more.format("oracle"))
+    _write(tmp_path / "plugins" / "toolkit", DB + more.format("mine"))
+    assert indexed_plugin_extras(tmp_path, but="toolkit") == {"oracle"}
+    (tmp_path / "toolkit").mkdir()
+    index = {"schema_version": 1, "kits": {}, "plugin_extras": ["oracle", "sftp"]}
+    (tmp_path / KIT_INDEX).write_text(json.dumps(index), encoding="utf-8")
+    assert indexed_plugin_extras(tmp_path, but="toolkit") == {"oracle", "sftp"}
+
+
+def test_a_kits_file_that_changed_since_is_read_again(tmp_path):
+    _indexed(tmp_path, "one")
+    (one,) = indexed_kits(tmp_path)
+    assert as_it_is(tmp_path, one) is one
+    file = tmp_path / one.file
+    text = file.read_text(encoding="utf-8")
+    for newline in ("\n", "\r\n"):  # as git may write it, here or elsewhere
+        file.write_text(text, encoding="utf-8", newline=newline)
+        assert as_it_is(tmp_path, one) is one
+    file.write_text(KIT.format(name="one").replace("The one", "Mine"), encoding="utf-8")
+    now = as_it_is(tmp_path, one)
+    assert now.tool["title"] == "Mine" and now.sha256 is None
+    file.unlink()
+    assert "is missing" in as_it_is(tmp_path, one).problem
+
+
 def test_plugin_project_reads_one_plugin(tmp_path):
     _write(tmp_path / "plugins" / "db", DB)
     assert plugin_project(tmp_path, "db") == plugin_projects(tmp_path)[0]
@@ -137,7 +235,7 @@ def test_bad_project_says_which_file_and_how_to_fix_it(tmp_path):
 
 def test_not_a_checkout_says_where_to_run_from():
     e = not_a_checkout()
-    assert e.code == "NOT_A_CHECKOUT" and "uv sync --all-packages --all-extras" in e.hint
+    assert e.code == "NOT_A_CHECKOUT" and "uv sync --all-packages --extra all" in e.hint
 
 
 def test_main_own_checkout_has_only_usable_plugins():

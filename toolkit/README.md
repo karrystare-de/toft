@@ -20,8 +20,10 @@ postgres/
 ```
 
 `kit` lists, shows, bundles and verifies kits as ready-to-copy zips. It needs nothing from
-toft, and no kit imports toft or `toft_kit`. A toolkit plugin will later offer the same commands
-inside toft; it is not built yet, so use `kit`.
+toft, and no kit imports toft or `toft_kit`. Inside toft, the toolkit plugin
+([`plugins/toolkit`](../plugins/toolkit/README.md)) has the same commands (`toft toolkit list`)
+and runs a kit on files in storage, with its settings from the vault
+(`toft toolkit csvdoctor raw orders.csv`).
 
 Where to read next:
 

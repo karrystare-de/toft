@@ -14,7 +14,7 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
 
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
-| `httpapi.connector_schema` | main | S0 | List a platform's connector fields; with `values`, test them (vault.add, vault.edit). |
+| `httpapi.connector_schema` | main | S0 | List a platform's connector fields and settings; test the ones given (vault.add, vault.edit). |
 | `httpapi.download` | runtime | S1 | Write the file an API answers with into a scope. |
 | `httpapi.fetch_all` | runtime | S0 | Fetch every row as one table, up to `max_rows`. |
 | `httpapi.fetch_many` | runtime | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
@@ -30,7 +30,7 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
 
 ## Tests
 
-`uv run pytest plugins/httpapi` (set up the workspace first with `uv sync --all-packages --all-extras`).
+`uv run pytest plugins/httpapi` (set up the workspace first with `uv sync --all-packages --extra all`).
 
 ## Notes
 

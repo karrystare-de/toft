@@ -269,7 +269,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |
 | `INVALID_REQUEST`, `METHOD_NOT_ALLOWED`, `BODY_TOO_LARGE` | The page is older than the console: reload it. |
 | `CONSOLE_NOT_BUILT` | `git checkout -- src/toft/console/web`, or build it: `console/README.md`. |
-| `CONSOLE_NOT_INSTALLED` | `uv sync --all-packages --all-extras` in the checkout. |
+| `CONSOLE_NOT_INSTALLED` | `uv sync --all-packages --extra all` in the checkout. |
 | `HOME_IN_CHECKOUT` | Start it from your work folder. |
 
 ## Files

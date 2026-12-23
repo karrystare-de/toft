@@ -57,7 +57,7 @@ def test_each_drifted_package_is_a_finding_whose_fix_is_the_uv_sync_command(main
     pandas, pyarrow = result.warnings
     assert "pandas 2.2.3" in pandas.message and "the lock does not hold it" in pandas.message
     assert "pyarrow 19.0.0" in pyarrow.message and "18.1.0" in pyarrow.message
-    fix = "In toft's checkout, run: uv sync --all-extras"  # both extras are installed
+    fix = "In toft's checkout, run: uv sync --extra main --extra notebook"  # both are installed
     assert pandas.hint == pyarrow.hint == fix
     assert report["drifted"] == [
         {"name": "pandas", "installed": "2.2.3", "locked": []},
@@ -69,7 +69,7 @@ def test_a_package_uninstalled_from_main_is_a_finding(main_has):
     del main_has["pyarrow"]
     (finding,) = doctor().warnings
     assert finding.code == "PACKAGE_DRIFT" and "pyarrow is not installed" in finding.message
-    assert finding.hint == "In toft's checkout, run: uv sync --all-extras"
+    assert finding.hint == "In toft's checkout, run: uv sync --extra main --extra notebook"
 
 
 def test_without_the_code_command_it_notes_it_and_counts_nothing(main_has, notebook_machine):

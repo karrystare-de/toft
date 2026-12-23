@@ -22,7 +22,7 @@ None yet.
 
 ## Tests
 
-`uv run pytest plugins/pipeline` (set up the workspace first with `uv sync --all-packages --all-extras`).
+`uv run pytest plugins/pipeline` (set up the workspace first with `uv sync --all-packages --extra all`).
 
 ## Notes
 
