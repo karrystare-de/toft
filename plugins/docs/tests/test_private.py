@@ -17,8 +17,9 @@ from .conftest import MODULES, catalog_file, new, ok, rows
 
 TITLE, TEXT, DRAFT, NAME, TAG, ABOUT, FILE, SHORT = (
     "Marker-title-9f1", "marker-text-9f2", "marker-draft-9f3", "marker-name-9f4", "marker-tag-9f5",
-    "marker-about-9f6", "marker-file-9f7", "Qz7",
+    "marker-about-9f6", "marker-file-9f7", "Qu7",
 )  # fmt: skip
+# (a short one is told from a run's id by its u, which no id has)
 WORDS = (TITLE, TEXT, DRAFT, NAME, TAG, ABOUT, FILE, SHORT)
 
 
