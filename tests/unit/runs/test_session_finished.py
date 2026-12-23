@@ -170,8 +170,7 @@ def test_it_is_hidden_child_only_s0_unrecorded_and_runs_in_an_archived_tenant(ho
 
 
 def unbegun(d: Dispatcher, run: str, who: str = "runtimes") -> ExecutionResult:
-    args = {"run_id": run, "operation": "probe.call"}
-    return d.dispatch(f"{who}.call", op="runs.job_unbegun", args=args)
+    return d.dispatch(f"{who}.call", op="runs.job_unbegun", args={"run_id": run})
 
 
 def test_the_run_of_a_job_that_never_began_is_interrupted_and_says_nothing_ran(d, history):
@@ -182,6 +181,7 @@ def test_the_run_of_a_job_that_never_began_is_interrupted_and_says_nothing_ran(d
     stored = d.dispatch("runs.show", run_id=run).raise_for_error().report["result"]
     (error,) = ExecutionResult.from_dict(stored).errors
     assert error.code == "INTERRUPTED" and "never began" in error.message
+    assert stored["operation"] == "probe.call"  # as its run says
     assert "Nothing of it ran" in (error.hint or "")
 
 
@@ -196,15 +196,29 @@ def test_only_the_runtimes_module_ends_a_job_that_never_began(d, history, home):
     run = started(history, OLD)
     e = unbegun(d, run, who="probe").errors[0]
     assert e.code == "NOT_FOR_CALLER" and "toft sessions list" in (e.hint or "")
-    assert d.dispatch("runs.job_unbegun", run_id=run, operation="x.y").errors[0].code == (
-        "CHILD_ONLY"
-    )
+    assert d.dispatch("runs.job_unbegun", run_id=run).errors[0].code == "CHILD_ONLY"
     assert statuses(d)[run] == "running"
 
 
 def test_a_job_that_never_began_makes_no_history(d, home):
     assert unbegun(d, new_id()).raise_for_error().report["ended"] is False
     assert not (home / "tenants" / "acme" / "catalogs" / "runs.sqlite").exists()
+
+
+def test_a_personal_read_s_job_has_its_run_in_the_session_s_tenant(history, home):
+    """A tenant session reads personal, and its next call may be such a read: it finishes the
+    jobs left in its own tenant all the same, whose runs are kept there."""
+    acme = TenantContext.at(home, "acme")
+    run = started(history, OLD)
+    with dispatcher(home, history, tenant="personal", read_only=True, temp_home=acme) as d:
+        worker = {"run_id": run, "pid": 0, "process_started": "a start"}
+        running = d.dispatch("runtimes.call", op="runs.job_running", args=worker)
+        assert running.raise_for_error().report["running"] is True
+        assert unbegun(d, run).raise_for_error().report["ended"] is True
+    with dispatcher(home) as own:
+        shown = own.dispatch("runs.show", run_id=run).raise_for_error().report
+    assert shown["status"] == "interrupted" and shown["finished_at"]
+    assert not (home / "tenants" / "personal" / "catalogs" / "runs.sqlite").exists()
 
 
 def test_personal_read_from_a_tenant_session_ends_nothing(home):

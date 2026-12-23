@@ -666,7 +666,7 @@ class EnvOps:
         outlive main, or main's job object let it not break away)."""
         rt = self.runtime(scope)
         py = self.python(rt)
-        holder = self.tenant.temp_home or self.tenant  # where this session's temp scopes are
+        holder = self.tenant.session_tenant  # where this session's temp scopes are
         with StorageCatalog.for_tenant(holder) as cat:
             row = cat.temp(temp_scope)
             if row is None:

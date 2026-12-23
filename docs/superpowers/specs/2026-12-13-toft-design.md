@@ -1003,6 +1003,13 @@ to one tenant, an environment, and the jobs it started.
     main leaves an empty file, `unsent`, in the temp scope before it writes the record, and the
     worker deletes it once it has its whole ticket, before it loads or runs anything. Still
     there, nothing of the job ran: the run ends `interrupted`, never `JOB_LOST`.
+  - **A run's process is told by its start too *(ticket 110's review)*.** A run that never got
+    an end shows `running` while its process does, `interrupted` once that is gone. A call from
+    the CLI has no session to end its run later, so the process is all there is to tell it by;
+    and Windows gives a pid out again within seconds, so by the pid alone a dead run showed as
+    `running` again, for good. Run history keeps when the process started beside its pid (a
+    job's: its worker's), as the grant record does. A run kept before that, or whose process's
+    start couldn't be read, is told by its pid alone, as before.
   - **The notebook's next session holds them *(ticket 110)*.** The session that resumes takes
     the old one's running jobs as it records itself (`sessions.open` names the session it
     carries on from), so `current()` and `sessions list` show them as its own and it doesn't
@@ -1015,7 +1022,7 @@ to one tenant, an environment, and the jobs it started.
   - **A job whose deferred write holds a secret closes with its kernel *(owner, 2026-12-21)*.**
     A secret is never kept for a later session, so such a job (a deferred write whose params
     hold a secret field, or a value the call met as one) runs as a cursor's worker does: on
-    Windows in a job object that kills on close, on POSIX ending itself once stdin hangs up
+    Windows in a job object only main holds, on POSIX ending itself once stdin hangs up
     (`--ends-with-main`). Its grant record keeps none of its deferred writes and its worker
     keeps no result file. If main dies, a later session records the run failed,
     `JOB_ENDED_WITH_MAIN`, whose hint says to run the call again. Every other job still

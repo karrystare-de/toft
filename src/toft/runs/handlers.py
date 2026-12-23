@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from functools import cache
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
+from toft.core.processes import ProcessIdentity
+from toft.core.tenant import TenantContext
 from toft.dispatch import (
     Handler,
     Outcome,
@@ -31,6 +34,7 @@ from toft.runs.catalog import (
     end_session,
     end_unbegun,
     job_running,
+    process_runs,
     status_of,
     utc_now,
 )
@@ -80,10 +84,14 @@ class Show(Read):
             (row.id,),
             row=TreeRow,
         )  # path sorts depth-first: ids are fixed-width and time-ordered
-        children = []
+        children, runs = [], cache(process_runs)
         for k in kids:
             more = wide(k, runtimes)
-            shown = {**line(k), "about": more["about"], "runs_in": more["runs_in"]}
+            shown = {
+                **line(k, status_of(k, runs)),
+                "about": more["about"],
+                "runs_in": more["runs_in"],
+            }
             shown["operation"] = "  " * (k.depth - 1) + shown["operation"]  # the tree
             children.append(shown)
         return {
@@ -129,12 +137,13 @@ class Recent(Read):
         rows = cat.query(
             f"SELECT * FROM runs{top} ORDER BY id DESC LIMIT ?", (p.limit,), row=RunRow
         )
+        runs = cache(process_runs)
         return self.found(
             [
                 {
                     "run_id": r.id,
                     "operation": r.operation,
-                    "status": status_of(r),
+                    "status": status_of(r, runs),
                     "started_at": r.started_at,
                     "parent_run_id": r.parent_run_id,
                     "artifacts": json.loads(r.artifacts_json),
@@ -230,10 +239,20 @@ class Cancel(Handler):
         return Outcome(report=report)
 
 
+def _own_history(tenant: TenantContext) -> RunCatalog | None:
+    """The history the session's runs are kept in, to write in: its own tenant's, for a read of
+    personal from it too. None when there is none, or it is only read."""
+    own = tenant.session_tenant
+    return None if own.read_only else RunCatalog.existing(own)
+
+
 @dataclass(frozen=True, kw_only=True)
 class JobRunParams(Params):
     run_id: str = field(metadata={"help": "The job's run."})
     pid: int = field(metadata={"help": "Its worker's pid."})
+    process_started: str = field(
+        default="", metadata={"help": "When its worker started, as toft.core.processes tells it."}
+    )
     runtime: str | None = field(default=None, metadata={"help": "The runtime it runs in."})
 
 
@@ -258,18 +277,18 @@ class JobRunning(Handler):
             "Nothing to do here: toft makes a job's run its worker's itself. See the running "
             "jobs with: toft sessions list",
         )
-        cat = RunCatalog.existing(self.context.tenant)
-        if cat is None or self.context.tenant.read_only:  # no history kept here
+        cat = _own_history(self.context.tenant)
+        if cat is None:
             return Outcome(report={"run_id": p.run_id, "running": False})
         with cat:
-            running = job_running(cat, p.run_id, p.pid, p.runtime)
+            worker = ProcessIdentity(p.pid, p.process_started)
+            running = job_running(cat, p.run_id, worker, p.runtime)
         return Outcome(report={"run_id": p.run_id, "running": running})
 
 
 @dataclass(frozen=True, kw_only=True)
 class JobUnbegunParams(Params):
     run_id: str = field(metadata={"help": "The job's run."})
-    operation: str = field(metadata={"help": "The operation it was to run."})
 
 
 class JobUnbegun(Handler):
@@ -293,11 +312,11 @@ class JobUnbegun(Handler):
             "Nothing to do here: a session ends such a run itself. See the running jobs with: "
             "toft sessions list",
         )
-        cat = RunCatalog.existing(self.context.tenant)
-        if cat is None or self.context.tenant.read_only:  # no history kept here
+        cat = _own_history(self.context.tenant)
+        if cat is None:
             return Outcome(report={"run_id": p.run_id, "ended": False})
         with cat:
-            ended = end_unbegun(cat, p.run_id, p.operation, utc_now())
+            ended = end_unbegun(cat, p.run_id, utc_now())
         return Outcome(report={"run_id": p.run_id, "ended": ended})
 
 

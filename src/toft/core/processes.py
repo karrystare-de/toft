@@ -19,7 +19,8 @@ of the job object it runs in.
   `storage.procs` and `storage.job_objects`.
 
 A job's worker is named this way in its grant record (the `sessions` catalog), so any
-session, or the CLI, can tell whether it still runs and cancel it.
+session, or the CLI, can tell whether it still runs and cancel it; and a run's process in run
+history, so a run that never ended is told from one that still runs.
 """
 
 from __future__ import annotations
@@ -69,6 +70,20 @@ def started_at(pid: int) -> str | None:
     if sys.platform.startswith("linux"):
         return _linux_started(pid)
     return _ps_started(pid)
+
+
+def own_start() -> str:
+    """`start_or_empty` of this process, for each run it starts: told once, as `ps` takes a
+    while (macOS)."""
+    try:
+        return _start_of_this(os.getpid())
+    except StartUnknown:  # asked again the next time
+        return ""
+
+
+@functools.cache  # by the pid: a forked child is a process of its own
+def _start_of_this(pid: int) -> str:
+    return started_at(pid) or ""
 
 
 def start_or_empty(pid: int) -> str:
@@ -144,7 +159,7 @@ def _ps_started(pid: int) -> str | None:
             capture_output=True,
             text=True,
             timeout=_PS_S,
-            env={**os.environ, "LC_ALL": "C"},
+            env={**os.environ, "LC_ALL": "C", "TZ": "UTC"},  # the same text wherever it is read
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:

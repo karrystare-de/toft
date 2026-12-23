@@ -37,6 +37,7 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from toft.contracts import ExecutionResult, Issue, Ticket
@@ -103,6 +104,7 @@ def record_started(
         check=False,
         run_id=ticket.run_id,
         pid=int(spawned["pid"]),
+        process_started=str(spawned.get("started") or ""),
         runtime=ticket.runtime or None,
     )
 
@@ -114,25 +116,38 @@ def take_end(context: HandlerContext, ticket_id: str, status: str) -> bool:
     return bool(ended.report["claimed"])
 
 
-def collect(context: HandlerContext) -> tuple[list[dict[str, Any]], list[Issue]]:
-    """Finish every job whose worker and main are both gone: a row for each run finished here,
-    and a warning for each job that has to wait, as something of toft's own can't be used
-    now."""
+@dataclass(frozen=True)
+class Finished:
+    """What the collect says of a job it finished: its run and operation, how the run ended, and
+    the files it wrote, if any, as the call's own report lists them."""
+
+    run_id: str
+    operation: str
+    status: str
+    files: list[dict[str, Any]] | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {name: value for name, value in vars(self).items() if value is not None}
+
+
+def collect(context: HandlerContext) -> tuple[list[Finished], list[Issue]]:
+    """Finish every job whose worker and main are both gone: each one finished here, and a
+    warning for each that has to wait, as something of toft's own can't be used now."""
     jobs = [JobReport.from_dict(j) for j in context.dispatch(TO_COLLECT).report["jobs"]]
     finished, waiting = [], []
     for job in jobs:
         try:
-            row = _collect_one(context, job)
+            ended = _collect_one(context, job)
         except HandlerError as exc:
             what = f"the job of run {job.run_id} ({job.operation}) waits to be finished"
             waiting.append(Issue(exc.code, f"{what}: {exc.message}", exc.hint, exc.category))
             continue
-        if row is not None:
-            finished.append(row)
+        if ended is not None:
+            finished.append(ended)
     return finished, waiting
 
 
-def _collect_one(context: HandlerContext, job: JobReport) -> dict[str, Any] | None:
+def _collect_one(context: HandlerContext, job: JobReport) -> Finished | None:
     """Finish one job, once: None when another session has it, or took its end first, or
     another thread of this process is finishing it."""
     mine = False
@@ -146,7 +161,7 @@ def _collect_one(context: HandlerContext, job: JobReport) -> dict[str, Any] | No
             _finishing.discard(job.ticket_id)
 
 
-def _finish(context: HandlerContext, job: JobReport) -> dict[str, Any] | None:
+def _finish(context: HandlerContext, job: JobReport) -> Finished | None:
     taken = _took_over(context, job)
     if taken is None:
         return None
@@ -178,17 +193,19 @@ def _finish(context: HandlerContext, job: JobReport) -> dict[str, Any] | None:
     if taken:
         # one the OS will not delete yet is this session's closing sweep's
         context.dispatch("storage.temp_discard", check=False, scope=job.temp_scope)
-    return _finished_row(finished)
+    return Finished(
+        finished.run_id, finished.operation, finished.status.value, finished.report.get("files")
+    )
 
 
-def _end_unbegun(context: HandlerContext, job: JobReport) -> dict[str, Any]:
+def _end_unbegun(context: HandlerContext, job: JobReport) -> Finished:
     """End a job whose worker never had its ticket: its run is `interrupted`. The run first: a
     session that dies in between, or can't end it now, leaves the job to the next, which ends
     no run twice."""
-    context.dispatch(JOB_UNBEGUN, run_id=job.run_id, operation=job.operation)
+    context.dispatch(JOB_UNBEGUN, run_id=job.run_id)
     take_end(context, job.ticket_id, "lost")
     context.dispatch("storage.temp_discard", check=False, scope=job.temp_scope)
-    return {"run_id": job.run_id, "operation": job.operation, "status": "interrupted"}
+    return Finished(job.run_id, job.operation, "interrupted")
 
 
 def _progress(context: HandlerContext, job: JobReport, begun: Mapping[str, Any]) -> Progress:
@@ -269,24 +286,11 @@ class Collect(Handler):
             "Nothing to do: a session finishes the jobs left to it. See them with: toft "
             "sessions list",
         )
-        tenant = self.context.tenant
-        if (tenant.temp_home or tenant).read_only:  # its jobs are where its temp scopes are
+        if self.context.tenant.session_tenant.read_only:
             return Outcome(report={"collected": []})
         finished, waiting = collect(self.context)
-        return Outcome(report={"collected": finished}, warnings=tuple(waiting))
-
-
-def _finished_row(run: ExecutionResult) -> dict[str, Any]:
-    """What the collect says of a job it finished: its run and operation, how it ended, and
-    the files it wrote, if any, as the call's own report lists them."""
-    row: dict[str, Any] = {
-        "run_id": run.run_id,
-        "operation": run.operation,
-        "status": run.status.value,
-    }
-    if "files" in run.report:
-        row["files"] = run.report["files"]
-    return row
+        report = {"collected": [job.to_dict() for job in finished]}
+        return Outcome(report=report, warnings=tuple(waiting))
 
 
 HANDLERS: tuple[type[Handler], ...] = (Collect,)

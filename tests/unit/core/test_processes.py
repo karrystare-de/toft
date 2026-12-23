@@ -49,6 +49,32 @@ def test_another_start_time_with_the_same_pid_is_another_process(sleeper):
     assert proc.poll() is None
 
 
+def test_a_start_is_told_the_same_wherever_the_clock_is_set(monkeypatch):
+    """macOS' `ps` says it in local time: a laptop that travels, or the end of summer time,
+    must not make every process look like another."""
+    before = processes.started_at(os.getpid())
+    for zone in ("Asia/Tokyo", "America/Lima"):
+        monkeypatch.setenv("TZ", zone)
+        assert processes.started_at(os.getpid()) == before
+
+
+def test_this_process_s_start_is_looked_up_once(monkeypatch):
+    """Each run keeps it, and macOS starts `ps` to tell it. What couldn't be told is asked
+    again."""
+    monkeypatch.setattr(os, "getpid", lambda: 4_000_000_001)  # one not looked up before
+    looked_up: list[int] = []
+
+    def unknown_once(pid: int) -> str:
+        looked_up.append(pid)
+        if len(looked_up) == 1:
+            raise processes.StartUnknown("ps was too slow")
+        return "a start"
+
+    monkeypatch.setattr(processes, "started_at", unknown_once)
+    assert [processes.own_start() for _ in range(3)] == ["", "a start", "a start"]
+    assert looked_up == [os.getpid()] * 2
+
+
 def test_no_process_runs_with_no_pid():
     assert processes.started_at(-1) is None and processes.started_at(0) is None
     assert processes.liveness(ProcessIdentity(-1, "a start")) is Liveness.GONE

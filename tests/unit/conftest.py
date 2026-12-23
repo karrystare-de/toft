@@ -509,7 +509,7 @@ def start_job(tmp_path, process_watch) -> Callable[..., JobRecord]:
         with SessionsCatalog.for_tenant(tenant) as catalog:
             catalog.job_started(job)
         with RunCatalog.for_tenant(tenant) as runs:  # as the executor says of each job
-            job_running(runs, job.run_id, worker.pid, job.runtime)
+            job_running(runs, job.run_id, job.worker, job.runtime)
         return job
 
     return start

@@ -3,7 +3,8 @@ on-disk names, never by spelling: on a case-insensitive volume `TENANTS/Acme` is
 folder as `tenants/acme`, and a link is followed to where it leads (`locate`,
 `refuse_other_tenant`). Also `TOFT_HOME`'s layout names, `make_private_folder`,
 `write_atomic`, `path_too_long` / `held_open` for Windows' errors, `while_held` to try again
-what one of them refuses for a moment, and `shown_home` for a path in a message. The kinds of path a handler holds are in `toft.core.scoped_paths`."""
+what one of them refuses for a moment, and `shown_home` for a path in a message. The kinds of
+path a handler holds are in `toft.core.scoped_paths`."""
 
 from __future__ import annotations
 
