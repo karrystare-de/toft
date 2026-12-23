@@ -116,7 +116,8 @@ toft dataset restore TRASH_ID
 - **Errors.** deltalake's own messages never reach a result, as they can hold values. A failed
   write is `TABLE_NOT_WRITTEN`, naming the exception's type, or what refused it: a rule that
   another tool gave the table (a CHECK), or its property `delta.appendOnly`. A table whose files
-  are missing or can't be read is `TABLE_UNREADABLE`: put them back from a backup.
+  are missing, can't be read or lie outside its folder is `TABLE_UNREADABLE`: put them back
+  from a backup.
 - **Ctrl-C.** deltalake answers it once its write is done. So the run can be `cancelled` and its
   rows in the table: stderr, which the run's log keeps, then says `version 3 of sales.orders was
   committed before Ctrl-C was answered`. Look for that (or in `toft dataset history`) before you

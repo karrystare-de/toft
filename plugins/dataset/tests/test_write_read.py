@@ -7,10 +7,12 @@ import dataclasses
 import datetime as dt
 import decimal
 import os
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import deltalake
 import pyarrow as pa
 import pytest
 
@@ -1152,3 +1154,39 @@ def test_a_write_of_rows_with_no_columns_is_refused_before_delta_sees_it(s):
 
 def test_write_keys_take_a_list_from_python(s):
     ok(write(s, "sales.orders", orders(), mode="merge", keys=["id"]))
+
+
+FIRST_ROW = """
+import toft
+from toft.testing import MemorySecrets
+from toft.vault.configs import VaultConfig
+
+toft.init(vault=VaultConfig(secret_store=MemorySecrets()))
+for _ in range(3):
+    print(toft.dataset.fetch_one(table="sales.big").num_rows, flush=True)
+"""
+
+
+def test_a_script_that_ends_as_arrow_still_reads_a_table_ends_well(main, tmp_path):
+    """The first row is in a small file, and the scan after it reads a big one by then. Reads
+    that went through Python crashed the process on Linux, and it never ended on macOS."""
+    column = pa.nulls(4_000_000, pa.int64()).fill_null(0)
+    big = pa.table({name: column for name in "abcd"})  # 128 MB: two files, a row group each
+    plain = deltalake.WriterProperties(
+        compression="UNCOMPRESSED",
+        max_row_group_size=big.num_rows,
+        default_column_properties=deltalake.ColumnProperties(dictionary_enabled=False),
+    )
+    for rows in (big, big.slice(0, 1)):  # the newest file is read first
+        deltalake.write_deltalake(
+            str(lake_folder(main) / "big"), rows, mode="append", writer_properties=plain
+        )
+    main.close()
+    done = subprocess.run(
+        [sys.executable, "-c", FIRST_ROW],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=tmp_path,
+    )
+    assert (done.returncode, done.stdout, done.stderr) == (0, "1\n" * 3, "")
