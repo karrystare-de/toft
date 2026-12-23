@@ -27,6 +27,10 @@ describe('the search page', () => {
     expect(page.link('sales').getAttribute('href')).toBe(`/l/acme/artifacts/${FIRST?.id}`)
     expect(said(page)).toContain('1 of 1 results at acme')
   })
+  it('leads to the page made for what it found: a document’s, a task’s, else the artifact’s', async () => {
+    const page = await search('?text=x', { [`${LEVEL}/search`]: { artifacts: ['document', 'task', 'scope'].map((type) => hit(type, { type })), more: false } })
+    expect(page.all('.result-name').map((e) => e.getAttribute('href'))).toEqual(['/l/acme/documents/ID-document', '/l/acme/tasks/ID-task', '/l/acme/artifacts/ID-scope'])
+  })
   it('narrows by a filter, and says how many each other value has', async () => {
     const all = [hit('a'), hit('b', { type: 'lake', stage: null }), hit('c', { type: 'lake', level: 'personal', read_only: true })]
     const page = await search('?text=x', { [`${LEVEL}/search`]: ({ query }: Asked) => ({ artifacts: all.filter((one) => !query.type || one.type === query.type), more: false }) })

@@ -8,8 +8,9 @@ from dataclasses import dataclass
 
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
+from toft.core.titles import of_title
 from toft_docs import clock
-from toft_docs.documents import Documents, exists_error, of_title
+from toft_docs.documents import Documents, exists_error
 from toft_docs.kinds import STAGE, Kind
 from toft_docs.params import DOCUMENT
 

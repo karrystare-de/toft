@@ -25,7 +25,7 @@ const save = () => {
 
 <template>
   <span class="row tight">
-    <span class="field short">
+    <span class="field short" :class="{ long: begin }">
       <input ref="box" v-model="text" type="text" :aria-label="props.label" :placeholder="props.label" :maxlength="maxlength ?? 200" autocomplete="off" :list="suggestions ? list : undefined">
     </span>
     <NameOptions v-if="suggestions" :id="list" :names="suggestions" />

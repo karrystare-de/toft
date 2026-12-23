@@ -245,13 +245,23 @@ class Again(Handler):
         in the operation's own call: the session fills in only the params it knows."""
         out = dict(given)
         specs: list[ModuleSpec] = self.context.dispatcher.modules()
-        for f in describe(info.params_cls):
-            word = given.get(f.name)
-            if not (f.complete and isinstance(word, str) and word in SHORTCUT_WORDS):
-                continue
+
+        def meant(word: Any, complete: str) -> Any:
+            if not isinstance(word, str) or word not in SHORTCUT_WORDS:
+                return word
             filled = next((s.shortcuts[word] for s in specs if word in s.shortcuts), None)
-            if filled is not None and f.complete in filled.types:
-                out[f.name] = filled.find(self.context.dispatch, f.complete)
+            if filled is None or complete not in filled.types:
+                return word
+            return filled.find(self.context.dispatch, complete)
+
+        for f in describe(info.params_cls):
+            if not f.complete or f.name not in given:
+                continue
+            value = given[f.name]
+            many = isinstance(value, list | tuple)
+            out[f.name] = (
+                [meant(v, f.complete) for v in value] if many else meant(value, f.complete)
+            )
         return out
 
     def _confirmed(self, source: Source, lost: list[str]) -> None:
