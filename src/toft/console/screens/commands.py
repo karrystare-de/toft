@@ -47,6 +47,8 @@ def why_not(info: OperationInfo) -> str | None:
         return "it takes rows, which only code can give it"
     if info.returns in (Returns.VALUE, Returns.CURSOR):
         return "its answer is rows for code, and no page shows them"
+    if info.needs_terminal:
+        return "it opens a program in your terminal, and a page has none"
     return None
 
 
@@ -68,6 +70,8 @@ def offered(asked: Asked, name: str, again: str | None = None) -> OperationInfo:
         elsewhere = (
             f"Run it in a terminal: {again}"
             if again
+            else f"Run it in a terminal: toft {group} {verb}"
+            if info.needs_terminal
             else f"Run it in a notebook (s.{group}.{verb}(...)) or a terminal "
             f"(toft {group} {verb})."
         )

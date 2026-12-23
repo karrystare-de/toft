@@ -93,7 +93,8 @@ class Params:
     names the fields that stand in for an `ask` field: it is not asked when one of them is given
     (a lake table, when an SQL query is). asks_first names the field's values that lose
     something, each with what is lost, in a sentence (`{"overwrite": "The file ..."}`): the
-    console asks before it runs a call that gives one (`Handler.asks_first`).
+    console asks before it runs a call that gives one (`Handler.asks_first`). piped: a text the
+    CLI reads from stdin, all of it and exactly, when it is given as `-` (a document's).
 
     A params object's repr is what run history keeps of it (`sanitize`): a secret is never
     shown, in a log, a traceback or a notebook."""
@@ -147,6 +148,7 @@ class FieldInfo:
     # a `params_of` field that keeps a call for later: one that history keeps no value of
     # (`toft.core.kept.given_again`) may be left out, though the call needs it
     for_later: bool = False
+    piped: bool = False  # a text the CLI reads from stdin, whole, when it is given as `-`
 
 
 def describe(cls: type[Params]) -> list[FieldInfo]:
@@ -180,6 +182,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 asks_first=tuple(f.metadata.get("asks_first", {}).items()),
                 kept_by=f.metadata.get("kept_by"),
                 for_later=bool(f.metadata.get("for_later")),
+                piped=bool(f.metadata.get("piped")),
             )
         )
     return out

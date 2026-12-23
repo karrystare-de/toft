@@ -24,6 +24,7 @@ main = [
     "requests>=2.32,<3",
     "toft-dataset>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-db>=0.1",
+    "toft-docs>=0.1",
     "toft-files>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-httpapi>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-kit>=0.1,<0.2",  # the kit command's own code (toolkit/): the catalog operations'
@@ -47,6 +48,7 @@ all = [
     "toft[main,notebook]",
     "toft-dataset[run]>=0.1",
     "toft-db[oracle,postgres,run,sqlite]>=0.1",
+    "toft-docs[run]>=0.1",
     "toft-files[excel,run,xml]>=0.1",
     "toft-httpapi[http,run]>=0.1",
     "toft-lookups[run]>=0.1",
@@ -65,6 +67,7 @@ conflicts = []
 [tool.uv.sources]
 toft-dataset = { workspace = true }
 toft-db = { workspace = true }
+toft-docs = { workspace = true }
 toft-files = { workspace = true }
 toft-httpapi = { workspace = true }
 toft-kit = { path = "toolkit", editable = true }
@@ -112,7 +115,7 @@ markers = [
 line-length = 100
 target-version = "py312"
 src = ["src", "tests", "plugins/*/src"]
-extend-exclude = ["docs"]
+extend-exclude = ["docs/*"]  # not plugins/docs: a bare name is any folder of that name
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]

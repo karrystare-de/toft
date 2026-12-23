@@ -95,7 +95,7 @@ def test_a_page_offers_each_operation_a_person_may_run_but_those_that_give_rows(
     assert by_name["db.download"]["in"] == "runtime"
     assert "archived" not in by_name["storage.gc"]["help"] and by_name["storage.gc"]["tier"] == "S1"
     for left_out in ("db.fetch_all", "files.fetch_many", "dataset.write", "storage.entries",
-                     "vault.secret", "sessions.open", "tenant.create"):  # fmt: skip
+                     "docs.edit", "vault.secret", "sessions.open", "tenant.create"):  # fmt: skip
         assert left_out not in by_name
 
 
@@ -105,6 +105,7 @@ def test_a_page_offers_each_operation_a_person_may_run_but_those_that_give_rows(
         ("db.fetch_all", "OPERATION_NOT_OFFERED", "s.db.fetch_all(...)"),
         ("db.fetch_many", "OPERATION_NOT_OFFERED", "toft db fetch_many"),
         ("dataset.write", "OPERATION_NOT_OFFERED", "s.dataset.write(...)"),
+        ("docs.edit", "OPERATION_NOT_OFFERED", "Run it in a terminal: toft docs edit"),
         ("artifacts.fnd", "UNKNOWN_OPERATION", "artifacts.find"),
         ("vault.secret", "UNKNOWN_OPERATION", "toft --help"),
         ("artifacts.register", "UNKNOWN_OPERATION", "toft --help"),

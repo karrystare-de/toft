@@ -227,6 +227,10 @@ as UTF-8 whatever the console's code page (a UTF-8 BOM is dropped); bytes that a
 are `STDIN_NOT_UTF8`, never shown. Pass a secret that way, never as its value: a value on the
 command line stays in the shell's history.
 
+A text field marked `piped` (a document's text) takes `-` too: all of stdin, as UTF-8 and exactly,
+its line ends and its last line as they are (`toft docs save Plan --text - < plan.md`); a UTF-8
+BOM is dropped, and nothing on stdin is an empty text. More than 100 MB is `STDIN_TOO_LONG`.
+
 ## `@last`
 
 A field marked `complete` takes `@last` (and a run field `@last-run`): the newest name of its
@@ -273,8 +277,9 @@ alone on every OS, so Git Bash keeps no `\r` in a candidate.
 |---|---|
 | `INVALID_ARGS` | An unknown command, flag or word, no operation with `--json`, or a `DIR/NAME` with an empty part. |
 | `CONFIRM_MISMATCH` | A `confirm` field typed differently three times; nothing was done. |
-| `STDIN_USED` | A second secret given as `-` from a pipe. |
+| `STDIN_USED` | A second secret, or text, given as `-` from a pipe. |
 | `STDIN_EMPTY` | A secret given as `-` from an empty pipe. |
-| `STDIN_NOT_UTF8` | A secret given as `-` from a pipe whose line is not UTF-8. |
+| `STDIN_NOT_UTF8` | A secret given as `-` from a pipe whose line is not UTF-8, or a text that is not. |
+| `STDIN_TOO_LONG` | More than 100 MB on stdin for a text given as `-`. |
 | `INTERRUPTED` | (`--json` only) The command was stopped by Ctrl-C or SIGTERM. |
 | `TENANT_FLAG_IGNORED` | (warning) `--tenant` or `--environment` given to a tenant command. |

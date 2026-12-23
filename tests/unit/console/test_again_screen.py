@@ -196,7 +196,7 @@ def test_what_replaces_something_asks_first_and_the_yes_is_for_what_was_shown(br
     assert ended(browser, begun["started"])["status"] == "success" and len(SEEN) == 2
 
 
-@pytest.mark.parametrize("operation", ["shop.rows", "shop.batches"])
+@pytest.mark.parametrize("operation", ["shop.rows", "shop.batches", "shop.edit"])
 def test_the_console_makes_no_call_again_that_it_would_not_make(browser, s, operation):
     run = ordered(s, operation)
     for reply in (

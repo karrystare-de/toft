@@ -7,7 +7,8 @@ the artifact search. Every `[[name]]` in a saved document becomes a `mentions` l
 step with the text on every save, so each artifact shows what mentions it. Renaming a
 document updates every `[[ ]]` that names it.
 
-**Blocked by:** 47 Search and commands, and the Artifacts screen, 51 Documents
+**Blocked by:** 47 Search and commands, and the Artifacts screen, 51 Documents, 111 The Knowledge
+home and the document page
 
 **Status:** ready-for-agent
 

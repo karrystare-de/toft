@@ -17,6 +17,7 @@ from collections.abc import Iterator
 from typing import Any, ClassVar
 
 from toft.contracts import Issue
+from toft.core.diff import TextDiff, text_diff
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import LevelName, from_tenant
 from toft.core.search import INDEX_STALE, check_limit, search_words
@@ -28,7 +29,6 @@ from toft.dispatch.named import ranges
 from toft_query.binds import matched
 from toft_query.catalog import INDEX, RevisionRow
 from toft_query.configs import QueriesConfig
-from toft_query.diff import TextDiff, text_diff
 from toft_query.listing import LINE, found, levels
 from toft_query.params import (
     DiffParams,

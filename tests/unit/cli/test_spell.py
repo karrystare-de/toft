@@ -31,6 +31,7 @@ class TakesParams(Params):
     on: bool = field(default=True, metadata={"help": "Whether."})
     mode: Literal["a", "b"] = field(default="a", metadata={"help": "Which."})
     text: str | None = field(default=None, metadata={"help": "Text."})
+    piped: str | None = field(default=None, metadata={"help": "Text or stdin.", "piped": True})
     names: tuple[str, ...] = field(default=(), metadata={"help": "Names."})
     sizes: tuple[int, ...] = field(default=(), metadata={"help": "Sizes."})
     settings: Mapping[str, Any] = field(default_factory=dict, metadata={"help": "Settings."})
@@ -111,7 +112,10 @@ def test_a_placeholder_has_no_place_after_words_that_begin_with_a_dash():
 def test_a_value_the_cli_reads_as_another_is_never_written():
     # where a number or a text is taken, the CLI reads a text
     assert read(command(INFO, {"name": "a", "either": "7"})) == {"name": "a", "either": "7"}
-    for params in ({"name": "a", "either": 7}, {"name": "a", "text": "x\ud800"}):
+    # and `-` for a text that may be piped in reads stdin
+    assert read(command(INFO, {"name": "a", "text": "-"})) == {"name": "a", "text": "-"}
+    for params in ({"either": 7}, {"text": "x\ud800"}, {"piped": "-"}):
+        params = {"name": "a", **params}
         with pytest.raises(HandlerError) as refused:
             command(INFO, params)
         assert refused.value.code == "NO_COMMAND" and refused.value.hint

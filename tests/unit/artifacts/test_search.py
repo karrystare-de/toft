@@ -56,6 +56,18 @@ def test_a_status_or_stage_change_keeps_the_artifact_found(s):
     assert (row["id"], row["status"]) == (a, "archived")  # search shows every status
 
 
+@pytest.mark.parametrize("part", [False, True])
+def test_what_went_to_the_trash_is_not_found_until_it_is_back(s, part):
+    a, b = reg(s, "walnut ledger"), reg(s, "walnut diary")
+    ok(as_(s, "maker", "artifacts.set_status", id=a, status="archived", because="gone"))
+    assert [r["id"] for r in hits(s, "walnut", part=part)] == [b]
+    assert [r["id"] for r in hits(s, "walnut", part=part, limit=1)] == [b]
+    if part:  # by a part of its name, too
+        assert [r["id"] for r in hits(s, "alnut", part=True)] == [b]
+    ok(as_(s, "maker", "artifacts.set_status", id=a, status="active"))
+    assert {r["id"] for r in hits(s, "walnut", part=part)} == {a, b}
+
+
 # -- criterion 2: best first, each with its id, type, name, level and a snippet ---------------
 
 

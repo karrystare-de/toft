@@ -6,7 +6,8 @@ and the stored Markdown stays exactly what was typed. Writing, linking, finding 
 templates' daily-use helpers listed in the design's "The editor" all work on the Document page
 (screen 10) and on document lists.
 
-**Blocked by:** 51 Documents, 52 Document search and mentions, 54 The knowledge graph, 57 Tasks
+**Blocked by:** 51 Documents, 52 Document search and mentions, 54 The knowledge graph, 57 Tasks,
+111 The Knowledge home and the document page
 
 **Status:** ready-for-agent
 

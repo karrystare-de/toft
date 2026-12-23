@@ -2,7 +2,8 @@
 typed hidden, a `confirm` field typed twice, whether to show a cursor's next batch, a field
 a call was refused for leaving out (its `ask_after`: a file's format); and a secret passed as
 `-`, typed hidden in a terminal or read from stdin: one line, or a private key's lines whole
-(with its passphrase, if it has one, on the line after). Off a terminal nothing is asked."""
+(with its passphrase, if it has one, on the line after). And a text given as `-` (a `piped`
+field's), all of stdin. Off a terminal nothing is asked."""
 
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from toft.dispatch import OPERATION_NAMES
 
 MAX_KEY_LINES = 400  # an RSA key of 16,384 bits has some 200
 MAX_KEY_BYTES = 64 * 1024
+MAX_TEXT_BYTES = 100_000_000  # of a `piped` field: more than any operation takes
 CONFIRM_TRIES = 3  # pairs a `confirm` field may be typed in before the command gives up
 
 
@@ -170,23 +172,31 @@ def _confirmed(f: FieldInfo, ask: Callable[[], str | None]) -> str | None:
     )
 
 
-def read_secrets(raw: dict[str, Any], fields: list[FieldInfo]) -> dict[str, Any]:
-    """`--password -`: type the secret hidden (a terminal) or read it from stdin."""
+def read_stdin(raw: dict[str, Any], fields: list[FieldInfo]) -> dict[str, Any]:
+    """`--password -`: type the secret hidden (a terminal) or read it from stdin. `--text -`, of
+    a field marked `piped`: all of stdin."""
     used = False
     for f in fields:
-        if not (f.secret and raw.get(f.name) in ("-", ["-"])):  # a repeated flag's list too
+        dash = raw.get(f.name) in ("-", ["-"])  # a repeated flag's list too
+        if not (dash and (f.secret or f.piped)):
             continue
-        if is_terminal(sys.stdin):  # a pipe gives one line: only a terminal is asked twice
+        # a pipe gives one line: only a terminal is asked twice
+        if f.secret and is_terminal(sys.stdin):
             raw[f.name] = _confirmed(f, lambda f=f: _hidden(f"{f.name}: "))
             continue
         if used:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "STDIN_USED",
-                f"`{flag(f)}`: stdin already gave another secret",
-                "Read only one secret from stdin; type the others in a terminal.",
+                f"`{flag(f)}`: stdin already gave another {'secret' if f.secret else 'value'}",
+                "Read only one secret from stdin; type the others in a terminal."
+                if f.secret
+                else "Read only one value from stdin.",
             )
         used = True
+        if f.piped:
+            raw[f.name] = _stdin_text(f)
+            continue
         piped = _stdin_secret(f)
         if not piped:
             raise HandlerError(
@@ -197,6 +207,34 @@ def read_secrets(raw: dict[str, Any], fields: list[FieldInfo]) -> dict[str, Any]
             )
         raw[f.name] = piped.rstrip("\r\n")
     return raw
+
+
+def _stdin_text(f: FieldInfo) -> str:
+    """All of stdin, exactly: as UTF-8, whatever the console's code page, without the BOM Windows
+    PowerShell puts before a pipe's text. In a terminal it is typed, to its end of input."""
+    if is_terminal(sys.stdin):
+        end = "Ctrl-Z, then Enter," if sys.platform == "win32" else "Ctrl-D"
+        print(f"{f.name}: type it; {end} on a line of its own ends it", file=sys.stderr)
+    buffer = getattr(sys.stdin, "buffer", None)
+    if buffer is None:  # a text stream with no bytes under it (io.StringIO)
+        return sys.stdin.read()
+    data = buffer.read(MAX_TEXT_BYTES + 1)
+    if len(data) > MAX_TEXT_BYTES:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "STDIN_TOO_LONG",
+            f"`{flag(f)}`: stdin holds more than {MAX_TEXT_BYTES:,} bytes",
+            "Pipe in a shorter text.",
+        )
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "STDIN_NOT_UTF8",
+            f"`{flag(f)}`: stdin is not UTF-8 text",
+            "Save the text as UTF-8, then pipe it in again.",
+        ) from None
 
 
 def _stdin_secret(f: FieldInfo) -> str:

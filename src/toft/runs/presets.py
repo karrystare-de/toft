@@ -295,7 +295,7 @@ def call_to_keep(info: OperationInfo, given: Mapping[str, Any], what: str) -> Ca
         params_json=text,
         asks=(asks := tuple(kept_params(info, source).dropped)),
         hidden=frozenset(hidden),
-        left_out=frozenset(left_out(part)),
+        left_out=frozenset(left_out(info.params_cls, part)),
         warnings=(
             *_told(asks),
             *told_as_text(info, [n for n in other_types(record) if n not in asks], what),
@@ -305,9 +305,9 @@ def call_to_keep(info: OperationInfo, given: Mapping[str, Any], what: str) -> Ca
 
 def refuse_left_out(text: str | None, field_name: str, call: Call) -> None:
     """SECRET_IN_TEXT for a name or a description that holds a value of the call that history
-    does not keep: both are kept in the clear, listed and shown. (What only looks like a secret
-    is the artifacts module's to refuse.)"""
-    if text and Scrubber(call.left_out).holds(text):
+    does not keep, in any case, as a name has no capitals: both are kept in the clear, listed and
+    shown. (What only looks like a secret is the artifacts module's to refuse.)"""
+    if text and Scrubber(v.casefold() for v in call.left_out).holds(text.casefold()):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "SECRET_IN_TEXT",

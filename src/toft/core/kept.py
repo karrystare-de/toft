@@ -125,11 +125,17 @@ def as_text(cls: type[Params], names: Iterable[str]) -> list[str]:
     return [name for name in names if name in hints and _takes_any(hints[name])]
 
 
-def left_out(params: Params) -> set[str]:
-    """The text of every value of `params` that history does not keep: a secret and a bound
-    value, what an `unrecorded` field holds, and a value of which it keeps the name or the size."""
+def left_out(cls: type[Params], params: Params) -> set[str]:
+    """The text of every value of `params` (of `cls`, or a part of it) that history does not
+    keep: a secret and a bound value, what an `unrecorded` field holds, and a value of which it
+    keeps the name or the size. A field's default is no value of the owner's."""
     kept = {str(value) for value in _leaves(sanitize(params))}
-    given = {f.name: getattr(params, f.name) for f in dataclasses.fields(params)}
+    given = {
+        f.name: value
+        for f in dataclasses.fields(cls)
+        if (value := getattr(params, f.name, None)) is not None
+        if required(f) or value != field_default(f)
+    }
     texts = {str(value) for value in _leaves(given) if value not in (None, "", True, False)}
     return secret_values(params) | (texts - kept)
 

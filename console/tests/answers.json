@@ -964,6 +964,10 @@
         "module": "dataset"
       },
       {
+        "type": "document",
+        "module": "docs"
+      },
+      {
         "type": "pipeline",
         "module": "pipeline"
       },

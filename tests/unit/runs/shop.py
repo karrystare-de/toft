@@ -137,6 +137,13 @@ class Load(_Shop):
     value_required = "Pass them: s.shop.load(value=table)."
 
 
+class Editor(_Shop):
+    """Open an editor."""
+
+    name = "shop.edit"
+    needs_terminal = True
+
+
 class Hidden(_Shop):
     """Not listed."""
 
@@ -230,6 +237,6 @@ class AnyValues(_Shop):
 
 HANDLERS = (
     Order, Look, Broken, Partly, Wipe, Rows, Batches, Load, Hidden, OfRun, SignIn, Basket, Repeat,
-    Tool, AnyValues,
+    Tool, AnyValues, Editor,
 )  # fmt: skip
 SHOP = ModuleSpec("shop", ModuleConfig, HANDLERS)

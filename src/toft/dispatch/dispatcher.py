@@ -676,7 +676,9 @@ class Dispatcher:
         capture = outer.capture if outer else None
         if ticket_call:  # what the runtime learns is secret, no result it sends back holds
             capture = self._ticket_capture = Capture(self._store.max_log_bytes)
-        quiet = (quiet or (outer is not None and outer.quiet)) and cls.reads_only
+        # a read never recorded records none of the reads it makes: nobody made those
+        quiet = quiet or (outer is not None and outer.quiet) or not cls.recorded
+        quiet = quiet and cls.reads_only
         if not cls.recorded or ticket_call or quiet:
             started = outer.started if outer else None
             frame = _Frame(
@@ -1565,6 +1567,7 @@ def _operation_info(handler: type[Handler]) -> OperationInfo:
         tables={name: dict(columns) for name, columns in handler.tables.items()},
         returns=handler.returns,
         value_required=handler.value_required,
+        needs_terminal=handler.needs_terminal,
         asks_first=handler.asks_first,
     )
 

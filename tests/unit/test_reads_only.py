@@ -18,7 +18,8 @@ from toft.modules import MODULES
 from toft.session import Session, TenantCommands
 
 # each operation that sets `reads_only`, with params that make it read what the level has:
-# {artifact} is one of its artifacts, {run} a run that ended, {job} one that runs
+# {artifact} is one of its artifacts, {document} a document, {run} a run that ended, {job} one
+# that runs
 CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.counts": {"level": "all", "tags": ["star"]},
     "artifacts.find": {"text": "raw", "status": "all", "level": "all", "wide": True},
@@ -31,6 +32,12 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.saved": {"counted": True},
     "artifacts.search": {"text": "raw", "part": True, "wide": True},
     "artifacts.types": {},
+    "docs.diff": {"doc": "{document}"},
+    "docs.kinds": {},
+    "docs.list": {"status": "all", "tags": ["star"]},
+    "docs.settings": {},
+    "docs.show": {"doc": "{document}"},
+    "docs.versions": {"doc": "{document}"},
     "query.list": {},
     "query.search": {"text": "raw"},
     "runs.counts": {"all": True},
@@ -50,8 +57,8 @@ MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 
 @pytest.fixture
 def level(start_job) -> Iterator[dict[str, str]]:
-    """Tenant acme with artifacts, runs, a saved query, a preset, a job that runs and an open
-    session; the ids that CASES name."""
+    """Tenant acme with artifacts, runs, a saved query, a preset, a document with two versions
+    and a draft, a job that runs and an open session; the ids that CASES name."""
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="acme").raise_for_error()
     with Session("acme", opened_by="script") as s:
@@ -61,8 +68,13 @@ def level(start_job) -> Iterator[dict[str, str]]:
         s.dispatch("query.save", **saved).raise_for_error()
         call = {"name": "raw", "operation": "storage.show", "params": {"scope": "raw"}}
         s.dispatch("runs.preset_save", **call).raise_for_error()
+        doc = s.dispatch("docs.new", title="Plan", tags=["star"]).raise_for_error().artifacts[0]
+        s.dispatch("docs.save", doc=doc, text="two").raise_for_error()
+        edit = s.dispatch("docs.show", doc=doc).raise_for_error().report["edit"]
+        s.dispatch("docs.draft", id=doc, text="three", base=edit).raise_for_error()
         job = start_job(s)
-        yield {"artifact": made.artifacts[0], "run": made.run_id, "job": job.run_id}
+        ids = {"artifact": made.artifacts[0], "document": doc}
+        yield ids | {"run": made.run_id, "job": job.run_id}
 
 
 def contents() -> dict[str, Any]:

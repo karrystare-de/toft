@@ -1,0 +1,96 @@
+"""Making a document: its artifact first, then its text, so a document in the docs catalog always
+has its title. One that stops between the two is an artifact with no text: it is listed, with a
+warning, and making the title again (or `docs.doctor --repair`) finishes it."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from toft.core.ages import stamp
+from toft.core.errors import HandlerError
+from toft_docs import clock
+from toft_docs.documents import Documents, exists_error, of_title
+from toft_docs.kinds import STAGE, Kind
+from toft_docs.params import DOCUMENT
+
+ANOTHER = "Pick another title, or write in that one: toft docs save DOC --file FILE"
+
+
+@dataclass(frozen=True, kw_only=True)
+class NewDocument:
+    """What a new document is made of; the title, kind and text checked already."""
+
+    title: str
+    kind: Kind
+    text: str
+    tags: list[str] | None = None
+    description: str | None = None
+
+    @property
+    def stage(self) -> str | None:
+        field = self.kind.field(STAGE)
+        return None if field is None else field.default
+
+
+def make(documents: Documents, new: NewDocument) -> str:
+    """Make the document; its id. DOCUMENT_EXISTS when another active one has the title."""
+    documents.with_title(new.title)  # a refusal would name the one that has it
+    try:
+        id_ = register(documents, new)
+    except HandlerError as exc:
+        if exc.code != "ARTIFACT_EXISTS":
+            raise of_title(exc) from None
+        return in_place_of(documents, new)
+    if not add_text(documents, id_, new.text):  # someone finished it for us, with its own text
+        raise exists_error(id_, ANOTHER)
+    return id_
+
+
+def register(documents: Documents, new: NewDocument) -> str:
+    made = documents.context.dispatch(
+        "artifacts.register",
+        type=DOCUMENT,
+        name=new.title,
+        kind=new.kind.name,
+        stage=new.stage,
+        tags=new.tags,
+        description=new.description,
+    )
+    return str(made.report["id"])
+
+
+def in_place_of(documents: Documents, new: NewDocument) -> str:
+    """The title is taken. By a document made only halfway: finish it as this one. By one whose
+    delete stopped halfway: finish that, then make this one. By any other: DOCUMENT_EXISTS."""
+    active = [r["id"] for r in documents.with_title(new.title) if r["status"] == "active"]
+    if not active:  # it went meanwhile
+        id_ = register(documents, new)
+        add_text(documents, id_, new.text)
+        return id_
+    (holder,) = active
+    row = documents.row(holder)
+    if row is not None and row.trashed_at is not None:
+        documents.hide(holder)
+        id_ = register(documents, new)
+        add_text(documents, id_, new.text)
+        return id_
+    if row is not None or not add_text(documents, holder, new.text):
+        raise exists_error(holder, ANOTHER)
+    dispatch = documents.context.dispatch
+    dispatch("artifacts.update", id=holder, kind=new.kind.name)
+    if new.stage is not None:
+        dispatch("artifacts.set_stage", id=holder, stage=new.stage)
+    if new.tags is not None:
+        dispatch("artifacts.tag", id=holder, tags=new.tags)
+    if new.description is not None:
+        dispatch("artifacts.describe", id=holder, text=new.description)
+    return holder
+
+
+def add_text(documents: Documents, id_: str, text: str) -> bool:
+    """Keep `text` as the document's first version; False when it has one already."""
+    with documents.to_write() as catalog, catalog.transaction():
+        if catalog.document(id_) is not None:
+            return False
+        catalog.add(id_, text, stamp(clock.now()))
+    return True

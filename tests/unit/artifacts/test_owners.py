@@ -77,6 +77,7 @@ def test_owner_only_operations_are_refused_for_anyone_but_its_module(s):
         ("artifacts.rename", {"id": a, "name": "q4"}),
         ("artifacts.remove", {"id": a}),
         ("artifacts.set_classification", {"id": a, "level": "public"}),
+        ("artifacts.update", {"id": a, "kind": "design"}),
     ):
         err(s.dispatch(op, **args), "NOT_OWNER")  # the owner, at the top level
         e = err(as_(s, "other", op, **args), "NOT_OWNER")  # another module
@@ -85,6 +86,18 @@ def test_owner_only_operations_are_refused_for_anyone_but_its_module(s):
     ok(as_(s, "maker", "artifacts.set_classification", id=a, level="confidential"))
     got = ok(s.dispatch("artifacts.get", id=a))
     assert (got["name"], got["classification"]) == ("q4", "confidential")
+
+
+def test_a_module_says_that_what_its_artifact_stands_for_changed(s):
+    """A document's text is in its module's catalog: a new version of it is the newest change."""
+    a, b = reg(s, "a", kind="note"), reg(s, "b")
+    first = lambda: ok(s.dispatch("artifacts.find", limit=1))["artifacts"][0]["name"]  # noqa: E731
+    assert first() == "b"
+    assert ok(as_(s, "maker", "artifacts.update", id=a)) == {"id": a, "kind": "note"}
+    assert first() == "a"
+    assert ok(as_(s, "maker", "artifacts.update", id=b, kind="design"))["kind"] == "design"
+    assert first() == "b"
+    assert ok(s.dispatch("artifacts.get", id=b))["kind"] == "design"
 
 
 def test_a_module_registers_only_its_own_types(s):
@@ -110,7 +123,8 @@ def test_a_rename_that_expects_a_name_changes_no_artifact_that_has_another(s):
     a = reg(s, "q3")
     ok(as_(s, "maker", "artifacts.rename", id=a, name="q4", expected="q3"))
     e = err(as_(s, "maker", "artifacts.rename", id=a, name="q5", expected="q3"), "ARTIFACT_RENAMED")
-    assert "'q4' now, not 'q3'" in e.message and "toft artifacts get" in e.hint
+    assert a in e.message and f"toft artifacts get {a}" in e.hint
+    assert not {"q3", "q4"} & set(e.message.split())  # a document's is never in run history
     assert ok(s.dispatch("artifacts.get", id=a))["name"] == "q4"
     err(as_(s, "other", "artifacts.rename", id=a, name="q5", expected="q3"), "NOT_OWNER")
 

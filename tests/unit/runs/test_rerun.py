@@ -528,6 +528,12 @@ def test_a_value_the_operation_does_not_give_is_not_given(s):
     assert rerun(s, first.run_id).value is None
 
 
+def test_one_that_needs_a_terminal_is_made_again_from_one(s):
+    """Whether there is a terminal is its own to say; only the console never runs it."""
+    first = s.dispatch("shop.edit", name="pens").run_id
+    assert ok(rerun(s, first))["ran"] == "shop.edit" and len(SEEN) == 2
+
+
 def test_every_operation_of_the_shop_is_tried_here():
     """An operation without a case above would be one nobody looked at."""
     tried = Path(__file__).read_text(encoding="utf-8")

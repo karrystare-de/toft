@@ -47,7 +47,7 @@ from toft.cli.prompts import (
     ask_missing,
     asked_after,
     interactive,
-    read_secrets,
+    read_stdin,
 )
 from toft.cli.render import (
     EXIT_INTERRUPTED,
@@ -262,6 +262,8 @@ def _field_help(f: FieldInfo) -> str:
     text = f.help or ""
     if f.secret:
         text += " (secret: pass - to type it hidden)"
+    if f.piped:
+        text += " (pass - to read it from stdin)"
     if f.required:
         text += " (required)"
     elif not f.required and f.default not in (None, (), [], {}):  # empty says nothing
@@ -481,7 +483,7 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
             runner = runner_for(info.needs_tenant, args) if _of_kept(fields) else None
             nested = _nested(args, raw, fields, ops, runner)
             said = fields
-            raw = _split_file_name(read_secrets(raw, fields), fields)
+            raw = _split_file_name(read_stdin(raw, fields), fields)
             runner = runner or runner_for(info.needs_tenant, args)
             # the command's own runner lists names too; a tenant command has no session
             own = LazyRunner(given=runner)
@@ -690,7 +692,7 @@ def _typed(nested: _Nested, finder: NameFinder, *, ask: bool) -> dict[str, Any]:
     history keeps no value of."""
     cls = nested.info.params_cls
     fields = describe(cls)
-    raw = _split_file_name(read_secrets(dict(nested.raw), fields), fields)
+    raw = _split_file_name(read_stdin(dict(nested.raw), fields), fields)
     if nested.asks_for is not None:
         left_out = ask_again(raw, fields, nested.asks_for, finder) if ask else {}
         parsed = parse_part(cls, raw, {f.name for f in fields}, from_cli=True)

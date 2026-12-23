@@ -141,7 +141,9 @@ def words_of(f: FieldInfo, value: Any) -> list[str]:
 
 
 def _spellings(f: FieldInfo, value: Any) -> Iterator[list[str]]:
-    """The ways to write `value`, the plainest first."""
+    """The ways to write `value`, the plainest first; none for `-` where that reads stdin."""
+    if f.piped and value == "-":
+        return
     if isinstance(value, str):
         yield [value]
     if isinstance(value, Sequence) and not isinstance(value, str) and value:

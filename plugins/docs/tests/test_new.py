@@ -1,0 +1,96 @@
+"""Making a document: a title is enough, each kind starts from its template, the text is kept as it
+was given, and a creation that dies half way is finished by the next one."""
+
+from __future__ import annotations
+
+import pytest
+
+from toft_docs.kinds import KINDS, NOTE
+
+from .conftest import TEXT, new, ok, refused, rows, runs, show, titles
+
+
+def test_a_title_alone_makes_a_note_from_the_note_template(s):
+    result = s.dispatch("docs.new", title="  Kafka naming ")
+    made = ok(result)
+    assert (made["title"], made["kind"], made["version"]) == ("Kafka naming", "note", 1)
+    assert result.artifacts == (made["id"],)
+    artifact = ok(s.dispatch("artifacts.get", id=made["id"]))
+    assert (artifact["type"], artifact["module"], artifact["kind"]) == ("document", "docs", "note")
+    # the text is the first version's row, for any SQLite tool to read (ADR 0003)
+    kept = rows("SELECT document_id, version, name, text FROM versions")
+    assert kept == [(made["id"], 1, None, KINDS[NOTE].template)]
+    assert "## " in KINDS[NOTE].template
+    shown = show(s, "Kafka naming")
+    assert shown["text"] == KINDS[NOTE].template and shown["draft"] is False
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_each_kind_starts_from_its_templates_sections_and_has_its_fields(s, kind):
+    made = ok(s.dispatch("docs.new", title=f"A {kind}", kind=kind))
+    shown = show(s, made["id"])
+    assert shown["kind"] == kind and shown["text"] == KINDS[kind].template
+    headings = [line for line in shown["text"].splitlines() if line.startswith("## ")]
+    assert headings == [f"## {section}" for section in KINDS[kind].sections] and headings
+    fields = {"decision": {"status": "proposed"}, "idea": {"stage": "captured"}}
+    fields["design"] = fields["idea"]
+    assert shown["fields"] == fields.get(kind, {})
+
+
+def test_the_kinds_are_the_designs():
+    assert list(KINDS) == [
+        "note", "daily log", "concept", "article", "idea", "problem", "research", "design",
+        "decision", "pattern", "runbook", "case study", "meeting notes", "reference", "snippet",
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize("typed", ["Daily-Log", "daily_log", " DAILY  LOG "])
+def test_a_kind_may_be_typed_as_a_word(s, typed):
+    assert ok(s.dispatch("docs.new", title="Mon", kind=typed))["kind"] == "daily log"
+
+
+def test_an_unknown_kind_is_refused_with_the_kinds_and_the_closest(s):
+    e = refused(s.dispatch("docs.new", title="X", kind="desicion"), "KIND_UNKNOWN")
+    assert "Did you mean `decision`?" in e.hint
+    assert all(kind in e.hint for kind in KINDS)
+    assert titles(s.dispatch("docs.list")) == []  # nothing was made
+
+
+def test_a_title_is_one_active_documents_in_any_case(s):
+    first = new(s, "Orders load")
+    e = refused(s.dispatch("docs.new", title="ORDERS load"), "DOCUMENT_EXISTS")
+    assert first in e.hint
+    ok(s.dispatch("docs.archive", doc=first))
+    assert new(s, "Orders load") != first  # an archived one frees its title
+
+
+@pytest.mark.parametrize("title", ["", " \t ", "two\nlines", "x" * 201, "@last"])
+def test_a_title_no_document_can_have_is_refused_before_anything_is_made(s, title):
+    refused(s.dispatch("docs.new", title=title), "INVALID_PARAMS")
+    assert not [op for op, _ in runs() if op == "artifacts.register"]
+
+
+def test_a_title_that_holds_a_secret_is_refused_and_not_repeated(s, tmp_path):
+    title = "prod password=Hunter2-Zx91!"
+    id_ = new(s, "Plain")
+    file = tmp_path / f"{title}.md"
+    file.write_text("x", encoding="utf-8")
+    calls = (
+        ("docs.new", {"title": title}),
+        ("docs.add", {"file": str(file)}),
+        ("docs.rename", {"doc": id_, "to": title}),
+    )
+    for operation, params in calls:
+        e = refused(s.dispatch(operation, **params), "SECRET_IN_TEXT")
+        assert "Hunter2" not in f"{e.message} {e.hint}"
+        assert e.message.startswith("the title looks like it holds a secret")
+    e = refused(s.dispatch("docs.new", title="x", description=title), "SECRET_IN_TEXT")
+    assert e.message.startswith("`description` looks like")
+
+
+def test_tags_and_a_description_are_the_artifacts(s):
+    id_ = new(s, tags=["oracle/scn", "Extract"], description="How to read only what changed")
+    shown = show(s, id_)
+    assert shown["tags"] == ["oracle/scn", "Extract"]
+    assert shown["description"] == "How to read only what changed"
+    assert shown["text"] == TEXT

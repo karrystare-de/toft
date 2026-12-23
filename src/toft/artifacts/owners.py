@@ -1,4 +1,4 @@
-"""The operations only an artifact's module runs: `register`, `rename`, `remove` and
+"""The operations only an artifact's module runs: `register`, `update`, `rename`, `remove` and
 `set_classification` (a child call from that module; anyone else is NOT_OWNER). They are
 hidden, as a person makes an artifact through its module's own commands."""
 
@@ -54,6 +54,13 @@ class RegisterParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class IdParams(Params):
     id: str = field(metadata=ID)
+
+
+@dataclass(frozen=True, kw_only=True)
+class UpdateParams(IdParams):
+    kind: str | None = field(
+        default=None, metadata={"help": "What it is within its type now (default: as it was)."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -146,6 +153,21 @@ class Register(ArtifactsHandler):
         return str(scope["id"])
 
 
+class Update(ArtifactsHandler):
+    """Say that what an artifact stands for changed, or its kind did (its module only)."""
+
+    name = "artifacts.update"
+    params_cls = UpdateParams
+    hidden = True
+
+    def run(self, levels: Levels, p: UpdateParams, r: Request) -> Report:
+        row = self.changeable(levels, p.id).row
+        owned(row, r.caller)
+        kind = row.kind if p.kind is None else fields.kind(p.kind)
+        change(self.catalog(levels), row, kind=kind)  # which notes when it changed
+        return {"id": row.id, "kind": kind}
+
+
 class Rename(ArtifactsHandler):
     """Rename an artifact (its module only)."""
 
@@ -159,11 +181,10 @@ class Rename(ArtifactsHandler):
             row = self.changeable(levels, p.id).row
             owned(row, r.caller)
             if p.expected is not None and row.name != p.expected:
-                raise HandlerError(
+                raise HandlerError(  # no name: run history keeps this, and never a document's
                     ErrorCategory.CONFLICT,
                     RENAMED,
-                    f"the {row.type} {row.id} is called {row.name!r} now, not "
-                    f"{fields.shown(p.expected)}",
+                    f"the {row.type} {row.id} has another name by now than the one expected",
                     f"Another call renamed it: see toft artifacts get {row.id}",
                 )
             name = fields.name(p.name)
@@ -208,4 +229,4 @@ class SetClassification(ArtifactsHandler):
         return {"id": row.id, "classification": p.level}
 
 
-HANDLERS = (Register, Rename, Remove, SetClassification)
+HANDLERS = (Register, Update, Rename, Remove, SetClassification)

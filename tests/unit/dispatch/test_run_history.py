@@ -71,6 +71,13 @@ class Quiet(_H):
         return Outcome(report={"text": "quiet"})
 
 
+class Listing(Quiet):
+    """A read that is never recorded, made of another module's reads (a document list)."""
+
+    name = "h.listing"
+    reads_only = True
+
+
 class Secret(_H):
     """Report a secret, as `vault.secret` does: it names no history key."""
 
@@ -187,7 +194,20 @@ class Fetch(_H):
 H = ModuleSpec(
     "h",
     ModuleConfig,
-    (Say, Quiet, Secret, Refuse, Stop, Metrics, Threaded, VaultSecret, UsesVault, Change, Fetch),
+    (
+        Say,
+        Quiet,
+        Listing,
+        Secret,
+        Refuse,
+        Stop,
+        Metrics,
+        Threaded,
+        VaultSecret,
+        UsesVault,
+        Change,
+        Fetch,
+    ),
 )
 
 
@@ -233,6 +253,14 @@ def test_an_unrecorded_operation_is_never_recorded_and_its_child_hangs_under_a_r
     d.dispatch("h.say", text="outer", then="h.say")  # a recorded child of a recorded run
     outer, inner = store.started_runs
     assert inner["parent_run_id"] == outer["run_id"]
+
+
+def test_a_read_that_is_never_recorded_records_none_of_the_reads_it_makes(tenant, store):
+    d = make(tenant, store)
+    assert d.dispatch("h.listing", then="h.say").ok
+    assert store.started_runs == [] and store.events == []
+    assert d.dispatch("h.listing", then="h.secret").ok  # not a read: it is a run all the same
+    assert [r["operation"] for r in store.started_runs] == ["h.secret"]
 
 
 def test_a_read_with_recording_off_records_nothing_nor_do_its_reading_children(tenant, store):
