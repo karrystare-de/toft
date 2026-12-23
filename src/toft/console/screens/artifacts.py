@@ -111,8 +111,10 @@ def undo(asked: Action) -> Report:
     run_id = asked.path["run_id"]
     try:
         made_by = str(asked.read("runs.show", run_id=run_id)["operation"])
-    except HandlerError:  # no run of this level: `artifacts.undo` says so of the change
-        made_by = "artifacts"
+    except HandlerError as exc:
+        if exc.code != "RUN_NOT_FOUND":
+            raise
+        made_by = "artifacts"  # no run of this level: `artifacts.undo` says so of the change
     own = f"{made_by.partition('.')[0]}.undo"
     known = any(info.name == own for info in asked.operations())
     return asked.do(own if known else "artifacts.undo", run_id=run_id)

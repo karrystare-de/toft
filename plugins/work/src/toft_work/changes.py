@@ -29,7 +29,7 @@ from toft_work.base import WorkChange
 from toft_work.catalog import CLOSED, TaskRow, WorkCatalog
 from toft_work.halfway import Making, busy
 from toft_work.params import AT_ONCE, NONE, CreateParams, StatusParams, UpdateParams, invalid
-from toft_work.repeating import Made, Next, again, make_next, next_of
+from toft_work.repeating import Made, Next, again, make_next, next_of, rule_of
 from toft_work.tasks import Task, Tasks, gone, refuse_parent
 from toft_work.undo import changing, undo_id
 
@@ -88,6 +88,15 @@ def scheduled(
             f"It is due {day_text(due)}: give a later UNTIL, or leave it out.",
         )
     return due, rule.on(due)
+
+
+def refuse_after_end(due: date, rule: Repeat | None) -> None:
+    """INVALID_PARAMS for a due date after the last day of the rule the task has already."""
+    if rule is not None and rule.until is not None and rule.until < due:
+        raise invalid(
+            "`due` is after the last day the task repeats on",
+            f"That is {day_text(rule.until)}: give an earlier day, or another rule with --repeat.",
+        )
 
 
 def first_day(rule: Repeat, today: date) -> date:
@@ -350,15 +359,14 @@ class Update(WorkChange):
             making.take_back()
             raise
         warnings = tasks.tell([found.id]) if report["changed"] else ()
+        rule = rule_of(row, clock.today())
         report = {
             "id": found.id,
             "title": title or found.title,
             "status": row.status,
             "due": row.due,
             "priority": row.priority,
-            "repeats": None
-            if row.repeat is None
-            else parse_repeat(row.repeat, "repeat", clock.today()).words,
+            "repeats": None if rule is None else rule.words,
             "waiting_for": row.waiting_for,
             **report,
         }
@@ -397,6 +405,8 @@ class Update(WorkChange):
         if p.due is not None:
             due = None if p.due.strip().casefold() in CLEARED else parse_day(p.due, "due", today)
             new["due"] = None if due is None else str(due)
+            if due is not None and p.repeat is None:
+                refuse_after_end(due, rule_of(row, today))
         if p.repeat is not None:
             if p.repeat.strip().casefold() in CLEARED:
                 new["repeat"] = None

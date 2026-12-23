@@ -26,7 +26,8 @@ _TYPED = re.compile(r"(?:([a-z]{3,}) )?([0-9]{1,2}) ([a-z]{3,})(?: ([0-9]{4}))?"
 def parse_day(text: str, field: str, today: date) -> date:
     """The day `text` says: `today`, `tomorrow`, `next week` (its Monday), a weekday (the next
     one after today), `24 Dec` with or without a weekday and a year, or `2026-12-24`, in any
-    case. INVALID_PARAMS for anything else; the message names the field, never what was given."""
+    case. INVALID_PARAMS for anything else, also for a weekday that is not the date's; the message
+    names the field, never what was given."""
     words = " ".join(re.sub("[.,]", " ", text[: _TYPED_MAX + 1]).casefold().split())
     if words == "today":
         return today
@@ -43,13 +44,21 @@ def parse_day(text: str, field: str, today: date) -> date:
         return _day(int(iso[1]), int(iso[2]), int(iso[3]), field)
     assert typed is not None
     month = _starting(typed[3], _LONG_MONTHS)
-    if month is None or (typed[1] and _starting(typed[1], _LONG_WEEKDAYS) is None):
+    weekday = _starting(typed[1] or "", _LONG_WEEKDAYS)
+    if month is None or (typed[1] and weekday is None):
         raise _no_day(field)
     if typed[4]:
-        return _day(int(typed[4]), month + 1, int(typed[2]), field)
-    first = date(today.year, month + 1, 1)  # is this year's long past? then it is next year's
-    long_past = first + timedelta(days=min(int(typed[2]), 28) - 1) < today - JUST_WENT
-    return _day(today.year + long_past, month + 1, int(typed[2]), field)
+        year = int(typed[4])
+    else:  # is this year's long past? then it is next year's
+        near = date(today.year, month + 1, min(max(int(typed[2]), 1), 28))
+        year = today.year + (near < today - JUST_WENT)
+    day = _day(year, month + 1, int(typed[2]), field)
+    if weekday not in (None, day.weekday()):
+        raise _invalid(
+            f"`{field}`: its weekday is not the date's",
+            f"That date is {day_text(day)}: correct one of the two, or leave the weekday out.",
+        )
+    return day
 
 
 def _starting(word: str, names: tuple[str, ...]) -> int | None:

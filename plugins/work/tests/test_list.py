@@ -200,3 +200,8 @@ def test_five_thousand_tasks_are_listed_in_a_moment(s):
     took = time.perf_counter() - start
     assert (len(report["tasks"]), report["total"]) == (2000, 5001)
     assert took < 2, f"{took:.2f} s"  # a fifth of this on an idle machine
+
+
+def test_a_mistyped_status_is_answered_with_the_closest(s):
+    error = refused(s.dispatch("work.list", status="opn"), "INVALID_PARAMS")
+    assert "Did you mean `open`?" in error.hint and "all" in error.hint

@@ -557,8 +557,8 @@ toft code a module or plugin may import.
   - **`toft.core.titles`:** the rule for what the owner calls a document or a task
     (`checked_title`), and the title that may be meant (`closest`).
   - **`toft.core.days`:** a day as a person types it (`parse_day`: `24 Dec`, `fri`, `tomorrow`,
-    `next week`, `2026-12-24`), the same in the CLI and the console. Its caller says which day
-    today is: the computer's own.
+    `next week`, `2026-12-24`), the same in the CLI and the console. A weekday beside a date must
+    be that date's. Its caller says which day today is: the computer's own.
   - **`toft.core.repeats`:** a repeat rule (`parse_repeat`, `Repeat`; see "Repeat rules").
 - **Shared by dataset and pipeline** *(owner)*, built in Phase 6 and ported from the old code.
   They are pure Python and import no driver. Both plugins import them from core, which the

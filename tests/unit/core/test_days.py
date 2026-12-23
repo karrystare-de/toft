@@ -26,6 +26,7 @@ MONDAY = date(2026, 12, 21)
         ("24. december", date(2026, 12, 24)),
         ("  thu,  24   dec ", date(2026, 12, 24)),
         ("24 Dec 2027", date(2027, 12, 24)),
+        ("Friday, 24 Dec 2027", date(2027, 12, 24)),
         ("8 jan", date(2027, 1, 8)),  # long past this year: the next one
         ("1 Nov", date(2026, 11, 1)),  # and one that only just went stays
         ("29 feb 2028", date(2028, 2, 29)),
@@ -63,6 +64,17 @@ def test_a_day_its_month_has_not_got_names_the_last_one(typed, last):
         parse_day(typed, "due", MONDAY)
     assert e.value.code == "INVALID_PARAMS" and "`due`" in e.value.message
     assert last in e.value.hint
+
+
+@pytest.mark.parametrize(
+    ("typed", "it_is"), [("tue 24 dec", "Thu 24 Dec 2026"), ("sun, 8 jan 2027", "Fri 8 Jan 2027")]
+)
+def test_a_weekday_that_is_not_the_date_s_is_refused(typed, it_is):
+    """One of the two is a slip, and toft can't know which."""
+    with pytest.raises(HandlerError) as e:
+        parse_day(typed, "due", MONDAY)
+    assert e.value.code == "INVALID_PARAMS" and "`due`" in e.value.message
+    assert it_is in e.value.hint
 
 
 def test_the_monday_of_a_day_and_how_a_day_is_written():

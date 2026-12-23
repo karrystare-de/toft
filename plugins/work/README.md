@@ -52,7 +52,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   toft work set-status done @last "Agree the columns" --dry-run
   toft work show "Read the alerts"
   toft work update "Read the alerts" --due fri --title "Read the alerts of the week"
-  toft artifacts link "Reply to the DBA team" related_to erp   # to a scope, a document, a run
+  toft artifacts link TASK_ID related_to erp                   # to a scope, a document, a run
   toft work undo RUN_ID                                        # the `undo` of a change's report
   ```
 
@@ -75,13 +75,14 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   each. `@last` is the task made or changed last, and the titles of what is left to do complete on
   Tab.
 - **Days** are typed as `24 Dec`, `2026-12-24`, `fri`, `tomorrow` or `next week` (its Monday).
+  A weekday beside a date must be that date's: `tue 24 dec` is refused when it is a Thursday.
   Today is the day at your computer, in its time zone. A task is late from the day after it was
   due.
 - **Repeat rules** are `daily`, `weekly`, `monthly`, `yearly`, or a part of the iCalendar `RRULE`:
   `FREQ=WEEKLY;BYDAY=MO,TH`, `FREQ=MONTHLY;BYMONTHDAY=-1` (the last day), each with
   `UNTIL=20270331` or `COUNT=10` if it ends. Quote a rule, as `;` ends a command in most shells.
   What a rule leaves open is taken from the due date; without one, the task is due on the rule's
-  next day. A month without a 31st is passed over.
+  next day. A month without a 31st is passed over. A task can't be due after its rule's last day.
 - **A repeating task that is done** makes the next one, once: a task of its own, due on the rule's
   first day after the day it was due and after today. So a weekly task done three weeks late comes
   back once. It takes along the title, tags, priority, rule, description and the links the task
@@ -103,7 +104,9 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   then it takes no change (`TASK_ARCHIVED`); of several tasks that refuses them all.
 - **Levels.** A tenant lists personal's tasks too, as `personal:TITLE`, to read; changing one is
   `PERSONAL_READ_ONLY`. In an archived tenant tasks are read and never changed.
-- **What run history keeps** is ids, statuses, days and counts. No title, description or word on
-  what a task waits for is in a run, a log or an error's message. What a change replaced is
-  kept for Undo, and the first change to the level's tasks after an hour erases it from the disk.
+- **What run history keeps** of `toft work` is ids, statuses, days and counts. No title,
+  description or word on what a task waits for is in a run, a log or an error's message.
+  `toft artifacts` keeps what you type: name a task by its id there (a list shows it). What a
+  change replaced is kept for Undo, and the first change to the level's tasks after an hour erases
+  it from the disk.
 <!-- notes: end -->

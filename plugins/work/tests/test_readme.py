@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shlex
 import textwrap
@@ -28,11 +29,14 @@ def test_the_readme_s_python_makes_a_task_that_comes_back(s, monkeypatch):
 def test_the_readme_s_commands_run_one_after_the_other(cli):
     for argv in (("work", "create", "Build customer billing"), ("storage", "create", "erp")):
         assert cli(*argv)[0] == 0
-    run_id = None
+    run_id, task = None, None
     for line in examples("sh").splitlines():
         toft_, *argv = shlex.split(line, comments=True)
         assert toft_ == "toft"
-        code, out, err = cli(*(str(run_id) if word == "RUN_ID" else word for word in argv))
+        given = {"RUN_ID": str(run_id), "TASK_ID": str(task)}
+        code, out, err = cli(*(given.get(word, word) for word in argv))
         assert code == 0, (line, err)
+        if argv[:2] == ["work", "create"]:
+            task = json.loads(cli("work", "show", "@last", "--json")[1])["report"]["id"]
         if argv[0] == "work" and (found := re.search(r"undo\W+(\w{26})", out)):
             run_id = found[1]

@@ -86,3 +86,13 @@ def test_a_change_is_taken_back_by_the_module_that_made_it(start, operation, und
     assert up.session("acme").calls == [
         ("read", "runs.show", {"run_id": RUN}), ("dispatch", undo, {"run_id": RUN}),
     ]  # fmt: skip
+
+
+def test_a_change_whose_run_can_t_be_read_is_not_said_to_be_gone(start):
+    """Only a run that isn't there means there is nothing to undo; a busy catalog is no answer."""
+    up = start({"runs.show": failed("runs.show", "CATALOG_BUSY", ErrorCategory.RESOURCE)})
+    assert up.browser.post(f"{ACME}changes/{RUN}/undo", {}).error["code"] == "CATALOG_BUSY"
+    assert [call[0] for call in up.session("acme").calls] == ["read"]
+    up = start({"runs.show": failed("runs.show", "RUN_NOT_FOUND", ErrorCategory.NOT_FOUND)})
+    assert up.browser.post(f"{ACME}changes/{RUN}/undo", {}).status == 200
+    assert up.session("acme").calls[-1] == ("dispatch", "artifacts.undo", {"run_id": RUN})

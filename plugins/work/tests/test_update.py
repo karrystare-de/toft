@@ -220,3 +220,20 @@ def test_a_change_another_module_asked_for_is_not_the_owner_s_to_undo(s):
         report = ok(asking.dispatch("asker.ask"))
     assert "undo" not in report and titles(s) == ["Asked for"]
     assert rows("SELECT * FROM changes") == []
+
+
+def test_a_due_date_after_the_rule_s_last_day_is_refused(s):
+    id_ = new(s, "x", due="24 Dec", repeat="FREQ=DAILY;UNTIL=20261231")
+    error = refused(update(s, id_, due="1 Jan"), "INVALID_PARAMS")
+    assert "`due`" in error.message and "Thu 31 Dec 2026" in error.hint and "--repeat" in error.hint
+    assert show(s, id_)["due"] == "2026-12-24"
+    ok(update(s, id_, due="31 Dec"))
+    ok(update(s, id_, due="1 Jan", repeat="daily"))
+    ok(update(s, id_, due="none"))
+
+
+def test_a_task_whose_rule_can_t_be_read_is_changed_all_the_same(s):
+    id_ = new(s, "x", due="24 Dec", repeat="weekly")
+    rows("UPDATE tasks SET repeat = 'FREQ=NEVER'")
+    said = ok(update(s, id_, due="25 Dec"))
+    assert (said["due"], said["repeats"], said["changed"]) == ("2026-12-25", None, True)
