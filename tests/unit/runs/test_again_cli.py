@@ -1,0 +1,268 @@
+"""`toft runs rerun`, `preset_save` and `preset_run` as typed: the words after the run or the
+preset are the flags of the operation it calls, a terminal asks for what history dropped (a
+secret hidden) and before a call that deletes something, and Tab knows it all."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from toft import modules
+from toft.core import terminal
+from toft.testing import answer_prompts, run_cli
+
+from .conftest import catalog_bytes, ok, runs, show
+from .shop import SEEN, SHOP
+from .test_presets import save
+from .test_rerun import DROPPED, MARK, edit, order
+
+
+@pytest.fixture(autouse=True)
+def shop(monkeypatch, probe) -> None:
+    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, probe, SHOP), raising=False)
+    SEEN.clear()
+
+
+@pytest.fixture
+def toft_(s, capsys, monkeypatch):
+    """`toft_(*words, tty=False)`: a command on acme, its exit code, stdout and stderr. What a
+    terminal types hidden comes from `hidden`, in order."""
+    hidden: list[str] = []
+
+    class Read:
+        def __enter__(self):
+            return lambda label: (print(label, end=""), hidden.pop(0))[1]
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr("toft.cli.prompts.hidden_lines", Read)
+
+    def run(*words: str, tty: bool = False, secrets: tuple[str, ...] = ()):
+        hidden[:] = secrets
+        monkeypatch.setattr(terminal.sys.stderr, "isatty", lambda: tty, raising=False)
+        monkeypatch.setattr("toft.cli.prompts.is_terminal", lambda _stream: tty)
+        monkeypatch.setattr("toft.runs.again.interactive", lambda: tty)
+        whole = words if words[0] == "_complete" else ("--tenant", "acme", *words)
+        return run_cli(whole, capsys, monkeypatch, tty=tty)
+
+    return run
+
+
+def reported(out: str) -> dict:
+    return json.loads(out)["report"]
+
+
+# -- the words after the run -----------------------------------------------------------------------
+
+
+def test_a_run_is_made_again_and_the_report_names_both(s, toft_):
+    first = order(s, count=3)
+    code, out, err = toft_("--json", "runs", "rerun", first)
+    assert code == 0, err
+    report = reported(out)
+    assert (report["rerun_of"], report["ran"]) == (first, "shop.order")
+    assert SEEN[-1][1].count == 3 and runs(s)[0]["run_id"] == report["new_run"]
+    code, out, _ = toft_("runs", "rerun", "@last-run")
+    assert code == 0 and report["new_run"] in out  # what it repeats
+
+
+def test_the_words_after_it_are_the_operations_own(s, toft_):
+    first = order(s, count=3, note="blue")
+    for words in (
+        ("ink", "--count", "4", "--sizes", "1", "--sizes", "2"),
+        ("--params", '{"name": "ink", "count": 4, "sizes": [1, 2]}'),
+    ):
+        code, _, err = toft_("runs", "rerun", first, *words)
+        assert code == 0, err
+        p = SEEN[-1][1]
+        assert (p.name, p.count, p.sizes, p.note) == ("ink", 4, (1, 2), "blue")
+
+
+@pytest.mark.parametrize(
+    ("words", "says"),
+    [
+        (("--cuont", "4"), "--count"),
+        (("--count", "four"), "`--count`: expected int"),
+        (("--inner", "x"), "--inner"),
+    ],
+)
+def test_a_flag_it_does_not_take_is_refused_as_its_own_command_refuses_it(s, toft_, words, says):
+    first = order(s)
+    SEEN.clear()
+    code, out, _ = toft_("--json", "runs", "rerun", first, *words)
+    (error,) = json.loads(out)["errors"]
+    assert code == 2 and error["code"] == "INVALID_PARAMS" and SEEN == []
+    assert says in f"{error['message']} {error['hint']}"
+
+
+def test_the_flags_of_toft_may_come_after_it_too(home, s, toft_, capsys, monkeypatch):
+    first = order(s)
+    words = ("runs", "rerun", first, "--count", "7", "--tenant", "acme", "--json")
+    code, out, err = run_cli(words, capsys, monkeypatch, tty=False)
+    assert code == 0 and reported(out)["rerun_of"] == first, err
+    assert SEEN[-1][1].count == 7
+
+
+@pytest.mark.parametrize("words", [("--confirm",), ("--if-exists", "fail", "--confirm")])
+def test_confirm_may_come_after_it(s, toft_, words):
+    if len(words) == 1:
+        wipe = s.dispatch("shop.of_run", run="x").run_id  # it has no `confirm` of its own
+        code, _, err = toft_("runs", "rerun", wipe, *words)
+        assert code == 0, err
+    first = order(s, "shop.wipe")
+    code, out, _ = toft_("--json", "runs", "rerun", first)
+    assert code != 0 and json.loads(out)["errors"][0]["code"] == "CONFIRM_REQUIRED"
+    code, _, err = toft_("runs", "rerun", first, *words)
+    assert code == 0, err
+
+
+def test_its_help_is_the_operations(s, toft_, capsys):
+    first = order(s)
+    with pytest.raises(SystemExit) as raised:
+        toft_("runs", "rerun", first, "--help")
+    out = " ".join(capsys.readouterr().out.split())
+    assert raised.value.code == 0 and "--if-exists {fail,overwrite}" in out
+
+
+def test_a_run_that_is_refused_is_refused_before_anything_is_asked(s, toft_, monkeypatch):
+    asked = answer_prompts(monkeypatch)
+    code, _, err = toft_("runs", "rerun", "01MAENN4PR486KWMXGZ5NGHNR0", tty=True)
+    assert code != 0 and "RUN_NOT_FOUND" in err and asked == []
+    code, out, _ = toft_("--json", "runs", "rerun", "nope", "--count", "2")
+    assert json.loads(out)["operation"] == "runs.rerun"
+
+
+# -- asked for in a terminal -----------------------------------------------------------------------
+
+
+def test_a_terminal_asks_for_what_was_dropped_and_a_secret_is_typed_hidden(
+    s, toft_, monkeypatch, home
+):
+    first = order(s, token=MARK, binds={"id": MARK}, tags=["a"], count=3)
+    asked = answer_prompts(monkeypatch, "id=7", "x")
+    code, out, err = toft_("runs", "rerun", first, tty=True, secrets=(MARK,))
+    assert code == 0, err
+    p = SEEN[-1][1]
+    assert (p.token, dict(p.binds), p.tags, p.count) == (MARK, {"id": 7}, ("x",), 3)
+    assert [a.split(" ")[0] for a in asked] == ["binds", "tags"]  # and no other param
+    assert "run history never keeps" in out + err and MARK not in out + err
+    assert MARK.encode() not in catalog_bytes(home)
+
+
+def test_enter_leaves_an_optional_one_out(s, toft_, monkeypatch):
+    first = order(s, tags=["a"], token=MARK)
+    answer_prompts(monkeypatch, "")
+    code, _, err = toft_("runs", "rerun", first, tty=True, secrets=("",))
+    assert code == 0, err
+    assert (SEEN[-1][1].tags, SEEN[-1][1].token) == ((), None)
+
+
+def test_a_block_that_held_a_secret_is_typed_hidden_too(s, toft_, monkeypatch):
+    first = order(s, login={"user": "me", "password": MARK})
+    asked = answer_prompts(monkeypatch)
+    typed = json.dumps({"user": "me", "password": MARK})
+    code, out, err = toft_("runs", "rerun", first, tty=True, secrets=(typed,))
+    assert code == 0 and asked == [] and MARK not in out + err, err
+    assert SEEN[-1][1].login["password"] == MARK
+
+
+def test_a_text_the_scrub_changed_is_shown_with_its_mark(s, toft_, monkeypatch):
+    first = order(s, note=f"select '{MARK}'", binds={"id": MARK})
+    asked = answer_prompts(monkeypatch, "select 1", "id=1")
+    code, out, err = toft_("runs", "rerun", first, tty=True)
+    assert code == 0 and len(asked) == 2, err
+    assert "select '<redacted>'" in out + err and SEEN[-1][1].note == "select 1"
+
+
+def test_what_is_given_by_a_flag_is_not_asked_for(s, toft_, monkeypatch):
+    first = order(s, tags=["a"], binds={"id": 1})
+    asked = answer_prompts(monkeypatch)
+    code, _, err = toft_("runs", "rerun", first, "--tags", "b", "--binds", "id=2", tty=True)
+    assert code == 0 and asked == [], err
+
+
+def test_off_a_terminal_each_dropped_param_is_named_by_its_flag(s, toft_):
+    first = order(s, **DROPPED)
+    code, out, err = toft_("runs", "rerun", first)
+    assert code != 0 and "MISSING_PARAMS" in err
+    assert all(f"`--{name}`" in err for name in DROPPED) and MARK not in out + err
+
+
+def test_a_terminal_asks_before_a_call_that_deletes(s, toft_, monkeypatch):
+    first = order(s, "shop.wipe")
+    SEEN.clear()
+    asked = answer_prompts(monkeypatch, "n")
+    code, _, err = toft_("runs", "rerun", first, tty=True)
+    assert code != 0 and "Every order is deleted." in err and SEEN == [] and len(asked) <= 1
+
+
+# -- presets ---------------------------------------------------------------------------------------
+
+
+def test_a_preset_is_saved_with_the_operations_own_flags_and_run_with_others(s, toft_):
+    words = ("--description", "Daily", "daily", "shop.order", "pens", "--count", "3")
+    code, out, err = toft_("runs", "preset_save", *words)
+    assert code == 0 and "daily" in out, err
+    code, _, err = toft_("runs", "preset-run", "daily", "--count", "5")
+    assert code == 0 and (SEEN[-1][1].name, SEEN[-1][1].count) == ("pens", 5), err
+    code, out, _ = toft_("runs", "presets")
+    assert code == 0 and "daily" in out and "Daily" in out and "shop.order" in out
+
+
+def test_a_secret_is_not_asked_for_to_save_and_is_to_run(s, toft_, monkeypatch):
+    asked = answer_prompts(monkeypatch, "me")
+    code, _, err = toft_("runs", "preset_save", "in", "shop.sign_in", tty=True)
+    assert code == 0 and len(asked) == 1, err  # `user` only
+    assert "`--password`" in err  # it says what is asked for each time
+    code, out, err = toft_("runs", "preset_run", "in", tty=True, secrets=(MARK,))
+    assert code == 0 and MARK not in out + err, err
+    assert (SEEN[-1][1].user, SEEN[-1][1].password) == ("me", MARK)
+
+
+def test_the_hint_of_a_name_that_is_taken_works_as_it_is_typed(s, toft_):
+    ok(save(s))
+    code, _, err = toft_("runs", "preset_save", "pens", "shop.order", "ink")
+    assert code != 0 and "toft runs preset_save --if-exists overwrite pens shop.order" in err
+    words = ("--if-exists", "overwrite", "pens", "shop.order", "ink")
+    code, _, err = toft_("runs", "preset_save", *words)
+    assert code == 0, err
+
+
+def test_a_preset_whose_operation_is_gone_is_refused_with_its_own_flags(home, s, toft_):
+    ok(save(s))
+    edit(home, "UPDATE presets SET operation = 'shop.gone'")
+    code, _, err = toft_("runs", "preset_run", "pens", "--count", "2")
+    assert code != 0 and "UNKNOWN_OPERATION" in err
+
+
+# -- Tab -------------------------------------------------------------------------------------------
+
+
+def test_tab_offers_names_and_then_the_flags_and_values_of_the_call(s, toft_, monkeypatch):
+    monkeypatch.setenv("TOFT_TENANT", "acme")
+    ok(save(s, "daily"))
+    first = order(s)
+
+    def offered(*words: str) -> list[str]:
+        code, out, err = toft_("_complete", *words)
+        assert code == 0 and err == ""
+        return out.split()
+
+    assert offered("runs", "preset_run", "") == ["daily", "@last"]
+    assert "--count" in offered("runs", "preset_run", "daily", "--c")
+    assert offered("runs", "preset_run", "daily", "--if-exists", "") == ["fail", "overwrite"]
+    assert "--count" in offered("runs", "rerun", first, "--c")
+    assert "--confirm" in offered("runs", "rerun", first, "--c")
+    assert "--count" in offered("runs", "rerun", "@last-run", "--c")
+    assert offered("runs", "rerun", "nope", "--count") == []
+    assert first in offered("runs", "rerun", "")
+
+
+def test_the_new_run_shows_what_it_repeats(s, toft_):
+    first = order(s)
+    toft_("runs", "rerun", first)
+    newest = runs(s)[0]["run_id"]
+    code, out, _ = toft_("runs", "show", newest)
+    assert code == 0 and first in out and show(s, newest)["rerun_of"] == first

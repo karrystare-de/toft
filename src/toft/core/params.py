@@ -11,8 +11,8 @@ import re
 import types
 import typing
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
@@ -140,6 +140,12 @@ class FieldInfo:
     mends: tuple[str, ...] = ()
     # the values that lose something, each with what: a form asks before it runs one
     asks_first: tuple[tuple[Any, str], ...] = ()
+    # of a `params_of` field that names no operation but a call kept earlier (a run, a preset):
+    # the operation that says what was kept of it, its operation and its params (`runs.kept`)
+    kept_by: str | None = None
+    # a `params_of` field that keeps a call for later: one that history keeps no value of
+    # (`toft.core.kept.given_again`) may be left out, though the call needs it
+    for_later: bool = False
 
 
 def describe(cls: type[Params]) -> list[FieldInfo]:
@@ -171,6 +177,8 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 ask_after=tuple(f.metadata.get("ask_after", ())),
                 mends=tuple(f.metadata.get("mends", ())),
                 asks_first=tuple(f.metadata.get("asks_first", {}).items()),
+                kept_by=f.metadata.get("kept_by"),
+                for_later=bool(f.metadata.get("for_later")),
             )
         )
     return out
@@ -500,6 +508,36 @@ def parse[P: Params](
     (`cli_value`); a list is taken for a tuple field from any caller. An `internal` field is
     taken only from a child call (`caller` is set)."""
     values, problems = _read(cls, raw, from_cli=from_cli, caller=caller)
+    _refuse(cls, problems, caller)
+    return cls(**values)
+
+
+def parse_part(
+    cls: type[Params], raw: Mapping[str, Any], may_lack: Container[str], *, from_cli: bool = False
+) -> Params:
+    """The params of a call that is not made yet (a preset's), refused as `parse` refuses them
+    but for a required field in `may_lack` that is missing. They have the fields a caller sets,
+    but for such a one, for `sanitize` and `secret_values`."""
+    values, problems = _read(cls, raw, from_cli=from_cli, caller=None)
+    left = [p for p in problems if not (p.kind is Wrong.MISSING and p.field in may_lack)]
+    _refuse(cls, left, None)
+    fields = {f.name: f for f in dataclasses.fields(cls) if not f.metadata.get("internal")}
+    values = {
+        name: values[name] if name in values else field_default(f)
+        for name, f in fields.items()
+        if name in values or not required(f)
+    }
+    part = dataclasses.make_dataclass(
+        cls.__name__,
+        [(name, Any, field(metadata=fields[name].metadata)) for name in values],
+        bases=(Params,),
+        frozen=True,
+        kw_only=True,
+    )
+    return part(**values)
+
+
+def _refuse(cls: type[Params], problems: Sequence[Problem], caller: str | None) -> None:
     if problems:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
@@ -508,7 +546,6 @@ def parse[P: Params](
             hint=" ".join(p.fix for p in problems)
             + f" Valid parameters: {', '.join(_settable(cls, caller))}.",
         )
-    return cls(**values)
 
 
 def problems_in(

@@ -97,18 +97,50 @@ def read_back(cls: type[Params], record: Mapping[str, Any]) -> Kept | None:
         if f.metadata.get("internal"):
             if name in record and record[name] != _default(cls, f):
                 inner.append(name)
+        elif name == CONFIRM and hints[name] is bool:
+            continue
         elif name not in record:
             if required(f):
                 kept.dropped[name] = Dropped(Why.NEW)
             else:
                 added.append(name)
-        elif name == CONFIRM and hints[name] is bool:
-            continue
         elif (dropped := _dropped(f, hints[name], record[name])) is not None:
             kept.dropped[name] = dropped
         else:
             kept.params[name] = _whole(hints[name], record[name])
     return dataclasses.replace(kept, added=tuple(added), inner=tuple(inner))
+
+
+def marks(cls: type[Params], given: Mapping[str, Any]) -> dict[str, Any]:
+    """The params in `given` that hold the mark a record has in a value's place, and are no
+    values: what `runs.show` shows of a call's params, given back."""
+    names = {f.name for f in dataclasses.fields(cls) if f.metadata.get("names_only")}
+    return {
+        name: value
+        for name, value in given.items()
+        if any(map(_is_mark, _texts(value))) or (name in names and isinstance(value, list))
+    }
+
+
+def given_again(cls: type[Params]) -> dict[str, Any]:
+    """The required params that history never keeps whole, each with the mark it has there: a
+    call kept without one still says that it is to be given."""
+    out: dict[str, Any] = {}
+    for f in dataclasses.fields(cls):
+        if not required(f) or f.metadata.get("internal"):
+            continue
+        if f.metadata.get("secret") or f.name in BIND_FIELDS:
+            out[f.name] = REDACTED
+        elif f.metadata.get("unrecorded"):
+            out[f.name] = "<1 not recorded>"
+        elif f.metadata.get("names_only"):
+            out[f.name] = [REDACTED]
+    return out
+
+
+def _is_mark(text: str) -> bool:
+    counted = _COUNTED.fullmatch(text) or _BOUND.fullmatch(text)
+    return bool(counted) or REDACTED in text or CONNECTION_STRING in text
 
 
 def _default(cls: type[Params], f: dataclasses.Field[Any]) -> Any:

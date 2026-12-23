@@ -1,0 +1,392 @@
+"""Presets: a call kept under a name, with its params as run history keeps a run's, to be made
+again with what history drops given each time, or with other params."""
+
+from __future__ import annotations
+
+import json
+import os
+
+import pytest
+
+import toft
+from toft import modules
+from toft.contracts import ErrorCategory
+from toft.runs import catalog as runs_catalog
+from toft.runs.catalog import RunCatalog
+from toft.session import TenantCommands
+from toft.testing import inline_session
+
+from .conftest import catalog_bytes, err, ok, runs, show
+from .shop import SEEN, SHOP
+from .test_rerun import DROPPED, MARK, edit, order
+
+
+@pytest.fixture(autouse=True)
+def shop(monkeypatch, probe) -> None:
+    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, probe, SHOP), raising=False)
+    SEEN.clear()
+
+
+def save(s, name: str = "pens", operation: str = "shop.order", given=None, **options):
+    params = {"name": "pens"} if given is None else given
+    return s.dispatch("runs.preset_save", name=name, operation=operation, params=params, **options)
+
+
+def run(s, name: str = "pens", **given):
+    return s.dispatch("runs.preset_run", name=name, **given)
+
+
+def listed(s) -> list[dict]:
+    return ok(s.dispatch("runs.presets"))["presets"]
+
+
+# -- saving and running ----------------------------------------------------------------------------
+
+
+def test_a_preset_makes_its_call_as_a_recorded_run_of_the_operation(s):
+    made = ok(save(s, given={"name": "pens", "count": 3, "sizes": [1, 2]}))
+    assert (made["name"], made["operation"]) == ("pens", "shop.order")
+    report = ok(run(s))
+    p = SEEN[-1][1]
+    assert (p.name, p.count, p.sizes) == ("pens", 3, (1, 2))
+    assert report["preset"] == "pens" and report["ran"] == "shop.order"
+    newest = runs(s)[0]
+    assert (newest["run_id"], newest["operation"]) == (report["new_run"], "shop.order")
+    assert show(s, report["new_run"])["rerun_of"] is None
+
+
+def test_an_override_replaces_the_saved_value_and_no_other(s):
+    ok(save(s, given={"name": "pens", "count": 3}))
+    ok(run(s, params={"count": 4}))
+    s.runs.preset_run("pens", name="ink")
+    ok(run(s))
+    assert [(p.name, p.count) for _, p in SEEN] == [("pens", 4), ("ink", 3), ("pens", 3)]
+
+
+@pytest.mark.parametrize(
+    ("given", "says"),
+    [({"count": "x"}, "`count`"), ({"cuont": 1}, "`count`"), ({"inner": "x"}, "`inner`")],
+)
+def test_an_override_is_read_as_any_param_is(s, given, says):
+    ok(save(s))
+    e = err(run(s, params=given))
+    assert e.code == "INVALID_PARAMS" and says in f"{e.message} {e.hint}" and SEEN == []
+
+
+@pytest.mark.parametrize(
+    ("given", "says"),
+    [
+        ({"name": "pens", "count": "x"}, "`count`"),
+        ({"name": "pens", "cuont": 1}, "Did you mean `count`?"),
+        ({"count": 1}, "missing required parameter `name`"),
+        ({"name": "pens", "inner": "x"}, "`inner` is internal"),
+    ],
+)
+def test_params_the_operation_refuses_are_not_saved(s, given, says):
+    e = err(save(s, given=given))
+    assert e.code == "INVALID_PARAMS" and says in f"{e.message} {e.hint}"
+    assert listed(s) == []
+
+
+def test_an_unknown_operation_is_refused_with_the_closest(s):
+    e = err(save(s, operation="shop.ordr"))
+    assert e.code == "UNKNOWN_OPERATION" and "shop.order" in e.hint and listed(s) == []
+
+
+@pytest.mark.parametrize(
+    ("operation", "code"),
+    [
+        ("runs.preset_run", "RERUN_REFUSED"),
+        ("runs.rerun", "RERUN_REFUSED"),
+        ("shop.batches", "RERUN_REFUSED"),
+        ("shop.hidden", "RERUN_REFUSED"),
+        ("shop.load", "VALUE_REQUIRED"),
+    ],
+)
+def test_what_a_preset_could_never_run_is_not_saved(s, operation, code):
+    assert err(save(s, operation=operation, given={})).code == code
+    assert listed(s) == []
+
+
+def test_a_preset_put_there_by_hand_that_calls_a_preset_never_loops(home, s):
+    ok(save(s))
+    call = json.dumps({"name": "pens", "params": {}})
+    edit(home, "UPDATE presets SET operation = 'runs.preset_run', params_json = ?", call)
+    e = err(run(s, confirm=True))
+    assert e.code == "RERUN_REFUSED" and "makes another call again" in e.message
+
+
+# -- what is dropped -------------------------------------------------------------------------------
+
+
+def test_what_history_would_drop_is_asked_for_each_time(s):
+    result = save(s, given={"name": "pens", **DROPPED, "note": "blue"})
+    made = ok(result)
+    dropped = set(DROPPED) - {"note"}
+    assert set(made["asks_for"]) == dropped
+    (warning,) = result.warnings
+    assert warning.code == "PRESET_ASKS" and all(f"`{n}`" in warning.message for n in dropped)
+    e = err(run(s))
+    assert e.code == "MISSING_PARAMS" and all(f"`{n}`" in e.message for n in dropped)
+    given = {name: DROPPED[name] for name in dropped}
+    ok(run(s, params=given))
+    assert SEEN[-1][1].token == MARK and SEEN[-1][1].note == "blue"
+
+
+def test_a_secret_the_operation_needs_need_not_be_given_to_save(s):
+    made = ok(save(s, "sign-in", "shop.sign_in", given={"user": "me"}))
+    assert made["asks_for"] == ["password"]
+    assert "`password`" in err(run(s, "sign-in")).message
+    ok(run(s, "sign-in", params={"password": MARK}))
+    assert (SEEN[-1][1].user, SEEN[-1][1].password) == ("me", MARK)
+
+
+def test_the_marks_of_a_run_are_dropped_params_and_never_values(s):
+    """What the console saves a run's preset from: its params as history shows them."""
+    first = order(s, token=MARK, binds={"id": MARK}, tags=["a"], settings={"host": MARK})
+    kept = {name: v for name, v in show(s, first)["params"].items() if name != "inner"}
+    assert set(ok(save(s, given=kept))["asks_for"]) == {"token", "binds", "tags", "settings"}
+    e = err(run(s))
+    assert all(f"`{name}`" in e.message for name in ("token", "binds", "tags", "settings"))
+
+
+def test_a_relative_path_is_asked_for_and_a_whole_one_is_kept(s, tmp_path):
+    whole = str(tmp_path / "orders.csv")
+    assert ok(save(s, given={"name": "x", "file": "orders.csv"}))["asks_for"] == ["file"]
+    assert ok(save(s, "whole", given={"name": "x", "file": whole}))["asks_for"] == []
+    ok(run(s, "whole"))
+    assert os.path.expanduser(SEEN[-1][1].file.given) == whole
+
+
+def test_no_secret_and_no_bound_value_is_stored_or_said(home, s, capsys):
+    first = order(s, **DROPPED)
+    ok(s.dispatch("runs.rerun", run_id=first, params=DROPPED))
+    ok(save(s, given={"name": "pens", **DROPPED}, description="Every day"))
+    failed = run(s, params={**DROPPED, "count": MARK})
+    ok(run(s, params=DROPPED))
+    shown = [ok(s.dispatch("runs.preset_show", name="pens")), listed(s), runs(s, all=True)]
+    said = json.dumps([shown, [[e.message, e.hint] for e in failed.errors]], default=str)
+    assert MARK not in said and MARK not in "".join(capsys.readouterr())
+    assert MARK.encode() not in catalog_bytes(home)
+    for path in home.rglob("*"):
+        if path.is_file() and path.suffix != ".lock":
+            assert MARK.encode() not in path.read_bytes(), path
+
+
+@pytest.mark.parametrize("option", ["name", "description"])
+def test_a_name_or_a_description_that_holds_a_secret_of_the_call_is_refused(home, s, option):
+    options = {"name": f"orders-{MARK}"} if option == "name" else {"description": f"with {MARK}"}
+    e = err(save(s, given={"name": "pens", "token": MARK}, **options))
+    assert e.code == "SECRET_IN_TEXT" and f"`{option}`" in e.message and MARK not in e.message
+    assert listed(s) == [] and MARK.encode() not in catalog_bytes(home)
+
+
+def test_params_too_long_to_keep_are_not_saved(s):
+    e = err(save(s, given={"name": "pens", "note": "x" * 70_000}))
+    assert e.code == "PARAMS_NOT_KEPT" and listed(s) == []
+
+
+def test_a_confirmation_is_not_saved(s, monkeypatch):
+    ok(save(s, given={"name": "pens", "if_exists": "overwrite", "confirm": True}))
+    e = err(run(s))
+    assert e.code == "CONFIRM_REQUIRED" and "toft runs preset_run pens --confirm" in e.hint
+    ok(run(s, confirm=True))
+    assert SEEN[-1][1].confirm is True
+
+
+# -- names -----------------------------------------------------------------------------------------
+
+
+def test_an_unknown_preset_is_refused_with_the_closest(s):
+    ok(save(s, "daily-load"))
+    e = err(run(s, "daily-laod"))
+    assert (e.code, e.category) == ("PRESET_NOT_FOUND", ErrorCategory.NOT_FOUND)
+    assert "Did you mean `daily-load`?" in e.hint and "toft runs presets" in e.hint
+
+
+@pytest.mark.parametrize("name", ["Up Per", "../x", "", "-x"])
+def test_a_name_no_preset_can_have_is_refused(s, name):
+    assert err(save(s, name)).code == "INVALID_NAME"
+
+
+def test_a_name_that_is_taken_is_refused_until_it_may_be_replaced(s):
+    first = ok(save(s, given={"name": "pens", "count": 1}, description="Pens"))
+    e = err(save(s, given={"name": "ink"}))
+    assert (e.code, e.category) == ("PRESET_EXISTS", ErrorCategory.CONFLICT)
+    assert "--if-exists overwrite" in e.hint
+    second = ok(save(s, given={"name": "ink"}, if_exists="overwrite"))
+    assert second["id"] == first["id"]
+    (line,) = listed(s)
+    assert (line["about"], line["description"]) == ("ink", "Pens")
+
+
+def test_a_preset_is_an_artifact_of_runs(s):
+    made = ok(save(s, "daily", description="Every day"))
+    (found,) = ok(s.dispatch("artifacts.find", type="preset"))["artifacts"]
+    assert (found["id"], found["name"], found["description"]) == (made["id"], "daily", "Every day")
+    assert ok(s.dispatch("artifacts.get", id=made["id"]))["module"] == "runs"
+    ok(s.dispatch("artifacts.tag", id=made["id"], tags=["nightly"]))
+    assert listed(s)[0]["tags"] == ["nightly"]
+    # archived: gone from the list, its name free
+    ok(s.dispatch("artifacts.set_status", id=made["id"], status="archived"))
+    assert listed(s) == []
+    e = err(run(s, "daily"))
+    assert e.code == "PRESET_NOT_FOUND" and "archived" in e.message
+    assert ok(save(s, "daily"))["id"] != made["id"]
+
+
+def test_last_names_the_preset_saved_last(s):
+    ok(save(s, "one"))
+    ok(save(s, "two"))
+    assert ok(run(s, "@last"))["preset"] == "two"
+    assert ok(s.dispatch("runs.preset_show", name="@last"))["name"] == "two"
+
+
+def test_the_list_says_what_each_does_and_records_no_run(s):
+    ok(save(s, "b", description="B"))
+    ok(save(s, "a", "shop.wipe", given={"name": "all"}))
+    before = runs(s, all=True)
+    lines = listed(s)
+    assert [(p["name"], p["operation"], p["about"]) for p in lines] == [
+        ("a", "shop.wipe", "all"),
+        ("b", "shop.order", "pens"),
+    ]
+    assert lines[1]["description"] == "B" and lines[1]["saved_at"]
+    assert runs(s, all=True) == before
+
+
+def test_a_list_with_none_makes_nothing(home, s):
+    s.close()
+    with TenantCommands() as commands:
+        ok(commands.dispatch("tenant.create", name="empty"))
+    with toft.init(tenant="empty") as empty:
+        assert listed(empty) == []
+
+
+def test_show_gives_the_call_and_what_it_asks_for(s):
+    ok(save(s, given={"name": "pens", "count": 3, "token": MARK}, description="Pens"))
+    shown = ok(s.dispatch("runs.preset_show", name="pens"))
+    assert (shown["operation"], shown["description"]) == ("shop.order", "Pens")
+    given = {"name": "pens", "count": 3, "token": "<redacted>"}
+    assert given.items() <= shown["params"].items()
+    assert shown["params"]["note"] is None and "confirm" not in shown["params"]
+    (asked,) = shown["asks_for"]
+    assert asked["field"] == "token" and "never keeps" in asked["why"]
+
+
+def test_a_preset_whose_operation_is_gone_is_listed_and_shown_and_refused(home, s):
+    ok(save(s))
+    edit(home, "UPDATE presets SET operation = 'shop.gone'")
+    assert listed(s)[0]["operation"] == "shop.gone"
+    result = s.dispatch("runs.preset_show", name="pens")
+    assert ok(result)["params"]["name"] == "pens"
+    assert [w.code for w in result.warnings] == ["UNKNOWN_OPERATION"]
+    e = err(run(s))
+    assert e.code == "UNKNOWN_OPERATION" and "the preset `pens`" in e.message
+
+
+# -- a save that stops on the way ------------------------------------------------------------------
+
+
+def test_a_save_that_fails_leaves_a_name_that_the_next_one_completes(home, s):
+    ok(save(s, "first"))  # makes the catalog
+    trigger = "CREATE TRIGGER full BEFORE INSERT ON presets BEGIN SELECT RAISE(ABORT, 'x'); END"
+    edit(home, trigger)
+    e = err(save(s))
+    assert "Saving the preset `pens` again completes it" in e.hint
+    edit(home, "DROP TRIGGER full")
+    assert err(run(s)).code == "PRESET_NOT_FOUND"
+    ok(save(s))
+    ok(run(s))
+
+
+def test_an_artifact_with_no_call_is_told_and_completed_by_a_save(home, s):
+    ok(save(s))
+    edit(home, "DELETE FROM presets")
+    result = s.dispatch("runs.presets")
+    assert ok(result)["presets"][0]["operation"] is None
+    assert [w.code for w in result.warnings] == ["PRESET_NOT_FOUND"]
+    e = err(run(s))
+    assert e.code == "PRESET_NOT_FOUND" and "Save it again" in e.hint
+    ok(save(s))
+    ok(run(s))
+
+
+# -- levels ----------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def of_personal(home):
+    """Save a preset at personal, in a personal session."""
+
+    def make(name: str = "pens", **options) -> dict:
+        with inline_session("personal", modules=(SHOP,)) as personal:
+            return ok(save(personal, name, **options))
+
+    return make
+
+
+def test_a_tenant_lists_personals_and_runs_none_until_it_has_a_copy(of_personal, home):
+    made = of_personal()
+    with inline_session("acme", modules=(SHOP,)) as s:
+        ok(save(s, "mine"))
+        assert [p["name"] for p in listed(s)] == ["mine", "personal:pens"]
+        assert listed(s)[1]["id"] == f"personal:{made['id']}"
+        shown = ok(s.dispatch("runs.preset_show", name="personal:pens"))
+        assert shown["params"]["name"] == "pens"
+        e = err(run(s, "personal:pens"))
+        assert (e.code, e.category) == ("PERSONAL_NOT_COPIED", ErrorCategory.PERMISSION)
+        assert "toft runs preset_save pens shop.order" in e.hint
+        e = err(s.personal.dispatch("runs.preset_run", name="pens"))
+        assert e.code == "PERSONAL_NOT_COPIED"
+        e = err(save(s, "personal:new"))
+        assert e.code == "PERSONAL_READ_ONLY"
+        assert SEEN == []
+        ok(save(s, "pens", shown["operation"], given=shown["params"]))  # the copy, and it runs
+        ok(run(s))
+        e = err(run(s, "personal:pesn"))
+        assert "`personal:pens`" in e.hint
+
+
+def test_personal_runs_its_own(of_personal):
+    of_personal()
+    with inline_session("personal", modules=(SHOP,)) as personal:
+        assert [p["name"] for p in listed(personal)] == ["pens"]
+        ok(run(personal))
+        ok(run(personal, "personal:pens"))
+
+
+def test_an_archived_tenant_runs_what_reads_and_changes_nothing(home, s):
+    ok(save(s, "order"))
+    ok(save(s, "look", "shop.look"))
+    s.close()
+    with TenantCommands() as commands:
+        ok(commands.dispatch("tenant.archive", name="acme"))
+    with toft.init(tenant="acme") as archived:
+        assert err(run(archived, "order")).code == "TENANT_ARCHIVED"
+        ok(run(archived, "look"))
+        assert err(save(archived, "new")).code == "TENANT_ARCHIVED"
+
+
+def test_a_personal_catalog_of_an_older_toft_is_left_out_with_how_to_bring_it(
+    of_personal, home, monkeypatch
+):
+    of_personal()
+    newer = (*runs_catalog.MIGRATIONS, "CREATE TABLE later (id TEXT) STRICT")
+    with inline_session("acme", modules=(SHOP,)) as s:
+        ok(save(s, "mine"))
+    monkeypatch.setattr(RunCatalog, "MIGRATIONS", newer)
+    with inline_session("acme", modules=(SHOP,)) as s:
+        ok(save(s, "other"))
+        result = s.dispatch("runs.presets")
+        assert [p["name"] for p in ok(result)["presets"]] == ["mine", "other"]
+        assert [w.code for w in result.warnings] == ["CATALOG_OUTDATED"]
+        assert "toft --tenant personal runs presets" in result.warnings[0].hint
+
+
+def test_a_preset_keeps_what_last_run_meant_when_it_was_saved(s):
+    first = order(s)
+    ok(save(s, "that", "shop.of_run", given={"run": "@last-run"}))
+    order(s, name="ink")
+    ok(run(s, "that"))
+    assert SEEN[-1][1].run == first

@@ -1,5 +1,6 @@
-"""Whether a person is at a terminal: what the CLI asks in, and what storage asks before a
-large copy in. Off a terminal (a pipe, a file, `< NUL`, CI, a notebook) nothing is asked. And
+"""Whether a person is at a terminal: what the CLI asks in, and what an operation asks itself
+(`interactive`, `ask`: storage before a large copy in, runs before a re-run that deletes
+something). Off a terminal (a pipe, a file, `< NUL`, CI, a notebook) nothing is asked. And
 how a secret of one line or many is read there (`hidden_lines`)."""
 
 from __future__ import annotations
@@ -24,6 +25,19 @@ def is_terminal(stream: TextIO) -> bool:
     except (OSError, ValueError):  # io.UnsupportedOperation is both
         return True
     return _is_console(fd)
+
+
+def interactive() -> bool:
+    """Whether a person is at a terminal to answer: stdin and stderr both are one
+    (`is_terminal`: on Windows a console, never `< NUL`). A script, CI or a notebook is
+    never asked, so it never hangs."""
+    return is_terminal(sys.stdin) and is_terminal(sys.stderr)
+
+
+def ask(question: str) -> str:
+    """Ask on stderr, read the answer from stdin: stdout stays the result's."""
+    print(question, end="", file=sys.stderr, flush=True)
+    return sys.stdin.readline()
 
 
 @contextmanager

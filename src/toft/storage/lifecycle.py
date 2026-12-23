@@ -29,11 +29,11 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
+from toft.core.terminal import ask, interactive
 from toft.dispatch import Outcome, Request
 from toft.storage import scopes, temp_problems, template, tree, uv
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
 from toft.storage.configs import split_command
-from toft.storage.copying import ask, interactive
 from toft.storage.packages import PackageHandler
 from toft.storage.projects import (
     APPROVE,

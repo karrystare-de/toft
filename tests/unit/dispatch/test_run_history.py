@@ -460,3 +460,25 @@ def test_a_failed_handler_keeps_its_log(tenant, store):
     res = make(tenant, store).dispatch("h.refuse", password="pw-12345")
     assert res.status is Status.FAILED
     assert store.logs[res.run_id].text == "about to refuse <redacted>\n"
+
+
+class Reads(_H):
+    """Not recorded, and neither is what it reads (`context.read`)."""
+
+    name = "reads.one"
+    module = "reads"
+    recorded = False
+
+    def on_handle(self, request: Request) -> Outcome:
+        found = self.context.read(request.params.then, text=request.params.text)
+        return Outcome(report={"text": found.report["text"]})
+
+
+def test_a_read_an_unrecorded_operation_makes_leaves_no_run_and_any_other_child_does(tenant, store):
+    d = make(tenant, store)
+    d.register(ModuleSpec("reads", ModuleConfig, (Reads,)))
+    assert d.dispatch("reads.one", then="h.say", text="hi").report["text"] == "hi"
+    assert store.started_runs == []
+    result = d.dispatch("reads.one", then="h.refuse")  # it does not say that it only reads
+    assert result.errors[0].code == "PROBE_BAD"
+    assert [r["operation"] for r in store.started_runs] == ["h.refuse"]

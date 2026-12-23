@@ -6,14 +6,17 @@ a call was refused for leaving out (its `ask_after`: a file's format); and a sec
 
 from __future__ import annotations
 
+import dataclasses
+import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from toft.cli.complete import NameFinder, values
 from toft.cli.flags import flag
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.kept import Why
 from toft.core.params import FieldInfo, cli_mismatch
 from toft.core.private_keys import begins, ends, ends_private_key
 from toft.core.terminal import hidden_lines, is_terminal
@@ -46,6 +49,33 @@ def ask_missing(raw: dict[str, Any], fields: list[FieldInfo], finder: NameFinder
             answer = _prompt(f, finder, raw)
             if answer is not None:
                 raw[f.name] = answer
+
+
+def ask_again(
+    raw: dict[str, Any],
+    fields: list[FieldInfo],
+    asks_for: Sequence[Mapping[str, Any]],
+    finder: NameFinder,
+) -> dict[str, Any]:
+    """Ask for each param that a kept call dropped (`runs.kept`'s `asks_for`) and that is not
+    given, saying why and what is left of it. What held a secret is typed hidden, whatever its
+    field. Returns the default of each optional one the person gave nothing for."""
+    left_out: dict[str, Any] = {}
+    known = {f.name: f for f in fields}
+    for asked in asks_for:
+        f = known.get(asked["field"])
+        if f is None or f.name in raw:
+            continue
+        kept = asked["kept"]
+        left = f". Left of it: {kept if isinstance(kept, str) else json.dumps(kept)}"
+        print(f"{f.name}: {asked['why']}{left if kept else ''}", file=sys.stderr)
+        hidden = f.secret or asked["why"] == Why.SECRET
+        answer = _prompt(dataclasses.replace(f, secret=hidden), finder, raw)
+        if answer is not None:
+            raw[f.name] = answer
+        elif not f.required:
+            left_out[f.name] = f.default
+    return left_out
 
 
 def asked_after(

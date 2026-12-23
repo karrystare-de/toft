@@ -843,6 +843,12 @@ class Dispatcher:
         NOT_A_HANDLER_CONTEXT. Never raises a HandlerError."""
         return self._child(context, context.module, operation, value, params)
 
+    def read_child(
+        self, context: HandlerContext, operation: str, /, **params: Any
+    ) -> ExecutionResult:
+        """`dispatch_child` with recording off, as in `read`: what `HandlerContext.read` calls."""
+        return self._child(context, context.module, operation, None, params, quiet=True)
+
     def dispatch_for(
         self,
         context: HandlerContext,
@@ -868,6 +874,8 @@ class Dispatcher:
         operation: str,
         value: Any,
         params: dict[str, Any],
+        *,
+        quiet: bool = False,
     ) -> ExecutionResult:
         """Run a child call as `caller`, if `context` is one this Dispatcher gave out."""
         if not self._gave(context):
@@ -885,6 +893,7 @@ class Dispatcher:
                     parent_run_id=self._parent_run(),
                     from_cli=False,
                     raw=params,
+                    quiet=quiet,
                 )
         finally:
             self._frame.reset(token)

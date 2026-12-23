@@ -67,9 +67,15 @@ def flagify(text: str, fields: Sequence[FieldInfo]) -> str:
     )
 
 
+# what names a call's params: its own, or those of the call a run or a preset makes again
+_OF_PARAMS = frozenset(
+    {"INVALID_PARAMS", "MISSING_PARAMS", "PARAMS_ADDED", "PARAMS_CHANGED", "PRESET_ASKS"}
+)
+
+
 def _flagged(issue: Issue, fields: Sequence[FieldInfo]) -> Issue:
     """A params error as the CLI says it: its fields named by their flags."""
-    if issue.code != "INVALID_PARAMS":
+    if issue.code not in _OF_PARAMS:
         return issue
     hint = flagify(issue.hint, fields) if issue.hint else issue.hint
     return dataclasses.replace(issue, message=flagify(issue.message, fields), hint=hint)

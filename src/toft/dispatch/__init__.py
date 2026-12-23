@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from toft.core.errors import HandlerError
 from toft.dispatch.apply import apply_result
+from toft.dispatch.asking import asked_first, operation_named
 from toft.dispatch.connectors import connector_schema_handler, platform_owner
 from toft.dispatch.dispatcher import (
     CLI_COMMANDS,
@@ -137,6 +138,7 @@ __all__ = [
     "Tenant",
     "XmlOptions",
     "apply_result",
+    "asked_first",
     "call_of",
     "cancelled_run",
     "connector_schema_handler",
@@ -155,5 +157,6 @@ __all__ = [
     "safe_name",
     "ticket_params",
     "moved_hint",
+    "operation_named",
     "value_required_error",
 ]

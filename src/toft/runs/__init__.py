@@ -1,5 +1,5 @@
-"""The runs module: the tenant's run history, each call's log, `toft runs list/show/log` and
-`@last-run` (see README.md)."""
+"""The runs module: the tenant's run history, each call's log, `toft runs list/show/log`,
+`@last-run`, and calls made again: a re-run and the presets (see README.md)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,9 @@ from collections.abc import Callable
 from toft.contracts import ExecutionResult
 from toft.dispatch import ModuleSpec, NameSource, Shortcut
 from toft.runs.catalog import RunHistory, RunsConfig
+from toft.runs.facade import RunsFacade
 from toft.runs.handlers import HANDLERS
+from toft.runs.presets import ARTIFACT_TYPE
 from toft.runs.reading import no_runs
 
 
@@ -30,9 +32,15 @@ MODULE = ModuleSpec(
     "runs",
     RunsConfig,
     HANDLERS,
+    artifact_types=(ARTIFACT_TYPE,),
     run_store=RunHistory.for_session,
-    names={"run": NameSource("runs.recent", key="runs", field="run_id")},
+    names={
+        "run": NameSource("runs.recent", key="runs", field="run_id"),
+        # a tenant's own: it runs none of personal's, but reads them by their whole name
+        ARTIFACT_TYPE: NameSource("runs.presets", key="presets"),
+    },
     shortcuts={"@last-run": Shortcut({"run"}, last_run)},
+    facade=RunsFacade,  # s.runs.rerun(RUN_ID, name="x")
 )
 
 __all__ = ["MODULE", "RunHistory", "RunsConfig", "last_run"]

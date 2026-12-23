@@ -173,6 +173,12 @@ class HandlerContext:
         result = self.dispatcher.dispatch_child(self, operation, value, **params)
         return child_result(result, check)
 
+    def read(self, operation: str, /, check: bool = True, **params: Any) -> ExecutionResult:
+        """`dispatch` for a read that leaves no run: an operation that is not recorded itself
+        (`Handler.recorded`) reads another module's with it, or its reads would stand in run
+        history as runs of the owner's, and `@last-run` would name one."""
+        return child_result(self.dispatcher.read_child(self, operation, **params), check)
+
     def dispatch_for(
         self,
         module: str,

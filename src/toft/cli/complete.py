@@ -101,6 +101,18 @@ class NameFinder:
             }
         )
 
+    def operation_of(self, f: FieldInfo, named: str) -> str | None:
+        """The operation of the call that `named` (a run, a preset) kept, for the params of a
+        `kept_by` field; None when it can't be made again."""
+        try:
+            runner = self._in_tenant.get()
+            if runner is None:
+                return None
+            found = runner.dispatch(f.kept_by or "", **{f.params_of or "": named})
+        except HandlerError:  # no tenant to look in, say
+            return None
+        return found.report["operation"] if found.ok else None
+
     def close(self) -> None:
         """Close the runners it opened itself."""
         self._in_tenant.close()
@@ -199,7 +211,7 @@ def _for_operation(
     typed after its name (the global flags left out). After a `params_of` field's operation
     (explain's OPERATION), the words are that operation's: its flags and its values."""
     fields = describe(info.params_cls)
-    nests = {f.params_of for f in fields if f.params_of}
+    nests = {f.params_of: f for f in fields if f.params_of}
     valued = {flag(f): f for f in fields if not f.positional and not is_bool(f)}
     positional = [f for f in fields if f.positional]
     used, flag_of = 0, None
@@ -217,9 +229,17 @@ def _for_operation(
                 field_ = positional[used]
                 known[field_.name] = w
                 used += 1
-                target = next((o for o in ops if o.name == w), None)
-                if field_.name in nests and target is not None:  # the rest is its own
-                    return _for_operation(target, after[i + 1 :], cur, prev, ops, finder)
+                holds = nests.get(field_.name)
+                if holds is None:
+                    continue
+                named = finder.operation_of(holds, w) if holds.kept_by else w
+                target = next((o for o in ops if o.name == named), None)
+                if target is not None:  # the rest is its own, and the switches it lacks
+                    of_target = _for_operation(target, after[i + 1 :], cur, prev, ops, finder)
+                    if not holds.kept_by or not cur.startswith("-"):
+                        return of_target
+                    mine = [flag(f) for f in fields if is_bool(f)]
+                    return [*of_target, *(m for m in mine if m not in of_target)]
             else:
                 listed.append(w)
     if prev in valued:

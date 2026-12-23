@@ -15,6 +15,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, get_args
@@ -95,6 +96,17 @@ MIGRATIONS = (
     ALTER TABLE runs ADD COLUMN handed_by TEXT;
     CREATE INDEX runs_handed_by ON runs (handed_by) WHERE handed_by IS NOT NULL
     """,
+    # the run a re-run repeats; and the presets: a call saved under a name, which its artifact
+    # has (its id), with its params as history keeps a run's
+    """
+    ALTER TABLE runs ADD COLUMN rerun_of TEXT;
+    CREATE TABLE presets (
+        id TEXT PRIMARY KEY,
+        operation TEXT NOT NULL,
+        params_json TEXT NOT NULL,
+        saved_at TEXT NOT NULL
+    )
+    """,
 )
 
 
@@ -160,6 +172,17 @@ class RunRow:
     notebook: str | None
     runtime: str | None
     handed_by: str | None
+    rerun_of: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class PresetRow:
+    """A row of `presets`: the call a preset makes, under its artifact's id."""
+
+    id: str
+    operation: str
+    params_json: str
+    saved_at: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -196,6 +219,25 @@ class RunCatalog(Catalog):
     # a pruned log is overwritten on disk, not left in free pages for a reader of the file
     SECURE_DELETE = True
 
+    def preset(self, artifact: str) -> PresetRow | None:
+        return self.one("SELECT * FROM presets WHERE id = ?", (artifact,), row=PresetRow)
+
+    def presets(self) -> dict[str, PresetRow]:
+        """Every preset's call, by its artifact's id."""
+        return {row.id: row for row in self.query("SELECT * FROM presets", row=PresetRow)}
+
+    def save_preset(self, row: PresetRow, *, replace: bool) -> bool:
+        """Keep a preset's call; False, changing nothing, when its artifact has one already
+        and `replace` is not set. One statement, so of two saves at once one is told."""
+        kept = self.query(
+            "INSERT INTO presets (id, operation, params_json, saved_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (id) DO UPDATE SET operation = excluded.operation, "
+            "params_json = excluded.params_json, saved_at = excluded.saved_at WHERE ? "
+            "RETURNING id",
+            (row.id, row.operation, row.params_json, row.saved_at, replace),
+        )
+        return bool(kept)
+
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
@@ -209,6 +251,22 @@ def log_cutoff(now: datetime, keep_log_days: int) -> str:
 def _fit(value: Any) -> Any:
     size = len(json.dumps(value, default=str).encode("utf-8"))
     return value if size <= MAX_JSON_BYTES else {"truncated": True, "bytes": size}
+
+
+@dataclass
+class MadeAgain:
+    """The call a re-run or a preset makes (`operation`), for the store to know its run by: the
+    run it repeats (`rerun_of`), and the run it got (`run_id`), None for one that history
+    leaves out."""
+
+    operation: str
+    rerun_of: str | None = None
+    run_id: str | None = None
+
+
+# set while `runs.rerun` or `runs.preset_run` makes its call, which is no child in history: it
+# is the run a person asked for
+MAKING: ContextVar[MadeAgain | None] = ContextVar("toft-runs-making", default=None)
 
 
 class RunHistory:
@@ -246,12 +304,16 @@ class RunHistory:
 
     def started(self, run: RunStart) -> None:
         opener = run.opener
+        making = MAKING.get()
+        # not a run that the call made again makes itself
+        if making is not None and (making.run_id or making.operation != run.operation):
+            making = None
         with RunCatalog.for_tenant(self.tenant) as cat:
             cat.execute(
                 "INSERT INTO runs (id, operation, module, safety_tier, tenant, level, "
                 "environment, parent_run_id, caller, session_id, status, pid, started_at, "
-                "params_json, opened_by, notebook, handed_by) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "params_json, opened_by, notebook, handed_by, rerun_of) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (id) DO NOTHING",  # a runtime's run, imported before a crash
                 (
                     run.run_id,
@@ -271,8 +333,11 @@ class RunHistory:
                     opener.kind if opener else None,
                     opener.notebook if opener else None,
                     run.handed_by,
+                    making.rerun_of if making is not None else None,
                 ),
             )
+        if making is not None:
+            making.run_id = run.run_id
 
     def finished(
         self, result: ExecutionResult, *, log: RunLog | None = None, at: datetime | None = None

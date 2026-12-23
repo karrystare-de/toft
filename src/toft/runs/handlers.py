@@ -20,6 +20,8 @@ from toft.dispatch import (
     refuse_unless_sessions_module,
 )
 from toft.dispatch.jobs import JobReport, left_log
+from toft.runs import presets
+from toft.runs.again import Rerun
 from toft.runs.catalog import (
     RUNNING,
     RunCatalog,
@@ -93,6 +95,7 @@ class Show(Read):
             "parent_run_id": row.parent_run_id,
             "handed_by": row.handed_by,  # neither is the other's child
             "handed_to": to["id"] if to is not None else None,
+            "rerun_of": row.rerun_of,
             "tenant": row.tenant,
             "level": row.level,
             "environment": row.environment,
@@ -283,5 +286,6 @@ def _not_cancelled(row: RunRow, refused: Issue) -> HandlerError:
 
 
 HANDLERS: tuple[type[Handler], ...] = (
-    ListRuns, CountRuns, Show, Recent, Log, Cancel, SessionFinished, JobRunning,
+    ListRuns, CountRuns, Show, Recent, Log, Cancel, Rerun, *presets.HANDLERS,
+    SessionFinished, JobRunning,
 )  # fmt: skip
