@@ -549,9 +549,10 @@ main: no runtime starts. Run history holds one run, with a child run for each re
   plan had, they are not written (`LEVEL_NOT_PLANNED`): run it again.
 - **`toft runtimes explain pipeline.run`** shows that plan, by names and never values, and runs
   nothing.
-- **What main can know is refused before the first step,** so nothing is written: a table or a
-  lake that is not there, rows too strict for the lake they go to. A step can't read a table
-  that an earlier step of the same run makes: take that step's rows as its input.
+- **What main can know is refused before the first step,** so nothing is written: a lake, a table
+  or a version of it (`sales.orders@99`) that is not there, rows too strict for the lake they go
+  to. A step can't read a table that an earlier step of the same run makes: take that step's rows
+  as its input.
 - **`lookup('NAME')` in an expression** is a value of the lookups plugin, read as the run is
   planned: one text, number, true or false. Its name is written in the document, never made from
   a variable.
@@ -637,7 +638,9 @@ of which three are kept, its run gives this report:
   | `verdicts` | All that each check and each write's contract said, passed or not, with the rule's name and up to `sample_rows` rows that broke it. |
 
   Only `samples` and `verdicts` hold rows, and neither is kept: run history has the revision and
-  what failed, and `toft pipeline runs` has `steps` (without their columns) and `writes`.
+  what failed, and `toft pipeline runs` has `writes` and `steps`: without their columns, and with
+  the code alone of an error, as the run's own `error` has the message, with every secret taken
+  out.
 - **A dry run** reads at most `rows` rows of each source (`dry_run_rows` by default, 1000), runs
   every step, tests each target's contract, and writes nothing. A step that reads a table the
   same pipeline writes sees it as it was.
@@ -662,7 +665,8 @@ of which three are kept, its run gives this report:
   there: running the pipeline again would add them again.
 - **What is left.** A run that ends in any way but a killed process takes its files with it.
   Ctrl-C stops a query within a second, however often it is pressed; the run is recorded as
-  cancelled, with its writes under it. More presses wait while the run removes its files; one
+  cancelled, with its writes under it: one that was committed as Ctrl-C came is among them
+  (`toft pipeline runs`), and its table is linked to the run. More presses wait while the run removes its files; one
   that comes 10 s after the first stops that too, and the files then stay until the session
   closes. The files of a killed process go when the next session opens.
 - **Refused before a row is read,** too: a document that does not validate, a list variable

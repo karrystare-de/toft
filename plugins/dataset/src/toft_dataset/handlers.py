@@ -22,6 +22,7 @@ from toft.core import rules as core_rules
 from toft.core.classification import Classification, check_classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
+from toft.core.interrupts import say_committed
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import FetchHandler, Handler, HandlerContext, Outcome, Request
 from toft.dispatch.calls import OwnTemp, own_temp
@@ -172,17 +173,16 @@ class Write(DatasetHandler):
         found = refs.locate(Locating(self.context), ref, write=not p.dry_run)
         delta = delta_engine()
         override = _allowed_level(p, found)
-        with self._rows(request) as data:
+        with _telling_what_was_committed(found, request), self._rows(request) as data:
             _validate_columns(ref, data)
             there = refs.is_there(found)
             with _held(found, request) as stamp:
                 if there and not refs.is_there(found):  # a drop moved it before this write's hold
                     raise delta.table_gone(found)
                 write = self._begin(request, found, data, override, stamp)
-                with _telling_what_was_committed(found, request):
-                    if write.contract.rules or p.mode == "merge":
-                        return self._staged(write)
-                    return self._streamed(write)
+                if write.contract.rules or p.mode == "merge":
+                    return self._staged(write)
+                return self._streamed(write)
 
     @contextlib.contextmanager
     def _rows(self, request: Request) -> Iterator[pa.Table | pa.RecordBatchReader]:
@@ -437,7 +437,8 @@ def _run_to_name(request: Request) -> str:
 def _telling_what_was_committed(found: refs.Located, request: Request) -> Iterator[None]:
     """Ctrl-C (or SIGTERM) while deltalake writes is answered once that is done: the rows may be
     in the table then, and the run is only `cancelled`. So say on stderr, which the run's log
-    keeps, the version this run made. The look hides no Ctrl-C, whatever becomes of it."""
+    keeps, the version this run made, and on what was raised, for a caller (a pipeline's run).
+    The look hides no Ctrl-C, whatever becomes of it."""
     delta, before = delta_engine(), None
     with contextlib.suppress(OSError):  # the write itself says what is wrong with the log
         before = delta.newest_version(found)
@@ -449,6 +450,7 @@ def _telling_what_was_committed(found: refs.Located, request: Request) -> Iterat
         with contextlib.suppress(Exception):
             version = delta.version_made_by(found, request.run_id, after=before)
             if version is not None:
+                say_committed(stop, table=found.ref.name, version=version)
                 by = (
                     "Ctrl-C was answered"
                     if isinstance(stop, KeyboardInterrupt)
@@ -773,7 +775,9 @@ class _TableRows:
         self._read: dict[str, Any] = {}  # the table and version read, for the report
 
     def plan(self, ask: refs.Locator) -> None:
-        refs.find_table(ask, self.ref)
+        found = refs.find_table(ask, self.ref)
+        if self.ref.version is not None:  # one that is not there refuses the call before it runs
+            delta_engine().open_table(found)
 
     def planned_level(self, ask: Ask) -> Classification:
         return refs.lake_of(ask, self.ref).level

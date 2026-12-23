@@ -4,8 +4,11 @@ plan gives `planner.at_end` is written once as the call ends, whatever ended it.
 
 from __future__ import annotations
 
+import contextvars
+import functools
 import threading
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
@@ -27,6 +30,7 @@ from toft.dispatch import (
     Planner,
     Request,
 )
+from toft.runs.catalog import RunCatalog
 from toft.testing import inline_session
 
 MARKER = "MARKER-VALUE-85"
@@ -88,6 +92,35 @@ class Keep(_Shop):
     name = "shop.keep"
     params_cls = NameParams
     safety_tier = "S1"
+
+
+@dataclass(frozen=True, kw_only=True)
+class FreeParams(NameParams):
+    told: bool = False
+
+
+class Free(_Shop):
+    """A call no plan holds, which looks from a thread of its own."""
+
+    name = "shop.free"
+    params_cls = FreeParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p = request.params
+        return Outcome(report={"made": from_a_thread(self.context, p.name, p.told)})
+
+
+def from_a_thread(context: HandlerContext, name: str, told: bool) -> str:
+    """How a look goes that a thread of a handler's makes: `told`, with its call's context, as
+    the refusal's hint says."""
+
+    def look() -> str:
+        res = context.dispatch("shop.look", name=name, check=False)
+        return str(res.status) if res.ok else res.errors[0].code
+
+    with ThreadPoolExecutor(1) as pool:
+        run = functools.partial(contextvars.copy_context().run, look) if told else look
+        return pool.submit(run).result(30)
 
 
 class Ended(_Shop):
@@ -154,7 +187,7 @@ class Rows(FetchHandler):
 
 
 ROWS = ModuleSpec("rows", FetchConfig, Rows.verbs())
-SHOP = ModuleSpec("shop", ModuleConfig, (Look, Read, Keep, Ended, Chain))
+SHOP = ModuleSpec("shop", ModuleConfig, (Look, Read, Keep, Free, Ended, Chain))
 
 
 @pytest.fixture
@@ -240,6 +273,27 @@ def test_a_read_it_asked_for_is_answered_as_its_plan_heard_it(s):
     assert ran().count("shop.look") == 1  # asked once, while it was planned
 
 
+def test_an_answer_one_asker_changes_is_the_same_for_the_next(s):
+    def planned(planner: Planner) -> None:
+        for _ in range(2):
+            answer = planner.ask("shop.look", name="a")
+            assert answer["name"] == "a"
+            answer["name"] = "changed"  # type: ignore[index]
+
+    Chain.planned = staticmethod(planned)
+    acts(lambda context, request: context.dispatch("shop.look", name="a").report["name"])
+    assert s.dispatch("shop.chain").raise_for_error().report["made"] == "a"
+
+
+@pytest.mark.parametrize("operation", ["shop.look", "shop.read", "shop.keep"])
+def test_a_value_is_refused_as_no_plan_can_name_one(s, operation):
+    acts(lambda context, request: context.dispatch(operation, [MARKER], name="a"))
+    res = s.dispatch("shop.chain")
+    refused(res, "VALUE_NOT_PLANNED")
+    assert MARKER not in str(res.to_dict())
+    assert ran().count(operation) == (operation == "shop.look")  # as its plan asked
+
+
 def test_a_write_is_granted_once_for_each_time_it_was_planned(s):
     acts(lambda context, request: [context.dispatch("shop.keep", name="a") for _ in range(2)])
     refused(s.dispatch("shop.chain"), "NOT_GRANTED")
@@ -247,9 +301,7 @@ def test_a_write_is_granted_once_for_each_time_it_was_planned(s):
 
 
 def test_a_thread_of_its_handler_s_is_held_to_the_plan_too(s):
-    """Also while a child of its own module runs, whose calls nobody planned."""
-    from concurrent.futures import ThreadPoolExecutor
-
+    """And refused while a child of its own module runs: that child's thread looks the same."""
     inside, tried = threading.Event(), threading.Event()
 
     def wait() -> None:
@@ -272,7 +324,47 @@ def test_a_thread_of_its_handler_s_is_held_to_the_plan_too(s):
 
     acts(act)
     Read.first = staticmethod(wait)
-    assert s.dispatch("shop.chain").report["made"] == ["success", "NOT_GRANTED"]
+    assert s.dispatch("shop.chain").report["made"] == ["success", "THREAD_HAS_NO_CALL"]
+
+
+@pytest.mark.parametrize("told", [False, True])
+def test_a_thread_beside_a_planned_call_says_whose_it_is_or_is_refused(s, told):
+    """Nothing else tells: held to the other's plan it would get that one's answers, and held to
+    none it could do what no plan named."""
+
+    def act(context: HandlerContext, request: Request) -> Any:
+        if request.params.name == "b":
+            return from_a_thread(context, "b", told)
+        with ThreadPoolExecutor(1) as pool:
+            free = pool.submit(s.dispatch, "shop.free", name="c", told=told).result(60)
+            chain = pool.submit(s.dispatch, "shop.chain", name="b").result(60)
+        alone = from_a_thread(context, "a", told)  # the only one again, so it is known
+        return [free.report["made"], chain.report["made"], alone]
+
+    acts(act)
+    seen = "success" if told else "THREAD_HAS_NO_CALL"
+    res = s.dispatch("shop.chain", name="a").raise_for_error()
+    assert res.report["made"] == [seen, seen, "success"]
+
+
+def test_a_secret_marked_by_a_thread_nobody_knows_is_taken_out_of_every_call(s):
+    """It can't be refused: the secret would stay in the one it is of, which need not be the
+    latest."""
+    given: list[HandlerContext] = []
+
+    def act(context: HandlerContext, request: Request) -> Any:
+        given.append(context)
+        with ThreadPoolExecutor(1) as pool:
+            if request.params.name == "b":
+                return pool.submit(given[0].mark_secret, MARKER).result(30)
+            pool.submit(s.dispatch, "shop.chain", name="b").result(60).raise_for_error()
+        raise HandlerError(ErrorCategory.EXTERNAL, "NO_LOGIN", f"{MARKER} is refused", "Ask.")
+
+    acts(act)
+    res = s.dispatch("shop.chain", name="a")
+    refused(res, "NO_LOGIN")
+    kept = s.dispatch("runs.show", run_id=res.run_id).raise_for_error()
+    assert "is refused" in str(kept.to_dict()) and MARKER not in str(kept.to_dict())
 
 
 def test_what_its_plan_refuses_never_reaches_its_handler(s):
@@ -283,6 +375,32 @@ def test_what_its_plan_refuses_never_reaches_its_handler(s):
 
     Chain.planned = staticmethod(bad)
     refused(s.dispatch("shop.chain"), "INVALID_PARAMS")
+
+
+def test_a_plan_opens_run_history_no_more_often_for_each_thing_it_asks(s, monkeypatch):
+    """Each question is a run of its own, and to open and close a catalog takes its time."""
+    opened: list[Any] = []
+    real = RunCatalog.for_tenant.__func__  # type: ignore[attr-defined]
+
+    def for_tenant(cls: Any, tenant: Any) -> Any:
+        opened.append(cls)
+        return real(cls, tenant)
+
+    monkeypatch.setattr(RunCatalog, "for_tenant", classmethod(for_tenant))
+
+    def opens(questions: int) -> int:
+        def planned(planner: Planner) -> None:
+            for n in range(questions):
+                planner.ask("shop.look", name=f"n{n}")
+
+        Chain.planned = staticmethod(planned)
+        opened.clear()
+        s.dispatch("shop.chain").raise_for_error()
+        return len(opened)
+
+    assert opens(1) == opens(20)
+    listed = s.dispatch("runs.list", operation="shop.look", limit=100, all=True)
+    assert len(listed.raise_for_error().report["runs"]) >= 21  # and each is there
 
 
 def test_its_plan_is_told_the_level_a_fetch_will_have(s):
@@ -433,6 +551,9 @@ class _Nothing(Params):
         ({"planned_in_main": True, "runs_in": "runtime"}, "INVALID_PLANNED_IN_MAIN"),
         ({"ends_with": "shop.ended"}, "INVALID_ENDS_WITH"),
         ({"planned_in_main": True, "ends_with": "other.ended"}, "INVALID_ENDS_WITH"),
+        ({"planned_in_main": True, "ends_with": "shop.endde"}, "INVALID_ENDS_WITH"),
+        ({"planned_in_main": True, "ends_with": "shop.look"}, "INVALID_ENDS_WITH"),
+        ({"planned_in_main": True, "ends_with": "shop.bad"}, "INVALID_ENDS_WITH"),
     ],
 )
 def test_a_declaration_nothing_can_keep_is_refused(tenant, store, attributes, code):
@@ -449,5 +570,5 @@ def test_a_declaration_nothing_can_keep_is_refused(tenant, store, attributes, co
         },
     )
     with Dispatcher(tenant, {}, store) as d, pytest.raises(HandlerError) as err:
-        d.register(ModuleSpec("shop", ModuleConfig, (bad,)))
+        d.register(ModuleSpec("shop", ModuleConfig, (bad, Look, Ended)))
     assert err.value.code == code

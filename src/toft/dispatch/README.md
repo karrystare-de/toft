@@ -212,7 +212,7 @@ says how to fix it:
 | `INVALID_RUNS_IN` | A handler's `runs_in` is not `main` or `runtime`. |
 | `INVALID_READS_ONLY` | A handler says `reads_only`, and is not S0 in main. |
 | `INVALID_PLANNED_IN_MAIN` | A handler says `planned_in_main`, and runs in a runtime or opens a cursor. |
-| `INVALID_ENDS_WITH` | A handler has `ends_with` and is not `planned_in_main`, or names an operation of another module. |
+| `INVALID_ENDS_WITH` | A handler has `ends_with` and is not `planned_in_main`, or names an operation of another module, one its module doesn't have, or one that can't be told: it must run in main, be no planned call itself and take the params `run` and `status`. |
 | `INVALID_SAFETY_TIER` | A handler's `safety_tier` is not `S0`, `S1` or `S2`. |
 | `HANDLER_MODULE_MISMATCH` | A handler's `module` is not its spec's `name`. |
 | `HANDLER_NAME_INVALID` | A handler has no `name`, or it is not `<module>.<operation>` with the operation in lower-case letters, digits and `_`, starting with a letter. |
@@ -271,7 +271,8 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   (`EXECUTOR_HISTORY_KEYS`, `Placement`'s fields).
   `NullRunStore` records nothing (the tenant commands, shell completion). A store that fails
   never fails the call: the result gets a `RUN_NOT_RECORDED` warning, after `finished` is
-  tried twice.
+  tried twice. A store that has a `kept_open()` (a context manager) is held open by it for the
+  planning thread while a call is planned: a plan asks many short questions, each a run.
 - **A call's log.** While a recorded call runs, what it writes to `sys.stderr` still reaches
   the terminal and is copied to its log; its children's lines go to the same log. A session
   puts the tee on `sys.stderr` when it opens and takes it off when it closes (`runlog.hold`,
@@ -366,7 +367,13 @@ A thread a handler starts has none of its call's context, so the Dispatcher keep
 module's calls in progress: a child dispatched from such a thread hangs under its module's
 latest call, and what the thread writes while the child runs goes to that call's log. Two
 calls of one module running at once on two threads can't be told apart this way; the child
-then hangs under the later one.
+then hangs under the later one. When one of them is held to its plan (`planned_in_main`), the
+child is refused with `THREAD_HAS_NO_CALL` instead: it could get the other's answers, or do what
+no plan named. Start the thread with its call's context, and it is always known:
+
+```python
+pool.submit(contextvars.copy_context().run, work)
+```
 
 `context.mark_secret(value)` adds a secret the handler resolved, one no param held, to its
 call's redaction set: the call's log, its runs' errors and the text in their params are
@@ -661,6 +668,11 @@ can do, and what changes between the plan and the run can't make it do anything 
   plan heard, and is not asked again; a write planned with `defer` runs at once, once for each
   `defer`. Anything else is `NOT_GRANTED`, from a thread its handler started too. What a child
   calls is the child's own.
+- **An in-process value is `VALUE_NOT_PLANNED`,** as a plan names params alone. Write the data
+  into the call's temp scope (`own_temp`) and pass its path as a param.
+- **A call is held for as long as it runs.** A thread its handler started that goes on after it,
+  or a generator read then, has no plan to be held to. So wait for the threads and close the
+  generators before the handler returns.
 - **`request.planned`** has the call's run id, the plan's time and the folder of a temp scope
   made for the call, which goes when it ends (`own_temp` gives that one).
 - **The plan fetches no secret and copies no file.** Each child is a call of its own, which
@@ -675,9 +687,9 @@ can do, and what changes between the plan and the run can't make it do anything 
   `START_NOT_RECORDED` or `END_NOT_RECORDED` warning. So say `at_end` first: a call refused,
   stopped or killed before it leaves no trace there.
   A call whose process was killed could tell nothing more: finishing its session does
-  (`runs.session_finished`, so the runs module is its caller then), with the run and
-  `interrupted` alone. Of a run it was never told of, the operation says so in a warning, which
-  the finish passes on. A dry run is not told of.
+  (`runs.session_finished`, or `runs.job_unbegun` for a job that never began, so the runs module
+  is its caller then), with the run and `interrupted` alone. Of a run it was never told of, the
+  operation says so in a warning, which the finish passes on. A dry run is not told of.
 
 ## Inside a runtime: grants, stand-ins and effects
 

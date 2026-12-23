@@ -996,6 +996,25 @@ to one tenant, an environment, and the jobs it started.
     finished, how they ended and where their files are, and what it is doing when one takes
     more than 1.5 s. A job that has to wait is a note of `sessions doctor`
     (`JOB_NOT_FINISHED`), and a lock file no session can use a finding of `storage doctor`.
+  - **Killed as it starts *(ticket 110)*.** A main that dies between its worker's creation and
+    the ticket leaves nothing: the worker ends (see "When main dies as it starts a worker"),
+    the run is `interrupted` and the next sweep takes its temp scope. Where the grant record
+    was written already, the session that finishes the job tells it from a lost one *(call)*:
+    main leaves an empty file, `unsent`, in the temp scope before it writes the record, and the
+    worker deletes it once it has its whole ticket, before it loads or runs anything. Still
+    there, nothing of the job ran: the run ends `interrupted`, never `JOB_LOST`.
+  - **A run's process is told by its start too *(ticket 110's review)*.** A run that never got
+    an end shows `running` while its process does, `interrupted` once that is gone. A call from
+    the CLI has no session to end its run later, so the process is all there is to tell it by;
+    and Windows gives a pid out again within seconds, so by the pid alone a dead run showed as
+    `running` again, for good. Run history keeps when the process started beside its pid (a
+    job's: its worker's), as the grant record does. A run kept before that, or whose process's
+    start couldn't be read, is told by its pid alone, as before.
+  - **The notebook's next session holds them *(ticket 110)*.** The session that resumes takes
+    the old one's running jobs as it records itself (`sessions.open` names the session it
+    carries on from), so `current()` and `sessions list` show them as its own and it doesn't
+    expire while they run. Not as it finishes the old one: it isn't recorded yet then, and a
+    job held by a session no record names would be shown nowhere.
   - **The trade-off.** A crash of main no longer kills its workers: a job runs until it ends
     or is cancelled. This reverses the earlier rule that nothing outlives the job object's
     handle (see "The worker's process"). How cancel reaches an orphan on Windows is left to
@@ -1003,7 +1022,7 @@ to one tenant, an environment, and the jobs it started.
   - **A job whose deferred write holds a secret closes with its kernel *(owner, 2026-12-21)*.**
     A secret is never kept for a later session, so such a job (a deferred write whose params
     hold a secret field, or a value the call met as one) runs as a cursor's worker does: on
-    Windows in a job object that kills on close, on POSIX ending itself once stdin hangs up
+    Windows in a job object only main holds, on POSIX ending itself once stdin hangs up
     (`--ends-with-main`). Its grant record keeps none of its deferred writes and its worker
     keeps no result file. If main dies, a later session records the run failed,
     `JOB_ENDED_WITH_MAIN`, whose hint says to run the call again. Every other job still
@@ -1566,6 +1585,9 @@ after it.
   as it ended, and KeyboardInterrupt is raised then. More presses wait while the work that was
   stopped cleans up (closes its connections, removes its files); one that comes 10 s after the
   first (`CLEAN_UP_S`) stops the clean-up too, so that none that hangs holds the caller.
+- A pipeline's write that was committed as Ctrl-C came is the run's all the same: dataset says on
+  the exception which version it made (`say_committed`), and the run keeps it in its index and
+  links the table to itself before it ends, which Ctrl-C waits for (`unbroken`) *(ticket 85)*.
 - A pipeline's dry run is labelled `dry_run` and never counted as a real run (see "Execution").
 
 ## Runtimes
@@ -1641,10 +1663,13 @@ plugin's light part, and goes through the normal gates.
   it makes (a pipeline's run) sets `planned_in_main`. Main plans it with the same hook, and its
   handler may then make the calls the plan named and no other (`NOT_GRANTED`): a child runs, in
   main or in a runtime, a read that was asked gives the answer the plan heard, and a deferred
-  write runs at once, once. Explain lists them. No secret is fetched for it: each child is
-  planned again as it runs. `planner.at_end(**params)` has the operation it `ends_with` run at
-  once, to write that the call began, and once as the call ends, whatever ended it; one whose
-  process was killed is told of when its session is finished.
+  write runs at once, once. An in-process value is refused (`VALUE_NOT_PLANNED`), as a plan names
+  params alone. So is a call from a thread that nothing tells the call of, while the module has
+  another in progress (`THREAD_HAS_NO_CALL`). Explain lists them. No secret is fetched for it:
+  each child is planned again as it runs. `planner.at_end(**params)` has the operation it
+  `ends_with` run at once, to write that the call began, and once as the call ends, whatever
+  ended it; one whose process was killed is told of when its session is finished, or as its job
+  is, when it is one that never began.
 - **Planner errors.** Each one has a hint that says how to fix it:
   - `NOT_EXECUTOR`: a module other than the executor's called `dispatch_for`;
   - `EXECUTOR_EXISTS`: a second module tried to provide the executor;
@@ -2450,10 +2475,20 @@ Running a call in a worker; cursors are 15c.
 - **The tickets name main's plugin versions:** each `toft-<name>` distribution the ticket's
   calls name (the modules the worker loads), so `RUNTIME_STALE` covers plugins.
 - **The worker's process** (`storage.procs`). Windows: a venv's `python.exe` is a launcher
-  that starts the base interpreter, so the process starts suspended, joins a job object of
-  its own and is then resumed: `kill()` ends the job, the real Python and whatever it
-  started included. *(Changed by this design: the job object no longer kills on close, so a
-  job outlives main; see "Jobs outlive the kernel" under Sessions.)* Chosen over
+  that starts the base interpreter, so the process is created inside a job object of its own:
+  `kill()` ends the job, the real Python and whatever it started included. *(Changed by ticket
+  110: it was created suspended, put in the job, then resumed, and main killed in between left
+  it suspended for good.)* Windows puts it there as it creates it
+  (`PROC_THREAD_ATTRIBUTE_JOB_LIST`, Windows 10 and Server 2016 or later), which Python's own
+  `CreateProcess` can't ask for, so toft makes that one call itself (`storage.job_objects`),
+  in the place of the private method in which `subprocess.Popen` makes it *(call)*. Everything
+  else (the pipes, `poll`, `wait`) stays Python's. A `Popen` that calls that method in another
+  way than CPython 3.12.15 does is refused before a process is made (`PYTHON_NOT_SUPPORTED`),
+  so an update of Python can't quietly start workers outside their jobs, and every test that
+  starts one says so. Rejected: a starter of toft's own on documented calls alone, which would
+  need no private name but its own pipes, `poll`, `wait` and time-outs, for a method that
+  3.12, which gets security fixes only, has not changed on Windows since May 2023.
+  Chosen over
   killing the process tree (a pid can be reused between finding and killing it, and a child
   started in between is missed) and over starting the base interpreter `pyvenv.cfg` names
   (that relies on the launcher's undocumented set-up). It runs in a new process group
@@ -2479,8 +2514,11 @@ Running a call in a worker; cursors are 15c.
   worker holds the pipe open, and then it stays open, since closing a stream another thread
   reads waits for that read.
 - **What a call started, by OS.** Windows: it ends with the call on every path, after a
-  normal exit too: the kill ends the worker's job, and a job whose handle goes (collected, or
-  main dies) ends what it holds. POSIX: main signals the worker's process group only while
+  normal exit too: the kill ends the worker's job, and a job whose last handle goes ends what
+  it holds, so it is the same for a job that outlived its main *(ticket 110: such a job's
+  leftovers ran on before)*. A program that a handler of someone's own opens from a worker (an
+  editor, `os.startfile`) therefore closes as the call ends; toft opens editors and VS Code,
+  and runs uv, git and a project's tests, from main, where none of this holds. POSIX: main signals the worker's process group only while
   the worker has not been reaped (after that its group id may belong to another process), so
   a kill during the call (a timeout, a channel failure, Ctrl-C) ends what the worker started,
   but a process the worker leaves running after a normal exit keeps running, as does one
@@ -2491,11 +2529,26 @@ Running a call in a worker; cursors are 15c.
   exit needs the leader kept unreaped until then (`os.waitid` with `WNOWAIT`), and macOS has
   no `os.waitid`: the first plugin that starts processes owns that change, in its own task
   (the plan's rule under Task 16).
+- **When main dies as it starts a worker *(ticket 110, call)*,** the worker ends by itself, at
+  every step up to the whole ticket, so no later session has a process to look for and none is
+  ever ended by a guess at whose it is (a pid is used again within seconds, and another
+  builder's or home's worker looks the same). Windows: every worker's job object ends what is
+  in it once its last handle closes, and main holds that handle before there is a process: main
+  dies, the worker dies. That holds until a job's worker is given a handle of its own, the
+  moment it can outlive main. From there on, and on POSIX from the fork, its stdin does it:
+  main's end of the pipe closes with main, and a worker that reads the end of its stdin before
+  a whole ticket exits (code 2) as soon as its Python runs, a tenth of a second or so after its
+  creation. Nothing bounds a start: a worker that takes 30 s (a virus scanner) is left alone by
+  every session, and a main that is only slow holds the pipe open, so its worker waits.
+  Rejected: sweeping up suspended processes (what makes one certainly toft's, before it ran a
+  line?), and putting a process that already runs in its job (what it started before then is
+  outside it).
 - **When main dies without warning *(call, ticket 27; changed by ticket 30)*,** a job runs on
   to its end (see "Jobs outlive the kernel" under Sessions): on Windows its job object is
-  named, kills on nothing, and the worker holds a handle to it; on POSIX it leads a session
-  of its own. A cursor, and a job whose deferred write holds a secret, close with main
-  instead. Windows: their job object kills on close, and main holds its only handle. POSIX:
+  named, and the worker holds a handle to it, so it lasts as long as the worker, and what the
+  worker leaves running ends with it; on POSIX it leads a session of its own. A cursor, and a
+  job whose deferred write holds a secret, close with main instead. Windows: main holds their
+  job object's only handle. POSIX:
   the worker keeps stdin open, and a thread watches it for its hang-up while a batch (or such
   a job) runs (poll; kqueue on macOS, whose poll says nothing of a pipe polled for no
   event); once it hangs up and the call has not ended within `STDIN_GRACE_S` (5 s), the
@@ -3951,6 +4004,12 @@ docs.
   be dropped (`RESOURCE_BUSY`), so its files are read deltalake's way. Arrow follows a `..`,
   which deltalake does not, so a log that names a file outside the table's folder is
   `TABLE_UNREADABLE`, on every system.
+- **deltalake is loaded on a thread that stays,** on Windows. Its memory allocator (mimalloc, in
+  deltalake 1.5.1 to 1.7.0 at least) counts on the thread that loaded it: once that one has
+  ended, a later thread crashes the process, whatever it asks of deltalake. Calls come on
+  threads that end: a script's own, or the console's for a doctor. So a call that is the first
+  to need it, and is not on the main thread, has it imported on a thread of toft's own, which
+  waits until the process ends.
 - **A table's files are looked at, not the driver's error** (ticket 109). deltalake, Arrow and
   DuckDB give a missing, a locked and a damaged file the same few exception types, other ones on
   Windows than on Linux, and their text holds paths and values. So each reader (a fetch by name,
@@ -6403,9 +6462,9 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
     The run goes by the answers its plan heard: the document, the names and the lookups as they
     were then, whatever is saved, renamed or set meanwhile.
   - **What main can know refuses a real run before its first step:** a table or a lake that is
-    not there, and rows too strict for their lake. So a step can't read a table that an earlier
-    step of the same run makes, and takes that step's rows instead. A dry run is for finding all
-    that is wrong, so there it is that step's finding.
+    not there (or the version of one, `sales.orders@99`), and rows too strict for their lake. So a
+    step can't read a table that an earlier step of the same run makes, and takes that step's rows
+    instead. A dry run is for finding all that is wrong, so there it is that step's finding.
   - **A write is planned with the level of its rows,** which each source's plan says
     (`FetchHandler.planned_classification`). Rows that turn out at another level are not written
     (`LEVEL_NOT_PLANNED`).
@@ -6416,7 +6475,9 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
     may be a value typed in the wrong place. What the document holds is its owner's saved text,
     and stays in the pipeline: run history keeps the revision, and not the document.
   - **The run index has a run from its start,** with what each step did as it ends (without its
-    columns) and what was written, so `pipeline.runs` shows a run while it goes. Run history has
+    columns, and with the code alone of its error: its message may quote a secret, which the
+    Dispatcher takes out of the run's own) and what was written, so `pipeline.runs` shows a run
+    while it goes. Run history has
     the rest. A call refused for its own params (a mistyped name, revision or variable) is no run
     of the pipeline; one refused for what the document reaches is.
   - **Each lake table's `produced_by` link is made as the table is written,** so it stands when a

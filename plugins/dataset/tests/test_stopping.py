@@ -4,8 +4,10 @@ while deltalake merges, which answers it when it is done."""
 
 from __future__ import annotations
 
+import itertools
 import sys
 import threading
+import traceback
 from typing import Any
 
 import deltalake
@@ -13,10 +15,11 @@ import duckdb
 import pyarrow as pa
 import pytest
 
-from toft.testing import ctrl_c
+from toft.core.interrupts import committed
+from toft.testing import ctrl_c, ctrl_c_at
 from toft_dataset.types.delta import commits
 
-from .conftest import contract, ok, orders, read, shown, table_locks, with_ids, write
+from .conftest import contract, lake_folder, ok, orders, read, shown, table_locks, with_ids, write
 
 FOREVER = "SELECT count(DISTINCT md5(i::VARCHAR)) AS n FROM range(3000000000) t(i)"
 A_WHILE = 1.0  # seconds: any moment will do, and by then the query runs
@@ -140,15 +143,34 @@ def test_a_stopped_write_says_which_version_it_had_committed(
     if ruled:
         ok(contract(t, table, rules=[{"type": "not_null", "column": "id"}]))
     as_deltalake_commits(monkeypatch, KeyboardInterrupt, done=True)
-    with pytest.raises(KeyboardInterrupt):
+    with pytest.raises(KeyboardInterrupt) as stop:
         write(t, table, with_ids(5), **HOW[mode])
     version = 1 if table == "sales.orders" else 0
+    assert committed(stop.value) == {"table": table, "version": version}  # for what called it
     assert shown(t, table)["version"] == version
     said = f"version {version} of {table} was committed before Ctrl-C was answered"
     assert said in capfd.readouterr().err
     (run, *_) = ok(t.dispatch("runs.list", operation="dataset.write", limit=1)).report["runs"]
     assert run["status"] == "cancelled"
     assert said in ok(t.dispatch("runs.log", run_id=run["run_id"])).report["log"]
+
+
+def test_one_stopped_as_it_lets_its_table_go_says_so_too(t, capfd):
+    committed_as = lake_folder(t) / "orders" / "_delta_log" / f"{1:020}.json"
+
+    def lets_go() -> bool:
+        return committed_as.exists() and "writing" in functions()
+
+    once = itertools.count()
+    with ctrl_c_at(lambda: lets_go() and next(once) == 0) as got:
+        write(t, "sales.orders", with_ids(5))
+    assert got.pressed and got.stopped
+    assert "version 1 of sales.orders was committed" in capfd.readouterr().err
+
+
+def functions() -> set[str]:
+    """The names of the functions that run now, down to the test."""
+    return {frame.f_code.co_name for frame, _ in traceback.walk_stack(sys._getframe())}
 
 
 @pytest.mark.parametrize("mode", HOW)
@@ -159,8 +181,9 @@ def test_a_stopped_write_that_had_committed_nothing_says_nothing(t, monkeypatch,
         pass
 
     as_deltalake_commits(monkeypatch, Stopped, done=False)
-    with pytest.raises(Stopped):
+    with pytest.raises(Stopped) as stop:
         write(t, "sales.orders", with_ids(5), **HOW[mode])
+    assert committed(stop.value) is None
     assert "committed" not in capfd.readouterr().err and shown(t)["version"] == 0
 
 

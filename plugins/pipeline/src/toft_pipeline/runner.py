@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 from toft.contracts import ExecutionResult, Issue, Status, json_value
 from toft.core.classification import Classification, strictest
 from toft.core.errors import HandlerError
+from toft.core.interrupts import committed, finishes, interruptible, unbroken
 from toft.core.rules import RuleNotRun
 from toft.core.sql import ident
 from toft.dispatch.calls import own_temp
@@ -137,9 +138,7 @@ class _Run:
 
     def outcome(self) -> Outcome:
         for ready in self.run.steps:
-            goes_on = self._run_step(ready)
-            self.warnings += self.step_done(self.lines, self.writes)
-            if not goes_on:
+            if not self._step(ready):
                 break
         if self.cap is not None and self.cut:
             self.warnings.append(report.first_rows_only(self.cut, self.cap))
@@ -168,6 +167,16 @@ class _Run:
             artifacts=tuple(dict.fromkeys(self.artifacts)),
         )
 
+    @finishes
+    def _step(self, ready: Runnable) -> bool:
+        """Run a step and tell what it did; whether the run goes on. Ctrl-C stops the step's own
+        work at once, and waits for the rest: a write that was committed as it came is told of as
+        any other is, though the run ends there."""
+        try:
+            return self._run_step(ready)
+        finally:
+            self.warnings += unbroken(self.step_done)(self.lines, self.writes)
+
     def _run_step(self, ready: Runnable) -> bool:
         """Run a step and add what the report says of it; whether the run goes on. A step's
         failure ends here, whatever it is, as the report must still say what was written before
@@ -178,15 +187,23 @@ class _Run:
         steps after it take the rows it was given. After any other step that fails there are no
         rows to go on with."""
         start = time.perf_counter()
+        inputs = [self.outputs[i] for i in ready.step.inputs]
+        # the operation that writes is stopped by itself, and what it answers must not be lost
+        work = self._ran if ready.op.kind is OpKind.WRITE else interruptible(self._ran)
         try:
-            ran = _RUNNERS[ready.op.kind](self, ready, [self.outputs[i] for i in ready.step.inputs])
-            if self.dry_run and ran.error is None:
-                self.samples[ready.id] = self.db.sample(ready.id, SAMPLE_ROWS)
+            ran = work(ready, inputs)
         except HandlerError as exc:
             ran = _Ran(error=Issue.from_error(exc))
         except Exception as exc:
             error = unexpected_error(self.request.run_id, self.request.operation, exc)
             ran = _Ran(error=error)
+        except BaseException as stop:
+            if (made := committed(stop)) is not None:
+                (given,) = inputs
+                wrote = report.Write(ready.id, made["table"], made["version"], given.count)
+                late = _Ran(given, given.count, wrote=wrote)
+                self._report(ready, late, round(time.perf_counter() - start, 3))
+            raise
         self._report(ready, ran, round(time.perf_counter() - start, 3))
         return ran.error is None or (self.dry_run and ran.output is not None)
 
@@ -222,6 +239,12 @@ class _Run:
             self.writes.append(ran.wrote)
 
     # -- a step --------------------------------------------------------------------------------
+
+    def _ran(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
+        ran = _RUNNERS[ready.op.kind](self, ready, inputs)
+        if self.dry_run and ran.error is None:
+            self.samples[ready.id] = self.db.sample(ready.id, SAMPLE_ROWS)
+        return ran
 
     def _read(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
         """A source: its rows as they come, into the step's file. A dry run's cap is the rows

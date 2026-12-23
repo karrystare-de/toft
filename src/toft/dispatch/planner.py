@@ -58,6 +58,7 @@ from toft.core.classification import Classification, check_classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
+from toft.core.interrupts import finishes, interruptible
 from toft.core.params import Params, parse
 from toft.core.personal import from_tenant, personal_part
 from toft.core.scoped_paths import OutsidePath, ScopedPath
@@ -332,10 +333,12 @@ class Planner:
 
     # -- planning a call ----------------------------------------------------------------
 
+    @finishes  # so that Ctrl-C leaves run history closed
     def plan(self, handler: type[Handler], params: Params) -> Plan:
         """Plan one call: its base feature, its profile params, then its own `plan` hook."""
         self._state.in_main = handler.planned_in_main
-        self._plan_handler(handler, params)
+        with self._context.dispatcher.history_kept_open():  # each question is a run of its own
+            interruptible(self._plan_handler)(handler, params)
         return self.finish()
 
     def finish(self) -> Plan:
@@ -517,7 +520,8 @@ class Planner:
         key = call_of(self._context.module, operation, parsed).key()
         if key not in self._state.heard:
             self._state.heard[key] = self._answer(operation, params, parsed)
-        return self._state.heard[key]
+        report, value = self._state.heard[key]
+        return copy.deepcopy(report), value  # one asker may change its own: no other sees it
 
     def _refuse_personal_path(self, parsed: Params) -> None:
         """PERSONAL_NOT_COPIED for a scope of personal's in a tenant's plan. In main, storage

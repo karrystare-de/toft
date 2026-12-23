@@ -9,7 +9,7 @@ run index as it ends. Its screen is ticket 102.
 **Blocked by:** 28 Runtime maintenance, explain and Doctor, 73 The lookups plugin, 84 Pipeline:
 builder API and direct functions
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Running a pipeline: `pipeline.run`", "Config, operations and artifacts",
 "Execution", "What a pipeline is", "Personal, tenant and global"
@@ -119,3 +119,15 @@ a failed run keeps nothing.
   - **The spill test that failed once.** DuckDB fails a query when another program holds a spill
     file open as it deletes it. The step is run again, twice at most, then it is
     `SPILL_FILE_IN_USE`.
+- 2026-12-23, from this ticket's review:
+  - **A run is in the index from the moment its document is known,** before its plan asks
+    anything, so one killed while it is planned is there. One killed before that has no row, and
+    `sessions.finish` says so (`RUN_NOT_INDEXED`).
+  - **`steps[].error` in the run index is `{"code": ...}` alone.** A step's message may quote a
+    secret. The run's own `error` has the message, with the secrets out.
+  - **A write that was committed as Ctrl-C came** is the run's, in the index and by its link. The
+    first write of a new table can miss its link: the table is no artifact yet.
+  - **A plan holds run history open,** as each of its questions is a run of its own: 49 reads and
+    49 writes were planned in 11 to 16 s, and are in 3 to 8 s, on a busy machine.
+  - **A thread of a handler** that has not its call's context is refused while a planned call of
+    its module is in progress beside another (`THREAD_HAS_NO_CALL`).

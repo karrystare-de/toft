@@ -78,7 +78,8 @@ says to pass the name itself.
 Both show as a plain table in a terminal (`repr`) and as an HTML table in a notebook
 (`_repr_html_`, at most 50 rows, then how many more). Every key and value in the HTML is
 escaped, so a value can never be markup; control characters in a value show as escapes
-(`\n`, `\x1b`), so a value cannot break a table or recolor a terminal. `to_arrow()` gives a
+(`\n`, `\x1b`), so a value cannot break a table or recolor a terminal. Only a text of several
+lines in an `Item` (a pipeline's graph, a log) shows as lines, under its key. `to_arrow()` gives a
 `pyarrow.Table` (an `Item` is one row), and `to_pandas()` a `pandas.DataFrame`; without
 pandas it is `NOT_INSTALLED`, with the hint to use `to_arrow()` or install it.
 

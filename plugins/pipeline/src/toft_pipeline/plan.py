@@ -43,7 +43,7 @@ from toft_pipeline.validation import expressions, read_args, variable_kinds
 type Ask = Callable[..., Mapping[str, Any]]
 
 LAKE_WRITE = "dataset.write"
-_NO_TABLE = ("TABLE_NOT_FOUND",)
+_NO_TABLE = ("TABLE_NOT_FOUND", "TABLE_VERSION_NOT_FOUND")
 # what a variable may be given: what JSON has for one value, and what a notebook has beside it
 _ONE_VALUE = (str, bool, int, float, Decimal, dt.date, dt.time, type(None))
 
@@ -368,7 +368,7 @@ def _step_refused(
     call: Call,
     tables: Mapping[str, Runnable],
 ) -> HandlerError:
-    writer = tables.get(call.params.get("table", ""))
+    writer = tables.get(call.params.get("table", "").partition("@")[0])  # `sales.orders@3`
     if exc.code in _NO_TABLE and rows is None and writer is not None:
         hint = (
             f"{writer.name} writes that table, and a run is planned before any step of it "

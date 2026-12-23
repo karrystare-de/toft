@@ -5,6 +5,7 @@ offline."""
 
 from __future__ import annotations
 
+import ctypes
 import dataclasses
 import errno
 import hashlib
@@ -15,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 import venv
 from collections.abc import Callable, Iterator
@@ -31,6 +33,7 @@ from toft.core import checkout as checkout_module
 from toft.core import locks
 from toft.core.config import ModuleConfig
 from toft.core.paths import shown_home
+from toft.core.processes import kernel32
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
@@ -1528,8 +1531,7 @@ def test_env_spawn_starts_the_python_in_a_session_of_its_own(d, uv, main_python)
 @pytest.mark.skipif(os.name != "nt", reason="Windows: the creation flags")
 def test_env_spawn_starts_the_python_in_a_process_group_of_its_own(d, uv, main_python, monkeypatch):
     """Windows sends a console's Ctrl+C to every process of the console's group: the
-    runtime's Python starts in a group of its own (CREATE_NEW_PROCESS_GROUP). It starts
-    suspended, to join its job first (`procs`), and runs once resumed."""
+    runtime's Python starts in a group of its own (CREATE_NEW_PROCESS_GROUP), and runs."""
     make_envs(d)
     ok(rt(d, "env_add", scope=DEV, features=["echo"]))
     temp = temp_scope(d)
@@ -1547,7 +1549,7 @@ def test_env_spawn_starts_the_python_in_a_process_group_of_its_own(d, uv, main_p
     proc.communicate(timeout=60)
     (kwargs,) = started
     assert kwargs["creationflags"] & subprocess.CREATE_NEW_PROCESS_GROUP
-    assert proc.returncode == 0  # resumed: it ran
+    assert proc.returncode == 0
 
 
 def test_env_spawn_of_a_temp_scope_that_is_gone(d, uv, home, main_python):
@@ -1601,6 +1603,32 @@ def test_env_spawn_needs_a_python_that_starts(d, uv, root, monkeypatch):
     monkeypatch.setattr(procs, "start", too_long)
     e = err(rt(d, "env_spawn", scope=DEV, argv=["-c", "pass"], temp=temp), "PATH_TOO_LONG")
     assert "TOFT_HOME" in e.hint
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows: job objects")
+@pytest.mark.parametrize("call", ["CreateJobObjectW", "CreateProcessW", "DuplicateHandle"])
+def test_env_spawn_that_windows_refuses_says_so_and_what_to_do(
+    d, uv, main_python, monkeypatch, call
+):
+    """No memory left, say: a toft error with Windows' own number, and nothing runs."""
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["echo"]))
+    temp = temp_scope(d)
+
+    def refuse(*args: Any) -> int:
+        ctypes.set_last_error(1455)  # ERROR_COMMITMENT_LIMIT
+        return 0
+
+    monkeypatch.setattr(kernel32(), call, refuse)
+    argv = ["-c", "import time; time.sleep(600)"]
+    res = rt(d, "env_spawn", scope=DEV, argv=argv, temp=temp, outlives_main=True)
+    e = err(res, "SPAWN_FAILED")
+    assert "1455" in e.message and "Run the call again" in e.hint
+    # nothing holds the scope once the ended process's folder is free, a moment after its end
+    deadline = time.monotonic() + 60
+    while not ok(rt(d, "temp_discard", scope=temp))["discarded"]:
+        assert time.monotonic() < deadline, "a process still runs in the temp scope"
+        time.sleep(0.05)
 
 
 # -- secrets ----------------------------------------------------------------------------------

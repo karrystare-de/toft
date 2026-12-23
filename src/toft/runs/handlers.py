@@ -9,11 +9,14 @@ import functools
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import cache
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
+from toft.core.processes import ProcessIdentity
+from toft.core.tenant import TenantContext
 from toft.dispatch import (
     Handler,
     Outcome,
@@ -32,7 +35,9 @@ from toft.runs.catalog import (
     RunRow,
     TreeRow,
     end_session,
+    end_unbegun,
     job_running,
+    process_runs,
     status_of,
     utc_now,
 )
@@ -82,10 +87,14 @@ class Show(Read):
             (row.id,),
             row=TreeRow,
         )  # path sorts depth-first: ids are fixed-width and time-ordered
-        children = []
+        children, runs = [], cache(process_runs)
         for k in kids:
             more = wide(k, runtimes)
-            shown = {**line(k), "about": more["about"], "runs_in": more["runs_in"]}
+            shown = {
+                **line(k, status_of(k, runs)),
+                "about": more["about"],
+                "runs_in": more["runs_in"],
+            }
             shown["operation"] = "  " * (k.depth - 1) + shown["operation"]  # the tree
             children.append(shown)
         return {
@@ -131,12 +140,13 @@ class Recent(Read):
         rows = cat.query(
             f"SELECT * FROM runs{top} ORDER BY id DESC LIMIT ?", (p.limit,), row=RunRow
         )
+        runs = cache(process_runs)
         return self.found(
             [
                 {
                     "run_id": r.id,
                     "operation": r.operation,
-                    "status": status_of(r),
+                    "status": status_of(r, runs),
                     "started_at": r.started_at,
                     "parent_run_id": r.parent_run_id,
                     "artifacts": json.loads(r.artifacts_json),
@@ -154,7 +164,46 @@ class SessionFinishedParams(Params):
     )
 
 
-class SessionFinished(Handler):
+class _EndsLeftRuns(Handler):
+    """What ends runs whose process is gone: an operation that keeps how its own runs end
+    (`Handler.ends_with`) could not be told as they did, so it is told now."""
+
+    def _tell(self, ended: Sequence[LeftRun]) -> tuple[Issue, ...]:
+        """Have the operation that each run's own ends with write that it was interrupted. What
+        that warns of, or a problem doing so, as warnings. To be called with run history
+        closed, as the operation is a call of its own."""
+        return tuple(why for run in ended for why in self._tell_of(run))
+
+    def _tell_of(self, run: LeftRun) -> Sequence[Issue]:
+        cls = self._operations.get(run.operation)  # none: its plugin is not installed now
+        if cls is None or cls.ends_with is None or run.dry_run:  # a dry run's end is never kept
+            return ()
+        tenant = self.context.tenant
+        if tenant.session_tenant is not tenant:  # the call would write in personal's catalog
+            why = f"it ran in {tenant.session_tenant.name}, and this call reads {tenant.name}"
+        else:
+            done = self.context.dispatch(
+                cls.ends_with, check=False, run=run.id, status="interrupted"
+            )
+            if done.ok:
+                return done.warnings
+            why = ", ".join(dict.fromkeys(e.code for e in done.errors))
+        return (
+            Issue(
+                "END_NOT_RECORDED",
+                f"{cls.ends_with} did not write that run {run.id} was interrupted ({why})",
+                f"Run history has it: toft runs show {run.id}. `toft doctor` looks at the "
+                "tenant's catalogs.",
+            ),
+        )
+
+    @functools.cached_property
+    def _operations(self) -> dict[str, type[Handler]]:
+        modules = self.context.dispatcher.modules()
+        return {handler.name: handler for spec in modules for handler in spec.handlers}
+
+
+class SessionFinished(_EndsLeftRuns):
     """End each run a finished session left running, so it shows as interrupted.
 
     Its process is gone. An operation that keeps how its runs end (`Handler.ends_with`) is told
@@ -181,33 +230,8 @@ class SessionFinished(Handler):
             ended = end_session(cat, p.session, utc_now(), p.keep)
         return Outcome(
             report={"session": p.session, "interrupted": len(ended)},
-            warnings=[why for run in ended for why in self._tell(run)],  # the catalog is closed
+            warnings=self._tell(ended),
         )
-
-    def _tell(self, run: LeftRun) -> Sequence[Issue]:
-        """Have the operation that a run's own ends with write that it was interrupted: its
-        process was gone before it could. What that warns of, or a problem doing so, as
-        warnings. A dry run has no end to write (`Planner.at_end`)."""
-        cls = self._operations.get(run.operation)  # none: its plugin is not installed now
-        if cls is None or cls.ends_with is None or run.dry_run:
-            return ()
-        done = self.context.dispatch(cls.ends_with, check=False, run=run.id, status="interrupted")
-        if done.ok:
-            return done.warnings
-        why = ", ".join(dict.fromkeys(e.code for e in done.errors))
-        return (
-            Issue(
-                "END_NOT_RECORDED",
-                f"{cls.ends_with} did not write that run {run.id} was interrupted ({why})",
-                f"Run history has it: toft runs show {run.id}. `toft doctor` looks at the "
-                "tenant's catalogs.",
-            ),
-        )
-
-    @functools.cached_property
-    def _operations(self) -> dict[str, type[Handler]]:
-        modules = self.context.dispatcher.modules()
-        return {handler.name: handler for spec in modules for handler in spec.handlers}
 
 
 class Cancel(Handler):
@@ -260,10 +284,20 @@ class Cancel(Handler):
         return Outcome(report=report)
 
 
+def _own_history(tenant: TenantContext) -> RunCatalog | None:
+    """The history the session's runs are kept in, to write in: its own tenant's, for a read of
+    personal from it too. None when there is none, or it is only read."""
+    own = tenant.session_tenant
+    return None if own.read_only else RunCatalog.existing(own)
+
+
 @dataclass(frozen=True, kw_only=True)
 class JobRunParams(Params):
     run_id: str = field(metadata={"help": "The job's run."})
     pid: int = field(metadata={"help": "Its worker's pid."})
+    process_started: str = field(
+        default="", metadata={"help": "When its worker started, as toft.core.processes tells it."}
+    )
     runtime: str | None = field(default=None, metadata={"help": "The runtime it runs in."})
 
 
@@ -288,12 +322,51 @@ class JobRunning(Handler):
             "Nothing to do here: toft makes a job's run its worker's itself. See the running "
             "jobs with: toft sessions list",
         )
-        cat = RunCatalog.existing(self.context.tenant)
-        if cat is None or self.context.tenant.read_only:  # no history kept here
+        cat = _own_history(self.context.tenant)
+        if cat is None:
             return Outcome(report={"run_id": p.run_id, "running": False})
         with cat:
-            running = job_running(cat, p.run_id, p.pid, p.runtime)
+            worker = ProcessIdentity(p.pid, p.process_started)
+            running = job_running(cat, p.run_id, worker, p.runtime)
         return Outcome(report={"run_id": p.run_id, "running": running})
+
+
+@dataclass(frozen=True, kw_only=True)
+class JobUnbegunParams(Params):
+    run_id: str = field(metadata={"help": "The job's run."})
+
+
+class JobUnbegun(_EndsLeftRuns):
+    """End the run of a job that never began, so it shows as interrupted: main, which started
+    it, was gone before its worker had the call (the runtimes module's collect runs it). An
+    operation that keeps how its runs end (`Handler.ends_with`) is told of it: the session's
+    own end finds the run ended."""
+
+    name = "runs.job_unbegun"
+    module = "runs"
+    safety_tier = "S0"  # a gone call's end: in an archived tenant too
+    params_cls = JobUnbegunParams
+    hidden = True
+    child_only = True
+    recorded = False
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: JobUnbegunParams = request.params
+        refuse_unless_caller(
+            request,
+            self.name,
+            ("runtimes",),
+            "Nothing to do here: a session ends such a run itself. See the running jobs with: "
+            "toft sessions list",
+        )
+        cat = _own_history(self.context.tenant)
+        if cat is None:
+            return Outcome(report={"run_id": p.run_id, "ended": False})
+        with cat:
+            ended = end_unbegun(cat, p.run_id, utc_now())
+        return Outcome(
+            report={"run_id": p.run_id, "ended": bool(ended)}, warnings=self._tell(ended)
+        )
 
 
 def _not_cancelled(row: RunRow, refused: Issue) -> HandlerError:
@@ -318,5 +391,5 @@ def _not_cancelled(row: RunRow, refused: Issue) -> HandlerError:
 
 HANDLERS: tuple[type[Handler], ...] = (
     ListRuns, CountRuns, Show, Recent, Log, Cancel, Rerun, *presets.HANDLERS,
-    SessionFinished, JobRunning,
+    SessionFinished, JobRunning, JobUnbegun,
 )  # fmt: skip

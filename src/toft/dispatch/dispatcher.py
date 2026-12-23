@@ -80,6 +80,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -144,6 +145,7 @@ MAX_DEPTH = 8  # child dispatch nesting; deeper means a cycle
 SAFETY_TIERS: tuple[str, ...] = get_args(SafetyTier)
 RUNS_IN: tuple[str, ...] = get_args(RunsIn)
 RUNNING = "running"  # the status of a call that has not ended, for the operation it ends with
+_TOLD = frozenset(("run", "status"))  # what the operation a call ends with is told, always
 SESSION_CALLER = "session"  # the caller of what a session runs for itself (its temp sweep)
 SESSIONS_MODULE = "sessions"  # the module that records sessions, and finishes the gone ones
 RUNS_MODULE = "runs"  # the module that makes a call again, as whoever asked for it
@@ -207,7 +209,8 @@ class RunStore(Protocol):
     """Run history (the `runs` module keeps it). A run arrives as a `RunStart`, a result as
     history keeps it (`history_keys`, issues redacted), and the outermost recorded run's log
     redacted; in-process values never reach the store. `at` is when the run ended (a run a
-    runtime sent back), None for now by the store's own clock."""
+    runtime sent back), None for now by the store's own clock. A store may have a `kept_open()`
+    too, a context manager that holds it open for its thread (`history_kept_open`)."""
 
     # the most of a log the store keeps, its end; 0 keeps none, and nothing is caught
     max_log_bytes: int
@@ -429,6 +432,7 @@ class Dispatcher:
                     )
                 names.add(h.name)
             refuse_unrunnable_doctor(spec)  # once its handlers passed: it reads them
+            _check_ends(spec)
             refuse_connector_without_schema(spec)
             refuse_connector_without_default(spec)
             refuse_owned_platform(spec, self._specs.values())
@@ -684,7 +688,7 @@ class Dispatcher:
             if caller is None and not ticket_call and value is None and cls.value_required:
                 raise value_required_error(operation, cls.value_required)
             if bounds is not None and caller is not None:
-                answer, ids = _granted(bounds, caller, operation, params)
+                answer, ids = _granted(bounds, caller, operation, params, value)
                 if answer is not None:
                     return _result(run_id, operation, answer)
                 if ids:  # a param the plan allocated is main's, whatever the handler gives
@@ -823,16 +827,28 @@ class Dispatcher:
 
     def _frame_of(self, context: HandlerContext) -> _Frame | None:
         """The call `context` acts in: this thread's, else (a thread its handler started) its
-        module's latest call in progress. One that is held to a plan comes before any other:
-        nothing tells which of them started the thread, and a call its plan does not name must
-        not pass for a child's of the same module."""
+        module's latest call in progress. THREAD_HAS_NO_CALL when there are several and one is
+        held to a plan: nothing tells which of them started the thread, and it must neither get
+        another's answers nor do what no plan named."""
         frame = self._frame.get()
         if frame is not None:
             return frame
+        calls = self._calls_of(context.module)
+        several = len({call.runs[-1:] for call in calls}) > 1
+        if several and any(call.bounds is not None for call in calls):
+            raise _internal(
+                "THREAD_HAS_NO_CALL",
+                f"a thread that a handler of {context.module} started has no call of its own, "
+                f"and {context.module} has several in progress, one of them held to its plan",
+                "Start the thread with its call's context: "
+                "contextvars.copy_context().run(work), or pool.submit(copy_context().run, work).",
+            )
+        return calls[-1] if calls else None
+
+    def _calls_of(self, module: str) -> list[_Frame]:
+        """The calls of `module` in progress on any thread, the latest last."""
         with self._lock:
-            calls = self._calls.get(context.module) or [None]
-            held = (c for c in reversed(calls) if c is not None and c.bounds is not None)
-            return next(held, calls[-1])
+            return list(self._calls.get(module) or ())
 
     def mark_secret(self, context: HandlerContext, value: str) -> None:
         """Redact `value` from the log and history of the call `context` acts in: what
@@ -840,9 +856,11 @@ class Dispatcher:
         Dispatcher did not give is NOT_A_HANDLER_CONTEXT."""
         if not self._gave(context):
             raise _not_a_handler_context(context.module)
-        frame = self._frame_of(context)
-        if frame is not None and frame.capture is not None and value:
-            frame.capture.add_secrets((value,))
+        frame = self._frame.get()
+        # nothing says for sure which call a thread is of, and the secret must stay in none
+        for call in self._calls_of(context.module) if frame is None else (frame,):
+            if call.capture is not None and value:
+                call.capture.add_secrets((value,))
 
     def session_call(self, operation: str, /, **raw: Any) -> ExecutionResult:
         """Run a child-only operation for the session itself (recording it, sweeping its
@@ -868,6 +886,14 @@ class Dispatcher:
             from_cli=False,
             raw=raw,
         )
+
+    def history_kept_open(self) -> AbstractContextManager[None]:
+        """Run history held open for this thread's calls, for a plan: it asks many short
+        questions, and each is a run of its own."""
+        kept_open: Callable[[], AbstractContextManager[None]] = getattr(
+            self._store, "kept_open", contextlib.nullcontext
+        )
+        return kept_open()
 
     def _parent_run(self) -> str | None:
         """The run in progress on this thread: the parent of a call made now."""
@@ -942,18 +968,19 @@ class Dispatcher:
         thread holds a catalog's lock."""
         if not self._gave(context):
             return _failed(new_id(), operation, _not_a_handler_context(context.module))
+        own = self._frame.get()
         held = held_catalog()
         if held is not None:
-            frame = self._frame_of(context)
-            by = frame.operation if frame is not None else ""
+            by = own.operation if own is not None else ""
             raise _in_transaction(
                 by or f"the {context.module} module",
                 operation if operation in self._ops else "another operation",  # any text at all
                 held,
             )
-        own = self._frame.get()
-        # a thread the handler started has no call of its own: it acts in its module's
-        frame = own if own is not None else self._frame_of(context)
+        try:  # a thread the handler started has no call of its own: it acts in its module's
+            frame = self._frame_of(context)
+        except HandlerError as exc:
+            return _failed(new_id(), operation, exc)
         token = self._frame.set(frame)
         try:
             with contextlib.nullcontext() if own is not None else _caught(frame, joined=True):
@@ -1771,12 +1798,21 @@ def _codes(failed: ExecutionResult) -> str:
 
 
 def _granted(
-    bounds: Grants, caller: str, operation: str, params: Params
+    bounds: Grants, caller: str, operation: str, params: Params, value: Any
 ) -> tuple[Outcome | None, Mapping[str, str]]:
     """How a planned call's handler may make this one (`bounds`): answered as its plan heard
-    it, or run here, once for a deferred write, with the ids its plan allocated. NOT_GRANTED."""
+    it, or run here, once for a deferred write, with the ids its plan allocated. NOT_GRANTED, or
+    VALUE_NOT_PLANNED for one with an in-process `value`: a plan names params alone."""
     call = call_of(caller, operation, params)
     kind, grant = bounds.find(call)
+    if value is not None:
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "VALUE_NOT_PLANNED",
+            f"{operation} was given an in-process value, which this call's plan could not name",
+            "Write the data into the call's temp scope (own_temp) and pass its path as a param, "
+            "which the plan names.",
+        )
     if kind == "answer":
         path = None if grant.path is None else answered_path(grant.path)
         return Outcome(report=to_json(grant.report), value=path), {}  # a copy of its own
@@ -2171,6 +2207,35 @@ def _check_handler(h: type[Handler], module: str) -> None:
         )
     if not has_late_params(h):  # late ones are held to it as they are read
         refuse_reserved_params(h.name, h.params_cls)
+
+
+def _field_names(params_cls: type[Params]) -> set[str]:
+    return {f.name for f in dataclasses.fields(params_cls)}
+
+
+def _check_ends(spec: ModuleSpec) -> None:
+    """INVALID_ENDS_WITH unless each operation that one of `spec`'s ends with is there, runs in
+    main unplanned, and takes what it is told: else every call would warn that its end was not
+    recorded, and none would say why."""
+    handlers = {h.name: h for h in spec.handlers}
+    for h in spec.handlers:
+        if h.ends_with is None:
+            continue
+        found = handlers.get(h.ends_with)
+        if found is None:
+            wrong = f"{spec.name} has no such operation. {did_you_mean(h.ends_with, handlers)}"
+        elif found.runs_in != "main" or found.planned_in_main:
+            wrong = "It must run in main, and be no planned call itself."
+        elif not has_late_params(found) and not _field_names(found.params_cls) >= _TOLD:
+            wrong = "It must take the params `run` and `status`."
+        else:
+            continue
+        raise _internal(
+            "INVALID_ENDS_WITH",
+            f"handler {h.__name__} ends with {h.ends_with!r}, which can't be told of its calls",
+            f"{wrong.rstrip()} Name the hidden, child-only operation of {spec.name} that keeps "
+            "them.",
+        )
 
 
 def _check_name(h: type[Handler], module: str) -> None:
