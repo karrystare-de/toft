@@ -151,12 +151,16 @@ class _Connection:
         import paramiko
 
         def begin() -> Any:
+            channel = None
             try:
                 channel = self._transport.open_session()
                 channel.invoke_subsystem("sftp")
                 return guarded.client()(channel)
-            except (paramiko.SSHException, EOFError) as exc:  # closed, or the end of its words
-                raise ServerFailed(Trouble.NO_SFTP, type(exc).__name__) from None
+            except (paramiko.SSHException, EOFError, OSError) as exc:
+                # an OSError is a packet sent on a channel that is closed by then
+                no = isinstance(exc, paramiko.ChannelException) or _closed_by_server(channel)
+                trouble = Trouble.NO_SFTP if no else Trouble.BROKEN
+                raise ServerFailed(trouble, type(exc).__name__) from None
 
         client = self._take(begin)
         channel = client.get_channel()
@@ -175,7 +179,7 @@ class _Connection:
         try:
             return self._steps.take(step, **limits)
         except ServerFailed as exc:
-            vague = (Trouble.LOGIN, Trouble.NO_SFTP, Trouble.REFUSED)
+            vague = (Trouble.LOGIN, Trouble.REFUSED)
             if exc.trouble in vague and not self._transport.is_active():
                 raise ServerFailed(Trouble.BROKEN, exc.error) from None
             raise
@@ -263,6 +267,13 @@ class _Open:
                 return
             at += len(piece)
             yield piece
+
+
+def _closed_by_server(channel: paramiko.Channel | None) -> bool:
+    """Whether the server closed `channel`, or said no to what was asked on it. Its error is the
+    same when the whole connection ends, and `is_active` says so only a moment later. But only a
+    server's own word sets these two: paramiko answers its no, or its close, with an EOF."""
+    return channel is not None and bool(channel.eof_received or channel.eof_sent)
 
 
 def _quietly(asks: Callable[..., None]) -> Callable[..., None]:
