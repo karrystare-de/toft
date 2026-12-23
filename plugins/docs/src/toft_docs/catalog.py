@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Self
 
 from toft.core.catalog import Catalog
 
@@ -260,6 +260,17 @@ class DocsCatalog(Catalog):
     def rekey(self, id_: str, to: str) -> None:
         """Keep a document, its versions and its draft under another id."""
         self.execute("UPDATE documents SET id = ? WHERE id = ?", (to, id_))
+
+    def carry_over(self, today: Self | None) -> None:
+        """A page or an editor may still have a text of today's: none of them follows the
+        restored one, whoever wrote it (`writer`), nor was made from it (`base`)."""
+        with self.transaction():
+            self.execute("UPDATE documents SET writer = NULL, number = NULL")
+            for row in today.query("SELECT id, edit FROM documents") if today is not None else ():
+                self.execute(
+                    "UPDATE documents SET edit = max(edit, ?) + 1 WHERE id = ?",
+                    (row["edit"], row["id"]),
+                )
 
     def mend(self, id_: str, at: str) -> None:
         """Make a damaged row whole: no fields where there are none to read, and in the trash

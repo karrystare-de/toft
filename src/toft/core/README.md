@@ -498,8 +498,8 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
   tenant's `temp/` and whatever runs stay as they are. A catalog with rows about those (what is
   in the trash, which sessions are open, which runs still run) defines `carry_over(today)`: it
   is called on the copy before it goes in, with today's catalog, or None when that can't be
-  read. `take_rows(today, table, where)` copies rows from it. Storage's, sessions', runs' and
-  the pipelines' do. Name the class in the module's `ModuleSpec.catalog`: a backup's catalogs
+  read. `take_rows(today, table, where)` copies rows from it. Storage's, sessions', runs',
+  the pipelines' and docs' do. Name the class in the module's `ModuleSpec.catalog`: a backup's catalogs
   are migrated and handed over by it, and `tests/unit/test_module_catalogs.py` holds every
   module to it.
 - **Tests skip fsync.** The root `conftest.py` sets `toft.core.catalog.SYNCHRONOUS` to `OFF`

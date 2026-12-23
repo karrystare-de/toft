@@ -26,7 +26,7 @@ const AT_CLOSE = 60_000 // bytes: a browser lets 64 KiB outlive its page
 /** What the next try would be told again, with the same text. */
 const SAME_AGAIN = new Set(['TEXT_TOO_LARGE', 'INVALID_PARAMS', 'INVALID_REQUEST', 'HOLDS_LINK'])
 /** What says that nothing was run, or maybe not: it is asked for again. */
-const NOT_RUN = new Set(['CONSOLE_STOPPED', 'CONSOLE_STOPPING', 'CONSOLE_BUSY', 'LEVEL_BUSY', 'CATALOG_BUSY', 'NOT_ANSWERED', 'UNREADABLE_ANSWER'])
+const NOT_RUN = new Set(['CONSOLE_STOPPED', 'CONSOLE_STOPPING', 'CONSOLE_BUSY', 'LEVEL_BUSY', 'CATALOG_BUSY', 'LEVEL_BEING_RESTORED', 'NOT_ANSWERED', 'UNREADABLE_ANSWER'])
 
 const NOT_ANSWERED: Issue = {
   code: 'NOT_ANSWERED',

@@ -59,9 +59,9 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 - **What is in it.** `backup.json` (what it holds), `catalogs/`, `files/`, `files.jsonl` (each
   file with its SHA-256) and `secrets.tftvault`, an export like `toft vault export` writes.
   Left out is what is made again or thrown away: runtimes (each `runtime.toml` is kept, and the
-  runtime is built from it when it is next used), the package store, temp scopes, the trash
-  and logs, and `.venv`, `node_modules` and `__pycache__` in a project. So what lies in the
-  trash is not in a backup.
+  runtime is built from it when it is next used), the package store, temp scopes, the storage
+  trash and logs, and `.venv`, `node_modules` and `__pycache__` in a project. So a file that
+  lies in the trash is in no backup.
 - **While you work.** A backup can be made while sessions are open and jobs run. A file that is
   written meanwhile is read again, three times at most. What can't be copied (another program
   locks it, it is a link) is a `BACKUP_LEFT_OUT` warning that names it, the call is
@@ -76,7 +76,13 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   with the passphrase you gave; what you made since the backup is in there. Restore that one
   to go back. It takes room until you delete it (`toft backup delete NAME`): `prune` never
   touches one.
-- **What a restore leaves alone:** the trash, temp scopes and open sessions are today's. Runs
+- **Documents** come back as they were, with their versions, drafts and trash. A page that is
+  still open with a newer text never writes over the restored one: that text is kept as a
+  version, `Kept aside`. Documents whose 30 days in the trash are over by now go for good when
+  the console starts next: take what you need out of the trash first.
+- **What you delete for good** (`toft docs gc`, `toft storage gc`) is still in the backups made before,
+  and in a replaced level. Delete those too when it must be gone.
+- **What a restore leaves alone:** the storage trash, temp scopes and open sessions are today's. Runs
   that ran when the backup was made show as `interrupted`. The tenant list is no part of a
   level: `toft tenant create NAME` first, for a tenant that is gone. An archived tenant's
   backups can be listed, and nothing else.

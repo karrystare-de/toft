@@ -279,9 +279,10 @@ def texts(browser: Browser, doc: str) -> list[str]:
 
 
 def test_a_document_s_open_page_sees_the_restored_text_and_puts_none_in_its_place(real):
-    doc, edit = new(real, "then")
+    doc, edit = new(real, "first")
+    assert typed(real, doc, "then", edit).status == 200  # by the page that stays open
     name = back_up(real)
-    assert typed(real, doc, "now", edit).status == 200
+    assert typed(real, doc, "now", edit + 1).status == 200
     late = shown(real, doc)
     assert late["text"] == "now"
     done = call(real, "backup.restore", name=name, passphrase=PASSPHRASE)

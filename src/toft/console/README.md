@@ -139,7 +139,9 @@ as open until they expire, or until **Finish now**.
     another program holds the level's documents, or another call the level, the console tries again
     by itself, and once more for up to 10 seconds as it stops. What is lost then, or was refused
     for good (the document was deleted meanwhile, say), the terminal tells with the document's id,
-    and so does the document's page, until something is typed there again.
+    and so does the document's page, until something is typed there again;
+  - what was typed in a document that a restore took away, as it was made after the backup. All but
+    the last seconds of it is in the level as it was, which the restore keeps.
 - **Storage, Doctor and backups** (screen 33) lists the level's scopes, each with its kind, status,
   classification, owner and size; filter by those, or by part of a name or a purpose. A module's
   scope, a lake and a temp scope are read-only here, and in a tenant so are personal's, which show
@@ -399,6 +401,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `TOKEN_MISPLACED` | The token was in an address. Leave it out: the browser sends it. |
 | `CONSOLE_STOPPING` | The console was stopped (Ctrl-C) before the request had its turn: it was not done. Start the console again, then do it again. |
 | `LEVEL_BUSY` | A call of the level still runs, and the page asks again a few seconds later. `toft --tenant NAME runs list --status running` shows what runs meanwhile. While a restore has the level to itself, wait for it: Backups shows how far it is. |
+| `LAST_TEXT_WAITS` | A restore was not made, as what was typed last on a closed page is not kept yet, and the reason stands beside it. The console goes on trying: restore again a moment later. |
 | `OPERATION_NOT_OFFERED` | It takes or gives rows for code, or opens a program in your terminal (`docs edit`): run it in a notebook or a terminal, as the hint says. A re-run or a preset is no way around it. |
 | `UNKNOWN_OPERATION` | Pick one with Ctrl+K. |
 | `TOO_MANY_STARTED` | 20 calls started here still run. Start it again when one has ended. |

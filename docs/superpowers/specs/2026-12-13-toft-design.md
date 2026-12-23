@@ -6685,6 +6685,12 @@ whatever ends it.
   module has is put back as it is, with a warning (`CATALOG_OF_NO_MODULE`). One of today's that
   can't be read hands nothing over (`CATALOG_NOT_CARRIED_OVER`): it may be why the level is
   restored.
+- **A document's text from before the restore** may still be in a page or an editor. `docs`
+  takes a text that its own writer sent before, or one made from the edit there is, and both
+  could be true by accident after a restore: the page would put its text in place of the
+  restored one unnoticed. So the docs catalog's `carry_over` counts each document's edits on
+  from the higher of the two, and forgets who wrote it: such a text is `DRAFT_STALE`, and is kept
+  aside as any other *(with ticket 111)*.
 - **A run the backup caught running** was cut short as far as the restored level can know, so
   `carry_over` ends it: in run history (runs), and in the pipelines' own run index (pipeline).
   Two ways were there for the index. A: the restore tells the operation that the run
@@ -6742,6 +6748,14 @@ whatever ends it.
   counted there are dropped, and what else is asked of the level is `LEVEL_BUSY` after two
   seconds, not thirty: a browser has six connections to a site, and the other levels need them.
   How the restore goes is answered without the session.
+- **What a closing page left** *(ticket 111)* is in the console's memory while the level is
+  busy, and is tried again in a session of its own. In a restore that would be in the way, or
+  the text would be kept in the level that is replaced a moment later. So a call that has the
+  level to itself first waits until what was left is kept (10 s, else it is `LAST_TEXT_WAITS`
+  and nothing was changed), and what is left while it runs is kept after it, in the restored
+  level: as a version `Kept aside`, or not at all when that level has no such document, which
+  the terminal and the page tell. The `docs.gc` that the console starts with is in no level
+  meanwhile either. A backup holds up none of this: it only reads the catalogs.
 - **How far it is** (bytes copied, of how many) shows on the page while it runs, for any call
   that has a `Progress` (`core.sizes.watched`).
 - **Undo** after "Back up now" deletes that backup (`backup.delete`), as the mockup has it.
