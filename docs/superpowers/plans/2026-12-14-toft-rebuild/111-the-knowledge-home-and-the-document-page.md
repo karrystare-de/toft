@@ -7,7 +7,7 @@ a CodeMirror 6 editor that saves a draft as they type and keeps a version when t
 **Blocked by:** 46 The console, with Runs and jobs, 47 Search and commands, and the Artifacts
 screen, 51 Documents
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Knowledge base", "Documents", "The editor", "Personal, tenant and global",
 "Screens", "Console QoL"

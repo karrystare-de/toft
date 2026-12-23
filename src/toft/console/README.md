@@ -126,7 +126,8 @@ as open until they expire, or until **Finish now**.
 
   **What can't be kept:**
   - what you typed in the last 2 seconds (up to 15 in a text of several MB, or while two texts wait
-    for your choice), when the browser or the machine is killed;
+    for your choice), when the browser or the machine is killed, or when you close the page just
+    after the browser's cookies were deleted: the console takes nothing from a page it does not know;
   - what the console never got, when you leave the page although the browser asks. A console that
     was stopped and started again has another address, which the old page can't reach: **Copy the
     text** first, and paste it in the new page;
