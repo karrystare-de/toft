@@ -3,6 +3,7 @@ sessions; cancel a job, finish a session."""
 
 from __future__ import annotations
 
+from toft.console.screens.again import not_here
 from toft.console.screens.base import Action, Asked, Report, Route
 
 PAGE = 50  # runs on a page
@@ -24,11 +25,12 @@ def counts(asked: Asked) -> Report:
 
 
 def run(asked: Asked) -> Report:
-    """One run, its artifacts by name (history keeps ids only)."""
+    """One run, its artifacts by name (history keeps ids only); `no_rerun`: why the console
+    does not make its call again."""
     shown = asked.read("runs.show", run_id=asked.path["run_id"])
     if shown.get("artifacts"):
         shown["artifacts"] = asked.read("artifacts.named", ids=shown["artifacts"])["artifacts"]
-    return shown
+    return {**shown, "no_rerun": not_here(asked, shown)}
 
 
 def log(asked: Asked) -> Report:

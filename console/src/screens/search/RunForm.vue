@@ -10,7 +10,7 @@ import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import ValueTable from '../../components/ValueTable.vue'
-import { labelOf, start as console_ } from '../../levels'
+import { notActive } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
@@ -152,10 +152,7 @@ const busy = computed(() => {
   if (running.value) return lost.value ? 'Its last call may still run: asking for it again' : `${operation.value} is running`
   return resting.value ? 'It was just started' : null
 })
-const cannot = computed(() => {
-  const status = console_.value?.levels.find((one) => one.name === props.level)?.status
-  return status && status !== 'active' && props.form.tier !== 'S0' ? `${visible(labelOf(props.level))} is ${status}: nothing in it can be changed` : busy.value
-})
+const cannot = computed(() => (props.form.tier === 'S0' ? null : notActive(props.level)) ?? busy.value)
 
 const { failure: lost } = usePoll<Started | null>({
   ask: (signal) => (call.value ? get<Started>(inLevel(props.level, 'started', call.value), {}, signal) : Promise.resolve(null)),

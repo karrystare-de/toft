@@ -370,6 +370,7 @@
           "runs_in": "main"
         }
       ],
+      "no_rerun": null,
       "warnings": []
     },
     "failed": {
@@ -419,6 +420,7 @@
       },
       "artifacts": [],
       "children": [],
+      "no_rerun": null,
       "warnings": []
     },
     "reached_no_runtime": {
@@ -482,6 +484,7 @@
           "runs_in": "main"
         }
       ],
+      "no_rerun": null,
       "warnings": []
     },
     "cancelled": {
@@ -518,6 +521,7 @@
       },
       "artifacts": [],
       "children": [],
+      "no_rerun": null,
       "warnings": []
     },
     "running": {
@@ -546,6 +550,7 @@
       "result": null,
       "artifacts": [],
       "children": [],
+      "no_rerun": null,
       "warnings": []
     },
     "artifact_gone": {
@@ -612,6 +617,7 @@
           "runs_in": "main"
         }
       ],
+      "no_rerun": null,
       "warnings": []
     },
     "child": {
@@ -673,6 +679,7 @@
         }
       ],
       "children": [],
+      "no_rerun": null,
       "warnings": []
     }
   },
@@ -1799,6 +1806,7 @@
         {
           "field": "text",
           "why": "run history keeps only its size",
+          "badge": "not recorded",
           "left": null,
           "marked": false
         }
@@ -1848,6 +1856,7 @@
     },
     "artifacts": [],
     "children": [],
+    "no_rerun": null,
     "warnings": []
   },
   "command": {

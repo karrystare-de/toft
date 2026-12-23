@@ -19,6 +19,15 @@ const sent = (page: Page) => page.of('/start', 'POST').map((asked) => asked.body
 const problems = (page: Page) => page.all('.param .problem').map((e) => e.textContent?.trim())
 const run = (page: Page) => page.button('RunCtrlEnter')
 
+it('is not remembered by the browser, whatever is typed in a run form', async () => {
+  const page = await show('storage.create')
+  await page.press('Alt+O')
+  const typed = page.all('.param input[type=text], .param textarea') as (HTMLInputElement | HTMLTextAreaElement)[]
+  expect(typed.length).toBeGreaterThan(2)
+  // Edge writes what is typed in a field to its profile, `autocomplete=off` or not; not a code's
+  expect(new Set(typed.map((field) => field.getAttribute('autocomplete')))).toEqual(new Set(['one-time-code']))
+})
+
 describe('a run form', () => {
   it('has a field for each param, with what it is for, its default and its choices', async () => {
     const page = await show('storage.create')

@@ -58,6 +58,7 @@ describe('a run again', () => {
     const dialog = page.the('dialog[open]', 'Re-run artifacts.describe')
     expect(dialog.textContent).toContain('asked for again')
     expect(page.the('dialog .param', 'text').textContent).toContain('run history keeps only its size')
+    expect(page.the('dialog .param .pill', '').textContent).toBe('not recorded')
     expect(document.activeElement).toBe(value(page, 'text')) // the first to give
     expect(value(page, 'id')?.value).toBe(asks.values.id)
     await page.fill('text', 'Why it is there.')
@@ -130,6 +131,7 @@ describe('a run again', () => {
     const page = await show({ [`${AT}/rerun`]: { ...asks, fields }, [`POST ${AT}/rerun`]: refused(500, 'X', 'no', 'Again.') })
     await page.press('Alt+R')
     expect(value(page, 'text')?.type).toBe('password')
+    expect(value(page, 'text')?.placeholder).toBe('type it again')
     await page.fill('text', MARK)
     await page.press('Ctrl+Enter')
     expect(sent(page)[0]?.params).toEqual({ text: MARK })
@@ -166,6 +168,14 @@ describe('a run again', () => {
     expect(page.of('/rerun')).toEqual([])
     close()
     expect((await show({}, REAL.run.child)).button('Re-run').textContent).toContain('part of another run')
+  })
+  it('says when the console never makes that call again, and what to type', async () => {
+    const no_rerun = 'The console does not run db.fetch_all: no page shows it. In a terminal: toft runs rerun 01'
+    const page = await show({}, { ...RUN, params: { sql: 'select 1', binds: '<redacted>' }, no_rerun })
+    expect(page.button('Re-run').textContent).toContain(no_rerun)
+    expect(page.the('section.card', 'Params').textContent).toContain(no_rerun)
+    expect(page.text).not.toContain('asks for what the record dropped')
+    expect(page.button('Copy as command').getAttribute('aria-disabled')).toBeNull()
   })
   it('is offered after a job was cancelled', async () => {
     const page = await show({ [`POST ${AT}/cancel`]: {} }, { ...RUN, status: 'running', job: true })
@@ -295,6 +305,8 @@ describe('the presets', () => {
     expect(page.of('/run')).toEqual([]) // it would only be refused
     expect(page.text).toContain('copy it, and run the copy')
     await page.press('Alt+P')
+    expect(page.the('dialog[open]', 'Copy into acme').textContent).toContain('artifacts.describe')
+    await page.press('Enter')
     expect(page.of('/presets', 'POST').map(({ body }) => body)).toEqual([{ name: 'folders', of: 'personal:folders' }])
     expect(window.location.pathname).toBe('/l/acme/presets/folders')
   })

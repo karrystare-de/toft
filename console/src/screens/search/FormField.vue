@@ -84,6 +84,8 @@ const wants = computed(() => {
   if (props.field.kind === 'pairs') return 'KEY=VALUE'
   return props.field.default === null ? '' : `default: ${visible(props.field.default)}`
 })
+// `one-time-code`: a bind value must not be on the disk, and Edge keeps what is typed in a field
+// (its profile's `Web Data`), also with `autocomplete=off`; what is typed once it leaves alone
 const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-problem`] : [])].join(' '))
 </script>
 
@@ -93,7 +95,7 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
       <label :id="`${id}-name`" :for="`${id}-0`"><b>{{ visible(field.name) }}</b></label>
       <span class="muted small">{{ field.required ? 'required' : 'optional' }}</span>
       <code class="muted">{{ visible(field.flag) }}</code>
-      <span v-if="dropped" class="pill is-dropped">not recorded</span>
+      <span v-if="dropped" class="pill is-dropped">{{ dropped.badge }}</span>
     </div>
     <div class="param-value">
       <select v-if="field.kind === 'choice'" :id="`${id}-0`" :value="value" :aria-describedby="describedBy" :aria-invalid="!!problem" @change="value = ($event.target as HTMLSelectElement).value">
@@ -105,13 +107,13 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
       </label>
       <template v-else>
         <div v-for="(text, at) in texts" :key="at" class="row tight">
-          <HiddenInput v-if="field.secret" :id="`${id}-${at}`" :value="text" :label="field.name" :described-by="describedBy" :invalid="!!problem" @set="set(at, $event)" />
+          <HiddenInput v-if="field.secret" :id="`${id}-${at}`" :value="text" :label="field.name" :described-by="describedBy" :invalid="!!problem" :placeholder="dropped && wants" @set="set(at, $event)" />
           <textarea
-            v-else-if="long || text.includes('\n')" :id="`${id}-${at}`" :value="text" rows="4" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" :aria-invalid="!!problem"
+            v-else-if="long || text.includes('\n')" :id="`${id}-${at}`" :value="text" rows="4" autocomplete="one-time-code" spellcheck="false" :aria-describedby="describedBy" :aria-invalid="!!problem"
             @input="set(at, ($event.target as HTMLTextAreaElement).value)"
           />
           <input
-            v-else :id="`${id}-${at}`" type="text" :value="text" autocomplete="off" spellcheck="false" :placeholder="wants" :list="field.names ? `${id}-names` : undefined"
+            v-else :id="`${id}-${at}`" type="text" :value="text" autocomplete="one-time-code" spellcheck="false" :placeholder="wants" :list="field.names ? `${id}-names` : undefined"
             :aria-describedby="describedBy" :aria-invalid="!!problem" :aria-label="at ? `${field.name}, value ${at + 1}` : undefined"
             @focus="suggest(text)" @input="typing($event, at)" @paste="pasted($event, at)" @keydown.shift.enter.exact="newLine($event, at)"
           >
@@ -130,7 +132,7 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
         <KeyButton v-if="field.required && field.kind === 'text' && !field.secret && value === ''" alike small @press="value = EMPTY">Give an empty text</KeyButton>
       </div>
       <div :id="`${id}-help`" class="muted small">
-        <div v-if="dropped" class="why">
+        <div v-if="dropped && !(problem && dropped.left === null)" class="why">
           {{ visible(dropped.why) }}<template v-if="dropped.left !== null && !dropped.marked">. Left of it: <code>{{ visible(dropped.left) }}</code></template>
         </div>
         {{ visible(field.help) }}

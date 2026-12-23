@@ -35,9 +35,9 @@ export interface Form {
   dry_run: boolean
   fields: Field[]
 }
-/** A param to give again: why, and what is left of it. `marked`: what is left stands in its field,
+/** A param to give again: why (in short, `badge`), and what is left of it. `marked`: what is left stands in its field,
  * with a mark where something was taken out. */
-export interface Dropped { field: string; why: string; left: string | null; marked: boolean }
+export interface Dropped { field: string; why: string; badge: string; left: string | null; marked: boolean }
 /** The form of a call that is made again: what is kept of it, filled in. */
 export interface Made extends Form {
   values: Record<string, Value>

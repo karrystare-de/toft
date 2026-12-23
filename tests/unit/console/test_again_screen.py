@@ -83,7 +83,7 @@ def test_the_form_is_the_operations_filled_in_with_what_the_run_kept(browser, s)
 
 
 def test_the_form_asks_for_what_was_dropped_and_says_why(browser, s):
-    run = ordered(s, **DROPPED, note=f"to {MARK}")
+    run = ordered(s, **DROPPED, note=f"to {MARK}", settings={"host": "h", "port": 1})
     text = browser.get(f"{ACME}runs/{run}/rerun").text
     assert MARK not in text
     again = {each["field"]: each for each in json.loads(text)["again"]}
@@ -91,6 +91,11 @@ def test_the_form_asks_for_what_was_dropped_and_says_why(browser, s):
     assert again["binds"]["why"].startswith("bind values")
     assert again["tags"]["why"] == "run history keeps only its size"
     assert again["note"]["left"].startswith("to ") and again["note"]["marked"]
+    assert (again["binds"]["badge"], again["tags"]["badge"]) == (
+        "bind values · not recorded",
+        "not recorded",
+    )
+    assert again["settings"]["left"] == "host, port"
     # a text to put right stands in its field; what was hidden whole leaves it empty
     assert set(json.loads(text)["values"]) == {"name", "note"}
 
@@ -104,6 +109,16 @@ def test_a_block_that_held_a_secret_is_typed_hidden(browser, s):
     login = json.dumps({"user": "me", "password": MARK})
     done = ended(browser, begin(browser, f"runs/{run}/rerun", login=login)["started"])
     assert done["status"] == "success" and SEEN[-1] == SEEN[0]
+
+
+def test_what_history_keeps_the_names_of_is_given_again_as_key_and_value(browser, s):
+    at = f"runs/{ordered(s, settings={'host': 'h', 'port': 1})}/rerun"
+    begun = begin(browser, at, settings=["host=h", "port=1"])
+    assert begun["problems"] == [], begun
+    assert ended(browser, begun["started"])["status"] == "success"
+    assert SEEN[-1] == SEEN[0]
+    (problem,) = begin(browser, at, "k2", settings=["host=<redacted>"])["problems"]
+    assert problem["field"] == "settings" and "still holds the mark" in problem["message"]
 
 
 def test_loading_a_form_a_preset_or_a_command_is_no_run(browser, s):
@@ -188,6 +203,29 @@ def test_the_console_makes_no_call_again_that_it_would_not_make(browser, s, oper
         error = refused(reply)
         assert error["code"] in ("OPERATION_NOT_OFFERED", "RERUN_REFUSED")
     assert len(runs(browser)) == 1
+
+
+def test_a_runs_page_knows_that_the_console_never_makes_its_call_again(
+    browser, s, capsys, monkeypatch
+):
+    def said(run_id: str) -> str | None:
+        return got(browser, f"runs/{run_id}")["no_rerun"]
+
+    assert said(ordered(s)) is None
+    rows = ordered(s, "shop.rows")
+    assert said(rows) == (
+        "The console does not run shop.rows: its answer is rows for code, and no page shows "
+        f"them. In a terminal: toft runs rerun {rows}"
+    )
+    assert f"toft runs rerun {rows}" in refused(browser.get(f"{ACME}runs/{rows}/rerun"))["hint"]
+    typed = ["--tenant", "acme", "runs", "rerun", rows]
+    code, out, _ = run_cli(typed, capsys, monkeypatch, tty=False)
+    assert code == 0 and "new_run" in out
+    assert "terminal" not in str(said(ordered(s, "shop.batches")))  # no cursor lives that long
+    call = {"operation": "shop.rows", "params": {"name": "pens"}}
+    s.dispatch("runs.preset_save", name="all", **call).raise_for_error()
+    error = refused(browser.get(f"{ACME}presets/all/run"))
+    assert error["hint"] == "Run it in a terminal: toft runs preset_run all"
 
 
 @pytest.mark.parametrize("operation", ["runs.rerun", "runs.preset_run"])

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Keep a run's call under a name: its operation and what history kept of its params.
+// Keep a call under a name: a run's (`from: { run_id }`), its operation and what history kept of
+// its params, or that of one of personal's presets (`{ of }`) as one of the tenant's own.
 import { computed, ref, shallowRef, useId } from 'vue'
 import { type Failure, failureOf, inLevel, post } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -7,15 +8,23 @@ import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import { visible } from '../../text'
-import { isDropped, nameFor } from './again'
-import type { Run, Saved } from './shapes'
+import { isDropped } from './again'
+import type { Saved } from './shapes'
 
-const props = defineProps<{ level: string; run: Run }>()
+const props = defineProps<{
+  level: string
+  title: string
+  /** The name to begin with. */
+  called: string
+  operation: string
+  params: Record<string, unknown>
+  from: { run_id: string } | { of: string }
+}>()
 const emit = defineEmits<{ saved: [Saved]; cancel: [] }>()
-const name = ref(nameFor(props.run.operation, props.run.about))
+const name = ref(props.called)
 const id = useId()
-const params = computed(() => Object.fromEntries(Object.entries(props.run.params ?? {}).filter(([, value]) => value !== null)))
-const asked = computed(() => Object.entries(params.value).filter(([, value]) => isDropped(value)).map(([field]) => field))
+const given = computed(() => Object.fromEntries(Object.entries(props.params).filter(([, value]) => value !== null)))
+const asked = computed(() => Object.entries(given.value).filter(([, value]) => isDropped(value)).map(([field]) => field))
 const saving = ref(false)
 const refused = shallowRef<Failure | null>(null)
 async function save(): Promise<void> {
@@ -23,7 +32,7 @@ async function save(): Promise<void> {
   saving.value = true
   refused.value = null
   try {
-    emit('saved', await post<Saved>(inLevel(props.level, 'presets'), { name: name.value.trim(), run_id: props.run.run_id }))
+    emit('saved', await post<Saved>(inLevel(props.level, 'presets'), { name: name.value.trim(), ...props.from }))
   } catch (error) {
     refused.value = failureOf(error)
   } finally {
@@ -34,18 +43,18 @@ const cannot = computed(() => (saving.value ? 'It is being saved' : name.value.t
 </script>
 
 <template>
-  <FormBox title="Save as preset" @cancel="emit('cancel')">
+  <FormBox :title="title" @cancel="emit('cancel')">
     <p class="muted">
-      It keeps the call of <code>{{ visible(run.operation) }}</code> with the params below. Presets lists it, and runs it with these or with others.
+      It keeps the call of <code>{{ visible(operation) }}</code> with the params below. Presets lists it, and runs it with these or with others.
     </p>
     <div class="param">
       <div class="param-name"><label :for="id"><b>Name</b></label></div>
       <div class="param-value">
-        <input :id="id" v-model="name" type="text" maxlength="200" autocomplete="off" spellcheck="false" :aria-describedby="`${id}-help`" @focus="($event.target as HTMLInputElement).select()">
+        <input :id="id" v-model="name" type="text" maxlength="200" autocomplete="one-time-code" spellcheck="false" :aria-describedby="`${id}-help`" @focus="($event.target as HTMLInputElement).select()">
         <div :id="`${id}-help`" class="muted small">Lower-case letters, digits, _, . and -.</div>
       </div>
     </div>
-    <ValueTable v-if="Object.keys(params).length" :values="params" />
+    <ValueTable v-if="Object.keys(given).length" :values="given" />
     <p v-if="asked.length" class="small">Not saved, and asked for each time it runs: <code>{{ visible(asked.join(', ')) }}</code>.</p>
     <ErrorBox v-if="refused" :issue="refused" />
     <div class="row ends">

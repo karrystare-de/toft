@@ -5,7 +5,7 @@
 import { computed } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
 
-const props = defineProps<{ id: string; value: string; label: string; describedBy: string; invalid: boolean }>()
+const props = defineProps<{ id: string; value: string; label: string; describedBy: string; invalid: boolean; placeholder?: string }>()
 const emit = defineEmits<{ set: [text: string] }>()
 /** By `v-model`, which gives the field its text alone: a bound `value` is an attribute too, and
  * would be in the page's HTML, which a browser can save to a file. */
@@ -25,7 +25,7 @@ function pasted(event: ClipboardEvent): void {
     <KeyButton alike small :label="`Clear ${label}`" @press="emit('set', '')">Clear</KeyButton>
   </span>
   <input
-    v-else :id="id" v-model="text" type="password" autocomplete="new-password" spellcheck="false" :aria-label="label"
+    v-else :id="id" v-model="text" type="password" autocomplete="new-password" spellcheck="false" :aria-label="label" :placeholder="placeholder"
     :aria-describedby="describedBy" :aria-invalid="invalid" @paste="pasted"
   >
 </template>

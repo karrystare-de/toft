@@ -50,8 +50,9 @@ def why_not(info: OperationInfo) -> str | None:
     return None
 
 
-def offered(asked: Asked, name: str) -> OperationInfo:
-    """The operation `name`, refused when no page runs it."""
+def offered(asked: Asked, name: str, again: str | None = None) -> OperationInfo:
+    """The operation `name`, refused when no page runs it. `again`: the toft command that makes
+    the call it is asked for."""
     infos = {info.name: info for info in asked.operations()}
     info = infos.get(name)
     if info is None:
@@ -65,7 +66,10 @@ def offered(asked: Asked, name: str) -> OperationInfo:
     if (why := why_not(info)) is not None:
         group, _, verb = name.partition(".")
         elsewhere = (
-            f"Run it in a notebook (s.{group}.{verb}(...)) or a terminal (toft {group} {verb})."
+            f"Run it in a terminal: {again}"
+            if again
+            else f"Run it in a notebook (s.{group}.{verb}(...)) or a terminal "
+            f"(toft {group} {verb})."
         )
         here = "Open the run or the preset in Runs and jobs: its form is there."
         raise HandlerError(

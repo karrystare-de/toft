@@ -35,6 +35,8 @@ export interface Run extends RunLine {
   parent_run_id: string | null
   /** The run whose call it made again. */
   rerun_of: string | null
+  /** Why the console never makes its call again, and what to type instead. */
+  no_rerun: string | null
   tenant: string | null
   level: string
   environment: string | null

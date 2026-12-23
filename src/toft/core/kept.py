@@ -111,10 +111,11 @@ def read_back(cls: type[Params], record: Mapping[str, Any]) -> Kept | None:
     return dataclasses.replace(kept, added=tuple(added), inner=tuple(inner))
 
 
-def marks(cls: type[Params], given: Mapping[str, Any]) -> dict[str, Any]:
+def marks(cls: type[Params], given: Mapping[str, Any], *, typed: bool = False) -> dict[str, Any]:
     """The params in `given` that hold the mark a record has in a value's place, and are no
-    values: what `runs.show` shows of a call's params, given back."""
-    names = {f.name for f in dataclasses.fields(cls) if f.metadata.get("names_only")}
+    values: what `runs.show` shows of a call's params, given back. `typed`: they are the words
+    of a form, where a list is KEY=VALUE pairs and not the names a record keeps."""
+    names = {f.name for f in dataclasses.fields(cls) if f.metadata.get("names_only") and not typed}
     return {
         name: value
         for name, value in given.items()

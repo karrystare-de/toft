@@ -1,21 +1,20 @@
 <script setup lang="ts">
 // A preset: the call it keeps, in the form of its operation, to run as it is or with other
 // params. One of personal's is only read in a tenant, and copied into it to run there.
-import { computed, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { get, inLevel, post } from '../../api'
-import { useOneAtATime } from '../../changes'
+import { get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import ValueTable from '../../components/ValueTable.vue'
-import { labelOf, pageIn } from '../../levels'
-import { attempt } from '../../notices'
+import { labelOf, notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useTitle } from '../../title'
 import { DOES, type Made } from '../search/form'
 import RunForm from '../search/RunForm.vue'
 import { saidSaved } from './again'
+import SavePreset from './SavePreset.vue'
 import type { Preset, Saved } from './shapes'
 
 const props = defineProps<{ level: string; name: string }>()
@@ -39,14 +38,12 @@ const { failure: cannotRun } = usePoll<Made | null>({
   own: 'failure',
 })
 
-const { alone, making } = useOneAtATime()
-const copy = () => alone(async () => {
-  let saved: Saved | undefined
-  const done = await attempt(async () => (saved = await post<Saved>(inLevel(props.level, 'presets'), { name: own.value, of: props.name })))
-  if (!done || !saved) return
+const copying = ref(false)
+function copied(saved: Saved): void {
+  copying.value = false
   saidSaved(props.level, saved)
-  await router.push(pageIn(props.level, 'presets', saved.name))
-})
+  void router.push(pageIn(props.level, 'presets', saved.name))
+}
 </script>
 
 <template>
@@ -57,13 +54,17 @@ const copy = () => alone(async () => {
     </div>
     <div class="row">
       <h1 class="mono grow">{{ visible(name) }}</h1>
-      <KeyButton v-if="isPersonals && preset" keys="Alt+P" look="main" :unavailable="making" @press="copy">Copy into {{ visible(labelOf(level)) }}</KeyButton>
+      <KeyButton v-if="isPersonals && preset" keys="Alt+P" look="main" :unavailable="notActive(level)" @press="copying = true">Copy into {{ visible(labelOf(level)) }}</KeyButton>
     </div>
+    <SavePreset
+      v-if="copying && preset" :level="level" :title="`Copy into ${visible(labelOf(level))}`" :called="own" :operation="preset.operation ?? ''" :params="preset.params" :from="{ of: name }"
+      @saved="copied" @cancel="copying = false"
+    />
     <ErrorBox v-if="failure" :issue="failure" />
     <template v-if="preset">
       <div class="row">
         <span v-if="form" class="pill" :class="form.does === 'loses' ? 'is-failed' : 'is-quiet'">{{ DOES[form.does] ?? '' }}</span>
-        <span class="muted">Runs <code>{{ visible(preset.operation ?? '') }}</code> in {{ visible(labelOf(level)) }}.</span>
+        <span class="muted">It calls <code>{{ visible(preset.operation ?? '') }}</code><template v-if="!isPersonals"> in {{ visible(labelOf(level)) }}</template>.</span>
         <RouterLink :to="pageIn(level, 'artifacts', preset.id)">Its tags, status and links</RouterLink>
       </div>
       <p v-if="preset.description">{{ visible(preset.description) }}</p>

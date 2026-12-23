@@ -10,14 +10,14 @@ import StatusPill from '../../components/StatusPill.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import WarningList from '../../components/WarningList.vue'
 import { copyText } from '../../copy'
-import { labelOf, pageIn, start as console_ } from '../../levels'
+import { notActive, pageIn } from '../../levels'
 import { attempt, changed, tell, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
-import { isDropped, saidSaved, shortId, useRerun } from './again'
+import { isDropped, nameFor, saidSaved, shortId, useRerun } from './again'
 import { ranIn } from './filters'
 import RerunRun from './RerunRun.vue'
 import RunLog from './RunLog.vue'
@@ -68,12 +68,10 @@ async function cancel(): Promise<void> {
 let gone = false // the reader went on: a notice's button takes them back first
 onBeforeUnmount(() => { gone = true })
 const { of, busy, start: rerun, done: rerunDone } = useRerun()
-const archived = computed(() => {
-  const status = console_.value?.levels.find((one) => one.name === props.level)?.status
-  return status && status !== 'active' ? `${visible(labelOf(props.level))} is ${status}: nothing in it can be changed` : null
-})
+const archived = computed(() => notActive(props.level))
 const cannotRerun = computed(() => {
   if (running.value) return 'It is still running: wait for it to end, or cancel it'
+  if (run.value?.no_rerun) return run.value.no_rerun
   return run.value?.parent_run_id ? 'It was a part of another run: re-run that one' : busy.value
 })
 
@@ -126,7 +124,10 @@ async function copy(): Promise<void> {
         <KeyButton keys="Alt+G" :unavailable="copying ? 'It is being copied' : null" @press="copy">Copy as command</KeyButton>
       </div>
       <RerunRun v-if="of" :level="level" :run-id="of" @done="rerunDone" />
-      <SavePreset v-if="saving" :level="level" :run="run" @saved="saved" @cancel="saving = false" />
+      <SavePreset
+        v-if="saving" :level="level" title="Save as preset" :called="nameFor(run.operation, run.about)" :operation="run.operation" :params="run.params ?? {}" :from="{ run_id: run.run_id }"
+        @saved="saved" @cancel="saving = false"
+      />
       <ConfirmBox
         v-if="asking && running" danger :title="`Cancel ${visible(run.operation)}?`" keep="Keep running" act="Cancel job"
         @keep="asking = false" @act="cancel"
@@ -154,7 +155,8 @@ async function copy(): Promise<void> {
           <h2>Params <span class="muted small">sanitized before it was kept</span></h2>
           <ValueTable v-if="run.params && Object.keys(run.params).length" :values="run.params" />
           <span v-else class="muted">It took none.</span>
-          <p v-if="isDropped(run.params)" class="muted small">Re-run asks for what the record dropped, in a form, before it starts.</p>
+          <p v-if="run.no_rerun" class="muted small">{{ visible(run.no_rerun) }}</p>
+          <p v-else-if="isDropped(run.params)" class="muted small">Re-run asks for what the record dropped, in a form, before it starts.</p>
         </section>
         <section class="card" aria-label="Result">
           <h2>Result</h2>
