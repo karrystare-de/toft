@@ -251,9 +251,9 @@ def _lost(job: JobReport) -> HandlerError:
         "JOB_LOST",
         f"the job {job.operation} ended without a result, after the session that started "
         "it was gone",
-        "Its worker crashed or was ended before it could keep its result, so nothing it "
-        f"would have written was done. Its log: toft runs log {job.run_id}. Run the call "
-        "again.",
+        "Its worker crashed or was ended before it could keep its result, so main wrote nothing "
+        "for it; a lake table it had written itself keeps those rows. Its log: toft runs log "
+        f"{job.run_id}. Run the call again.",
     )
 
 

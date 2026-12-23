@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import functools
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
+from types import MappingProxyType
+from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
@@ -24,7 +26,9 @@ from toft.dispatch import (
     refuse_unless_caller,
     refuse_unless_sessions_module,
 )
+from toft.dispatch.dispatcher import with_progress
 from toft.dispatch.jobs import JobReport, left_log
+from toft.dispatch.progress import read_progress
 from toft.runs import presets
 from toft.runs.again import Rerun
 from toft.runs.catalog import (
@@ -102,6 +106,8 @@ class Show(Read):
             "operation": row.operation,
             "about": told["about"],
             "status": status,
+            # how far a running job got, as it says itself (a pipeline's steps); mostly none
+            "progress": read_progress(job.temp_folder) if job is not None else None,
             "module": row.module,
             "caller": row.caller,
             "parent_run_id": row.parent_run_id,
@@ -164,9 +170,9 @@ class SessionFinishedParams(Params):
     )
 
 
-class _EndsLeftRuns(Handler):
-    """What ends runs whose process is gone: an operation that keeps how its own runs end
-    (`Handler.ends_with`) could not be told as they did, so it is told now."""
+class _TellsEnds(Handler):
+    """What ends the run of a call from outside it: an operation that keeps how its own runs end
+    (`Handler.ends_with`) could not be told as it did, so it is told now."""
 
     def _tell(self, ended: Sequence[LeftRun]) -> tuple[Issue, ...]:
         """Have the operation that each run's own ends with write that it was interrupted. What
@@ -175,24 +181,37 @@ class _EndsLeftRuns(Handler):
         return tuple(why for run in ended for why in self._tell_of(run))
 
     def _tell_of(self, run: LeftRun) -> Sequence[Issue]:
-        cls = self._operations.get(run.operation)  # none: its plugin is not installed now
-        if cls is None or cls.ends_with is None or run.dry_run:  # a dry run's end is never kept
+        if run.dry_run:  # a dry run's end is never kept
+            return ()
+        return self._tell_end(run.id, run.operation, "interrupted")
+
+    def _tell_end(
+        self,
+        run_id: str,
+        operation: str,
+        status: str,
+        params: Mapping[str, Any] = MappingProxyType({}),
+        value: Any = None,
+    ) -> Sequence[Issue]:
+        """Have the operation that a run of `operation` ends with write that it ended so, with
+        `params` (what its plan gave for it, where that is known) and `value`."""
+        cls = self._operations.get(operation)  # none: its plugin is not installed now
+        if cls is None or cls.ends_with is None:
             return ()
         tenant = self.context.tenant
         if tenant.session_tenant is not tenant:  # the call would write in personal's catalog
             why = f"it ran in {tenant.session_tenant.name}, and this call reads {tenant.name}"
         else:
-            done = self.context.dispatch(
-                cls.ends_with, check=False, run=run.id, status="interrupted"
-            )
+            told = {**params, "run": run_id, "status": status}
+            done = self.context.dispatch(cls.ends_with, value, check=False, **told)
             if done.ok:
                 return done.warnings
             why = ", ".join(dict.fromkeys(e.code for e in done.errors))
         return (
             Issue(
                 "END_NOT_RECORDED",
-                f"{cls.ends_with} did not write that run {run.id} was interrupted ({why})",
-                f"Run history has it: toft runs show {run.id}. `toft doctor` looks at the "
+                f"{cls.ends_with} did not write that run {run_id} was {status} ({why})",
+                f"Run history has it: toft runs show {run_id}. `toft doctor` looks at the "
                 "tenant's catalogs.",
             ),
         )
@@ -203,38 +222,7 @@ class _EndsLeftRuns(Handler):
         return {handler.name: handler for spec in modules for handler in spec.handlers}
 
 
-class SessionFinished(_EndsLeftRuns):
-    """End each run a finished session left running, so it shows as interrupted.
-
-    Its process is gone. An operation that keeps how its runs end (`Handler.ends_with`) is told
-    of each. The sessions module runs it as it finishes the session; it is never a run itself."""
-
-    name = "runs.session_finished"
-    module = "runs"
-    safety_tier = "S0"  # ends a gone session's runs, in an archived tenant too
-    params_cls = SessionFinishedParams
-    hidden = True
-    child_only = True
-    recorded = False
-
-    def on_handle(self, request: Request) -> Outcome:
-        p: SessionFinishedParams = request.params
-        refuse_unless_sessions_module(request, self.name)
-        tenant = self.context.tenant
-        if tenant.read_only:  # S0, as a gone session's end needs, yet it writes
-            raise personal_read_only(tenant.name, self.name)
-        cat = RunCatalog.existing(tenant)
-        if cat is None:  # no history yet: no run to end, and nothing is made
-            return Outcome(report={"session": p.session, "interrupted": 0})
-        with cat:
-            ended = end_session(cat, p.session, utc_now(), p.keep)
-        return Outcome(
-            report={"session": p.session, "interrupted": len(ended)},
-            warnings=self._tell(ended),
-        )
-
-
-class Cancel(Handler):
+class Cancel(_TellsEnds):
     """Cancel a running job: runtime calls outlive their kernel, so closing it stops none.
 
     From any session or a terminal. Its worker is told to stop, so the call is interrupted;
@@ -281,7 +269,42 @@ class Cancel(Handler):
             "ticket_id": job.ticket_id,
             "stopped": stopped.report["stopped"],  # it stopped when told to, before its end
         }
-        return Outcome(report=report)
+        warnings: Sequence[Issue] = ()
+        if job.at_end is not None:  # a main that lives tells of it too: whoever is first
+            progress = with_progress(None, read_progress(job.temp_folder))
+            warnings = self._tell_end(row.id, row.operation, "cancelled", job.at_end, progress)
+        return Outcome(report=report, warnings=tuple(warnings))
+
+
+class SessionFinished(_TellsEnds):
+    """End each run a finished session left running, so it shows as interrupted.
+
+    Its process is gone. An operation that keeps how its runs end (`Handler.ends_with`) is told
+    of each. The sessions module runs it as it finishes the session; it is never a run itself."""
+
+    name = "runs.session_finished"
+    module = "runs"
+    safety_tier = "S0"  # ends a gone session's runs, in an archived tenant too
+    params_cls = SessionFinishedParams
+    hidden = True
+    child_only = True
+    recorded = False
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: SessionFinishedParams = request.params
+        refuse_unless_sessions_module(request, self.name)
+        tenant = self.context.tenant
+        if tenant.read_only:  # S0, as a gone session's end needs, yet it writes
+            raise personal_read_only(tenant.name, self.name)
+        cat = RunCatalog.existing(tenant)
+        if cat is None:  # no history yet: no run to end, and nothing is made
+            return Outcome(report={"session": p.session, "interrupted": 0})
+        with cat:
+            ended = end_session(cat, p.session, utc_now(), p.keep)
+        return Outcome(
+            report={"session": p.session, "interrupted": len(ended)},
+            warnings=self._tell(ended),
+        )
 
 
 def _own_history(tenant: TenantContext) -> RunCatalog | None:
@@ -336,7 +359,7 @@ class JobUnbegunParams(Params):
     run_id: str = field(metadata={"help": "The job's run."})
 
 
-class JobUnbegun(_EndsLeftRuns):
+class JobUnbegun(_TellsEnds):
     """End the run of a job that never began, so it shows as interrupted: main, which started
     it, was gone before its worker had the call (the runtimes module's collect runs it). An
     operation that keeps how its runs end (`Handler.ends_with`) is told of it: the session's

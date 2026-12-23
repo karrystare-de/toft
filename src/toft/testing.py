@@ -21,7 +21,8 @@ the smallest example of one. `refused_imports` makes packages missing for a bloc
 without a plugin's driver has them. `on_each_move` acts just before each file is moved into
 place, to fail a move or to make what came meanwhile, and `act_before` just before a method is
 called, as another process may. `killed_mid_job` and `finish_left_jobs` are the two halves of a
-job that outlives its kernel, for a call whose job writes files. `ArrowHeld` says how much Arrow
+job that outlives its kernel, for a call whose job writes files, and `finish_dead_sessions` ends
+the sessions of the processes a test killed. `ArrowHeld` says how much Arrow
 held while a block ran, for a test that rows are never all in memory; `ctrl_c` presses Ctrl-C
 while one runs, and `ctrl_c_at` at each step of one that a test asks for. `SlowDisk` makes each
 flush of a catalog take long, and counts those one lock is held for; `wait_for_all` lets a test's
@@ -44,6 +45,7 @@ import signal
 import sqlite3
 import ssl
 import sys
+import tempfile
 import threading
 import time
 from collections import Counter
@@ -261,6 +263,16 @@ def ok(result: ExecutionResult) -> ExecutionResult:
     """`result`, which is a success."""
     assert result.status is Status.SUCCESS, result.errors
     return result
+
+
+def finish_dead_sessions(s: Any) -> list[Issue]:
+    """Finish the open sessions of every process but this one, which a test killed: what that
+    warns of. `s` is a session or a Dispatcher."""
+    warned: list[Issue] = []
+    for held in ok(s.dispatch("sessions.list")).report["sessions"]:
+        if held["pid"] != os.getpid():
+            warned += ok(s.dispatch("sessions.finish", token=held["token"])).warnings
+    return warned
 
 
 def failed(result: ExecutionResult, code: str) -> Issue:
@@ -673,14 +685,17 @@ def inline_session(
 def plan_of(session: Session, operation: str, *, dry_run: bool = False, **params: Any) -> Plan:
     """The plan main makes of runtime call `operation` with `params` in `session` (an
     `inline_session`), as its executor plans one: its answers, children and deferred writes,
-    granted as the call would be. Nothing runs. A plugin's tests read a plan here, never
-    through the session's Dispatcher."""
+    granted as the call would be. A call of main's that is a job (`Plan.as_job`) gives the plan
+    of that job. Nothing runs. A plugin's tests read a plan here, never through the session's
+    Dispatcher."""
     dispatcher = session._own  # toft's own seam: the executor's module plans, and only it
     handler = dispatcher.handler_for(operation)
     planner = dispatcher.planner_for(
         dispatcher._context(EXECUTOR_MODULE), handler.module, run_id="R", dry_run=dry_run
     )
-    return planner.plan(handler, handler.params_cls(**params))
+    call = handler.params_cls(**params)
+    plan = planner.plan(handler, call)
+    return planner.for_job(tempfile.gettempdir()).plan(handler, call) if plan.as_job else plan
 
 
 # -- a job that outlives its kernel ------------------------------------------------------------
@@ -695,7 +710,7 @@ class _LeftJobs(InlineExecutor):
     def execute(self, call: RuntimeCall) -> Outcome:
         temp = make_temp(self.context, call)
         ticket = ticket_for(self.context, call, plan_call(self.context, call, temp))
-        granted = grants_for(self.context, ticket, call.request.params)
+        granted = grants_for(self.context, ticket, call)
         self.context.dispatch(
             "sessions.job_started",
             ticket_id=ticket.ticket_id,

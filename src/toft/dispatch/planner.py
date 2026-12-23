@@ -264,10 +264,16 @@ class _State:
 class Ending:
     """What a plan said of its call's end (`Planner.at_end`), for the Dispatcher to pass on
     even when the rest of the plan was refused; None: nothing is to be written of it. `begin`
-    writes that the call began, once `params` is known."""
+    writes that the call began, once `params` is known.
+
+    Of a call that is a job its executor adds, before the job's temp scope goes, what the job
+    last wrote of its `progress` (`toft.dispatch.jobs.write_progress`), and that it was
+    `cancelled` (`toft runs cancel`)."""
 
     params: dict[str, Any] | None = None
     begin: Callable[[], None] | None = None
+    progress: Mapping[str, Any] | None = None
+    cancelled: bool = False
 
     def said(self, params: dict[str, Any]) -> None:
         if self.params is not None:  # said by the plan before a job's

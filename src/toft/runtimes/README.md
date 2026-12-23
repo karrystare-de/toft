@@ -173,7 +173,10 @@ listing still shows as a table, and `--json` shows them. The ticket itself, whic
 the call's secrets, is never written anywhere.
 
 Ctrl-C during a call kills the worker and what it started, records the run `cancelled`,
-discards the temp scope and frees the runtime.
+discards the temp scope and frees the runtime. When an operation keeps how the call's runs end
+(`Handler.ends_with`: a pipeline's run), the worker is told to stop first and has 5 s to say how
+far it got (`toft.dispatch.progress`), so a table it had just written is known; a second Ctrl-C
+kills it at once.
 
 ### Jobs outlive their kernel
 

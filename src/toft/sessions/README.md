@@ -242,7 +242,8 @@ process dies with a cursor open leaves its run `running`; finishing that session
 A one-shot runtime call is a job, and outlives the kernel that started it: restart the
 kernel, or kill main mid-call, and the job runs on to its end (the runtimes README, "Jobs
 outlive their kernel"). As a job starts, main writes its grant record to the `sessions`
-catalog's `jobs` table: its ticket id, the deferred writes it may ask for, the call's tenant
+catalog's `jobs` table: its ticket id, the deferred writes it may ask for, what the operation it
+ends with is told (`Handler.ends_with`: a pipeline's id and revision), the call's tenant
 and environment, where it ran (runtime, what was installed), the worker's identity (pid and
 start time, on Windows its job object's name) and main's. No secret, and never the ticket: a
 job one of whose deferred writes holds a secret keeps none of them, and ends with its kernel

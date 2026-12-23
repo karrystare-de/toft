@@ -26,19 +26,28 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.handler import Handler, Outcome, Request
 
 if TYPE_CHECKING:
-    from toft.dispatch.planner import Planner
+    from toft.dispatch.planner import Ending, Planner
 
 
 @dataclass(frozen=True)
 class RuntimeCall:
     """One runtime call: the parsed request, the handler class that runs it, and the module
     configs main was given (the executor sends a runtime those it needs). `planner`: what main's
-    own plan of it had heard when it said the call is a job (`Planner.as_job`)."""
+    own plan of it had heard when it said the call is a job (`Planner.as_job`); `ending`: what
+    the operation it ends with is told, to which the executor adds how far the job got
+    (`toft.dispatch.calls.keep_progress`)."""
 
     request: Request
     handler: type[Handler]
     configs: Mapping[str, ModuleConfig] = field(repr=False)
     planner: Planner | None = field(default=None, repr=False)
+    ending: Ending | None = field(default=None, repr=False)
+
+    @property
+    def tells_its_end(self) -> bool:
+        """Whether an operation is told how the call ended (`Handler.ends_with`), so what it had
+        done until it was stopped matters."""
+        return self.ending is not None and self.ending.params is not None
 
 
 class Executor(Protocol):

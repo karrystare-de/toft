@@ -137,6 +137,12 @@ class Worker:
             raise box["error"]
         return box["value"]
 
+    def wait_for_its_end(self, seconds: float) -> None:
+        """Wait until the worker, which was told to stop, has exited: `seconds` at most."""
+        deadline = time.monotonic() + seconds
+        while self.process.poll() is None and time.monotonic() < deadline:
+            time.sleep(POLL_S)
+
     def stop(self) -> None:
         """Leave nothing running: kill the worker and what it started (harmless once it
         exited), reap it, then close main's ends of its pipes once no thread reads them

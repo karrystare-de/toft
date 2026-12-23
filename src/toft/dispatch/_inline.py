@@ -31,6 +31,7 @@ from toft.dispatch.apply import apply_result
 from toft.dispatch.calls import (
     Temp,
     discard_temp,
+    keep_progress,
     logged,
     make_temp,
     plan_call,
@@ -74,8 +75,10 @@ class InlineExecutor:
         try:
             outcome = self._run(call, temp)
         except HandlerError as exc:  # failed: still give the temp scope back
+            keep_progress(call, temp)
             outcome = Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
         except BaseException:  # a bug or Ctrl-C: a temp scope left behind is logged
+            keep_progress(call, temp)
             logged(discard_temp(self.context, temp))
             raise
         if outcome.cursor is not None:  # an open cursor keeps its temp scope

@@ -52,6 +52,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `safety_tier` | `S0` reads only; `S1` changes something; `S2` changes something for good. |
 | `runs_in` | `"main"` (the default) or `"runtime"`, for anything that touches a driver or a remote system. A runtime operation may also have a `plan()` hook (see "Planning a runtime call"). |
 | `planned_in_main` | `True`, for an operation in main whose params say which calls it makes (a pipeline's run): main plans the call first, and its handler then makes the calls its plan named and no other. See "A call main plans for itself". Default `False`. |
+| `may_be_job` | With `planned_in_main`: `True` when a call of it may need a runtime, which its plan says (`planner.as_job()`). Such a call is a job; any other runs in main. Default `False`. |
 | `ends_with` | With `planned_in_main`: an operation of its own module that main runs as each call whose plan said `planner.at_end(...)` begins, and once as it ends, whatever ended it. Default `None`. |
 | `child_in_runtime` | `True`: a main operation a runtime runs too, as a job's planned child (`planner.child`), never a stand-in there: dataset's lake reads and writes (ADR 0004). Default `False`. |
 | `hidden` | `True`: left out of the CLI, completion and the facades. Default `False`. |
@@ -211,7 +212,7 @@ says how to fix it:
 |---|---|
 | `INVALID_RUNS_IN` | A handler's `runs_in` is not `main` or `runtime`. |
 | `INVALID_READS_ONLY` | A handler says `reads_only`, and is not S0 in main. |
-| `INVALID_PLANNED_IN_MAIN` | A handler says `planned_in_main`, and runs in a runtime or opens a cursor. |
+| `INVALID_PLANNED_IN_MAIN` | A handler says `planned_in_main`, and runs in a runtime or opens a cursor; or it says `may_be_job` and is not `planned_in_main`. |
 | `INVALID_ENDS_WITH` | A handler has `ends_with` and is not `planned_in_main`, or names an operation of another module, one its module doesn't have, or one that can't be told: it must run in main, be no planned call itself and take the params `run` and `status`. |
 | `INVALID_SAFETY_TIER` | A handler's `safety_tier` is not `S0`, `S1` or `S2`. |
 | `HANDLER_MODULE_MISMATCH` | A handler's `module` is not its spec's `name`. |
@@ -445,6 +446,8 @@ hook may use:
 | `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime (or a main one marked `child_in_runtime`). It is planned too: its features, profiles, questions and writes join the plan. Returns the level of its rows when it is a fetch that knows it before it runs (`planned_classification`), else `None`. |
 | `planner.defer(operation, allocate=(), path_under=None, **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. A session that dies as it runs one leaves it to the next, which runs it again with the same params and ids: defer only an operation that stands that (`storage.write_file` and `storage.write_files` know a file they moved). `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only: a relative folder such as `orders/2026` (`""` is the scope itself) whose names Windows takes as they are. |
 | `planner.at_end(**params)` | For a call `planned_in_main`: the operation it `ends_with` is run with these params, now (`running`) and once as the call ends. Nothing in a dry run, or in a child's plan. |
+| `planner.as_job()` | For an operation that `may_be_job`: this call needs a runtime. `True`: name nothing more and return, for the hook runs again to plan the job. `False`: go on. See "A call main plans for itself". |
+| `planner.reading()` | The planner for a child that a dry run runs all the same, as it only reads: `planner.reading().child(...)` plans its profile with its secret and its driver in a dry run too. |
 | `planner.use_runtime(name, made_for=None)` | The call must run in this runtime (a pipeline's own). |
 | `planner.resolve_source(params)` | Checks a `FileSource` and asks storage for its file now (`storage.path`), so a scope's rules refuse it before any runtime starts. See "Files: sources and targets". |
 | `planner.stage(path)` | Copies an outside file into the call's temp scope now. |
@@ -639,6 +642,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `ASK_SECRET` | `ask` was given `vault.secret`. Only `profile` fetches a secret, and never in explain. |
 | `NOT_A_MAIN_OPERATION` | `ask` or `defer` was given a runtime operation: use `child`. |
 | `NOT_A_RUNTIME_OPERATION` | `child` was given an operation that runs in main and is not marked `child_in_runtime`: use `ask` or `defer`. A call `planned_in_main` may name any. |
+| `NOT_A_JOB` | `as_job` was asked by the plan of an operation that doesn't say `may_be_job`. |
 | `NOT_JSON` | An `ask` answer holds a value JSON cannot carry (bytes, a date, a decimal, a NaN), or is nested too deeply. The message names its type, never the value, in the contracts' words: `the report of storage.raw: holds a bytes, which JSON cannot carry`. |
 | `PROFILE_PLATFORM_UNOWNED` | No registered plugin's `connector_configs` holds the profile's platform. Raised before the secret is fetched. |
 | `PLATFORM_REMOVED` | The profile is on `local`, a platform toft's predecessor had, and no plugin provides it: local files come in with `toft storage copy-in`. |
@@ -690,6 +694,34 @@ can do, and what changes between the plan and the run can't make it do anything 
   (`runs.session_finished`, or `runs.job_unbegun` for a job that never began, so the runs module
   is its caller then), with the run and `interrupted` alone. Of a run it was never told of, the
   operation says so in a warning, which the finish passes on. A dry run is not told of.
+- **`may_be_job`** is for an operation that only sometimes needs a runtime: a pipeline whose
+  document reads a source. Its plan hook asks `planner.as_job()` as soon as it knows, right after
+  `at_end` and before it names a child:
+
+  ```python
+  @classmethod
+  def plan(cls, params, planner):
+      steps = read(params, planner.ask)
+      planner.at_end(name=params.name)
+      if steps.need_a_runtime and planner.as_job():
+          return  # it is a job: this hook runs again, to plan it as one
+      ...
+  ```
+
+  When the answer is `True`, main hands the same call to the executor. The hook then runs once
+  more and plans it as any job: it hears what it heard the first time, `as_job()` is `False`, and
+  the plan has secrets, stand-ins, deferred writes and the rules of "Planning a runtime call". It
+  stays one call with one run, which run history shows in its runtime. A job of it outlives its
+  kernel, and `toft runs cancel` ends it.
+- **How far such a job got** it says itself: `toft.dispatch.progress.write_progress(request, {...})`
+  keeps the whole of it in the job's temp scope, as often as it likes. `toft runs show` has it as
+  `progress` while the job runs. When the job leaves no result, as its worker crashed or it was
+  stopped, the operation it `ends_with` gets the progress as its value's `report`. Whoever ends
+  the job tells of it: main, the session that finds it done, or `toft runs cancel`. So that
+  operation may be told of one end twice, and keeps the first. Ctrl-C tells such a job to stop
+  and waits 5 s for it before it ends the worker; a second Ctrl-C ends it at once. Put names,
+  counts and codes in the progress. A value of the call, or the message of an error, may be
+  secret, and nothing takes it out.
 
 ## Inside a runtime: grants, stand-ins and effects
 

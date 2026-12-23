@@ -19,6 +19,7 @@ from toft.core.ids import new_id
 from toft.core.params import Params
 from toft.core.processes import ProcessIdentity
 from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch.handler import Planned
 from toft.dispatch.jobs import (
     LOG_FILE,
     RESULT_FILE,
@@ -29,6 +30,7 @@ from toft.dispatch.jobs import (
     log_chunks,
     read_result,
 )
+from toft.dispatch.progress import PROGRESS_FILE, read_progress, write_progress
 from toft.sessions.jobs import job_report
 
 from ..conftest import job_grants_text, job_record
@@ -100,6 +102,53 @@ def test_a_job_whose_deferred_write_holds_a_secret_keeps_none_and_ends_with_main
     assert [g["call"] for g in json.loads(free.text)["deferred"]] == [KEEP.to_dict()]
 
 
+def test_a_grant_record_keeps_what_the_job_s_end_is_told_with_and_no_secret(tmp_path):
+    """So whoever ends a job whose main is gone tells what its main would have. With a secret in
+    it the record keeps none of it: its operation is told of the run and its status alone."""
+    marker = "jg-5ecret-marker-78"
+
+    def at_end(told):
+        granted = job_grants(a_ticket(), CallParams(token=marker), handler_for, told)
+        assert marker not in granted.text and not granted.ends_with_main
+        job = job_record(temp=tmp_path, worker=GONE, grants=granted.text)
+        return JobReport.from_dict(job_report(job)).at_end
+
+    assert at_end({"name": "a", "rev": 3}) == {"name": "a", "rev": 3}
+    assert at_end({"name": f"a {marker}", "rev": 3}) == {}
+    assert at_end(None) is None  # told of nothing: a dry run, or no such operation
+
+
+def a_request(temp: str | None) -> Request:
+    planned = Planned(new_id(), datetime.now(UTC), temp)
+    return Request(planned.run_id, "probe.call", CallParams(), planned=planned)
+
+
+def test_a_job_s_progress_is_read_while_it_goes_on_and_whole(tmp_path):
+    temp = tmp_path / "t-job"
+    temp.mkdir()
+    assert read_progress(str(temp)) is None  # it has said nothing yet
+    write_progress(a_request(str(temp)), {"at": "half", "folder": tmp_path})
+    assert read_progress(str(temp)) == {"at": "half", "folder": str(tmp_path)}
+    write_progress(a_request(str(temp)), {"at": "home"})
+    assert read_progress(str(temp)) == {"at": "home"}
+    assert [f.name for f in temp.iterdir()] == [PROGRESS_FILE]  # nothing staged stays
+
+
+@pytest.mark.parametrize("written", [b"", b"{", b"[1]", b"\xff", b"[" * 200_000], ids=len)
+def test_a_progress_file_that_holds_no_object_is_no_progress(written, tmp_path):
+    (tmp_path / PROGRESS_FILE).write_bytes(written)
+    assert read_progress(str(tmp_path)) is None
+
+
+def test_a_progress_file_that_is_a_link_elsewhere_is_not_read(tmp_path):
+    temp = tmp_path / "t-job"
+    temp.mkdir()
+    elsewhere = tmp_path / "elsewhere.json"
+    elsewhere.write_bytes(b'{"token": "x"}')
+    os.link(elsewhere, temp / PROGRESS_FILE)
+    assert read_progress(str(temp)) is None
+
+
 def test_the_ticket_read_back_from_a_grant_record_is_the_one_it_kept(tmp_path):
     ticket = a_ticket(DeferredGrant(KEEP))
     granted = job_grants(ticket, CallParams(), handler_for)
@@ -138,7 +187,10 @@ def test_a_result_file_that_is_no_file_of_its_scope_is_refused_never_read_as_non
 def test_a_temp_scope_that_is_gone_holds_no_result_no_log_and_takes_no_stop(tmp_path):
     gone = str(tmp_path / "gone")
     assert not ask_to_stop(gone)
-    assert read_result(gone) is None
+    assert read_result(gone) is None and read_progress(gone) is None
+    with pytest.raises((OSError, HandlerError)):
+        write_progress(a_request(gone), {"at": "half"})
+    assert not (tmp_path / "gone").exists()
     assert list(log_chunks(gone)) == []
 
 

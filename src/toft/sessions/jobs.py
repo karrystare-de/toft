@@ -31,11 +31,10 @@ from toft.dispatch import (
     refuse_unless_caller,
     refuse_unless_session,
 )
-from toft.dispatch.jobs import JobReport, ask_to_stop
+from toft.dispatch.jobs import STOP_WAIT_S, JobReport, ask_to_stop
 from toft.sessions import catalog as sessions_catalog
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
 
-STOP_WAIT_S = 5.0  # how long a cancel waits for a worker told to stop, before it ends it
 _POLL_S = 0.1
 
 

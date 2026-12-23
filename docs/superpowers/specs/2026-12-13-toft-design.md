@@ -1680,14 +1680,15 @@ plugin's light part, and goes through the normal gates.
   runs in main. A call that asks for no job costs what it did. In the runtime the ticket's own
   call may then be such an operation, and nothing else that runs in main may.
   - **What it did so far is kept as it goes.** A job of an operation that `ends_with` another
-    writes its progress into its temp scope (`toft.dispatch.jobs.write_progress`), and any session
-    reads it while the job runs, as `runs.log` reads its log (`runs.progress`). As the call ends,
+    writes its progress into its temp scope (`toft.dispatch.progress.write_progress`), and any session
+    reads it while the job runs, as `runs.log` reads its log: `runs.show` has it as `progress`.
+    It holds names, counts and codes, never a value or an error's message. As the call ends,
     the operation it ends with gets the call's result. Of a job that left none (its worker
     crashed, or it was cancelled) it gets the last progress in the result's `report`, so what was
     done is known however the job ended.
   - **Its end is told once, by whoever ends it:** main, when it lives; the session that finishes
     the job when main is gone (`Dispatcher.finish_job`; the grant record keeps what `at_end` said,
-    so a dry run is told of nothing); and `runs.cancel`. A job that was cancelled is told of as
+    or nothing of it when it holds a secret, and a dry run is told of nowhere); and `runs.cancel`. A job that was cancelled is told of as
     `cancelled`, whoever is first.
   - **Ctrl-C asks such a job to stop** before it ends the worker, as `runs cancel` does (5 s at
     most, and a second press ends it at once), so a write committed as the stop came is in its

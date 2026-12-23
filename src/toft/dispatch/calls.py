@@ -38,6 +38,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.dispatch.executor import RuntimeCall
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request
 from toft.dispatch.planner import Plan, ticket_params
+from toft.dispatch.progress import read_progress
 from toft.dispatch.values import read_value, temp_scope, value_file, write_value_in
 from toft.dispatch.wire import fields_to_json
 
@@ -209,6 +210,14 @@ def _configs(context: HandlerContext, call: RuntimeCall, plan: Plan) -> dict[str
     running = {call.handler.module}
     running |= {context.dispatcher.handler_for(c.operation).module for c in plan.children}
     return {m: fields_to_json(c, "a config") for m, c in call.configs.items() if m in running}
+
+
+def keep_progress(call: RuntimeCall, temp: Temp) -> None:
+    """Before the temp scope goes of a job that left no result (its worker crashed, it was
+    stopped): what it last wrote of its progress, for the operation the call ends with. It is
+    all that says what was done."""
+    if call.ending is not None and call.tells_its_end:
+        call.ending.progress = read_progress(str(temp.path))
 
 
 def with_issue(outcome: Outcome, problem: Issue | None) -> Outcome:

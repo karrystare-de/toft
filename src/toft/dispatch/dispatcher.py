@@ -1039,7 +1039,8 @@ class Dispatcher:
         told (`Planner.at_end`): from here on a call whose process is killed is known to it. A
         problem doing so is one of the call's `notes`, and the call goes on: its end is written
         all the same."""
-        done = self._tell(cls, request, ending, RUNNING, None)
+        assert ending.params is not None  # it is known: that is what calls this
+        done = self._tell(cls, request.run_id, ending.params, RUNNING, None)
         notes.extend(done.warnings)
         if not done.ok:
             notes.append(
@@ -1064,12 +1065,19 @@ class Dispatcher:
         if cls.ends_with is None or ending.params is None:
             return ()
         given, status = None, "cancelled"
-        if result is not None:
+        if result is not None and not ending.cancelled:  # a cancelled job's says only that
             frame = self._frame.get()
             secrets = frame.secrets if frame is not None else frozenset()
             given = _plain(result.to_dict(), Scrubber(secrets).scrub)
             status = result.status.value
-        done = self._tell(cls, request, ending, status, given)
+        given = with_progress(given, ending.progress)
+        return self._tell_end(cls, request.run_id, ending.params, status, given)
+
+    def _tell_end(
+        self, cls: type[Handler], run_id: str, params: Mapping[str, Any], status: str, given: Any
+    ) -> Sequence[Issue]:
+        """Tell the operation `cls` ends with how run `run_id` ended; a problem as a warning."""
+        done = self._tell(cls, run_id, params, status, given)
         if done.ok:
             return done.warnings
         return (
@@ -1077,23 +1085,23 @@ class Dispatcher:
                 "END_NOT_RECORDED",
                 f"{cls.name} ran, but {cls.ends_with} did not write how it ended ({_codes(done)})",
                 f"What the run did stands, and so does its own record: toft runs show "
-                f"{request.run_id}. `toft doctor` looks at the tenant's catalogs.",
+                f"{run_id}. `toft doctor` looks at the tenant's catalogs.",
             ),
         )
 
     def _tell(
-        self, cls: type[Handler], request: Request, ending: Ending, status: str, value: Any
+        self, cls: type[Handler], run_id: str, params: Mapping[str, Any], status: str, value: Any
     ) -> ExecutionResult:
         """Run the operation `cls` ends with: what the call's plan gave for it, the run, its
         `status` and a value. Ctrl-C waits for it (`_dispatch` finishes)."""
-        assert cls.ends_with is not None and ending.params is not None
+        assert cls.ends_with is not None
         return self._dispatch(
             cls.ends_with,
             value,
             caller=cls.module,
-            parent_run_id=request.run_id,
+            parent_run_id=run_id,
             from_cli=False,
-            raw={**ending.params, "run": request.run_id, "status": status},
+            raw={**params, "run": run_id, "status": status},
             at_once=False,
         )
 
@@ -1114,7 +1122,7 @@ class Dispatcher:
         )
         plan = planner.plan(cls, request.params)
         if plan.as_job:
-            call = RuntimeCall(request, cls, dict(self._configs), planner=planner)
+            call = RuntimeCall(request, cls, dict(self._configs), planner=planner, ending=ending)
             return self._executor_for_call(cls).execute(call)
         handler = self._acquire(cls, notes)  # its start is no part of the call
         with own_temp(context, request) as temp:
@@ -1368,7 +1376,8 @@ class Dispatcher:
         its result inside a frame for its run (so `record_imported` takes it, once, and its
         effects are that run's children), then the run ends in history, with the job's log
         (`job.log`, read whole: redacted, then cut) as its log and `job.placement` among its
-        history keys. A HandlerError of `collect` fails the run with it. Only the executor's
+        history keys. The operation its own ends with is told of it, as main would have told
+        it (`job.at_end`). A HandlerError of `collect` fails the run with it. Only the executor's
         module may (NOT_EXECUTOR for any other)."""
         holder = self.executor_module()
         if context.module != holder:
@@ -1392,6 +1401,12 @@ class Dispatcher:
         placed = dataclasses.replace(outcome, placement=job.placement)
         result = _result(job.run_id, job.operation, placed)
         cls = self._ops.get(job.operation)
+        if cls is not None and cls.ends_with is not None and job.at_end is not None:
+            given = _plain(result.to_dict(), Scrubber(frame.secrets).scrub)
+            given = with_progress(given, job.progress)
+            with self._in(cls.module, frame):
+                told = self._tell_end(cls, job.run_id, job.at_end, result.status.value, given)
+            result = _noted(result, *told)
         note = self._finished(result, cls.history_keys if cls else (), frame)
         return _noted(result, note)
 
@@ -1995,13 +2010,29 @@ def _for_history(
 class FinishedJob:
     """A job whose main is gone, as `Dispatcher.finish_job` finishes its run: its run and
     operation, when it started, its whole log in pieces (its worker scrubbed it; run history
-    redacts it again, then cuts it), and where it ran (`placement`, kept in its history)."""
+    redacts it again, then cuts it), and where it ran (`placement`, kept in its history).
+    `at_end` is what its plan gave for the operation it ends with (`Planner.at_end`; None when
+    that is told of nothing) and `progress` how far it got, for one that left no result."""
 
     run_id: str
     operation: str
     started: datetime | None
     log: Iterable[str] = ()
     placement: Placement | None = None
+    at_end: Mapping[str, Any] | None = None
+    progress: Mapping[str, Any] | None = None
+
+
+def with_progress(
+    given: Mapping[str, Any] | None, progress: Mapping[str, Any] | None
+) -> Mapping[str, Any] | None:
+    """What the operation a call ends with is told: its result as JSON (`given`; None for one
+    that was stopped). `progress` is what a job that left no result last wrote of its own: it
+    stands in the report, beside what main put there (where it ran)."""
+    if progress is None:
+        return given
+    given = given or {}
+    return {**given, "report": {**given.get("report", {}), **progress}}
 
 
 @dataclass(frozen=True)
