@@ -534,6 +534,53 @@ def test_what_a_thing_is_linked_with_stays_and_the_dry_run_says_what_it_is(s, pe
     assert ok(personal.dispatch("artifacts.related", id=copy)).report["links"] == []
 
 
+def test_the_dry_run_says_which_links_will_name_nothing_in_personal(s, personal):
+    note(personal, "MERGE notes")
+    query(personal, "rates")
+    note(s, "Order rules", "[[personal:MERGE notes]], [[personal:rates]] and [[personal:Gone]]\n")
+    note(s, "Columns", "# Columns\n")
+    query(s, "orders")
+    note(s, "Clean", "[[personal:MERGE notes#Flow|there]] and [[Columns]]\n")
+    copies = looked(s, "document:Order rules", "document:Clean")["copies"]
+    said = {c["original"]: [n for n in c["notes"] if "[[" in n] for c in copies.values()}
+    assert said == {
+        "Order rules": ["Personal has nothing that this link names: [[Gone]]."],
+        "Clean": [],
+    }
+
+    # what the owner writes in the copy is read there too, and what comes along is there
+    text = "[[Clean]] [[query:orders]] [[orders]] [[columns]] [[scope:rates]] [[rates]] `[[x]]`\n"
+    change = {"document:Order rules": {"parts": {"text": text}}}
+    looks = looked(s, "document:Order rules", "document:Clean", "query:orders", copies=change,
+                   rename={"document:Clean": "Clear"})  # fmt: skip
+    notes = next(iter(looks["copies"].values()))["notes"]
+    assert (
+        "Personal has nothing that these links name: [[Clean]], [[columns]], [[scope:rates]]."
+        in (notes)
+    )
+
+
+def test_a_link_s_name_is_looked_through_like_any_text(s, personal):
+    old = note(s, "Halden Mills orders", "# Orders\n")
+    note(
+        s, text="By [[Halden Mills orders]], ![[kestrelco.png]] and [[personal:Kestrelco plan]].\n"
+    )
+    copy = one_copy(s, "document:Order rules")
+    text = copy["parts"]["text"]
+    assert text == "By Halden Mills orders, kestrelco.png and [[Kestrelco plan]].\n"
+    told = [(f["kind"], text[f["start"] : f["end"]]) for f in copy["findings"]]
+    assert told == [("word", "Halden Mills"), ("tenant", "kestrelco"), ("tenant", "Kestrelco")]
+    # a name it had is told to nobody
+    ok(s.dispatch("docs.save", doc="Order rules", text="By [[Halden Mills orders]].\n"))
+    ok(s.dispatch("docs.rename", doc=old, to="Orders"))
+    ok(promote(s, "document:Order rules", "document:Orders", confirm=True))
+    held = everything(toft_home() / "tenants/personal")
+    assert [name for name, data in held if b"halden" in data.lower()] == []
+    for title in ("Order rules", "Orders"):
+        id_ = ok(personal.dispatch("docs.show", doc=title)).report["id"]
+        assert ok(personal.dispatch("artifacts.related", id=id_)).report["links"] == []
+
+
 def test_a_project_goes_without_its_history_its_data_and_its_notebooks_outputs(s, personal):
     book = {
         "cells": [

@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from toft.tenants.links import Unlinked, unlinked
+from toft.tenants.links import Unlinked, links_of, unlinked
 
 
 @pytest.mark.parametrize(
@@ -25,6 +25,14 @@ from toft.tenants.links import Unlinked, unlinked
         ("~~~\n[[x]]", Unlinked("~~~\n[[x]]")),
         ("[[a\nb]] [[]] [x]", Unlinked("[[a\nb]] [[]] [x]")),
         ("[[[x]]]", Unlinked("[x]", links=1)),
+        # the words a link shows are what a reader saw of it
+        ("[[Order rules#Flow|the rules]]", Unlinked("the rules", links=1)),
+        ("[[a|]] [[a| ]]", Unlinked("a| a|", links=2)),
+        (r"[[a \[b\] \| c]]", Unlinked("a [b] | c", links=1)),
+        ("[[ personal:a|b]]", Unlinked("[[a|b]]")),
+        (r"\[[a]] and \\[[b]]", Unlinked(r"\[[a]] and \\b", links=1)),
+        # what another reader takes for code stays as it is
+        ("\t[[a]]\n\n    [[b]]\n", Unlinked("\t[[a]]\n\n    [[b]]\n")),
     ],
 )
 def test_a_link_to_the_tenants_own_things_becomes_its_text(text, wanted):
@@ -35,4 +43,5 @@ def test_a_link_to_the_tenants_own_things_becomes_its_text(text, wanted):
 def test_a_text_made_to_be_slow_is_not(part):
     begun = time.perf_counter()
     unlinked(part * 100_000)
+    links_of(part * 100_000)
     assert time.perf_counter() - begun < 5

@@ -229,7 +229,12 @@ scan looks for the tenant's name alone, and says so (`NO_PROMOTE_WORDS`).
 ### What the copy has, and what stays
 
 - A copy is made by personal's own operations. It has a new id, no link to the original, and nothing
-  that says where it came from. Links to the tenant's other things become plain text.
+  that says where it came from.
+- **A document's `[[links]]`** to the tenant's other things become plain text: `[[Columns]]` is
+  `Columns`, and `[[Columns|the list]]` is `the list`. One to personal's (`[[personal:MERGE notes]]`)
+  stays a link, `[[MERGE notes]]`. A link in the copy means what personal has of that name, so the dry
+  run says which will name nothing there: `Personal has nothing that this link names: [[Gone]].` The
+  tenant's name or a word of the list between the brackets is a finding like any other.
 - **Tasks stay.** They are the plan of the work there, so none is promoted, and a document goes without
   the tasks that are linked with it. The dry run says how many there are of those, and of anything
   else it is linked with.

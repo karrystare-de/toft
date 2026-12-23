@@ -23,7 +23,7 @@ import dataclasses
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import islice
 from typing import Any
@@ -31,11 +31,13 @@ from typing import Any
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id
+from toft.core.mentions import readings
 from toft.core.names import same_name_key
 from toft.core.personal import PERSONAL, PREFIX, personal_part
 from toft.core.tenant import toft_home
 from toft.dispatch import HandlerContext, Outcome
 from toft.tenants import settings
+from toft.tenants.links import in_personal
 from toft.tenants.scan import (
     MOST_FINDINGS,
     STAND_IN,
@@ -58,6 +60,7 @@ from toft.tenants.written import (
 )
 
 MOST_TEXT = 30_000_000  # characters of one call: a minute or two of scanning
+_LINKS_SHOWN = 10  # in a note
 _EVERY = 1_000_000  # artifacts.find's limit: more than a level has
 WHAT_QUALIFIES = (
     "Promote takes what you wrote: document:TITLE, query:NAME, pipeline:NAME, preset:NAME and "
@@ -173,6 +176,7 @@ class Promote:
         live = [one for one in going if not one.changes.out]
         for one in live:
             self._note_named(one, live, theirs)
+        self._note_links(live)
         self._say_what_is_not_looked_for()
         errors: tuple[Issue, ...] = ()
         if confirm:
@@ -390,6 +394,30 @@ class Promote:
             if not named.name.startswith(PREFIX):
                 one.notes.append(_note_of(named, live, theirs))
 
+    def _note_links(self, live: list[Copy]) -> None:
+        """Say which `[[links]]` of the copies will name nothing in personal."""
+        links = {one.id: one.kind.links(one.texts) for one in live}
+        asked = {id_: list(map(in_personal, names)) for id_, names in links.items() if names}
+        if not asked:
+            return
+        said = self.context.read("artifacts.mentioned", texts=asked).report["texts"]
+        means = {one["id"]: one["means"] for one in said}
+        come: dict[str, set[str]] = {}
+        for one in live:
+            come.setdefault(same_name_key(one.name), set()).add(one.kind.type)
+        for one in live:
+            gone = [
+                f"[[{target}]]"
+                for target in links[one.id]
+                if means.get(one.id, {}).get(in_personal(target)) is None
+                and not _comes(target, come)
+            ]
+            if gone:
+                which = "this link names" if len(gone) == 1 else "these links name"
+                more = f" and {len(gone) - _LINKS_SHOWN:,} more" if len(gone) > _LINKS_SHOWN else ""
+                shown = ", ".join(gone[:_LINKS_SHOWN])
+                one.notes.append(f"Personal has nothing that {which}: {shown}{more}.")
+
     # -- making them -----------------------------------------------------------------------------
 
     def _copy(self, live: list[Copy]) -> tuple[Issue, ...]:
@@ -606,6 +634,15 @@ def _overlaps(key: str, theirs: Mapping[str, Mapping[str, str]]) -> bool:
         key == other or key.startswith(f"{other}/") or other.startswith(f"{key}/")
         for type_ in _SCOPES
         for other in theirs.get(type_, {})
+    )
+
+
+def _comes(target: str, come: Mapping[str, Collection[str]]) -> bool:
+    """Whether a link names one of the copies (`come`: the types there are, by name)."""
+    return any(
+        one.type is None or one.type in types
+        for one in readings(target)
+        if (types := come.get(same_name_key(one.name)))
     )
 
 

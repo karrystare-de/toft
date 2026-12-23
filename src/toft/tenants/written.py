@@ -28,7 +28,7 @@ from toft.core.names import ROW_NAME, is_segment, name_problem, same_name_key
 from toft.core.params import describe
 from toft.dispatch import HandlerContext
 from toft.dispatch.asking import operation_named
-from toft.tenants.links import unlinked
+from toft.tenants.links import links_of, unlinked
 from toft.tenants.notebooks import without_outputs
 from toft.tenants.rewritten import Place
 
@@ -103,6 +103,10 @@ class Kind:
         """What the copy names of its tenant's, and does not bring along."""
         return ()
 
+    def links(self, texts: Texts) -> list[str]:
+        """The `[[names]]` in the copy, which personal reads as its own."""
+        return []
+
     def copy(self, personal: Personal, thing: Thing, name: str, texts: Texts) -> None:
         """Make the copy, called `name`: the first operation gives the report with its id."""
         raise NotImplementedError
@@ -164,6 +168,9 @@ class Document(Kind):
         fields = thing.held["fields"]
         if fields:
             personal("docs.set_fields", doc=id_, fields=fields)
+
+    def links(self, texts: Texts) -> list[str]:
+        return links_of(texts.get("text", ""))
 
     def bad_name(self, name: str) -> str | None:
         if len(name) <= TITLE_MAX and shows(name):

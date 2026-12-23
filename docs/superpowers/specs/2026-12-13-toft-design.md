@@ -898,6 +898,9 @@ Promote copies something the owner wrote from a tenant to personal.
   is made by itself, as no transaction spans the modules. The first that fails stops the rest, and
   the call says which were made. As a name that personal has is refused, the same call again never
   makes a second copy.
+- **Links in a text** *(call, ticket 95)*. A `[[name]]` of the tenant's becomes plain text (its
+  `|words` when it has some), and `[[personal:name]]` becomes `[[name]]`. A link in a copy is
+  personal's to read, so the dry run says which of them will name nothing there.
 - **What stays behind** *(owner, ticket 93)*. What a query or pipeline names (a profile, a table,
   another saved thing) is not copied with it: the dry run warns of each. No link is copied either,
   and a task never goes, by itself or with the document it is linked with: the dry run says how many
