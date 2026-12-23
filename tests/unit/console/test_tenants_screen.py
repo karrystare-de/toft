@@ -10,17 +10,19 @@ import shlex
 import threading
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
 from toft.core.processes import ProcessIdentity
 from toft.core.tenant import TenantContext, toft_home
+from toft.dispatch.jobs import STOP_FILE
 from toft.session import Session, TenantCommands
 from toft.sessions.catalog import SessionsCatalog
 
 from ..conftest import job_record
 from ..tenants.test_history import WORD, holding, operations, outside_the_list, runs
-from .conftest import START_S, over_own_sessions
+from .conftest import START_S, make_tenants, over_own_sessions
 from .test_levels import until
 
 ALL = "/api/tenants"
@@ -221,6 +223,41 @@ def test_what_goes_on_in_a_level_is_told_before_it_is_archived(real, tmp_path):
     done = said(real.post(f"{ALL}/acme/archive"))
     assert done["warnings"] == []  # the page said it before it was done
     assert said(real.get(asked))["waiting"] == 1
+
+
+def test_a_job_and_a_text_that_go_on_as_the_tenant_is_archived_are_there_when_it_is_back(start_job):
+    """The job is of the console's own session, which another one takes the place of."""
+    make_tenants("acme")
+    sessions: list[Session] = []
+
+    def open_session(level: str) -> Session:
+        sessions.append(Session(level, opened_by="console"))
+        return sessions[-1]
+
+    with over_own_sessions(open_session) as browser:
+
+        def goes_on() -> tuple[int, int]:
+            now = said(browser.get(f"{ACME}/goes-on"))
+            return now["running"], now["waiting"]
+
+        made = said(browser.post(f"{ACME}/documents/new", {"title": "T", "text": "one"}))
+        typed = {"text": "typed as it was archived", "base": made["edit"], "writer": "w"}
+        draft = f"{ACME}/documents/{made['id']}/draft"
+        job = start_job(sessions[0])
+        run = f"{ACME}/runs/{job.run_id}"
+        assert goes_on() == (1, 0)
+        said(browser.post(f"{ALL}/acme/archive"))
+        refused(browser.post(draft, typed | {"number": 1}), 403, "TENANT_ARCHIVED")
+        assert len(sessions) == 2 and goes_on() == (1, 0)
+        (Path(job.temp_folder) / STOP_FILE).touch()  # its worker ends
+        assert until(lambda: goes_on() == (0, 1))
+        assert said(browser.get(run))["status"] == "interrupted"  # nobody finished it
+        assert Path(job.temp_folder).is_dir()
+
+        said(browser.post(f"{ALL}/acme/unarchive"))
+        assert said(browser.post(draft, typed | {"number": 2}))["kept"] is True
+        assert until(lambda: said(browser.get(run))["status"] in ("failed", "cancelled"))
+        assert goes_on() == (0, 0)
 
 
 def test_two_that_archive_and_bring_back_at_once_both_get_an_answer(real):
