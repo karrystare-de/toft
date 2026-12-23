@@ -154,7 +154,7 @@ class Rename(ArtifactsHandler):
     hidden = True
 
     def run(self, levels: Levels, p: RenameParams, r: Request) -> Report:
-        name, cat = fields.name(p.name), self.catalog(levels)
+        cat = self.catalog(levels)
         with cat.transaction():  # no other rename comes between the look and the change
             row = self.changeable(levels, p.id).row
             owned(row, r.caller)
@@ -166,6 +166,7 @@ class Rename(ArtifactsHandler):
                     f"{fields.shown(p.expected)}",
                     f"Another call renamed it: see toft artifacts get {row.id}",
                 )
+            name = fields.name(p.name)
             change(cat, row, name=name)
         return {"id": row.id, "from": row.name, "to": name}
 

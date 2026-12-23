@@ -57,8 +57,8 @@ Only its module **registers, renames, removes or classifies** an artifact (a chi
 from that module); anyone else is `NOT_OWNER`, with the module's commands in the hint.
 Everything else is open to anyone at the level. A module that finds its artifact by name and
 then renames it passes that name as `expected`: when another call renamed the artifact
-meanwhile, the rename is `ARTIFACT_RENAMED` and changes nothing. `remove` deletes the links an artifact makes;
-links to it stay, broken, until `toft artifacts doctor --repair` drops them.
+meanwhile, the rename is `ARTIFACT_RENAMED` and changes nothing. `remove` deletes the links an
+artifact makes; links to it stay, broken, until `toft artifacts doctor --repair` drops them.
 
 Nothing an artifact keeps may hold a secret: a name, description, tag or saved view that
 looks like one is `SECRET_IN_TEXT`, which names the field and never the text. Keep
