@@ -211,11 +211,15 @@ would do. Moving 2,000 files takes about 10 seconds on Windows, testing them und
 
 ```sh
 toft storage copy-in work/q3 ./exports/orders.csv                 # -> work/q3:orders.csv
+toft storage copy-in work/q3 ./exports/orders.csv --path in/      # -> work/q3:in/orders.csv
 toft storage copy-in work/q3 ./exports --path in/2026 --dry-run   # files, bytes, size first
 toft storage copy-in work/q3 raw:2026/a.csv                       # SCOPE:PATH, from scope raw
 toft storage copy-in work/q3 ./exports --if-exists overwrite      # merge into what is there
 toft storage copy-in work/q3 D:/drop/today --mode move            # take it out of the drop
 ```
+
+`--path` is where it goes, its new name with it; one that ends in `/` is the folder to put it in,
+made if it is not there, and the source keeps its own name in it.
 
 The source is an `OutsidePath`: one inside `TOFT_HOME` is `INSIDE_TOFT_HOME`, one in another
 tenant's folder `OTHER_TENANT_PATH`. A scope's files are given as `SCOPE:PATH` and read in

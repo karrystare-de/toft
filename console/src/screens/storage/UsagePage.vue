@@ -11,7 +11,7 @@ import { ago, wholeMoment } from '../../time'
 import CallBox from '../search/CallBox.vue'
 import CommandLine from './CommandLine.vue'
 import { useLook } from './doctor'
-import { KINDS, oldestOf, useScopes } from './scopes'
+import { countAgain, KINDS, oldestOf, touch, useScopes } from './scopes'
 import SizesNote from './SizesNote.vue'
 import StorageHead from './StorageHead.vue'
 
@@ -45,7 +45,7 @@ const gc = computed(() => `${start.value?.toft ?? 'toft'} --tenant ${props.level
 <template>
   <section class="page">
     <StorageHead :level="level" :storage="storage" :doctor="doctor" />
-    <CallBox v-if="emptying" :level="level" operation="storage.gc" :filled="{ older_than: '0d' }" :then="storage.now" @done="emptying = false" />
+    <CallBox v-if="emptying" :level="level" operation="storage.gc" :filled="{ older_than: '0d' }" :then="touch" @done="emptying = false" />
     <div v-if="found" class="cards">
       <section class="card double" aria-label="Storage used, by kind">
         <div class="row"><b class="total">{{ humanSize(used ?? 0) }}</b><span class="muted">used by {{ name }}{{ found.left ? ' so far' : '' }}, by scope kind</span></div>
@@ -64,7 +64,7 @@ const gc = computed(() => `${start.value?.toft ?? 'toft'} --tenant ${props.level
           </tbody>
         </table>
         <p v-if="problems" class="small"><span class="pill is-partial">not all of it</span> The size of {{ problems }} scope{{ problems === 1 ? '' : 's' }} could not be told, or leaves something out: <RouterLink :to="pageIn(level, 'storage')">Scopes</RouterLink> says which.</p>
-        <SizesNote :left="found.left" :at="oldestOf(found.scopes)" @again="storage.countAgain()" />
+        <SizesNote :left="found.left" :at="oldestOf(found.scopes)" @again="countAgain(level)" />
         <p class="muted small">
           Runtimes, the package store and temp scopes can be made again, or are thrown away.
           <template v-if="level !== 'personal'">Personal’s scopes are not counted here: they are Personal’s.{{ ' ' }}</template>

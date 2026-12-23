@@ -9,7 +9,7 @@ import { BROKEN } from '../artifacts/ready'
 import CommandLine from './CommandLine.vue'
 import type { Finding, Fix } from './shapes'
 
-const props = defineProps<{ level: string; doctor: string; finding: Finding }>()
+const props = defineProps<{ level: string; doctor: string; finding: Finding; state?: string }>()
 const emit = defineEmits<{ run: [fix: Fix] }>()
 
 /** Why a command is not run from here. */
@@ -28,10 +28,11 @@ function where(fix: Fix): string {
 </script>
 
 <template>
-  <section class="card finding" :aria-label="`${finding.code} of ${doctor}`">
+  <section class="card finding" tabindex="-1" :aria-label="`${finding.code} of ${doctor}`">
     <div class="row">
       <span class="code" :class="{ warned: finding.kind !== 'error' }">{{ visible(finding.code) }}</span>
       <span class="muted mono">{{ doctor }}</span>
+      <span v-if="state" class="pill is-running">{{ state }}</span>
     </div>
     <p class="described">{{ visible(finding.message) }}</p>
     <div v-if="finding.hint" class="fix described"><b>How to fix:</b> {{ visible(finding.hint) }}</div>

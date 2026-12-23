@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A folder of a scope: its folders and files, a part at a time. storage lists them, and refuses
 // whatever leads out of the scope; a link in it shows, and goes nowhere.
-import { computed, shallowRef, useTemplateRef } from 'vue'
+import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
@@ -17,6 +17,7 @@ import { humanSize } from '../../size'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
+import { touched } from './scopes'
 import type { Entry, Folder } from './shapes'
 
 const props = defineProps<{ level: string; scope: string; name: string; fixed: boolean }>()
@@ -40,7 +41,7 @@ const { rows: found, more, failure, loading, loadingMore, full, loadMore, now } 
   every: () => 15_000,
   own: 'failure',
 })
-defineExpose({ now })
+watch(touched, () => void now())
 const here = computed(() => pageIn(props.level, 'storage', 'scopes', props.scope))
 const pathOf = ({ dir, name }: Row) => (dir ? `${dir}/${name}` : name)
 /** None of the folder that was left, while the one that shows is still read. */

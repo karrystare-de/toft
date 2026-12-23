@@ -1,5 +1,5 @@
 // Doctor in a level: what the last look found, and another one when the reader asks.
-import { computed, shallowRef } from 'vue'
+import { computed, nextTick, shallowRef, watch } from 'vue'
 import { get, inLevel, post } from '../../api'
 import { useOneAtATime } from '../../changes'
 import { attempt } from '../../notices'
@@ -40,7 +40,22 @@ export function useLook(level: string) {
       await now()
     })
   }
+  /** Once no look runs, and none is being started. */
+  const idle = () => new Promise<void>((ok) => {
+    const stop = watch(() => !!look.value?.going || !!making.value, (is) => {
+      if (is) return
+      ok()
+      void nextTick(() => stop())
+    }, { immediate: true })
+  })
+  /** Look again for what was changed just now, which a look that runs already may have missed: it
+   * is waited for. Done when the new look is. */
+  async function again(): Promise<void> {
+    await idle()
+    await run()
+    await idle()
+  }
   const busy = computed(() => (look.value?.going ? 'Doctor is looking' : making.value && 'Doctor is starting'))
   const found = computed(() => look.value?.doctors.reduce((sum, doctor) => sum + howMany(doctor), 0) ?? null)
-  return { look, known, going, busy, found, run, now }
+  return { look, known, going, busy, found, run, again }
 }

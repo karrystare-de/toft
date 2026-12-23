@@ -104,6 +104,46 @@ def test_a_file_is_copied_in_as_a_regular_file_and_the_original_stays(d, work, o
     assert ok(copy(d, outside / "a.csv"))["path"] == "a.csv"  # its own name by default
 
 
+@pytest.mark.parametrize("mode", ["copy", "move"])
+def test_a_path_that_ends_in_a_slash_is_the_folder_to_put_it_in(d, work, outside, mode):
+    """The source keeps its own name there: a file, a folder, in a folder there is or is not."""
+    (work / "2026").mkdir()
+    for source, path, to in (
+        (outside / "a.csv", "2026/", "2026/a.csv"),
+        (outside / "raw", "new/deep/", "new/deep/raw"),
+    ):
+        would = ok(copy(d, source, path=path, mode=mode, dry_run=True))
+        assert (would["path"], would["dry_run"], source.exists()) == (to, True, True)
+        assert ok(copy(d, source, path=path, mode=mode))["path"] == to
+        assert source.exists() is (mode == "copy")
+    assert set(tree(work)) == {"2026/a.csv", "new/deep/raw/b.csv", "new/deep/raw/deep/c.csv"}
+
+
+def test_a_folder_to_put_it_in_says_what_is_there_already(d, work, outside):
+    ok(copy(d, outside / "a.csv", path="in/"))
+    e = err(copy(d, outside / "a.csv", path="in/"), "FILE_EXISTS")
+    assert "a.csv" in e.message
+    assert ok(copy(d, outside / "a.csv", path="in/", if_exists="overwrite"))["path"] == "in/a.csv"
+    e = err(copy(d, outside / "a.csv", path="in/a.csv/"), "NOT_A_FOLDER")
+    assert "a.csv is a file, not a folder" in e.message
+    e = err(copy(d, outside / "a.csv", path="in"), "FILE_EXISTS")  # no slash: the target itself
+    assert "--path in/" in e.hint
+    ok(d.dispatch("storage.create", scope="raw"))
+    ok(copy(d, outside / "a.csv", scope="raw"))
+    assert ok(copy(d, "raw:a.csv", path="from raw/"))["path"] == "from raw/a.csv"
+    assert ok(copy(d, "raw:", path="all of/"))["path"] == "all of/raw"
+
+
+@pytest.mark.parametrize("path", ["/", "//", "../", "out/", "C:/", "a/../../"])
+def test_a_folder_to_put_it_in_never_leaves_the_scope(d, work, outside, tmp_path, link, path):
+    away = tmp_path / "away"
+    away.mkdir()
+    link(work / "out", away)
+    for dry_run in (True, False):
+        err(copy(d, outside / "a.csv", path=path, dry_run=dry_run), "PATH_OUTSIDE_SCOPE")
+    assert os.listdir(away) == [] and sorted(os.listdir(work)) == ["out"]
+
+
 def test_a_folder_is_streamed_in_without_rebuildable_folders(d, work, outside):
     report = ok(copy(d, outside))
     assert (report["path"], report["files"], report["bytes"]) == ("drop", 3, 60)

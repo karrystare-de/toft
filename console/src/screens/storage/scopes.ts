@@ -1,5 +1,5 @@
 // A level's scopes and what they take, as the pages of screen 33 show them.
-import { computed, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { get, inLevel, post } from '../../api'
 import type { Choice } from '../../components/ChoiceRow.vue'
 import { notActive } from '../../levels'
@@ -11,25 +11,32 @@ import type { ScopeLine, Scopes, Sized } from './shapes'
 /** How often a page asks again: soon while sizes are on their way, else now and then. */
 export const every = (left: number): number => (left ? 1500 : 15_000)
 
+/** How often something was changed from here. Each page that shows scopes asks again when it was:
+ * a call may end, or be undone, on another page than the one it was started on. */
+export const touched = ref(0)
+export const touch = (): void => { touched.value += 1 }
+
 /** The level's scopes, with their sizes as they come. */
 export function useScopes(level: string) {
   const found = shallowRef<Scopes | null>(null)
   useKept('scopes', found)
-  const { failure, now } = usePoll<Scopes>({
+  const { failure } = usePoll<Scopes>({
     ask: (signal) => get(inLevel(level, 'storage', 'scopes'), {}, signal),
     got: (answer) => { found.value = answer },
     every: () => every(found.value?.left ?? 0),
+    key: () => touched.value,
   })
   const used = computed(() => {
     const all = found.value
     return all ? all.scopes.reduce((sum, { bytes }) => sum + (bytes ?? 0), all.trash.bytes) : null
   })
-  return { found, used, failure, now, countAgain: useCountAgain(level, now) }
+  return { found, used, failure }
 }
 
 /** Count the sizes again: all, or that of one scope. They are not worked out again by themselves. */
-export const useCountAgain = (level: string, then: () => Promise<unknown>) => async (scope?: string): Promise<void> => {
-  if (await attempt(() => post(inLevel(level, 'storage', 'sizes'), scope ? { scope } : {}))) await then()
+export async function countAgain(level: string, scope?: string): Promise<void> {
+  await attempt(() => post(inLevel(level, 'storage', 'sizes'), scope ? { scope } : {}))
+  touch()
 }
 
 export const KINDS = ['folder', 'project', 'lake', 'runtime', 'store', 'temp']

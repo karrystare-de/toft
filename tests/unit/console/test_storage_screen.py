@@ -23,7 +23,7 @@ from toft.session import Session, operations
 from ..storage.test_paths import BAD_NAMES, ESCAPES
 from ..storage.test_temp import insert_temp_row, refusing
 from .conftest import START_S, Browser, failed, result
-from .test_commands import until
+from .test_commands import begin, ended, until
 
 ACME = "/api/levels/acme/"
 MARK = "Zq7-plum-orchard-9931"
@@ -550,6 +550,53 @@ def test_a_doctor_with_very_many_findings_gives_the_first_and_says_how_many_more
     up = start({"storage.doctor": result("x", {}, status=Status.SUCCESS, warnings=many)})
     said = doctored(up.browser)["storage.doctor"]
     assert (len(said["issues"]), said["more"]) == (100, 4900)
+
+
+def test_an_unlink_that_a_fix_makes_can_be_taken_back(real):
+    make(raw="folder", reports="folder")
+    with Session("acme") as session:
+        made = session.dispatch("artifacts.link", source="raw", type="supports", target="reports")
+        link = made.report["link_id"]
+
+    def links() -> list[str]:
+        with Session("acme") as session:
+            found = session.dispatch("artifacts.related", id="raw").report["links"]
+        return [one["name"] for one in found]
+
+    said = ended(real, begin(real, "artifacts.unlink", link_id=link).json()["started"])
+    assert (said["report"]["undo"], links()) == (said["run_id"], [])
+    assert real.post(f"{ACME}changes/{said['run_id']}/undo", {}).status == 200
+    assert links() == ["reports"]
+
+
+def test_what_a_doctor_found_before_shows_until_it_has_looked_again(start):
+    go, answers = threading.Event(), {"docs.doctor": found("OLD"), "vault.doctor": found("SAME")}
+
+    def docs(session: Any) -> ExecutionResult:
+        said = answers["docs.doctor"]
+        if said.warnings[0].code != "OLD":
+            go.wait(START_S)
+        return said
+
+    up = start({"docs.doctor": docs, "vault.doctor": lambda session: answers["vault.doctor"]})
+    try:
+        doctored(up.browser)
+        answers["docs.doctor"] = found("NEW")
+        up.browser.post(ACME + "storage/doctor", {"once": "k2"})
+        look = until(lambda: _running(got(up.browser, "storage/doctor")["look"], "docs.doctor"))
+        said = {doctor["operation"]: doctor for doctor in look["doctors"]}
+        assert [i["code"] for i in said["docs.doctor"]["issues"]] == ["OLD"]
+        assert said["vault.doctor"]["state"] in ("waiting", "running")
+        assert [i["code"] for i in said["vault.doctor"]["issues"]] == ["SAME"]
+    finally:
+        go.set()
+    said = doctored(up.browser, once="k2")
+    assert [i["code"] for i in said["docs.doctor"]["issues"]] == ["NEW"]
+
+
+def _running(look: dict[str, Any], operation: str) -> dict[str, Any] | None:
+    states = {doctor["operation"]: doctor["state"] for doctor in look["doctors"]}
+    return look if states[operation] == "running" else None
 
 
 def test_the_look_of_one_level_is_not_anothers(start):

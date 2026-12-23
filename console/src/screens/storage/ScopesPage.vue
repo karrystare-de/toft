@@ -17,7 +17,7 @@ import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
 import CallBox from '../search/CallBox.vue'
 import { useLook } from './doctor'
-import { addressOf, answers, choicesOf, FILTERS, oldestOf, ownerOf, useScopes, whyFixed } from './scopes'
+import { addressOf, answers, choicesOf, countAgain, FILTERS, oldestOf, ownerOf, touch, useScopes, whyFixed } from './scopes'
 import ScopeSize from './ScopeSize.vue'
 import ScopeTags from './ScopeTags.vue'
 import SizesNote from './SizesNote.vue'
@@ -56,7 +56,7 @@ const making = ref(false)
     <StorageHead :level="level" :storage="storage" :doctor="doctor">
       <KeyButton keys="Alt+N" look="main" :unavailable="notActive(level)" @press="making = true"><ShapeIcon shape="plus" />New scope</KeyButton>
     </StorageHead>
-    <CallBox v-if="making" :level="level" operation="storage.create" :filled="{}" :then="storage.now" @done="making = false" />
+    <CallBox v-if="making" :level="level" operation="storage.create" :filled="{}" :then="touch" @done="making = false" />
     <div class="row">
       <label class="field grow">
         <ShapeIcon shape="search" />
@@ -102,7 +102,7 @@ const making = ref(false)
     <div v-if="matching.length > rows.length" class="row">
       <KeyButton keys="Alt+M" @press="shown += PAGE">More scopes</KeyButton><span class="muted small">{{ rows.length }} of {{ matching.length }} shown</span>
     </div>
-    <SizesNote v-if="found && all.length" :left="found.left" :at="oldestOf(all)" @again="storage.countAgain()" />
+    <SizesNote v-if="found && all.length" :left="found.left" :at="oldestOf(all)" @again="countAgain(level)" />
     <p class="muted small">
       A scope is one managed folder of a fixed kind, owned by one module or by you. One with a lock is
       read-only here: runtimes, the store and temp scopes are toft’s own, lakes are written by dataset

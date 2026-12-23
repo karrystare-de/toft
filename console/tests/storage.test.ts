@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { humanSize } from '../src/size'
 import { formOf, LOOK, REAL } from './answers'
-import { type Answers, close, later, open, refused, settled, type ShownPage, START } from './page'
+import { type Answers, close, focused, later, open, refused, settled, type ShownPage, START } from './page'
 
 afterEach(close)
 const AT = '/api/levels/acme/storage'
@@ -139,6 +139,12 @@ describe('storage usage', () => {
   })
 })
 
+/** An operation that is started from its form here: `how` it goes, asked again and again. */
+const started = (operation: string, how: () => object, form: Parameters<typeof formOf>[0] = 'storage.create'): Answers => ({
+  [`/api/levels/acme/commands/${operation}`]: { ...formOf(form), name: operation },
+  [`POST /api/levels/acme/commands/${operation}/start`]: { problems: [], asks: [], started: `S${operation}` },
+  [`/api/levels/acme/started/S${operation}`]: () => ({ operation, ended: true, run_id: 'R', status: 'success', report: {}, errors: [], warnings: [], ...how() }),
+})
 const doctored = (more: Answers = {}): Answers => ({ [`${AT}/doctor`]: REAL.storage.doctor, [`POST ${AT}/doctor`]: REAL.storage.doctor, ...more })
 const written = () => {
   const write = vi.fn((text: string) => Promise.resolve(void text))
@@ -206,6 +212,96 @@ describe('Doctor', () => {
     ended = true
     await later(6000)
     expect(page.of('/storage/doctor', 'POST')).toHaveLength(1)
+  })
+  /** What Doctor answers while it looks again: what it found before stays under each doctor. */
+  const looking = { ...LOOK, going: true, doctors: LOOK.doctors.map((each) => ({ ...each, state: 'running', seconds: 1 })) }
+  const without = (code: string) => ({ ...LOOK, doctors: LOOK.doctors.map((each) => ({ ...each, issues: each.issues.filter((issue) => issue.code !== code) })) })
+  it('keeps the cards, the focus and what a fix is about while it runs and Doctor looks again', async () => {
+    let ended = false
+    let look = LOOK as object
+    const page = await open('/l/acme/storage/doctor', doctored({
+      ...started('storage.mark', () => ({ ended })), [`${AT}/doctor`]: () => ({ look }), [`POST ${AT}/doctor`]: () => { look = looking; return { look } },
+    }))
+    const cards = page.all('.finding')
+    const card = page.the('.finding', 'LAKE_TOML_DRIFT')
+    buttonIn(card, 'Run').focus()
+    await page.click(buttonIn(card, 'Run'))
+    await page.press('Ctrl+Enter')
+    expect(card.textContent).toContain('its fix is running')
+    expect(focused()).toMatch(/^Run…/)
+    ended = true
+    await later(6000)
+    expect(page.of('/storage/doctor', 'POST')).toHaveLength(1)
+    expect(page.all('.finding')).toEqual(cards) // the same elements: nothing moves
+    expect(page.text).toContain('What it found before shows until then')
+    expect(card.textContent).toContain('its fix has ended')
+    expect(document.activeElement).toBe(buttonIn(card, 'Run'))
+    look = without('LAKE_TOML_DRIFT')
+    await later(3000)
+    expect(page.all('.finding')).toEqual(cards.filter((each) => each !== card))
+    expect(document.activeElement).not.toBe(document.body)
+    expect(page.the('.finding:last-of-type', '').contains(document.activeElement)).toBe(true) // the one in its place
+    expect(page.text).not.toMatch(/its fix (is running|has ended)/)
+  })
+  it('gives the focus to Run Doctor when the last finding has gone', async () => {
+    let look: object = { ...LOOK, doctors: [{ ...LOOK.doctors[1], issues: [LOOK.doctors[1]?.issues.at(-1)] }] }
+    const page = await open('/l/acme/storage/doctor', doctored({ [`${AT}/doctor`]: () => ({ look }) }))
+    buttonIn(page.the('.finding', ''), 'Copy').focus()
+    look = { ...LOOK, doctors: [] }
+    await later(16_000)
+    expect(page.all('.finding')).toHaveLength(0)
+    expect(focused()).toMatch(/^Run Doctor again/)
+  })
+  it('looks again after the look that runs when a fix ends meanwhile, once for all that ended', async () => {
+    let look = LOOK as object
+    let ended = false
+    const page = await open('/l/acme/storage/doctor', doctored({
+      ...started('storage.mark', () => ({ ended })), [`${AT}/doctor`]: () => ({ look }), [`POST ${AT}/doctor`]: () => { look = looking; return { look } },
+    }))
+    await page.click(buttonIn(page.the('.finding', 'LAKE_TOML_DRIFT'), 'Run'))
+    await page.press('Ctrl+Enter')
+    await page.press('Alt+R') // the owner looks again by hand
+    expect(page.of('/storage/doctor', 'POST')).toHaveLength(1)
+    ended = true
+    await later(6000)
+    expect(page.of('/storage/doctor', 'POST')).toHaveLength(1) // it began before the fix ended
+    look = LOOK
+    await later(3000)
+    expect(page.of('/storage/doctor', 'POST')).toHaveLength(2)
+    look = without('LAKE_TOML_DRIFT')
+    await later(6000)
+    expect(page.of('/storage/doctor', 'POST')).toHaveLength(2)
+    expect(page.text).not.toMatch(/its fix (is running|has ended)/)
+  })
+  it('offers Undo after a fix whose run can be taken back', async () => {
+    const page = await open('/l/acme/storage/doctor', doctored({
+      ...started('artifacts.unlink', () => ({ report: { id: 'L', undo: 'R' } })), 'POST /api/levels/acme/changes/R/undo': { id: 'L' },
+    }))
+    const [unlink] = [...page.the('.finding', 'ARTIFACT_LINKS_BROKEN').querySelectorAll('button')].filter((b) => /^Run….*unlink/.test(b.textContent ?? ''))
+    if (!unlink) throw new Error('no Run… of the unlink')
+    await page.click(unlink)
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    expect(page.the('.notice', '').textContent).toContain('artifacts.unlink ended well.')
+    const looks = page.of('/storage/doctor', 'POST').length
+    await page.press('Alt+Z')
+    expect(page.of('/changes/R/undo', 'POST')).toHaveLength(1)
+    expect(page.the('.notice', '').textContent).toContain('Undone.')
+    await later(3000)
+    expect(page.of('/storage/doctor', 'POST')).toHaveLength(looks + 1)
+  })
+  it('asks nothing more when its reader has left while a fix ran', async () => {
+    let ended = false
+    const page = await open('/l/acme/storage/doctor', doctored(started('storage.mark', () => ({ ended }))))
+    await page.click(buttonIn(page.the('.finding', 'LAKE_TOML_DRIFT'), 'Run'))
+    await page.press('Ctrl+Enter')
+    await page.press('Alt+0') // to Global
+    ended = true
+    await later(6000)
+    expect(page.the('.notice', '').textContent).toContain('storage.mark ended well.')
+    const asked = page.of('/storage/doctor').length
+    await later(120_000)
+    expect(page.of('/storage/doctor')).toHaveLength(asked)
   })
   it('says how a doctor stands that hangs, waits or failed, and shows the others', async () => {
     const doctor = (operation: string, state: string, more = {}) => ({ operation, state, seconds: null, issues: [], more: 0, ...more })
@@ -287,6 +383,72 @@ describe('one scope', () => {
     expect(['Mark', 'Copy in', 'New folder'].map((name) => page.button(name).textContent)).toHaveLength(3)
     await page.click(page.button('Trash scope'))
     expect(page.all<HTMLInputElement>('.form-box input[type=text]').map(({ value }) => value)).toContain('sales')
+  })
+  it('copies into the folder that shows, and into the scope at its top', async () => {
+    const forms = { '/api/levels/acme/commands/storage.copy_in': { ...formOf('storage.trash'), name: 'storage.copy_in' } }
+    const typed = (page: ShownPage) => page.all<HTMLInputElement>('.form-box input[type=text]').map(({ value }) => value)
+    const page = await open('/l/acme/storage/scopes/sales?dir=2026%2Fq3', sales(forms))
+    await page.press('Alt+I')
+    expect(typed(page)).toEqual(['sales', '2026/q3/']) // with / at its end: the folder to put it in
+    close()
+    const top = await open('/l/acme/storage/scopes/sales', sales(forms))
+    await top.press('Alt+I')
+    expect(typed(top)).toEqual(['sales', '']) // under its own name
+  })
+  it('goes back to the scopes when the whole scope is trashed, with an Undo that shows it again', async () => {
+    let there = true
+    const gone = refused(404, 'SCOPE_NOT_FOUND', "there is no scope 'sales'", 'See toft storage list.')
+    const page = await open('/l/acme/storage/scopes/sales', sales({
+      [`${AT}/scopes`]: () => storageOf(there ? [line('raw'), line('sales')] : [line('raw')]),
+      [`${AT}/scopes/sales`]: () => (there ? SCOPE.sales : gone), [`${AT}/scopes/sales/files`]: () => (there ? FILES.top : gone),
+      [`POST ${AT}/sizes`]: () => (there ? { left: 1 } : gone),
+      ...started('storage.trash', () => { there = false; return { report: { trash_id: 'T', kind: 'scope', scope: 'sales', path: null } } }, 'storage.trash'),
+      ...started('storage.restore', () => { there = true; return {} }),
+    }))
+    await page.press('Alt+X')
+    await page.press('Ctrl+Enter')
+    await later(3000)
+    expect(location.pathname).toBe('/l/acme/storage')
+    expect(names(page)).toEqual(['raw'])
+    expect(page.of('/storage/sizes', 'POST')).toHaveLength(0) // nothing is left of it to count
+    expect(page.the('.notice', '').textContent).toContain('Moved it to the trash')
+    expect(document.activeElement).not.toBe(document.body)
+    await page.press('Alt+Z')
+    await later(1000)
+    expect(page.the('.notice', '').textContent).toContain('Undone.')
+    expect(names(page)).toEqual(['raw', 'sales']) // at once, not at the next poll
+    expect(page.of('/storage/sizes', 'POST').map(({ body }) => body)).toEqual([{ scope: 'sales' }])
+  })
+  it('stays where it is when a file is trashed, and leaves its reader alone who went on', async () => {
+    const trash = started('storage.trash', () => ({ report: { trash_id: 'T', kind: 'file', scope: 'sales', path: 'orders.csv' } }), 'storage.trash')
+    const page = await open('/l/acme/storage/scopes/sales', sales({ [`POST ${AT}/sizes`]: { left: 0 }, ...trash }))
+    await page.click(page.the('table.files button', 'orders.csv'))
+    await page.press('Ctrl+Enter')
+    await later(3000)
+    expect(location.pathname).toBe('/l/acme/storage/scopes/sales')
+    expect(page.of('/storage/sizes', 'POST').map(({ body }) => body)).toEqual([{ scope: 'sales' }])
+    close()
+    let ended = false
+    const whole = started('storage.trash', () => ({ ended, report: { trash_id: 'T', kind: 'scope', scope: 'sales', path: null } }), 'storage.trash')
+    const other = await open('/l/acme/storage/scopes/sales', sales(whole))
+    await other.press('Alt+X')
+    await other.press('Ctrl+Enter')
+    await other.press('Alt+0')
+    const at = location.pathname
+    ended = true
+    await later(3000)
+    expect(location.pathname).toBe(at)
+    expect(other.the('.notice', '').textContent).toContain('Moved it to the trash')
+  })
+  it('offers nothing any more of a scope that has gone', async () => {
+    let answer: object = SCOPE.sales
+    const page = await open('/l/acme/storage/scopes/sales', sales({ [`${AT}/scopes/sales`]: () => answer }))
+    expect(page.button('Trash scope')).toBeTruthy()
+    answer = refused(404, 'SCOPE_NOT_FOUND', 'no scope', 'See toft storage list.')
+    await later(16_000)
+    expect(page.the('[role=alert]', '').textContent).toContain('SCOPE_NOT_FOUND')
+    expect(page.all('main button').map((b) => b.textContent).join(' ')).not.toMatch(/Mark|Trash|New folder|Copy in/)
+    expect(page.link('See the scopes of acme')).toBeTruthy()
   })
   it.each(['erp', 'personal:snippets', '../outside'] as const)('has none in %s, and says why', async (name) => {
     const at = `${AT}/scopes/${encodeURIComponent(name)}`

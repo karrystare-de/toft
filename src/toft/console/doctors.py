@@ -35,11 +35,13 @@ type Tell = Callable[[ExecutionResult], Said]
 @dataclass(eq=False)
 class Look:
     """One look of every doctor at a level. `began`: when each doctor that began did, on the
-    clock that measures; `said`: what each that ended said."""
+    clock that measures; `said`: what each that ended said; `before`: what each said last in the
+    looks before this one."""
 
     level: str
     once: str
     names: tuple[str, ...]
+    before: dict[str, Said] = field(default_factory=dict)
     at: str = field(default_factory=lambda: stamp(datetime.now(UTC)))
     began: dict[str, float] = field(default_factory=dict)
     said: dict[str, Said] = field(default_factory=dict)
@@ -81,7 +83,10 @@ class Doctors:
             last = self._looks.get(level)
             if last is not None and (last.going or last.once == once):
                 return last
-            look = self._looks[level] = Look(level, once, tuple(op.name for op in every))
+            before = {**last.before, **last.said} if last is not None else {}
+            look = self._looks[level] = Look(
+                level, once, tuple(op.name for op in every), before=before
+            )
         go = threading.Thread(
             target=self._go, args=(look, every, tell), name=f"toft-console-{level}-doctor",
             daemon=True,

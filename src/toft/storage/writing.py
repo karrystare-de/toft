@@ -248,12 +248,13 @@ def free_beside(path: ScopedPath, n: int = 3) -> list[str]:
 
 
 def exists_error(
-    path: ScopedPath, kind: str | None = None, *, one_of_many: bool = False
+    path: ScopedPath, kind: str | None = None, *, one_of_many: bool = False, into: bool = False
 ) -> HandlerError:
     """FILE_EXISTS for `path`, naming it, with free names beside it: what a write, a copy
     and a restore say. `kind` says what is there when no `--if-exists` can take it (`a
     folder` where a file goes); None offers overwrite and skip. A file that is `one_of_many`
-    keeps its own path, so no free name helps it: an empty folder does."""
+    keeps its own path, so no free name helps it: an empty folder does. `into`: it is a folder
+    that what is copied can be put in."""
     names = [] if one_of_many else free_beside(path)
     if one_of_many:
         rename = "write into an empty folder"
@@ -266,6 +267,8 @@ def exists_error(
         )
     else:
         hint = f"{rename[0].upper()}{rename[1:]}, or move what is there out of the way first."
+    if into:
+        hint = f"To put it in that folder, end the path with /: --path {path.relative}/. {hint}"
     return HandlerError(
         ErrorCategory.CONFLICT,
         "FILE_EXISTS",

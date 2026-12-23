@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // Screen 33, Doctor: what every doctor of toft found in a level the last time it looked. It looks
 // when the reader asks, and again when a fix that was run from here has ended.
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowReactive, shallowRef, useTemplateRef, watch } from 'vue'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
+import { focusIfLost } from '../../focus'
 import { labelOf } from '../../levels'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
@@ -21,7 +22,7 @@ const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
 const storage = useScopes(props.level)
 const doctor = useLook(props.level)
-const { look, known, going, busy, found, run } = doctor
+const { look, known, going, busy, found, run, again } = doctor
 
 const { filters, one } = useFilters(['of'] as const)
 const of = one('of')
@@ -42,23 +43,57 @@ function says(each: Doctor): { text: string; look: string } {
 }
 const slow = computed(() => !!look.value && !look.value.going && doctors.value.some(goesOn))
 
-const fixing = shallowRef<Fix | null>(null)
 const FIRST = 20
 const shown = ref(FIRST)
 watch(() => [filters.value.of, look.value?.at], () => { shown.value = FIRST })
-const findings = computed(() => picked.value.flatMap((each) => findingsOf(each).map((finding, at) => ({ finding, doctor: each.operation, key: `${each.operation} ${at}` }))))
+/** Each finding, with what it is known by in the next look too: what it says, and the which-th
+ * that says it. */
+const findings = computed(() => {
+  const met = new Map<string, number>()
+  return picked.value.flatMap((each) => findingsOf(each).map((finding) => {
+    const says = `${each.operation} ${finding.code} ${finding.message}`
+    met.set(says, (met.get(says) ?? 0) + 1)
+    return { finding, doctor: each.operation, key: `${says} ${met.get(says)}` }
+  }))
+})
+
+/** How it goes with the fix of a card that was run from here, until Doctor has looked again. */
+const fixes = shallowReactive(new Map<string, string>())
+const fixing = shallowRef<{ fix: Fix; key: string; then: () => Promise<void> } | null>(null)
+function fixIt(fix: Fix, key: string): void {
+  const then = async () => {
+    fixes.set(key, 'its fix has ended: Doctor looks again')
+    await again()
+    fixes.delete(key)
+  }
+  fixing.value = { fix, key, then }
+}
+
+// a card goes when it is mended, and may take the focus with it: the one in its place has it then
+const list = useTemplateRef('list')
+const cards = () => [...list.value?.querySelectorAll<HTMLElement>('.finding') ?? []]
+watch(findings, async () => {
+  const at = cards().findIndex((card) => card.contains(document.activeElement))
+  if (at < 0) return
+  await nextTick()
+  const now = cards()
+  focusIfLost(now[Math.min(at, now.length - 1)] ?? list.value?.querySelector<HTMLElement>('button'))
+})
 const left = computed(() => picked.value.reduce((sum, { more }) => sum + more, 0))
 </script>
 
 <template>
-  <section class="page">
+  <section ref="list" class="page">
     <StorageHead :level="level" :storage="storage" :doctor="doctor">
       <KeyButton keys="Alt+R" look="main" :unavailable="busy" @press="run">{{ look ? 'Run Doctor again' : 'Run Doctor' }}</KeyButton>
     </StorageHead>
-    <CallBox v-if="fixing?.operation && fixing.values" :level="level" :operation="fixing.operation" :filled="fixing.values" :then="run" @done="fixing = null" />
+    <CallBox
+      v-if="fixing?.fix.operation && fixing.fix.values" :level="level" :operation="fixing.fix.operation" :filled="fixing.fix.values" :then="fixing.then"
+      @begun="fixes.set(fixing.key, 'its fix is running')" @done="fixing = null"
+    />
     <template v-if="look">
       <p role="status">
-        <template v-if="look.going">Doctor is looking at {{ name }}: what it finds shows as each doctor ends.</template>
+        <template v-if="look.going">Doctor is looking at {{ name }}: what it finds shows as each doctor ends.{{ found ? ' What it found before shows until then.' : '' }}</template>
         <template v-else>
           Doctor looked <span :title="wholeMoment(look.at)">{{ ago(look.at) }}</span> and found {{ found || 'nothing' }}{{ found ? ', each with how to fix it' : '' }}.
           <template v-if="slow">What still runs shows when it ends.</template>
@@ -71,7 +106,7 @@ const left = computed(() => picked.value.reduce((sum, { more }) => sum + more, 0
         </ul>
       </section>
       <ChoiceRow v-if="choices.length > 1" v-model="of" name="Doctor" keys="Alt+F" :choices="choices" chips />
-      <FindingCard v-for="{ finding, doctor: its, key } in findings.slice(0, shown)" :key="key" :level="level" :doctor="its" :finding="finding" @run="fixing = $event" />
+      <FindingCard v-for="{ finding, doctor: its, key } in findings.slice(0, shown)" :key="key" :level="level" :doctor="its" :finding="finding" :state="fixes.get(key)" @run="fixIt($event, key)" />
       <div v-if="findings.length > shown" class="row"><KeyButton keys="Alt+M" @press="shown += 100">More findings</KeyButton><span class="muted small">{{ shown }} of {{ findings.length }} shown</span></div>
       <p v-if="left && findings.length <= shown" class="muted">{{ left }} more: <TypedCommand :command="`--tenant ${level} doctor`" /> lists them all.</p>
       <template v-for="each in picked" :key="each.operation">

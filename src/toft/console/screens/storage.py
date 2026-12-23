@@ -134,8 +134,8 @@ def files(asked: Asked) -> Report:
 
 
 def doctor(asked: Asked) -> Report:
-    """What the last look found, and how it goes while it runs. `look` is None until the owner
-    asks for one."""
+    """What the last look found, and how it goes while it runs: a doctor that has not ended has
+    what it found the time before. `look` is None until the owner asks for one."""
     look = asked.looked()
     if look is None:
         return {"look": None}
@@ -145,7 +145,8 @@ def doctor(asked: Asked) -> Report:
         if said is None:
             taking = look.taking(name)
             doing = "waiting" if taking is None else "running"
-            said = {"state": doing, "issues": [], "more": 0, "seconds": round(taking or 0)}
+            old = {"issues": [], "more": 0, **look.before.get(name, {})}
+            said = {**old, "state": doing, "seconds": round(taking or 0)}
         doctors.append({"operation": name, "seconds": None, **said})
     return {"look": {"at": look.at, "going": look.going, "doctors": doctors}}
 

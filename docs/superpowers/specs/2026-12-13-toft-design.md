@@ -3172,6 +3172,9 @@ below.
 `storage.copy_in(scope, source, path=None, allow_classification=None, if_exists="fail",
 mode="copy", confirm=False, dry_run=False)`.
 
+- **Where it goes** *(Ticket 49:)* `path` is the target itself. One that ends in `/` is the folder to
+  put it in, under the source's own name: a file or a folder, a copy, a move or a dry run. The gate
+  and the names are tested on the whole path, as before.
 - **Names.** `if_exists` (`fail`, `overwrite`, `skip`) replaces `overwrite`, the vocabulary of
   every storage write; `--overwrite` on the CLI points at `--if-exists overwrite`. A folder with
   `overwrite` is merged (put back as it was if the merge fails); with `skip` its existing files

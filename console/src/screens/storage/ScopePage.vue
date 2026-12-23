@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One scope: what it is, its folders and files, and what its owner may do with it.
-import { computed, shallowRef, useTemplateRef } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, onBeforeUnmount, shallowRef } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -13,9 +13,9 @@ import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import CallBox from '../search/CallBox.vue'
-import type { Values } from '../search/form'
+import type { Started, Values } from '../search/form'
 import FolderList from './FolderList.vue'
-import { every, useCountAgain, whyFixed } from './scopes'
+import { countAgain, every, touch, touched, whyFixed } from './scopes'
 import ScopeSize from './ScopeSize.vue'
 import ScopeTags from './ScopeTags.vue'
 import type { OneScope } from './shapes'
@@ -24,21 +24,23 @@ import SizesNote from './SizesNote.vue'
 const props = defineProps<{ level: string; scope: string }>()
 const page = shallowRef<OneScope | null>(null)
 useKept('scope', page)
-const { failure, now } = usePoll<OneScope>({
+const { failure } = usePoll<OneScope>({
   ask: (signal) => get(inLevel(props.level, 'storage', 'scopes', props.scope), {}, signal),
   got: (answer) => { page.value = answer },
   every: () => every(page.value?.left ?? 0),
+  key: () => touched.value,
   own: 'failure',
 })
-const one = computed(() => page.value?.scope)
+/** None once it has gone: what was known of it offers nothing. */
+const one = computed(() => (failure.value?.code === 'SCOPE_NOT_FOUND' ? undefined : page.value?.scope))
 useTitle(() => one.value?.name)
 const fixed = computed(() => (one.value && page.value ? whyFixed(one.value, props.level, page.value.level) : null))
 const isTemp = computed(() => one.value?.kind === 'temp')
-const countAgain = useCountAgain(props.level, now)
 
-const folder = useTemplateRef('folder')
 /** The folder that shows, in the scope. */
 const { filters } = useFilters(['dir'] as const)
+/** Where something new goes: with / at its end, it is the folder to put it in. */
+const inFolder = computed(() => ({ path: filters.value.dir ? `${filters.value.dir}/` : '' }))
 const facts = computed(() => {
   const of = one.value
   if (!of) return []
@@ -51,8 +53,18 @@ const facts = computed(() => {
 
 const calling = shallowRef<{ operation: string; filled: Values } | null>(null)
 const call = (operation: string, more: Values = {}) => { calling.value = { operation, filled: { scope: one.value?.name ?? '', ...more } } }
-/** After a call: what there is now, and the size with it. */
-const changed = () => Promise.all([countAgain(props.scope), folder.value?.now()])
+const router = useRouter()
+let left = false
+onBeforeUnmount(() => { left = true })
+/** After a call, or its Undo: what there is now, and the size with it. The page of a scope that was
+ * trashed whole goes with it, and there is nothing to count. */
+async function changed(ended?: Started): Promise<void> {
+  const { trash_id: trashed, kind, scope } = ended?.report ?? {}
+  if (!(trashed && kind === 'scope' && scope === props.scope)) return countAgain(props.level, props.scope)
+  page.value = null // for a reader who comes back to it
+  if (!left) await router.push(pageIn(props.level, 'storage'))
+  touch()
+}
 </script>
 
 <template>
@@ -67,8 +79,8 @@ const changed = () => Promise.all([countAgain(props.scope), folder.value?.now()]
         <div class="row grow"><h1 class="mono">{{ visible(one.name) }}</h1><ScopeTags :scope="one" /></div>
         <template v-if="!fixed">
           <KeyButton keys="Alt+K" @press="call('storage.mark')">Mark…</KeyButton>
-          <KeyButton keys="Alt+I" @press="call('storage.copy_in', filters.dir ? { path: filters.dir } : {})">Copy in…</KeyButton>
-          <KeyButton keys="Alt+N" @press="call('storage.mkdir', { path: filters.dir ? `${filters.dir}/` : '' })">New folder…</KeyButton>
+          <KeyButton keys="Alt+I" @press="call('storage.copy_in', inFolder)">Copy in…</KeyButton>
+          <KeyButton keys="Alt+N" @press="call('storage.mkdir', inFolder)">New folder…</KeyButton>
           <KeyButton keys="Alt+X" look="danger" @press="call('storage.trash')">Trash scope…</KeyButton>
         </template>
       </div>
@@ -77,7 +89,7 @@ const changed = () => Promise.all([countAgain(props.scope), folder.value?.now()]
       <div class="cards">
         <section class="card double" aria-label="Folders and files">
           <p v-if="isTemp" class="muted">What is in a temp scope is its call’s own, and does not show.</p>
-          <FolderList v-else ref="folder" :level="level" :scope="scope" :name="one.name" :fixed="!!fixed" @trash="call('storage.trash', { path: $event })" />
+          <FolderList v-else :level="level" :scope="scope" :name="one.name" :fixed="!!fixed" @trash="call('storage.trash', { path: $event })" />
         </section>
         <section class="card" aria-label="Scope">
           <h2>Scope</h2>
@@ -85,7 +97,7 @@ const changed = () => Promise.all([countAgain(props.scope), folder.value?.now()]
             <dt>Size</dt><dd><ScopeSize :size="one" /></dd>
             <template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd>{{ value }}</dd></template>
           </dl>
-          <SizesNote :left="page?.left ?? 0" :at="one.sized_at" @again="countAgain(scope)" />
+          <SizesNote :left="page?.left ?? 0" :at="one.sized_at" @again="countAgain(level, scope)" />
         </section>
       </div>
     </template>
