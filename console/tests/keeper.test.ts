@@ -327,6 +327,59 @@ it('taking the other text keeps this one as a version', async () => {
   expect(server.text).toBe('theirs!')
 })
 
+it('and what is typed as the other one is asked for goes into that version too', async () => {
+  const keeper = open()
+  type(keeper, ' mine')
+  server.elsewhere('theirs')
+  await later(3000)
+  server.before = [async (path) => { if (path === AT) type(keeper, ' and more'); return undefined }]
+  await keeper.takeTheirs()
+  expect([text, server.text]).toEqual(['theirs', 'theirs'])
+  expect(server.versions).toContain('one mine and more')
+})
+
+it('each page writes under a name that no other has, kept nowhere', async () => {
+  const names = new Set<string>()
+  for (let page = 1; page <= 3; page += 1) {
+    const keeper = open()
+    type(keeper, `${page}`)
+    await later(2500)
+    names.add(server.of('/draft').at(-1)?.body.writer ?? '')
+    keeper.leave()
+    await later(5000)
+    expect(keepers.size).toBe(0)
+  }
+  expect([...names].map((name) => /^[0-9a-f-]{36}$/.test(name))).toEqual([true, true, true])
+  expect([window.localStorage.length, window.sessionStorage.length]).toEqual([0, 0])
+})
+
+it('takes no other text while its own is being kept', async () => {
+  const keeper = open()
+  let shows: boolean | undefined
+  type(keeper, ' mine')
+  server.before = [async () => undefined, async (path) => {
+    expect(path).toBe(`${AT}/save`)
+    shows = keeper.seen({ ...server.shown(), edit: 9, text: 'theirs' })
+    return undefined
+  }]
+  await keeper.keepVersion('named')
+  expect([shows, text]).toEqual([false, 'one mine'])
+  expect(keeper.seen({ ...server.shown(), edit: 9, text: 'theirs' })).toBe(true)
+  expect(text).toBe('theirs')
+})
+
+it('the browser is asked to stay by a page with a text, and by no other', async () => {
+  const listening = new Set<string>()
+  const [add, remove] = [window.addEventListener, window.removeEventListener]
+  vi.spyOn(window, 'addEventListener').mockImplementation((...given: Parameters<typeof add>) => { listening.add(given[0]); add.apply(window, given) })
+  vi.spyOn(window, 'removeEventListener').mockImplementation((...given: Parameters<typeof remove>) => { listening.delete(given[0]); remove.apply(window, given) })
+  const keeper = open()
+  expect([...listening]).toEqual(['beforeunload', 'pagehide'])
+  keeper.leave()
+  await later(100)
+  expect([...listening]).toEqual([]) // with one the browser keeps no page to come back to
+})
+
 it('what is typed on while the two wait for a choice is kept beside the other as well', async () => {
   const keeper = open()
   type(keeper, ' mine')

@@ -144,6 +144,7 @@ def test_a_console_that_stops_closes_its_session_and_goes_to_no_other_level(star
         goes_on.set()
     went(up.console)
     assert {s.level for s in up.opened} == {"personal"}
+    assert any(not c[2].get("dry_run") for c in up.calls) is not looks  # nor does it begin to delete
 
 
 def test_a_console_that_stops_waits_for_the_call_that_runs(start):

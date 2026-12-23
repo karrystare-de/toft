@@ -21,12 +21,13 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
-import { choicesOf, countIn, DATES, FACETS, questionOf, tagsOf } from './filters'
+import { choicesOf, countIn, DATES, FACETS, questionOf, scopeOf, tagsOf } from './filters'
 import { askCounts, BROKEN } from './ready'
 import SavedViews from './SavedViews.vue'
 import type { ArtifactCount, Found, Line } from './shapes'
 import TagChips from './TagChips.vue'
 import { useTags } from './tags'
+import TagsCell from './TagsCell.vue'
 import { COLUMNS, columnsOf, FILTERS } from './views'
 import { useWords } from './words'
 
@@ -77,13 +78,7 @@ usePoll({ // without a filter it is the same question
 })
 const total = computed(() => (counts.value.length ? countIn(counts.value, 'total') : null))
 const words = useWords(props.level)
-const scope = computed(() => {
-  if (!whole.value.length) return `The artifacts of ${name.value}.`
-  const says = (n: number, where: string) => `${n} artifact${n === 1 ? '' : 's'} ${where}`
-  if (!inTenant.value) return `${says(countIn(whole.value, 'level', 'tenant') + countIn(whole.value, 'level', 'personal'), 'in Personal')}. Every tenant sees them, read-only.`
-  const own = says(countIn(whole.value, 'level', 'tenant'), `in ${name.value}`)
-  return `${own}, plus ${countIn(whole.value, 'level', 'personal')} from Personal (read-only here).`
-})
+const scope = computed(() => scopeOf('artifact', whole.value, name.value, inTenant.value))
 
 const tags = useTags(
   () => filters.value.tags,
@@ -176,10 +171,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
                 <td v-for="column in columns" :key="column">
                   <template v-if="column === 'stage'"><StagePill v-if="line.stage" :stage="line.stage" /></template>
                   <template v-else-if="column === 'status'"><StatusPill :status="line.status" /></template>
-                  <div v-else-if="column === 'tags'" class="row tight">
-                    <span v-for="tag in tagsOf(line.tags).slice(0, 3)" :key="tag" class="tag">#{{ visible(tag) }}</span>
-                    <span v-if="tagsOf(line.tags).length > 3" class="muted small" :title="visible(line.tags)">+{{ tagsOf(line.tags).length - 3 }}</span>
-                  </div>
+                  <TagsCell v-else-if="column === 'tags'" :tags="tagsOf(line.tags)" />
                   <span v-else-if="column === 'updated_at' || column === 'created_at'" class="muted" :title="wholeMoment(line[column])">{{ ago(line[column]) }}</span>
                   <template v-else>{{ visible(String(line[column as keyof Line] ?? '')) || '–' }}</template>
                 </td>

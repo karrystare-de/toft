@@ -191,20 +191,21 @@ def _quietly(ask, *args: Any) -> None:
         return
 
 
-def test_a_call_that_hangs_as_the_console_stops_is_told(start):
+@pytest.mark.parametrize("left", [LEFT, {}], ids=["a text", "no text"])
+def test_a_call_that_hangs_as_the_console_stops_is_told_when_it_holds_a_text(start, left):
     goes_on, lost = threading.Event(), Lost()
 
-    def draft(session, **writing: Any):
+    def hangs(session, **writing: Any):
         goes_on.wait(30)
         return KEPT
 
-    up = start({"docs.draft": draft}, limits=Limits(close_s=0.2), tells=lost)
-    ask = threading.Thread(target=lambda: _quietly(up.browser.post, f"{AT}/left", LEFT))
+    up = start({"docs.draft": hangs, "docs.save": hangs}, limits=Limits(close_s=0.2), tells=lost)
+    ask = threading.Thread(target=lambda: _quietly(up.browser.post, f"{AT}/left", left))
     ask.start()
     try:
-        until(lambda: any(c[1] == "docs.draft" for c in up.calls))
+        until(lambda: any(c[1] in ("docs.draft", "docs.save") for c in up.calls))
         up.stop()
-        assert lost == [("acme", D, "CONSOLE_STOPPING")]
+        assert lost == ([("acme", D, "CONSOLE_STOPPING")] if left else [])
     finally:
         goes_on.set()
         ask.join(30)

@@ -7,11 +7,10 @@ be taken back."""
 
 from __future__ import annotations
 
-from toft.console.screens.base import Action, Asked, Report, Route
+from toft.console.screens.base import Action, Asked, Report, Route, limit_of, limited
 from toft.core.params import describe as params_of
 
 RUNS = 10  # runs an artifact's page shows
-MOST = 1000  # artifacts in one answer
 COUNTED = 100  # matches `matches` counts to
 SHARED = ("type", "kind", "tags", "level", "stage", "since", "before", "date")
 FILTERS = (*SHARED, "name", "exact", "text", "status", "unsorted", "broken")
@@ -23,16 +22,6 @@ def found(asked: Asked) -> Report:
     limit = limit_of(asked)
     rows = asked.read("artifacts.find", **{**asked.given, "wide": True, "limit": limit + 1})
     return limited("artifacts", rows, limit)
-
-
-def limited(key: str, rows: Report, limit: int) -> Report:
-    """The first `limit` of `rows`, which has one more when there are more."""
-    return {key: rows[key][:limit], "more": len(rows[key]) > limit}
-
-
-def limit_of(asked: Asked) -> int:
-    given = str(asked.given.get("limit", ""))
-    return min(int(given), MOST) if given.isascii() and given.isdecimal() and int(given) else 50
 
 
 def counts(asked: Asked) -> Report:

@@ -25,6 +25,8 @@ from toft.dispatch import OperationInfo
 
 type Report = dict[str, Any]
 
+MOST = 1000  # rows of a list in one answer
+
 
 @dataclass(frozen=True)
 class Place:
@@ -108,6 +110,17 @@ class Asked:
     def _report(self, result: ExecutionResult) -> Report:
         self.warnings += result.raise_for_error().warnings
         return dict(result.report)
+
+
+def limit_of(asked: Asked) -> int:
+    """How many rows the page shows of a list: its `limit`, 50 when it gives none."""
+    given = str(asked.given.get("limit", ""))
+    return min(int(given), MOST) if given.isascii() and given.isdecimal() and int(given) else 50
+
+
+def limited(key: str, rows: Report, limit: int) -> Report:
+    """The first `limit` of `rows`, which has one more when there are more."""
+    return {key: rows[key][:limit], "more": len(rows[key]) > limit}
 
 
 @dataclass

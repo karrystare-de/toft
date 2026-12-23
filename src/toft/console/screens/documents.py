@@ -16,8 +16,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from toft.console.screens.artifacts import limit_of, limited
-from toft.console.screens.base import Action, Asked, Report, Route
+from toft.console.screens.base import Action, Asked, Report, Route, limit_of, limited
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 

@@ -22,11 +22,12 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
-import { countIn } from '../artifacts/filters'
+import { countIn, scopeOf } from '../artifacts/filters'
 import { askCounts } from '../artifacts/ready'
 import type { ArtifactCount } from '../artifacts/shapes'
 import TagChips from '../artifacts/TagChips.vue'
 import { useTags } from '../artifacts/tags'
+import TagsCell from '../artifacts/TagsCell.vue'
 import { useDocumentChanges } from './changes'
 import NewDocument from './NewDocument.vue'
 import { type Found, type Line, titleOf } from './shapes'
@@ -82,13 +83,7 @@ const { now: count } = usePoll({
   every: () => 30_000,
 })
 const total = computed(() => (counts.value.length ? countIn(counts.value, 'total') : null))
-const scope = computed(() => {
-  if (!whole.value.length) return `The documents of ${name.value}.`
-  const says = (n: number, where: string) => `${n} document${n === 1 ? '' : 's'} ${where}`
-  const [own, personal] = [countIn(whole.value, 'level', 'tenant'), countIn(whole.value, 'level', 'personal')]
-  if (!inTenant.value) return `${says(own + personal, 'in Personal')}. Every tenant sees them, read-only.`
-  return `${says(own, `in ${name.value}`)}, plus ${personal} from Personal (read-only here).`
-})
+const scope = computed(() => scopeOf('document', whole.value, name.value, inTenant.value))
 
 /** The values of a filter, each with how many it leaves; with no counts, those there may be. */
 function choices(filter: 'kind' | 'stage' | 'level', all: string[], label?: (value: string) => string): Choice[] {
@@ -170,12 +165,7 @@ const restore = (line: Line) => change(line.id, ['restore'], () => ({ text: `“
                 </td>
                 <td>{{ visible(line.kind) }}</td>
                 <td><StagePill v-if="line.state" :stage="line.state" /></td>
-                <td>
-                  <div class="row tight">
-                    <span v-for="tag in line.tags.slice(0, 3)" :key="tag" class="tag">#{{ visible(tag) }}</span>
-                    <span v-if="line.tags.length > 3" class="muted small" :title="visible(line.tags.join(', '))">+{{ line.tags.length - 3 }}</span>
-                  </div>
-                </td>
+                <td><TagsCell :tags="line.tags" /></td>
                 <td>{{ line.links }}</td>
                 <td v-if="isTrash">
                   <span class="muted" :title="wholeMoment(line.restore_by)">{{ wholeMoment(line.restore_by).slice(0, 10) }}</span>

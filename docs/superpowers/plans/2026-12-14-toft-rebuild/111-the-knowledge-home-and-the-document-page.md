@@ -64,6 +64,9 @@ screen, 51 Documents
 - 2026-12-23: built. Settled on the way: a text that another one came before is a version named
   `Kept aside`, and its writer says which goes on; a page that closes asks to stay while a text is not
   kept; the editor is a shadow tree, so the content security policy stays as it is. What the mockups
-  show of tickets 52, 53, 54, 58, 61, 62 and 64 is theirs to add: `openEditor` takes extensions
-  (`more`), and the page's side panel takes tabs. The console's README says what of a text can't be
-  kept.
+  show of tickets 52, 53, 54, 58, 61, 62 and 64 is theirs to add: `openEditor`'s list of extensions,
+  and the tabs of the page's side panel. The console's README says what of a text can't be kept.
+- 2026-12-23: from the review. The console keeps what a closed page sent until it can be written, and
+  says so when it can't; a text kept aside is one change of the document (`docs.save` with `aside`);
+  only who writes is told of another's text. A document's page is in parts now: `acts.ts` has what is
+  done with a document, `MoreMenu.vue` the menu, `TrashNote.vue` and `SaveVersion.vue` theirs.

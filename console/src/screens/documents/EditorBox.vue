@@ -17,12 +17,11 @@ const open = ref(false)
 const place = shallowRef<Place | null>(null)
 useKept('place', place)
 let editor: Editor | undefined
-let gone = false
 
 onMounted(async () => {
   try {
     const { openEditor } = await import('../../editor/editor')
-    if (gone || !box.value) return
+    if (!box.value) return // its page was left meanwhile
     editor = openEditor({
       box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
       place: place.value ?? undefined, typed() { props.keeper.typed(); leftOut.value = editor?.leftOut() ?? null },
@@ -43,7 +42,6 @@ onMounted(async () => {
   if (props.first) editor?.focus()
 })
 onBeforeUnmount(() => {
-  gone = true
   props.keeper.leave()
   if (editor) place.value = editor.place()
   editor?.close()

@@ -17,7 +17,7 @@ import pytest
 
 from toft import modules
 from toft.console.screens import documents
-from toft.console.server import Limits, Room
+from toft.console.server import Limits, Room, _Handler
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
 from toft.session import Session, TenantCommands
@@ -208,6 +208,23 @@ def test_a_large_request_that_waits_too_long_is_told_to_come_again(start):
         assert (reply.status, reply.error["code"]) == (503, "CONSOLE_BUSY")
     until(lambda: up.console.large.held == 0 and up.console.large.waiting == 0)
     assert up.browser.ask("POST", f"{ACME}documents/{D}/draft", _draft("x" * 2 * mb)).status == 200
+
+
+def test_a_large_request_is_read_beside_the_loop(start, monkeypatch):
+    """So the others are answered while Python is not at the JSON itself."""
+    read_by, real_fields = [], _Handler._fields
+
+    def fields(self):
+        read_by.append(threading.current_thread().name)
+        return real_fields(self)
+
+    monkeypatch.setattr(_Handler, "_fields", fields)
+    up = start({"docs.draft": {"kept": True}})
+    for size in (10, 2 * 1024 * 1024):
+        assert (
+            up.browser.ask("POST", f"{ACME}documents/{D}/draft", _draft("x" * size)).status == 200
+        )
+    assert read_by[0] == "console-under-test" != read_by[1]
 
 
 def test_a_large_request_says_how_large_it_is(start):
@@ -475,6 +492,13 @@ def test_what_was_typed_last_in_a_long_text_is_kept_also_when_another_came_befor
     taken_out = [splice("one", 0, 1, "")]
     assert left(real, made["id"], pieces=taken_out)["kept"] == "none"  # nothing was typed
     assert len(versions(real, made["id"])) == 4
+
+
+def test_a_piece_goes_into_no_other_text_that_is_as_long(real):
+    made = new(real, text="theirs")
+    assert left(real, made["id"], pieces=[splice("mine..", 6, 6, " more")])["kept"] == "part"
+    assert show(real, made["id"])["text"] == "theirs"
+    assert versions(real, made["id"]) == ["theirs", " more", "theirs"]
 
 
 @pytest.mark.parametrize(

@@ -475,15 +475,10 @@ class _Handler(RequestHandler):
                 raise WRONG_METHOD
             return await self._start()
         level, route, named = self._route()
-        if not route.insists:
-            return await self._level(level, route, named)
         try:
             return await self._level(level, route, named)
-        except asyncio.CancelledError:  # the console ended before the call did
-            self.console.leaving.lose(level, named["id"], stopping())
-            raise
-        except Exception as exc:
-            if await self._insisted(level, route, named, exc):
+        except (Exception, asyncio.CancelledError) as exc:
+            if route.insists and await self._insisted(level, route, named, exc):
                 return {"kept": "later", "warnings": []}
             raise
 
@@ -512,13 +507,15 @@ class _Handler(RequestHandler):
         }
 
     async def _insisted(
-        self, level: str, route: Route, named: dict[str, str], failed: Exception
+        self, level: str, route: Route, named: dict[str, str], failed: BaseException
     ) -> bool:
         """Whether the console does this again without the page, as it failed. What it can't do
         is told, for the page is gone."""
-        leaving, why = self.console.leaving, failed
-        if not isinstance(why, HandlerError):
-            why = bug(failed)
+        leaving = self.console.leaving
+        if isinstance(failed, asyncio.CancelledError):  # the console ended before the call did
+            why = stopping()
+        else:
+            why = failed if isinstance(failed, HandlerError) else bug(failed)
         try:
             given = await self._given(route)
         except HandlerError:  # nobody can tell what it holds

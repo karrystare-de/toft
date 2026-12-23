@@ -1,8 +1,10 @@
 // The Knowledge home and the document page (screens 9 and 10), with the server's own answers.
 import { EditorView } from '@codemirror/view'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createApp } from 'vue'
 import { diffLines, MOST_LINES } from '../src/screens/documents/diff'
-import { keepers } from '../src/screens/documents/keeper'
+import EditorBox from '../src/screens/documents/EditorBox.vue'
+import { type Keeper, keepers } from '../src/screens/documents/keeper'
 import type { Document } from '../src/screens/documents/shapes'
 import { artifactOf, REAL } from './answers'
 import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
@@ -356,6 +358,45 @@ it('goes on with the same editor when its page is left and found again before al
   await later(6000)
   expect(editor(page)).toBe(same)
   expect([same.state.doc.toString().endsWith(' More. And on.'), now.text]).toEqual([true, `${TEXT} More. And on.`])
+})
+
+it('can be written in no more once it can’t be changed, and again when it can', async () => {
+  const page = await show()
+  const { state: { readOnly } } = editor(page)
+  now = { ...now, status: 'trashed', restore_by: '2027-01-21T14:00:00.000+00:00' } // by another page
+  await later(5500)
+  expect([readOnly, editor(page).state.readOnly]).toEqual([false, true])
+  expect(page.text).toContain('Read-only here')
+  await type(page, '!')
+  expect(editor(page).state.doc.toString()).not.toContain('!')
+  now = { ...now, status: 'active', restore_by: null }
+  await later(5500)
+  await type(page, '!')
+  await later(2500)
+  expect(now.text).toBe(`${TEXT}!`)
+})
+
+it('asks for a document no more once its page is left, also when something is undone', async () => {
+  const page = await show({ [`POST ${AT}/${ID}/archive`]: {}, [`POST ${AT}/${ID}/unarchive`]: {} })
+  await page.press('Alt+M')
+  await page.press('E')
+  await page.click(page.link('Knowledge base'))
+  const asked = page.of(ID).length
+  await page.press('Alt+Z')
+  await later(20_000)
+  expect(page.of(`${ID}/unarchive`, 'POST').length).toBe(1)
+  expect(page.of(ID).length).toBe(asked)
+})
+
+it('opens no editor on a page that was left before it came', async () => {
+  const box = document.createElement('div')
+  const keeper = { text: () => TEXT, attach: vi.fn(), leave: vi.fn() } as unknown as Keeper
+  const app = createApp(EditorBox, { keeper, title: 'T', readOnly: false, first: false })
+  app.mount(box)
+  app.unmount()
+  await import('../src/editor/editor')
+  await new Promise((ok) => { setTimeout(ok, 50) })
+  expect([vi.mocked(keeper.attach).mock.calls.length, vi.mocked(keeper.leave).mock.calls.length]).toEqual([0, 1])
 })
 
 /** What has the focus, as a person knows it. */

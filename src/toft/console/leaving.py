@@ -48,12 +48,13 @@ class Leaving:
         self._waiting: set[_Left] = set()
         self._lost: dict[tuple[str, str], Issue] = {}
         self._stopping = threading.Event()
+        self._closed = False
 
     def take(self, level: str, id_: str, keep: Keep, why: HandlerError) -> bool:
-        """Do `keep` until it succeeds, as it failed by `why`; False when that is for good, and
-        then it is lost."""
+        """Do `keep` until it succeeds, as it failed by `why`; False when that is for good, or
+        the console has stopped: then it is lost."""
         left = _Left(level, id_, keep, why)
-        if why.category not in FOR_NOW:
+        if why.category not in FOR_NOW or self._closed:
             self.lose(level, id_, why)
             return False
         # a daemon: a call that keeps it waiting never keeps the process
@@ -127,7 +128,7 @@ class Leaving:
         session that is still open is closed here, though its call runs (`Worker.closed`)."""
         self._stopping.set()
         with self._lock:
-            waiting = list(self._waiting)
+            self._closed, waiting = True, list(self._waiting)
         for left in waiting:
             assert left.thread is not None  # it has one before it waits
             left.thread.join(max(0.0, by - time.monotonic()))

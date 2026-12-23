@@ -183,6 +183,21 @@ def test_requests_still_there_when_the_console_stops_are_answered(start):
     assert [op for _, op, _ in up.calls] == ["runs.list"]
 
 
+def test_a_level_that_changed_its_status_gets_another_session_and_the_old_one_is_closed(start):
+    status = {"acme": "active"}
+
+    def tenants(session, **params):
+        return {"tenants": [{"name": n, "status": s} for n, s in status.items()]}
+
+    up = start(tenants=tenants)
+    assert up.browser.get(runs("acme")).status == 200
+    status["acme"] = "archived"
+    assert up.browser.get(runs("acme")).status == 200
+    assert up.browser.get(runs("acme")).status == 200
+    assert len(up.opened) == 2 and until(lambda: up.opened[0].closed)
+    assert not up.opened[1].closed
+
+
 def test_a_session_that_does_not_open_says_why_and_is_tried_again(start):
     tried = []
 
