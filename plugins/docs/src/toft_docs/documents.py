@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -31,7 +31,7 @@ from toft.core.personal import (
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
 from toft_docs import clock
-from toft_docs.catalog import DocsCatalog, DocumentRow
+from toft_docs.catalog import DocsCatalog, DocumentRow, Left
 from toft_docs.kinds import STAGE, Kind, kind_of
 from toft_docs.params import DOCUMENT, invalid
 
@@ -146,6 +146,17 @@ class Documents:
         self.context = context
         assert isinstance(context.tenant, TenantContext)  # every docs operation needs one
         self.tenant: TenantContext = context.tenant
+        self.left = Left()  # by the versions this call kept (`toft_docs.linking`)
+
+    @property
+    def repair(self) -> str:
+        """How to mend what is out of step in the level: an archived tenant takes no change, so
+        it is brought back before."""
+        if not self.tenant.archived:
+            return REPAIR
+        return (
+            f"Bring the tenant back first: toft tenant unarchive {self.tenant.name}. Then: {REPAIR}"
+        )
 
     # -- the catalog -------------------------------------------------------------------------
 
@@ -156,7 +167,9 @@ class Documents:
 
     def to_write(self) -> DocsCatalog:
         """The level's own catalog, made when it is missing. The caller closes it."""
-        return DocsCatalog.for_tenant(self.tenant)
+        catalog = DocsCatalog.for_tenant(self.tenant)
+        catalog.left = self.left
+        return catalog
 
     def row(self, id_: str, *, personal: bool = False) -> DocumentRow | None:
         catalog = self.catalog(personal=personal)
@@ -281,6 +294,17 @@ class Documents:
         rows = found.report["artifacts"]
         self.unsaid(*(own_id(r["name"]) for r in rows))
         return [{"id": own_id(r["id"]), "status": r["status"]} for r in rows]
+
+    def titles(self, ids: Collection[str]) -> dict[str, str]:
+        """The titles of the level's own documents with these ids."""
+        if not ids:
+            return {}
+        level = "tenant" if from_tenant(self.tenant) else "personal"
+        found = self.context.dispatch(
+            "artifacts.find", type=DOCUMENT, level=level, status="all", ids=list(ids), wide=True,
+            limit=len(ids),
+        )  # fmt: skip
+        return {str(one["id"]): str(one["name"]) for one in found.report["artifacts"]}
 
     def not_found(self, title: str, *, personal: bool) -> HandlerError:
         """DOCUMENT_NOT_FOUND, with the closest title there is: one that holds what was typed,

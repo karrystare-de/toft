@@ -25,6 +25,7 @@ from toft.dispatch.calls import own_temp
 from toft_docs import outside
 from toft_docs.base import DocsChange
 from toft_docs.documents import Documents
+from toft_docs.linking import after
 from toft_docs.params import DocParams
 from toft_docs.unsaved import Unsaved
 from toft_docs.writing import Cut, Text, cut, draft, saved
@@ -133,10 +134,13 @@ class Editing:
                     if exc.code != "DRAFT_STALE":
                         raise
                     mine = cut(catalog, self.id_, Text(text=text), None).version.version
-                    return (
-                        "Someone else changed the document meanwhile. What you saved is a version "
-                        f"after theirs: {compare(self.id_, mine)}."
-                    )
+                    row = None
+            if row is None:
+                after(self.documents)  # the call has failed for another reason: it says that one
+                return (
+                    "Someone else changed the document meanwhile. What you saved is a version "
+                    f"after theirs: {compare(self.id_, mine)}."
+                )
         except HandlerError as exc:
             return self.set_aside(exc)
         where = "the draft" if row.draft_at is not None else "what the document holds"
@@ -202,6 +206,7 @@ class Edit(DocsChange):
         warnings = temp.left
         if made.new:
             warnings += documents.tell(found.id)
+        warnings += after(documents)
         if made.new and meanwhile:
             warnings += (changed_meanwhile(found.id, made.version.version),)
         return Outcome(report=saved(found, made), warnings=warnings, artifacts=(found.id,))

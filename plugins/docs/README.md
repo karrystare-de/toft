@@ -28,6 +28,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.rename` | main | S1 | Give a document another title; its versions, tags and links stay with it. |
 | `docs.restore` | main | S1 | Bring a document back from the trash, its text and every version, within 30 days. |
 | `docs.save` | main | S1 | Keep a document's draft as a version, or a text, a file's or an earlier version's. |
+| `docs.search` | main | S0 | Search the text of the documents for words, the best match first, with snippets. |
 | `docs.set_fields` | main | S1 | Set the fields a document's kind has: a decision's status, an idea's or design's stage. |
 | `docs.set_kind` | main | S1 | Make a document another kind; its text stays, unless it is still the old template. |
 | `docs.settings` | main | S0 | What a page that edits a document goes by: when to ask for a version, how much it holds. |

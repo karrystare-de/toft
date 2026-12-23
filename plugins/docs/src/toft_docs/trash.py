@@ -19,6 +19,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange
+from toft_docs.catalog import DocsCatalog
 from toft_docs.documents import (
     RENAME,
     TRASH_DAYS,
@@ -30,6 +31,7 @@ from toft_docs.documents import (
     restore_by,
     taken,
 )
+from toft_docs.linking import after, linked_to
 from toft_docs.params import DocParams, GcParams, RestoreParams
 
 RESTORE_AS = "Bring it back under another title: toft docs restore {id} --as NEW-TITLE"
@@ -57,7 +59,8 @@ class Delete(DocsChange):
         if found.about["status"] == "active":
             documents.hide(found.id)
         report["restore_by"] = stamp(restore_by(at))
-        return Outcome(report=report, artifacts=(found.id,))
+        warnings = after(documents, found.title)
+        return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
 
 
 class Restore(DocsChange):
@@ -95,7 +98,8 @@ class Restore(DocsChange):
             "version": row.latest,
             "draft": row.draft_at is not None,
         }
-        return Outcome(report=report, artifacts=(back.id,))
+        warnings = after(documents, found.title, back.title)
+        return Outcome(report=report, warnings=warnings, artifacts=(back.id,))
 
     def bring_back(self, documents: Documents, found: Document, title: str | None) -> None:
         """Make its artifact active again, under `title` when one is given; one archived on
@@ -133,7 +137,8 @@ class Archive(DocsChange):
         if found.about["status"] != "archived":
             self.context.dispatch("artifacts.set_status", id=found.id, status="archived")
         report = {"id": found.id, "title": found.title, "status": "archived"}
-        return Outcome(report=report, artifacts=(found.id,))
+        warnings = after(documents, found.title)
+        return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
 
 
 class Unarchive(DocsChange):
@@ -164,7 +169,8 @@ class Unarchive(DocsChange):
         assert now is not None  # it was just changed
         documents.first_stage(now)
         report = {"id": found.id, "title": found.title, "status": "active"}
-        return Outcome(report=report, artifacts=(found.id,))
+        warnings = after(documents, found.title)
+        return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
 
 
 class Gc(DocsChange):
@@ -184,21 +190,33 @@ class Gc(DocsChange):
             return Outcome(report={"deleted": 0, "dry_run": dry_run})
         warnings: list[Issue] = []
         gone = 0
+        before = past_restoring()
+        naming_them: set[str] = set()
         with catalog:
-            before = past_restoring()
-            for id_ in catalog.trashed_before(before):
-                if not dry_run:
-                    if not catalog.was_trashed_before(id_, before):  # it is back meanwhile
-                        continue
-                    # its artifact first: with its text still here, this can be done again
-                    removed = self.context.dispatch("artifacts.remove", check=False, id=id_)
-                    if not removed.ok and removed.errors[0].code != "ARTIFACT_NOT_FOUND":
-                        warnings += removed.errors
-                        continue
-                    if not catalog.delete_trashed(id_, before):
-                        continue
-                gone += 1
+            try:
+                for id_ in catalog.trashed_before(before):
+                    linked = [] if dry_run else linked_to(documents, id_)
+                    if dry_run or self.is_deleted(catalog, id_, before, warnings):
+                        gone += 1
+                        naming_them.update(linked)
+            finally:
+                if gone and not dry_run:  # also when a Ctrl-C ends it
+                    catalog.forget_words()
+        warnings += after(documents, also=naming_them)  # its title names nothing now
         return Outcome(report={"deleted": gone, "dry_run": dry_run}, warnings=tuple(warnings))
+
+    def is_deleted(
+        self, catalog: DocsCatalog, id_: str, before: str, warnings: list[Issue]
+    ) -> bool:
+        """Delete one, if it was in the trash by `before`; whether it is gone now."""
+        if not catalog.was_trashed_before(id_, before):  # it is back meanwhile
+            return False
+        # its artifact first: with its text still here, this can be done again
+        removed = self.context.dispatch("artifacts.remove", check=False, id=id_)
+        if not removed.ok and removed.errors[0].code != "ARTIFACT_NOT_FOUND":
+            warnings += removed.errors
+            return False
+        return catalog.delete_trashed(id_, before)
 
 
 HANDLERS = (Delete, Restore, Archive, Unarchive, Gc)

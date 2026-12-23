@@ -25,8 +25,17 @@ from toft.dispatch import Outcome, Request
 from toft_docs import outside
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.catalog import DocsCatalog
-from toft_docs.documents import Document, Documents, checked_title, rename, restore_by
+from toft_docs.documents import (
+    REPAIR,
+    Document,
+    Documents,
+    checked_title,
+    rename,
+    restore_by,
+    taken,
+)
 from toft_docs.kinds import KINDS, STAGE, kind_named
+from toft_docs.linking import after
 from toft_docs.listing import LINE, listed
 from toft_docs.making import NewDocument, make
 from toft_docs.params import (
@@ -44,6 +53,7 @@ from toft_docs.params import (
     Writing,
     invalid,
 )
+from toft_docs.renaming import Done, Naming, begin, change_texts, naming, take_back, unfinished
 from toft_docs.writing import (
     VERSION,
     Text,
@@ -82,7 +92,8 @@ class New(DocsChange):
             description=p.description,
         )
         id_ = make(documents, new)
-        return Outcome(report=made(documents, id_), artifacts=(id_,))
+        report = made(documents, id_)
+        return Outcome(report=report, warnings=after(documents, new.title), artifacts=(id_,))
 
 
 class Add(DocsChange):
@@ -118,7 +129,8 @@ class Add(DocsChange):
             kept = () if left is None else (left,)
         report["moved"] = p.mode == "move" and not kept
         status = Status.PARTIAL if kept else Status.SUCCESS
-        return Outcome(status=status, report=report, errors=kept, artifacts=(id_,))
+        warnings = after(documents, title)
+        return Outcome(status, report, warnings=warnings, errors=kept, artifacts=(id_,))
 
 
 def stem(name: str) -> str:
@@ -178,12 +190,16 @@ class Show(DocsRead):
         with reading(documents, found) as catalog:
             row, version = found.whole, p.from_version
             text: str | None = None
+            renamed = False
             if p.unless_edit != row.edit:
                 now = catalog.current(found.id)
                 if now is None:  # deleted for good just now
                     raise documents.not_found("", personal=found.personal)
                 row = now.row
                 text = now.text if version is None else text_of(catalog, found, version)
+                if p.unless_edit is not None:
+                    since = catalog.renamed_since(found.id, p.unless_edit)
+                    renamed = 0 < len(since) == row.edit - p.unless_edit
             if version is None and row.draft_at is None:
                 version = row.latest
             count = catalog.count(found.id)
@@ -208,6 +224,7 @@ class Show(DocsRead):
             "draft": row.draft_at is not None,
             "draft_at": row.draft_at,
             "edit": row.edit,
+            "renamed": renamed,
             "text": text,
         }  # fmt: skip
         return Outcome(report=report)
@@ -358,7 +375,7 @@ class Draft(DocsChange):
         new = written(p, p.text, self.settings.max_text_bytes)
         with documents.to_write() as catalog:
             done = draft(catalog, id_, new)
-        report = {
+        report: Report = {
             "id": id_,
             "kept": done.kept,
             "edit": done.row.edit,
@@ -366,6 +383,8 @@ class Draft(DocsChange):
             "draft_at": done.row.draft_at,
             "latest": done.row.latest,
         }
+        if done.text is not None:
+            report["text"] = done.text
         return Outcome(report=report, warnings=() if done.kept else (not_kept(done.row),))
 
 
@@ -400,6 +419,7 @@ class Save(DocsChange):
                 new = None if text is None else written(p, text, most)
                 done = cut(catalog, found.id, new, name)
         warnings = documents.tell(found.id) if done.new else ()
+        warnings += after(documents)
         if done.kept is False:
             warnings += (not_kept(done.row),)
         return Outcome(report=saved(found, done), warnings=warnings, artifacts=(found.id,))
@@ -409,19 +429,68 @@ class Save(DocsChange):
 
 
 class Rename(DocsChange):
-    """Give a document another title; its versions, tags and links stay with it."""
+    """Give a document another title; its versions, tags and links stay with it.
+
+    Each document whose text names it in a [[link]] says the new title then, as a new version of
+    it; --dry-run lists them and changes nothing. One in the trash, and a tenant's that names a
+    personal document, keep the old title: it goes on naming the document until another has it."""
 
     name = "docs.rename"
     params_cls = RenameParams
-    history_keys = ("id",)
+    history_keys = ("id", "changed", "dry_run")
+    tables = {"documents": {"title": str, "links": int, "id": str}}
 
     def on_handle(self, request: Request[RenameParams]) -> Outcome:
         p, documents = request.params, self.documents
         title = documents.new_title(p.to, self.name, "to")
         found = documents.to_change(p.doc, self.name)
-        rename(documents, found.id, title, found.title)
-        report = {"id": found.id, "title": title, "was": found.title}
-        return Outcome(report=report, artifacts=(found.id,))
+        report: Report = {"id": found.id, "title": title, "was": found.title}
+        if p.dry_run:
+            refuse_taken(documents, found, title)
+            naming_it = naming(documents, found.id, found.title, title)
+            return Outcome(report=report | renamed_report(documents, naming_it, dry_run=True))
+        for one in unfinished(documents, found.id):  # its texts say an older title still
+            change_texts(documents, one.change)
+        naming_it = naming(documents, found.id, found.title, title)
+        change = begin(documents, found.id, title, naming_it)
+        try:
+            rename(documents, found.id, title, found.title)
+        except HandlerError:
+            take_back(documents, change)
+            raise
+        done = change_texts(documents, change)
+        warnings = after(documents, found.title, title, also=done.changed)
+        if done.why is not None:
+            warnings += (not_all_changed(done),)
+        changed = [one for one in naming_it if one.id in done.changed]
+        report |= renamed_report(documents, changed, dry_run=False)
+        return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
+
+
+def refuse_taken(documents: Documents, found: Document, title: str) -> None:
+    """What renaming it would refuse: DOCUMENT_EXISTS."""
+    others = [one for one in documents.with_title(title) if one["id"] != found.id]
+    if found.about["status"] == "active" and any(one["status"] == "active" for one in others):
+        raise taken(documents, title, "Pick another title.")
+
+
+def renamed_report(documents: Documents, them: list[Naming], *, dry_run: bool) -> Report:
+    titles = documents.titles([one.id for one in them])
+    documents.unsaid(*titles.values())
+    lines = [{"title": titles.get(one.id, ""), "links": one.links, "id": one.id} for one in them]
+    lines.sort(key=lambda line: (str(line["title"]).casefold(), line["id"]))
+    return {"changed": len(lines), "documents": lines, "dry_run": dry_run}
+
+
+def not_all_changed(done: Done) -> Issue:
+    assert done.why is not None  # something failed
+    return Issue(
+        "DOCUMENT_RENAME_UNFINISHED",
+        f"the document has its new title, but {done.failed} document(s) still say the old one: "
+        f"{done.why.message}",
+        f"Their links lead to it all the same. Change them: {REPAIR}",
+        done.why.category,
+    )
 
 
 class SetKind(DocsChange):
@@ -447,6 +516,7 @@ class SetKind(DocsChange):
                     if exc.code != "DRAFT_STALE":  # else someone wrote in it just now: it stays
                         raise
         self.context.dispatch("artifacts.update", id=found.id, kind=kind.name)
+        warnings = after(documents)
         now = documents.by_id(found.id)
         assert now is not None  # it was just changed
         documents.first_stage(now)
@@ -460,7 +530,7 @@ class SetKind(DocsChange):
             "new": done is not None and done.new,
             "edit": now.whole.edit,
         }
-        return Outcome(report=report, artifacts=(found.id,))
+        return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
 
 
 class SetFields(DocsChange):

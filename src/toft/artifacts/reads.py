@@ -269,15 +269,17 @@ def among(narrowed: Filter, ids: list[str]) -> Filter:
 
 def wide(levels: Levels, found: Found) -> Report:
     """What a wide list adds to an artifact's line."""
-    out = links_of(levels, found.ref, "out")
+    at = levels.where(found.ref)
+    assert at.catalog is not None  # its row was read from it
+    away = at.catalog.links_away(at.key)  # a document may link to a thousand that are here
     return {
         "kind": found.row.kind,
         "level": levels.level_of(found),
         "read_only": found.personal,
         "classification": found.row.classification,
         "module": found.row.module,
-        "links": len(out) + len(links_of(levels, found.ref, "in")),
-        "broken": any(is_broken(levels, seen.other) for seen in out),
+        "links": len(links_of(levels, found.ref, "both")),
+        "broken": any(is_broken(levels, as_seen(k.target, at.personal)) for k in away),
         "created_at": found.row.created_at,
         "updated_at": found.row.updated_at,
     }

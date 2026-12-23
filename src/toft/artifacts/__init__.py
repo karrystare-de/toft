@@ -9,6 +9,7 @@ from toft.artifacts.catalog import ArtifactCatalog
 from toft.artifacts.changes import HANDLERS as _CHANGES
 from toft.artifacts.doctor import Doctor
 from toft.artifacts.graph import HANDLERS as _GRAPH
+from toft.artifacts.mentions import HANDLERS as _MENTIONS
 from toft.artifacts.owners import HANDLERS as _OWNERS
 from toft.artifacts.reads import HANDLERS as _READS
 from toft.artifacts.search import HANDLERS as _SEARCH
@@ -20,7 +21,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import ModuleSpec, NameSource, Shortcut
 from toft.dispatch.fetch import LAKE_TABLE
 
-HANDLERS = (*_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_UNDO, *_VIEWS, Doctor)
+HANDLERS = (*_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_MENTIONS, *_UNDO, *_VIEWS, Doctor)
 
 # the field types @last fills: `artifact` (any artifact, by id), `scope` (a scope, project or
 # lake, by name), `project` (a project, by name), `profile` (a vault profile, by name),

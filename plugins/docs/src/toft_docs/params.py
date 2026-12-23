@@ -147,6 +147,53 @@ class ListParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class SearchParams(Params):
+    text: str = field(
+        metadata={
+            "help": "The words to look for in the text; each must be there, in any case and with "
+            "or without its accents. A word that starts with - goes after --: search -- -draft.",
+            "positional": True,
+            "unrecorded": True,
+        }
+    )
+    part: bool = field(
+        default=False,
+        metadata={"help": "The start of a word is enough, as while you type."},
+    )
+    kind: str | None = field(
+        default=None,
+        metadata={"help": "Only this kind.", "complete": KIND, "unrecorded": True},
+    )
+    tags: list[str] | None = field(
+        default=None,
+        metadata={
+            "help": "Only those with each of these tags, or one nested under it.",
+            "unrecorded": True,
+        },
+    )
+    level: Literal["tenant", "personal"] | None = field(
+        default=None,
+        metadata={"help": "Only this level's (default: from a tenant, personal's too)."},
+    )
+    stage: StageName | None = field(
+        default=None, metadata={"help": "Only ideas and designs at this stage."}
+    )
+    since: str | None = field(
+        default=None,
+        metadata={"help": "Only those changed (--date created: made) since an age (2d) or a time."},
+    )
+    before: str | None = field(
+        default=None,
+        metadata={"help": "Only those changed (--date created: made) before an age or a time."},
+    )
+    date: Literal["updated", "created"] | None = field(
+        default=None,
+        metadata={"help": "The date --since and --before compare: updated (default) or created."},
+    )
+    limit: int = field(default=20, metadata={"help": "At most this many (default 20)."})
+
+
+@dataclass(frozen=True, kw_only=True)
 class ShowParams(DocParams):
     from_version: int | None = field(
         default=None,
@@ -290,6 +337,10 @@ class SaveParams(DocParams, Writing):
 @dataclass(frozen=True, kw_only=True)
 class RenameParams(DocParams):
     to: str = _title(help=f"The new title. {TITLE_HELP}")
+    dry_run: bool = field(
+        default=False,
+        metadata={"help": "List the documents whose text would say the new title; change nothing."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

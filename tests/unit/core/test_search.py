@@ -203,3 +203,16 @@ def test_a_snippet_of_a_text_full_of_the_word_is_short_and_quick():
         found = snippet_of(text, ["a", "a b", "é"])
         assert found is None or len(found) < 600
     assert time.perf_counter() - start < 10  # FTS5's own snippet: minutes
+
+
+def test_a_snippet_marks_the_start_of_a_word_while_it_is_typed():
+    assert snippet_of("the reload of Orders_daily", ["ord"], starts=True) == (
+        "the reload of **Orders**_daily"
+    )
+    assert snippet_of("reorder", ["ord"], starts=True) is None  # not the middle of one
+    assert snippet_of("orders ord", ["ord"]) == "orders **ord**"
+
+
+def test_a_mark_the_text_has_itself_is_not_taken_for_a_match():
+    text = "**All** orders of **one** day"
+    assert snippet_of(text, ["orders"]) == "All **orders** of one day"

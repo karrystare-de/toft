@@ -169,7 +169,8 @@ class Update(ArtifactsHandler):
 
 
 class Rename(ArtifactsHandler):
-    """Rename an artifact (its module only)."""
+    """Rename an artifact (its module only). A [[link]] to the name it had goes on naming it,
+    until another artifact has that name."""
 
     name = "artifacts.rename"
     params_cls = RenameParams
@@ -189,6 +190,8 @@ class Rename(ArtifactsHandler):
                 )
             name = fields.name(p.name)
             change(cat, row, name=name)
+            if fields.name_key(name) != row.name_key:
+                cat.had_name(row.id, row.name_key)
         return {"id": row.id, "from": row.name, "to": name}
 
 
