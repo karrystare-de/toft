@@ -11,12 +11,13 @@ import io
 import json
 import os
 import sys
+from dataclasses import dataclass, field
 
 import pytest
 
 from toft import modules
 from toft.cli.complete import LazyRunner, NameFinder
-from toft.cli.prompts import ask_missing
+from toft.cli.prompts import ask_missing, read_stdin
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params, describe
@@ -200,6 +201,41 @@ def test_a_piped_secret_that_is_not_utf_8_is_refused_never_shown(acme, run, no_t
     error = json.loads(out)["errors"][0]
     assert code == 2 and error["code"] == "STDIN_NOT_UTF8" and "`--password`" in error["message"]
     assert "UTF-8" in error["hint"] and "S3CRET" not in out + err
+
+
+@dataclass(frozen=True, kw_only=True)
+class TextParams(Params):
+    token: str | None = field(default=None, metadata={"help": "T.", "secret": True})
+    text: str | None = field(default=None, metadata={"help": "T.", "piped": True})
+    note: str | None = field(default=None, metadata={"help": "N.", "piped": True})
+    name: str | None = field(default=None, metadata={"help": "N."})
+
+
+def test_a_text_marked_piped_is_all_of_stdin_exactly(monkeypatch):
+    fields = describe(TextParams)
+    text = "a\u00e9\U0001f600\r\n\ttab  \n\n\0no end"
+    for data in (text.encode(), b"\xef\xbb\xbf" + text.encode()):
+        monkeypatch.setattr(sys, "stdin", piped(data))
+        assert read_stdin({"text": "-", "name": "-"}, fields) == {"text": text, "name": "-"}
+    monkeypatch.setattr(sys, "stdin", piped(b""))
+    assert read_stdin({"text": "-"}, fields) == {"text": ""}  # an empty text is one
+
+
+@pytest.mark.parametrize(
+    ("data", "raw", "code"),
+    [
+        (b"caf\xe9", {"text": "-"}, "STDIN_NOT_UTF8"),
+        (b"x" * 11, {"text": "-"}, "STDIN_TOO_LONG"),
+        (b"one\n", {"text": "-", "note": "-"}, "STDIN_USED"),
+        (b"one\n", {"token": "-", "text": "-"}, "STDIN_USED"),
+    ],
+)
+def test_a_piped_text_stdin_cannot_give_is_refused(monkeypatch, data, raw, code):
+    monkeypatch.setattr(sys, "stdin", piped(data))
+    monkeypatch.setattr("toft.cli.prompts.MAX_TEXT_BYTES", 10)
+    with pytest.raises(HandlerError) as refused:
+        read_stdin(raw, describe(TextParams))
+    assert refused.value.code == code and refused.value.hint
 
 
 KEY = "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\nBBBB\n-----END OPENSSH PRIVATE KEY-----\n"

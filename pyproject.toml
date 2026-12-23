@@ -22,6 +22,7 @@ main = [
     "openpyxl>=3.1,<4",  # files writes Excel workbooks in main (ADR 0006)
     "toft-dataset>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-db>=0.1",
+    "toft-docs>=0.1",
     "toft-files>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-httpapi>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-lookups>=0.1",
@@ -40,6 +41,7 @@ notebook = [
 [tool.uv.sources]
 toft-dataset = { workspace = true }
 toft-db = { workspace = true }
+toft-docs = { workspace = true }
 toft-files = { workspace = true }
 toft-httpapi = { workspace = true }
 toft-lookups = { workspace = true }

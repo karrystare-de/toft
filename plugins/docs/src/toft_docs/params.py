@@ -1,0 +1,315 @@
+"""Params of the docs operations (light: no driver).
+
+A document's title, like its text, is the owner's: run history keeps the length of either, never
+the words (`unrecorded`). Nor a kind or a field as it was typed, which may be a title given in the
+wrong place: the report has the one that was taken."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
+from toft.core.scoped_paths import Outside, OutsidePath
+from toft_docs.kinds import NOTE, StageName
+
+DOCUMENT = "document"  # the `complete` type of a document: `artifacts.names` lists the titles
+KIND = "document_kind"  # and of a kind: `docs.kinds` lists them
+LISTED = 100
+
+DOC: dict[str, Any] = {
+    "help": "A document: its title in any case, its id, or @last. From a tenant, personal:TITLE "
+    "is one of personal's, to read.",
+    "positional": True,
+    "complete": DOCUMENT,
+    "unrecorded": True,
+}
+TITLE_HELP = "Its title: one line, that of no other document here that is not archived."
+KIND_HELP = "What kind of document it is (docs kinds lists them); its template starts the text."
+TEXT_HELP = "Its text in Markdown, kept exactly as given."
+
+
+def invalid(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
+
+
+def _doc() -> Any:
+    return field(metadata=DOC)
+
+
+def _title(*, help: str = TITLE_HELP) -> Any:
+    return field(metadata={"help": help, "positional": True, "unrecorded": True})
+
+
+def _kind(help: str) -> Any:
+    metadata = {"help": help, "complete": KIND, "unrecorded": True}
+    return field(default=NOTE, metadata=metadata)
+
+
+def _tags() -> Any:
+    return field(
+        default=None,
+        metadata={
+            "help": "Tags, comma-separated or one a flag; nest one with / (oracle/scn).",
+            "unrecorded": True,
+        },
+    )
+
+
+def _description() -> Any:
+    return field(default=None, metadata={"help": "What it is about.", "unrecorded": True})
+
+
+@dataclass(frozen=True, kw_only=True)
+class DocParams(Params):
+    doc: str = _doc()
+
+
+@dataclass(frozen=True, kw_only=True)
+class NewParams(Params):
+    title: str = _title()
+    kind: str = _kind(KIND_HELP)
+    text: str | None = field(
+        default=None,
+        metadata={
+            "help": f"{TEXT_HELP} Without it, the kind's template.",
+            "unrecorded": True,
+            "piped": True,
+        },
+    )
+    tags: list[str] | None = _tags()
+    description: str | None = _description()
+
+
+@dataclass(frozen=True, kw_only=True)
+class AddParams(Params):
+    file: OutsidePath = field(
+        metadata={
+            "help": "A UTF-8 text file outside toft. It stays where it is, unless --mode move.",
+            "positional": True,
+            "unrecorded": True,  # its name is the title
+            "outside": Outside(write=True),  # a move removes it, nothing else changes it
+        }
+    )
+    title: str | None = field(
+        default=None,
+        metadata={"help": f"{TITLE_HELP} Default: the file's name.", "unrecorded": True},
+    )
+    kind: str = _kind("What kind of document it is (docs kinds lists them).")
+    tags: list[str] | None = _tags()
+    description: str | None = _description()
+    mode: Literal["copy", "move"] = field(
+        default="copy",
+        metadata={
+            "help": "copy leaves the file as it is; move deletes it once its text is kept.",
+            "asks_first": {"move": "The file is deleted once its text is kept."},
+        },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ListParams(Params):
+    kind: str | None = field(default=None, metadata={"help": "Only this kind.", "complete": KIND})
+    title: str | None = field(
+        default=None, metadata={"help": "Part of the title, any case.", "unrecorded": True}
+    )
+    tags: list[str] | None = field(
+        default=None,
+        metadata={
+            "help": "Only those with each of these tags, or one nested under it.",
+            "unrecorded": True,
+        },
+    )
+    stage: StageName | None = field(
+        default=None, metadata={"help": "Only ideas and designs at this stage."}
+    )
+    status: Literal["active", "archived", "superseded", "trashed", "all"] = field(
+        default="active",
+        metadata={
+            "help": "Only this status (default active); all has every one but those in the trash."
+        },
+    )
+    level: Literal["tenant", "personal"] | None = field(
+        default=None,
+        metadata={"help": "Only this level's (default: from a tenant, personal's too)."},
+    )
+    sort: Literal["updated", "title"] = field(
+        default="updated", metadata={"help": "The last changed first (default), or by title."}
+    )
+    limit: int = field(default=LISTED, metadata={"help": f"At most this many (default {LISTED})."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class ShowParams(DocParams):
+    from_version: int | None = field(
+        default=None,
+        metadata={"help": "The text of version N (default: the draft, or the last version)."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class VersionsParams(DocParams):
+    limit: int = field(
+        default=LISTED,
+        metadata={"help": f"At most this many (default {LISTED})."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class DiffParams(DocParams):
+    a: int | None = field(
+        default=None,
+        metadata={
+            "help": "The older version (default: the one before b).",
+            "positional": True,
+        },
+    )
+    b: int | None = field(
+        default=None,
+        metadata={
+            "help": "The newer version (default: the last).",
+            "positional": True,
+        },
+    )
+    context: int = field(
+        default=3, metadata={"help": "Unchanged lines around each change (default 3; 0 for none)."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class Writing(Params):
+    """What a text that is written says of where it comes from, so an older one never takes a
+    newer one's place (`toft_docs.writing`)."""
+
+    base: int | None = field(
+        default=None,
+        metadata={
+            "help": "The `edit` the text was made from, as show, draft and save give it: a "
+            "document edited since then is not changed (DRAFT_STALE)."
+        },
+    )
+    writer: str | None = field(
+        default=None,
+        metadata={"help": "A name the page or program that writes gives itself, new each time."},
+    )
+    number: int | None = field(
+        default=None,
+        metadata={
+            "help": "Which of its writer's texts this is, each one higher than the last: one "
+            "that comes late changes nothing."
+        },
+    )
+
+    def __post_init__(self) -> None:
+        if (self.writer is None) != (self.number is None):
+            raise invalid(
+                "`writer` and `number` go together",
+                "Pass both, or neither: number counts the writer's own texts.",
+            )
+        if self.writer is not None and not 0 < len(self.writer) <= 100:
+            raise invalid("`writer` must be 1-100 characters", "Pass a random id, a UUID say.")
+
+
+@dataclass(frozen=True, kw_only=True)
+class DraftParams(Writing):
+    id: str = field(
+        metadata={"help": "The document's id, as list and show give it.", "positional": True}
+    )
+    text: str = field(metadata={"help": TEXT_HELP, "unrecorded": True, "piped": True})
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.base is None:
+            raise invalid(
+                "`base` is missing: which edit the text was made from",
+                "Pass the `edit` that toft docs show gives with the text.",
+            )
+
+
+@dataclass(frozen=True, kw_only=True)
+class SaveParams(DocParams, Writing):
+    name: str | None = field(
+        default=None,
+        metadata={"help": "A name for the version, to find it by.", "unrecorded": True},
+    )
+    text: str | None = field(
+        default=None,
+        metadata={
+            "help": f"{TEXT_HELP} Without it (nor --file, nor --from-version), the draft is kept.",
+            "unrecorded": True,
+            "piped": True,
+        },
+    )
+    file: OutsidePath | None = field(
+        default=None,
+        metadata={
+            "help": "A UTF-8 text file outside toft with the text.",
+            "unrecorded": True,
+            "outside": Outside(),
+        },
+    )
+    from_version: int | None = field(
+        default=None, metadata={"help": "Make the text of version N the last one again."}
+    )
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if sum(given is not None for given in (self.text, self.file, self.from_version)) > 1:
+            raise invalid(
+                "`text`, `file` and `from_version` each give the text", "Pass one of them, or none."
+            )
+
+
+@dataclass(frozen=True, kw_only=True)
+class RenameParams(DocParams):
+    to: str = _title(help=f"The new title. {TITLE_HELP}")
+
+
+@dataclass(frozen=True, kw_only=True)
+class KindParams(DocParams):
+    kind: str = field(
+        metadata={
+            "help": "The new kind (docs kinds lists them). A text that is still the old kind's "
+            "template becomes the new one's; any other stays as it is.",
+            "positional": True,
+            "complete": KIND,
+            "unrecorded": True,
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class FieldsParams(DocParams):
+    fields: Mapping[str, str] = field(
+        metadata={
+            "help": "The fields to set, each a value it takes (docs kinds lists both): "
+            "status=accepted for a decision, stage=building for an idea or a design.",
+            "unrecorded": True,
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class RestoreParams(DocParams):
+    doc: str = field(metadata={**DOC, "help": "A document in the trash: its id or its title."})
+    as_: str | None = field(
+        default=None,
+        metadata={"help": "Bring it back under this title.", "unrecorded": True},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class GcParams(Params):
+    dry_run: bool = field(
+        default=False, metadata={"help": "Say how many would go, and delete none."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class DoctorParams(Params):
+    repair: bool = field(
+        default=False,
+        metadata={"help": "Fix what is found; without it, only list it and how to fix it."},
+    )

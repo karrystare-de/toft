@@ -1,0 +1,235 @@
+"""Writing a document's text: its draft, and the version cut from it.
+
+**Nothing typed is lost, and nothing replaced unnoticed.** A caller that writes says what its text
+was made from (`base`, the document's `edit` it last saw) and, when it sends several, which of its
+own texts this is (`writer`, a name it gives itself, and `number`, higher each time):
+
+- the text of the writer that wrote last, with a higher number, takes the place of its own older
+  one, whatever its `base`: a page needs no answer to the last draft before it sends the next;
+- one with a number no higher than its writer's last is *late*: it is dropped, and the answer says
+  so (`kept`: whether the document has exactly that text);
+- any other text must have been made from the current one, or be the same as it; else it is
+  refused as DRAFT_STALE, and nothing changes. Someone else wrote meanwhile: a page shows both.
+
+A cut takes the current text as it is when it is made, so a draft that arrives at the same moment is
+in that version or in the draft after it, whole."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from itertools import pairwise
+
+from toft.core.ages import stamp
+from toft.core.diff import text_diff
+from toft.core.errors import ErrorCategory, HandlerError
+from toft_docs import clock
+from toft_docs.catalog import DocsCatalog, DocumentRow, VersionRow, size
+from toft_docs.documents import trashed_error
+from toft_docs.params import invalid
+
+NAME_MAX = 100
+TRIES = 3  # times a cut counts the changed lines before it does so with the catalog locked
+
+
+@dataclass(frozen=True, kw_only=True)
+class Text:
+    """A text to write, and where it comes from (all None: a person's own command, which
+    writes over whatever is there; `write_version` keeps an unseen draft first)."""
+
+    text: str
+    base: int | None = None
+    writer: str | None = None
+    number: int | None = None
+
+    @property
+    def unconditional(self) -> bool:
+        return self.base is None and self.writer is None
+
+    def follows(self, row: DocumentRow) -> bool:
+        """Whether its writer wrote the current text too."""
+        return self.writer is not None and self.writer == row.writer
+
+    def late(self, row: DocumentRow) -> bool:
+        """Whether its writer wrote a later text already."""
+        if not self.follows(row):
+            return False
+        assert self.number is not None and row.number is not None  # a writer counts its texts
+        return self.number <= row.number
+
+
+@dataclass(frozen=True)
+class Written:
+    """What a write did: whether the document has the text now, and its row after it."""
+
+    kept: bool
+    row: DocumentRow
+
+
+@dataclass(frozen=True)
+class Cut:
+    """What a cut did: the document's last version after it, whether it is a new one, the
+    document's row, whether the text given was kept (None: none was given), the version an
+    unseen draft was kept as first, and the name the version had before."""
+
+    version: VersionRow
+    new: bool
+    row: DocumentRow
+    kept: bool | None = None
+    draft_kept_as: int | None = None
+    was_named: str | None = None
+
+
+def checked_text(text: str, most: int) -> str:
+    """The text, exactly as given: TEXT_TOO_LARGE over `most` bytes, and INVALID_PARAMS for half
+    of a surrogate pair, which no UTF-8 can hold."""
+    try:
+        length = size(text)
+    except UnicodeEncodeError:
+        raise invalid(
+            "the text holds half of a character (a lone surrogate), which UTF-8 can't keep",
+            "Pass the text as it was typed, not cut in the middle of an emoji.",
+        ) from None
+    if length > most:
+        raise too_large(most)
+    return text
+
+
+def too_large(most: int) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "TEXT_TOO_LARGE",
+        f"the text is over {most:,} bytes",
+        "Split it into several documents, or raise the module's max_text_bytes: "
+        "toft.init(docs=DocsConfig(max_text_bytes=...)).",
+    )
+
+
+def checked_name(name: str) -> str:
+    """A version's name: one line of printable characters."""
+    name = name.strip()
+    if not 0 < len(name) <= NAME_MAX or not name.isprintable():
+        raise invalid(
+            f"a version's name is one line of 1-{NAME_MAX} characters",
+            'Pass a short one: --name "before the review"',
+        )
+    return name
+
+
+def found(cat: DocsCatalog, id_: str) -> DocumentRow:
+    """The document to write, looked at again with the catalog locked."""
+    row = cat.document(id_)
+    if row is None:
+        raise HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "DOCUMENT_NOT_FOUND",
+            "no document has that id",
+            "Pass the `id` toft docs list or show gives (toft docs doctor finds one made only "
+            "halfway).",
+        )
+    if row.trashed_at is not None:
+        raise trashed_error(id_)
+    return row
+
+
+def write(cat: DocsCatalog, id_: str, new: Text) -> Written:
+    """Make `new` the document's current text, by the rules above. Run it in a transaction."""
+    row = found(cat, id_)
+    current = cat.current(row)
+    same = new.text == current
+    mine = new.follows(row)
+    if new.late(row):
+        return Written(same, row)
+    if not (mine or same or new.unconditional or new.base == row.edit):
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "DRAFT_STALE",
+            "the document was changed since the text was made, so it was not written over",
+            f"Nothing is lost: see what it holds now (toft docs show {id_}), put the two "
+            f"together, and send that with --base {row.edit}.",
+        )
+    if same:
+        if mine:  # its number counts, so an older one of its texts that comes later is late
+            cat.written(id_, row.edit, new.writer, new.number)
+    else:
+        if new.text == cat.text(id_, row.latest):
+            cat.drop_draft(id_)
+        else:
+            cat.put_draft(id_, new.text, stamp(clock.now()))
+        cat.written(id_, row.edit + 1, new.writer, new.number)
+    return Written(True, found(cat, id_))
+
+
+def draft(cat: DocsCatalog, id_: str, new: Text) -> Written:
+    with cat.transaction():
+        return write(cat, id_, new)
+
+
+def cut(cat: DocsCatalog, id_: str, new: Text | None, name: str | None) -> Cut:
+    """Keep the document's current text (`new` first, when it is given) as a version, with
+    `name`; or, when it is the last version's text, only name that one.
+
+    The lines that changed are counted before the catalog is locked, as a long text takes
+    seconds, and again when someone wrote meanwhile."""
+    for tries in range(TRIES + 1):
+        row = found(cat, id_)
+        before = cat.text(id_, row.latest)
+        current = cat.current(row)
+        assert before is not None  # a document has its versions
+        texts = [before, current]
+        if new is not None and not new.late(row):
+            texts = [before, current, new.text] if new.unconditional else [before, new.text]
+        steps = pairwise(texts) if tries < TRIES else ()
+        counted = {(a, b): _changed(a, b) for a, b in steps if a != b}
+        with cat.transaction():
+            again = found(cat, id_)
+            if tries < TRIES and (again.edit, again.latest) != (row.edit, row.latest):
+                continue
+            return _cut(cat, id_, new, name, counted)
+    raise AssertionError("the last try always cuts")
+
+
+def _changed(a: str, b: str) -> tuple[int, int]:
+    diff = text_diff(a, b, before="", after="", context=0)
+    return diff.added, diff.removed
+
+
+def _cut(
+    cat: DocsCatalog,
+    id_: str,
+    new: Text | None,
+    name: str | None,
+    counted: dict[tuple[str, str], tuple[int, int]],
+) -> Cut:
+    """`cut`, with the catalog locked."""
+
+    def add(text: str, name: str | None) -> bool:
+        """Keep `text` as the last version, unless it is."""
+        row = found(cat, id_)
+        last = cat.text(id_, row.latest)
+        assert last is not None  # a document has its versions
+        if text == last:
+            return False
+        changed = counted.get((last, text)) or _changed(last, text)
+        cat.add_version(id_, row.latest + 1, text, stamp(clock.now()), name, changed)
+        return True
+
+    kept: bool | None = None
+    draft_kept_as = None
+    if new is not None:
+        row = found(cat, id_)
+        current = cat.current(row)
+        if new.unconditional and new.text != current and add(current, None):
+            draft_kept_as = row.latest + 1  # nobody saw it: it is not lost
+        kept = write(cat, id_, new).kept
+    made = add(cat.current(found(cat, id_)), name)
+    cat.drop_draft(id_)
+    row = found(cat, id_)
+    version = cat.version(id_, row.latest)
+    assert version is not None  # it is the last one
+    was = None
+    if name is not None and not made and version.name != name:
+        was = version.name
+        cat.name_version(id_, row.latest, name)
+        version = cat.version(id_, row.latest)
+        assert version is not None
+    return Cut(version, made, row, kept, draft_kept_as, was)

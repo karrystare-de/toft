@@ -1,0 +1,101 @@
+"""A text file from outside toft: read whole, as the UTF-8 it must be, and deleted only when a
+move asked for it, once the document is known to hold what the file does."""
+
+from __future__ import annotations
+
+import codecs
+from dataclasses import dataclass
+
+from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.scoped_paths import OutsidePath
+from toft_docs.writing import too_large
+
+
+@dataclass(frozen=True)
+class FileText:
+    """What was read of a file: its text, without the byte order mark a Windows editor starts
+    UTF-8 with, and its bytes."""
+
+    text: str
+    data: bytes
+
+
+def read(file: OutsidePath, most: int) -> FileText:
+    """The file's text, at most `most` bytes. FILE_NOT_UTF8 for another encoding: read as UTF-8,
+    or as a guess, it would be kept as another text."""
+    try:
+        if not file.is_file():
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "FILE_NOT_FOUND",
+                "`file` names no file",
+                "Check the path; a relative one is taken from the folder you run toft in.",
+            )
+        data = _bytes(file, most)
+    except OSError as exc:  # its text names the file, and so the title: its type only
+        raise HandlerError(
+            ErrorCategory.RESOURCE,
+            "FILE_NOT_READ",
+            f"could not read `file` ({type(exc).__name__})",
+            "Check that you can read it: a file another program holds open can refuse it.",
+        ) from None
+    body = data.removeprefix(codecs.BOM_UTF8)
+    if len(body) > most:
+        raise too_large(most)
+    try:
+        text = body.decode("utf-8")
+    except UnicodeDecodeError:
+        text = None
+    if text is None or "\0" in text:  # UTF-16 without its mark is UTF-8 with NULs
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "FILE_NOT_UTF8",
+            "`file` is no UTF-8 text",
+            "Save it as UTF-8 and run this again: an editor's Save As asks for the encoding, and "
+            "Windows PowerShell's `>` writes another one (Set-Content -Encoding utf8 is right).",
+        )
+    return FileText(text, data)
+
+
+def _bytes(file: OutsidePath, most: int) -> bytes:
+    with file.open("rb") as opened:
+        return opened.read(most + len(codecs.BOM_UTF8) + 1)
+
+
+def refuse_link(file: OutsidePath) -> None:
+    """MOVE_SOURCE_HAS_LINKS: deleting a link would leave the file it leads to, and say it moved."""
+    if file.is_link():
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "MOVE_SOURCE_HAS_LINKS",
+            "`file` is a link, so moving it would leave the file it leads to",
+            "Pass the file itself, or leave out --mode move to add a copy.",
+        )
+
+
+def delete(file: OutsidePath, was: FileText, held: str | None, most: int) -> Issue | None:
+    """Delete a moved file, when the document holds its text (`held`, read back from the
+    catalog) and the file still has the bytes that were read; else leave it, and say why."""
+    try:
+        if held != was.text:
+            why = "the document does not hold its text"
+        elif _bytes(file, most) != was.data:
+            why = "it changed after it was read"
+        else:
+            unlink(file)
+            return None
+    except (OSError, HandlerError) as exc:
+        name = exc.code if isinstance(exc, HandlerError) else type(exc).__name__
+        why = f"it could not be deleted ({name}: in use, or read-only)"
+    return Issue(
+        "ORIGINAL_KEPT",
+        f"the document is made, but the file is still where it was: {why}",
+        "Compare the two, then delete the file yourself.",
+        ErrorCategory.CONFLICT,
+    )
+
+
+def unlink(file: OutsidePath) -> None:
+    """Delete it (a seam: tests make it fail)."""
+    file.unlink()

@@ -1,0 +1,154 @@
+"""A call that dies between any two of its steps, as in a power cut: the document has its old text
+or its new one, whole, with every version it had; `docs.doctor --repair` makes the two catalogs
+agree again; and the same call made again does what it was asked to."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from toft.dispatch.handler import HandlerContext
+from toft_docs.catalog import DocsCatalog
+
+from .conftest import new, ok, rows, show
+
+OLD, TYPED, NEW = "old text\n", "typed text\n", "new text\n"
+
+
+class Died(BaseException):
+    """The process is gone: no handler's `except` sees it."""
+
+
+@pytest.fixture
+def dies_at(monkeypatch) -> Callable[[int | None], None]:
+    """`dies_at(n)`: the next call dies at its n-th step, a statement that changes the docs
+    catalog or an operation of another module, before the step (n even) or after it."""
+    left: list[int | None] = [None]
+
+    def step() -> None:
+        if left[0] is not None:
+            left[0] -= 1
+            if left[0] < 0:
+                left[0] = None
+                raise Died
+
+    def stepped(real: Callable[..., Any]) -> Callable[..., Any]:
+        def run(*args: Any, **kwargs: Any) -> Any:
+            step()
+            done = real(*args, **kwargs)
+            step()
+            return done
+
+        return run
+
+    monkeypatch.setattr(DocsCatalog, "execute", stepped(DocsCatalog.execute))
+    monkeypatch.setattr(HandlerContext, "dispatch", stepped(HandlerContext.dispatch))
+
+    def set_(n: int | None) -> None:
+        left[0] = n
+
+    return set_
+
+
+def prepared(s, title: str, state: str) -> str:
+    id_ = new(s, title, OLD, kind="decision")
+    ok(s.dispatch("docs.draft", id=id_, text=TYPED, base=1))
+    if state == "trashed":
+        ok(s.dispatch("docs.delete", doc=id_))
+    elif state == "archived":
+        ok(s.dispatch("docs.archive", doc=id_))
+    return id_
+
+
+CASES: dict[str, tuple[str, str, dict[str, Any], Callable[[dict[str, Any]], bool]]] = {
+    "save": ("docs.save", "active", {"text": NEW}, lambda d: d["text"] == NEW and not d["draft"]),
+    "cut": ("docs.save", "active", {"name": "kept"}, lambda d: d["latest"] == 2),
+    "delete": ("docs.delete", "active", {}, lambda d: d["status"] == "trashed"),
+    "restore": ("docs.restore", "trashed", {}, lambda d: d["status"] == "active"),
+    "restore as": ("docs.restore", "trashed", {"as_": "New {n}"},
+                   lambda d: d["title"].startswith("New") and d["status"] == "active"),
+    "archive": ("docs.archive", "active", {}, lambda d: d["status"] == "archived"),
+    "unarchive": ("docs.unarchive", "archived", {}, lambda d: d["status"] == "active"),
+    "rename": ("docs.rename", "active", {"to": "New {n}"}, lambda d: d["title"].startswith("New")),
+    "kind": ("docs.set_kind", "active", {"kind": "idea"}, lambda d: d["kind"] == "idea"),
+    "fields": ("docs.set_fields", "active", {"fields": {"status": "accepted"}},
+               lambda d: d["fields"] == {"status": "accepted"}),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_a_call_that_dies_at_any_step_leaves_the_document_whole(s, dies_at, case):
+    operation, state, params, done = CASES[case]
+    for n in range(100):
+        id_ = prepared(s, f"Doc {n}", state)
+        given = {k: v.format(n=n) if isinstance(v, str) else v for k, v in params.items()}
+        dies_at(n)
+        try:
+            ok(s.dispatch(operation, doc=id_, **given))
+        except Died:
+            pass
+        else:
+            dies_at(None)
+            assert n > 2 and done(show(s, id_))  # each step before was tried
+            return
+        shown = show(s, id_)
+        assert shown["text"] in (TYPED, NEW), n
+        texts = [t for (t,) in rows("SELECT text FROM versions WHERE document_id = ? "
+                                    "ORDER BY version", id_)]  # fmt: skip
+        assert texts in ([OLD], [OLD, TYPED], [OLD, TYPED, NEW]), n
+        repaired = s.dispatch("docs.doctor", repair=True)
+        assert repaired.ok and ok(s.dispatch("docs.doctor"))["found"] == 0, n
+        again = s.dispatch(operation, doc=id_, **given)
+        assert again.ok or done(show(s, id_)), (n, again.errors)  # it was done but for a word
+        assert done(show(s, id_)), n
+    raise AssertionError("the call never ends")
+
+
+@pytest.mark.parametrize("operation", ["docs.new", "docs.add"])
+def test_making_a_document_that_dies_at_any_step_is_finished_by_the_next(
+    s, dies_at, tmp_path, operation
+):
+    for n in range(100):
+        file = tmp_path / f"Doc {n}.md"
+        file.write_text(NEW, encoding="utf-8", newline="\n")
+        params: dict[str, Any] = {"title": f"Doc {n}", "kind": "idea"}
+        params |= {"file": str(file), "mode": "move"} if operation == "docs.add" else {"text": NEW}
+        dies_at(n)
+        try:
+            ok(s.dispatch(operation, **params))
+        except Died:
+            pass
+        else:
+            dies_at(None)
+            assert n > 2 and show(s, f"Doc {n}")["text"] == NEW
+            assert file.exists() is (operation == "docs.new")
+            return
+        again = s.dispatch(operation, **params)
+        assert again.ok or again.errors[0].code == "DOCUMENT_EXISTS", (n, again.errors)
+        shown = show(s, f"Doc {n}")
+        assert (shown["text"], shown["kind"]) == (NEW, "idea")
+        assert shown["fields"] == {"stage": "captured"}
+        if operation == "docs.add" and not again.ok:
+            assert file.exists()  # the text is kept, and so is the file
+        assert ok(s.dispatch("docs.doctor"))["found"] == 0
+
+
+def test_a_gc_that_dies_at_any_step_is_finished_by_the_next(s, dies_at, monkeypatch):
+    for n in range(100):
+        ids = [prepared(s, f"Doc {n} {i}", "trashed") for i in range(2)]
+        with DocsCatalog.for_tenant(s.context) as catalog:
+            for id_ in ids:
+                catalog.set_trashed(id_, "2020-01-01T00:00:00.000+00:00")
+        dies_at(n)
+        try:
+            s.dispatch("docs.gc")
+        except Died:
+            assert ok(s.dispatch("docs.doctor"))["found"] == 0
+            assert ok(s.dispatch("docs.gc"))["deleted"] >= 0
+        else:
+            dies_at(None)
+            assert n > 2
+            return
+        assert rows("SELECT count(*) FROM documents") == [(0,)]

@@ -1,0 +1,25 @@
+"""toft-docs: the owner's documents. Markdown of any kind (a note, a decision, a runbook), kept
+in the docs catalog with every version of it, written, compared, archived and deleted in main."""
+
+from __future__ import annotations
+
+from toft.dispatch import ModuleSpec, NameSource
+from toft_docs.configs import DocsConfig
+from toft_docs.doctor import Doctor
+from toft_docs.handlers import HANDLERS
+from toft_docs.params import DOCUMENT, KIND
+from toft_docs.trash import HANDLERS as TRASH
+
+MODULE = ModuleSpec(
+    "docs",
+    DocsConfig,
+    (*HANDLERS, *TRASH, Doctor),
+    artifact_types=(DOCUMENT,),
+    names={
+        # the titles: the tenant's, then personal:TITLE
+        DOCUMENT: NameSource("artifacts.names", key="artifacts", where={"type": DOCUMENT}),
+        KIND: NameSource("docs.kinds", key="kinds"),
+    },
+)
+
+__all__ = ["MODULE", "DocsConfig"]

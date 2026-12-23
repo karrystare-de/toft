@@ -37,6 +37,7 @@ MANAGING: tuple[ModuleSpec, ...] = (
 FIRST_PARTY: tuple[str, ...] = (
     "dataset",
     "db",
+    "docs",
     "files",
     "httpapi",
     "lookups",

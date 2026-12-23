@@ -12,7 +12,7 @@ from toft.artifacts.catalog import ArtifactCatalog
 from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session
 
-from .conftest import err, ok, reg
+from .conftest import as_, err, ok, reg
 
 
 @pytest.fixture
@@ -173,3 +173,18 @@ def test_values_with_the_same_count_keep_their_order(s):
     said = ok(s.read("artifacts.counts"))["counts"]
     tags = [(-c["artifacts"], c["value"]) for c in said if c["filter"] == "tag"]
     assert tags == sorted(tags)
+
+
+def test_a_module_lists_only_the_artifacts_it_names(s):
+    """`ids`, which only a child call passes: those a module's own catalog told it of."""
+    a, b, c = (ok(s.dispatch("artifacts.get", id=n))["id"] for n in ("A", "b", "c"))
+    found = as_(s, "maker", "artifacts.find", ids=[a, c, "no such id"], status="all")
+    assert [one["name"] for one in ok(found)["artifacts"]] == ["c", "A"]
+    assert ok(as_(s, "maker", "artifacts.find", ids=[b], type="note"))["artifacts"] == []
+    assert ok(as_(s, "maker", "artifacts.find", ids=[]))["artifacts"] == []
+    # another artifact's link is broken, not one of these
+    ok(s.dispatch("artifacts.link", source=b, target=a, type="mentions"))
+    ok(as_(s, "maker", "artifacts.remove", id=a))
+    assert len(ok(as_(s, "maker", "artifacts.find", broken=True, ids=[b]))["artifacts"]) == 1
+    assert ok(as_(s, "maker", "artifacts.find", broken=True, ids=[c]))["artifacts"] == []
+    err(s.dispatch("artifacts.find", ids=[a]), "INVALID_PARAMS")

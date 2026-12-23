@@ -7,6 +7,7 @@ members = [
     "toft",
     "toft-dataset",
     "toft-db",
+    "toft-docs",
     "toft-echo",
     "toft-files",
     "toft-httpapi",
@@ -1745,6 +1746,7 @@ main = [
     { name = "openpyxl" },
     { name = "toft-dataset" },
     { name = "toft-db" },
+    { name = "toft-docs" },
     { name = "toft-files" },
     { name = "toft-httpapi" },
     { name = "toft-lookups" },
@@ -1781,6 +1783,7 @@ requires-dist = [
     { name = "pyarrow", specifier = ">=17,<27" },
     { name = "toft-dataset", marker = "extra == 'main'", editable = "plugins/dataset" },
     { name = "toft-db", marker = "extra == 'main'", editable = "plugins/db" },
+    { name = "toft-docs", marker = "extra == 'main'", editable = "plugins/docs" },
     { name = "toft-files", marker = "extra == 'main'", editable = "plugins/files" },
     { name = "toft-httpapi", marker = "extra == 'main'", editable = "plugins/httpapi" },
     { name = "toft-lookups", marker = "extra == 'main'", editable = "plugins/lookups" },
@@ -1854,6 +1857,18 @@ requires-dist = [
     { name = "toft", editable = "." },
 ]
 provides-extras = ["run", "oracle", "postgres", "sqlite"]
+
+[[package]]
+name = "toft-docs"
+version = "0.1.0"
+source = { editable = "plugins/docs" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "toft", editable = "." }]
+provides-extras = ["run"]
 
 [[package]]
 name = "toft-echo"

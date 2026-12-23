@@ -1,4 +1,5 @@
-"""What changed between two revisions of a query's SQL, line by line, as a unified diff.
+"""What changed between two texts (two revisions of a query's SQL, two versions of a document),
+line by line, as a unified diff.
 
 `difflib` looks at every pair of equal lines once for each block it finds, so two texts of the
 same few lines over and over could take hours. The lines both start and end with are set aside
@@ -34,15 +35,16 @@ class TextDiff:
     endings: tuple[int, ...] = ()
 
 
-def text_diff(a: str, b: str, *, before: str, after: str) -> TextDiff:
-    """What changed from `a` to `b`, which the diff's header names `before` and `after`."""
+def text_diff(a: str, b: str, *, before: str, after: str, context: int = CONTEXT) -> TextDiff:
+    """What changed from `a` to `b`, which the diff's header names `before` and `after`, with
+    `context` unchanged lines around each change (0: only the lines that changed)."""
     old, new = _lines(a), _lines(b)
     if old == new:
         return TextDiff()
     out = [f"--- {before}\n", f"+++ {after}\n"]
     added = removed = 0
     coarse, endings = False, []
-    for hunk in _matcher(old, new).get_grouped_opcodes(CONTEXT):
+    for hunk in _matcher(old, new).get_grouped_opcodes(context):
         first, last = hunk[0], hunk[-1]
         out.append(f"@@ -{_range(first[1], last[2])} +{_range(first[3], last[4])} @@\n")
         for tag, a1, a2, b1, b2 in hunk:
@@ -65,7 +67,7 @@ def text_diff(a: str, b: str, *, before: str, after: str) -> TextDiff:
 
 def _lines(text: str) -> list[str]:
     """The text's lines, each with its newline: the last has none when the text ends in none.
-    Only `\\n` ends one: str.splitlines also cuts at characters a string in the SQL may hold."""
+    Only `\\n` ends one: str.splitlines also cuts at characters a line may hold."""
     *whole, last = text.split("\n")
     return [f"{line}\n" for line in whole] + ([last] if last else [])
 

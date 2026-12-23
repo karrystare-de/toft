@@ -84,6 +84,13 @@ class FindParams(FindFilters):
         },
     )
     limit: int = field(default=100, metadata={"help": "At most this many (default 100)."})
+    ids: list[str] | None = field(
+        default=None,
+        metadata={
+            "help": "Only these, each as its own level names it: those a module's catalog names.",
+            "internal": True,
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -241,6 +248,8 @@ class Find(Finding):
         sort = Sort() if p.sort is None else Sort.of(p.sort)
         refuse_unknown_column(sort.column)
         places = self.looked_in(levels, p)
+        if p.ids is not None:
+            places = [(at, among(narrowed, p.ids)) for at, narrowed in places]
         rows = [
             (Found(one.row, personal=at.personal), one.by)
             for at, narrowed in places
@@ -251,6 +260,11 @@ class Find(Finding):
             rows = sort.merged(rows, key=lambda pair: (pair[1], pair[0].row.id))
         found = [one for one, _ in rows[: p.limit]]
         return {"artifacts": [line(f) | (wide(levels, f) if p.wide else {}) for f in found]}
+
+
+def among(narrowed: Filter, ids: list[str]) -> Filter:
+    """`narrowed`, and only those of `ids`."""
+    return replace(narrowed, ids=tuple(i for i in ids if narrowed.ids is None or i in narrowed.ids))
 
 
 def wide(levels: Levels, found: Found) -> Report:

@@ -839,6 +839,8 @@ LISTED = [
     ("backup", "BackupConfig", "dir"),
     ("db", "FileParams", "database"),
     ("query", "SaveParams", "file"),
+    ("docs", "AddParams", "file"),
+    ("docs", "SaveParams", "file"),
 ]
 
 

@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from toft_query.diff import text_diff
+from toft.core.diff import text_diff
 
 HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
