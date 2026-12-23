@@ -43,8 +43,8 @@ def find_editor() -> list[str]:
 
 
 def _words(given: str) -> list[str]:
-    """The command's words: in a Windows path `\\` is no escape. None for a
-    quote that never ends."""
+    """The command's words: in a Windows path `\\` is no escape. Empty for
+    a quote that never ends."""
     try:
         words = shlex.split(given, posix=sys.platform != "win32")
     except ValueError:
