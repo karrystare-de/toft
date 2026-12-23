@@ -820,13 +820,16 @@ class Dispatcher:
 
     def _frame_of(self, context: HandlerContext) -> _Frame | None:
         """The call `context` acts in: this thread's, else (a thread its handler started) its
-        module's latest call in progress."""
+        module's latest call in progress. One that is held to a plan comes before any other:
+        nothing tells which of them started the thread, and a call its plan does not name must
+        not pass for a child's of the same module."""
         frame = self._frame.get()
         if frame is not None:
             return frame
         with self._lock:
-            calls = self._calls.get(context.module)
-            return calls[-1] if calls else None
+            calls = self._calls.get(context.module) or [None]
+            held = (c for c in reversed(calls) if c is not None and c.bounds is not None)
+            return next(held, calls[-1])
 
     def mark_secret(self, context: HandlerContext, value: str) -> None:
         """Redact `value` from the log and history of the call `context` acts in: what

@@ -4,6 +4,7 @@ plan gives `planner.at_end` is written once as the call ends, whatever ended it.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
@@ -72,8 +73,11 @@ class Read(_Shop):
 
     name = "shop.read"
     params_cls = NameParams
+    first: ClassVar[Callable[[], None] | None] = None  # done before anything else
 
     def on_handle(self, request: Request) -> Outcome:
+        if self.first is not None:
+            self.first()
         self.context.dispatch("shop.look", name="its-own")  # nobody planned that for it
         return super().on_handle(request)
 
@@ -156,7 +160,7 @@ SHOP = ModuleSpec("shop", ModuleConfig, (Look, Read, Keep, Ended, Chain))
 @pytest.fixture
 def s() -> Iterator[Any]:
     _Shop.done.clear()
-    Ended.refuses, Chain.planned = False, None
+    Ended.refuses, Chain.planned, Read.first = False, None, None
     Chain.act = staticmethod(lambda context, request: None)
     with inline_session(modules=(SHOP, ROWS)) as session:
         yield session
@@ -236,7 +240,14 @@ def test_a_write_is_granted_once_for_each_time_it_was_planned(s):
 
 
 def test_a_thread_of_its_handler_s_is_held_to_the_plan_too(s):
+    """Also while a child of its own module runs, whose calls nobody planned."""
     from concurrent.futures import ThreadPoolExecutor
+
+    inside, tried = threading.Event(), threading.Event()
+
+    def wait() -> None:
+        inside.set()
+        assert tried.wait(30)
 
     def act(context: HandlerContext, request: Request) -> list[str]:
         def call(name: str) -> str:
@@ -244,9 +255,16 @@ def test_a_thread_of_its_handler_s_is_held_to_the_plan_too(s):
             return str(res.status) if res.ok else res.errors[0].code
 
         with ThreadPoolExecutor(2) as pool:
-            return list(pool.map(call, ["a", "b"]))
+            planned = pool.submit(call, "a")
+            assert inside.wait(30)
+            try:
+                other = pool.submit(call, "b").result(30)
+            finally:
+                tried.set()
+            return [planned.result(30), other]
 
     acts(act)
+    Read.first = staticmethod(wait)
     assert s.dispatch("shop.chain").report["made"] == ["success", "NOT_GRANTED"]
 
 

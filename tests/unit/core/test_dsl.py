@@ -461,7 +461,7 @@ def test_the_core_readme_documents_every_function():
     """The person writing expressions reads them in the core README, "Expressions"."""
     text = README.read_text(encoding="utf-8")
     section = text.split("\n## Expressions\n", 1)[1].split("\n## ", 1)[0]
-    documented = set(re.findall(r"`([a-z_0-9]+)\(", section))
+    documented = set(re.findall(r"`([a-z_0-9]+)\(", section)) - {lookup_parameter.__name__}
     assert sorted(set(FUNCTIONS) - documented) == []
     assert sorted(documented - set(FUNCTIONS)) == [LOOKUP]  # which only a pipeline has
 

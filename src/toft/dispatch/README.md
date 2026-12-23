@@ -659,7 +659,8 @@ can do, and what changes between the plan and the run can't make it do anything 
 - **Its handler's own calls** are the ones its plan named, param for param: a `child` runs, in
   main or in a runtime, and may name any operation; a read planned with `ask` gets the answer the
   plan heard, and is not asked again; a write planned with `defer` runs at once, once for each
-  `defer`. Anything else is `NOT_GRANTED`. What a child calls is the child's own.
+  `defer`. Anything else is `NOT_GRANTED`, from a thread its handler started too. What a child
+  calls is the child's own.
 - **`request.planned`** has the call's run id, the plan's time and the folder of a temp scope
   made for the call, which goes when it ends (`own_temp` gives that one).
 - **The plan fetches no secret and copies no file.** Each child is a call of its own, which
