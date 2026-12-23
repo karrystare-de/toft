@@ -41,6 +41,17 @@ plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "S
 
 ## Comments
 
+- 2026-12-23, from ticket 56 (the owner approved screen 7): changing, moving or removing a
+  repeating entry asks whether it is only this one or every one, so an entry needs a way to keep
+  one changed day. Free hours are looked for Monday to Friday, 09:00 to 17:00, by a config field.
+  An entry can last all day, or several. Times are the computer's own, and a length is real hours:
+  across a clock change an entry ends an hour earlier or later by the clock, and the editor and
+  the week say so.
+- The import's dry run lists what would be added, what is here already (left as it is, also when
+  the file says another time) and what is left out with the reason (a repeat rule toft has not
+  got, a cancelled event, no start). It says what it does not keep: alarms and guests. Overlapping
+  entries stand side by side in the week view; in a narrow window (1024) the mockup still breaks a
+  word in the middle, which the screen should not.
 - 2026-12-17, from ticket 10's review: the `.ics` file to import is an `OutsidePath` param; add
   the field to `OUTSIDE_FIELDS` in `scripts/architecture.py`, keyed by module, then by params
   class (ticket 10 keyed it by class, so a field of another class is refused), and declare what

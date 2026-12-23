@@ -38,3 +38,9 @@ links it knows), "Personal, tenant and global", "Screens"
       loading the three screens records no run.
 - [ ] Matches the approved mockups (the existing mockups for screens 16, 17 and 18).
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-23, from ticket 56: the approved Templates screen (14) edits one template a kind, and a
+  design has five here. Settle it with ticket 61: whichever is built first says how the other is
+  reached.
