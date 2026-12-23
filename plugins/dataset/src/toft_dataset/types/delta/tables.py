@@ -75,6 +75,10 @@ class Writable:
 def deltalake() -> Any:
     with needs("deltalake", "lake tables cannot be read or written", IN_MAIN_OR_A_RUNTIME):
         import deltalake
+        from deltalake import exceptions
+    # Ctrl-C in the first import drops the package and keeps the parts it had: Python takes
+    # them again then, but does not put them back on the package
+    deltalake.exceptions = exceptions
     return deltalake
 
 

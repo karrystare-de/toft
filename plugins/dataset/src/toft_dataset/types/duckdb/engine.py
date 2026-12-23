@@ -73,19 +73,19 @@ class Lake(Connection, Protocol):
     def register(self, view_name: str, python_object: Any, /) -> Any: ...
 
 
-def sandboxed(spill: ScopedPath) -> Lake:
+def sandboxed(spill: ScopedPath) -> core_sql.Stoppable[Any]:
     """A new in-memory DuckDB connection (no database file), locked in by the sandbox
-    before anything else runs on it; closed again if a SET fails. No folder is allowed:
-    DuckDB allows its own spill folder in `spill` (a folder of the call's own), and nothing
-    else."""
+    before anything else runs on it; closed again if a SET fails. Ctrl-C stops its queries. No
+    folder is allowed: DuckDB allows its own spill folder in `spill` (a folder of the call's
+    own), and nothing else."""
     return core_sql.sandboxed(duckdb().connect, spill.os_path_to_write())
 
 
 @contextmanager
 def connected(spill: ScopedPath) -> Iterator[core_sql.Stoppable[Any]]:
-    """A sandboxed connection (`sandboxed`) for one call, whose queries Ctrl-C stops; closed
-    when the block ends, on every path."""
-    with closing(core_sql.Stoppable(sandboxed(spill))) as con:
+    """A sandboxed connection (`sandboxed`) for one call, closed when the block ends, on every
+    path."""
+    with closing(sandboxed(spill)) as con:
         yield con
 
 

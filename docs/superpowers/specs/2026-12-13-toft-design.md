@@ -573,9 +573,13 @@ toft code a module or plugin may import.
       Invalid Input, Out of Range, Out of Memory, IO); nothing after the kind is kept.
     - `sandboxed(connect, temp, allowed=(), files=())`: a new connection from the driver's
       `connect`, locked in by `sandbox_statements`' `SET`s before anything else runs on it (see
-      "SQL"). It opens files in the folders `allowed`, and the files `files` themselves.
-    - `Stoppable(con)` *(ticket 83's review)*: the same connection, whose queries stop within a
-      second of Ctrl-C. DuckDB's client looks for it only between two of its tasks, which for a
+      "SQL"). It opens files in the folders `allowed`, and the files `files` themselves. The
+      connection comes as a `Stoppable`, and is opened and locked in on that one's thread
+      *(ticket 87's review)*: nothing of DuckDB's runs on the main thread. DuckDB looks for
+      Python modules at its first statement and drops what is raised there, so a Ctrl-C in a
+      call's first third of a second was lost, and the query ran on.
+    - `Stoppable(con)` *(ticket 83's review)*: a connection whose queries stop within a second
+      of Ctrl-C. DuckDB's client looks for it only between two of its tasks, which for a
       long sort is minutes. Once `close()` returns, its thread has ended too.
 
     `dataset.fetch_*(sql=...)`, the `sql` rule and the pipeline's `sql` step use all of them.

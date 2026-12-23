@@ -4,10 +4,12 @@ while deltalake merges, which answers it when it is done."""
 
 from __future__ import annotations
 
+import sys
 import threading
 from typing import Any
 
 import deltalake
+import duckdb
 import pyarrow as pa
 import pytest
 
@@ -49,6 +51,58 @@ def test_ctrl_c_stops_a_write_s_contract_and_nothing_is_written(t, presses):
     assert (run["operation"], run["status"]) == ("dataset.write", "cancelled")
     ok(contract(t, clear=True))
     assert ok(read(t, "sales.orders")).value.num_rows == 2
+
+
+def test_ctrl_c_in_deltalake_s_first_import_breaks_no_later_call(t, monkeypatch):
+    """Python drops the package then, but keeps the parts it had: imported again, the package
+    has no `exceptions`."""
+    monkeypatch.delitem(sys.modules, "deltalake")
+    got = ok(t.dispatch("dataset.fetch_all", sql="SELECT count(*) AS n FROM sales.orders"))
+    assert got.value.to_pylist() == [{"n": 2}]
+
+
+class Seen:
+    """A DuckDB object, and the threads it is used on."""
+
+    def __init__(self, own: Any, used: dict[str, set[str]]) -> None:
+        self._own, self._used = own, used
+
+    def __getattr__(self, name: str) -> Any:
+        self._used.setdefault(threading.current_thread().name, set()).add(name)
+        got = getattr(self._own, name)
+        if not callable(got):
+            return got
+
+        def call(*args: Any, **kwargs: Any) -> Any:
+            made = got(*args, **kwargs)
+            return Seen(made, self._used) if type(made).__module__.endswith("duckdb") else made
+
+        return call
+
+
+def test_nothing_of_duckdb_s_runs_on_the_main_thread(t, monkeypatch):
+    """It runs Python there and drops what is raised in it: a Ctrl-C would be lost."""
+    used: dict[str, set[str]] = {}
+    real = duckdb.connect
+
+    def connect(*args: Any, **kwargs: Any) -> Any:
+        used.setdefault(threading.current_thread().name, set()).add("connect")
+        return Seen(real(*args, **kwargs), used)
+
+    monkeypatch.setattr(duckdb, "connect", connect)
+    rules = [
+        {"type": "unique", "columns": ["id"]},
+        {"type": "sql", "sql": "SELECT * FROM data WHERE id < 0"},
+        {"type": "relationship", "column": "id", "to": "sales.orders", "to_column": "id"},
+    ]
+    ok(contract(t, rules=rules))
+    ok(write(t, "sales.orders", with_ids(2), mode="merge", keys=["id"]))
+    ok(t.dispatch("dataset.check", table="sales.orders"))
+    ok(t.dispatch("dataset.stats", table="sales.orders"))
+    ok(t.dispatch("dataset.reconcile", left="sales.orders", right="sales.orders", keys=["id"]))
+    ok(t.dispatch("dataset.fetch_all", sql="SELECT count(*) AS n FROM sales.orders"))
+    assert {"connect", "execute", "register", "fetchall", "sql", "close"} <= used["toft-duckdb"]
+    assert set(used) == {"toft-duckdb"}, used
 
 
 @pytest.mark.parametrize("presses", [1, 3])
