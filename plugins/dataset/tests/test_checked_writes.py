@@ -226,9 +226,9 @@ def test_a_checked_reader_is_read_once_and_its_rows_are_all_written(t, monkeypat
     opened: list[str] = []
     real = delta_tables.read_batches
 
-    def counted(found: Any, size: int) -> Any:
-        opened.append(found.ref.name)
-        return real(found, size)
+    def counted(read: delta_tables.Whole, size: int) -> Any:
+        opened.append(read.found.ref.name)
+        return real(read, size)
 
     monkeypatch.setattr(delta_tables, "read_batches", counted)
     res = ok(feed(t))

@@ -12,6 +12,7 @@ import contextlib
 import errno
 import functools
 import operator
+import re
 import sys
 import threading
 import time
@@ -20,18 +21,16 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING, Any, TypeVar
-from urllib.parse import unquote
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.packages import needs
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import ident
-from toft_dataset.refs import DELTA_LOG, Located, table_not_found
+from toft_dataset.refs import DELTA_LOG, Located, is_there, table_not_found
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME
-from toft_dataset.types.delta import commits
+from toft_dataset.types.delta import commits, damage
 from toft_dataset.types.delta.columns import Fit, fits, key_columns
 from toft_dataset.types.delta.commits import RUN_ID_KEY
 
@@ -55,7 +54,10 @@ EXACT_DIGITS = 15  # of a decimal, that a 64-bit float gives back as they were
 GROUP_ROWS = 2**20  # the most rows of a row group: deltalake's own default
 GROUP_BYTES = 64 * 2**20  # about the most of it, of rows of up to `WIDE_ROW` bytes
 WIDE_ROW = 1024
+_COUNT = re.compile(r"[0-9]{1,18}")  # of rows, that a commit tells: a whole 64-bit number
 RULE_BROKEN = "failed validation check"  # in deltalake's text for a CHECK some row breaks
+# in its text for a file or a folder that could not be made, whatever the error's type
+NO_FILE_MADE = ("LocalFileSystem error", "Could not create local directory")
 # for the error of a write that was beaten to its commit (only an append's files are known)
 FILES_LEFT = (
     " What it had written stays in the table's folder, in files no version names, as they can't "
@@ -133,13 +135,23 @@ def _write_form(path: ScopedPath) -> str:
     return str(path.os_path_to_write())
 
 
-def exists(found: Located) -> bool:
-    return (found.path / DELTA_LOG).is_dir()
-
-
 def newest_version(found: Located) -> int:
     """The table's newest version, by its log's names alone; -1 when there is no table."""
     return commits.newest(found.path)
+
+
+def refuse_unlisted_log(found: Located) -> None:
+    """TABLE_UNREADABLE when the folder of the table's log is held open or may not be read."""
+    try:
+        commits.newest(found.path)
+    except OSError as exc:
+        raise damage.why_unopened(found, exc) from None
+
+
+def has_version(found: Located) -> bool:
+    """Whether the table is there with a version to read. A log with none in it is there, and
+    the next write makes the table."""
+    return is_there(found) and not commits.has_none(found.path)
 
 
 def version_made_by(found: Located, run_id: str, *, after: int) -> int | None:
@@ -147,15 +159,17 @@ def version_made_by(found: Located, run_id: str, *, after: int) -> int | None:
     return commits.made_by(found.path, run_id, after=after)
 
 
-def unopened(path: ScopedPath) -> str | None:
-    """None when deltalake opens the table in `path` (its log read to the newest version);
-    otherwise the type of what it raised, for `dataset.doctor --deep` (BAD_TABLE). Only the
-    type: deltalake's message can hold paths and values."""
-    dl = deltalake()
+def unreadable(found: Located) -> HandlerError | None:
+    """What a read of the table would fail with before it opens a data file (`open_whole`), for
+    `dataset.doctor --deep`; None when nothing is wrong with it so far, or when it was dropped
+    meanwhile."""
     try:
-        dl.DeltaTable(_read_form(path))
+        open_whole(found)
+    except HandlerError as exc:
+        dropped = exc.code == "TABLE_NOT_FOUND" and not is_there(found)
+        return None if dropped or exc.code == "TABLE_GONE" else exc
     except Exception as exc:  # a boundary: whatever it raised is the finding, by its type
-        return type(exc).__name__
+        return damage.why_unopened(found, exc)
     return None
 
 
@@ -166,14 +180,12 @@ def open_table(found: Located) -> Any:
     minutes)."""
     dl = deltalake()
     ref = found.ref
-    try:
-        table = dl.DeltaTable(_read_form(found.path))
-    except dl.exceptions.TableNotFoundError:
-        raise table_not_found(ref, found.lake_root) from None
-    except dl.exceptions.DeltaError as exc:
-        raise _log_unreadable(found, exc) from None
+    table = _latest(found, _read_form(found.path))
+    if table is None:
+        raise _no_version(found) if is_there(found) else table_not_found(ref, found.lake_root)
     newest = table.version()
     if ref.version is None or ref.version == newest:
+        damage.refuse_emptied(found, newest)
         return table
     history = f"See its versions with: toft dataset history {ref.name}"
     if ref.version > newest:
@@ -185,71 +197,82 @@ def open_table(found: Located) -> Any:
         )
     try:
         table.load_as_version(ref.version)
-    except dl.exceptions.DeltaError:  # TableNotFoundError too: deltalake's word for it
+    except (dl.exceptions.DeltaError, OSError) as exc:
+        gone = commits.gone(found.path, ref.version)
+        if gone is None:
+            raise damage.why_unopened(found, exc) from None
         raise HandlerError(
             ErrorCategory.NOT_FOUND,
             "TABLE_VERSION_NOT_FOUND",
-            f"version {ref.version} of {ref.name} cannot be read: its log entry is gone",
+            f"version {ref.version} of {ref.name} cannot be read: "
+            + (
+                "its log entry is gone" if gone == ref.version else "log entries before it are gone"
+            ),
             f"A cleaned-up log keeps only the newer versions. {history}",
         ) from None
+    damage.refuse_emptied(found, ref.version)
     return table
 
 
-def _log_unreadable(found: Located, exc: Exception) -> HandlerError:
+def _no_version(found: Located) -> HandlerError:
+    """TABLE_NOT_FOUND for a table whose log's folder is there, with nothing in it."""
+    name = found.ref.name
     return HandlerError(
-        ErrorCategory.EXTERNAL,
-        "TABLE_UNREADABLE",
-        f"the Delta log of {found.ref.name} could not be read ({type(exc).__name__})",
-        "If the lake's folder was changed outside toft, put the table back from a "
-        "backup; otherwise report it with the run id.",
+        ErrorCategory.NOT_FOUND,
+        "TABLE_NOT_FOUND",
+        f"{name} has no version: its Delta log is empty",
+        "A first write that was stopped leaves that: write the table again. If it had rows, its "
+        "folder was changed outside toft: put it back from a backup.",
     )
 
 
-def refuse_missing_files(found: Located, table: Any) -> None:
-    """TABLE_UNREADABLE when a data file the opened version names is not in the table's
-    folder. A read the log's statistics prune opens no file, so it would find nothing wrong:
-    a `not_null` check of a table whose files are gone would pass."""
-    # a folder's name escapes its partition's value, and the log every path, once more
-    paths = table.get_add_actions(flatten=True).column("path").to_pylist()
-    root = found.path.os_path_to_read()
-    gone = sum(1 for path in paths if not (root / unquote(path)).is_file())
-    if gone:
-        ref = found.ref
-        were = "data file of" if gone == 1 else "data files of"
-        raise HandlerError(
-            ErrorCategory.EXTERNAL,
-            "TABLE_UNREADABLE",
-            f"{gone} {were} {ref.name} (version {table.version()}) "
-            f"{'is' if gone == 1 else 'are'} missing",
-            "The table's folder was changed outside toft: put its files back from a backup, "
-            f"or read a version whose files are all there (toft dataset history {ref.name}).",
-        )
+def _latest(found: Located, path: str) -> Any | None:
+    """The table in the folder `path`, at its latest version; None when it holds none. A log
+    that can't be read is TABLE_UNREADABLE (`damage.why_unopened`)."""
+    if not is_there(found):  # deltalake's word for a file there is not the same on every system
+        return None
+    dl = deltalake()
+    try:
+        return dl.DeltaTable(path)
+    except dl.exceptions.TableNotFoundError:
+        return None
+    except (dl.exceptions.DeltaError, OSError) as exc:
+        raise damage.why_unopened(found, exc) from None
 
 
-def refuse_damaged_files(found: Located) -> None:
+@dataclass(frozen=True)
+class Whole:
+    """A table at the version it was opened at, all of whose files were there then. A read keeps
+    it to the end: what is found to be wrong is then of that version, whatever is there now."""
+
+    found: Located
+    table: Any  # deltalake's
+
+    @property
+    def version(self) -> int:
+        return self.table.version()
+
+
+def open_whole(found: Located) -> Whole:
+    """The table at its version (`@N`) or the latest, its files looked for (none is opened):
+    `open_table`, then `damage.refuse_lost_files`."""
+    table = open_table(found)
+    damage.refuse_lost_files(found, table)
+    return Whole(found, table)
+
+
+def refuse_damaged_files(read: Whole) -> None:
     """TABLE_UNREADABLE when a row of the table can't be read. It reads them all, so it is for a
     call that failed, to say why: what the engines say of a damaged file names no table, and it
     can hold values."""
-    import pyarrow as pa
-
-    try:
-        for _ in read_batches(found, READ_ROWS)[1]:
-            pass
-    except (OSError, pa.ArrowException) as exc:
-        name = found.ref.name
-        raise HandlerError(
-            ErrorCategory.EXTERNAL,
-            "TABLE_UNREADABLE",
-            f"a data file of {name} can't be read ({type(exc).__name__})",
-            "It was changed or cut short outside toft, or its disk fails: put the table's files "
-            "back from a backup. Without one, an older version may still be whole: toft dataset "
-            f"history {name} lists them, and toft dataset fetch-all {name}@N reads one.",
-        ) from None
+    damage.refuse_lost_files(read.found, read.table)
+    for _ in read_batches(read, READ_ROWS):
+        pass
 
 
-def _dataset(found: Located, table: Any) -> pads.FileSystemDataset:
-    """The opened table's files as an Arrow dataset. TABLE_UNREADABLE when its log names one
-    outside the table's folder.
+def _dataset(read: Whole) -> pads.FileSystemDataset:
+    """The table's files as an Arrow dataset. TABLE_UNREADABLE when it uses a feature of Delta
+    that Arrow does not read.
 
     Arrow's threads read on after a scan is dropped, and let go of its bytes after its last
     row. deltalake has them read through Python, which ends a thread that asks for it once the
@@ -258,26 +281,33 @@ def _dataset(found: Located, table: Any) -> pads.FileSystemDataset:
     holds open would keep the table from being dropped."""
     import pyarrow.fs as pafs
 
-    folder = None  # deltalake's own way
+    folder, root = None, _read_form(read.found.path)  # None: deltalake's own way
     if sys.platform != "win32":
-        folder = pafs.SubTreeFileSystem(_read_form(found.path), pafs.LocalFileSystem())
-    dataset = table.to_pyarrow_dataset(filesystem=folder)
-    # Arrow follows a `..`, and on Windows deltalake follows one before a backslash
-    out = sum(1 for path in dataset.files if ".." in PureWindowsPath(path).parts)
-    if out:
-        ref = found.ref
-        raise HandlerError(
-            ErrorCategory.EXTERNAL,
-            "TABLE_UNREADABLE",
-            f"the log of {ref.name} (version {table.version()}) names {out} data "
-            f"{'file' if out == 1 else 'files'} outside the table's folder",
-            "The log was changed outside toft: put the table back from a backup, or read a "
-            f"version from before that (toft dataset history {ref.name}).",
-        )
-    return dataset
+        folder = pafs.SubTreeFileSystem(root, pafs.LocalFileSystem())
+    try:
+        given = read.table.to_pyarrow_dataset(filesystem=folder)
+    except deltalake().exceptions.DeltaError as exc:
+        raise damage.unsupported(read.found, exc) from None
+    if folder is None or not any(map(damage.like_a_url, given.files)):
+        return given
+    return _with_whole_paths(given, root)
 
 
-def to_filter(found: Located, table: Any) -> pads.Dataset:
+def _with_whole_paths(given: pads.FileSystemDataset, root: str) -> pads.FileSystemDataset:
+    """The dataset with each file by its whole path. Arrow takes one in a folder for a URL when
+    it begins like one, as `order:id=1/...` does, and refuses it; never one that begins at `/`."""
+    import pyarrow.dataset as pads
+    import pyarrow.fs as pafs
+
+    disk = pafs.LocalFileSystem()
+    files = [
+        given.format.make_fragment(f"{root}/{file.path}", disk, file.partition_expression)
+        for file in given.get_fragments()
+    ]
+    return pads.FileSystemDataset(files, given.schema, given.format, disk)
+
+
+def to_filter(read: Whole) -> pads.Dataset:
     """The table's files as an Arrow dataset, for a query that filters them.
 
     deltalake tells Arrow each file's smallest and largest values from the Delta log, so that a
@@ -287,7 +317,7 @@ def to_filter(found: Located, table: Any) -> pads.Dataset:
     file itself says, which it reads right. (Of a struct's fields deltalake says nothing.)"""
     import pyarrow.dataset as pads
 
-    given = _dataset(found, table)
+    given = _dataset(read)
     if all(_exact_in_json(field.type) for field in given.schema):
         return given
 
@@ -364,11 +394,27 @@ def parquet_rows(file: ScopedPath) -> Iterator[pa.RecordBatchReader]:
         yield pa.RecordBatchReader.from_batches(rows.schema_arrow, rows.iter_batches(READ_ROWS))
 
 
-def read_batches(found: Located, size: int) -> tuple[int, Iterator[pa.RecordBatch]]:
-    """The version read (the latest, or `@N`) and its rows in batches of up to `size`,
-    one empty batch when it has none. The table is opened now, the files as they are read."""
-    table = open_table(found)
-    return table.version(), _batches(_dataset(found, table), size)
+def read_batches(read: Whole, size: int) -> Iterator[pa.RecordBatch]:
+    """The table's rows in batches of up to `size`, one empty batch when it has none. Its files
+    are opened as they are read, and one that can't be then ends the rows with TABLE_UNREADABLE
+    (`damage.why_unread`)."""
+    return _told(read, _batches(_dataset(read), size))
+
+
+def _told(read: Whole, batches: Iterator[pa.RecordBatch]) -> Iterator[pa.RecordBatch]:
+    """`batches` of the table, a failed read of a file told by what is wrong with it."""
+    import pyarrow as pa
+
+    try:
+        yield from batches
+        return
+    except (OSError, pa.ArrowException) as exc:
+        ended: BaseException = exc
+    # out here, or the error would keep the read's own: the files that one holds open, and their
+    # paths, which hold values
+    failed = damage.why_unread(read.found, read.table, ended)
+    del ended
+    raise failed
 
 
 def _batches(dataset: pads.FileSystemDataset, size: int) -> Iterator[pa.RecordBatch]:
@@ -436,21 +482,41 @@ def history(found: Located, limit: int) -> list[dict[str, Any]]:
     """The newest `limit` versions: when, what, the rows written (a merge's are the new rows it
     was given) and the toft run. Never the operation's parameters: a delete's or a merge's
     predicate can hold values."""
-    commits = []
-    for commit in open_table(found).history(limit):
-        counts = commit.get("operationMetrics") or {}
-        rows = counts.get("num_added_rows", counts.get("num_source_rows"))
-        run_id = commit.get(RUN_ID_KEY)
-        commits.append(
-            {
-                "version": int(commit["version"]),
-                "at": datetime.fromtimestamp(commit["timestamp"] / 1000, UTC).isoformat(),
-                "operation": str(commit.get("operation")),
-                "rows": None if rows is None else int(rows),
-                "run_id": None if run_id is None else str(run_id),
-            }
-        )
-    return sorted(commits, key=lambda c: c["version"], reverse=True)
+    table = open_table(found)
+    # it counts the versions back from the newest, by the entries that say something
+    damage.refuse_emptied(found, table.version(), since=table.version() - limit)
+    try:
+        said = list(table.history(limit))
+    except (deltalake().exceptions.DeltaError, OSError) as exc:
+        raise damage.why_unopened(found, exc) from None
+    versions = [_told_by(commit) for commit in said]
+    return sorted(versions, key=lambda c: c["version"], reverse=True)
+
+
+def _told_by(commit: Mapping[str, Any]) -> dict[str, Any]:
+    """A version as `history` lists it, by what its commit says of itself. Delta asks nothing of
+    that: another tool may leave any of it out, or write it another way, and it is then None."""
+    counts = commit.get("operationMetrics")
+    counts = counts if isinstance(counts, Mapping) else {}
+    rows = str(counts.get("num_added_rows", counts.get("num_source_rows")))
+    operation, run_id = commit.get("operation"), commit.get(RUN_ID_KEY)
+    return {
+        "version": int(commit["version"]),
+        "at": _moment(commit.get("timestamp")),
+        "operation": None if operation is None else str(operation),
+        "rows": int(rows) if _COUNT.fullmatch(rows) else None,
+        "run_id": None if run_id is None else str(run_id),
+    }
+
+
+def _moment(ms: int | None) -> str | None:
+    """A commit's time, in ms since 1970; None when it has none, or one no calendar has."""
+    if ms is None:
+        return None
+    try:
+        return datetime.fromtimestamp(ms / 1000, UTC).isoformat()
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 def dry_run(
@@ -497,19 +563,20 @@ def fit_for_write(
     fit the table's (`require_append_fits`), once a merge's `keys` are among them
     (`key_columns`); then the rows' types are tried on an empty copy of the table in
     `scratch` (a writable folder of the call's own), where deltalake refuses missing and
-    extra columns. A merge needs the table's files too (`refuse_missing_files`)."""
-    if not exists(found):
+    extra columns. A merge needs the table's files too (`damage.refuse_lost_files`)."""
+    table = _existing(found, _read_form(found.path))
+    if table is None:
         named = key_columns(found.ref.name, keys, schema, None)
         return Writable(0, Fit(found.ref.name, schema, None), keys=named)
     dl = deltalake()
-    table = open_table(found)
     table_id, version = _identity(table)
     if mode == "overwrite":
         return Writable(version + 1, _fit(found, table, schema, None), table_id)
     current = _schema(table)
     named = key_columns(found.ref.name, keys, schema, current)
     if mode == "merge":  # it reads the table's files, and an append none
-        refuse_missing_files(found, table)
+        damage.refuse_lost_files(found, table)
+        damage.refuse_unmergeable(found, table)
     fit = _fit(found, table, schema, current)  # TYPE_NOT_IN_DELTA before SCHEMA_MISMATCH
     require_append_fits(found, current, schema)
     # nothing to remove afterwards: the call's scratch folder goes with the call
@@ -537,7 +604,8 @@ def unchanged(found: Located, seen: Writable) -> bool:
 
 def _now(found: Located) -> tuple[str, int] | None:
     """The table's `_identity` as it is now; None when there is no table."""
-    return _identity(open_table(found)) if exists(found) else None
+    table = _latest(found, _read_form(found.path))
+    return None if table is None else _identity(table)
 
 
 def _identity(table: Any) -> tuple[str, int]:
@@ -577,11 +645,11 @@ def write(
     whose rows stay. Otherwise the table is no longer the one this write began with, and it is
     TABLE_CHANGED. So is a first write whose table another write makes, unless it is an append
     whose rows can be read again: they are appended to that one."""
-    table = _existing(found)
+    table = _existing(found, _write_form(found.path))
     try:
         return _write(found, table, data, mode=mode, run_id=run_id, batch_rows=batch_rows)
     except _Beaten as beaten:
-        if table is not None and not exists(found):
+        if table is not None and not is_there(found):
             raise table_gone(found) from None
         first = beaten.rows
         rows = first.once_more() if table is None and mode == "append" else None
@@ -607,7 +675,7 @@ def write_as_seen(
 
     None when the table is not as it was seen, now or as the write commits: another tool wrote
     it, or a write that takes no lock. deltalake would commit after some of those."""
-    table = _existing(found)
+    table = _existing(found, _write_form(found.path))
     if (None if table is None else _identity(table)) != seen.identity:
         return None
     how = {"run_id": run_id, "batch_rows": batch_rows}
@@ -746,16 +814,28 @@ def _in_spite_of(
     if rows.failed or not _from_the_writer(exc):
         raise exc
     after = -1 if before is None else before[1]
-    version = commits.made_by(found.path, run_id, after=after)
+    with _the_log_read(found):
+        version = commits.made_by(found.path, run_id, after=after)
     if version is not None:
         return version
     late = alone or before is None or isinstance(exc, deltalake().exceptions.CommitFailedError)
     if not late or _now(found) == before:
         raise exc
-    version = None if append is None else append.again(rows.count)
+    with _the_log_read(found):
+        version = None if append is None else append.again(rows.count)
     if version is None:
         raise _Beaten(rows)
     return version
+
+
+@contextlib.contextmanager
+def _the_log_read(found: Located) -> Iterator[None]:
+    """`commits` at the table's log, for what became of a write. An entry it can't read is the
+    log's fault (`damage.why_unopened`): nobody can say then that no version was made."""
+    try:
+        yield
+    except (OSError, ValueError) as exc:
+        raise damage.why_unopened(found, exc) from None
 
 
 def _why_not(
@@ -778,10 +858,10 @@ def _why_not(
         return _stream_failed(pieces.failed)
     if not _from_the_writer(exc):
         return None
-    if before is not None and not exists(found):
+    if before is not None and not is_there(found):
         return table_gone(found)
     if isinstance(exc, dl.exceptions.SchemaMismatchError):
-        return schema_mismatch(found, _schema(dl.DeltaTable(_read_form(found.path))), given)
+        return schema_mismatch(found, _schema(open_table(found)), given)
     name = found.ref.name
     why, hint = (
         f" ({type(exc).__name__})",
@@ -804,11 +884,16 @@ def _why_not(
             "changed or taken away. Append the rows, or merge only rows whose keys are new, or "
             "have that tool turn the property off: no version was made."
         )
+    elif merging and (damaged := _damage(found)) is not None:
+        return damaged
+    elif isinstance(exc, OSError) or any(words in str(exc) for words in NO_FILE_MADE):
+        why = ": the lake's folder did not take its files"
+        hint = (
+            "No version was made. Look for a full disk, a folder you may not write in, or a file "
+            "with the name of a folder in the table's (toft storage show "
+            f"{found.scope} gives the lake's). Then run it again."
+        )
     elif merging:
-        try:
-            refuse_damaged_files(found)
-        except HandlerError as damaged:
-            return damaged
         hint = (
             "The table is as it was. Run the merge again; if it fails again, report it with the "
             "run id."
@@ -816,6 +901,15 @@ def _why_not(
     return HandlerError(
         ErrorCategory.EXTERNAL, "TABLE_NOT_WRITTEN", f"{name} was not written{why}", hint
     )
+
+
+def _damage(found: Located) -> HandlerError | None:
+    """What is wrong with the table when a row of it can't be read."""
+    try:
+        refuse_damaged_files(open_whole(found))
+    except HandlerError as damaged:
+        return damaged
+    return None
 
 
 def _appends_only(found: Located) -> bool:
@@ -937,7 +1031,7 @@ def _remove_made(found: Located, made: bool) -> str | None:
     first write's), is left: toft never removes what it may not have written. What kept an
     empty one (the OS, or a link at its name) comes back as a sentence for the error's hint;
     None when nothing is left to say."""
-    if not made or exists(found):
+    if not made or is_there(found):
         return None
     try:
         found.path.rmdir()
@@ -973,24 +1067,33 @@ def _schema(table: Any) -> pa.Schema:
     return pa.schema(table.schema().to_arrow())
 
 
-def _existing(found: Located) -> Any | None:
-    """The table a write goes to, or None when it has none yet (the write makes it)."""
-    dl = deltalake()
-    try:
-        return dl.DeltaTable(_write_form(found.path))
-    except dl.exceptions.TableNotFoundError:
+def _existing(found: Located, path: str) -> Any | None:
+    """The table a write goes to, or None when it has none yet (the write makes it): in that
+    case TABLE_UNREADABLE if a file is in its place."""
+    table = _latest(found, path)
+    if table is None:
+        for place, what in ((found.path, "folder"), (found.path / DELTA_LOG, "Delta log")):
+            if place.is_file():
+                raise HandlerError(
+                    ErrorCategory.EXTERNAL,
+                    damage.UNREADABLE,
+                    f"{found.ref.name} can't be opened: a file has the name of its {what}",
+                    "The lake's folder was changed outside toft. Move that file out of it (toft "
+                    f"storage show {found.scope} gives the folder), and if the table had rows, "
+                    "put it back from a backup. Then run it again.",
+                )
         return None
-    except dl.exceptions.DeltaError as exc:
-        raise _log_unreadable(found, exc) from None
+    damage.refuse_emptied(found, table.version())
+    return table
 
 
 def _from_the_writer(exc: Exception) -> bool:
-    """A failed write as deltalake reports it: a DeltaError, an Arrow error, or a bare
-    Exception, which deltalake 1.7 raises when a value does not cast to its column."""
+    """A failed write as deltalake reports it: a DeltaError, an Arrow error, the file system's,
+    or a bare Exception, which deltalake 1.7 raises when a value does not cast to its column."""
     import pyarrow as pa
 
     delta_error = deltalake().exceptions.DeltaError
-    return isinstance(exc, delta_error | pa.ArrowException) or type(exc) is Exception
+    return isinstance(exc, delta_error | pa.ArrowException | OSError) or type(exc) is Exception
 
 
 def _stream_failed(failed: BaseException | None) -> HandlerError:
