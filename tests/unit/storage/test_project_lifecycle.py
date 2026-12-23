@@ -402,6 +402,27 @@ def test_status_runs_nothing_a_project_s_git_config_names(d, project, fake):
     assert "GIT_CONFIG_RUNS_COMMAND" in {w.code for w in result.warnings}
 
 
+def test_status_runs_nothing_a_submodules_own_config_names(d, project, fake, tmp_path):
+    """It says that a submodule stands at another commit, and never looks for what changed in it."""
+    synced(project)
+    who = ("-c", "user.name=x", "-c", "user.email=x@example.invalid", "-c", "core.autocrlf=false")
+    own, marker = project / "vendor/kit", tmp_path / "ran"
+    own.mkdir(parents=True)
+    (own / "a.txt").write_text("a\n", encoding="utf-8")
+    (own / ".gitattributes").write_text("* filter=x\n", encoding="utf-8")
+    git_says(own, "init", "-q")
+    git_says(own, "add", "--all")
+    git_says(own, *who, "commit", "-q", "-m", "x")
+    git_says(project, "add", "vendor/kit")
+    git_says(project, *who, "commit", "-q", "-m", "x")
+    git_says(own, *who, "commit", "-q", "--allow-empty", "-m", "y")
+    for key in ("filter.x.clean", "core.fsmonitor"):
+        git_says(own, "config", "--local", key, f"touch '{marker.as_posix()}' #")
+    (own / "a.txt").write_text("b\n", encoding="utf-8")
+    changes = ok(d.dispatch("storage.project_status", scope="p"))["git"]["changes"]
+    assert " M vendor/kit" in changes and not marker.exists()
+
+
 class Ticket25(StorageCatalog):
     """The storage catalog as main had it before ticket 39: its first three migrations."""
 

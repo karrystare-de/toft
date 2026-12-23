@@ -22,6 +22,7 @@ from toft.core.scoped_paths import relative_parts
 from toft.dispatch import Outcome, Request
 from toft.storage import scopes
 from toft.storage.projects import (
+    GIT_READS,
     GIT_SAFE,
     GIT_TIMEOUT,
     ProjectHandler,
@@ -88,7 +89,8 @@ class ReadSource(ProjectHandler):
         git = git_command()
         root = scopes.checked_folder(self.tenant, row.name)
         env = git_variables(self.tenant, row, root)
-        refuse_config_commands(git, root, env, row.name)
+        # it reads objects and enters no submodule, so what those name can't run
+        refuse_config_commands(git, root, env, row.name, submodules=False)
         commit = (git_output(git, root, env, "rev-parse", "--verify", "-q", "HEAD") or "").strip()
         if not commit:
             raise HandlerError(
@@ -100,9 +102,8 @@ class ReadSource(ProjectHandler):
             )
         entries = list(_entries(git, root, env, commit))
         texts, left = _sorted_out(git, root, env, entries, row.name)
-        changed = git_output(
-            git, root, env, "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames"
-        )
+        status = ("status", "--porcelain", "-z", "--no-renames", "--ignore-submodules=all")
+        changed = git_output(git, root, env, "--no-optional-locks", *status)
         report = {
             "scope": row.name,
             "commit": commit,
@@ -197,7 +198,7 @@ def _run(
     try:
         done = subprocess.run(
             [git, "-C", str(root), *GIT_SAFE, *args],
-            env=dict(env),
+            env={**env, **GIT_READS},
             input=given,
             capture_output=True,
             timeout=GIT_TIMEOUT,

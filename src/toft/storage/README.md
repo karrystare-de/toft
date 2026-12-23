@@ -818,9 +818,10 @@ git setup (its credential helper, your SSH agent): toft stores no git credential
 
 A project's own git config is not trusted: one copied in can name commands git runs
 (`diff.external`, a filter's `clean`, `core.sshCommand`, a remote's `uploadpack` and the
-like). Before each call toft lists that config, includes followed (listing runs nothing), and
-refuses with `GIT_CONFIG_RUNS_COMMAND` when it sets a key that runs a command, or includes a
-file from outside the project; the hint names the keys and how to remove them. Your global
+like). Before each call toft lists that config, `config.worktree` and includes too, and that of
+each submodule, checked out or not (listing runs nothing). It refuses with
+`GIT_CONFIG_RUNS_COMMAND` when one sets a key that runs a command, or includes a file from
+outside the project; the hint names the keys and how to remove them. Your global
 git config stays yours. `diff`, `log` and `show` also get `--no-ext-diff --no-textconv`, and
 git never climbs above the project's folder to a repository it sits in. A `.git` *file*
 that points to a repository elsewhere is not checked beyond its config.
@@ -1050,7 +1051,8 @@ terminal. The outdated packages come from `storage.outdated`, and the last lint 
 results (their run, exit code and when they ended) from the runs toft started. What it
 can't read is a warning, not a failure: `VENV_MISSING` before a sync, `NOT_LOCKED` with no
 `uv.lock`, git's problem (`NOT_INSTALLED`, `GIT_CONFIG_RUNS_COMMAND`). It runs nothing a
-project's git config names.
+project's git config names. A submodule at another commit is a change; what changed in its folder
+is not looked for, as git would run what the submodule's own config names.
 
 **`project_reset`** removes `.venv`, `.pytest_cache`, `.ruff_cache` and every
 `__pycache__` (a link named as one is removed as itself, never followed), then runs toft's
@@ -1211,7 +1213,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `TASK_FAILED`, `GIT_FAILED` | The task or git exited with an error; its output is above. |
 | `PROJECT_TEMP_LEFT` (warning) | `trash` of a project could not remove its `temp/projects/<scope id>/` (the message says why); the sweep removes it once it is free, or the fix names the link to remove. |
 | `PATH_FOLDER_DROPPED` (warning) | A folder of your `PATH` holds a `toft` command, so runs in a project don't get it; uv and git still reach them. |
-| `GIT_CONFIG_RUNS_COMMAND` | The project's own git config sets a key that runs a command, or includes a file from outside the project; the hint names the keys. |
+| `GIT_CONFIG_RUNS_COMMAND` | The project's own git config, or a submodule's, sets a key that runs a command, or includes a file from outside the project; the hint names the keys. |
 | `SECRET_NOT_APPROVED` | The project asks for secrets that are not approved as they are now; the message names each prefix, the hint gives `toft storage approve_secrets SCOPE`. |
 | `CONFIRM_REQUIRED`, `NOT_APPROVED` | `approve_secrets` off a terminal without `--confirm`; any answer but yes. Nothing changed. |
 | `NOT_AVAILABLE` | A task asks for secrets in a session without the vault. |

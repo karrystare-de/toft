@@ -158,6 +158,22 @@ def test_reading_it_runs_nothing_of_the_projects_own_config(d, root, tmp_path) -
     assert not marker.exists()
 
 
+def test_reading_it_enters_no_submodule(read, root, tmp_path) -> None:
+    """A submodule stays behind, so whatever its own config names is nothing to ask about."""
+    marker = tmp_path / "ran"
+    own = root / "vendor/kit"
+    own.mkdir(parents=True)
+    git(own, "init", "-q")
+    commit(own, **{"a.txt": b"a\n", ".gitattributes": b"* filter=x\n"})
+    commit(root)
+    for key in ("filter.x.clean", "core.fsmonitor"):
+        git(own, "config", key, f"touch '{marker.as_posix()}' #")
+    (own / "a.txt").write_bytes(b"b\n")
+    report, _ = read()
+    assert left(report) == {"vendor/kit": "another repository (a submodule)"}
+    assert report["uncommitted"] == 0 and not marker.exists()
+
+
 def test_only_a_module_reads_it(d, root) -> None:
     err(d.dispatch("storage.source", scope="work/fx"), "CHILD_ONLY")
     err(as_(d, "notes", "storage.source", scope="notes"), "SCOPE_NOT_FOUND")

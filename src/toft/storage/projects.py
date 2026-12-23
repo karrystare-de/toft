@@ -63,6 +63,9 @@ TOFT_COMMANDS = ("toft", "toft.exe", "toft.cmd", "toft.bat")
 LAUNCHER = "launcher"  # a project temp's folder holding main's `toft` command alone
 # The repository's own config could name commands git runs (fsmonitor, hooks): never them.
 GIT_SAFE = ("-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}")
+# for a call that only reads: git fetches nothing that a partial clone lacks
+GIT_READS = {"GIT_NO_LAZY_FETCH": "1"}
+OWN_SCOPES = frozenset({"local", "worktree"})  # of `git config --show-scope`: the project's own
 # The first commit is toft's, made the same on every machine: toft's name, no signing, and
 # the files stored as written (LF), whatever the owner's line-end settings.
 FIRST_COMMIT_SETTINGS = (
@@ -84,18 +87,31 @@ COMMAND_KEYS: tuple[tuple[str, bool | None, frozenset[str] | None], ...] = (
         "sshcommand", "pager", "editor", "askpass", "fsmonitor", "hookspath", "gitproxy",
         "alternaterefscommand",
     })),
+    ("gc", False, frozenset({"recentobjectshook"})),
+    ("uploadpack", False, frozenset({"packobjectshook"})),
+    ("hook", True, frozenset({"command"})),
+    ("trailer", True, frozenset({"cmd", "command"})),
+    ("tar", True, frozenset({"command"})),
+    ("lfs", True, frozenset({"clean", "smudge", "path"})),  # an extension's, a transfer's
     ("diff", False, frozenset({"external"})),
     ("diff", True, frozenset({"textconv", "command"})),
     ("filter", True, frozenset({"clean", "smudge", "process"})),
     ("merge", True, frozenset({"driver"})),
-    ("remote", True, frozenset({"uploadpack", "receivepack"})),
+    ("remote", True, frozenset({"uploadpack", "receivepack", "vcs"})),
     ("credential", None, frozenset({"helper"})),
-    ("gpg", None, frozenset({"program"})),
+    ("gpg", None, frozenset({"program", "defaultkeycommand"})),
     ("sequence", False, frozenset({"editor"})),
     ("alias", False, None),  # `!cmd`, or options such as `-c core.pager=...`
     ("pager", False, None),
-    ("difftool", True, frozenset({"cmd"})),
-    ("mergetool", True, frozenset({"cmd"})),
+    ("difftool", True, frozenset({"cmd", "path"})),
+    ("mergetool", True, frozenset({"cmd", "path"})),
+    ("man", True, frozenset({"cmd", "path"})),
+    ("browser", True, frozenset({"cmd", "path"})),
+    ("guitool", True, frozenset({"cmd"})),
+    ("sendemail", None, frozenset({
+        "smtpserver", "sendmailcmd", "tocmd", "cccmd", "headercmd",
+    })),
+    ("imap", False, frozenset({"tunnel"})),
     ("interactive", False, frozenset({"difffilter"})),
     ("protocol", None, frozenset({"allow"})),  # `ext::` runs a command
 )  # fmt: skip
@@ -467,48 +483,122 @@ def git_variables(tenant: TenantContext, row: ScopeRow, root: Path) -> dict[str,
     return env
 
 
-def refuse_config_commands(git: str, root: Path, env: Mapping[str, str], scope: str) -> None:
-    """GIT_CONFIG_RUNS_COMMAND when the project's own git config (includes followed) sets a
-    key that makes git run a command, or includes a file from outside the project. Listing
-    it runs nothing. A folder with no repository has no config of its own."""
-    listed = git_output(git, root, env, "config", "--local", "--list", "--null", "--includes")
-    if listed is None:
-        if os.path.lexists(root / ".git"):
-            raise HandlerError(
-                ErrorCategory.EXTERNAL,
-                "GIT_FAILED",
-                f"git could not read the git config of {scope}",
-                f"Check .git/config in the project's folder (toft storage show {scope} gives "
-                "it): git reads it before anything else.",
-            )
+def refuse_config_commands(
+    git: str, root: Path, env: Mapping[str, str], scope: str, *, submodules: bool = True
+) -> None:
+    """GIT_CONFIG_RUNS_COMMAND when the project's own git config (includes followed, and
+    `config.worktree` too) sets a key that makes git run a command, or includes a file from
+    outside the project; the same of each of its `submodules`, which most git commands enter.
+    Listing one runs nothing. A folder with no repository has no config of its own."""
+    top = _git_folder(root)
+    if top is None:
         return
+    _refuse_commands(git, root, env, scope, None, top)
+    for name, folder in _submodules(git, env, root, top) if submodules else ():
+        _refuse_commands(git, root, env, scope, name, folder)
+
+
+def _refuse_commands(
+    git: str, root: Path, env: Mapping[str, str], scope: str, submodule: str | None, folder: Path
+) -> None:
+    """The same for one repository: the project's, or that of a submodule with its git folder."""
+    whose = scope if submodule is None else f"{scope}, in its submodule {submodule},"
+    where = ".git" if submodule is None else Path(os.path.relpath(folder, root)).as_posix()
+    given = () if submodule is None else (f"--git-dir={folder}",)
+    listed = git_output(
+        git, root, env, *given, "config", "--list", "--null", "--includes", "--show-scope"
+    )
+    if listed is None or git_output(git, root, env, *given, "rev-parse", "--git-dir") is None:
+        raise HandlerError(
+            ErrorCategory.EXTERNAL,
+            "GIT_FAILED",
+            f"git could not read the git config of {whose.rstrip(',')}",
+            f"Check {where}/config in the project's folder (toft storage show {scope} gives "
+            "it): git reads it before anything else.",
+        )
     found = []
-    for item in listed.split("\0"):
+    said = listed.split("\0")
+    for whom, item in zip(said[::2], said[1::2], strict=False):
         key, newline, value = item.partition("\n")
-        if key and runs_command(key, value if newline else None, root):
+        if whom in OWN_SCOPES and runs_command(key, value if newline else None, root, folder):
             found.append(re.sub(r"//[^/@\s]*@", "//", key))  # a URL's login stays out
     if found:
+        unset = "--local" if submodule is None else f"--file {where}/config"
         raise HandlerError(
             ErrorCategory.PERMISSION,
             "GIT_CONFIG_RUNS_COMMAND",
-            f"the git config of {scope} sets keys that run a command: {', '.join(found)}",
+            f"the git config of {whose} sets keys that run a command: {', '.join(found)}",
             f"Check each one, then remove it in the project's folder (toft storage show "
-            f"{scope} gives it): git config --local --unset KEY, or delete its line in "
-            ".git/config (or in the file an include names). toft itself runs no command a "
-            "project's own config names; your global git config stays yours.",
+            f"{scope} gives it): git config {unset} --unset KEY, or delete its line in "
+            f"{where}/config (in {where}/config.worktree, or in the file an include names). toft "
+            "itself runs no command a project's own config names; your global git config stays "
+            "yours.",
         )
 
 
-def runs_command(key: str, value: str | None, root: Path) -> bool:
-    """Whether config `key` (`section[.subsection].variable`) makes git run a command, or
-    includes a file from outside `root`."""
+def _git_folder(folder: Path) -> Path | None:
+    """The git folder of the repository in `folder`: its `.git`, or what a file there names."""
+    at = folder / ".git"
+    if not at.is_file():
+        return at if os.path.lexists(at) else None
+    with at.open(encoding="utf-8", errors="replace") as file:
+        named = file.read(4096).partition("gitdir:")[2].strip()
+    return folder / named if named else at
+
+
+def _submodules(
+    git: str, env: Mapping[str, str], root: Path, top: Path
+) -> Iterator[tuple[str, Path]]:
+    """Each repository inside the project's that git may enter, those inside one too: its name,
+    and its git folder. Most are kept in `.git/modules`, checked out or not; an old one is in the
+    folder it is shown in, which the index lists."""
+    seen: set[str] = set()
+
+    def first(path: Path) -> bool:
+        key = os.path.normcase(os.path.realpath(path))
+        return key not in seen and not seen.add(key)
+
+    def kept(folder: Path, name: str) -> Iterator[tuple[str, Path]]:
+        if not folder.is_dir() or not first(folder):
+            return
+        for one in sorted(folder.iterdir()):
+            if (one / "HEAD").exists():
+                yield f"{name}{one.name}", one
+                yield from kept(one / "modules", f"{name}{one.name}/")
+            else:
+                yield from kept(one, f"{name}{one.name}/")
+
+    def shown(folder: Path, name: str) -> Iterator[tuple[str, Path]]:
+        if not first(folder):
+            return
+        listed = git_output(git, folder, env, "ls-files", "--stage", "-z") or ""
+        for line in listed.split("\0"):
+            mode, _, path = line.partition("\t")
+            if mode.startswith("160000 ") and (at := _git_folder(folder / path)) is not None:
+                yield f"{name}{path}", at
+                yield from kept(at / "modules", f"{name}{path}/")
+                yield from shown(folder / path, f"{name}{path}/")
+
+    given: set[str] = set()
+    for name, at in (*kept(top / "modules", ""), *shown(root, "")):
+        key = os.path.normcase(os.path.realpath(at))
+        if key not in given:
+            given.add(key)
+            yield "".join(char if char.isprintable() else "?" for char in name), at
+
+
+def runs_command(key: str, value: str | None, root: Path, git_folder: Path) -> bool:
+    """Whether config `key` (`section[.subsection].variable`) of the repository with this git
+    folder makes git run a command, or includes a file from outside `root`."""
     section, _, rest = key.partition(".")
     subsection, _, variable = rest.rpartition(".")
     section, variable = section.lower(), variable.lower()
     if section in INCLUDES and variable == "path":
-        return value is None or _outside(value, root)
+        return value is None or _outside(value, root, git_folder)
     if section == "core" and variable == "fsmonitor" and (value or "").lower() in BOOLEANS:
         return False  # off, or git's own daemon: no command
+    if section == "submodule" and variable == "update":
+        return (value or "").startswith("!")
     for name, sub, variables in COMMAND_KEYS:
         if name != section or (sub is not None and sub != bool(subsection)):
             continue
@@ -517,10 +607,10 @@ def runs_command(key: str, value: str | None, root: Path) -> bool:
     return False
 
 
-def _outside(path: str, root: Path) -> bool:
-    """Whether config file `path` (relative to `.git`, `~` for the user's folder) is outside
+def _outside(path: str, root: Path, git_folder: Path) -> bool:
+    """Whether config file `path` (relative to the git folder, `~` for the user's) is outside
     `root`."""
-    full = os.path.join(root, ".git", os.path.expanduser(path))
+    full = os.path.join(git_folder, os.path.expanduser(path))
     real, top = (os.path.normcase(os.path.realpath(p)) for p in (full, root))
     try:
         return os.path.commonpath([real, top]) != top
@@ -529,11 +619,12 @@ def _outside(path: str, root: Path) -> bool:
 
 
 def git_output(git: str, root: Path, env: Mapping[str, str], *args: str) -> str | None:
-    """`git -C root args` with hooks and fsmonitor off: its stdout, or None when it fails."""
+    """`git -C root args` with hooks and fsmonitor off: its stdout, or None when it fails. A file
+    that a partial clone lacks is not fetched for it."""
     try:
         done = subprocess.run(
             [git, "-C", str(root), *GIT_SAFE, *args],
-            env=dict(env),
+            env={**env, **GIT_READS},
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
