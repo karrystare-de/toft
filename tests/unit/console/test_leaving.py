@@ -245,6 +245,42 @@ def test_what_is_left_as_another_program_holds_the_documents_is_kept_when_it_end
         assert len(browser.get(f"{at}/versions").json()["versions"]) == 2
 
 
+def records_of(level: str) -> int:
+    """How many sessions the level has a record of."""
+    place = toft_home() / "tenants" / level / "catalogs" / "sessions.sqlite"
+    with closing(sqlite3.connect(place)) as there:
+        return there.execute("SELECT count(*) FROM sessions").fetchone()[0]
+
+
+def test_what_a_page_left_waits_while_its_tenant_is_archived():
+    """The tenant can be brought back, and then the document takes it."""
+    make_tenants("acme")
+    with Session("acme", opened_by="script") as s:
+        made = s.dispatch("docs.new", title="T", text="one").raise_for_error().report
+    at, lost = f"/api/levels/acme/documents/{made['id']}", Lost()
+    with over_own_sessions(unkept=lost) as browser:
+        assert warnings(browser, at) == []
+        assert browser.post("/api/tenants/acme/archive").status == 200
+        assert browser.post(f"{at}/left", {**LEFT, "base": made["edit"]}).json()["kept"] == "later"
+        assert warnings(browser, at) == ["LAST_TEXT_WAITS"]
+        records = records_of("acme")
+        time.sleep(0.5)  # several tries
+        assert warnings(browser, at) == ["LAST_TEXT_WAITS"] and lost == []
+        assert records_of("acme") == records  # they may be many, and leave nothing there
+        assert browser.post("/api/tenants/acme/unarchive").status == 200
+        until(lambda: not warnings(browser, at))
+        assert browser.get(at).json()["text"] == TYPED and lost == []
+
+
+def test_a_console_that_stops_before_the_tenant_is_back_says_that_it_is_lost(start):
+    archived = failed("docs.draft", "TENANT_ARCHIVED", ErrorCategory.PERMISSION, "it is archived")
+    lost = Lost()
+    up = start({"docs.draft": archived}, limits=Limits(close_s=0.5), tells=lost)
+    assert up.browser.post(f"{AT}/left", LEFT).json()["kept"] == "later" and lost == []
+    up.stop()
+    assert lost == [("acme", D, "TENANT_ARCHIVED")]
+
+
 def test_the_terminal_says_which_document_it_was_and_not_what_it_said(capsys):
     _unkept("acme", D, Issue("CATALOG_BUSY", "it is locked", "Close the other program."))
     said = capsys.readouterr()

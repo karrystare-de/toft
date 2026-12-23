@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import functools
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 import zlib
 from collections.abc import Iterable, Iterator, Mapping
 from http.server import HTTPServer
@@ -19,8 +22,25 @@ from toft.core import catalog
 
 pytest_plugins = ["pytester"]  # the suite's own setup is tested by running a suite inside it
 
-# the owner's real folders, by their names: nothing here ever looks into them
-OWNERS_OWN = (Path.home() / ".toft", Path.home() / ".toft-backups")
+# What this process has where no test set its own (`_toft_env`): never the owner's real home nor
+# the OS keyring. It is set here, not by a fixture, as `monkeypatch.undo()` in a test takes the
+# fixture's back: the test, and each program it starts, would then open the owner's home, which
+# the first read of a newer toft migrates. The user's folder is the test run's own too, as toft's
+# home is in it when no TOFT_HOME says so. Out of reach stays a program that a test starts with
+# neither: POSIX then has the user's folder from the system's list of users.
+_NO_TESTS_HOME = tempfile.mkdtemp(prefix="toft-tests-")
+atexit.register(shutil.rmtree, _NO_TESTS_HOME, ignore_errors=True)
+FAIL_KEYRING = "keyring.backends.fail.Keyring"
+if os.name == "posix":  # where uv has its cache and its Pythons: a test's uv finds them there
+    os.environ.setdefault("XDG_CACHE_HOME", os.path.expanduser("~/.cache"))
+    os.environ.setdefault("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+for _name in ("HOME", "USERPROFILE"):
+    os.environ[_name] = _NO_TESTS_HOME
+os.environ["TOFT_HOME"] = os.path.join(_NO_TESTS_HOME, "toft_home")
+os.environ["PYTHON_KEYRING_BACKEND"] = FAIL_KEYRING
+# where toft goes when nothing says otherwise: no test may, as every other one would find it there
+DEFAULTS = tuple(Path(_NO_TESTS_HOME) / name for name in (".toft", ".toft-backups"))
+
 # How long each test file took, for `--part`. Refresh it with --store-durations (README.md).
 DURATIONS = "tests/durations.json"
 
@@ -73,13 +93,14 @@ def _toft_env(tmp_path, monkeypatch):
     monkeypatch.delenv("TOFT_ENVIRONMENT", raising=False)
     # keyring's fail backend: a test that reaches the OS keyring by mistake fails, never
     # reading or writing the owner's real secrets (a test gives the vault a MemorySecrets)
-    monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.fail.Keyring")
+    monkeypatch.setenv("PYTHON_KEYRING_BACKEND", FAIL_KEYRING)
 
 
 @pytest.fixture(autouse=True)
 def _no_real_backups(monkeypatch) -> None:
-    """No test reaches the owner's real `~/.toft-backups` (`BackupConfig`'s default) or
-    `~/.toft`: binding a path there, before it is looked at, fails the test."""
+    """A test that reaches for `~/.toft-backups` (`BackupConfig`'s default) or `~/.toft` fails, as
+    it binds the path and before anything is looked at. Here `~` is the test run's own folder;
+    in toft it is the owner's."""
     from toft.core.scoped_paths import OutsidePath
 
     real = OutsidePath.bound
@@ -87,8 +108,8 @@ def _no_real_backups(monkeypatch) -> None:
     @functools.wraps(real)
     def bound(self: OutsidePath, *args: Any, **kwargs: Any) -> OutsidePath:
         place = Path(os.path.abspath(os.path.expanduser(self.given)))
-        if any(place.is_relative_to(own) for own in OWNERS_OWN):
-            pytest.fail(f"a test reached for the owner's own folder, {place}: give it another")
+        if any(place.is_relative_to(default) for default in DEFAULTS):
+            pytest.fail(f"a test reached for the owner's own folder, {self.given}: give it another")
         return real(self, *args, **kwargs)
 
     monkeypatch.setattr(OutsidePath, "bound", bound)

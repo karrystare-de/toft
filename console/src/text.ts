@@ -3,9 +3,10 @@
 
 const LINE = '\n'
 const KEPT = new Set([LINE, '\t'])
-// C1 controls, marks with no width, line separators, and the marks that turn text around
+// C1 controls, marks with no width, line separators, the marks that turn text around, and the
+// letters and symbols that show nothing (the server's `toft.core.descriptions.shows` knows them)
 const HIDDEN =
-  /[\u0080-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g
+  /[\u0080-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\ufffb]/g
 
 /** `text` with nothing in it that acts: control characters show as `^[` (a terminal code's
  * start), `^G`, as `cat -v` has them, and hidden marks by their number. A progress bar's `\r` starts a line, as each of its states was one. */

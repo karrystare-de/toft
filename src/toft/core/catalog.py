@@ -533,6 +533,12 @@ class Catalog:
         found = self._attempt(fetch, self._statement_failed)
         return None if found is None else _typed(found, row)
 
+    def empty_log(self) -> None:
+        """Fold SQLite's write-ahead log into the file and empty it, after a transaction that
+        overwrote what may not stay: the log still holds it. While another connection reads,
+        SQLite leaves the log as it is and raises nothing: the next time empties it."""
+        self.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
 
 # -- making a new catalog ---------------------------------------------------------------------
 

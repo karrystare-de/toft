@@ -55,6 +55,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `ends_with` | With `planned_in_main`: an operation of its own module that main runs as each call whose plan said `planner.at_end(...)` begins, and once as it ends, whatever ended it. Default `None`. |
 | `child_in_runtime` | `True`: a main operation a runtime runs too, as a job's planned child (`planner.child`), never a stand-in there: dataset's lake reads and writes (ADR 0004). Default `False`. |
 | `hidden` | `True`: left out of the CLI, completion and the facades. Default `False`. |
+| `full_help` | `True`: `--help` gives the operation's whole docstring, which is then written for the person who runs it (`tenant.archive` says what becomes of what still runs). Default `False`: the first line alone. |
 | `needs_terminal` | `True`: it opens a program in the person's terminal (`docs.edit`, their editor), so the console never runs it: the terminal it would find is the one `toft console` was started in. The operation itself still refuses a call that has none. Default `False`. |
 | `needs_level_alone` | `True`: it takes the level away from every other call while it runs (`backup.restore`), so the console, which keeps a session open for each level, runs it in that session and holds its other calls back. The operation still looks itself who has the level open. Default `False`. |
 | `child_only` | `True`: only another operation runs it; a top-level call is `CHILD_ONLY`. Default `False`. |
@@ -271,7 +272,7 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   (`ExecutionResult.executor_keys` names them, and `ExecutionResult.own_report()` leaves them
   out, so a listing still shows as a table) and history keeps them too
   (`EXECUTOR_HISTORY_KEYS`, `Placement`'s fields).
-  `NullRunStore` records nothing (the tenant commands, shell completion). A store that fails
+  `NullRunStore` records nothing (shell completion). A store that fails
   never fails the call: the result gets a `RUN_NOT_RECORDED` warning, after `finished` is
   tried twice. A store that has a `kept_open()` (a context manager) is held open by it for the
   planning thread while a call is planned: a plan asks many short questions, each a run.

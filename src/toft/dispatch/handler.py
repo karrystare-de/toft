@@ -335,6 +335,9 @@ class Handler(ABC):
     # the level's folders); it refuses to run otherwise. The console, which keeps a session open
     # for each level, makes such a call in that one, and nothing of the level beside it
     needs_level_alone: ClassVar[bool] = False
+    # True: `--help` gives its whole docstring, which is then written for the person who runs it.
+    # Else the first line alone, and the rest is for who reads the code
+    full_help: ClassVar[bool] = False
     # True: only a child dispatch runs it; a top-level call gets CHILD_ONLY
     child_only: ClassVar[bool] = False
     # True: a child-only operation the session runs for itself (`Dispatcher.session_call`: its
@@ -461,6 +464,7 @@ class OperationInfo:
     asks_first: str | None = None  # `Handler.asks_first`: a screen asks before it runs it
     needs_terminal: bool = False  # `Handler.needs_terminal`: no screen runs it
     needs_level_alone: bool = False  # `Handler.needs_level_alone`: the console steps aside
+    more_help: str = ""  # what `--help` says after `help` (`Handler.full_help`)
 
     @property
     def late(self) -> bool:

@@ -229,6 +229,14 @@ While something of toft's own is in the way (a session's lock file that is a fol
 read-only), the job waits and nothing of it is lost: `toft sessions doctor` lists it
 (`JOB_NOT_FINISHED`), and `toft storage doctor` names the file to remove.
 
+In an archived tenant every job that has ended waits too: nothing there changes, so no session
+that opened since finishes one, and nothing takes its temp scope. The session says so once, on
+stderr:
+
+```text
+toft: 1 job has ended and waits to be collected: acme is archived, so what it made stays where it is. Bring acme back, and the next session puts it in place: toft tenant unarchive acme
+```
+
 ```sh
 toft sessions list            # each session's running jobs
 toft runs log RUN_ID          # what a job printed, redacted

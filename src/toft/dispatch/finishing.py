@@ -52,6 +52,17 @@ def finished(row: Mapping[str, Any]) -> str:
     )
 
 
+def waiting(count: int, tenant: str) -> str:
+    """The line for jobs that have ended in archived `tenant`, which no session there finishes."""
+    one = count == 1
+    return (
+        f"toft: {_counted(count, 'job')} {'has' if one else 'have'} ended and "
+        f"{'waits' if one else 'wait'} to be collected: {tenant} is archived, so what "
+        f"{'it' if one else 'they'} made stays where it is. Bring {tenant} back, and the next "
+        f"session puts it in place: toft tenant unarchive {tenant}"
+    )
+
+
 def _files(rows: list[Mapping[str, Any]]) -> str:
     """How many files were written, and where; and how many were there and kept."""
     written = [row for row in rows if row["action"] != "skipped"]
@@ -60,11 +71,12 @@ def _files(rows: list[Mapping[str, Any]]) -> str:
     parts = []
     if written:
         more = f" and {len(places) - MOST_PLACES} more" if len(places) > MOST_PLACES else ""
-        parts.append(f"{_count(len(written))} in {', '.join(places[:MOST_PLACES])}{more}")
+        files = _counted(len(written), "file")
+        parts.append(f"{files} in {', '.join(places[:MOST_PLACES])}{more}")
     if kept:
-        parts.append(f"{_count(kept)} there already, kept")
+        parts.append(f"{_counted(kept, 'file')} there already, kept")
     return ", ".join(parts)
 
 
-def _count(n: int) -> str:
-    return "1 file" if n == 1 else f"{n} files"
+def _counted(n: int, what: str) -> str:
+    return f"{n} {what}" if n == 1 else f"{n} {what}s"

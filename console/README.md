@@ -118,7 +118,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 
    Its navigation entry is no longer grey, its addresses work, and switching level stays on it. In
    Global it says how many runs each level had; `across: LakesAcross` shows something else there,
-   made of `shell/AcrossLevels.vue`: counts, never a name.
+   made of `shell/AcrossLevels.vue`: counts, never a name. A page with `global: true` shows itself
+   there, at `/global/PATH`, without a `level`: Tenants and settings, which is of no one level.
 
 3. Test it through the whole page: `await open('/l/acme/lakes', { '/api/levels/acme/lakes': … })`
    gives a page to read, `click` and `press` keys on, and what the server was asked. An error the
@@ -155,7 +156,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   (`useOwnKeys(true)`; `FormBox` is one with fields). What opens over the page or in it gives the focus back to what opened it
   when it closes, as `ConfirmBox` does; `focused()` in a test says which button has it. The focus
   is never nowhere: a page that a link opened has it, Back puts it on that link again
-  (`followFocus`), and a button that goes with what it removed gives it to what is beside it.
+  (`followFocus`), and a button that goes with what it removed gives it to what is beside it
+  (`followLost`, also when another page or a terminal removed it).
 - **Text that came from the server goes through `visible()`**, in tips and titles too. A name, a
   param or a log line is another program's text. `v-html` and `innerHTML` are refused by ESLint, a
   `style="…"` by the console's Content-Security-Policy: use a class.
@@ -177,6 +179,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   call that needs no form, such as an undo.
 - **What is typed in a run form is not for the browser to remember**: its fields have
   `autocomplete="one-time-code"`. With `off`, Edge writes the text to its profile all the same.
+- **What a level alone may show is in the memory of the component that shows it**: a tenant's promote
+  words are not given to `useKept`, which would hold them for Back in another level.
 - **A secret is typed in a `HiddenInput`** (`screens/search/`), and goes nowhere but the request's
   body. Bind it with `v-model`: Vue writes a bound `:value` into the page's HTML too. It is never
   given to `useKept`, an address or a `GET`, and is dropped once the call has started.

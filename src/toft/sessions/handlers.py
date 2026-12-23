@@ -116,17 +116,19 @@ def _open_sessions(tenant: TenantContext, mine: str | None) -> list[SessionRecor
 
 @dataclass(frozen=True)
 class _Jobs:
-    """The tenant's running jobs, read once: by the session that holds them, and the
-    sessions that hold one whose worker still runs (they do not expire)."""
+    """The tenant's running jobs, read once: by the session that holds them, the sessions that
+    hold one whose worker still runs (they do not expire), and the jobs that have ended and wait
+    for a session to collect them."""
 
     held: dict[str, list[dict[str, Any]]]
     busy: frozenset[str]
+    waiting: list[dict[str, Any]]
 
     @classmethod
     def read(cls, tenant: TenantContext) -> _Jobs:
         catalog = SessionsCatalog.existing(tenant)
         if catalog is None:
-            return cls({}, frozenset())
+            return cls({}, frozenset(), [])
         with catalog:
             running = catalog.running_jobs()
         held: dict[str, list[dict[str, Any]]] = {}
@@ -138,7 +140,12 @@ class _Jobs:
             )
             if worker is not Liveness.GONE:  # one that can't be told may still run
                 busy.add(job.session)
-        return cls(held, frozenset(busy))
+        waiting = [
+            {"run_id": j.run_id, "operation": j.operation, "environment": j.environment}
+            for j in running
+            if j.ended
+        ]
+        return cls(held, frozenset(busy), waiting)
 
     def expired(self, record: SessionRecord, moment: datetime) -> bool:
         """Whether `record` expired by `moment`: never while it holds a running job."""
@@ -397,6 +404,22 @@ class ListSessions(Handler):
         )
 
 
+class WaitingJobs(Handler):
+    """List the jobs that have ended with their session gone and that no session has collected.
+
+    The next session of their environment does; in an archived tenant they wait until it is
+    brought back, so archiving says how many there are."""
+
+    name = "sessions.waiting_jobs"
+    module = "sessions"
+    safety_tier = "S0"
+    reads_only = True
+    hidden = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"jobs": _Jobs.read(self.context.tenant).waiting})
+
+
 class Finish(Handler):
     """Finish an open session whose process is gone, so it is listed no more.
 
@@ -474,18 +497,27 @@ def _job_notes(tenant: TenantContext) -> list[dict[str, str]]:
     with catalog:
         open_tokens = {r.token for r in catalog.open_sessions()}
         jobs = [(j, j.ended) for j in catalog.running_jobs()]
-    waiting = [_not_finished_yet(j) for j, ended in jobs if ended]
+    waiting = [_not_finished_yet(j, tenant) for j, ended in jobs if ended]
     return waiting + [_unheld(j) for j, ended in jobs if not ended and j.session not in open_tokens]
 
 
-def _not_finished_yet(job: JobRecord) -> dict[str, str]:
+def _not_finished_yet(job: JobRecord, tenant: TenantContext) -> dict[str, str]:
     where = f" with environment {job.environment}" if job.environment else ""
+    if tenant.archived:
+        hint = (
+            f"{tenant.name} is archived, so it waits, and nothing of it is lost: bring it back "
+            f"(toft tenant unarchive {tenant.name}), and the next session{where} finishes the job."
+        )
+    else:
+        hint = (
+            f"The next session{where} to open or make a call finishes it, or an open one is doing "
+            "so. If this stays, toft storage doctor names a lock file that is in the way."
+        )
     return {
         "code": "JOB_NOT_FINISHED",
         "message": f"job {job.run_id} ({job.operation}) ended after its kernel was gone, and "
         "no session has finished it: what it made is not in place yet",
-        "hint": f"The next session{where} to open or make a call finishes it, or an open one "
-        "is doing so. If this stays, toft storage doctor names a lock file that is in the way.",
+        "hint": hint,
     }
 
 
@@ -515,6 +547,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     Close,
     Resume,
     ListSessions,
+    WaitingJobs,
     Finish,
     Doctor,
 )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from toft.core.descriptions import DESCRIPTION_MAX, description
+from toft.core.descriptions import DESCRIPTION_MAX, description, shows
 from toft.core.errors import HandlerError
 
 
@@ -42,3 +42,27 @@ def test_one_that_looks_like_it_holds_a_secret_is_refused_without_it(text):
 @pytest.mark.parametrize("text", ["token=bucket rate limiter", "password: see vault", "key: id"])
 def test_words_about_a_secret_are_kept(text):
     assert description(text) == text
+
+
+@pytest.mark.parametrize(
+    "text", ["Acme", "Café", "ab c", "서울", "\u2764\ufe0f sales", "辻\U000e0100", "-"]
+)
+def test_a_text_whose_every_character_shows(text):
+    assert shows(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        " ",
+        "a\nb",
+        "a\u200bb",  # no width, by Unicode's own word for it
+        "\ufeffa",
+        *("\u3164", "\u2800", "\u034f", "\uffa0", "\u115f", "\u17b4", "\u180b"),  # letters, it says
+        "a\u3164",
+        "\ufe0f",  # how the character before it looks, and there is none
+    ],
+)
+def test_a_text_that_hides_a_character_or_shows_nothing(text):
+    assert not shows(text)

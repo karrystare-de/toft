@@ -161,10 +161,17 @@ def _invalid(what: str, why: str, hint: str) -> HandlerError:
 
 
 def slug(segment: str) -> str:
-    """The closest segment to `segment` that follows the rule, or "" when nothing is left."""
-    s = re.sub(r"[^a-z0-9_.-]", "", re.sub(r"\s+", "-", segment.strip().lower()))
+    """The closest segment to `segment` that follows the rule, or "" when nothing is left. A
+    letter with an accent becomes that letter."""
+    plain = unicodedata.normalize("NFKD", segment).strip().lower()
+    s = re.sub(r"[^a-z0-9_.-]", "", re.sub(r"\s+", "-", plain))
     s = s.lstrip("_.-")[:100].rstrip(".")
     if s and is_reserved(s):  # con -> con-1, con.txt -> con-1.txt
         head, dot, rest = s.partition(".")
         s = f"{head}-1{dot}{rest}"[:100].rstrip(".")
     return s
+
+
+def tenant_slug(name: str) -> str:
+    """The closest tenant name to `name` that follows its rule, or "": a segment's, with no dot."""
+    return slug(name.replace(".", " ").strip())

@@ -56,7 +56,11 @@ def bug(exc: BaseException | None) -> HandlerError:
     )
 
 
-class Calls(Protocol):
+class Reads(Protocol):
+    def read(self, operation: str, /, **params: Any) -> ExecutionResult: ...
+
+
+class Calls(Reads, Protocol):
     """What makes calls: a level's session, or the tenant commands (`toft.session`)."""
 
     def dispatch(self, operation: str, /, **params: Any) -> ExecutionResult: ...
@@ -64,11 +68,7 @@ class Calls(Protocol):
     def close(self) -> None: ...
 
 
-class Reads(Protocol):
-    def read(self, operation: str, /, **params: Any) -> ExecutionResult: ...
-
-
-class LevelSession(Calls, Reads, Protocol):
+class LevelSession(Calls, Protocol):
     @property
     def token(self) -> str | None: ...
 
@@ -212,6 +212,10 @@ class Levels:
         tenant may have come since."""
         found = await self._answer(self._commands, lambda c: c.dispatch("tenant.list"))
         return list(found.raise_for_error().report["tenants"])
+
+    async def command[T](self, work: Callable[[Calls], T]) -> T:
+        """What `work` makes of the tenant commands."""
+        return await self._answer(self._commands, work)
 
     async def ask[T](self, level: str, work: Callable[[LevelSession], T]) -> T:
         """What `work` makes of `level`'s session; LEVEL_NOT_FOUND for a level there is not."""

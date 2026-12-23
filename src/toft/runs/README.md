@@ -30,8 +30,8 @@ s.close()
 ## What a run keeps
 
 A session records each call it makes, and each child call an operation makes, as it starts
-and as it ends. A CLI command records its call the same way; the tenant commands and shell
-completion record nothing.
+and as it ends. A CLI command records its call the same way. A tenant command that names a tenant
+stands in that tenant's history (see the tenants README); shell completion records nothing.
 
 | Field | What it is |
 |---|---|
