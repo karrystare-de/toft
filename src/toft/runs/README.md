@@ -45,7 +45,7 @@ stands in that tenant's history (see the tenants README); shell completion recor
 | `session_id` | The session's token (a notebook's or a script's), or the CLI command's own id. |
 | `opened_by`, `notebook` | What opened that session: `notebook`, `script`, `cli` or `console`; and a notebook's file name, never its folder. Empty for a run older than this was kept. |
 | `runtime` | The runtime it ran in; empty for a run in main. `runs show` and `runs list --wide` give it as `runs_in`, with `main` for main. |
-| `status` | `running`, `success`, `partial`, `failed` or `cancelled` (Ctrl-C or SIGTERM stopped it, or `toft runs cancel`). A run still `running` whose process has ended, or whose session was finished (see the sessions README), shows as `interrupted`; a job's run is its worker's, and runs while the worker does, its kernel gone or not. |
+| `status` | `running`, `success`, `partial`, `failed` or `cancelled` (Ctrl-C or SIGTERM stopped it, or `toft runs cancel`). A run still `running` whose process has ended, or whose session was finished (see the sessions README), shows as `interrupted`; a job's run is its worker's, and runs while the worker does, its kernel gone or not. A command (`toft ...`) that is killed has no session to end its run later: the run shows as `interrupted` from then on, with no end, duration or result, unless its job had started, which the next session finishes. |
 | `started_at`, `finished_at` | When it started and ended, in UTC. A run inside a runtime keeps the runtime's times, held within its parent run's. |
 | `params` | Its params, sanitized: secret fields and bind values are `<redacted>`, and so is a secret quoted in any other text. |
 | `result` | The result contract as history keeps it: of the report, only the keys the operation names in `history_keys` (short values only), and every warning and error, redacted. |
@@ -237,7 +237,8 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `runs.presets` | S0 | The presets by name: the tenant's, then personal's, each with its operation and what it is about. |
 | `runs.preset_show NAME` | S0 | One preset: its params, and those it asks for each time, with why. |
 | `runs.kept` | S0, hidden | What is kept of a run's or a preset's call, for a terminal or a form that asks for the rest; it holds what `runs show` does. |
-| `runs.job_running` | S0, hidden | Makes a job's run its worker's (its pid), so it shows `running` while the worker runs, though the kernel that started it is gone. Child-only, run by the runtimes module as a job starts (`NOT_FOR_CALLER` for any other); not a run itself. |
+| `runs.job_running` | S0, hidden | Makes a job's run its worker's (its pid and when it started), so it shows `running` while the worker runs, though the kernel that started it is gone. Child-only, run by the runtimes module as a job starts (`NOT_FOR_CALLER` for any other); not a run itself. |
+| `runs.job_unbegun` | S0, hidden | Ends the run of a job that never began, as its kernel was killed before the worker had the call, so it shows as `interrupted`; its result's error is `INTERRUPTED` and says that nothing ran. Child-only, run by the runtimes module (`NOT_FOR_CALLER` for any other); not a run itself. |
 | `runs.session_finished` | S0, hidden | Ends each run a finished session left running, but its running jobs' (`keep`), so it shows as `interrupted`; its result is a failed result contract like any run's, whose error is `INTERRUPTED` (run it again). Child-only, run by the sessions module as it finishes a session (`SESSIONS_MODULE_ONLY` for any other); not a run itself. |
 
 ### Filters of `runs list`
