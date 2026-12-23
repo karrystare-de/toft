@@ -36,3 +36,8 @@ plugin)", "What it is", "Screens", "Console QoL"
 - [ ] Matches the approved mockup (ticket 93).
 - [ ] The console's README, the tenants README and this ticket's status are
       updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-23, approved with the mockups (ticket 93): the global week shows entries only. A task's
+  deadline has no length, so it is not in it; the trends count open and overdue tasks.
