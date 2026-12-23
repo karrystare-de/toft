@@ -35,6 +35,7 @@ from toft.console.screens.commands import (
     why_not,
 )
 from toft.console.screens.fields import choices_of, invalid, kind_of, problem_said
+from toft.console.screens.production import used_by
 from toft.core.errors import HandlerError
 from toft.core.kept import Why, marks
 from toft.core.params import FieldInfo, Wrong, describe, parse, parse_part, problems_in
@@ -194,11 +195,15 @@ def _start(asked: Action, kept: Report, operation: str, of: Report) -> Report:
     # what the operation takes may have changed since the call was kept
     if wrong := problems_in(cls, whole):
         return begun(problems=[problem_said(p, fields[p.field], None) for p in wrong])
+    environment, production = used_by(asked, info, whole)
+    if operation == "runs.rerun" and environment != asked.environment:
+        # a run is made again where it was made, which is here: the vault refuses this profile
+        environment, production = None, []
     asks = asked_first(info, parse(cls, whole))
-    if left := still_asked(info, asks, asked.given.get("confirmed")):
+    if left := still_asked(info, [*asks, *production], asked.given.get("confirmed")):
         return begun(asks=left)
     call = {**of, "params": changed, "confirm": bool(asks)}
-    return begun(started=asked.start(operation, call, once).id)
+    return begun(started=asked.start(operation, call, once, environment).id)
 
 
 def _unfilled(each: Mapping[str, Any]) -> Report:
@@ -294,7 +299,8 @@ def form_command(asked: Asked) -> Report:
     if problems:
         return {"problems": problems}
     kept = asked.read("runs.kept", operation=info.name, params=params, to="copy")
-    return _command(info, kept, asked.level, asked.environment)
+    environment, _ = used_by(asked, info, params)
+    return _command(info, kept, asked.level, environment or asked.environment)
 
 
 def _command(info: OperationInfo, kept: Report, at: str, environment: str | None) -> Report:

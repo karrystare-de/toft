@@ -178,7 +178,7 @@ class Console:
         self.guard = Guard(self.address[1])
         self.toft = toft  # what a command line starts with, as the owner types it
         self.levels = Levels(open_session, open_reader, open_commands, busy_s=limits.busy_s)
-        self.starts = Starts(open_session)
+        self.starts = Starts(open_session, open_in)
         self.cursors = Cursors(open_in)
         self.sizes = Sizes(open_reader)
         self.doctors = Doctors(open_passing, open_commands)

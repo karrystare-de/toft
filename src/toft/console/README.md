@@ -59,9 +59,9 @@ as open until they expire, or until **Finish now**.
   lets you clear. JSON may be pasted with a shell's quotes around it, as the help shows it. What
   deletes or replaces something says so and asks first, naming what it is about; a change of the
   form takes the question back. One of tier S2 (`runtimes remove`, `storage command`) asks twice, and
-  the second yes has a key of its own (`Alt`+`Y`), so that `Enter` pressed twice is one yes. **Dry
-  run** (`Alt`+`I`) says what it would do. The call goes on when you leave
-  the page: its run, or its job, is in Runs and jobs. What an operation itself refuses is said in
+  the second yes has a key of its own (`Alt`+`Y`), so that `Enter` pressed twice is one yes. A call
+  with a profile of an environment runs in that environment, and one of `prod` asks first, each time.
+  **Dry run** (`Alt`+`I`) says what it would do. The call goes on when you leave the page: its run, or its job, is in Runs and jobs. What an operation itself refuses is said in
   its own words, which may name a flag: the flag is beside its field. An answer shows up to 200
   rows of each table, and none over 512 KiB. It shows under the form, with the way to its run; beside
   it are the operation's presets and its last runs, asked for as the page opens or is shown again and
@@ -396,6 +396,7 @@ of a level that has none.
 A `GET` can only `read`, recorded as no run: an operation whose handler says `reads_only = True`,
 that it changes nothing ([dispatch](../dispatch/README.md) says when it may). Any other is
 `NOT_A_READ`. A `POST` can `do` (a recorded run), or `start` one that the page does not wait for.
+One that uses a profile asks `screens/production.py` first: in which environment, and what to ask.
 A screen needs no form of its own for an operation: link to its page
 (`pageIn(level, 'commands', 'storage.create')`).
 

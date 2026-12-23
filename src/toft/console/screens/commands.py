@@ -22,6 +22,7 @@ from toft.console.screens.fields import (
     read,
     usage,
 )
+from toft.console.screens.production import used_by
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.kept import given_again
@@ -48,7 +49,7 @@ def why_not(info: OperationInfo) -> str | None:
     if info.value_required is not None:
         return "it takes rows, which only code can give it"
     if info.returns in (Returns.VALUE, Returns.CURSOR):
-        return "its answer is rows for code, and no page shows them"
+        return "its answer is rows for code, which no form shows"
     if info.needs_terminal:
         return "it opens a program in your terminal, and a page has none"
     return None
@@ -193,10 +194,11 @@ def start(asked: Action) -> Report:
     if problems := problems_in(info.params_cls, params, from_cli=True):
         found = [problem_said(p, fields[p.field], params.get(p.field)) for p in problems]
         return begun(problems=found)
-    asks = asked_first(info, parse(info.params_cls, params, from_cli=True))
+    environment, production = used_by(asked, info, params)
+    asks = [*asked_first(info, parse(info.params_cls, params, from_cli=True)), *production]
     if asks := still_asked(info, asks, asked.given.get("confirmed")):
         return begun(asks=asks)
-    return begun(started=asked.start(info.name, params, once).id)
+    return begun(started=asked.start(info.name, params, once, environment).id)
 
 
 def still_asked(info: OperationInfo, asks: list[str], confirmed: Any) -> list[str]:

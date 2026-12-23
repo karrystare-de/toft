@@ -148,10 +148,12 @@ class Action(Asked):
         self.run_id = result.run_id
         return self._report(result)
 
-    def start(self, operation: str, params: Mapping[str, Any], once: str) -> Started:
-        """Start a recorded run and wait for nothing: `started` says how it went. The same
-        `once` again starts nothing more."""
-        return self._place.starts.start(self._place.level, operation, params, once)
+    def start(
+        self, operation: str, params: Mapping[str, Any], once: str, environment: str | None = None
+    ) -> Started:
+        """Start a recorded run, in `environment` when it needs one, and wait for nothing:
+        `started` says how it went. The same `once` again starts nothing more."""
+        return self._place.starts.start(self._place.level, operation, params, once, environment)
 
     def open(
         self, operation: str, params: Mapping[str, Any], once: str, environment: str | None

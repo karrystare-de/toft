@@ -6695,7 +6695,9 @@ CLI stays for small lookups, record changes and triggers.
   into a field that shows nothing, not even how long it is *(owner, ticket 93)*.
 - **Production asks first.** Testing, changing or archiving a production profile asks, and a test
   runs in a session of its own opened in production: the rest of the console stays where it is
-  *(owner, ticket 93)*.
+  *(owner, ticket 93)*. It is so wherever a page uses one, a saved query, a run form or a preset:
+  the call runs in a session of its profile's environment, and one of `prod` asks first, each time
+  *(call, ticket 101)*. A run is made again only in its own environment, as in a terminal.
 - **Copy without showing.** The vault's copy button asks main to put the secret on the
   clipboard. Main marks it to stay out of clipboard history and cloud sync (Windows' clipboard
   exclusion formats; the closest each other OS offers), clears it after 30 seconds unless it

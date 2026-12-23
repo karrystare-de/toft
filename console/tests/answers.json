@@ -2441,7 +2441,7 @@
           "in": "runtime",
           "kit": null,
           "no_form": {
-            "why": "its answer is rows for code, and no page shows them",
+            "why": "its answer is rows for code, which no form shows",
             "where": "python",
             "how": "s.files.fetch_all(...)"
           }

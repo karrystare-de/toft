@@ -358,6 +358,14 @@ describe('an operation’s page', () => {
     expect(page.the('section.card', title).textContent).toContain(how)
     expect(page.all('.run-form, [role=alert]')).toEqual([])
   })
+  it('of a saved query’s rows says where the console shows them', async () => {
+    const no_form = { why: 'its answer is rows for code', where: 'python', how: 's.query.fetch_all(...)' }
+    for (const [name, links] of [['query.fetch_all', ['/l/acme/queries']], ['db.fetch_all', []]] as const) {
+      const page = await open(`/l/acme/commands/${name}`, { ...only(tool(name, { no_form })), [at(name)]: refused(403, 'OPERATION_NOT_OFFERED', 'no', 'Elsewhere.') })
+      expect([...page.the('section.card', 'This one starts in Python').querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(links)
+      close()
+    }
+  })
   it('that toft has not says so, with the way back', async () => {
     const page = await open('/l/acme/commands/storage.lisst', { ...ALL, [at('storage.lisst')]: refused(404, 'UNKNOWN_OPERATION', 'no such operation', 'Did you mean storage.list?') })
     expect(page.the('[role=alert]', '').textContent).toContain('Did you mean storage.list?')

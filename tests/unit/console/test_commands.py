@@ -375,7 +375,7 @@ def test_what_deletes_or_replaces_asks_first_with_what_it_does(start, operation,
     # what was confirmed is what this call does: another sentence, or none, is asked again
     assert begin(up.browser, operation, "k1", ["Something else."], **params).json() == first
     assert begin(up.browser, operation, "k1", True, **params).json() == first
-    assert up.calls == []
+    assert {how for how, *_ in up.calls} <= {"read"}  # a profile's environment
     said = begin(up.browser, operation, "k1", first["asks"], **params).json()
     ended(up.browser, said["started"])
     assert len(ran(up, operation)) == 1

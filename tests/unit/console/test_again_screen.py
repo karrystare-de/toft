@@ -228,8 +228,8 @@ def test_a_runs_page_knows_that_the_console_never_makes_its_call_again(
     assert said(ordered(s)) is None
     rows = ordered(s, "shop.rows")
     assert said(rows) == (
-        "The console does not run shop.rows: its answer is rows for code, and no page shows "
-        f"them. In a terminal: toft runs rerun {rows}"
+        "The console does not run shop.rows: its answer is rows for code, which no form "
+        f"shows. In a terminal: toft runs rerun {rows}"
     )
     assert f"toft runs rerun {rows}" in refused(browser.get(f"{ACME}runs/{rows}/rerun"))["hint"]
     typed = ["--tenant", "acme", "runs", "rerun", rows]

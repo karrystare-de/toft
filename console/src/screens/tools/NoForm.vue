@@ -8,6 +8,7 @@ import { copyText } from '../../copy'
 import { pageIn, start } from '../../levels'
 import { tell, tellFailure } from '../../notices'
 import { visible } from '../../text'
+import { groupOf, screenFor } from './groups'
 import { isAlone, isKit, shortOf, type Tool } from './tools'
 
 const props = defineProps<{ level: string; tool: Tool; tools: Tool[] }>()
@@ -21,6 +22,8 @@ const typed = computed(() => {
   return where.value === 'terminal' && how ? `${start.value?.toft ?? 'toft'} --tenant ${props.level} ${how}` : how
 })
 const inFolder = computed(() => where.value === 'terminal' && (start.value?.toft ?? 'toft') !== 'toft')
+/** The screen that shows a saved query's rows. */
+const queries = computed(() => (where.value === 'python' && groupOf(props.tool) === 'query' ? screenFor('query') : null))
 const LIKE = 4
 /** Kits on the same subject that have a form. */
 const like = computed(() => {
@@ -47,6 +50,7 @@ async function copy(): Promise<void> {
       <span class="grow"><b>{{ where === 'alone' ? 'Run it standalone' : where === 'python' ? 'In a notebook or a script' : 'In a terminal' }}:</b> <code>{{ visible(typed) }}</code><template v-if="inFolder"> in the folder you started the console in</template></span>
       <KeyButton keys="Alt+C" small @press="copy">Copy</KeyButton>
     </div>
+    <p v-if="queries">In the console, <RouterLink :to="pageIn(level, queries.path)">{{ queries.label }}</RouterLink> shows the rows of a saved query.</p>
     <p v-if="where === 'runs'">Open <RouterLink :to="pageIn(level, 'runs')">a run</RouterLink> and press Re-run, or open <RouterLink :to="pageIn(level, 'presets')">a preset</RouterLink>: its form is there.</p>
     <template v-if="where === 'alone'">
       <p class="muted">Run that way it reads its settings from its own .env, and toft records nothing.<template v-if="like.length"> These kits on the same subject have a form:</template></p>

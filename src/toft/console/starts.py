@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import Any
@@ -21,6 +21,8 @@ from toft.core.ids import new_id
 
 AT_ONCE = 20  # sessions open at once: each call holds one, and a thread, until it is closed
 ENDED_KEPT = 50  # calls that ended whose answer is kept for the page to ask
+
+type OpenIn = Callable[[str, str], LevelSession]  # a level, and an environment of it
 
 
 @dataclass(eq=False)
@@ -45,15 +47,24 @@ class Started:
 class Starts:
     """Every call the console's pages started, by the level it was started in."""
 
-    def __init__(self, open_session: OpenSession) -> None:
+    def __init__(self, open_session: OpenSession, open_in: OpenIn) -> None:
         self._open_session = open_session
+        self._open_in = open_in
         self._lock = threading.Lock()
         self._started: dict[tuple[str, str], Started] = {}  # by its level and `once`, in order
         self._workers: list[Worker[LevelSession]] = []  # those whose session may be open
         self._closed = False
 
-    def start(self, level: str, operation: str, params: Mapping[str, Any], once: str) -> Started:
-        """Start a call, or find the one this `once` started."""
+    def start(
+        self,
+        level: str,
+        operation: str,
+        params: Mapping[str, Any],
+        once: str,
+        environment: str | None = None,
+    ) -> Started:
+        """Start a call, or find the one this `once` started; in `environment`, or in the
+        console's own."""
         with self._lock:
             if self._closed:
                 raise stopping()
@@ -69,7 +80,7 @@ class Starts:
                 )
             self._forget()
             started = self._started[level, once] = Started(level, operation)
-            worker = Worker(f"{level}-started", lambda: self._open_session(level))
+            worker = Worker(f"{level}-started", lambda: self._session(level, environment))
             self._workers.append(worker)
 
         def call(session: LevelSession) -> ExecutionResult:
@@ -87,6 +98,9 @@ class Starts:
 
         worker.ask(call).add_done_callback(ended)
         return started
+
+    def _session(self, level: str, environment: str | None) -> LevelSession:
+        return self._open_in(level, environment) if environment else self._open_session(level)
 
     def of(self, level: str, started_id: str) -> Started:
         """The call of `level` with this id."""
