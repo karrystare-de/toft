@@ -123,8 +123,10 @@ function made(query: string): void {
             <td>{{ line.engine ?? '–' }}</td>
             <td>
               <template v-if="line.rev !== null">
-                <span :title="changeSaid(line.added, line.removed) || undefined">rev {{ line.rev }}</span>
-                <span class="muted small" :title="wholeMoment(line.updated)"> {{ startedAt(line.updated) }}</span>
+                <div class="row tight">
+                  <span :title="changeSaid(line.added, line.removed) || undefined">rev {{ line.rev }}</span>
+                  <span class="muted small" :title="wholeMoment(line.updated)">{{ startedAt(line.updated) }}</span>
+                </div>
                 <code v-if="line.changed" class="clamped">{{ line.added ? '+' : '−' }} {{ visible(line.changed) }}</code>
               </template>
               <template v-else>its first save has not finished</template>

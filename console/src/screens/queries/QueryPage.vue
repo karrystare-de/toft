@@ -39,6 +39,11 @@ onBeforeUnmount(() => { here = false })
 const { filters, pick, one } = useFilters(['tab', 'rev', 'from', 'to'] as const)
 const inRevisions = computed(() => filters.value.tab === 'revisions')
 const [from, to] = [one('from'), one('to')]
+// what had the focus may show no more: its tab has it then, as after a press of the tab
+const [box, tabs] = [useTemplateRef('box'), useTemplateRef('tabs')]
+watch(inRevisions, () => {
+  if (box.value?.contains(document.activeElement)) void nextTick(() => tabs.value?.querySelector<HTMLElement>('[aria-current]')?.focus())
+})
 
 const page = shallowRef<QueryAnswer | null>(null)
 useKept('query', page)
@@ -233,7 +238,7 @@ async function copyEdited(): Promise<void> {
 </script>
 
 <template>
-  <section class="page">
+  <section ref="box" class="page">
     <div class="crumbs">
       <RouterLink :to="pageIn(level, 'queries')">Queries</RouterLink><span>›</span><span class="mono">{{ visible(name) }}</span>
     </div>
@@ -274,7 +279,7 @@ async function copyEdited(): Promise<void> {
         </div>
         <KeyButton ref="renameButton" keys="Alt+E" :unavailable="fixed" @press="renaming = true">Rename…</KeyButton>
       </div>
-      <div class="tabs">
+      <div ref="tabs" class="tabs">
         <RouterLink v-slot="{ href, navigate }" custom :to="withQuery(pageIn(level, 'queries', name), filters.rev ? { rev: filters.rev } : {})">
           <a :href="href" :aria-current="inRevisions ? undefined : 'page'" @click="navigate">SQL and rows</a>
         </RouterLink>

@@ -89,6 +89,7 @@ it('a new query is saved as rev 1, and its page opens', async () => {
   await page.press('Ctrl+S')
   expect(page.of('/query/days/save', 'POST').map(({ body }) => body)).toEqual([{ sql: 'SELECT 1', engine: 'sqlite', after: 0 }])
   expect(page.text).toContain('Saved days as rev 1')
+  expect(page.text).not.toContain("can't be undone") // it can be archived
   expect(window.location.pathname).toBe('/l/acme/queries/days')
 })
 it('what was typed for a new query is there again after it was closed, or refused', async () => {
@@ -279,6 +280,7 @@ it('an edit is compared with the latest text before it is saved, with no run', a
   expect(page.the('.diff .is-added', 'LIMIT 5')).toBeTruthy()
   expect(page.text).toContain('The edited text, not saved')
   expect(window.location.href).not.toContain('LIMIT')
+  expect(document.activeElement).toBe(page.link('Revisions')) // what had the focus shows no more
 })
 
 // -- its rows -----------------------------------------------------------------------------------
@@ -402,6 +404,19 @@ it('a cursor is closed on request, and a batch on its way is cancelled', async (
   expect(page.of('/end', 'POST').map(({ body }) => body)).toEqual([{ why: 'cancelled' }])
   expect(page.text).toContain('You cancelled a batch')
   expect(cells(page)).toHaveLength(3)
+})
+it('a run that is cancelled before its first batch says that it read nothing', async () => {
+  const { page, cursor } = await runs([told('opening')])
+  expect(page.text).toContain('Reading the first 200 rows from app, rev 2.')
+  await later(6000)
+  expect(page.text).toContain('The first run in a level also makes its runtime')
+  cursor.now = told('ended', { how: 'cancelled' })
+  await page.press('Alt+C')
+  await later(500)
+  expect(page.of('/end', 'POST').map(({ body }) => body)).toEqual([{ why: 'cancelled' }])
+  expect(page.the('section[aria-label=Rows]', '').textContent).toContain('Cancelled')
+  expect(page.the('section[aria-label=Rows]', '').textContent).toContain('It read nothing.')
+  expect(page.all('[role=grid]')).toEqual([])
 })
 it('a cursor nobody looked at for ten minutes says that it closed', async () => {
   const { page, cursor } = await runs([said.rows.opened])

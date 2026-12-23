@@ -9,7 +9,7 @@ import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
-import { changed } from '../../notices'
+import { tell } from '../../notices'
 import { newTexts, type NewText } from './drafts'
 import { ENGINES } from './shapes'
 
@@ -31,7 +31,7 @@ const save = () => alone(async () => {
     )
     // what was typed while the save was under way is another text: it stays
     if (text.value.sql === sql) newTexts.delete(props.level)
-    changed(`Saved ${name} as rev ${rev}`, undefined, undefined, warnings)
+    tell(`Saved ${name} as rev ${rev}`, { warnings })
     emit('done', name)
   } catch (error) {
     failure.value = failureOf(error)

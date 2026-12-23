@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // What a run gave: that it is on its way, why it failed, or its rows so far, and whether there are
 // more to ask for.
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import DataGrid from '../../components/DataGrid.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -21,6 +21,8 @@ const many = computed(() => `${number(total.value)} row${total.value === 1 ? '' 
 const title = computed(() => {
   const { now } = props
   if (now.before) return `Rows ${number(now.before + 1)} to ${number(total.value)}`
+  if (now.state === 'opening') return 'running'
+  if (!now.at && now.state === 'ended') return now.how === 'failed' ? 'It failed' : now.how === 'cancelled' ? 'Cancelled' : 'Closed'
   if (now.how !== 'done') return total.value ? `The first ${many.value}` : 'No rows yet'
   if (!total.value) return 'No rows'
   return total.value === 1 ? 'The only row' : `All ${many.value}`
@@ -42,13 +44,22 @@ const foot = computed(() => {
   if (state === 'reading') return `Reading the next ${ran.size} rows…`
   return SAID[how ?? ''] ?? 'Closing the cursor…'
 })
+/** Whether the first batch takes longer than a query on a runtime that is there. */
+const slow = ref(false)
+let timer: number | undefined
+watch(() => props.now.state === 'opening', (opening) => {
+  clearTimeout(timer)
+  slow.value = false
+  if (opening) timer = window.setTimeout(() => { slow.value = true }, 5000)
+}, { immediate: true })
+onBeforeUnmount(() => clearTimeout(timer))
 const openRun = () => router.push(pageIn(props.level, 'runs', props.now.runId ?? ''))
 </script>
 
 <template>
   <section class="card" aria-label="Rows">
     <div class="row">
-      <h2 aria-live="polite">{{ now.state === 'opening' ? 'running' : now.how === 'failed' && !now.at ? 'It failed' : title }}</h2>
+      <h2 aria-live="polite">{{ title }}</h2>
       <span class="muted small grow">
         <template v-if="now.state === 'opening'">Reading the first {{ now.ran.size }} rows from {{ visible(now.ran.profile) }}, {{ what }}.</template>
         <template v-else>from {{ visible(now.ran.profile) }}, {{ what }}<span v-if="now.at" :title="wholeMoment(now.at.toISOString())">, read {{ startedAt(now.at.toISOString()) }}</span></template>
@@ -58,6 +69,8 @@ const openRun = () => router.push(pageIn(props.level, 'runs', props.now.runId ??
     </div>
     <p v-if="now.unreached" class="problem" role="alert">{{ visible(now.unreached.message) }}: it is asked again. {{ visible(now.unreached.hint ?? '') }}</p>
     <ErrorBox v-if="now.error" :issue="now.error" />
+    <p v-if="slow" class="muted small">The first run in a level also makes its runtime, which may take a minute.</p>
+    <p v-if="!now.at && now.state === 'ended' && !now.error" class="muted">It read nothing. Run it again to start over.</p>
     <template v-if="now.at">
       <p v-if="!now.rows.length && now.how === 'done'" class="muted">The query ran, and no row fits it. Its columns:</p>
       <DataGrid :label="`Rows of ${visible(name)}`" :columns="now.columns" :rows="now.rows" :before="now.before" :whole="whole" />
