@@ -492,13 +492,11 @@ class SlowDisk:
 
     `flushes` counts them. `most_under("runs.sqlite")` is the most of them, to whichever file,
     that this process waited for in one transaction of that catalog: how long it holds others up
-    grows with it. Give a test's `monkeypatch.setattr` as `patch`; a process of the test's own
-    needs none. A catalog that flushes nothing (`toft.core.catalog.SYNCHRONOUS` is OFF, as the
-    root conftest.py sets it) counts none."""
+    grows with it. `patch` is a test's `monkeypatch.setattr`, as it changes `sqlite3` and `os` for
+    the whole process; a process of the test's own gives `setattr`. A catalog that flushes nothing
+    (`toft.core.catalog.SYNCHRONOUS` is OFF, as the root conftest.py sets it) counts none."""
 
-    def __init__(
-        self, seconds: float = 0.0, patch: Callable[[Any, str, Any], None] = setattr
-    ) -> None:
+    def __init__(self, patch: Callable[[Any, str, Any], None], seconds: float = 0.0) -> None:
         self.seconds, self.flushes = seconds, 0
         self._open: list[tuple[str, int]] = []  # the transactions in progress, each numbered
         self._begun = 0

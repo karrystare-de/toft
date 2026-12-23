@@ -21,7 +21,7 @@ from .conftest import MODULES, ORDERS, files, names, ok, refused, save
 from .test_processes import finish, start
 
 SAVERS, RENAMERS = 3, 2
-FLUSH = 0.2  # seconds: calls that hold the lock for 19 flushes each wait past its 5 s
+FLUSH = 0.25  # seconds. A rename makes 7 flushes at least and a first save 10: four take 8.5 s
 
 # Its session opens on a disk that is still quick; once every process has one, each makes its call.
 SLOW = """
@@ -31,7 +31,7 @@ from pathlib import Path
 from toft.testing import SlowDisk, inline_session, wait_for_all
 
 folder, me, count, seconds = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), float(sys.argv[4])
-disk = SlowDisk()
+disk = SlowDisk(setattr)
 with inline_session() as s:
     wait_for_all(folder, me, count)
     disk.seconds, before = seconds, disk.flushes
@@ -65,8 +65,9 @@ def test_first_saves_and_renames_at_once_on_a_slow_disk_all_succeed(s, tmp_path)
     assert [err for code, _, err in done if code] == []
     ended = [json.loads(out) for _, out, _ in done]
     assert [errors for errors, _ in ended] == [[]] * len(calls)
-    # each waited for the disk that often: one call at a time would take longer than the 5 s
-    assert min(flushes for _, flushes in ended) * FLUSH * (len(calls) - 1) > 5
+    # one call at a time, the last would wait for the flushes of the others: longer than it can
+    flushes = sorted(flushes for _, flushes in ended)
+    assert sum(flushes[:-1]) * FLUSH > core_catalog.BUSY_TIMEOUT_MS / 1000
     assert sorted(names(s.dispatch("query.list"))) == [
         "new0",
         "new1",
@@ -80,11 +81,11 @@ def test_a_save_holds_its_lock_for_its_own_flushes_only_and_a_rename_for_none(s,
     """How long the others wait: the revision's file, a commit, and the start of the catalog's
     `-wal` file."""
     monkeypatch.setattr(core_catalog, "SYNCHRONOUS", "FULL")
-    disk = SlowDisk(patch=monkeypatch.setattr)
+    disk = SlowDisk(monkeypatch.setattr)
     save(s, description="Weekly")
     save(s, sql="SELECT 2", description="Daily")
     assert 0 < disk.most_under("query.sqlite") <= 4
-    renames = SlowDisk(patch=monkeypatch.setattr)
+    renames = SlowDisk(monkeypatch.setattr)
     ok(s.dispatch("query.rename", name="orders", to="sales"))
     assert renames.most_under("query.sqlite") == 0 and renames.flushes > 0
 

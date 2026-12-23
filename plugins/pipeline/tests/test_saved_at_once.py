@@ -22,7 +22,7 @@ from .operations import document
 from .test_saved_processes import SESSION, finish, start
 
 PROCESSES = 4
-FLUSH = 0.2  # seconds: four saves that hold the lock for 18 flushes each wait past its 5 s
+FLUSH = 0.25  # seconds. A first save makes 8 flushes at least, so three of them take 6 s
 
 # Its session opens on a disk that is still quick; once every process has one, each saves.
 SLOW_SAVER = (
@@ -31,7 +31,7 @@ SLOW_SAVER = (
 from toft.testing import SlowDisk, wait_for_all
 
 folder, me, count, seconds = Path(sys.argv[2]), sys.argv[3], int(sys.argv[4]), float(sys.argv[5])
-disk = SlowDisk()
+disk = SlowDisk(setattr)
 with inline_session() as s:
     wait_for_all(folder, me, count)
     disk.seconds, before = seconds, disk.flushes
@@ -49,8 +49,9 @@ def test_first_saves_at_once_on_a_slow_disk_all_succeed(s, tmp_path):
     assert [err for code, _, err in done if code] == []
     ended = [json.loads(out) for _, out, _ in done]
     assert [errors for errors, _ in ended] == [[]] * PROCESSES
-    # each waited for the disk that often: one save at a time would take longer than the 5 s
-    assert min(flushes for _, flushes in ended) * FLUSH * (PROCESSES - 1) > 5
+    # one save at a time, the last would wait for the flushes of the others: longer than it can
+    flushes = sorted(flushes for _, flushes in ended)
+    assert sum(flushes[:-1]) * FLUSH > core_catalog.BUSY_TIMEOUT_MS / 1000
     lines = ok(s.dispatch("pipeline.list"))["pipelines"]
     assert [(p["name"], p["rev"]) for p in lines] == [(f"p{n}", 1) for n in names]
 
@@ -58,7 +59,7 @@ def test_first_saves_at_once_on_a_slow_disk_all_succeed(s, tmp_path):
 def test_a_save_holds_its_lock_for_its_own_flushes_only(s, monkeypatch):
     """How long the others wait: a commit, and the start of the catalog's `-wal` file."""
     monkeypatch.setattr(core_catalog, "SYNCHRONOUS", "FULL")
-    disk = SlowDisk(patch=monkeypatch.setattr)
+    disk = SlowDisk(monkeypatch.setattr)
     save(s)
     save(s, expr="amount > 2")
     assert disk.most_under("pipeline.sqlite") == 2
