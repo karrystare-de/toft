@@ -4,19 +4,21 @@ exactly and as large as `docs` takes it, and it stands nowhere but where documen
 
 from __future__ import annotations
 
+import asyncio
 import http.client
 import json
 import socket
 import threading
 import time
 import zlib
+from contextlib import suppress
 from typing import Any
 
 import pytest
 
 from toft import modules
 from toft.console.screens import documents
-from toft.console.server import Limits
+from toft.console.server import Limits, Room
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
 from toft.session import Session, TenantCommands
@@ -177,6 +179,21 @@ def test_large_requests_wait_for_their_turn_so_that_many_never_fill_the_memory(s
     second.join(30)
     assert done == [200]
     _until(lambda: up.console.large.held == 0)
+
+
+def test_room_that_is_given_in_the_moment_a_request_stops_waiting_is_free_again():
+    async def both() -> int:
+        room = Room(10)
+        await room.take(10, within_s=60)
+        waits = asyncio.create_task(room.take(10, within_s=60))
+        await asyncio.sleep(0)
+        room.give(10)  # its turn comes ...
+        waits.cancel()  # ... and it is gone
+        with suppress(asyncio.CancelledError):
+            await waits
+        return room.held
+
+    assert asyncio.run(both()) == 0
 
 
 def test_a_large_request_that_waits_too_long_is_told_to_come_again(start):

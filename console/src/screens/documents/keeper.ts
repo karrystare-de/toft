@@ -320,7 +320,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   const asideAgain = () => void inTurn(async () => {
     changed = false
     try {
-      await setAside(text())
+      if (text() !== aside) await setAside(text())
     } catch {
       changed = true
       tries += 1
@@ -373,7 +373,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       state.stuck = false
       tries = 0
       if (!state.apart) await send(left ? 'owed' : 'none')
-      else if (text() !== aside) asideAgain()
+      else asideAgain()
     },
     takeMine() {
       const its = text()
@@ -388,6 +388,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
         }
         Object.assign(state, { phase: 'kept', failure: null, apart: null, keptAt: Date.now() })
         owed = false
+        tries = 0
       })
     },
     takeTheirs: () => inTurn(async () => {
@@ -400,6 +401,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
         last = known.text
         editor?.show(known.text)
         changed = owed = false
+        tries = 0
         Object.assign(state, { phase: 'kept', failure: null, apart: null })
         return
       }

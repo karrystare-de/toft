@@ -326,6 +326,25 @@ it('what is typed on while the two wait for a choice is kept beside the other as
   expect([text, server.versions.at(-1)]).toEqual(['theirs', 'theirs'])
 })
 
+it('while they wait, what was typed and taken back makes no version, and a choice ends the asking', async () => {
+  const keeper = open()
+  type(keeper, ' mine')
+  server.elsewhere('theirs')
+  await later(3000)
+  type(keeper, '!')
+  text = 'one mine'
+  keeper.typed()
+  await later(30_000)
+  expect(server.of('/aside').length).toBe(1)
+  server.fail = 'down'
+  type(keeper, '?')
+  await later(16_000)
+  server.fail = null
+  await keeper.takeMine()
+  type(keeper, '!')
+  expect(closing().asks).toBe(false)
+})
+
 it('two that come to the same text are not apart', async () => {
   const keeper = open()
   type(keeper, ' two')

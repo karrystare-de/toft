@@ -110,8 +110,10 @@ class Room:
         turn: asyncio.Future[None] = asyncio.get_running_loop().create_future()
         self._asked.append((size, turn))
         self._next()
+        mine = False
         try:
             await asyncio.wait_for(turn, within_s)
+            mine = True
         except TimeoutError:
             raise HandlerError(
                 ErrorCategory.RESOURCE,
@@ -120,7 +122,9 @@ class Room:
                 "Send it again in a moment.",
             ) from None
         finally:
-            if not turn.done() or turn.cancelled():
+            if not mine and turn.done() and not turn.cancelled():  # it came in the same moment
+                self.give(size)
+            elif not mine:
                 self._asked = deque(one for one in self._asked if one[1] is not turn)
                 self._next()
 

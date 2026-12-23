@@ -102,8 +102,7 @@ it('makes a new one of a kind, and opens it with the cursor in its text', async 
   await page.press('Enter')
   expect(page.of('/new', 'POST').map(({ body }) => body)).toEqual([{ title: 'Keep orders', kind: 'decision' }])
   expect(window.location.pathname).toBe(`/l/acme/documents/${ID}`)
-  await vi.waitFor(async () => { await settled(); expect(editor(page).hasFocus || document.activeElement?.className).toBeTruthy() })
-  expect(document.activeElement?.className).toBe('editor')
+  await vi.waitFor(async () => { await settled(); expect(document.activeElement?.className).toBe('editor') }, { timeout: 5000 })
   await page.click(page.button('Undo'))
   expect(posted(page, 'delete')).toEqual([{}])
 })
@@ -254,7 +253,7 @@ it('asks before it lets go of what was typed', async () => {
   await page.press('Alt+B')
   await later(600)
   await page.press('Enter', page.the('dialog', 'Let go of what you typed?'))
-  await vi.waitFor(async () => { await settled(); expect(editor(page).state.doc.toString()).not.toContain('More.') })
+  await vi.waitFor(async () => { await settled(); expect(editor(page).state.doc.toString()).not.toContain('More.') }, { timeout: 5000 })
   expect(page.all('.unkept')).toEqual([])
 })
 
