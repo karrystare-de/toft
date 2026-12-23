@@ -125,11 +125,16 @@ def refuse_lost_files(found: Located, table: Any) -> None:
     raise _worst(found, table, faults)
 
 
+def like_a_url(path: str) -> bool:
+    """Whether a file's path in the table begins as a URL does: a partition column's name may."""
+    return _URL.match(path) is not None
+
+
 def refuse_unmergeable(found: Located, table: Any) -> None:
     """TABLE_NOT_WRITTEN for a merge into a table whose files' paths begin like URLs, as those
     partitioned by a column `order:id` do: deltalake's merge takes them for such, and fails, or
     looks for a `file:` one outside the table's folder."""
-    if any(_URL.match(path) for path, _, _ in _files(found, table)):
+    if any(like_a_url(path) for path, _, _ in _files(found, table)):
         raise HandlerError(
             ErrorCategory.EXTERNAL,
             "TABLE_NOT_WRITTEN",

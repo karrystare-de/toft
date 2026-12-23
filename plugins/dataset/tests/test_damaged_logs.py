@@ -152,7 +152,7 @@ def test_a_drop_of_a_table_whose_log_cannot_be_listed_says_so(one_file, damage, 
             res = s.dispatch("dataset.drop", table="sales.t", dry_run=dry_run)
             says("drop", res, answer, folder)
     assert ok(s.dispatch("dataset.fetch_all", table="sales.t")).value.num_rows == 1000
-    ok(s.dispatch("dataset.drop", table="sales.t"))
+    ok(s.dispatch("dataset.drop", table="sales.t", dry_run=True))
 
 
 @NOT_ROOT

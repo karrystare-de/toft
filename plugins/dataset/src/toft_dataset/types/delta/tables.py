@@ -250,13 +250,30 @@ def _dataset(read: Whole) -> pads.FileSystemDataset:
     holds open would keep the table from being dropped."""
     import pyarrow.fs as pafs
 
-    folder = None  # deltalake's own way
+    folder, root = None, _read_form(read.found.path)  # None: deltalake's own way
     if sys.platform != "win32":
-        folder = pafs.SubTreeFileSystem(_read_form(read.found.path), pafs.LocalFileSystem())
+        folder = pafs.SubTreeFileSystem(root, pafs.LocalFileSystem())
     try:
-        return read.table.to_pyarrow_dataset(filesystem=folder)
+        given = read.table.to_pyarrow_dataset(filesystem=folder)
     except deltalake().exceptions.DeltaError as exc:
         raise damage.unsupported(read.found, exc) from None
+    if folder is None or not any(map(damage.like_a_url, given.files)):
+        return given
+    return _with_whole_paths(given, root)
+
+
+def _with_whole_paths(given: pads.FileSystemDataset, root: str) -> pads.FileSystemDataset:
+    """The dataset with each file by its whole path. Arrow takes one in a folder for a URL when
+    it begins like one, as `order:id=1/...` does, and refuses it; never one that begins at `/`."""
+    import pyarrow.dataset as pads
+    import pyarrow.fs as pafs
+
+    disk = pafs.LocalFileSystem()
+    files = [
+        given.format.make_fragment(f"{root}/{file.path}", disk, file.partition_expression)
+        for file in given.get_fragments()
+    ]
+    return pads.FileSystemDataset(files, given.schema, given.format, disk)
 
 
 def to_filter(read: Whole) -> pads.Dataset:
