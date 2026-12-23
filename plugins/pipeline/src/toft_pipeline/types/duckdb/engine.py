@@ -98,14 +98,14 @@ class StepFiles:
         self, query: Compiled, values: Mapping[str, Any], file: str, inputs: Iterable[str]
     ) -> int:
         """Run a step's SELECT over `inputs`, the steps it declares, into the new file `file`;
-        how many rows it has. `values` holds every variable's: only those `query` names are
-        bound. Its SQL is read as exactly one SELECT first, so no text a step takes from its
-        owner ends the COPY round it."""
+        how many rows it has. `values` holds every parameter's (a variable's, a lookup's): only
+        those `query` names are bound. Its SQL is read as exactly one SELECT first, so no text a
+        step takes from its owner ends the COPY round it."""
         target = (self._folder / file).os_path_to_write()
         sources = {step: self._source(step) for step in inputs}
         # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
         copy = f"COPY (\n{query.sql}\n) TO {literal(str(target))} {_AS_PARQUET}"
-        bound = {name: values[name] for name in query.scalars}
+        bound = {name: values[name] for name in query.values}
         with closing(self._alone([*sources.values(), target])) as con:
             for step, source in sources.items():
                 ran(con, f"CREATE VIEW {ident(step)} AS SELECT * FROM {_read(source)}")

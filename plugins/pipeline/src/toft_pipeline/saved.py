@@ -26,7 +26,7 @@ names and how many changes there are (`history_keys`), never the changes."""
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, cast
@@ -89,7 +89,7 @@ class SavedRevision:
 class LoadedPipeline:
     """A saved revision, validated: its document, under the name the pipeline has now. `sha256`
     is of the text as it was saved, so it is the revision's, not always the document's: that
-    one may have another name, and lacks the fields this toft does not know (`warnings`)."""
+    one may have another name, and lacks the fields this toft does not know (`unread`)."""
 
     id: str
     name: str
@@ -97,7 +97,7 @@ class LoadedPipeline:
     sha256: str
     saved_at: str
     document: PipelineDocument
-    warnings: tuple[Issue, ...] = ()
+    unread: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -231,7 +231,7 @@ class SavedPipelines:
             sha256=row.sha256,
             saved_at=row.saved_at,
             document=_under(document, shown),
-            warnings=_ignored(data, row, pipeline),
+            unread=tuple(str(field) for field in unknown_fields(data)),
         )
 
     def listing(self) -> Listing:
@@ -465,20 +465,23 @@ def _about(row: RevisionRow, pipeline: _Pipeline) -> Iterator[None]:
 
 
 def _which(row: RevisionRow, pipeline: _Pipeline) -> str:
-    return f"revision {row.rev} of the pipeline `{pipeline.name.shown}`"
+    return _revision_of(pipeline.name.shown, row.rev)
 
 
-def _ignored(data: Mapping[str, Any], row: RevisionRow, pipeline: _Pipeline) -> tuple[Issue, ...]:
-    """A warning when the document has fields this toft does not know: reading leaves them
-    out, and a save of what was read would lose them."""
-    fields = [str(field) for field in unknown_fields(data)]
+def _revision_of(name: str, rev: int) -> str:
+    return f"revision {rev} of the pipeline `{name}`"
+
+
+def ignored(name: str, rev: int, fields: Sequence[str]) -> tuple[Issue, ...]:
+    """A warning when a revision has `fields` this toft does not know (`LoadedPipeline.unread`):
+    reading leaves them out, and a save of what was read would lose them."""
     if not fields:
         return ()
     listed = ", ".join(fields[:5]) + (", ..." if len(fields) > 5 else "")
     return (
         Issue(
             "PIPELINE_FIELDS_IGNORED",
-            f"{_which(row, pipeline)} has fields this toft does not know, and ignores: {listed}",
+            f"{_revision_of(name, rev)} has fields this toft does not know, and ignores: {listed}",
             "A newer toft saved it. Upgrade toft before you run it or save it again: a save "
             "from here leaves them out.",
         ),
