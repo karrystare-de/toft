@@ -250,7 +250,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   `tenant`; its environment; its parent, the nearest recorded run above it; the session's
   id; and its params sanitized: secret fields and bind values redacted, and every text in
   them scrubbed as a log is), then `finished` with the result,
-  or `cancelled` when Ctrl-C (or SIGTERM) stops it; the exception then carries the outermost
+  or `cancelled` when Ctrl-C (or SIGTERM) stops it, however often it is pressed: it stops
+  the handler at once, and what comes after waits for the handler's own clean-up (10 s at
+  most) and for the record. The exception then carries the outermost
   stopped run's id, which `cancelled_run(exc)` reads (the CLI reports that run with
   `--json`). History keeps of a result only the report's `history_keys` with short values,
   and each warning and error redacted; the caller still gets the whole result. An executor

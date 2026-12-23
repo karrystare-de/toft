@@ -84,6 +84,7 @@ from toft.contracts.result import failed_without_error
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
+from toft.core.interrupts import finishes, interruptible
 from toft.core.params import (
     Params,
     bind_outside_paths,
@@ -621,6 +622,7 @@ class Dispatcher:
             self.close_released()
         return result
 
+    @finishes  # Ctrl-C waits, so that a run that starts ends in history; `_run` it stops
     def _dispatch(
         self,
         operation: str,
@@ -910,6 +912,7 @@ class Dispatcher:
             result = dataclasses.replace(result, warnings=(*result.warnings, *notes))
         return result
 
+    @interruptible
     def _run(self, cls: type[Handler], request: Request, notes: list[Issue]) -> Outcome:
         if cls.runs_in == "runtime" and not self._rules.in_runtime:
             call = RuntimeCall(request, cls, dict(self._configs))
@@ -1162,6 +1165,7 @@ class Dispatcher:
         note = self._finished(result, cls.history_keys if cls else (), frame)
         return _noted(result, note)
 
+    @finishes
     def _keep(self, run: _ImportedRun) -> None:
         """Record one run a runtime sent back (`record_imported`)."""
         self._store.started(run.start)
@@ -1360,12 +1364,14 @@ class Dispatcher:
                     self._cursors.ended(cursor_id, reason)
         return problems
 
+    @finishes
     def _close_open(self, cursor_id: str) -> ExecutionResult | None:
         """Close the cursor if it is still open: what its close gave, or None when it was
         not open."""
         cursor = self._cursors.take(cursor_id)  # at once: no second close finishes its run
         return None if cursor is None else self._step(cursor_id, cursor, None, close=True)
 
+    @finishes
     def _cursor_step(self, cursor_id: str, size: int | None, *, close: bool) -> ExecutionResult:
         step = "close_cursor" if close else "next_batch"
         # a close takes the cursor at once: no second close finishes its run
@@ -1407,9 +1413,12 @@ class Dispatcher:
         except BaseException as exc:  # Ctrl-C, SIGTERM: the executor abandoned the cursor
             self._cursors.take(cursor_id)
             self._cancelled(cursor_id, frame, exc, recorded=cursor.recorded)
+            if cursor.held is not None:  # the press may have come before the step began
+                interruptible(cursor.held.abandon)()
             raise
         return _noted(result, note)
 
+    @interruptible
     def _executor_step(
         self, cursor_id: str, cursor: _CursorRun, size: int | None, *, close: bool
     ) -> Outcome:
