@@ -121,6 +121,9 @@ _CHANGES_NOTHING = (
 )
 
 
+_END = re.compile(r"[;\s]+$")
+
+
 def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> None:
     """Refuse anything but exactly one SELECT, with `code` (the caller's: READ_ONLY_SQL for
     a fetch, INVALID_RULES for a rule). Blank SQL is refused before it is parsed; a parse
@@ -150,10 +153,35 @@ def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> No
     raise HandlerError(ErrorCategory.INVALID_INPUT, code, why, hint)
 
 
-def _refuse_changes(con: Statements, sql: str, code: str) -> None:
-    """Refuse a SELECT that holds a part no SELECT is made of (a WITH whose body inserts,
-    updates or deletes), from the query as DuckDB serializes it; and one DuckDB cannot
-    serialize, as nothing then shows it changes nothing."""
+def without_end(sql: str) -> str:
+    """`sql` without the `;` and the white space a person ends it with: toft puts brackets round
+    a query, and none holds a `;`."""
+    return _END.sub("", sql)
+
+
+def names_written(con: Statements, sql: str) -> frozenset[str]:
+    """Every name that `sql`, which `single_select` let through, writes itself, folded: a column's,
+    an alias, a table's, a function's; and none of its constants. A column of its result called
+    otherwise has a name DuckDB made up, from the expression with the literals in it."""
+    return frozenset(name.casefold() for name in _names(_serialized(con, sql)))
+
+
+def _names(tree: Any) -> Iterator[str]:
+    if isinstance(tree, dict):
+        if tree.get("class") == "CONSTANT":
+            yield from _names(tree.get("alias"))
+            return
+        for value in tree.values():
+            yield from _names(value)
+    elif isinstance(tree, list):
+        for value in tree:
+            yield from _names(value)
+    elif isinstance(tree, str):
+        yield tree
+
+
+def _serialized(con: Statements, sql: str) -> dict[str, Any]:
+    """`sql` as DuckDB serializes it, with a true `error` when it can't."""
     try:
         # read to its end: DuckDB 2 refuses other work on a connection whose last result is
         # not, and the caller's query runs on it next (a fetch's, unwrapped)
@@ -162,7 +190,14 @@ def _refuse_changes(con: Statements, sql: str, code: str) -> None:
         raise
     except Exception as exc:  # the driver's boundary: core cannot name its classes
         raise sql_error(exc, sql) from None
-    tree = json.loads(rows[0][0]) if rows else {"error": True}
+    return json.loads(rows[0][0]) if rows else {"error": True}
+
+
+def _refuse_changes(con: Statements, sql: str, code: str) -> None:
+    """Refuse a SELECT that holds a part no SELECT is made of (a WITH whose body inserts,
+    updates or deletes), from the query as DuckDB serializes it; and one DuckDB cannot
+    serialize, as nothing then shows it changes nothing."""
+    tree = _serialized(con, sql)
     if tree.get("error", True):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,

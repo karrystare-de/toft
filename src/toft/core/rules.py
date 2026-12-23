@@ -39,6 +39,7 @@ from toft.core.sql import (
     ident,
     single_select,
     sql_error,
+    without_end,
     without_literals,
 )
 
@@ -440,7 +441,7 @@ def compile_rule(
             cutoff.isoformat(),
         )
     if kind is RuleType.SQL:
-        return _rows(re.sub(r"[;\s]+$", "", rule["sql"]))
+        return _rows(without_end(rule["sql"]))
     if kind is RuleType.EXPECT:
         # a rule has no variables (`_validate_expect`): the condition binds nothing
         test = dsl.to_sql(rule["expr"], list(columns)).sql

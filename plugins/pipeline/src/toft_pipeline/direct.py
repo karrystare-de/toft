@@ -13,14 +13,14 @@ Light: DuckDB is imported when a function runs."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from toft.core.dsl import parse
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import describe
-from toft.core.rules import VERDICT_COLUMNS, RuleType
+from toft.core.rules import VERDICT_COLUMNS
 from toft_pipeline._common import expression_at
 from toft_pipeline.builder import Handle, Operations, Pipeline, is_input
 from toft_pipeline.calls import (
@@ -122,9 +122,7 @@ def _run(op: Op, asked: OpCall, config: PipelineConfig, operations: Operations) 
             op.columns(args, tuple(frozenset(given.columns) for given in db.inputs))
         if op.check is None:
             return db.select(op.select(args, db.inputs, {}))
-        check = op.check(args)
-        _refuse_other_tables(check.rules)
-        found = [verdict.to_dict() for verdict in db.verdicts(check)]
+        found = [verdict.to_dict() for verdict in db.verdicts(op.check(args))]
     return operations.as_rows(found, VERDICT_COLUMNS)
 
 
@@ -157,17 +155,6 @@ def _way_to_a_table(op: Op, given: Any) -> str:
     if isinstance(given, list | tuple):
         return "Make rows a table first: pyarrow.Table.from_pylist(rows)."
     return "Make it one first: pyarrow.table(data)."
-
-
-def _refuse_other_tables(rules: Iterable[Mapping[str, Any]]) -> None:
-    """A rule that looks in another table: there is no lake here to find it in."""
-    for n, rule in enumerate(rules, 1):
-        if rule["type"] == RuleType.RELATIONSHIP:
-            raise bad_call(
-                f"rule {n} ({rule['type']}) reads another table, and there is only the one given",
-                "Write the table to a lake and check it there: toft.dataset.check(table=..., "
-                "rules=[...]).",
-            )
 
 
 def _refuse_variables(op: Op, args: Mapping[str, Any]) -> None:

@@ -6,6 +6,8 @@ module of its own:
 - `cleaning`: `trim`, `blank_to_null`, `fill_null`, `standardize_case`, `dedupe`, `drop_empty_rows`
 - `rows`: `filter`, `sort`, `limit`, `top_n`, `sample`
 - `joining`: `join`, `union`, `lookup`
+- `query`: `sql`
+- `checks`: `check`
 
 An op is a `Params` class, whose docstring is its help, and up to two functions: one that gives the
 columns that come out and refuses an arg that names none of its input's, and one that writes the
@@ -18,6 +20,6 @@ Light: no driver."""
 
 from __future__ import annotations
 
-from toft_pipeline.steps import cleaning, columns, joining, lakes, rows
+from toft_pipeline.steps import checks, cleaning, columns, joining, lakes, query, rows
 
-__all__ = ["cleaning", "columns", "joining", "lakes", "rows"]
+__all__ = ["checks", "cleaning", "columns", "joining", "lakes", "query", "rows"]

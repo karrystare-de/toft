@@ -31,6 +31,7 @@ from toft.core.sql import (
     Stoppable,
     ident,
     literal,
+    names_written,
     sandboxed,
     single_select,
     sql_error,
@@ -103,10 +104,11 @@ class StepFiles:
         self._files: dict[str, str] = {}  # by the step's id
 
     def make(
-        self, query: Compiled, values: Mapping[str, Any], file: str, inputs: Iterable[str]
+        self, query: Compiled, values: Mapping[str, Any], file: str, inputs: Sequence[str]
     ) -> int:
         """Run a step's SELECT over `inputs`, the steps it declares, into the new file `file`;
-        how many rows it has. `values` holds every variable's: only those `query` names are
+        how many rows it has. Each is a view called as its step, and as `views` calls it.
+        `values` holds every variable's: only those `query` names are
         bound. Its SQL is read as exactly one SELECT first, so no text a step takes from its
         owner ends the COPY round it."""
         target = (self._folder / file).os_path_to_write()
@@ -114,9 +116,13 @@ class StepFiles:
         # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
         copy = f"COPY (\n{query.sql}\n) TO {literal(str(target))} {_AS_PARQUET}"
         bound = {name: values[name] for name in query.scalars}
+        by_place = dict(zip(views(len(inputs)), inputs, strict=True))
         with closing(self._alone([*sources.values(), target])) as con:
             for step, source in sources.items():
                 ran(con, f"CREATE VIEW {ident(step)} AS SELECT * FROM {_read(source)}")
+            for view, step in by_place.items():
+                if view not in sources:  # a step called so is itself
+                    ran(con, f"CREATE VIEW {ident(view)} AS SELECT * FROM {ident(step)}")
             columns_of(con, query, bound)
             _, copied = ran(con, copy, bound, query.raises)
         return int(copied[0][0])
@@ -142,6 +148,12 @@ class StepFiles:
         return (self._folder / self._files[step]).os_path_to_read()
 
 
+def views(count: int) -> list[str]:
+    """What the `count` inputs of a step are called in its SQL by their place, wherever they are:
+    `input` when there is one, else `input_1`, `input_2` and so on."""
+    return ["input"] if count == 1 else [f"input_{n}" for n in range(1, count + 1)]
+
+
 def _read(file: Path) -> str:
     return f"read_parquet({literal(str(file))})"
 
@@ -151,12 +163,14 @@ def columns_of(
 ) -> dict[str, str]:
     """The columns a step's SELECT makes, with their DuckDB types, in order: how every step's
     SQL begins, wherever its inputs are. Text that is not exactly one SELECT is refused, and so
-    are two columns of one name and a column a step's file would not keep."""
+    are two columns of one name, one with no name of its own and a column a step's file would not
+    keep."""
     single_select(con, query.sql)
     # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
     _, described = ran(con, f"DESCRIBE (\n{query.sql}\n)", bound, query.raises)
     made = {name: kind for name, kind, *_ in described}
     _refuse_same_names([name for name, *_ in described], "it makes two columns")
+    _refuse_made_up_names(con, query.sql, made)
     kinds = con.run(lambda db: [db.type(kind) for kind in made.values()])
     for name, kind in zip(made, kinds, strict=True):
         if not _file_keeps(kind):
@@ -168,6 +182,39 @@ def columns_of(
                 "an INTERVAL.",
             )
     return made
+
+
+def _refuse_made_up_names(con: Stoppable[Any], sql: str, made: Iterable[str]) -> None:
+    """COLUMN_NOT_NAMED for a column whose name is neither in the SQL nor an input's: DuckDB calls
+    `status || 'x'` by its text, and a PIVOT's columns by the rows' values, and a column's name
+    goes where no value may, to run history and a lake."""
+    odd = {place: name.casefold() for place, name in enumerate(made, 1)}
+    _, held = ran(con, "SELECT data_type, column_name FROM duckdb_columns() WHERE NOT internal")
+    theirs = {name.casefold() for _, name in held}
+    odd = {place: name for place, name in odd.items() if name not in theirs}
+    if odd:
+        written = names_written(con, sql)
+        odd = {place: name for place, name in odd.items() if name not in written}
+    if odd:
+        fields = con.run(
+            lambda db: {f for kind in {kind for kind, _ in held} for f in _fields(db.type(kind))}
+        )
+        odd = {place: name for place, name in odd.items() if name not in fields}
+    if odd:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "COLUMN_NOT_NAMED",
+            f"column {min(odd)} of the {len(list(made))} it makes has no name of its own",
+            "Give each column that is calculated a name: SELECT count(*) AS orders. A table "
+            "function's columns are named one by one, not with *.",
+        )
+
+
+def _fields(kind: Any) -> Iterator[str]:
+    """The name, folded, of each field of a struct in the DuckDB type `kind`."""
+    for name, child in inner_kinds(kind):
+        yield name.casefold()
+        yield from _fields(child)
 
 
 # By their id, the DuckDB types COPY has none for in a Parquet file. It writes an interval as 12

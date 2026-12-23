@@ -557,16 +557,6 @@ def test_a_check_s_findings_are_shown_as_dataset_check_shows_its_own(lakes):
     assert "<th>violations</th>" in found._repr_html_() and "2:row_count" in repr(found)
 
 
-def test_a_rule_that_reads_another_table_is_refused_here(lakes):
-    """There is no lake to find it in, and naming one would not help."""
-    rule = {"type": "relationship", "column": "a", "to": "sales.b", "to_column": "id"}
-    rules = ({"type": "not_null", "column": "a"}, rule)
-    register(Op("tested", OpKind.CHECK, RulesArgs, check=lambda args: Check(rules, 5)))
-    error = refusal(lambda: lakes.pipeline.tested(pa.table({"a": [1]}), "a"))
-    assert error.code == "INVALID_PARAMS" and "rule 2 (relationship)" in error.message
-    assert "toft.dataset.check" in error.hint
-
-
 def test_an_op_on_several_tables_takes_them_first(lakes):
     stack = lakes.pipeline.stack
     assert str(inspect.signature(stack)) == "(*tables: 'pyarrow.Table') -> 'pyarrow.Table'"

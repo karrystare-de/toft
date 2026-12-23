@@ -51,15 +51,15 @@ _MORE_MEMORY = (
 
 @contextmanager
 def opened(tables: Sequence[pa.Table], *, memory_bytes: int, threads: int) -> Iterator[Tables]:
-    """`tables` as the views a step's SELECT reads: `input` when there is one, else `input_1`,
-    `input_2` and so on. DuckDB is closed when the block ends."""
+    """`tables` as the views a step's SELECT reads, called as `engine.views` says. DuckDB is
+    closed when the block ends."""
     with needs("duckdb", "a direct function cannot run", engine.IN_MAIN_OR_A_RUNTIME):
         import duckdb
     limits = {
         **engine.limited(memory_bytes, threads),
         "arrow_lossless_conversion": "true",  # else a UUID and JSON come out as plain text
     }
-    names = ["input"] if len(tables) == 1 else [f"input_{n}" for n in range(1, len(tables) + 1)]
+    names = engine.views(len(tables))
     with closing(sandboxed(lambda: duckdb.connect(config=limits), None)) as con:
         yield Tables(con, dict(zip(names, map(read_back, tables), strict=True)))
 

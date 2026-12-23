@@ -45,7 +45,7 @@ def all_refuse(s: Any, table: Any, op: str, **args: Any) -> str:
     the columns are known, as a step before it selects them. The message without who refused,
     which is the same each time."""
     direct, ran = both_refuse(s, table, op, **args)
-    saved = refusal(lambda: _saved(_each(table), op, args).validate())
+    saved = refusal(lambda: pipeline_with(_each(table), op, args).validate())
     assert direct.code == "INVALID_PARAMS" and direct.hint and ran.hint and saved.hint
     assert saved.code == "INVALID_PIPELINE" and saved.message.startswith(f"step `it` ({op}): ")
     said = direct.message.removeprefix(f"pipeline.{op}: ")
@@ -58,7 +58,7 @@ def _each(table: Any) -> list[pa.Table]:
     return [table] if isinstance(table, pa.Table) else list(table)
 
 
-def _saved(tables: list[pa.Table], op: str, args: Any) -> PipelineDocument:
+def pipeline_with(tables: list[pa.Table], op: str, args: Any) -> PipelineDocument:
     """A pipeline with the step, over inputs whose columns are `tables`'."""
     steps: list[dict[str, Any]] = []
     for n, table in enumerate(tables, 1):
