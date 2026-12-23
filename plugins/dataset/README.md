@@ -104,6 +104,10 @@ toft dataset restore TRASH_ID
   whose type does not fit the table's, is `SCHEMA_MISMATCH` (`--mode overwrite` replaces the
   columns too), a value too large for its column is `VALUE_DOES_NOT_FIT`, and a type Delta
   cannot hold is `TYPE_NOT_IN_DELTA`. A dry run refuses what the write would.
+- **A table another tool partitioned** is written like any other, and keeps its partitions (toft
+  makes none). Delta has no empty text for a column a table is partitioned by: it is null
+  there, for a contract and a merge's keys too. A partition column of bytes is refused
+  (`BINARY_PARTITION`), as other bytes would be read back.
 - **Levels.** A table has its lake's level. Rows stricter than the lake are
   `CLASSIFICATION_BLOCKED` unless the call passes `allow_classification`, recorded in the
   report as `classification_override`.
@@ -127,8 +131,7 @@ merge that was cut short is safe to run again.
 - **Which keys are the same.** The values as the table keeps them: text by its exact characters
   (`a`, `A` and `a ` are three), a decimal by its number, a timestamp by its moment, to the
   microsecond. Null is a key like any other, so a new row whose key is null takes the place of
-  the table's. `NaN` is `NaN`, and `-0.0` is `0.0`. (In a table another tool partitioned by a
-  text column, Delta keeps an empty text there as null.)
+  the table's. `NaN` is `NaN`, and `-0.0` is `0.0`.
 - **A key comes once among the new rows.** Two rows with one key are `MERGE_DUPLICATE_KEYS`, and
   nothing is written. A key the *table* has twice is updated twice, and stays twice: a `unique`
   contract keeps that from happening.

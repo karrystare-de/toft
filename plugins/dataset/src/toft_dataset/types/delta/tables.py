@@ -19,6 +19,7 @@ from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, TypeVar
+from urllib.parse import unquote
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
@@ -152,8 +153,10 @@ def refuse_missing_files(found: Located, table: Any) -> None:
     """TABLE_UNREADABLE when a data file the opened version names is not in the table's
     folder. A read the log's statistics prune opens no file, so it would find nothing wrong:
     a `not_null` check of a table whose files are gone would pass."""
+    # a folder's name escapes its partition's value, and the log every path, once more
     paths = table.get_add_actions(flatten=True).column("path").to_pylist()
-    gone = sum(1 for path in paths if not (found.path / path).is_file())
+    root = found.path.os_path_to_read()
+    gone = sum(1 for path in paths if not (root / unquote(path)).is_file())
     if gone:
         ref = found.ref
         were = "data file of" if gone == 1 else "data files of"
@@ -395,12 +398,12 @@ def fit_for_write(
     table = open_table(found)
     table_id, version = _identity(table)
     if mode == "overwrite":
-        return Writable(version + 1, Fit(found.ref.name, schema, None), table_id)
+        return Writable(version + 1, _fit(found, table, schema, None), table_id)
     current = _schema(table)
     named = key_columns(found.ref.name, keys, schema, current)
     if mode == "merge":  # it reads the table's files, and an append none
         refuse_missing_files(found, table)
-    fit = Fit(found.ref.name, schema, current)  # TYPE_NOT_IN_DELTA before SCHEMA_MISMATCH
+    fit = _fit(found, table, schema, current)  # TYPE_NOT_IN_DELTA before SCHEMA_MISMATCH
     require_append_fits(found, current, schema)
     # nothing to remove afterwards: the call's scratch folder goes with the call
     probe = _write_form(scratch / f"probe-{new_id()}")
@@ -410,6 +413,12 @@ def fit_for_write(
     except dl.exceptions.SchemaMismatchError:
         raise schema_mismatch(found, current, schema) from None
     return Writable(version + 1, fit, table_id, named)
+
+
+def _fit(found: Located, table: Any, given: pa.Schema, current: pa.Schema | None) -> Fit:
+    """How rows of `given` are written to `table` (None: there is none yet)."""
+    partitions = () if table is None else table.metadata().partition_columns
+    return Fit(found.ref.name, given, current, partitions)
 
 
 def unchanged(found: Located, seen: Writable) -> bool:
@@ -471,7 +480,7 @@ def write(
         if mode != "merge":
             table = _existing(found)  # in the try: a damaged log is TABLE_NOT_WRITTEN, as before
         current = None if table is None or mode != "append" else _schema(table)
-        pieces.fit = Fit(found.ref.name, data.schema, current)  # TYPE_NOT_IN_DELTA first
+        pieces.fit = _fit(found, table, data.schema, current)  # TYPE_NOT_IN_DELTA first
         if current is not None:  # deltalake casts what does not fit
             require_append_fits(found, current, data.schema)
         with _counting_pool() as pool:
