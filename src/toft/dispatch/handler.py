@@ -208,6 +208,22 @@ class HandlerContext:
         result = self.dispatcher.dispatch_for(self, module, operation, value, **params)
         return child_result(result, check)
 
+    def dispatch_in(
+        self,
+        level: str,
+        operation: str,
+        /,
+        value: Any = None,
+        check: bool = True,
+        **params: Any,
+    ) -> ExecutionResult:
+        """Run another operation at another level (`personal`), in a session of its own: recorded
+        there as the owner's call, and here as a child of the current run. For the tenants module
+        (promote's copies); any other is GATEWAY_OWNED, and so is a thread with no call of its
+        own."""
+        result = self.dispatcher.dispatch_in(self, level, operation, value, **params)
+        return child_result(result, check)
+
     def mark_secret(self, value: str) -> None:
         """Redact `value` from the log and run history of the call this handler runs in, as a
         secret param is: for a secret it resolved that no param held (the vault's, one the
@@ -356,6 +372,9 @@ class Handler(ABC):
     ends_with: ClassVar[str | None] = None
     # False only for the tenant commands, which run on a Dispatcher without a tenant
     needs_tenant: ClassVar[bool] = True
+    # False: it changes another level and never the tenant it runs in (promote), so an archived
+    # tenant runs it all the same. For the tenants module alone
+    changes_tenant: ClassVar[bool] = True
     # False: run history never records it (the session's own bookkeeping, reads of history)
     recorded: ClassVar[bool] = True
     # the report keys run history keeps of each call, when their values are short text,

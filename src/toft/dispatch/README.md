@@ -212,6 +212,7 @@ says how to fix it:
 |---|---|
 | `INVALID_RUNS_IN` | A handler's `runs_in` is not `main` or `runtime`. |
 | `INVALID_READS_ONLY` | A handler says `reads_only`, and is not S0 in main. |
+| `INVALID_CHANGES_TENANT` | A handler of another module than the tenants module says `changes_tenant = False`, so that an archived tenant would run it. |
 | `INVALID_PLANNED_IN_MAIN` | A handler says `planned_in_main`, and runs in a runtime or opens a cursor. |
 | `INVALID_ENDS_WITH` | A handler has `ends_with` and is not `planned_in_main`, or names an operation of another module, one its module doesn't have, or one that can't be told: it must run in main, be no planned call itself and take the params `run` and `status`. |
 | `INVALID_SAFETY_TIER` | A handler's `safety_tier` is not `S0`, `S1` or `S2`. |
@@ -249,7 +250,8 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   hint says how to name one; the Dispatcher does not read the tenant list for it, so a
   damaged list cannot change the refusal. In an archived tenant, an `S1` or
   `S2` operation that needs it is `TENANT_ARCHIVED`, whose hint is `toft tenant unarchive
-  NAME`; an `S0` one still runs. Personal read from a tenant session (`read_only`) refuses
+  NAME`; an `S0` one still runs, and so does one of the tenants module's that never changes the
+  tenant it runs in (`changes_tenant = False`: promote, which changes personal). Personal read from a tenant session (`read_only`) refuses
   them the same way with `PERSONAL_READ_ONLY`, whose hint says to open a personal session or
   promote, also for an operation that needs no tenant. Both refuse a child call too. A
   refused call is not recorded: nothing ran.
@@ -393,6 +395,16 @@ handler can't say whose it is. It is for the runs module, whose `runs.rerun` and
 `runs.preset_run` make the owner's call again: any other module, and a thread a handler started,
 is `RUNS_MODULE_ONLY`. The call meets what a direct one meets (`CHILD_ONLY`, the tier,
 `VALUE_REQUIRED`, internal params), and it opens no cursor (`CURSOR_IN_CHILD`).
+
+`context.dispatch_in(level, operation, value=None, check=True, **params)` runs one operation at
+another level, in a session of that level's own that opens and ends with the call. It is how the
+tenants module copies to personal (`tenant.promote`), and from a tenant it reaches personal alone
+(`LEVEL_OUT_OF_REACH`). That level's history records the operation as a call of the owner's, with
+no parent, no environment and no notebook, so nothing there says where it came from; in the
+caller's history it is a child of the call in progress, at level `personal`. Any other module,
+and a thread a handler started, is `GATEWAY_OWNED`. The session gives the Dispatcher what opens
+the other level (`TenantGateway`); without one, as in a runtime, the call is `NO_GATEWAY`. A
+process that `TOFT_TENANT` holds to its tenant gets `TENANT_LOCKED`.
 
 ```python
 class Welcome(Handler):

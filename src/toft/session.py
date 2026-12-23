@@ -40,6 +40,9 @@ reaches its facades, as the returned `Session` does (`s.<group>`).
   of the sessions that are gone, and its own when it closes. A sweep that fails, or leaves
   a folder the OS will not delete yet, never stops the session: what stays is the doctor's
   to report (`toft doctor`), so it goes to the debug log only.
+- **The way into personal** (`_Gateway`, the Dispatcher's `TenantGateway`): one operation of the
+  tenants module, promote's, run at personal from a tenant's session, in a session of its own
+  that opens and ends with it. It fixes no process's tenant and holds nothing open.
 - **Calls running** keep their Dispatcher: one the session leaves (a new environment, a
   close) is shut down when its last call ends. Closing sweeps then too, never in the middle
   of a call: a call still running keeps its temp scope and the session's lock.
@@ -976,16 +979,16 @@ class Session(_Facades):
     def _build(self, context: TenantContext, token: str | None, store: RunStore) -> Dispatcher:
         """A Dispatcher for `context` with every module, under the session's token. Its runs
         go to the session's tenant's history, also when `context` is personal read from it."""
+        gateway = _Gateway(context, self._home, self._specs, self._configs, self._opener.kind)
         dispatcher = Dispatcher(
-            context, self._configs, store, session_id=token, opener=self._opener
+            context,
+            self._configs,
+            store,
+            session_id=token,
+            opener=self._opener,
+            gateway=gateway,
         )
-        try:
-            for spec in self._specs:
-                dispatcher.register(spec)
-        except BaseException:
-            _close_quietly(dispatcher)
-            raise
-        return dispatcher
+        return _registered(dispatcher, self._specs)
 
     def _personal_dispatcher(self) -> Dispatcher:
         if self.context.name == PERSONAL:
@@ -1053,14 +1056,9 @@ class Session(_Facades):
             held.raise_for_error()
 
     def _sweep(self, dispatcher: Dispatcher, *, closing: bool) -> None:
-        """Discard the temp scopes of the sessions that are gone, and this session's own when
-        it is `closing` (`storage.temp_sweep`). What fails or stays goes to the debug log: it
-        never stops the session, and the doctor reports what stays."""
-        if not self._keeps_runs or SWEEP not in self._ops:
-            return
-        swept = dispatcher.session_call(SWEEP, session=dispatcher.session_id, closing=closing)
-        for issue in (*swept.errors, *swept.warnings):
-            log.debug("sweeping temp scopes: %s: %s", issue.code, issue.message)
+        """`_sweep`, for a session that keeps runs."""
+        if self._keeps_runs and SWEEP in self._ops:
+            _sweep(dispatcher, closing=closing)
 
     def _collect(self, dispatcher: Dispatcher) -> None:
         """Finish the jobs whose worker and main are both gone (`runtimes.collect`): a job a
@@ -1093,6 +1091,80 @@ class Session(_Facades):
 
     def __exit__(self, *exc_info: object) -> None:
         self.close()
+
+
+class _Gateway:
+    """The way from a call in tenant `here`'s session into personal, for the tenants module
+    (`TenantGateway`): one operation in a session of personal's own, which opens for it and ends
+    with it. It is recorded there as the owner's call, with nothing of where it came from: no
+    environment and no notebook's name, which may both be the tenant's."""
+
+    def __init__(
+        self,
+        here: TenantContext,
+        home: Path,
+        specs: Sequence[ModuleSpec],
+        configs: Mapping[str, ModuleConfig],
+        opened_by: OpenedBy,
+    ) -> None:
+        self._here = here
+        self._home = home
+        self._specs = specs
+        self._configs = configs
+        self._opener = Opener(kind=opened_by)
+
+    def refuse(self, level: str) -> None:
+        """LEVEL_OUT_OF_REACH for any way but a tenant's into personal; TENANT_LOCKED while
+        `TOFT_TENANT` holds this process to its tenant: personal can be read there, and not
+        written in."""
+        if level != PERSONAL or self._here.name == PERSONAL or self._here.read_only:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "LEVEL_OUT_OF_REACH",
+                "a call reaches no level but its own, and from a tenant personal",
+                "Run it at the level it is about: toft --tenant NAME ...",
+            )
+        locked = locked_tenant()
+        if locked not in (None, PERSONAL):
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "TENANT_LOCKED",
+                f"{TENANT_VARIABLE} holds this process to its tenant, so it writes nothing at "
+                "personal",
+                f"Run it in the console, or in a terminal where {TENANT_VARIABLE} is not set: "
+                f"toft --tenant {self._here.name} ...",
+            )
+        records = read_tenants(self._home)
+        if all(record.name != level for record in records):
+            raise tenant_not_found(level, [record.name for record in records])
+
+    def dispatch(
+        self, level: str, operation: str, value: Any, params: Mapping[str, Any]
+    ) -> ExecutionResult:
+        self.refuse(level)
+        context = TenantContext.at(self._home, level)
+        store = run_store_of(self._specs, self._configs, context)
+        opened = Dispatcher(context, self._configs, store, opener=self._opener)
+        with _registered(opened, self._specs) as there:
+            own = {info.name for info in there.operations()}
+            if HOLD in own:  # its temp scopes are a live session's until the call ends
+                held = there.session_call(HOLD, session=there.session_id)
+                if not held.ok:
+                    return held
+            try:
+                return there.dispatch(operation, value, **params)
+            finally:
+                if SWEEP in own:
+                    _sweep(there, closing=True)
+
+
+def _sweep(dispatcher: Dispatcher, *, closing: bool) -> None:
+    """Discard the temp scopes of the sessions that are gone, and this session's own when it is
+    `closing` (`storage.temp_sweep`). What fails or stays goes to the debug log: it never stops
+    the session, and the doctor reports what stays."""
+    swept = dispatcher.session_call(SWEEP, session=dispatcher.session_id, closing=closing)
+    for issue in (*swept.errors, *swept.warnings):
+        log.debug("sweeping temp scopes: %s: %s", issue.code, issue.message)
 
 
 def _close_cursors(dispatcher: Dispatcher | None) -> None:
