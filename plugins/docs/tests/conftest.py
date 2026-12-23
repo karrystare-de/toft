@@ -96,4 +96,7 @@ def runs(level: str = "t") -> list[tuple[Any, ...]]:
 def tenant_command(operation: str, **params: Any) -> None:
     """A tenant command (`tenant.archive`), as `toft tenant ...` runs it."""
     with TenantCommands() as tenants:
-        ok(tenants.dispatch(operation, **params))
+        done = tenants.dispatch(operation, **params)
+    assert done.status is Status.SUCCESS, done.errors
+    said = ["SECRETS_STAY"] if operation == "tenant.archive" else []
+    assert [warning.code for warning in done.warnings] == said
