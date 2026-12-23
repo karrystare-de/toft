@@ -37,3 +37,10 @@ else an initiative is named (sorting the inbox, the design library's filter, the
       loading the screens records no run.
 - [ ] Matches the approved mockup (ticket 56).
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-23, from ticket 56 (the owner approved screen 8): the list and the page show when an
+  initiative moved last and what moved it (a task, a document or a run linked to it), in amber
+  after 7 quiet days. Setting it `done` while tasks are open warns, with how many. A done one
+  stays in the list until it is archived; archiving keeps its links.
