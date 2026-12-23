@@ -7,7 +7,6 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import ExecutionResult
-from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import Outcome, Request, refuse_changes
 from toft_dataset import refs
 from toft_dataset.doctor import wording
@@ -136,7 +135,8 @@ def _no_runtime(res: ExecutionResult) -> bool:
 class InspectTables(DatasetHandler):
     """Open each table of a lake with deltalake, for dataset.doctor --deep.
 
-    A table it can't open is BAD_TABLE, named with the error's type only."""
+    A table it can't open, or that has a data file missing or of another size, is BAD_TABLE:
+    what a read of the table would say. No data file is opened."""
 
     name = "dataset.inspect_tables"
     params_cls = InspectParams
@@ -146,13 +146,13 @@ class InspectTables(DatasetHandler):
 
     @classmethod
     def plan(cls, params: InspectParams, planner: Planner) -> None:
-        _lake_root(Planning(planner), params.lake)  # the lake's read path, from the ticket
+        refs.visible_lake(Planning(planner), params.lake)  # its read path, from the ticket
 
     def on_handle(self, request: Request) -> Outcome:
-        lake, root = _lake_root(Locating(self.context), request.params.lake)
-        alias, scope = str(lake["alias"]), str(lake["name"])
+        lake = refs.visible_lake(Locating(self.context), request.params.lake)
+        alias, scope = lake.alias, lake.lake.scope
         try:
-            names = [name for name in refs.table_names(root) if refs.is_table_name(name)]
+            names = [name for name in refs.table_names(lake.root) if refs.is_table_name(name)]
         except OSError as exc:  # this lake's folder can't be listed: its finding, by type
             return Outcome(
                 report={"lake": alias, "tables": 0, "opened": 0},
@@ -161,19 +161,12 @@ class InspectTables(DatasetHandler):
             )
         bad = []
         for name in names:
-            failed = delta_engine().unopened(root / name)
+            failed = delta_engine().unreadable(lake.table(name))
             if failed is not None:
-                bad.append(wording.bad_table(alias, scope, name, failed))
+                bad.append(wording.bad_table(f"{alias}.{name}", failed))
         opened = len(names) - len(bad)
         return Outcome(
             report={"lake": alias, "tables": len(names), "opened": opened},
             warnings=tuple(bad),
             metrics={"tables": len(names), "opened": opened},
         )
-
-
-def _lake_root(ask: refs.Locator, alias: str) -> tuple[Mapping[str, Any], ScopedPath]:
-    """The lake `alias` (LAKE_NOT_FOUND otherwise) and its folder: the plan's and the
-    runtime's same two questions."""
-    lake = refs.find_lake(refs.lakes(ask), alias)
-    return lake, ask.path(str(lake["name"]))

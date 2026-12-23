@@ -27,6 +27,7 @@ from toft_dataset.catalog import DatasetCatalog
 
 from .conftest import (
     LINK_KINDS,
+    MARK,
     UNIQUE,
     annotate,
     artifact_ids,
@@ -40,10 +41,12 @@ from .conftest import (
     lake_folder,
     ok,
     orders,
+    rows,
     shown,
     tables,
     write,
 )
+from .damage import FILES, LOGS, damaged
 
 SENTINEL = "ROW-SENTINEL-77d1"
 REPAIR = "toft dataset doctor --repair"
@@ -414,15 +417,45 @@ def test_bad_table_found_deep(s):
     res = doctor(s, deep=True)
     bad = sorted(found(res, "BAD_TABLE"), key=lambda w: w.message)
     assert [w.message.split(" (")[0] for w in bad] == [
-        "sales.broken cannot be opened",
-        "sales.torn cannot be opened",
+        "sales.broken has no version: its Delta log is empty",
+        "the Delta log of sales.torn could not be read",  # (the exception's type, no text of it)
     ]
-    for w in bad:  # the exception's type only, never deltalake's text
-        assert w.message.endswith(")") and "toft dataset drop sales." in w.hint
+    for w in bad:
+        assert "backup" in w.hint and "toft dataset drop sales." in w.hint
     assert res.report["lakes"] == [
         {"lake": "sales", "scope": "work/sales", "tables": 3, "opened": 1, "issues": 2}
     ]
     assert SENTINEL not in as_json(res) + history(s)
+
+
+def of_a_file(damage: Any) -> Any:
+    """This damage of a data file, done to one of the table's."""
+    return lambda folder: damage(next(p for p in folder.rglob("*.parquet") if "p=" in str(p)))
+
+
+# (a table's folder that toft may not look into is LAKE_UNREADABLE, before any is opened)
+SEEN = {name: kind for name, kind in LOGS.items() if name != "the table not yours"}
+TOLD = {name: (damage, *marks) for name, (damage, _, *marks) in SEEN.items()} | {
+    name: (of_a_file(FILES[name][0]),)
+    for name in ("gone", "its folder gone", "a folder at its name", "empty", "longer")
+}
+
+
+@pytest.mark.parametrize(
+    "damage", [pytest.param(d, id=name, marks=marks) for name, (d, *marks) in TOLD.items()]
+)
+def test_deep_says_of_a_table_what_a_read_of_it_says(one_file, damage):
+    s, folder = one_file, lake_folder(one_file) / "t"
+    for _ in range(2):
+        ok(write(s, "sales.t", rows(1)))
+    with damaged(damage, folder):
+        e = error(s.dispatch("dataset.fetch_one", table="sales.t"))
+        res = doctor(s, deep=True)
+    (bad,) = [w for w in res.warnings if w.code != "ALIAS_ORPHAN"]
+    assert (bad.code, bad.message) == ("BAD_TABLE", e.message) and bad.hint.startswith(e.hint)
+    to_free = e.category in (ErrorCategory.RESOURCE, ErrorCategory.PERMISSION)
+    assert ("toft dataset drop sales.t" in bad.hint) is not to_free  # it is whole, once it is
+    assert res.report["lakes"][0]["opened"] == 1 and MARK not in as_json(res)
 
 
 def two_lakes_with_tables(s: Any) -> None:

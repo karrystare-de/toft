@@ -8,6 +8,7 @@ import datetime as dt
 import json
 from decimal import Decimal
 
+import duckdb
 import pyarrow as pa
 import pytest
 
@@ -18,6 +19,7 @@ from toft.dispatch.values import temp_scope
 from toft.testing import inline_session
 from toft_dataset.configs import DatasetConfig
 from toft_dataset.params import ReconcileParams
+from toft_dataset.types.duckdb import reconcile as reconcile_sql
 
 from .conftest import error, lake_folder, ok, orders, write
 
@@ -402,14 +404,15 @@ def test_a_decimal_too_wide_for_the_common_scale_fails_safely(s):
     assert "DECIMAL" in e.hint and "exclude" in e.hint
 
 
-def test_a_data_file_duckdb_cannot_read_is_named_as_the_cause_not_a_wide_decimal(s):
+@pytest.mark.parametrize("side", ["a", "b"])
+def test_a_data_file_duckdb_cannot_read_is_named_as_the_cause_not_a_wide_decimal(s, side):
     two(s, orders(), orders())
-    for data in (lake_folder(s) / "a").glob("*.parquet"):
-        data.write_bytes(b"PAR1 no longer a parquet file PAR1")  # damaged outside toft
+    for data in (lake_folder(s) / side).glob("*.parquet"):  # damaged outside toft
+        data.write_bytes(b"no longer Parquet".ljust(data.stat().st_size))
     e = error(reconcile(s))
-    assert e.code == "SQL_ERROR" and "InvalidInputException" in e.message
-    assert "DECIMAL" not in e.hint
-    assert "could not be read" in e.hint and "backup" in e.hint
+    assert e.code == "TABLE_UNREADABLE" and "(ArrowInvalid)" in e.message
+    assert f"a data file of sales.{side} (version 0) can't be read" in e.message
+    assert "DECIMAL" not in e.hint and "backup" in e.hint
 
 
 @pytest.mark.parametrize("fails", [False, True])
@@ -471,3 +474,17 @@ def test_duplicate_keys_are_capped_at_sample_rows():
         assert res.report["summary"]["left_duplicate_keys"] == 4
         assert len(res.report["duplicate_keys"]["left"]) == 2
         assert len(res.report["duplicate_keys"]["right"]) == 2
+
+
+def test_a_comparison_that_fails_blames_no_table_whose_rows_can_all_be_read(s, monkeypatch):
+    """Both tables are read once more before this is said, and a damaged one is told by name."""
+    for table in ("sales.orders", "sales.copy"):
+        ok(write(s, table, orders(2)))
+
+    def scan_failed(*_: object) -> None:
+        raise duckdb.InvalidInputException("reading the stream registered as '__left' failed")
+
+    monkeypatch.setattr(reconcile_sql, "_compare", scan_failed)
+    e = error(s.dispatch("dataset.reconcile", left="sales.orders", right="sales.copy", keys=["id"]))
+    assert e.code == "SQL_ERROR" and "disk space" in e.hint and "run it again" in e.hint
+    assert "damaged" not in e.hint and "backup" not in e.hint
