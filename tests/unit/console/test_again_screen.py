@@ -279,7 +279,9 @@ def test_a_run_of_another_environment_or_level_is_not_saved_as_a_preset_here(bro
         (there, "`prod`", "toft --tenant acme --environment prod runs preset_save"),
         (theirs, "personal", "toft --tenant personal runs preset_save"),
     ):
-        error = refused(browser.post(f"{ACME}presets", {"name": "mine", "run_id": run}))
+        reply = browser.post(f"{ACME}presets", {"name": "mine", "run_id": run})
+        error = refused(reply)
+        assert reply.status == 422  # refused: no fault of the server's
         assert error["code"] == "RERUN_REFUSED" and says in error["message"]
         assert where in error["hint"]
     assert got(browser, "presets")["presets"] == []

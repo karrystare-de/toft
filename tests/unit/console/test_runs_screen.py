@@ -21,7 +21,8 @@ from .conftest import failed, result
 ACME = "/api/levels/acme/"
 RUN = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
 SHOWN = {"runs.show": {"run_id": RUN, "artifacts": ["A1"]},
-         "artifacts.named": {"artifacts": [{"id": "A1", "name": "orders"}]}}  # fmt: skip
+         "artifacts.named": {"artifacts": [{"id": "A1", "name": "orders"}]},
+         "runs.kept": {"asks_for": []}}  # fmt: skip
 
 
 # -- every request is a dispatch in its level ------------------------------------------------------
@@ -44,7 +45,8 @@ SHOWN = {"runs.show": {"run_id": RUN, "artifacts": ["A1"]},
         ("runs/counts?module=etl", [("read", "runs.counts", {"module": "etl"})]),
         (
             f"runs/{RUN}",
-            [("read", "runs.show", {"run_id": RUN}), ("read", "artifacts.named", {"ids": ["A1"]})],
+            [("read", "runs.show", {"run_id": RUN}), ("read", "artifacts.named", {"ids": ["A1"]}),
+             ("read", "runs.kept", {"run_id": RUN, "to": "copy"})],
         ),
         (
             f"runs/{RUN}/log?after=10",
@@ -140,7 +142,7 @@ def test_a_warning_reaches_the_page(start):
 def test_a_value_a_browser_cannot_read_exactly_is_text(start):
     odd = {"id": 12345678901234567890, "nan": float("nan"), "inf": [float("-inf")], "ok": 3,
            "name": "\ud800", "yes": True, "none": None, "half": 0.5}  # fmt: skip
-    up = start({"runs.show": {"run_id": RUN, "params": odd}})
+    up = start({"runs.show": {"run_id": RUN, "params": odd}, "runs.kept": {"asks_for": []}})
     params = up.browser.get(f"{ACME}runs/{RUN}").json()["params"]
     assert params == {**odd, "id": "12345678901234567890", "nan": "nan", "inf": ["-inf"]}
 
