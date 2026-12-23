@@ -15,11 +15,12 @@ of the job object it runs in.
   runtime's worker does: `storage.procs` starts it in a session of its own), else the
   process (`kill_group`). Nothing is ended unless the process that runs with the pid is the
   one named.
-- `kernel32()` (Windows): toft's one set of kernel32 bindings, for this module and
-  `storage.procs`.
+- `kernel32()` (Windows): toft's one set of kernel32 bindings, for this module,
+  `storage.procs` and `storage.job_objects`.
 
 A job's worker is named this way in its grant record (the `sessions` catalog), so any
-session, or the CLI, can tell whether it still runs and cancel it.
+session, or the CLI, can tell whether it still runs and cancel it; and a run's process in run
+history, so a run that never ended is told from one that still runs.
 """
 
 from __future__ import annotations
@@ -69,6 +70,20 @@ def started_at(pid: int) -> str | None:
     if sys.platform.startswith("linux"):
         return _linux_started(pid)
     return _ps_started(pid)
+
+
+def own_start() -> str:
+    """`start_or_empty` of this process, for each run it starts: told once, as `ps` takes a
+    while (macOS)."""
+    try:
+        return _start_of_this(os.getpid())
+    except StartUnknown:  # asked again the next time
+        return ""
+
+
+@functools.cache  # by the pid: a forked child is a process of its own
+def _start_of_this(pid: int) -> str:
+    return started_at(pid) or ""
 
 
 def start_or_empty(pid: int) -> str:
@@ -139,12 +154,18 @@ def _linux_started(pid: int) -> str | None:
 
 def _ps_started(pid: int) -> str | None:
     try:
+        os.kill(pid, 0)  # only looks: `ps` is a process each time, and most asked for are gone
+    except (ProcessLookupError, OverflowError):
+        return None
+    except PermissionError:  # another user's
+        pass
+    try:
         done = subprocess.run(
             ["ps", "-o", "stat=", "-o", "lstart=", "-p", str(pid)],
             capture_output=True,
             text=True,
             timeout=_PS_S,
-            env={**os.environ, "LC_ALL": "C"},
+            env={**os.environ, "LC_ALL": "C", "TZ": "UTC"},  # the same text wherever it is read
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -172,16 +193,16 @@ def kernel32() -> Any:
 
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
     handle, dword, flag = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL
+    pointer, wide = wintypes.LPVOID, wintypes.LPCWSTR
     declared: dict[str, tuple[Any, tuple[Any, ...]]] = {
         "OpenProcess": (handle, (dword, flag, dword)),
         "GetExitCodeProcess": (flag, (handle, ctypes.POINTER(dword))),
         "GetProcessTimes": (flag, (handle, *[ctypes.POINTER(wintypes.FILETIME)] * 4)),
         "TerminateProcess": (flag, (handle, wintypes.UINT)),
         "WaitForSingleObject": (dword, (handle, dword)),
-        "OpenJobObjectW": (handle, (dword, flag, wintypes.LPCWSTR)),
-        "CreateJobObjectW": (handle, (wintypes.LPVOID, wintypes.LPCWSTR)),
-        "SetInformationJobObject": (flag, (handle, ctypes.c_int, wintypes.LPVOID, dword)),
-        "AssignProcessToJobObject": (flag, (handle, handle)),
+        "OpenJobObjectW": (handle, (dword, flag, wide)),
+        "CreateJobObjectW": (handle, (pointer, wide)),
+        "SetInformationJobObject": (flag, (handle, ctypes.c_int, pointer, dword)),
         "TerminateJobObject": (flag, (handle, wintypes.UINT)),
         "CloseHandle": (flag, (handle,)),
         "GetCurrentProcess": (handle, ()),
@@ -189,11 +210,19 @@ def kernel32() -> Any:
             flag,
             (handle, handle, handle, ctypes.POINTER(handle), dword, flag, dword),
         ),
-        "CreateToolhelp32Snapshot": (handle, (dword, dword)),
-        "Thread32First": (flag, (handle, wintypes.LPVOID)),
-        "Thread32Next": (flag, (handle, wintypes.LPVOID)),
-        "OpenThread": (handle, (dword, flag, dword)),
-        "ResumeThread": (dword, (handle,)),
+        "InitializeProcThreadAttributeList": (
+            flag,
+            (pointer, dword, dword, ctypes.POINTER(ctypes.c_size_t)),
+        ),
+        "UpdateProcThreadAttribute": (
+            flag,
+            (pointer, dword, ctypes.c_size_t, pointer, ctypes.c_size_t, pointer, pointer),
+        ),
+        "DeleteProcThreadAttributeList": (None, (pointer,)),
+        "CreateProcessW": (
+            flag,
+            (wide, wintypes.LPWSTR, pointer, pointer, flag, dword, pointer, wide, pointer, pointer),
+        ),
     }
     for name, (restype, argtypes) in declared.items():
         function = getattr(k32, name)

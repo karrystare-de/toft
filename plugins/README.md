@@ -180,6 +180,11 @@ Every handler declares `runs_in`, `"main"` (the default) or `"runtime"`:
 
 `Dispatcher.register` refuses anything else with `INVALID_RUNS_IN`.
 
+On Windows, whatever a `runtime` operation leaves running ends with its worker as the call ends,
+main gone or not: a program it opens (an editor, `os.startfile`), a helper a driver started. Open
+what should stay from a `main` operation, and don't count on it elsewhere: on Linux and macOS a
+program left running after a normal end goes on.
+
 A `main` operation that a job runs too sets `child_in_runtime = True` (ADR 0004: dataset's
 lake reads and writes). It runs in main with no plan, so `on_handle` checks everything
 itself; inside a job it runs as a planned child, so its `plan()` asks main every question

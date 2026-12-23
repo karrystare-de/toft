@@ -30,8 +30,8 @@ from pathlib import Path, PurePath
 from typing import IO, Any, Protocol, Self, overload
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.locks import DENIED_POLL_S, DENIED_S, MAKE_TRIES, drop, try_lock, unlock
-from toft.core.paths import held_open
+from toft.core.locks import MAKE_TRIES, drop, try_lock, unlock
+from toft.core.paths import while_held
 from toft.core.scoped_paths import ReadOnlyPath, move_new_file
 
 BUSY_TIMEOUT_MS = 5000
@@ -587,17 +587,11 @@ def _move_in(made: Path, place: Path) -> bool:
     """Move the catalog `made` to its `place`, unless another process's came first. False,
     with nothing moved, where a move can't promise to replace nothing (`move_new_file`).
     Windows refuses to move a file someone holds open, and a virus scanner reads each new one
-    for a moment: it is tried again for up to DENIED_S. Any other refusal raises at once."""
-    deadline = time.monotonic() + DENIED_S
-    while True:
-        try:
-            return move_new_file(made, place)
-        except FileExistsError:
-            return True
-        except PermissionError as exc:
-            if not held_open(exc) or time.monotonic() >= deadline:
-                raise
-        time.sleep(DENIED_POLL_S)
+    for a moment: it is tried again for a while. Any other refusal raises at once."""
+    try:
+        return while_held(lambda: move_new_file(made, place))
+    except FileExistsError:
+        return True
 
 
 def _typed(found: sqlite3.Row, row: Callable[..., Any] | None) -> Any:

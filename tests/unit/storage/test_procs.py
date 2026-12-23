@@ -1,23 +1,35 @@
 """`procs.start`: a runtime's process, which main can stop with everything it started. A
 job's (`outlive_main=True`) outlives main and can be ended from any process by its identity
-(`toft.core.processes`); a cursor's ends when main does (Windows: its job object kills on
-close).
+(`toft.core.processes`); a cursor's ends when main does (Windows: only main holds its job
+object, which ends what is in it once nobody holds it).
 
 These start real processes: `sys.executable`, which in this repository's venv is the
 Windows venv launcher, so they check that `kill()` reaches the real Python behind it."""
 
 from __future__ import annotations
 
+import ctypes
+import gc
+import json
 import os
+import platform
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from toft.core import processes
+from toft.core.errors import HandlerError
 from toft.storage import procs
+
+from ..conftest import started_by
+
+if sys.platform == "win32":
+    import msvcrt
 
 WAIT_S = 60  # how long a test waits on a real process before it fails
 
@@ -39,6 +51,9 @@ print(os.getpid(), child.stdout.readline().decode().strip(), flush=True)
 time.sleep(600)
 """
 
+# as PARENT, but it ends by itself once main's end of its stdin is gone, and its child stays
+LEAVER = PARENT.replace("time.sleep(600)", "sys.stdin.read()")
+
 # a stand-in for main: starts PARENT as a runtime's process (a job's when argv[2] is "job",
 # its stderr to the file worker.log), prints its pid, its job object's name, whether it ends
 # with main anyway and what it printed, and waits to be killed without warning (it never stops
@@ -56,8 +71,9 @@ MAIN = (
 )
 
 
-def _start(code: str, tmp_path: Path) -> procs.RuntimeProcess:
-    return procs.start([sys.executable, "-I", "-c", code], cwd=tmp_path, env=dict(os.environ))
+def _start(code: str, tmp_path: Path, *args: str) -> procs.RuntimeProcess:
+    argv = [sys.executable, "-I", "-c", code, *args]
+    return procs.start(argv, cwd=tmp_path, env=dict(os.environ))
 
 
 def test_kill_ends_the_real_python_and_what_it_started(tmp_path, process_watch):
@@ -99,7 +115,6 @@ def test_start_options_keep_ctrl_c_and_windows_away_from_the_worker():
         flags = options["creationflags"]
         assert flags & subprocess.CREATE_NEW_PROCESS_GROUP  # Ctrl-C reaches main only
         assert flags & subprocess.CREATE_NO_WINDOW  # no console window opens
-        assert flags & procs.CREATE_SUSPENDED  # in the job before it runs any code
         assert not flags & procs.CREATE_BREAKAWAY_FROM_JOB  # a cursor's ends with main's job
         job = procs.start_options(outlive_main=True)["creationflags"]
         assert job & procs.CREATE_BREAKAWAY_FROM_JOB  # a job's leaves any job main is in
@@ -120,19 +135,203 @@ def test_the_worker_leads_its_own_process_group(tmp_path):
         proc.close_pipes()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows job objects")
-def test_a_process_that_cannot_join_its_job_is_killed_and_refused(tmp_path, monkeypatch):
-    started: list[procs.RuntimeProcess] = []
+# -- a start that Windows refuses part way, and what it leaves ---------------------------------
 
-    def refuse(self) -> None:
-        started.append(self)
-        raise OSError(5, "Access is denied")
+windows = pytest.mark.skipif(sys.platform != "win32", reason="Windows job objects")
 
-    monkeypatch.setattr(procs.RuntimeProcess, "_join_job", refuse)
-    with pytest.raises(OSError):
+
+def _refused(monkeypatch, call: str, error: int = 5) -> None:
+    """Windows refuses kernel32's `call` with `error`."""
+
+    def refuse(*args: object) -> int:
+        ctypes.set_last_error(error)
+        return 0
+
+    monkeypatch.setattr(processes.kernel32(), call, refuse)
+
+
+def _handles() -> int:
+    """How many handles this process has open."""
+    gc.collect()  # a process's own close as it is collected
+    count = ctypes.c_uint32()
+    k32 = ctypes.WinDLL("kernel32")
+    assert k32.GetProcessHandleCount(ctypes.c_void_p(-1), ctypes.byref(count))  # -1: this one
+    return count.value
+
+
+@windows
+@pytest.mark.parametrize(
+    ("call", "outlive_main"),
+    [
+        ("CreateJobObjectW", False),
+        ("SetInformationJobObject", False),
+        ("InitializeProcThreadAttributeList", False),
+        ("UpdateProcThreadAttribute", False),
+        ("CreateProcessW", False),
+        ("CreateProcessW", True),
+        ("DuplicateHandle", True),  # only a job's process holds a handle to its job
+    ],
+)
+def test_a_start_windows_refuses_is_an_oserror_and_leaves_nothing(
+    call, outlive_main, tmp_path, monkeypatch, process_watch
+):
+    def refused() -> None:
+        with pytest.raises(OSError) as caught:
+            procs.start(
+                [sys.executable, "-I", "-c", "import time; time.sleep(600)"],
+                cwd=tmp_path,
+                env=dict(os.environ),
+                outlive_main=outlive_main,
+            )
+        assert caught.value.winerror == 1455
+
+    others = set(started_by(os.getpid()))  # an earlier test's may still end
+    _refused(monkeypatch, call, 1455)  # ERROR_COMMITMENT_LIMIT: no memory left
+    refused()
+    before = _handles()
+    for _ in range(3):
+        refused()
+    assert _handles() <= before
+    assert set(started_by(os.getpid())) <= others  # one that had started was ended, and is gone
+
+
+@windows
+def test_a_ctrl_c_just_as_windows_starts_it_leaves_nothing_though_the_error_is_kept(
+    tmp_path, monkeypatch, process_watch
+):
+    """A notebook keeps the last error, and with it all that was at hand when it was raised:
+    the process's job object is let go by the start itself, not once Python forgets it."""
+
+    def then_ctrl_c(*args: Any) -> int:
+        assert create(*args)
+        started.append(process_watch(args[-1]._obj.dwProcessId))
+        raise KeyboardInterrupt
+
+    kernel32, started = processes.kernel32(), []
+    create = kernel32.CreateProcessW
+    monkeypatch.setattr(kernel32, "CreateProcessW", then_ctrl_c)
+    with pytest.raises(KeyboardInterrupt) as kept:
         _start("import time; time.sleep(600)", tmp_path)
-    (proc,) = started
-    assert proc.returncode is not None  # killed while suspended, and reaped
+    (watch,) = started
+    assert watch.gone_within(WAIT_S)
+    assert kept.value.__traceback__ is not None  # held to here
+
+
+@windows
+def test_a_python_that_creates_processes_another_way_is_refused_before_it_makes_one(
+    tmp_path, monkeypatch
+):
+    """`procs` takes the place of a private method of `subprocess.Popen`. Should a later Python
+    call it with other arguments, or not have it, no process may run outside its job, or with
+    the wrong pipes: every start is refused, and says which Python it is."""
+
+    def later(self, args, executable, new_argument, *others) -> None:
+        raise AssertionError("not to be reached")
+
+    others = set(started_by(os.getpid()))
+    popen = procs.RuntimeProcess.__base__
+    monkeypatch.setattr(popen, "_execute_child", later)
+    with pytest.raises(HandlerError) as caught:
+        _start("pass", tmp_path)
+    e = caught.value
+    assert e.code == "PYTHON_NOT_SUPPORTED" and platform.python_version() in e.message
+    assert "Python 3.12" in (e.hint or "")
+    monkeypatch.delattr(popen, "_execute_child")
+    with pytest.raises(HandlerError, match="creates processes"):
+        _start("pass", tmp_path)
+    assert set(started_by(os.getpid())) <= others
+
+
+@windows
+def test_starts_leave_no_handle_open(tmp_path):
+    def started(outlive_main: bool) -> None:
+        proc = procs.start(
+            [sys.executable, "-I", "-c", "pass"],
+            cwd=tmp_path,
+            env=dict(os.environ),
+            outlive_main=outlive_main,
+        )
+        assert proc.wait(timeout=WAIT_S) == 0
+        proc.close_pipes()
+
+    started(True)
+    started(False)
+    before = _handles()
+    for _ in range(5):
+        started(True)
+        started(False)
+    assert _handles() <= before  # fewer when a thread of an earlier test ended meanwhile
+
+
+@windows
+def test_a_job_that_ended_before_it_could_hold_its_job_still_says_how(tmp_path, monkeypatch):
+    """Windows gives a process that has ended no handle: its exit code tells what happened, and
+    the start is no failure."""
+
+    def ended(*args: object) -> int:
+        main_waits.append(kernel32.WaitForSingleObject(args[2], WAIT_S * 1000))
+        return duplicate(*args)
+
+    kernel32, main_waits = processes.kernel32(), []
+    duplicate = kernel32.DuplicateHandle
+    monkeypatch.setattr(kernel32, "DuplicateHandle", ended)
+    argv = [sys.executable, "-I", "-c", "import sys; sys.exit(7)"]
+    proc = procs.start(argv, cwd=tmp_path, env=dict(os.environ), outlive_main=True)
+    assert main_waits == [0] and proc.wait(timeout=WAIT_S) == 7
+    proc.close_pipes()
+
+
+@windows
+def test_a_process_gets_its_variables_and_its_folder_as_they_are(tmp_path):
+    """Windows reads them as UTF-16 in one block, a name once whatever its case: so does the
+    start, as Python's own does."""
+    folder = tmp_path / "ünï 𝒳"
+    folder.mkdir()
+    code = (
+        "import json, os; "
+        "print(json.dumps([os.getcwd(), {k: v for k, v in os.environ.items() if 'T110' in k}]))"
+    )
+    env = {**os.environ, "T110_Z": "ø 𝒳 =;", "t110_A": "", "T110_a": "twice", "PYTHONUTF8": "1"}
+    proc = procs.start([sys.executable, "-c", code], cwd=folder, env=env)
+    out, _ = proc.communicate(timeout=WAIT_S)
+    assert json.loads(out) == [str(folder), {"T110_Z": "ø 𝒳 =;", "T110_A": "twice"}]
+
+
+@windows
+@pytest.mark.parametrize(
+    "env", [{"A\0B": "5ecret"}, {"A": "5ecret\0"}, {"A=B": "5ecret"}, {"": "1"}]
+)
+def test_a_variable_windows_can_not_hold_is_refused_unrepeated(env, tmp_path):
+    with pytest.raises(ValueError) as caught:
+        procs.start([sys.executable, "-c", "pass"], cwd=tmp_path, env={**os.environ, **env})
+    assert "5ecret" not in str(caught.value)
+
+
+@windows
+@pytest.mark.parametrize("where", ["an argument", "the folder"])
+def test_text_windows_would_read_a_part_of_is_refused_unrepeated(where, tmp_path):
+    """Windows reads up to a NUL: the program would get half its arguments, or start in
+    another folder than the one named."""
+    argument, folder = ("5ecret\0rest", "") if where == "an argument" else ("", "\0-5ecret")
+    argv = [sys.executable, "-I", "-c", "pass", argument]
+    with pytest.raises(ValueError, match="null character") as caught:
+        procs.start(argv, cwd=Path(f"{tmp_path}{folder}"), env=dict(os.environ))
+    assert "5ecret" not in str(caught.value)
+
+
+@windows
+def test_only_its_pipes_are_inherited(tmp_path):
+    """A handle main made inheritable for another process is not this one's too."""
+    with (tmp_path / "other").open("wb") as other:
+        handle = msvcrt.get_osfhandle(other.fileno())
+        os.set_handle_inheritable(handle, True)
+        code = (
+            "import ctypes, sys; "
+            "print(ctypes.WinDLL('kernel32').GetFileType(ctypes.c_void_p(int(sys.argv[1]))))"
+        )
+        proc = _start(code, tmp_path, str(handle))
+        out, _ = proc.communicate(timeout=WAIT_S)
+    assert int(out) != 1  # FILE_TYPE_DISK: the file main has open
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows job objects kill on close")
@@ -186,6 +385,23 @@ def test_when_main_is_killed_a_jobs_process_runs_on_and_any_process_can_end_it(
         main.wait(timeout=WAIT_S)
 
 
+@windows
+def test_what_a_jobs_process_leaves_running_ends_with_it_though_main_is_gone(
+    tmp_path, process_watch
+):
+    """As it does while main lives, which kills the job as each call ends: whether main died
+    meanwhile makes no difference to what a call leaves."""
+    main = _main(tmp_path, "job", LEAVER)
+    try:
+        launcher, _, ends_with_main, real, grandchild = _said(main)
+        assert ends_with_main == "0"
+        watches = [process_watch(int(p)) for p in (launcher, real, grandchild)]
+    finally:
+        main.kill()  # the process ends by itself then, with nobody to kill its job
+        main.wait(timeout=WAIT_S)
+    assert [w.gone_within(WAIT_S) for w in watches] == [True, True, True]
+
+
 def test_a_jobs_stderr_goes_to_its_log_file(tmp_path):
     log = tmp_path / "worker.log"
     log.write_bytes(b"before\n")
@@ -236,9 +452,86 @@ def test_a_job_started_where_no_breakaway_is_allowed_says_it_ends_with_main(
         main.close_pipes()
 
 
-def _main(tmp_path: Path, kind: str) -> subprocess.Popen[bytes]:
+# A stand-in for main that halts at one step of a start: it starts a real worker (a job's when
+# argv[1] is "job", else a cursor's) with a trace on, and at step argv[2], counted from the
+# worker's creation, it says where it is and goes no further. A step is a line of storage's code,
+# or of Python's own that creates a process. Past the last one it says "done" and how many there
+# were. What it says begins with its pid (a venv's Python on Windows is a launcher's child).
+HALTS = """
+import os, sys, time
+from pathlib import Path
+from toft.dispatch.channel import worker_argv
+from toft.storage import procs
+job, at, steps = sys.argv[1] == 'job', int(sys.argv[2]), None
+def said(*words):
+    print(os.getpid(), *words, flush=True)
+    time.sleep(600)
+def step(frame, event, arg):
+    global steps
+    if event == 'line' and steps is not None:
+        steps += 1
+        if steps == at:
+            said('at', Path(frame.f_code.co_filename).name, frame.f_lineno)
+    return step
+def traced(frame, event, arg):
+    ours = Path(frame.f_code.co_filename).parent.name == 'storage'
+    return step if ours or frame.f_code.co_name == '_execute_child' else None
+def created(event, args):
+    global steps
+    if event == 'subprocess.Popen':
+        steps = 0
+sys.addaudithook(created)
+sys.settrace(traced)
+worker = procs.start(worker_argv(sys.executable), cwd=Path.cwd(), env=dict(os.environ),
+                     log=Path('worker.log') if job else None, outlive_main=job)
+sys.settrace(None)
+said('done', steps)
+"""
+
+
+def _killed_at(
+    step: int, kind: str, folder: Path, process_watch
+) -> tuple[list[str], bool, list[int]]:
+    """Kill a main that halts at `step` of starting a worker of `kind`: what it said, whether
+    it had a worker by then, and the processes it left that didn't end."""
+    folder.mkdir()
+    main = subprocess.Popen(
+        [sys.executable, "-c", HALTS, kind, str(step)], stdout=subprocess.PIPE, cwd=folder
+    )
+    try:
+        assert main.stdout is not None
+        pid, *said = main.stdout.readline().decode().split()
+        process_watch(int(pid))
+        workers = [process_watch(worker) for worker in started_by(int(pid))]
+        assert not any(w.gone_within(0) for w in workers)  # main is only slow: they wait
+    finally:
+        main.kill()
+        main.wait(timeout=WAIT_S)
+    return said, bool(workers), [w.pid for w in workers if not w.gone_within(WAIT_S)]
+
+
+@pytest.mark.parametrize("kind", ["job", "cursor"])
+def test_a_main_killed_at_any_step_of_a_start_leaves_no_process(kind, tmp_path, process_watch):
+    """Killed without warning anywhere between its worker's creation and the ticket, main
+    leaves nothing: Windows ends the worker with it, or the worker ends itself as no ticket
+    comes. No later session has a process to look for."""
+    (done, steps), worked, left = _killed_at(0, kind, tmp_path / "0", process_watch)
+    assert (done, worked, left) == ("done", True, [])
+    with ThreadPoolExecutor(4) as pool:
+        killed = list(
+            pool.map(
+                lambda at: _killed_at(at, kind, tmp_path / str(at), process_watch),
+                range(1, int(steps) + 1),
+            )
+        )
+    assert [said for said, _, left in killed if left] == []
+    had = [worked for _, worked, _ in killed]
+    assert had == sorted(had) and had.count(True) >= 5  # from its creation on, a worker was seen
+
+
+def _main(tmp_path: Path, kind: str, code: str = PARENT) -> subprocess.Popen[bytes]:
     return subprocess.Popen(
-        [sys.executable, "-c", MAIN, PARENT, kind], stdout=subprocess.PIPE, cwd=tmp_path
+        [sys.executable, "-c", MAIN, code, kind], stdout=subprocess.PIPE, cwd=tmp_path
     )
 
 
