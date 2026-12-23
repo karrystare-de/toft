@@ -103,6 +103,37 @@ as open until they expire, or until **Finish now**.
 - **Open sessions** is `toft sessions list`. **Finish now** is `toft sessions finish`: it ends
   what a dead kernel left. A session that is still open somewhere is left as it is
   (`SESSION_LIVE`): close it there.
+- **Knowledge home** (screen 9) lists the level's documents, and personal's beside them, read-only
+  in a tenant. Filter by kind, stage, level, status, tag or part of the title, and sort by either
+  heading; **New document** (`Alt`+`N`) makes one from its kind's template and opens it. **In the
+  trash** shows until when each can be restored. The console deletes for good what is over its 30
+  days (`toft docs gc`) each time it starts, in personal and every tenant that is not archived. A
+  level where that fails stops nothing: the terminal says so, and so does its trash.
+- **A document's page** (screen 10) is its text in an editor, with its kind, that kind's own fields,
+  its tags, versions and links beside it. The Markdown is kept exactly as it is typed or loaded:
+  line ends, tabs, blanks at the end of a line, control characters. What you paste gets the line
+  ends the document has. A paragraph of over 100,000 letters is not coloured, so that typing stays
+  quick. `Tab` leaves the text, and `Alt`+`E` goes back to it. Tick two versions to compare only the
+  lines that changed, or to bring the older one back. **More** (`Alt`+`M`) renames, archives and
+  deletes; each has an **Undo**.
+- **What you type is kept as you go,** and the line beside the title says so: as a draft within 2
+  seconds (up to 15 for a text of several MB), and as a version after 60 seconds without a letter,
+  when you leave the page or close the browser, and with **Save version** (`Ctrl`+`S`), which can
+  give it a name. When the document was changed elsewhere meanwhile (another tab, `toft docs edit`,
+  a notebook), neither text is lost or replaced: yours is a version named `Kept aside`, and the page
+  asks which one goes on. When the document can't take your text, it stays in the editor, with the
+  reason, and is sent again. The browser asks before it closes a page whose text is not kept yet.
+
+  **What can't be kept:**
+  - what you typed in the last 2 seconds (up to 15 in a text of several MB, or while two texts wait
+    for your choice), when the browser or the machine is killed;
+  - what the console never got, when you leave the page although the browser asks. A console that
+    was stopped and started again has another address, which the old page can't reach: **Copy the
+    text** first, and paste it in the new page;
+  - a change of more than about 60 KB made in the last seconds, when you leave although the browser
+    asks: it lets a closing page send no more. Of a longer text only what changed is sent then. If
+    someone else changed the document in those same seconds, that alone is what is kept, as the
+    version `Kept aside: only what was typed last`.
 - **Keys.** Every button shows its key, in it or in its tip. `Alt`+`1`…`9` picks a level,
   `Alt`+`0` Global, `Alt`+`←` and `Alt`+`→` go back and forward, `Esc` and `Enter` answer a
   question.
@@ -113,7 +144,8 @@ as open until they expire, or until **Finish now**.
 What changes something is a recorded run, with **the console** as what started it. So is every
 call you start from a form, also one that only reads, as the same command would be. Search as you
 type is not. What the page only reads (a list, a run, a log that is followed) is read with
-recording off (`Session.read`), so looking around adds nothing to `toft runs list`. Reading does
+recording off (`Session.read`), so looking around adds nothing to `toft runs list`; nor does a
+draft that is kept as you type, while each version is a run (`docs.save`). Reading does
 count as use: a level's session does not expire while its page is open.
 
 A level's session opens when you first open a page of that level. As `toft.init()` does, that
@@ -157,6 +189,11 @@ that they take a code for once (`one-time-code`), as Edge writes what is typed i
 profile, also where the page asks it not to. A copied command is on the clipboard, where the system
 may keep a history of it: it holds what run history shows, and never what history dropped.
 
+A document's text is in its editor's memory and in requests' bodies: never in an address, the
+browser's storage, a log or an error. The page shows it as text and runs nothing of it: no HTML, no
+script, and a link in it is not one to click. A text that holds a link that lets a browser in here
+is refused, so that none is kept.
+
 **What this does not stop:**
 
 - *A browser that offers to save a password.* The form asks it not to (`autocomplete`), and some
@@ -180,9 +217,12 @@ may keep a history of it: it holds what run history shows, and never what histor
 One request at a time in each level: the next waits its turn, and after 30 s is `LEVEL_BUSY`.
 Levels do not wait for each other. A call started from a form has a session of its own and holds
 up nothing: 20 may run at once, and the answers of the last 50 that ended are kept (`starts.py`).
-A request's body is at most 1 MiB and its headers 32 KiB; a client has 15 s to send a request and
-as long to read the answer; 100 connections at once (`Limits` in
-`server.py`). A log comes in parts of 128 KiB, and the page holds about a million characters of it.
+A request's body is at most 1 MiB and its headers 32 KiB; only one that carries a document's text
+may be larger, up to what 10,000,000 bytes take as JSON (a control character takes six), and all of
+those together hold 128 MiB at most: the next waits, and is `CONSOLE_BUSY` after 30 s, before it is
+read; a client has 15 s to send a request and as long to read the answer; 100 connections at once
+(`Limits` in `server.py`). A log comes in parts of 128 KiB, and the page holds about a million
+characters of it.
 
 ## Add a screen
 
@@ -215,6 +255,10 @@ The first route that fits an address answers it: `lakes/counts` goes before `lak
 the lake named `counts`. A change of an artifact needs no route that takes it back: its report's
 `undo` is its run's id, which the page gives to `POST …/changes/RUN_ID/undo`
 (`screens/artifacts.py`), as `useChanges` does.
+
+A route whose requests carry a long text says how long, `body=` in bytes; any other is refused past
+1 MiB before it is read. A `GET` whose answer the page sends back, as an editor does, is
+`exact=True`: it is the text as it is kept, or an error, never one with something taken out.
 
 A `GET` that Global also asks, of every level, has `opens=False` in its route: it opens no session
 of a level that has none.
@@ -274,6 +318,12 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/commands/OPERATION/names` | what the command line completes a field with |
 | `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed |
 | `GET …/started/ID` | how a started call goes, and its answer |
+| `GET …/documents`, `…/documents/words` | `docs.list`; `docs.kinds` and `docs.settings` |
+| `GET …/documents/ID` | `docs.show`; with `unless_edit=N`, no text while it is still that one |
+| `GET …/documents/ID/versions`, `…/diff` | `docs.versions`, `docs.diff` |
+| `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |
+| `POST …/documents/ID/aside` | `docs.save` twice: a text that another one came before, as a version, then the document's own again |
+| `POST …/documents/ID/left` | `docs.draft`, `docs.save`: what a closing page had, whole (`text`) or only what changed (`pieces`) |
 
 It is for the console's own page, which is built with it, and changes with it.
 
@@ -289,6 +339,9 @@ It is for the console's own page, which is built with it, and changes with it.
 | `OPERATION_NOT_OFFERED` | It takes or gives rows for code, or opens a program in your terminal (`docs edit`): run it in a notebook or a terminal, as the hint says. A re-run or a preset is no way around it. |
 | `UNKNOWN_OPERATION` | Pick one with Ctrl+K. |
 | `TOO_MANY_STARTED` | 20 calls started here still run. Start it again when one has ended. |
+| `CONSOLE_BUSY` | Other large texts are being read. The page sends its own again by itself. |
+| `HOLDS_LINK` | The document holds a link that lets a browser in here. Open that link, which uses it up, and then the document. |
+| `TRASH_NOT_EMPTIED` (a warning) | Do what it says, then `toft docs gc` in that level. |
 | `STARTED_NOT_FOUND` | The console was started again, or 50 later calls ended: the call's run is in Runs and jobs. |
 | `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |
 | `INVALID_REQUEST`, `METHOD_NOT_ALLOWED`, `BODY_TOO_LARGE` | The page is older than the console: reload it. |
@@ -306,6 +359,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `guard.py` | Which requests are answered, the link and the cookie. |
 | `levels.py` | A session and a thread for each level. |
 | `starts.py` | The calls a page starts and does not wait for, each with its own session and thread. |
+| `tidy.py` | `docs.gc` as the console starts, in a thread of its own: looked at first, and a run only where something goes. |
 | `screens/` | What each screen may ask: its routes. |
 | `pages.py` | The built page, read once at the start and answered by exact path. |
 | `web/` | The built page. Never edit it: build it from `console/`. |

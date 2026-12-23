@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import zlib
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from toft.console.screens.artifacts import limit_of, limited
@@ -24,6 +25,7 @@ TEXT_MAX = 10_000_000  # bytes of UTF-8 a document holds (`DocsConfig`)
 BODY = 6 * TEXT_MAX + 64 * 1024
 WRITING = ("text", "base", "writer", "number")
 ASIDE = "Kept aside"  # the name of a version whose text another one came before
+PART = "Kept aside: only what was typed last"
 
 
 def found(asked: Asked) -> Report:
@@ -78,11 +80,11 @@ def aside(asked: Action) -> Report:
     return _aside(asked, str(asked.given.get("text", "")), now)
 
 
-def _aside(asked: Action, text: str, now: Report) -> Report:
+def _aside(asked: Action, text: str, now: Report, name: str = ASIDE) -> Report:
     if text == now["text"]:
         return {"mine": now["latest"], "theirs": now["latest"], "edit": now["edit"]}
     id_ = asked.path["id"]
-    mine = asked.do("docs.save", doc=id_, text=text, name=ASIDE)["version"]
+    mine = asked.do("docs.save", doc=id_, text=text, name=name)["version"]
     # what it had is the version before, also when that was a draft: a save keeps one first
     theirs = asked.do("docs.save", doc=id_, from_version=mine - 1)
     return {"mine": mine, "theirs": theirs["version"], "edit": theirs["edit"]}
@@ -90,13 +92,19 @@ def _aside(asked: Action, text: str, now: Report) -> Report:
 
 def left(asked: Action) -> Report:
     """Keep what a page leaves as it closes as a version: the `text` it had, or of one too long to
-    send then, the `pieces` that make it of the text there is; without either, the draft."""
+    send then, the `pieces` that make it of the text there is; without either, the draft. When
+    another text came before that, nobody can tell what the whole one was: what was typed is
+    kept alone."""
     id_, given = asked.path["id"], dict(asked.given)
     pieces, text = given.pop("pieces", None), given.pop("text", None)
     if pieces is not None or text is not None:
         now = asked.read("docs.show", doc=id_)
         if pieces is not None:
-            text, given["base"] = _whole(now["text"], pieces), now["edit"]
+            (text, typed), given["base"] = _whole(now["text"], pieces), now["edit"]
+            if text is None:
+                if typed:
+                    _aside(asked, typed, now, PART)
+                return {"kept": "part" if typed else "none"}
         if not _drafted(asked, {**given, "text": text}):
             _aside(asked, str(text), now)
             return {"kept": "aside"}
@@ -114,38 +122,50 @@ def _drafted(asked: Action, writing: Mapping[str, Any]) -> bool:
         return False
 
 
-def _whole(text: str, pieces: Any) -> str:
-    """The text a page had, from the one the document has: the first of `pieces` that was made
-    from that. Its places count as JavaScript does, in UTF-16."""
+@dataclass(frozen=True)
+class _Piece:
+    """What a page changed of a text too long to send whole. It says which text that was by its
+    length and CRC-32, and counts as JavaScript does, in UTF-16."""
+
+    length: int
+    sum: int
+    start: int
+    end: int
+    insert: str
+
+    @classmethod
+    def read(cls, given: Mapping[str, Any]) -> _Piece:
+        numbers = [given[name] for name in ("length", "sum", "from", "to")]
+        if not all(type(number) is int for number in numbers):
+            raise TypeError
+        given["insert"].encode("utf-8")  # half of a character is no text
+        return cls(*numbers, given["insert"])
+
+    def of(self, raw: bytes) -> bool:
+        return (self.length * 2, self.sum) == (len(raw), zlib.crc32(raw))
+
+    def into(self, raw: bytes) -> str:
+        start, end = 2 * self.start, 2 * self.end
+        if not 0 <= start <= end <= len(raw):
+            raise ValueError
+        return (raw[:start] + self.insert.encode("utf-16-le") + raw[end:]).decode("utf-16-le")
+
+
+def _whole(text: str, given: Any) -> tuple[str | None, str]:
+    """The text a page had, by the first of the pieces `given` that was made from `text`; None
+    when none was. And what was typed, as the first piece has it: all since the text the page
+    last saw kept."""
     raw = text.encode("utf-16-le")
     try:
-        found = [_spliced(raw, piece) for piece in pieces if _made_from(raw, piece)]
-    except (KeyError, TypeError, ValueError, AttributeError):  # also half of a character
+        pieces = [_Piece.read(piece) for piece in given]
+        return next((one.into(raw) for one in pieces if one.of(raw)), None), pieces[0].insert
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "INVALID_REQUEST",
             "a piece of a text is not one the console can put in",
             "Reload the page: it may be older than the console.",
         ) from None
-    if not found:
-        raise HandlerError(
-            ErrorCategory.CONFLICT,
-            "DRAFT_STALE",
-            "the document was changed elsewhere, and only a piece of this text was sent",
-            "See what the document holds: toft docs versions, toft docs show.",
-        )
-    return found[0]
-
-
-def _made_from(raw: bytes, piece: Mapping[str, Any]) -> bool:
-    return (piece["length"] * 2, piece["sum"]) == (len(raw), zlib.crc32(raw))
-
-
-def _spliced(raw: bytes, piece: Mapping[str, Any]) -> str:
-    start, end = 2 * piece["from"], 2 * piece["to"]
-    if not 0 <= start <= end <= len(raw):
-        raise ValueError
-    return (raw[:start] + piece["insert"].encode("utf-16-le") + raw[end:]).decode("utf-16-le")
 
 
 def _changing(operation: str, takes: tuple[str, ...] = (), body: int = 0) -> Route:

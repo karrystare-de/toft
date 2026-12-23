@@ -447,9 +447,21 @@ def test_a_page_that_closes_sends_only_what_changed_of_a_long_text(real):
     pieces = [splice(now["text"], 0, 0, "x"), splice("short", 5, 5, "er")]
     assert left(real, made["id"], pieces=pieces, number=11)["kept"] == "latest"
     assert show(real, made["id"])["text"] == "shorter"
-    # and of neither: nobody can tell what the text was, so nothing is made up
-    refused(real.post(f"{at}/left", {"pieces": pieces, "writer": "w", "number": 12}), "DRAFT_STALE")
-    assert show(real, made["id"])["text"] == "shorter"
+
+
+def test_what_was_typed_last_in_a_long_text_is_kept_also_when_another_came_before_it(real):
+    """Nobody can tell what the whole text was, so none is made up: what was typed is a version."""
+    made = new(real, text="one")
+    ok(real.post(f"{ACME}documents/{made['id']}/save", {"text": "theirs"}))
+    pieces = [splice("one", 3, 3, " and mine"), splice("one and", 7, 7, " mine")]
+    assert left(real, made["id"], pieces=pieces)["kept"] == "part"
+    assert show(real, made["id"])["text"] == "theirs"
+    assert versions(real, made["id"]) == ["one", "theirs", " and mine", "theirs"]
+    rows = ok(real.get(f"{ACME}documents/{made['id']}/versions"))["versions"]
+    assert rows[1]["name"] == "Kept aside: only what was typed last"
+    taken_out = [splice("one", 0, 1, "")]
+    assert left(real, made["id"], pieces=taken_out)["kept"] == "none"  # nothing was typed
+    assert len(versions(real, made["id"])) == 4
 
 
 @pytest.mark.parametrize(
