@@ -172,9 +172,10 @@ jobs:
           echo "The Windows parts: $RESULT"
           [ "$RESULT" = success ]
 
-  # macOS runs them in four parts: its runners vary as much, and have three cores, not four.
-  # GitHub gives the account five macOS runners at once, so each part here can make another run
-  # wait.
+  # macOS runs them in five parts: its runners vary as much, and have three cores, not four. In
+  # four, a part took about 230 s on a usual runner, too near 5 minutes for a slow one. GitHub
+  # gives the account five macOS runners at once, so one run now takes them all, and a sixth
+  # part would only wait for one of these.
   macos-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
     runs-on: ${{ matrix.os }}
@@ -182,8 +183,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest]
-        part: [1, 2, 3, 4]
-        parts: [4]
+        part: [1, 2, 3, 4, 5]
+        parts: [5]
     defaults:
       run:
         shell: bash
