@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 import venv
 from collections.abc import Callable, Iterator
@@ -1623,7 +1624,11 @@ def test_env_spawn_that_windows_refuses_says_so_and_what_to_do(
     res = rt(d, "env_spawn", scope=DEV, argv=argv, temp=temp, outlives_main=True)
     e = err(res, "SPAWN_FAILED")
     assert "1455" in e.message and "Run the call again" in e.hint
-    assert ok(rt(d, "temp_discard", scope=temp))["discarded"]  # no process holds it
+    # nothing holds the scope once the ended process's folder is free, a moment after its end
+    deadline = time.monotonic() + 60
+    while not ok(rt(d, "temp_discard", scope=temp))["discarded"]:
+        assert time.monotonic() < deadline, "a process still runs in the temp scope"
+        time.sleep(0.05)
 
 
 # -- secrets ----------------------------------------------------------------------------------
