@@ -20,7 +20,7 @@ let besides: Issue[] = [] // of the change that was just done: the notice of it 
 
 function show(now: Notice): void {
   clearTimeout(timer)
-  notice.value = { ...now, warnings: besides }
+  notice.value = { ...now, warnings: [...besides, ...now.warnings ?? []] }
   besides = []
   // what failed stays until it is read
   if (!now.failed) timer = window.setTimeout(hide, SHOWN_MS)
@@ -38,9 +38,10 @@ export const tell = (text: string, more: Pick<Notice, 'hint' | 'act'> = {}): voi
 /** Say what went wrong with something nobody waits for any more; it stays until it is read. */
 export const tellFailure = (failure: Issue, act?: Notice['act']): void => show({ ...failedWith(failure), act })
 
-/** After every change: what was done, with Undo when it can be undone. */
-export function changed(text: string, undo?: () => Promise<unknown>, act?: Notice['act']): void {
-  show({ text, undo, act, hint: undo ? null : "This can't be undone." })
+/** After every change: what was done, with Undo when it can be undone. `warnings`: what it said
+ * besides, for one that `attempt` did not make. */
+export function changed(text: string, undo?: () => Promise<unknown>, act?: Notice['act'], warnings?: Issue[]): void {
+  show({ text, undo, act, warnings, hint: undo ? null : "This can't be undone." })
 }
 
 /** Do a change, and say how it went: true when it was done. Its answer's warnings are shown by

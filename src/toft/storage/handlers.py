@@ -53,7 +53,7 @@ from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_catalog
 from toft.storage.configs import ProjectConfig
 from toft.storage.temp_folders import check_session
-from toft.storage.temp_problems import not_removed
+from toft.storage.temp_problems import hint_for, not_removed
 from toft.storage.trash import gc, restore, trash, trash_list
 
 type Report = dict[str, Any]
@@ -264,15 +264,25 @@ class Show(StorageHandler):
     name = "storage.show"
     params_cls = ShowParams
     safety_tier = "S0"
+    reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
         p: ShowParams = request.params
         with read_catalog(self.tenant) as cat:
             held = None if cat is None else cat.temp(p.scope)
-            if held is not None:
-                row = scopes.find_scope(cat, p.scope)
-                return Outcome(report=temp.show(self.tenant, row, held, p.size))
-            return Outcome(report=scopes.show(cat, self.tenant, p.scope, p.size))
+            name = p.scope if held is not None else scopes.validate_scope_name(p.scope)
+            row = scopes.find_scope(cat, name)
+        # counting the bytes may take minutes: the catalog is closed
+        if held is not None:
+            report = temp.show(self.tenant, row, held, p.size)
+            if held.discard_failed:
+                report["fix"] = hint_for(self.tenant, held, held.discard_problem or "")
+            return Outcome(report=report)
+        report = scopes.describe(self.tenant, row)
+        if not p.size:
+            return Outcome(report=report)
+        size, warnings = scopes.sized(self.tenant, row)
+        return Outcome(report=report | size, warnings=warnings)
 
 
 class ListScopes(StorageHandler):
@@ -281,6 +291,7 @@ class ListScopes(StorageHandler):
     name = "storage.list"
     params_cls = ListParams
     safety_tier = "S0"
+    reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
         p: ListParams = request.params
@@ -453,6 +464,7 @@ class TrashList(StorageHandler):
     name = "storage.trash_list"
     params_cls = TrashListParams
     safety_tier = "S0"
+    reads_only = True
     tables = {
         "trash": {
             "trash_id": str, "scope": str, "path": str, "kind": str, "bytes": int,

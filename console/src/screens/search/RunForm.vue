@@ -29,6 +29,8 @@ const props = defineProps<{
   inBox?: boolean
   /** What a first try to start it said. */
   found?: Problem[]
+  /** What is filled in when it opens. */
+  filled?: Values
 }>()
 const emit = defineEmits<{ started: [id: string]; cancel: [] }>()
 const operation = computed(() => props.form.name)
@@ -46,7 +48,7 @@ const others = computed(() => fields.value.filter((field) => !shows(field)))
 // what is typed; what is typed hidden, or not kept by run history, is not kept for a reader who comes back
 const kept = shallowRef<Values>({})
 if (!props.inBox) useKept(`form ${made.value?.saved_at ?? ''}`, kept) // not for a preset saved again since
-const values = ref<Values>({ ...emptyValues(props.form.fields), ...made.value?.values, ...kept.value })
+const values = ref<Values>({ ...emptyValues(props.form.fields), ...props.filled, ...made.value?.values, ...kept.value })
 watch(values, (now) => { kept.value = keepable(fields.value, now, dropped.value) }, { deep: true })
 const again = ref<Record<string, string>>({})
 const params = () => (made.value ? changes(made.value, values.value) : given(fields.value, values.value))
@@ -58,7 +60,7 @@ const problems = ref<Problem[]>([])
 const problemOf = (field: Field) => problems.value.find((problem) => problem.field === field.name)
 const elsewhere = computed(() => problems.value.filter((problem) => !fields.value.some((field) => field.name === problem.field)))
 const box = useTemplateRef('box')
-const more = ref(false)
+const more = ref(others.value.some(({ name }) => props.filled?.[name])) // what is filled in is seen
 /** Say each problem on its field, and take the reader to the first: not from a field that is typed
  * in, when nobody pressed for it (`later`). */
 async function show(found: Problem[], later = false): Promise<void> {
