@@ -25,7 +25,6 @@ from toft.dispatch.calls import own_temp
 from toft_docs import outside
 from toft_docs.base import DocsChange
 from toft_docs.documents import Documents
-from toft_docs.linking import after
 from toft_docs.params import DocParams
 from toft_docs.unsaved import Unsaved
 from toft_docs.writing import Cut, Text, cut, draft, saved
@@ -136,7 +135,6 @@ class Editing:
                     mine = cut(catalog, self.id_, Text(text=text), None).version.version
                     row = None
             if row is None:
-                after(self.documents)  # the call has failed for another reason: it says that one
                 return (
                     "Someone else changed the document meanwhile. What you saved is a version "
                     f"after theirs: {compare(self.id_, mine)}."
@@ -175,7 +173,7 @@ class Edit(DocsChange):
     history_keys = ("id", "version", "new", "bytes", "added", "removed")
     needs_terminal = True
 
-    def on_handle(self, request: Request[DocParams]) -> Outcome:
+    def change(self, request: Request[DocParams]) -> Outcome:
         documents = self.documents
         if not at_terminal():
             raise HandlerError(
@@ -206,7 +204,6 @@ class Edit(DocsChange):
         warnings = temp.left
         if made.new:
             warnings += documents.tell(found.id)
-        warnings += after(documents)
         if made.new and meanwhile:
             warnings += (changed_meanwhile(found.id, made.version.version),)
         return Outcome(report=saved(found, made), warnings=warnings, artifacts=(found.id,))

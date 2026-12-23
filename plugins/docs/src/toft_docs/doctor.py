@@ -28,6 +28,7 @@ from toft_docs.linking import link_again, make_links, out_of_step
 from toft_docs.making import NewDocument, add_text, register
 from toft_docs.params import DOCUMENT, DoctorParams
 from toft_docs.renaming import change_texts, unfinished
+from toft_docs.titles import put_away
 from toft_docs.unsaved import unsaved_texts
 
 
@@ -106,7 +107,7 @@ class Doctor(DocsHandler):
                     "DOCUMENT_TRASH_STALE",
                     f"the document {id_} is in the trash, but still listed as an artifact",
                     documents.repair,
-                    partial(documents.hide, id_),
+                    partial(put_away, documents, id_, artifacts[id_]["name"], trashed=True),
                 )
         yield from self.of_texts(documents)
         for path in unsaved_texts(self.context):
@@ -131,7 +132,8 @@ class Doctor(DocsHandler):
         for one in unfinished(documents):
             yield Finding(
                 "DOCUMENT_RENAME_UNFINISHED",
-                f"{one.texts} document(s) still say the old title of the document {one.renamed}: "
+                f"{len(one.left)} document(s) still say the old title of the document "
+                f"{one.renamed}: "
                 "renaming it stopped halfway",
                 documents.repair,
                 partial(go_on, documents, one.change),
@@ -194,4 +196,4 @@ def recover(documents: Documents, id_: str, *, trashed: bool) -> None:
         catalog.rekey(id_, to)
     make_links(documents, [to])
     if trashed:
-        documents.hide(to)
+        put_away(documents, to, title, trashed=True)

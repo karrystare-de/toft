@@ -7,7 +7,8 @@ the artifacts module's to say (`artifacts.mention`); which documents to ask it f
   document with a link that can mean it. So a name written before there was anything of that name
   is a link as soon as there is.
 
-Every operation that keeps a version or changes a name ends with `after`.
+A version and a title are noted as they are kept or given (`Documents.left`), and `after` does the
+rest once: as each operation that changes documents ends (`base.DocsChange`).
 
 An artifact of another module that comes later, or is renamed, is told to nobody here: the next
 save of a text that names it links it, and until then `docs.doctor` says so.
@@ -17,7 +18,7 @@ The text is kept already when its links are written. Links that can't be are a w
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection
 from dataclasses import replace
 from itertools import batched
 
@@ -32,12 +33,12 @@ AT_ONCE = 200  # texts asked of artifacts in one call: it holds its catalog's lo
 TRIES = 3  # for a text that someone writes meanwhile
 
 
-def after(documents: Documents, *names: str, also: Iterable[str] = ()) -> tuple[Issue, ...]:
-    """What follows the versions this call kept, and the titles (`names`) it gave or took: the
-    links of each document those are of, and of those in `also`. It opens catalogs of its own, so
-    call it with none open."""
+def after(documents: Documents) -> tuple[Issue, ...]:
+    """What follows the versions this call kept and the titles it gave or took: the links of each
+    document those are of, or that can mean one of those; what went wrong, as warnings. It opens
+    catalogs of its own, so call it with none open."""
     left, documents.left = documents.left, Left()
-    warnings = link(documents, {*left.linked, *also, *saying(documents, names)})
+    warnings = link(documents, left)
     if left.index_broken:
         warnings += (
             Issue(
@@ -67,10 +68,9 @@ def saying(documents: Documents, names: Collection[str]) -> list[str]:
         return catalog.mentioning(names)
 
 
-def link(documents: Documents, ids: Collection[str]) -> tuple[Issue, ...]:
-    """Write the links of these documents; what went wrong, as warnings."""
+def link(documents: Documents, left: Left) -> tuple[Issue, ...]:
     try:
-        make_links(documents, ids)
+        make_links(documents, left.linked.union(saying(documents, left.titles)))
     except HandlerError as exc:
         error = Issue(exc.code, exc.message, exc.hint, exc.category)
         said = f"the text is kept, but its links could not be written: {exc.message}"

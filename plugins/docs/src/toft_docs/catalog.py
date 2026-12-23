@@ -126,12 +126,13 @@ MIGRATIONS = (
         renamed TEXT NOT NULL,
         title TEXT NOT NULL,
         targets TEXT NOT NULL CHECK (json_valid(targets)),
+        was_edit INTEGER NOT NULL,
         begun_at TEXT NOT NULL,
         stopped INTEGER NOT NULL DEFAULT 0,
         edit INTEGER,
         PRIMARY KEY (document_id, change)
     ) STRICT, WITHOUT ROWID;
-    CREATE INDEX renamings_renamed ON renamings (renamed)""",
+    CREATE INDEX renamings_left ON renamings (change) WHERE edit IS NULL""",
         )
     ),
 )
@@ -144,7 +145,7 @@ _FROM = """FROM documents d LEFT JOIN drafts r ON r.document_id = d.id
     WHERE EXISTS (SELECT 1 FROM versions v WHERE v.document_id = d.id)"""
 _DOCUMENT = f"SELECT {_ROW} {_FROM}"
 _VERSION = "version, name, saved_at, bytes, added, removed"
-_RENAMING = "document_id, change, renamed, title, targets, begun_at, stopped, edit"
+_RENAMING = "document_id, change, renamed, title, targets, was_edit, begun_at, stopped, edit"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -197,10 +198,12 @@ class Damaged:
 @dataclass
 class Left:
     """What the versions kept through an open catalog leave to be done, or said, once it is closed:
-    the documents whose text has a link, or had one until then; whether the search index could
-    not take one; and whether one has more links than are kept."""
+    the documents whose text has a link, or had one until then; the titles that documents got or
+    gave up (`toft_docs.titles`); whether the search index could not take a version; and whether one
+    has more links than are kept."""
 
     linked: set[str] = field(default_factory=set)
+    titles: set[str] = field(default_factory=set)
     index_broken: bool = False
     names_left_out: bool = False
 
@@ -208,14 +211,16 @@ class Left:
 @dataclass(frozen=True, kw_only=True)
 class Renaming:
     """What a rename changes in one document's text: each target that named the renamed one, with
-    what it says instead. `edit` is the edit it made (None: it is not done), and `stopped` whether
-    the call that began it said that it left it so."""
+    what it says instead, in the edit of the text that was looked at (`was_edit`). `edit` is the
+    edit it made (None: it is not done), and `stopped` whether the call that began it said that it
+    left it so."""
 
     document_id: str
     change: str
     renamed: str
     title: str
     targets: Mapping[str, str]
+    was_edit: int
     begun_at: str
     stopped: bool
     edit: int | None
@@ -528,14 +533,17 @@ class DocsCatalog(IndexedCatalog):
 
     def begin_renaming(self, one: Renaming) -> None:
         self.execute(
-            f"INSERT INTO renamings ({_RENAMING}) VALUES (?, ?, ?, ?, ?, ?, 0, NULL)",
+            f"INSERT INTO renamings ({_RENAMING}) VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL)",
             (one.document_id, one.change, one.renamed, one.title, json.dumps(one.targets),
-             one.begun_at),
+             one.was_edit, one.begun_at),
         )  # fmt: skip
 
     def renaming_is_done(self, one: Renaming, edit: int) -> None:
-        sql = "UPDATE renamings SET edit = ? WHERE document_id = ? AND change = ?"
-        self.execute(sql, (edit, one.document_id, one.change))
+        """It changed the targets of `one`, all it was begun with or fewer, in the edit `edit`."""
+        self.execute(
+            "UPDATE renamings SET targets = ?, edit = ? WHERE document_id = ? AND change = ?",
+            (json.dumps(one.targets), edit, one.document_id, one.change),
+        )
 
     def renaming_stopped(self, change: str) -> None:
         sql = "UPDATE renamings SET stopped = 1 WHERE change = ? AND edit IS NULL"
@@ -565,4 +573,5 @@ class DocsCatalog(IndexedCatalog):
                 return False
             self._index(id_, self.last_text(id_), None)
             self.execute("DELETE FROM documents WHERE id = ?", (id_,))
+            self.forget_renamings("renamed = ?", id_)
         return True

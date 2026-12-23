@@ -13,6 +13,7 @@ from toft_docs import clock
 from toft_docs.documents import Documents, exists_error
 from toft_docs.kinds import STAGE, Kind
 from toft_docs.params import DOCUMENT
+from toft_docs.titles import give, put_away
 
 ANOTHER = "Pick another title, or write in that one: toft docs save DOC --file FILE"
 
@@ -48,6 +49,7 @@ def make(documents: Documents, new: NewDocument) -> str:
 
 
 def register(documents: Documents, new: NewDocument) -> str:
+    give(documents, new.title)
     made = documents.context.dispatch(
         "artifacts.register",
         type=DOCUMENT,
@@ -71,7 +73,7 @@ def in_place_of(documents: Documents, new: NewDocument) -> str:
     (holder,) = active
     row = documents.row(holder)
     if row is not None and row.trashed_at is not None:
-        documents.hide(holder)
+        put_away(documents, holder, new.title, trashed=True)
         id_ = register(documents, new)
         add_text(documents, id_, new.text)
         return id_

@@ -97,9 +97,13 @@ def test_restoring_a_document_whose_title_was_taken_needs_another(s):
     assert other in e.hint and "--as" in e.hint
     assert show(s, old)["status"] == "trashed"  # as it was
     refused(s.dispatch("docs.restore", doc=old, as_="PLAN"), "DOCUMENT_EXISTS")
-    assert show(s, old)["title"] == "Plan"  # its own title again
+    taken = new(s, "Taken")
+    e = refused(s.dispatch("docs.restore", doc=old, as_="taken"), "DOCUMENT_EXISTS")
+    assert taken in e.hint
+    assert show(s, old)["title"] == "Plan"  # it never had the other
+    assert rows("SELECT * FROM former_names", module="artifacts") == []
     assert ok(s.dispatch("docs.restore", doc=old, as_="Old plan"))["title"] == "Old plan"
-    assert sorted(titles(s.dispatch("docs.list"))) == ["Old plan", "plan"]
+    assert sorted(titles(s.dispatch("docs.list"))) == ["Old plan", "Taken", "plan"]
 
 
 def test_one_title_twice_in_the_trash_is_told_apart_by_id(s):

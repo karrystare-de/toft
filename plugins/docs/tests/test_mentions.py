@@ -10,10 +10,13 @@ from typing import Any
 
 import pytest
 
+import toft_docs
 from toft.artifacts.mentions import Mention
 from toft.contracts import Status
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.mentions import escaped
 from toft.testing import act_before, inline_session, tenant_command
+from toft_docs.base import DocsChange
 from toft_docs.catalog import MIGRATIONS, MOST_NAMES, DocsCatalog
 
 from .conftest import MODULES, catalog_file, new, ok, refused, rows, runs, show
@@ -54,6 +57,27 @@ def test_a_draft_links_once_it_is_a_version(s):
     assert links(s, a) == set() and len(runs()) == before + 1  # related's own
     save(s, a)
     assert links(s, a) == {(orders, "docs")}
+
+
+@pytest.mark.parametrize("operation", toft_docs.MODULE.handlers, ids=lambda one: one.name)
+def test_no_operation_can_forget_the_links_its_change_asks_for(operation):
+    """What changes a document has `change`; the base does the rest as it ends."""
+    if operation.safety_tier != "S0":
+        assert issubclass(operation, DocsChange)
+        assert operation.on_handle is DocsChange.on_handle
+
+
+def test_a_change_that_fails_halfway_leaves_the_links_in_step(s, monkeypatch):
+    a, x = new(s, "A", "see [[B]]"), new(s, "X")
+    ok(s.dispatch("docs.delete", doc=x))
+    with monkeypatch.context() as patched:
+        act_before(patched, DocsCatalog, "set_trashed", busy)
+        refused(s.dispatch("docs.restore", doc=x, as_="B"), "CATALOG_BUSY")
+    assert links(s, a) == {(x, "docs")}
+
+
+def busy() -> None:
+    raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "another process writes", "Again.")
 
 
 def test_links_of_other_types_and_of_the_owner_stay(s):

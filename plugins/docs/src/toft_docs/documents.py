@@ -21,6 +21,7 @@ from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id
 from toft.core.personal import (
+    OUTDATED,
     PREFIX,
     from_tenant,
     level_catalog,
@@ -29,11 +30,11 @@ from toft.core.personal import (
     refuse_change,
 )
 from toft.core.tenant import TenantContext
-from toft.core.titles import checked_title, closest, of_title
+from toft.core.titles import checked_title, closest
 from toft.dispatch import HandlerContext
 from toft_docs import clock
 from toft_docs.catalog import DocsCatalog, DocumentRow, Left
-from toft_docs.kinds import STAGE, Kind, kind_of
+from toft_docs.kinds import Kind, kind_of
 from toft_docs.params import DOCUMENT
 
 UPGRADE = "toft --tenant personal docs list"
@@ -142,7 +143,8 @@ class Documents:
         self.context = context
         assert isinstance(context.tenant, TenantContext)  # every docs operation needs one
         self.tenant: TenantContext = context.tenant
-        self.left = Left()  # by the versions this call kept (`toft_docs.linking`)
+        # by the versions this call kept, and the titles it gave (`toft_docs.linking`)
+        self.left = Left()
 
     @property
     def repair(self) -> str:
@@ -277,7 +279,8 @@ class Documents:
     def with_title(self, title: str, *, personal: bool = False) -> list[dict[str, Any]]:
         """Every document with the title, in any case and of any status: its id, at its own
         level, and its artifact's status. No run of this call keeps the title after this, however
-        one of them writes it, so call it before what may refuse it (`artifacts.register`)."""
+        one of them writes it, so call it before what may refuse it (`artifacts.register`).
+        CATALOG_OUTDATED when personal's can't be read yet: it may well have one."""
         self.unsaid(title)
         found = self.context.dispatch(
             "artifacts.find",
@@ -287,6 +290,11 @@ class Documents:
             status="all",
             limit=EVERY,
         )
+        for left_out in found.warnings if personal else ():
+            if left_out.code == OUTDATED:
+                raise HandlerError(
+                    ErrorCategory.UNSUPPORTED, OUTDATED, left_out.message, left_out.hint
+                )
         rows = found.report["artifacts"]
         self.unsaid(*(own_part(r["name"]) for r in rows))
         return [{"id": own_part(r["id"]), "status": r["status"]} for r in rows]
@@ -322,30 +330,6 @@ class Documents:
 
     # -- telling the artifact ----------------------------------------------------------------
 
-    def hide(self, id_: str) -> None:
-        """Take a document in the trash out of every list of artifacts, as a trashed scope is,
-        and free its title."""
-        params = {"id": id_, "status": "archived", "because": "gone"}
-        self.context.dispatch("artifacts.set_status", **params)
-
-    def set_stage(self, found: Document, stage: str) -> None:
-        """Set the document's stage, which makes an archived one active: DOCUMENT_EXISTS when
-        another active one has its title."""
-        self.with_title(found.title)  # a refusal would name the one that has it
-        try:
-            self.context.dispatch("artifacts.set_stage", id=found.id, stage=stage)
-        except HandlerError as exc:
-            if exc.code != "ARTIFACT_EXISTS":
-                raise
-            raise taken(self, found.title, RENAME.format(id=found.id)) from None
-
-    def first_stage(self, found: Document) -> None:
-        """Give a document whose kind has a stage and that has none yet the first one. An
-        archived one gets it when it is active again: a stage would make it so."""
-        stage, about = found.kind.field(STAGE), found.about
-        if stage is not None and about["stage"] is None and about["status"] == "active":
-            self.set_stage(found, stage.default)
-
     def tell(self, id_: str) -> tuple[Issue, ...]:
         """Say that the document's text changed, so it is the first of its list. The text is
         kept already: a failure is a warning."""
@@ -357,30 +341,6 @@ class Documents:
             )
             for e in told.errors
         )
-
-
-def rename(documents: Documents, id_: str, title: str, was: str) -> None:
-    """Give the document that has the title `was` another. DOCUMENT_RENAMED when someone else
-    did meanwhile: theirs stays."""
-    documents.with_title(title)  # a refusal would name the one that has it
-    try:
-        documents.context.dispatch("artifacts.rename", id=id_, name=title, expected=was)
-    except HandlerError as exc:
-        if exc.code == "ARTIFACT_RENAMED":
-            raise HandlerError(
-                ErrorCategory.CONFLICT,
-                "DOCUMENT_RENAMED",
-                "someone else gave the document another title meanwhile, so it was not renamed",
-                f"See the title it has: toft docs show {id_}",
-            ) from None
-        if exc.code != "ARTIFACT_EXISTS":
-            raise of_title(exc) from None
-        raise taken(documents, title, "Pick another title.") from None
-
-
-def taken(documents: Documents, title: str, otherwise: str) -> HandlerError:
-    active = [r["id"] for r in documents.with_title(title) if r["status"] == "active"]
-    return exists_error(active[0] if active else None, otherwise)
 
 
 def not_trashed() -> HandlerError:

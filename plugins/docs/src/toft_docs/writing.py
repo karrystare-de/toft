@@ -29,7 +29,7 @@ from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.diff import text_diff
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.mentions import reworded
+from toft.core.mentions import renames, reworded
 from toft_docs import clock
 from toft_docs.catalog import Current, DocsCatalog, DocumentRow, Renaming, VersionRow, size
 from toft_docs.documents import Document, trashed_error
@@ -226,29 +226,28 @@ def aside(cat: DocsCatalog, id_: str, text: str, name: str | None) -> Cut:
     return _counting(cat, id_, texts, lambda counted: _aside(cat, id_, text, name, counted))
 
 
-def renamed(cat: DocsCatalog, one: Renaming) -> bool:
-    """Change the names in a document's current text, and keep it as a version: the renaming is
-    done then. Whoever writes in it goes on. False when nothing of it says them (any more)."""
+def renamed(cat: DocsCatalog, one: Renaming) -> int | None:
+    """Change the names in the text `one` was looked at in (its `was_edit`), and keep it as a
+    version: the renaming is done then. Whoever writes in it goes on. How many links were changed;
+    None, and nothing is, when the text was written since."""
     id_ = one.document_id
-
-    def texts(before: str, now: Current) -> Iterable[str]:
-        return before, reworded(now.text, one.targets)
-
-    def change(counted: Counted) -> bool:
+    now = holding(cat, id_)
+    row, before = now.row, cat.text(id_, now.row.latest)
+    assert before is not None  # a document has its versions
+    text = reworded(now.text, one.targets)
+    counted = {(before, text): _changed(before, text)} if text != before else {}
+    links = renames(now.text, one.targets)
+    with cat.transaction():
         if not cat.renamings("document_id = ? AND change = ? AND edit IS NULL", id_, one.change):
-            return False  # someone else did it just now
-        now = holding(cat, id_)
-        text, edit = reworded(now.text, one.targets), now.row.edit + 1
-        if text == now.text:
-            cat.forget_renamings("document_id = ? AND change = ?", id_, one.change)
-            return False
+            return 0  # someone else did it just now
+        again = found(cat, id_)
+        if (again.edit, again.latest) != (one.was_edit, row.latest):
+            return None
         _add(cat, id_, text, None, counted)
         cat.drop_draft(id_)
-        cat.written(id_, edit, now.row.writer, now.row.number)
-        cat.renaming_is_done(one, edit)
-        return True
-
-    return _counting(cat, id_, texts, change)
+        cat.written(id_, row.edit + 1, row.writer, row.number)
+        cat.renaming_is_done(one, row.edit + 1)
+    return links
 
 
 def _counting[Done](

@@ -114,6 +114,11 @@ def reworded(text: str, targets: Mapping[str, str]) -> str:
     return "".join([*parts, text[at:]])
 
 
+def renames(text: str, targets: Mapping[str, str]) -> int:
+    """How many links `reworded` gives another target."""
+    return sum(one.sure and one.target in targets for one in mentions_in(text))
+
+
 def escaped(name: str) -> str:
     """`name` as a target holds it: with a backslash before each bracket, and before a backslash
     that would take the next character's meaning."""

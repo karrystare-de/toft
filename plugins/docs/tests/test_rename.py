@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from collections.abc import Callable
 from contextlib import closing
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -15,7 +17,7 @@ import pytest
 from toft.artifacts.owners import Rename
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.testing import act_before, ctrl_c
-from toft_docs import clock
+from toft_docs import clock, writing
 from toft_docs.catalog import DocsCatalog
 
 from .conftest import catalog_file, new, ok, refused, rows, show
@@ -116,11 +118,29 @@ def test_taking_a_rename_back_puts_the_names_back_and_not_what_was_written_since
     assert text(s, a) == "see [[Orders]] and more" and links(s, a) == [orders]
 
 
-def test_a_new_title_that_a_text_names_already_is_linked(s):
-    a = new(s, "A", "see [[Sales]]")
+def test_a_new_title_that_texts_link_to_already_is_told(s):
+    """Those links are the renamed document's then, and no rename tells them apart again."""
+    ok(s.dispatch("storage.create", scope="sales", kind="project"))
+    a = new(s, "A", "the project [[sales]], the document [[Orders]]")
+    b = new(s, "B", "to be written: [[Sales]]")
+    new(s, "C", "[[scope:sales]] [[Sales 2]] `[[sales]]`")
     orders = new(s, "Orders")
+    for dry_run in (True, False):
+        done = s.dispatch("docs.rename", doc="Orders", to="Sales", dry_run=dry_run)
+        assert done.ok and changed(done.report) == {"A": 1}
+        assert [w.code for w in done.warnings] == ["TITLE_LINKED_ALREADY"]
+        assert "2 document(s)" in done.warnings[0].message and "scope:" in done.warnings[0].hint
+    assert links(s, a) == links(s, b) == [orders]
+    assert changed(rename(s, "Sales", "Orders")) == {"A": 2, "B": 1}  # as it was told
+
+
+def test_a_title_the_document_had_is_its_own(s):
+    new(s, "Orders")
+    gone = new(s, "A", "see [[Orders]]")
+    ok(s.dispatch("docs.delete", doc=gone))
     rename(s, "Orders", "Sales")
-    assert links(s, a) == [orders]
+    ok(s.dispatch("docs.restore", doc=gone))
+    rename(s, "Sales", "Orders")  # and says nothing of A, which means it all the time
 
 
 def test_a_title_that_is_taken_changes_no_text(s):
@@ -259,12 +279,151 @@ def test_the_next_rename_of_it_goes_on_first(s, monkeypatch):
     with monkeypatch.context() as patched:
         act_before(patched, DocsCatalog, "add_version", stop)
         s.dispatch("docs.rename", doc="Orders", to="Sales")
-    rename(s, "Sales", "Income")
+    for dry_run in (True, False):
+        done = rename(s, "Sales", "Income", dry_run=dry_run)
+        assert changed(done) == {"Text 0": 1, "Text 1": 1}
     assert {text(s, id_) for id_ in ids} == {"see [[Income]]"}
 
 
 def stop() -> None:
     raise RuntimeError("stopped here")
+
+
+def halfway(s, monkeypatch, doc: str, to: str) -> None:
+    """Rename a document in a process that is killed before the first text says the new title."""
+    with monkeypatch.context() as patched:
+        act_before(patched, DocsCatalog, "add_version", stop)
+        s.dispatch("docs.rename", doc=doc, to=to)
+    with closing(sqlite3.connect(catalog_file())) as con:
+        assert con.execute("UPDATE renamings SET stopped = 0 WHERE edit IS NULL").rowcount
+        con.commit()
+
+
+def repaired(s, monkeypatch) -> None:
+    with monkeypatch.context() as patched:
+        later(patched, minutes=5)
+        ok(s.dispatch("docs.doctor", repair=True))
+        assert ok(s.dispatch("docs.doctor"))["found"] == 0
+
+
+def put_away(s, operation: str, title: str = "B", **params: Any) -> str:
+    id_ = new(s, title, **params)
+    ok(s.dispatch(operation, doc=id_))
+    return id_
+
+
+# who can have the title B when the document that had it is C: made ready before, then given it
+TAKERS: dict[str, tuple[Callable[..., Any], Callable[..., Any]]] = {
+    "renamed": (lambda s: new(s, "X"), lambda s, x, folder: rename(s, x, "B")),
+    "new": (lambda s: None, lambda s, x, folder: new(s, "B")),
+    "added": (lambda s: None, lambda s, x, folder: added(s, folder)),
+    "restored": (lambda s: put_away(s, "docs.delete"),
+                 lambda s, x, folder: ok(s.dispatch("docs.restore", doc=x))),
+    "restored as": (lambda s: put_away(s, "docs.delete", "X"),
+                    lambda s, x, folder: ok(s.dispatch("docs.restore", doc=x, as_="B"))),
+    "listed again": (lambda s: put_away(s, "docs.archive"),
+                     lambda s, x, folder: ok(s.dispatch("docs.unarchive", doc=x))),
+    "given a stage": (lambda s: put_away(s, "docs.archive", kind="idea"),
+                      lambda s, x, folder: ok(s.dispatch("docs.set_fields", doc=x,
+                                                         fields={"stage": "building"}))),
+}  # fmt: skip
+
+
+def added(s, folder: Path) -> None:
+    (folder / "B.md").write_text("text", encoding="utf-8")
+    ok(s.dispatch("docs.add", file=folder / "B.md"))
+
+
+@pytest.mark.parametrize("how", TAKERS)
+def test_a_title_goes_to_another_once_no_text_says_it_for_the_one_that_had_it(
+    s, monkeypatch, tmp_path, how
+):
+    ready, take = TAKERS[how]
+    other = ready(s)
+    y = new(s, "B")
+    a = new(s, "A", "it is [[B]], [[document:b#Set up]]")
+    assert links(s, a) == [y]
+    halfway(s, monkeypatch, y, "C")
+    take(s, other, tmp_path)
+    assert text(s, a) == "it is [[C]], [[document:C#Set up]]" and links(s, a) == [y]
+    ok(s.dispatch("docs.save", doc=a, text="now the other: [[B]]"))
+    repaired(s, monkeypatch)
+    assert text(s, a) == "now the other: [[B]]" and links(s, a) == [show(s, "B")["id"]]
+
+
+def test_two_names_of_one_text_stay_two(s, monkeypatch):
+    x, y = new(s, "A"), new(s, "B")
+    d = new(s, "D", "x is [[A]], y is [[B]]")
+    halfway(s, monkeypatch, y, "C")
+    for dry_run in (True, False):  # what it does of the one before is told too
+        assert changed(rename(s, x, "B", dry_run=dry_run)) == {"D": 2}
+    assert text(s, d) == "x is [[B]], y is [[C]]"
+    repaired(s, monkeypatch)
+    assert text(s, d) == "x is [[B]], y is [[C]]" and set(links(s, d)) == {x, y}
+
+
+def test_a_name_that_is_another_modules_meanwhile_stays_its_where_it_was_written_since(
+    s, monkeypatch
+):
+    """No other module finishes a rename before it gives a name to something."""
+    y = new(s, "B")
+    a, b, c = (new(s, title, "see [[B]]") for title in ("One", "Two", "Three"))
+    halfway(s, monkeypatch, y, "C")
+    ok(s.dispatch("docs.save", doc=c, text="see [[B]] and more"))
+    ok(s.dispatch("storage.create", scope="b", kind="project"))
+    ok(s.dispatch("docs.save", doc=b, text="now the project [[B]], and [[C]]"))
+    (scope,) = [i for i in links(s, b) if i != y]
+    repaired(s, monkeypatch)
+    assert text(s, a) == "see [[C]]" and links(s, a) == [y]  # what it meant when it was renamed
+    assert text(s, b) == "now the project [[B]], and [[C]]" and links(s, b) == sorted([scope, y])
+    assert text(s, c) == "see [[B]] and more"  # who meant what when, nothing says
+
+
+def test_a_title_waits_only_for_the_texts_that_say_it(s, monkeypatch):
+    y = new(s, "B")
+    a = new(s, "A", "see [[B]]")
+    halfway(s, monkeypatch, y, "C")
+    with monkeypatch.context() as patched:
+        real = DocsCatalog.add_version
+
+        def busy(self, id_: str, version: int, *args: Any, **kwargs: Any) -> None:
+            if id_ == a:
+                locked()
+            real(self, id_, version, *args, **kwargs)
+
+        patched.setattr(DocsCatalog, "add_version", busy)
+        new(s, "Another")
+        refused(s.dispatch("docs.new", title="b", text="mine"), "CATALOG_BUSY")
+        refused(s.dispatch("docs.rename", doc="Another", to="B"), "CATALOG_BUSY")
+    assert text(s, a) == "see [[B]]" and links(s, a) == [y]
+    new(s, "B")
+    assert text(s, a) == "see [[C]]" and links(s, a) == [y]
+
+
+def test_a_longer_title_that_a_changed_link_would_name_is_left_alone(s, monkeypatch):
+    y = new(s, "B")
+    a = new(s, "A", "see [[B#notes]]")
+    halfway(s, monkeypatch, y, "C")
+    sharp = new(s, "C#notes")
+    repaired(s, monkeypatch)
+    assert text(s, a) == "see [[B#notes]]" and links(s, a) == [y] != [sharp]
+
+
+def test_a_text_someone_writes_in_as_it_is_changed_is_looked_at_again(s, monkeypatch):
+    y, x = new(s, "B"), new(s, "X")
+    a = new(s, "A", "see [[B]]")
+    real, once = writing.reworded, []
+
+    def meanwhile(text: str, targets: Any) -> str:
+        if not once:
+            once.append(1)
+            ok(s.dispatch("docs.save", doc=a, text="see [[B]] and [[X]]"))
+        return real(text, targets)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(writing, "reworded", meanwhile)
+        assert changed(rename(s, y, "C")) == {"A": 1}
+    assert text(s, a) == "see [[C]] and [[X]]" and set(links(s, a)) == {x, y}
 
 
 def test_one_that_never_got_its_title_changes_no_text_later(s, monkeypatch):
