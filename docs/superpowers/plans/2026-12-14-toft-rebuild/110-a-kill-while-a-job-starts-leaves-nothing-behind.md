@@ -79,3 +79,20 @@ main died before it resumed it. It runs nothing, ends never, and holds its temp 
   job is gone with it all the same. Asking a second process whether it is in any job object does
   not tell the two apart where main's object allows breakaway but sits in another. In the runtimes
   README; a ticket of its own if it matters to anyone.
+- 2026-12-23, after the review. A run that never ended is told by its process's start time too, not
+  by its pid alone: a command killed mid-call showed as `running` again, for good, once Windows gave
+  its pid to another program (twice in 29 kills). Run history has a new column for it
+  (`process_started`, schema version 5); a run from before is told by its pid, as it was. The list
+  of 10,000 runs, old and new code by turns on a busy machine (medians of 15, two rounds): the first
+  50 took 10 to 13 ms before and 13 to 32 ms now, 1000 with every column 85 to 122 ms and 88 to 115.
+  With 2000 runs left `running`, `--status interrupted` took 309 to 327 ms and takes 160 to 193, the
+  counts 217 to 236 ms and 96 to 110. The file is 9% larger.
+- Also from the review: a job begins though a virus scanner holds its new `unsent` for a moment (it
+  was `JOB_NOT_BEGUN` at once; it is tried again for up to 2 s now, as a catalog's move is).
+- A job's run shows `interrupted` for the moment between its worker's end and main's own record of
+  it (seen while main was suspended). Left as it is: main's record puts it right.
+- Found, not mended here: an operation that runs in a runtime can't read personal from a tenant's
+  session. `s.personal.dispatch("echo.say", text="hi")` in a session of `acme` ends
+  `CATALOG_READ_ONLY` or `PATH_READ_ONLY` before a worker starts, as `runtimes.ensure` writes each
+  use of a runtime to personal's own catalog. So no such job can be killed as it starts; should one
+  start some day, its run is ended in the session's own tenant, where it is kept (a test).
