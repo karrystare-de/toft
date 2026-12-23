@@ -131,8 +131,8 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   (`.github/workflows/toolkit.yml`) lints, tests and bundles it on Linux and Windows. The
   toolkit's checks: `toolkit/README.md`.
 
-CI runs the unit tests in parts, each on a runner of its own: six for Windows, three for
-macOS, two for Linux (`test (windows-latest, part 1 of 6)` and so on). The required checks
+CI runs the unit tests in parts, each on a runner of its own: six for Windows, four for
+macOS, three for Linux (`test (windows-latest, part 1 of 6)` and so on). The required checks
 `test (ubuntu-latest)`, `test (windows-latest)` and `test (macos-latest)` pass once every part
 of theirs has passed.
 `--part I/N` (the root `conftest.py`) runs only the test files dealt to part I of N, whole, by
@@ -140,8 +140,9 @@ their stored times in `tests/durations.json`: the longest file first, each to th
 the least time so far. A file longer than a part's share (the stored total over N) could not
 fit in any part, so its tests are dealt one by one over every part, each by a hash of its id;
 no file is that long today. A file with no stored time, a new one, is dealt with the others by
-an estimate from its size, so a new test file needs no stored time to land well. Every test
-runs in exactly one part. To run one part as CI does:
+an estimate from its size, so a new test file needs no stored time to land well. A file whose
+tests are all integration or end-to-end ones never runs in a part, so its stored time is 0.
+Every test runs in exactly one part. To run one part as CI does:
 
 ```sh
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/6

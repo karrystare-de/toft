@@ -14,8 +14,8 @@ concurrency:
 
 jobs:
   # Each system runs the unit tests in parts, on several runners at once, with these same steps
-  # (&test-steps); each step reads its part from the matrix. Linux runs them in two parts: on
-  # one runner they reached 5 minutes. Each part has its own check,
+  # (&test-steps); each step reads its part from the matrix. Linux runs them in three parts:
+  # in two, one took 287 s on a slow runner. Each part has its own check,
   # `test (ubuntu-latest, part I of N)`.
   ubuntu-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
@@ -24,8 +24,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        part: [1, 2]
-        parts: [2]
+        part: [1, 2, 3]
+        parts: [3]
     defaults:
       run:
         shell: bash
@@ -82,6 +82,13 @@ jobs:
           uv run python scripts/architecture.py
           uv run python scripts/gen_plugin_readmes.py --check
           uv run python scripts/gen_kit_extras.py --check
+      # A Windows runner keeps TEMP on C and the work folder on D, which is far quicker: the same
+      # tests took 2,438 s with their temporary files on D and 4,159 s on C.
+      - name: Temporary files on the quick disk
+        if: steps.scope.outputs.skip != 'true' && matrix.os == 'windows-latest'
+        run: |
+          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
       # One worker per CPU thread (-n logical; not auto, which counts only physical cores).
       # `--part I/N` (conftest.py) runs only the test files dealt to part I of N by their stored
       # times (tests/durations.json); every test lands in exactly one part.
@@ -96,7 +103,7 @@ jobs:
       # reach run in the test's process: they need no image and no network. Linux alone, as it
       # has time to spare.
       - name: SFTP and Exchange integration tests
-        if: steps.scope.outputs.skip != 'true' && matrix.os == 'ubuntu-latest' && matrix.part == 2
+        if: steps.scope.outputs.skip != 'true' && matrix.os == 'ubuntu-latest' && matrix.part == 3
         run: >-
           uv run pytest plugins/transfer plugins/mail -m "integration and (sftp or ews)"
           -n logical --dist worksteal
@@ -165,7 +172,9 @@ jobs:
           echo "The Windows parts: $RESULT"
           [ "$RESULT" = success ]
 
-  # macOS runs them in three parts: its runners vary as much, and have three cores, not four.
+  # macOS runs them in four parts: its runners vary as much, and have three cores, not four.
+  # GitHub gives the account five macOS runners at once, so each part here can make another run
+  # wait.
   macos-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
     runs-on: ${{ matrix.os }}
@@ -173,8 +182,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest]
-        part: [1, 2, 3]
-        parts: [3]
+        part: [1, 2, 3, 4]
+        parts: [4]
     defaults:
       run:
         shell: bash

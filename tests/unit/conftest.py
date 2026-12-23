@@ -3,7 +3,8 @@ made as the owner makes them, the runs a tenant recorded (`stored_runs`), and th
 notebook module sees, faked for every test (`notebook_machine`), so no unit test starts
 JupyterLab or VS Code, opens a browser, or reads main's real packages, lock or PATH. A test
 that starts a process watches it (`process_watch`): it says when the process is gone, and
-kills it if the test failed first. A job's grant record (`job_record`, `job_grants_text`) and a
+kills it if the test failed first. A test that names something by the first part of its id takes
+`ids_apart`. A job's grant record (`job_record`, `job_grants_text`) and a
 stand-in for main that starts a worker as the runtime executor does (`start_main`) are built
 here once, for every test of jobs and cursors."""
 
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import itertools
 import json
 import os
 import sqlite3
@@ -23,12 +25,13 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from toft.contracts import DeferredGrant, Ticket
-from toft.core import jupyter
+from toft.core import ids, jupyter
 from toft.core.errors import HandlerError
 from toft.core.ids import new_id
 from toft.core.processes import (
@@ -59,6 +62,16 @@ def link() -> Callable[..., None]:
     is `symlink` or, on Windows, `junction` (also what a symlink falls back to on Windows
     without the right to make one)."""
     return folder_link
+
+
+@pytest.fixture
+def ids_apart(monkeypatch) -> None:
+    """Each id this test makes comes from a millisecond of its own, so its first 20 characters
+    name it alone. Two ids of one millisecond differ only at their end (`new_id`), and a run and
+    its child are often made in one."""
+    now = itertools.count(time.time_ns(), 1_000_000)
+    monkeypatch.setattr(ids, "_last", ids._last)  # the next test's ids start from the real time
+    monkeypatch.setattr(ids, "time", SimpleNamespace(time_ns=lambda: next(now)))
 
 
 @pytest.fixture(params=LINK_KINDS)
