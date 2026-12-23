@@ -221,6 +221,25 @@ it('shows a text the document does not take, with what to do, and keeps it in th
   expect(window.location.pathname).toBe(`/l/acme/documents/${OLD}`)
 })
 
+it('says what becomes of a text once the console does not answer, or would refuse it again', async () => {
+  let gone = false
+  const down = () => Promise.reject<Response>(new TypeError('Failed to fetch'))
+  let no = down
+  const page = await show({ [`${AT}/${ID}`]: () => (gone ? down() : now), [`POST ${AT}/${ID}/draft`]: () => no() })
+  gone = true
+  await type(page, ' More.')
+  await later(6000)
+  const box = page.the('.unkept', 'not in the document yet')
+  expect(box.textContent).toContain('One that was started again has another address: copy the text first.')
+  expect(page.the('.page', 'Keep').textContent?.split('the console does not answer').length).toBe(2) // once
+  gone = false
+  no = () => Promise.resolve(refused(400, 'TEXT_TOO_LARGE', 'the text is over 10,000,000 bytes', 'Split it.'))
+  await page.press('Alt+S')
+  await later(500)
+  expect(box.textContent).toContain('sent again once you change it')
+  expect(box.textContent).not.toContain('by itself')
+})
+
 it('asks before it lets go of what was typed', async () => {
   const page = await show({ [`POST ${AT}/${ID}/draft`]: refused(500, 'DISK_FULL', 'the disk is full', 'Make room.') })
   await type(page, ' More.')
@@ -238,8 +257,10 @@ it('shows both texts when another was written meanwhile, and goes on with the on
     [`POST ${AT}/${ID}/aside`]: () => { now = { ...now, edit: 11 }; return { mine: 7, theirs: 8, edit: 11 } },
   })
   await type(page, ' mine')
+  const listed = page.of('/versions').length
   await later(2500)
   const box = page.the('.unkept', 'changed elsewhere while you typed')
+  expect(page.of('/versions').length).toBe(listed + 1) // both are there now
   expect(box.textContent).toContain('your text is version 7, and the document holds the other one, version 8')
   expect(posted(page, 'aside')).toEqual([{ text: `${TEXT} mine` }])
   expect(editor(page).state.doc.toString()).toContain('mine')

@@ -180,7 +180,7 @@ const size = computed(() => {
       <span>It was deleted for good, or it is of another level. {{ visible(gone.hint ?? '') }}</span>
       <RouterLink class="button" :to="pageIn(level, 'knowledge')">See the documents of {{ name }}</RouterLink>
     </EmptyState>
-    <ErrorBox v-else-if="failure" :issue="failure" />
+    <ErrorBox v-else-if="failure && keeper?.state.phase !== 'failing'" :issue="failure" />
     <template v-if="document && !gone">
       <div v-if="personal" class="personal-note">
         <span class="grow"><b>Personal · read-only in {{ name }}.</b> Change it at the Personal level: every tenant then sees it as it is there.</span>
@@ -234,7 +234,7 @@ const size = computed(() => {
             <KeyButton keys="Alt+I" look="segment" :current="panel === 'versions'" @press="panel = 'versions'">Versions <span class="count">{{ document.versions }}</span></KeyButton>
             <KeyButton keys="Alt+L" look="segment" :current="panel === 'links'" @press="panel = 'links'">Links</KeyButton>
           </div>
-          <VersionsPanel v-if="panel === 'versions'" :id="document.id" :level="level" :latest="keeper.state.latest" :fixed="fixed" :bring-back="restoreVersion" />
+          <VersionsPanel v-if="panel === 'versions'" :id="document.id" :level="level" :latest="Math.max(document.latest, keeper.state.latest)" :fixed="fixed" :bring-back="restoreVersion" />
           <LinksPanel v-else :id="document.id" :level="level" :fixed="fixed" :change="changeArtifact" :changes="changes" />
         </aside>
       </div>

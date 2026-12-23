@@ -22,7 +22,7 @@ const choose = (which: 'mine' | 'theirs') => alone(async () => {
 
 <template>
   <div class="unkept" role="alert">
-    <p><b>This document was changed elsewhere while you typed.</b> Nothing is lost: your text is version {{ apart.mine }}, and the document holds the other one, version {{ apart.theirs }}. Which one goes on?</p>
+    <p><b>This document was changed elsewhere while you typed.</b> Nothing is lost: your text is version {{ apart.mine }}, and the document holds the other one, version {{ apart.theirs }}. What you type on is kept the same way. Which one goes on?</p>
     <div class="row">
       <KeyButton keys="Alt+S" @press="comparing = true">Compare the two</KeyButton>
       <KeyButton keys="Alt+Y" look="main" :unavailable="making" @press="choose('mine')">Go on with mine</KeyButton>

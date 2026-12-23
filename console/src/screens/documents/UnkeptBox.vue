@@ -17,6 +17,13 @@ const router = useRouter()
 const failure = computed(() => props.keeper.state.failure)
 const trying = ref(false)
 const dropping = ref(false)
+const stopped = computed(() => failure.value?.code === 'CONSOLE_STOPPED')
+const becomes = computed(() => {
+  if (props.keeper.state.stuck) return 'is sent again once you change it.'
+  return stopped.value
+    ? 'is sent again if this console answers. One that was started again has another address: copy the text first.'
+    : 'is sent again by itself until it is.'
+})
 /** Where another document would do: of a level that takes none, there is no use in one. */
 const isDocument = computed(() => failure.value?.code.startsWith('DOCUMENT_') ?? false)
 
@@ -44,10 +51,10 @@ async function keepAsNew(): Promise<void> {
 <template>
   <div v-if="failure" class="unkept">
     <ErrorBox :issue="failure" />
-    <p>What you typed is not in the document yet. It stays here, and is sent again by itself until it is.</p>
+    <p>What you typed is not in the document yet. It stays here, and {{ becomes }}</p>
     <div class="row">
       <KeyButton keys="Alt+S" :unavailable="trying ? 'It is being sent' : null" @press="again">Send it now</KeyButton>
-      <KeyButton keys="Alt+Y" @press="copy">Copy the text</KeyButton>
+      <KeyButton keys="Alt+Y" :look="stopped ? 'main' : undefined" @press="copy">Copy the text</KeyButton>
       <KeyButton v-if="isDocument" keys="Alt+N" @press="keepAsNew">Keep it as a new document</KeyButton>
       <KeyButton keys="Alt+B" look="danger" @press="dropping = true">Let it go…</KeyButton>
     </div>

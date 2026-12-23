@@ -300,6 +300,32 @@ it('taking the other text keeps this one as a version', async () => {
   expect(server.text).toBe('theirs!')
 })
 
+it('what is typed on while the two wait for a choice is kept beside the other as well', async () => {
+  const keeper = open()
+  type(keeper, ' mine')
+  server.elsewhere('theirs')
+  await later(3000)
+  expect(keeper.state).toMatchObject({ latest: 4, draft: false }) // so the page lists them
+  type(keeper, ' and')
+  await later(10_000)
+  type(keeper, ' more')
+  await later(6000)
+  expect([server.text, server.versions.slice(-2)]).toEqual(['theirs', ['one mine and more', 'theirs']])
+  expect(keeper.state).toMatchObject({ phase: 'apart', apart: { mine: 5, theirs: 6 }, latest: 6 })
+  await later(60_000)
+  expect(server.of('/aside').length).toBe(2) // nothing more was typed
+  server.fail = 'down'
+  type(keeper, '!')
+  await later(20_000)
+  expect(closing().asks).toBe(true)
+  server.fail = null
+  await later(20_000)
+  expect(server.versions.slice(-2)).toEqual(['one mine and more!', 'theirs'])
+  expect(closing()).toEqual({ asks: false, left: [] })
+  await keeper.takeTheirs()
+  expect([text, server.versions.at(-1)]).toEqual(['theirs', 'theirs'])
+})
+
 it('two that come to the same text are not apart', async () => {
   const keeper = open()
   type(keeper, ' two')
@@ -361,9 +387,11 @@ it('one that the same text would get again is not asked for again until it is an
   server.fail = { status: 400, code: 'TEXT_TOO_LARGE' }
   await later(100_000)
   expect(server.of('/draft').length).toBe(1)
+  expect(keeper.state.stuck).toBe(true)
   server.fail = null
   text = 'short'
   keeper.typed()
+  expect(keeper.state.stuck).toBe(false)
   await later(3000)
   expect(server.text).toBe('short')
 })

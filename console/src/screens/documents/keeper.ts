@@ -54,6 +54,8 @@ export interface State {
   phase: 'kept' | 'typing' | 'sending' | 'failing' | 'apart'
   /** Why it is not kept; or, of one that is, why no version of it is. */
   failure: Failure | null
+  /** Whether it is sent again only once it is another text: this one would be refused again. */
+  stuck: boolean
   /** The versions that hold this text and the other one. */
   apart: Aside | null
   /** When the document last took a text from here. */
@@ -144,7 +146,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   const { id } = first
   const writer = crypto.randomUUID()
   const state = shallowReactive<State>({
-    phase: 'kept', failure: null, apart: null, keptAt: null, latest: first.latest, draft: first.draft,
+    phase: 'kept', failure: null, stuck: false, apart: null, keptAt: null, latest: first.latest, draft: first.draft,
   })
   let { title } = first
   let editor: Editing | null = null
@@ -159,7 +161,6 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   let owed = false // whether what was typed here is in no version yet
   let left = false
   let dropped = false
-  let stuck = false // until the text is another one
   let tries = 0
   let pace = DRAFT_AFTER
   let turns = 0 // that are being done, or wait for one that is
@@ -221,8 +222,10 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     knows(now, theirs)
   }
   async function setAside(its: string) {
-    state.apart = await asked<Aside>('aside', { text: its })
+    const apart = await asked<Aside>('aside', { text: its })
+    Object.assign(state, { apart, latest: Math.max(apart.mine, apart.theirs), draft: false })
     aside = its
+    tries = 0
   }
 
   /** Do `work` after what is being done, so no older text can come after a newer one. */
@@ -253,10 +256,12 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
         const failure = failureOf(error)
         const isDraft = its === known.text && maybe === null
         if (!isDraft) changed = true
-        if (failure.code === ELSEWHERE.code) state.failure = null
+        if (failure.code === ELSEWHERE.code) {
+          state.failure = null
+          changed = text() !== aside
+        }
         else if (!isDraft || NOT_RUN.has(failure.code)) {
-          stuck = SAME_AGAIN.has(failure.code)
-          Object.assign(state, { phase: 'failing', failure })
+          Object.assign(state, { phase: 'failing', failure, stuck: SAME_AGAIN.has(failure.code) })
         } else {
           state.phase = 'kept'
           if (version === 'owed') { // each try would be a failed run
@@ -295,10 +300,11 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     if (state.apart && (!left || text() === aside)) {
       state.phase = 'apart'
       if (left) leaveApart(state.apart)
+      else if (changed) timer = window.setTimeout(asideAgain, Math.max(tries ? pause() : changedAt + SLOWEST - Date.now(), 0))
     } else if (state.phase === 'failing') {
       if (left) failing.set(me, { failure: new Failure(named(state.failure, 'does not have what was typed last')), now: me.again })
-      if (stuck) return
-      after(RESTS[Math.min(tries, RESTS.length - 1)] as number, left || !changed ? 'owed' : 'none')
+      if (state.stuck) return
+      after(pause(), left || !changed ? 'owed' : 'none')
       tries += 1
     } else if (changed) {
       state.phase = 'typing'
@@ -309,6 +315,17 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       else if (left) me.drop()
     }
   }
+  const pause = () => RESTS[Math.min(tries, RESTS.length - 1)] as number
+  /** Keep what was typed on, while the writer has yet to choose, beside the other one as well. */
+  const asideAgain = () => void inTurn(async () => {
+    changed = false
+    try {
+      await setAside(text())
+    } catch {
+      changed = true
+      tries += 1
+    }
+  })
   /** Nobody is there to choose: the document keeps the other text, and this one its version. */
   function leaveApart({ mine, theirs }: Aside) {
     tellFailure({
@@ -333,10 +350,10 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     },
     typed() {
       typedAt = Date.now()
-      if (changed && !stuck) return // it is on its way already
+      if (changed && !state.stuck) return // it is on its way already
       if (!changed) changedAt = typedAt
       changed = true
-      stuck = false
+      state.stuck = false
       if (!turns) rest()
     },
     seen(now) {
@@ -353,10 +370,10 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     async flush() { await send('owed') },
     keepVersion: async (name) => (await send('asked', name)) as Saved,
     async again() {
-      stuck = false
+      state.stuck = false
       tries = 0
       if (!state.apart) await send(left ? 'owed' : 'none')
-      else if (text() !== aside) await inTurn(() => setAside(text()))
+      else if (text() !== aside) asideAgain()
     },
     takeMine() {
       const its = text()
@@ -410,12 +427,13 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       if (isKept) return { body: owed && !state.apart ? {} : null, safe: true }
       const writing = { base: known.edit, writer, number: number + 1 }
       const fits = (body: object) => bytesOf(body) <= room
+      const safe = state.phase !== 'failing' && !tries // the last that was sent came through
       const whole = { ...writing, text: its }
-      if (its.length <= room && fits(whole)) return { body: whole, safe: state.phase !== 'failing' }
+      if (its.length <= room && fits(whole)) return { body: whole, safe }
       if (state.apart) return { body: null, safe: false }
       const pieces: Piece[] = [...new Set([known.text, maybe ?? known.text])].map((old) => pieceOf(old, its))
       const parts = { ...writing, pieces }
-      return fits(parts) ? { body: parts, safe: state.phase !== 'failing' } : { body: null, safe: false }
+      return fits(parts) ? { body: parts, safe } : { body: null, safe: false }
     },
     closed() {
       number += 1

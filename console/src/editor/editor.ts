@@ -9,7 +9,7 @@ import {
   moveLineUp, simplifySelection, standardKeymap,
 } from '@codemirror/commands'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, type Extension, StateEffect, StateField, type Text } from '@codemirror/state'
 import {
   EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers,
 } from '@codemirror/view'
@@ -47,17 +47,32 @@ interface Opening {
   more?: Extension
 }
 
-const LONG_LINE = 50_000 // letters: past it, a line's signs take the browser too long to find
-function leftOut(text: string): string | null {
-  let from = 0
-  while (from <= text.length) {
-    const end = text.indexOf('\n', from)
-    const to = end < 0 ? text.length : end
-    if (to - from > LONG_LINE) return 'One of its lines is very long, so its Markdown is not coloured here. It is kept as it is.'
-    from = to + 1
+// Markdown is read a paragraph at a time (a table is one, too): all of it, again at each letter
+// typed in it. Past this many letters with no blank line between them, a letter takes over 50 ms.
+const LONG = 100_000
+const MUCH = 1000 // letters that come or go at once: after them this is looked at again
+function tooLong(doc: Text): string | null {
+  let letters = 0
+  for (const line of doc.iterLines()) {
+    letters = /\S/.test(line) ? letters + line.length : 0
+    if (letters > LONG) return 'One of its paragraphs is very long, so its Markdown is not coloured here. It is kept as it is.'
   }
   return null
 }
+const says = StateEffect.define<string | null>()
+const leftOut = StateField.define<string | null>({
+  create: ({ doc }) => tooLong(doc),
+  update: (was, { effects }) => effects.reduce((said, effect) => (effect.is(says) ? effect.value : said), was),
+})
+const marks = new Compartment()
+const marksFor = (without: string | null) => (without === null ? marked() : [])
+/** Colours the Markdown, or not: from the change on that makes a paragraph too long, not after. */
+const colours = (doc: Text): Extension => [leftOut, marks.of(marksFor(tooLong(doc))), EditorState.transactionExtender.of(({ changes, newDoc, startState }) => {
+  let much = false
+  changes.iterChanges((from, to, start, end) => { much ||= to - from + end - start > MUCH })
+  const without = much ? tooLong(newDoc) : startState.field(leftOut)
+  return without === startState.field(leftOut) ? null : { effects: [says.of(without), marks.reconfigure(marksFor(without))] }
+})]
 
 // Tab leaves the editor, as it does any other field. Alt with an arrow to the side is the
 // browser's way back, so the editor doesn't take it.
@@ -76,8 +91,7 @@ const keys = keymap.of([
 
 export function openEditor({ box, text, name, readOnly, place, typed, more = [] }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
-  const [fixed, marks] = [new Compartment(), new Compartment()]
-  let without = leftOut(text)
+  const fixed = new Compartment()
   const fixedBy = (on: boolean) => [EditorState.readOnly.of(on), EditorView.contentAttributes.of({ 'aria-readonly': String(on) })]
   let own = true // whether a change is the reader's
   const { doc, own: ends } = opening(text)
@@ -89,7 +103,7 @@ export function openEditor({ box, text, name, readOnly, place, typed, more = [] 
       doc,
       selection: { anchor: within(place?.cursor ?? 0) },
       extensions: [
-        exact(ends), history(), keys, look, marks.of(without === null ? marked() : []),
+        exact(ends), history(), keys, look, colours(doc),
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), EditorView.lineWrapping,
         EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': 'Tab leaves the text' }),
@@ -104,15 +118,14 @@ export function openEditor({ box, text, name, readOnly, place, typed, more = [] 
     show(other) {
       own = false
       try {
-        without = leftOut(other)
-        view.dispatch(showing(view.state, other), { effects: marks.reconfigure(without === null ? marked() : []) })
+        view.dispatch(showing(view.state, other))
       } finally {
         own = true
       }
     },
     fix: (on) => { view.dispatch({ effects: fixed.reconfigure(fixedBy(on)) }) },
     focus: () => { view.focus() },
-    leftOut: () => without,
+    leftOut: () => view.state.field(leftOut),
     place: () => ({
       cursor: view.state.selection.main.head,
       top: view.lineBlockAtHeight(view.scrollDOM.getBoundingClientRect().top - view.documentTop).from,

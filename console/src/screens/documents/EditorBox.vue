@@ -25,7 +25,7 @@ onMounted(async () => {
     if (gone || !box.value) return
     editor = openEditor({
       box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
-      place: place.value ?? undefined, typed: props.keeper.typed,
+      place: place.value ?? undefined, typed() { props.keeper.typed(); leftOut.value = editor?.leftOut() ?? null },
     })
   } catch {
     failure.value = new Failure({
