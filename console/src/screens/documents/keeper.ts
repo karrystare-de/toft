@@ -106,6 +106,8 @@ export interface Keeper {
   closing: (room: number) => { body: object | null; safe: boolean }
   /** `body` was sent, and nobody will say how that went. */
   closed: () => void
+  /** Whether that was the last that was typed or sent here. */
+  told: () => boolean
 }
 
 /** All there are: of a page that is open, or whose text is not kept yet. */
@@ -116,21 +118,22 @@ export const findKeeper = (level: string, id: string): Keeper | undefined =>
 
 const bytesOf = (body: object) => new TextEncoder().encode(JSON.stringify(body)).length
 
-/** The browser's page closes (`beforeunload`: it can still ask to stay; `pagehide`: it goes). */
+/** The browser's page closes. All is sent at `beforeunload`, when it can still ask to stay: Edge
+ * ends a page that goes to another site without a `pagehide` now and then. At `pagehide` goes what
+ * was typed since, or all when nothing came before it. */
 export function leaveAll(event: Event): void {
+  const goes = event.type === 'pagehide'
   let room = AT_CLOSE
   for (const keeper of keepers) {
     const { body, safe } = keeper.closing(room)
-    if (event.type === 'beforeunload') {
-      if (body) room -= bytesOf(body)
-      if (safe) continue
-      event.preventDefault()
-      keeper.again().catch(() => {}) // while the browser asks
-    } else if (body) {
+    if (body && !(goes && keeper.told())) {
       room -= bytesOf(body)
       post(inLevel(keeper.level, 'documents', keeper.id, 'left'), body, { keepalive: true }).catch(() => {})
       keeper.closed()
     }
+    if (goes || safe) continue
+    event.preventDefault()
+    keeper.again().catch(() => {}) // while the browser asks
   }
 }
 const hidden = () => { if (document.hidden) for (const keeper of keepers) keeper.hurry() }
@@ -166,6 +169,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   let typedNo = 0
   let sentNo = 0
   let keptNo = 0
+  let toldNo = -1 // of the text the closing page sent, until this sends again
   let changedAt = 0 // when the first letter came that is not sent yet
   let typedAt = 0
   let owed = false // whether what was typed here is in no version yet
@@ -180,7 +184,10 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   const text = () => editor?.text() ?? last
   const isChanged = () => typedNo !== keptNo
   /** The text to send now, and its number. */
-  const taken = (): [its: string, no: number] => [text(), (sentNo = typedNo)]
+  const taken = (): [its: string, no: number] => {
+    toldNo = -1
+    return [text(), (sentNo = typedNo)]
+  }
   const at = (...path: string[]) => inLevel(level, 'documents', id, ...path)
 
   /** Ask the server: to do `what`, or with no `body` to say what the document is. */
@@ -473,8 +480,10 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     },
     closed() {
       number += 1
+      toldNo = typedNo
       if (text() !== known.text) maybe = text() // it may have come, or not
     },
+    told: () => toldNo === typedNo,
   }
   if (!keepers.size) listen(true)
   keepers.add(me)

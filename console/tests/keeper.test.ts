@@ -677,8 +677,8 @@ it('a piece makes the text of the one it was made from, and cuts no letter in tw
 
 const closing = () => {
   const event = new Event('beforeunload', { cancelable: true })
-  leaveAll(event)
   const kept = server.of('/left').length
+  leaveAll(event)
   leaveAll(new Event('pagehide'))
   return { asks: event.defaultPrevented, left: server.of('/left').slice(kept) }
 }
@@ -692,6 +692,36 @@ it('a page that closes sends what it has by a request that outlives it', async (
   expect(left?.body).toMatchObject({ text: 'one two', base: 1 })
   await later(0)
   expect(server.versions).toEqual(['one', 'one two'])
+})
+
+it('one the browser ends without `pagehide` sent what it had before', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  leaveAll(new Event('beforeunload', { cancelable: true })) // Edge says no more, now and then
+  await later(0)
+  expect([server.of('/left')[0]?.init.keepalive, server.versions]).toEqual([true, ['one', 'one two']])
+})
+
+it('a letter typed as the page closes is sent too', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  leaveAll(new Event('beforeunload', { cancelable: true }))
+  type(keeper, '!')
+  leaveAll(new Event('pagehide'))
+  await later(0)
+  expect([server.of('/left').length, server.text]).toEqual([2, 'one two!'])
+})
+
+it('a page that was about to close, and stays, goes on', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  leaveAll(new Event('beforeunload', { cancelable: true }))
+  await later(3000)
+  expect([server.text, keeper.state.phase]).toEqual(['one two', 'kept'])
+  type(keeper, ' three')
+  leaveAll(new Event('pagehide')) // as a killed tab: no `beforeunload` before it
+  await later(0)
+  expect(server.versions.at(-1)).toBe('one two three')
 })
 
 it('a draft becomes a version, and what is kept already asks nothing', async () => {
