@@ -6115,8 +6115,17 @@ recorded run.
   - **hashing:** md5, sha256;
   - **JSON:** `json_get`, `to_json`, `parse_json`;
   - **lists:** contains (`list_contains`), length (`len`), distinct (`list_distinct`), slice.
-- The language has no arithmetic operators (`+ - * /`); ticket 86 asks the owner whether its
-  `map` and `add` steps need them.
+- **Arithmetic: `+ - * /` and `-x`** *(owner, 2026-12-23: "Add arithmetic", asked by ticket 86)*,
+  and not `%`, `//` or `**`: the question named only these four. An `expect` rule has them too.
+  - **The types are DuckDB's:** `/` always gives a DOUBLE, `0.1` is an exact decimal, a date takes
+    a whole number of days, and text and booleans are refused.
+  - **Nothing is another number in silence** *(calls, ticket 86)*. A division by zero is
+    `DIVISION_BY_ZERO`, whose hint is `safe_divide`, where DuckDB gives an infinite number or NaN.
+    An overflow is `NUMBER_OVERFLOW`, of a DOUBLE as of a whole number, a decimal or a date.
+    Neither names a value. A null operand gives null, whatever the others are.
+  - **Toft's own SQL raises them** with DuckDB's `error('...')`, and `Compiled.raises` lists
+    what it may raise, so `sql_error` keeps those words and no others: a query a person wrote can
+    raise any text, a row's value too.
 - **Variables** are referenced as `:name`. Scalars are bound as DuckDB parameters. Lists and
   slice tables are Parquet files used as subqueries (see "Execution"). Values are never pasted
   into SQL. A run's report gives each variable's name and kind, not its value: no bound value

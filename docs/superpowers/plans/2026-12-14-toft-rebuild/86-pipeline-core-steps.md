@@ -50,6 +50,8 @@ limits", "Quality rules", "SQL"
   `map`/`add` can't compute `price * qty`; `safe_divide` only makes sense beside a plain `/`.
   The owner must decide before this ticket is built: add `+ - * /` (and `%`?) to
   `toft.core.dsl`, or keep `map`/`add` to the functions.
+  - **The owner, 2026-12-23: "Add arithmetic".** Built here: `+ - * /` and `-x`, not `%`, `//` or
+    `**`. What each gives, by type, is in the core README's "Arithmetic".
 - 2026-12-22, from ticket 81's review: say which way `rename` maps, `{old: new}` or
   `{new: old}`, in its docstring, the README and a test. The design doesn't, and either
   reads as right.

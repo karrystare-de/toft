@@ -318,11 +318,12 @@ An `expect` expression is a condition in toft's expression language, which the c
 [Expressions](../../src/toft/core/README.md#expressions) describes whole: comparisons (`==`,
 `!=`, `<`, `<=`, `>`, `>=`, one per pair of operands) and `in` or `not in` a tuple or a list
 (`country in ('VN', 'US')`), joined by `and`, `or` and `not`; a boolean column or call alone
-works too. An operand is a column, text, a number (`-` only before one), `None` (`x == None`
-is SQL's `IS NULL`) or a call to one of the language's functions, such as `trim`,
-`coalesce`, `cast(x, 'decimal(12,2)')`, `between(x, 0, 100)` or `length`. An `expect` rule
-has no variables (one with `:since` is refused when the rules load), and there is no
-arithmetic (`id + 1` is refused). A bad expression is
+works too. An operand is a column, text, a number, `None` (`x == None` is SQL's `IS NULL`), a
+call to one of the language's functions, such as `trim`, `coalesce`,
+`cast(x, 'decimal(12,2)')`, `between(x, 0, 100)` or `length`, or a calculation with
+`+ - * /` (`net + tax == gross`). A row that divides by zero or overflows is no violation: the
+rule fails to run, with `DIVISION_BY_ZERO` or `NUMBER_OVERFLOW`. An `expect` rule
+has no variables (one with `:since` is refused when the rules load). A bad expression is
 `EXPRESSION_INVALID`, naming the functions or the close column names.
 
 **Verdicts.** A check returns one verdict per rule: `passed`, `violations` and up to

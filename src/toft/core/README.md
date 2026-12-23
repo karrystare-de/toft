@@ -829,9 +829,13 @@ print(paid.sql)  # ((upper(trim("status")) IN ('OPEN', 'PAID')) AND ("amount" >=
 - a column, by its name (`amount`), in plain letters: a look-alike letter, such as a
   fullwidth one, is refused, as Python would read it as another name;
 - text (`'paid'`), a number (`12`, `-2.5`, `1e6`) or `None`, which is SQL's NULL. There is no
-  `True` or `False`: a boolean column alone, or a comparison, is a condition;
+  `True` or `False`: a boolean column alone, or a comparison, is a condition. A number with
+  more digits than it would keep is refused: `cast('0.12345678901234567890', 'decimal(38,20)')`
+  keeps them all;
 - a variable, `:since` (see "Variables" below);
 - a call to one of the functions below, with positional arguments only (`round(amount, 2)`);
+- a calculation with `+`, `-`, `*` and `/`, or `-` before a value (`price * qty - discount`), in
+  brackets where needed (see "Arithmetic" below);
 - a comparison, `==`, `!=`, `<`, `<=`, `>` or `>=`, one per pair of operands (`a < b < c` is
   refused). `x == None` is SQL's `x IS NULL`, and `x != None` its `IS NOT NULL`;
 - `in` and `not in` a tuple or a list of values (`status in ('open', 'paid')`, `id in [1, 2]`)
@@ -840,7 +844,7 @@ print(paid.sql)  # ((upper(trim("status")) IN ('OPEN', 'PAID')) AND ("amount" >=
   case, as Python's are: `IN`, `AND`, `OR`, `NOT` and `IS NULL` are refused, with the word to
   write in the hint.
 
-There is no arithmetic (`amount + 1` is refused: `safe_divide` and `power` are calls), no
+There is no other operator (`%`, `//`, `**`: write `floor(a / b)` and `power(a, b)`), no
 attribute or index (`name.upper()`, `name[0]`), no lambda, no subquery and no keyword
 argument. A function's name is written as the list has it: `TRIM(x)` is refused, with
 `trim` in its hint.
@@ -858,6 +862,35 @@ argument. A function's name is written as the list has it: `TRIM(x)` is refused,
 A call becomes its DuckDB function (`split` is `string_split`, `json_get` is
 `json_extract_string`, `slice` is `array_slice`) and gives what DuckDB gives: `date_add` on
 a date gives a timestamp, for one.
+
+### Arithmetic
+
+`+ - * /` *(owner, 2026-12-23)* bind as they do in Python and in school: `a - (b - c)` and
+`a - b - c` are two calculations. The types are DuckDB's, and what goes wrong is an error, never
+another number:
+
+| Calculation | What it gives |
+|---|---|
+| whole number `+ - *` whole number | exact, in the wider of the two types: `id + 1` stays a BIGINT. Two literals are INTEGERs. |
+| anything `/` anything | a DOUBLE: `7 / 2` is 3.5, never 3. It keeps some 15 digits, of a decimal and a long whole number too: round what you compare. |
+| decimal `+ - *` decimal or whole number | an exact decimal: `price * qty` has the digits after the point of both. |
+| a number written with a point, `0.1` | a decimal, exactly one tenth. Beside a DOUBLE it is one: `d + 0.1`. One that takes over 38 digits (`1e300`) is a DOUBLE. |
+| DOUBLE with anything | a DOUBLE. NaN and infinity that are in the data stay what they are. |
+| unsigned with signed | a type that holds both; for a UBIGINT that is a HUGEINT, which a file of a pipeline's step holds as a DOUBLE. Cast one side to keep every digit. |
+| date `+` or `-` a whole number | the date so many days later or earlier. The number is an INTEGER: `day + cast(n, 'integer')` for a BIGINT. |
+| date `-` date | the days between them, a BIGINT. |
+| timestamp `-` timestamp | an interval, which no table keeps: `extract('epoch', b - a)`, or `date_diff`. |
+| null on either side | null, whatever the other side is: `None / 0` too. |
+| text, a boolean, a list, date `+` date | refused, by the types' names: `concat(a, b)` joins text, `case(paid, 1, 0)` counts a condition, and `date_add` moves a timestamp. |
+| `/` by zero | the error `DIVISION_BY_ZERO`. `x / 0` as it is written is refused before that. `safe_divide(a, b)` gives null there. |
+| too large for its type | the error `NUMBER_OVERFLOW`, for a whole number, a decimal, a date and a DOUBLE alike: `100 + 100` of two TINYINTs, `5 - 6` of two unsigned ones. Cast a side first: `cast(a, 'bigint') * b`. |
+
+Both errors say where the expression stands (a step's arg, a rule's place) and never a value. One
+row is enough: the step or the rule fails. To calculate only where it can be done, use a call:
+`case(b != 0, a / b, 0)`. `b != 0 and a / b > 2` is not safe, as DuckDB may work out both sides of
+an `and` for each row.
+
+Each calculation is tested once, however long it is. The tests cost some 0.02 s for a million rows.
 
 ### Variables
 

@@ -165,7 +165,7 @@ def test_bad_max_age_is_invalid_rules_naming_the_rule():
 
 @pytest.mark.parametrize(
     "expr",
-    ["amount >=", "__import__('os')", "amount in ()", "evil(amount) > 1", "id + 1 > 0", ":since"],
+    ["amount >=", "__import__('os')", "amount in ()", "evil(amount) > 1", "id % 2 == 0", ":since"],
 )
 def test_a_bad_expect_expression_is_expression_invalid_naming_the_rule(expr):
     with pytest.raises(ExpressionError) as exc:

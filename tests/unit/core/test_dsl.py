@@ -41,7 +41,6 @@ def sql(expr: str, **variables: str) -> str:
         "parse_date(DOB, CODE)",
         "substr(CLIENT_NM)",
         "True",
-        "-CLIENT_NM",
         "[CLIENT_NM]",
         "(CLIENT_NM, AMT)",
         "AMT in ()",
@@ -304,7 +303,141 @@ def test_a_literal_the_language_has_not_is_named_by_its_kind_never_quoted(expr, 
     assert "hunter2" not in e.value.message + (e.value.hint or "")
 
 
+# -- arithmetic -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("expr", "want"),
+    [
+        ("AMT + 1", '("AMT" + 1)'),
+        ("AMT - (DOB - CODE)", '("AMT" - ("DOB" - "CODE"))'),
+        ("AMT - DOB - CODE", '(("AMT" - "DOB") - "CODE")'),
+        ("AMT / (DOB * CODE)", '("AMT" / _held.a0)'),
+        ("AMT + DOB * CODE", '("AMT" + ("DOB" * "CODE"))'),
+        ("(AMT + DOB) * CODE", '(("AMT" + "DOB") * "CODE")'),
+        ("-AMT", '(- "AMT")'),
+        ("--AMT", '(- (- "AMT"))'),  # `--` begins a comment in SQL
+        ("- -2", "(- -2)"),
+        ("AMT - -2", '("AMT" - -2)'),
+        ("-AMT * 2", '((- "AMT") * 2)'),
+        ("-(AMT * 2)", '(- ("AMT" * 2))'),
+        ("round(AMT) * 2", "(_held.a0 * 2)"),
+    ],
+)
+def test_arithmetic_keeps_the_order_and_the_brackets_it_is_written_with(expr, want):
+    assert f"TRY({want})" in sql(expr)
+
+
+def test_a_calculation_grows_with_its_length_and_not_with_its_nesting():
+    """Each part is written a fixed number of times: DuckDB would read twice as much for each
+    call round another otherwise."""
+    long = sql(" + ".join(["AMT"] * 200))
+    assert len(long) < 400 * len(sql("AMT + 1"))
+    nested, twice = ("round(" * n + "AMT" + " * 2)" * n for n in (10, 20))
+    assert len(sql(twice)) < 3 * len(sql(nested))
+    divided, twice = ("AMT / (" * n + "AMT" + ")" * n for n in (10, 20))
+    assert len(sql(twice)) < 3 * len(sql(divided))
+
+
+def test_a_column_may_be_called_as_the_name_a_calculation_keeps_its_calls_under():
+    got = to_sql("round(_held) + _HELD_", ["_held", "_HELD_"]).sql
+    assert "lambda _held__:" in got
+
+
+@pytest.mark.parametrize("expr", ["AMT % 2", "AMT // 2", "AMT ** 2", "AMT | 1", "~AMT", "+AMT"])
+def test_an_operator_the_language_has_not_is_refused_naming_those_it_has(expr):
+    with pytest.raises(ExpressionError) as exc:
+        parse(expr)
+    assert "operator" in exc.value.message and "+ - * /" in exc.value.hint
+
+
+@pytest.mark.parametrize(
+    "expr", ["CODE + 'x'", "'hunter2' + CODE", "AMT * 'hunter2'", "-'hunter2'"]
+)
+def test_text_in_a_calculation_is_refused_with_the_call_to_write(expr):
+    with pytest.raises(ExpressionError) as exc:
+        parse(expr)
+    assert "concat(a, b)" in exc.value.hint and "cast(" in exc.value.hint
+    assert "hunter2" not in exc.value.message + exc.value.hint
+
+
+@pytest.mark.parametrize("expr", ["(AMT > 1) + 1", "2 * (AMT > 1 or DOB > 1)", "1 - (not AMT)"])
+def test_a_condition_in_a_calculation_is_refused_with_the_call_to_write(expr):
+    with pytest.raises(ExpressionError) as exc:
+        parse(expr)
+    assert "case(" in exc.value.hint
+
+
+@pytest.mark.parametrize("expr", ["AMT / 0", "AMT / 0.0", "AMT / -0", "1 / 0", "AMT * (1 / 0)"])
+def test_a_division_by_a_written_zero_is_refused_as_it_is_written(expr):
+    with pytest.raises(ExpressionError) as exc:
+        parse(expr)
+    assert "divides by 0" in exc.value.message and "safe_divide" in exc.value.hint
+
+
+def test_a_variable_may_be_in_a_calculation():
+    got = to_sql("AMT * :rate -:less+ -:more", COLUMNS, variables=dict.fromkeys(NAMES, "scalar"))
+    assert got.scalars == NAMES
+    assert 'TRY(((("AMT" * $rate) - $less) + (- $more)))' in got.sql
+    with pytest.raises(ExpressionError) as exc:
+        to_sql("AMT * :ids", COLUMNS, variables={"ids": "list"})
+    assert "is a list of values" in exc.value.message
+
+
+def test_what_a_calculation_may_raise_comes_with_it_naming_its_place():
+    made = to_sql("AMT / DOB", COLUMNS, place="`columns`, `rate`")
+    assert [(r.code, r.message) for r in made.raises] == [
+        ("DIVISION_BY_ZERO", "`columns`, `rate`: a division by zero"),
+        ("NUMBER_OVERFLOW", "`columns`, `rate`: a result is too large for its type"),
+    ]
+    assert all(f"error('{r.message}')" in made.sql and r.hint for r in made.raises)
+    assert "safe_divide(a, b)" in made.raises[0].hint
+    assert [r.message for r in to_sql("AMT + 1", COLUMNS).raises] == [
+        "a result is too large for its type"
+    ]
+    assert to_sql("round(AMT) > 1", COLUMNS).raises == ()
+
+
+@pytest.mark.parametrize(
+    ("written", "want"),
+    [
+        ("0.1", "0.1"),
+        ("2.50", "2.5"),
+        ("1e6", "1000000.0"),
+        ("1e16", "10000000000000000.0"),  # Python writes 1e+16, which is a DOUBLE to DuckDB
+        ("0.00001", "0.00001"),  # and this as 1e-05
+        ("-1e-05", "-0.00001"),
+        ("1e300", "1e+300"),  # no decimal has so many digits
+        ("1e-300", "1e-300"),
+        ("7", "7"),
+        ("1_000", "1000"),
+    ],
+)
+def test_a_number_with_a_point_is_a_decimal_as_long_as_one_holds_it(written, want):
+    assert sql(written) == want
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "AMT * 0.12345678901234567890",
+        "AMT == 123456789012345678.12",
+        "AMT + " + "9" * 39,
+        "AMT + 0x" + "f" * 5000,
+    ],
+)
+def test_a_number_that_would_not_stay_as_it_is_written_is_refused(expr):
+    """Python reads the first two as other numbers; the others are in no type of DuckDB's that a
+    step keeps."""
+    with pytest.raises(ExpressionError) as exc:
+        parse(expr)
+    assert "digits" in exc.value.message and "cast('" in exc.value.hint
+    assert "123456" not in exc.value.message + exc.value.hint
+
+
 # -- variables ------------------------------------------------------------------------------
+
+NAMES = ("rate", "less", "more")
 
 
 def test_to_sql_gives_the_sql_and_the_scalar_parameters_in_the_order_it_uses_them():

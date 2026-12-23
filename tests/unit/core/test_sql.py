@@ -21,6 +21,7 @@ import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sql import (
+    RaisedError,
     Stoppable,
     ident,
     literal,
@@ -37,6 +38,7 @@ from .conftest import (
     ConversionException,
     FakeCursor,
     FakeStatement,
+    InvalidInputException,
     OutOfMemoryException,
     ParserException,
     PermissionException,
@@ -275,6 +277,26 @@ def test_errors_about_the_sql_text_keep_their_message(exc, kept):
     e = sql_error(exc, "SELECT 1")
     assert (e.code, e.category) == ("SQL_ERROR", ErrorCategory.INVALID_INPUT)
     assert e.message == kept and e.hint
+
+
+def test_an_error_toft_s_own_sql_raises_keeps_its_words_and_no_other_does():
+    own = RaisedError("BY_ZERO", "`x`: it's a division by zero", "Write safe_divide(a, b).")
+    assert own.sql == "error('`x`: it''s a division by zero')"
+    e = sql_error(InvalidInputException(f"Invalid Input Error: {own.message}"), "", raises=[own])
+    assert (e.code, e.message, e.hint) == (own.code, own.message, own.hint)
+    for words in (f"{own.message} {SENTINEL}", SENTINEL):
+        other = sql_error(InvalidInputException(f"Invalid Input Error: {words}"), "", raises=[own])
+        assert other.code == "SQL_ERROR" and SENTINEL not in other.message
+
+
+def test_types_a_calculation_does_not_take_are_said_without_every_type_it_does():
+    exc = BinderException(
+        "Binder Error: No function matches the given name and argument types '+(VARCHAR, DATE)'. "
+        'You might need to add explicit type casts.\n\tCandidate functions:\n\t"+"(x TINYINT, /)'
+    )
+    e = sql_error(exc, "SELECT a + b")
+    assert "'+(VARCHAR, DATE)'" in e.message and "TINYINT" not in e.message
+    assert "concat" in e.hint
 
 
 def test_the_sandbox_refusal_is_hinted_and_quotes_nothing():

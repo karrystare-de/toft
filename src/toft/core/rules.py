@@ -33,7 +33,9 @@ from toft.core.sql import (
     SANDBOX_ERROR,
     SQL_ERROR,
     SQL_TEXT_ERRORS,
+    RaisedError,
     Statements,
+    calculation_hint,
     ident,
     single_select,
     sql_error,
@@ -686,14 +688,17 @@ def _driver_error(
     keep the driver's first line, without the rule's own texts (INVALID_RULES); the sandbox's
     refusal and any other error go through `sql_error`, which keeps no row values."""
     kind, sql = rule["type"], rule.get("sql", "")
+    raises: tuple[RaisedError, ...] = ()
     if kind == "expect":
-        sql = dsl.to_sql(rule["expr"], columns).sql
+        compiled = dsl.to_sql(rule["expr"], columns)
+        sql, raises = compiled.sql, compiled.raises
     name = type(exc).__name__
     if name in SQL_TEXT_ERRORS:
         first = (str(exc).strip().splitlines() or [name])[0]
         line = without_literals(first, sql)[:MESSAGE_CHARS]
-        return _invalid(line, _text_error_hint(line, kind, columns))
-    safe = sql_error(exc, sql)
+        hint = calculation_hint(first) or _text_error_hint(line, kind, columns)
+        return _invalid(line, hint)
+    safe = sql_error(exc, sql, raises=raises)
     hint = safe.hint
     if name == SANDBOX_ERROR:
         hint = "A rule reads only the table it checks (as `data` in a sql rule): no files, "

@@ -84,5 +84,9 @@ class ConversionException(Exception):
     pass
 
 
+class InvalidInputException(Exception):
+    """What `error('...')` in a query raises, for one."""
+
+
 class OutOfMemoryException(Exception):
     pass
