@@ -357,7 +357,9 @@ class Handler(ABC):
     # (`cancelled` for one that was stopped), what the plan gave, and at the end as its value
     # the result as JSON (None for `cancelled`), with no secret of the call in it. A run
     # whose process was killed gets it as its session is finished, as `interrupted`, with no
-    # more than its `run`. Only with `planned_in_main`
+    # more than its `run`. Only with `planned_in_main`. It may be told of one end again, by who goes
+    # on for a main that was killed: the first one stays. A report with `tell_again` true asks for
+    # that, as a part of it could not be written now
     ends_with: ClassVar[str | None] = None
     # False only for the tenant commands, which run on a Dispatcher without a tenant
     needs_tenant: ClassVar[bool] = True

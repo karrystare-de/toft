@@ -213,6 +213,7 @@ class JobReport:
     status: str
     started_at: str
     ended_at: str | None
+    let_go: bool  # its main lives, and left what is still to be told of its end
 
     def to_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
@@ -300,12 +301,13 @@ def finish_job(
     kept: RuntimeResult | None,
     missing: HandlerError,
     progress: Progress | None = None,
-) -> ExecutionResult:
+) -> tuple[ExecutionResult, bool]:
     """Finish the run of `job` (its grant record), whose main is gone, with the result its
     worker `kept` (None: the run fails with `missing`): applied as `apply_result` applies a
     live one, held against the grant record, with the worker's whole log as its run log and
     where it ran (`JobReport.placement`) in its history. `progress`: how far sessions that
-    died finishing it got."""
+    died finishing it got. Beside the result: whether all that keeps its end was told
+    (`Dispatcher.finish_job`)."""
     finishing = FinishedJob(
         run_id=job.run_id,
         operation=job.operation,

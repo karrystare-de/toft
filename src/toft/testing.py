@@ -357,13 +357,15 @@ def ctrl_c(when: Callable[[], bool], presses: int = 1, apart: float = 0.02) -> I
     ended = threading.Event()
 
     def press() -> None:
-        while not when() and not ended.wait(0.01):
-            pass
-        first.append(time.monotonic())
-        for _ in range(presses):
-            _thread.interrupt_main()
-            time.sleep(apart)
-        over.set()
+        try:
+            while not when() and not ended.wait(0.01):
+                pass
+            first.append(time.monotonic())
+            for _ in range(presses):
+                _thread.interrupt_main()
+                time.sleep(apart)
+        finally:  # `when` failed: the block's end waits for no press
+            over.set()
 
     threading.Thread(target=press, daemon=True).start()
     stopped = False

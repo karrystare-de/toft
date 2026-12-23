@@ -17,10 +17,11 @@ Dispatcher sees.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
+from toft.contracts import Issue
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.handler import Handler, Outcome, Request
@@ -29,19 +30,25 @@ if TYPE_CHECKING:
     from toft.dispatch.planner import Ending, Planner
 
 
+type AfterEnd = Callable[[bool], Issue | None]
+
+
 @dataclass(frozen=True)
 class RuntimeCall:
     """One runtime call: the parsed request, the handler class that runs it, and the module
     configs main was given (the executor sends a runtime those it needs). `planner`: what main's
     own plan of it had heard when it said the call is a job (`Planner.as_job`); `ending`: what
     the operation it ends with is told, to which the executor adds how far the job got
-    (`toft.dispatch.calls.keep_progress`)."""
+    (`toft.dispatch.calls.keep_progress`). `after_end`: what the executor leaves the Dispatcher to
+    do once it has told of the call's end, with whether all that keeps it has it (run history, the
+    operation the call ends with); a problem doing so is a warning of the call."""
 
     request: Request
     handler: type[Handler]
     configs: Mapping[str, ModuleConfig] = field(repr=False)
     planner: Planner | None = field(default=None, repr=False)
     ending: Ending | None = field(default=None, repr=False)
+    after_end: list[AfterEnd] = field(default_factory=list, repr=False)
 
     @property
     def tells_its_end(self) -> bool:

@@ -5,6 +5,7 @@ test stops the run at the same place: after its first write, in the middle of it
 
 from __future__ import annotations
 
+import contextlib
 import http.server
 import json
 import sqlite3
@@ -19,11 +20,13 @@ import pytest
 from toft.core.processes import Liveness, liveness
 from toft.core.tenant import toft_home
 from toft.dispatch.progress import read_progress
+from toft.runs.handlers import Cancel
+from toft.sessions.catalog import SessionsCatalog
 from toft.testing import add_profile, ctrl_c, failed, finish_dead_sessions, ok
 
 from .executor_helpers import WAIT_S
-from .kernels import Kernel, session
-from .test_collected_files import NOTHING, jobs, left_in_temp, run_of, until
+from .kernels import TELLING, Died, Kernel, session
+from .test_collected_files import NOTHING, jobs, left_in_temp, run_of, tenant, until
 
 RUN = "pipeline.run"
 MARKER = "MARKER-7f3a"
@@ -112,6 +115,16 @@ def past(s: Any) -> dict[str, Any]:
     return dict(run)
 
 
+def run_status(s: Any, run_id: str) -> str:
+    return str(ok(s.dispatch("runs.show", run_id=run_id)).report["status"])
+
+
+def untold() -> list[str]:
+    """The runs of the jobs whose end is still to be told."""
+    with SessionsCatalog.for_tenant(tenant()) as catalog:
+        return [job.run_id for job in catalog.untold_jobs()]
+
+
 def steps(run: dict[str, Any]) -> list[tuple[str, int | None]]:
     return [(step["id"], step["rows"]) for step in run["steps"]]
 
@@ -156,20 +169,117 @@ def test_a_run_goes_on_when_its_kernel_is_killed_and_the_next_session_finishes_i
     assert left_in_temp() == NOTHING and jobs() == [] and kept_nowhere()
 
 
-def test_a_kernel_killed_as_it_links_a_run_that_ended_leaves_that_to_the_next_session(
-    saved, process_watch
+WRITES = [("sales.rates", 2), ("sales.orders", 2)]
+# how the run ends as its kernel goes on telling of it: its status, and what it wrote by then
+ENDS = {
+    "done": ("success", WRITES),
+    "stopped": ("cancelled", WRITES[:1]),
+    "worker killed": ("failed", WRITES[:1]),
+}
+
+
+FEW = ("taken", "indexed", "linked")  # enough for an end with nothing to apply
+
+
+@pytest.mark.parametrize(
+    ("end", "step"),
+    [
+        *(("done", step) for step in TELLING),
+        *((end, step) for end in list(ENDS)[1:] for step in FEW),
+    ],
+)
+def test_a_kernel_killed_as_it_tells_how_a_run_ended_leaves_the_rest_to_the_next_session(
+    end, step, saved, process_watch
 ):
-    saved.go.set()
-    kernel = Kernel(process_watch, RUN, halts="unlinked", **GIVEN)
+    """Run history, the run index, the tables' artifacts and their links have one story, wherever
+    the kernel was killed, and the next session has nothing left to do after it told that."""
+    if end == "done":
+        saved.go.set()
+    kernel = Kernel(process_watch, RUN, halts=step, pressed=end == "stopped", **GIVEN)
+    if end == "worker killed":
+        (job,) = until(in_the_api, "the run never got to its API")
+        process_watch(job.pid).end()
     kernel.workers()
     kernel.kill()
+    status, wrote = ENDS[end]
+    for _ in range(2):
+        with session() as s:
+            assert finish_dead_sessions(s) == []
+            run = past(s)
+            assert run["status"] == run_status(s, run["run_id"]) == status
+            assert [(write["table"], write["rows"]) for write in run["writes"]] == wrote
+            assert len(run["steps"]) >= 2 * len(wrote) and run["finished_at"]
+            for table, _ in wrote:
+                assert linked(s, table) == [f"run:{run['run_id']}"]
+                shown = ok(s.dispatch("dataset.show", table=table)).report
+                assert "artifact_id" in shown
+                assert len(ok(s.dispatch("dataset.history", table=table)).report["versions"]) == 1
+        assert left_in_temp() == NOTHING and untold() == [] and kept_nowhere()
+
+
+def test_an_end_that_a_locked_index_could_not_take_is_written_before_the_next_call(
+    saved, process_watch, capfd
+):
+    """Its steps, its tables' artifacts and their links wait for it; the run itself does not."""
+    index, locked, free = tenant().root / "catalogs/pipeline.sqlite", [], threading.Event()
+
+    def lock() -> None:
+        until(in_the_api, "the run never got to its API")
+        with contextlib.closing(sqlite3.connect(index, isolation_level=None, timeout=60)) as held:
+            held.execute("BEGIN IMMEDIATE")
+            locked.append(True)
+            saved.go.set()
+            free.wait(WAIT_S)
+            held.execute("ROLLBACK")
+
     with session() as s:
-        assert finish_dead_sessions(s) == []
+        holder = threading.Thread(target=lock)
+        holder.start()
+        try:
+            res = s.dispatch(RUN, **GIVEN)
+        finally:
+            free.set()
+            holder.join()
+        assert locked and res.status == "success"
+        (warning,) = res.warnings
+        assert warning.code == "END_NOT_RECORDED" and "next call" in warning.hint
+        assert untold() == [res.run_id]
+        capfd.readouterr()
         run = past(s)
-        assert run["status"] == "success" and len(run["writes"]) == 2
-        for table in ("sales.rates", "sales.orders"):
-            assert linked(s, table) == [f"run:{run['run_id']}"]
-    assert left_in_temp() == NOTHING and jobs() == [] and kept_nowhere()
+        assert "how pipeline.run ended (success) is written now" in capfd.readouterr().err
+        assert (run["run_id"], run["status"], run["finished_at"] is None) == (
+            res.run_id,
+            "success",
+            False,
+        )
+        assert [(write["table"], write["rows"]) for write in run["writes"]] == WRITES
+        for table, _ in WRITES:
+            assert linked(s, table) == [f"run:{res.run_id}"]
+        assert left_in_temp() == NOTHING and untold() == []
+
+
+@pytest.mark.parametrize("kernel_lives", [True, False], ids=["kernel lives", "kernel gone"])
+def test_a_cancel_killed_before_it_told_of_it_leaves_that_to_the_next_session(
+    kernel_lives, saved, process_watch, monkeypatch
+):
+    kernel = Kernel(process_watch, RUN, **GIVEN)
+    (job,) = until(in_the_api, "the run never got to its API")
+    process_watch(job.pid)
+    if not kernel_lives:
+        kernel.kill()
+
+    def dies(*_: Any) -> None:
+        raise Died
+
+    with session() as s:
+        with monkeypatch.context() as patch, pytest.raises(Died):
+            patch.setattr(Cancel, "_tell_cancelled", dies)
+            s.dispatch("runs.cancel", run_id=job.run_id)
+        until(lambda: not kernel_lives or kernel.said is not None, "its kernel never ended")
+    with session() as s:
+        assert run_status(s, job.run_id) == past(s)["status"] == "cancelled"
+        half_kept(s, job.run_id)
+        assert left_in_temp() == NOTHING and untold() == [] and kept_nowhere()
 
 
 def test_a_run_whose_worker_is_killed_too_keeps_what_it_wrote_and_is_lost(saved, process_watch):

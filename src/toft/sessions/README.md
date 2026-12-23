@@ -281,11 +281,12 @@ The jobs table is written only through hidden, child-only steps of other modules
 | Operation | For | What it does |
 |---|---|---|
 | `sessions.job_started` | runtimes | Writes a job's grant record as it starts. |
-| `sessions.job_ended` | runtimes | Takes a running job's end, once: `done`, `cancelled` or `lost`. |
-| `sessions.jobs_to_collect` | runtimes, storage | The running jobs whose worker and main are both gone: the ones a session finishes, and whose temp scopes it may take over. |
-| `sessions.job_finishing` | runtimes | A session begins to finish a job: one more try, and what the sessions before it applied. From here the job can't be cancelled. |
+| `sessions.job_ended` | runtimes | Takes a running job's end, once: `done`, `cancelled` or `lost`. Its end is still to be told then. |
+| `sessions.job_told` | runtimes, runs | All that keeps how a run ended has the job's end: nothing is left to do for it. With `whole=False` a part is left, and main lets go of the job, so its next call finishes it. |
+| `sessions.jobs_to_collect` | runtimes, storage | The jobs whose worker and main are both gone and whose end is still to be told: the ones a session finishes, and whose temp scopes it may take over. |
+| `sessions.job_finishing` | runtimes | A session begins to finish a job: how it ended, if that was taken; one more try; and what was applied of it. From here the job can't be cancelled. |
 | `sessions.job_effect_applied` | runtimes | Keeps what one effect of the job gave. |
-| `sessions.job_temps` | storage | The temp scopes of the running jobs, which every sweep keeps. |
+| `sessions.job_temps` | storage | The temp scopes of the jobs that run or whose end is still to be told, which every sweep keeps. |
 | `sessions.running_job` | runs | The running job of a run, or none: where `runs log` reads what it writes. |
 | `sessions.cancel_job` | runs | Takes the job's end (`cancelled`), writes its `stop` file, waits 5 s, then ends its worker and what it started. `NOT_A_RUNNING_JOB` for a run that is none. |
 

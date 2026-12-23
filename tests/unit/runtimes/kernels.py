@@ -27,13 +27,19 @@ import pytest
 import toft_echo
 from toft.artifacts.changes import Link
 from toft.core.catalog import Catalog
-from toft.dispatch import ModuleSpec, calls, channel
+from toft.core.errors import HandlerError
+from toft.core.tenant import TenantContext, toft_home
+from toft.dispatch import ModuleSpec, Request, calls, channel
 from toft.dispatch.channel import write_frame
+from toft.dispatch.progress import read_progress
 from toft.modules import MODULES
 from toft.session import Session
 from toft.sessions.catalog import SessionsCatalog
+from toft.sessions.jobs import JobEffectApplied, JobEnded, JobTold
 from toft.testing import MemorySecrets
 from toft.vault.configs import VaultConfig
+from toft_pipeline.catalog import PipelineCatalog
+from toft_pipeline.handlers import RecordRun
 
 from ..conftest import started_by
 from .conftest import Defined, FakeStorage
@@ -79,13 +85,16 @@ def session(
 
 
 _KERNEL = """
-import json, sys
+import contextlib, json, sys
 sys.path.insert(0, sys.argv[1])
-from tests.unit.runtimes.kernels import halt_at, session
-tenant, environment, operation, params, halts, worker = json.loads(sys.argv[2])
+from tests.unit.runtimes.kernels import halt_at, session, wrote_once
+from toft.testing import ctrl_c
+tenant, environment, operation, params, halts, worker, pressed = json.loads(sys.argv[2])
 halt_at(halts)
-result = session(tenant, environment, worker=worker).dispatch(operation, **params)
-print(json.dumps([result.status.value, [e.code for e in result.errors]]), flush=True)
+s = session(tenant, environment, worker=worker)
+with ctrl_c(wrote_once) if pressed else contextlib.nullcontext():
+    result = s.dispatch(operation, **params)
+    print(json.dumps([result.status.value, [e.code for e in result.errors]]), flush=True)
 """
 
 # a worker whose start takes as long as a test wants, as under a virus scanner: it is toft's own
@@ -103,10 +112,10 @@ def halt_at(step: str | None) -> None:
     """This process goes no further than `step`, and says "halted" there. Of starting a worker:
     `unrecorded` (the worker runs, its job has no grant record yet), `unsent` (its ticket is
     still to be sent), `half` (half of the ticket is) or `unread` (the worker wrote its cursor's
-    first batch, which is still to be read). `unlinked`: it is about to link an artifact. What it
-    is then, main killed there or only slow, is the test's to say. None: it never halts."""
+    first batch, which is still to be read). Of telling how its job ended: a step of `TELLING`. What
+    it is then, main killed there or only slow, is the test's to say. None: it never halts."""
 
-    def halt(*_: Any) -> None:
+    def halt(*_: Any, **__: Any) -> None:
         print("halted", flush=True)
         time.sleep(600)
 
@@ -119,17 +128,54 @@ def halt_at(step: str | None) -> None:
 
     if step == "unrecorded":
         SessionsCatalog.job_started = halt  # type: ignore[method-assign, assignment]
-    elif step == "unlinked":
-        Link.on_handle = halt  # type: ignore[method-assign]
     elif step == "unread":
         calls.read_value = halt  # type: ignore[assignment]
+    elif step in TELLING:
+        owner, name, after = TELLING[step]
+        real = getattr(owner, name)
+
+        def at_the_end(*args: Any, **kwargs: Any) -> Any:
+            told = isinstance(args[-1], Request) and vars(args[-1].params).get("status")
+            if told == "running":  # `RecordRun` is told that a run begins, too
+                return real(*args, **kwargs)
+            if after:
+                real(*args, **kwargs)
+            return halt()
+
+        setattr(owner, name, at_the_end)
     elif step is not None:
         channel.write_frame = {"unsent": halt, "half": half}[step]
 
 
+# Each step from a job's end to where all that keeps how it ended was told: what does it, and
+# whether main is to halt after it or before it
+TELLING: dict[str, tuple[Any, str, bool]] = {
+    "taken": (JobEnded, "on_handle", True),
+    "effect done": (JobEffectApplied, "on_handle", False),
+    "effect kept": (JobEffectApplied, "on_handle", True),
+    "untold": (RecordRun, "on_handle", False),
+    "indexed": (PipelineCatalog, "end_run", True),
+    "unlinked": (Link, "on_handle", False),
+    "linked": (RecordRun, "on_handle", True),
+    "all told": (JobTold, "on_handle", False),
+    "marked": (JobTold, "on_handle", True),
+}
+
+
+def wrote_once() -> bool:
+    """Whether a job that runs says that its first write is done, and is in its next step."""
+    try:
+        with SessionsCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as catalog:
+            folders = [job.temp_folder for job in catalog.running_jobs()]
+    except HandlerError:  # its session is writing there: asked again
+        return False
+    return any(len((read_progress(f) or {}).get("steps", ())) == 2 for f in folders)
+
+
 class Kernel:
     """A process with a session in `tenant`, running `operation`; with `halts` no further than
-    a step of its worker's start (`halt_at`), with `worker` that code as its worker. `watch`
+    a step of its worker's start or of telling its end (`halt_at`), with `worker` that code as its
+    worker, and with `pressed` stopped by Ctrl-C after the job's first write. `watch`
     (the `process_watch` fixture) ends it, and the workers it is asked for (`workers`), if the
     test fails first."""
 
@@ -142,9 +188,10 @@ class Kernel:
         environment: str | None = None,
         halts: str | None = None,
         worker: str | None = None,
+        pressed: bool = False,
         **params: Any,
     ) -> None:
-        call: Sequence[Any] = (tenant, environment, operation, params, halts, worker)
+        call: Sequence[Any] = (tenant, environment, operation, params, halts, worker, pressed)
         self._process = subprocess.Popen(
             [sys.executable, "-c", _KERNEL, str(REPO), json.dumps(call)],
             env=dict(os.environ),

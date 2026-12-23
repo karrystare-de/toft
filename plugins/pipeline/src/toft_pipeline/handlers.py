@@ -404,7 +404,9 @@ class RecordRun(PipelineHandler):
                 tables = _tables_of(catalog, row) if writes else {}
         wrote = dict.fromkeys(tables.get(str(write.get("step"))) for write in writes)
         warnings = [w for t in wrote if t for w in _linked(self.context, t, p.run, job=True)]
-        return Outcome(report={"run": p.run, "recorded": ended}, warnings=tuple(warnings))
+        # a table without its link: a job's end is told again, as long as that is worth a try
+        said = {"run": p.run, "recorded": ended, "tell_again": bool(warnings)}
+        return Outcome(report=said, warnings=tuple(warnings))
 
 
 def _was_job(row: RevisionRow) -> bool:

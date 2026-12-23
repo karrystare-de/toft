@@ -113,7 +113,13 @@ from toft.dispatch.connectors import (
 )
 from toft.dispatch.debug import print_where
 from toft.dispatch.doctor import refuse_unrunnable_doctor
-from toft.dispatch.executor import Executor, RuntimeCall, cursor_not_found, no_executor
+from toft.dispatch.executor import (
+    AfterEnd,
+    Executor,
+    RuntimeCall,
+    cursor_not_found,
+    no_executor,
+)
 from toft.dispatch.fetch import HeldCursor, SourceCursor
 from toft.dispatch.grants import IN_MAIN, CallRules, Grants, not_granted
 from toft.dispatch.handler import (
@@ -246,6 +252,16 @@ class NullRunStore:
         pass
 
 
+@dataclass
+class _Telling:
+    """How telling of a call's end goes: `whole` until something that keeps how it ended could not
+    be told (its run's history, the operation it ends with); `after`: what the executor does then
+    (`RuntimeCall.after_end`)."""
+
+    whole: bool = True
+    after: list[AfterEnd] = field(default_factory=list)
+
+
 @dataclass(frozen=True)
 class _Frame:
     """A call in progress: the runs it is inside (its own last), those of them recorded, and
@@ -256,7 +272,8 @@ class _Frame:
     it is, and who called it (`Request.caller`). `applied`: the runs whose runtime result was
     applied in this call (`record_imported`), so none is applied twice. `operation`: the last
     run's; "" for a finished job, whose result main applies. `bounds`: what main's plan of the
-    call allows its handler (`Handler.planned_in_main`); None when it had none."""
+    call allows its handler (`Handler.planned_in_main`); None when it had none. `telling`: how
+    telling of its end goes."""
 
     runs: tuple[str, ...]
     recorded: tuple[str, ...]
@@ -269,6 +286,7 @@ class _Frame:
     applied: set[str] = field(default_factory=set, compare=False)
     operation: str = ""
     bounds: Grants | None = None
+    telling: _Telling = field(default_factory=_Telling, compare=False)
 
     def log(self) -> RunLog | None:
         """The call's log, for the run that keeps it."""
@@ -718,11 +736,14 @@ class Dispatcher:
             )  # fmt: skip
             if capture is not None:
                 capture.add_secrets(secret_values(params))
-            with self._in(cls.module, frame):
-                result = self._outcome(cls, request, handed_by, at_once)
+            try:
+                with self._in(cls.module, frame):
+                    result = self._outcome(cls, request, handed_by, at_once)
+            finally:
+                left = self._after_end(frame)
             result, given = self._open_handed(result, HandedBy(None, capture))
             self._keep_if_open(cls, result, frame, recorded=False)
-            return given
+            return _noted(given, *left)
         # the outermost recorded run keeps the call's log; each run adds its secrets to it
         call = Capture(self._store.max_log_bytes) if capture is None else capture
         call.add_secrets(secret_values(params))
@@ -756,10 +777,12 @@ class Dispatcher:
             result, given = self._open_handed(result, HandedBy(run_id, call))
             if not self._keep_if_open(cls, result, frame, recorded=True):
                 note = self._finished(result, cls.history_keys, frame) or note
+            left = self._after_end(frame)
         except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
             self._cancelled(run_id, frame, exc)
+            self._after_end(frame)
             raise
-        return _noted(given, note)
+        return _noted(given, note, *left)
 
     def _open_handed(
         self, result: ExecutionResult, by: HandedBy
@@ -795,7 +818,21 @@ class Dispatcher:
     ) -> Issue | None:
         """Finish the run of `result` in history, with its log: both scrubbed of every
         secret the call met. A problem recording it, as a warning to add."""
-        return self._finish(_for_history(result, keys, frame.secrets), frame.log())
+        failed = self._finish(_for_history(result, keys, frame.secrets), frame.log())
+        frame.telling.whole &= failed is None
+        return failed
+
+    def _after_end(self, frame: _Frame) -> list[Issue]:
+        """Do what the executor left for when the end of `frame`'s call is told, each once: a job's
+        answer stays on disk until then. Ctrl-C waits for it."""
+
+        def each() -> list[Issue]:
+            telling, left = frame.telling, []
+            while telling.after:
+                left.append(telling.after.pop(0)(telling.whole))
+            return [issue for issue in left if issue is not None]
+
+        return unbroken(each)() if frame.telling.after else []
 
     def _cancelled(
         self, run_id: str, frame: _Frame, exc: BaseException, *, recorded: bool = True
@@ -804,9 +841,10 @@ class Dispatcher:
         it on `exc`. Each level names its run on the way out, so the outermost's is left."""
         if recorded:
             reason = type(exc).__name__
-            self._record(
+            failed = self._record(
                 "cancelled", lambda: self._store.cancelled(run_id, reason, log=frame.log())
             )
+            frame.telling.whole &= failed is None
         with contextlib.suppress(AttributeError):
             exc.toft_run_id = run_id  # type: ignore[attr-defined]
 
@@ -1080,13 +1118,19 @@ class Dispatcher:
     ) -> Sequence[Issue]:
         """Tell the operation `cls` ends with how run `run_id` ended; a problem as a warning."""
         done = self._tell(cls, run_id, params, status, given)
+        frame = self._frame.get()
+        assert frame is not None  # the call's own: this is its end
+        if told_whole(done):
+            return done.warnings
+        frame.telling.whole = False
         if done.ok:
             return done.warnings
+        again = "This session's next call tells it again. " if frame.telling.after else ""
         return (
             Issue(
                 "END_NOT_RECORDED",
                 f"{cls.name} ran, but {cls.ends_with} did not write how it ended ({_codes(done)})",
-                f"What the run did stands, and so does its own record: toft runs show "
+                f"{again}What the run did stands, and so does its own record: toft runs show "
                 f"{run_id}. `toft doctor` looks at the tenant's catalogs.",
             ),
         )
@@ -1125,7 +1169,9 @@ class Dispatcher:
         )
         plan = planner.plan(cls, request.params)
         if plan.as_job:
-            call = RuntimeCall(request, cls, dict(self._configs), planner=planner, ending=ending)
+            call = RuntimeCall(
+                request, cls, dict(self._configs), planner, ending, self._left_for_the_end()
+            )
             return self._executor_for_call(cls).execute(call)
         handler = self._acquire(cls, notes)  # its start is no part of the call
         with own_temp(context, request) as temp:
@@ -1152,13 +1198,20 @@ class Dispatcher:
             return self._run_planned(cls, request, notes, ending)
         if cls.runs_in == "runtime" and not self._rules.in_runtime:
             self._refuse_interrupted()
-            call = RuntimeCall(request, cls, dict(self._configs))
+            after = self._left_for_the_end()
+            call = RuntimeCall(request, cls, dict(self._configs), after_end=after)
             outcome = self._executor_for_call(cls).execute(call)
             opened = cls.returns is Returns.CURSOR
             return _cursor_outcome(outcome, request.run_id) if opened else outcome
         if cls.returns is Returns.CURSOR and not self._rules.in_runtime:
             return self._open_held(cls, request, notes)
         return self._acquire(cls, notes).handle(request)
+
+    def _left_for_the_end(self) -> list[AfterEnd]:
+        """What the executor leaves for the end of the call in progress (`_after_end`)."""
+        frame = self._frame.get()
+        assert frame is not None  # `_dispatch` runs every call in one
+        return frame.telling.after
 
     def _open_held(self, cls: type[Handler], request: Request, notes: list[Issue]) -> Outcome:
         """fetch_many of a source that runs in main, called here: main holds the cursor
@@ -1375,14 +1428,15 @@ class Dispatcher:
 
     def finish_job(
         self, context: HandlerContext, job: FinishedJob, collect: Callable[[], Outcome]
-    ) -> ExecutionResult:
+    ) -> tuple[ExecutionResult, bool]:
         """Finish the run of a job whose main is gone, in this session: `collect()` applies
         its result inside a frame for its run (so `record_imported` takes it, once, and its
         effects are that run's children), then the run ends in history, with the job's log
         (`job.log`, read whole: redacted, then cut) as its log and `job.placement` among its
         history keys. The operation its own ends with is told of it, as main would have told
-        it (`job.at_end`). A HandlerError of `collect` fails the run with it. Only the executor's
-        module may (NOT_EXECUTOR for any other)."""
+        it (`job.at_end`). A HandlerError of `collect` fails the run with it. Beside the result:
+        whether all that keeps how a run ended was told. What was told already stays as it is, so
+        this may be done again. Only the executor's module may (NOT_EXECUTOR for any other)."""
         holder = self.executor_module()
         if context.module != holder:
             raise _not_executor(context.module, "jobs", holder)
@@ -1412,7 +1466,7 @@ class Dispatcher:
                 told = self._tell_end(cls, job.run_id, job.at_end, result.status.value, given)
             result = _noted(result, *told)
         note = self._finished(result, cls.history_keys if cls else (), frame)
-        return _noted(result, note)
+        return _noted(result, note), frame.telling.whole
 
     @finishes
     def _keep(self, run: _ImportedRun) -> None:
@@ -1836,6 +1890,12 @@ def _noted(result: ExecutionResult, *notes: Issue | None) -> ExecutionResult:
     """`result` with `notes` (each a problem recording its run) added to its warnings."""
     found = [note for note in notes if note is not None]
     return dataclasses.replace(result, warnings=(*result.warnings, *found)) if found else result
+
+
+def told_whole(done: ExecutionResult) -> bool:
+    """Whether the operation that a call ends with (`Handler.ends_with`) wrote all of that end:
+    `done` is its result, whose report says `tell_again` when a part is left for later."""
+    return done.ok and done.report.get("tell_again") is not True
 
 
 def _codes(failed: ExecutionResult) -> str:

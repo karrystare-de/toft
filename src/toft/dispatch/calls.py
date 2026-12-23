@@ -288,6 +288,8 @@ class TempScopes:
         """One holder is done; the last one discards the scope. Once closed, the session's
         sweep does that instead (main's Dispatcher is closed)."""
         with self._lock:
+            if temp.scope not in self._holds:  # it was left (`leave`)
+                return None
             left = self._holds[temp.scope] - 1
             if left > 0:
                 self._holds[temp.scope] = left
@@ -296,6 +298,11 @@ class TempScopes:
             if self._closed:
                 return None
         return discard_temp(self.context, temp)
+
+    def leave(self, temp: Temp) -> None:
+        """Leave the scope where it is, whoever holds it: another call gives it back."""
+        with self._lock:
+            self._holds.pop(temp.scope, None)
 
     def drain(self) -> None:
         """At a safe point (main's, between top-level calls, or the executor's next step): let

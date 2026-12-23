@@ -27,7 +27,7 @@ from toft.dispatch import (
     refuse_unless_caller,
     refuse_unless_sessions_module,
 )
-from toft.dispatch.dispatcher import with_progress
+from toft.dispatch.dispatcher import told_whole, with_progress
 from toft.dispatch.jobs import JobReport, left_log
 from toft.dispatch.progress import read_progress
 from toft.runs import presets
@@ -173,20 +173,47 @@ class SessionFinishedParams(Params):
     )
 
 
+@dataclass(frozen=True)
+class Told:
+    """What telling of a run's end warned of, and whether all of it was told."""
+
+    warnings: Sequence[Issue] = ()
+    whole: bool = True
+
+
 class _TellsEnds(Handler):
     """What ends the run of a call from outside it: an operation that keeps how its own runs end
     (`Handler.ends_with`) could not be told as it did, so it is told now."""
 
-    def _tell(self, ended: Sequence[LeftRun]) -> tuple[Issue, ...]:
+    def _tell(self, ended: Sequence[LeftRun]) -> Told:
         """Have the operation that each run's own ends with write that it was interrupted. What
         that warns of, or a problem doing so, as warnings. To be called with run history
         closed, as the operation is a call of its own."""
-        return tuple(why for run in ended for why in self._tell_of(run))
+        told = [self._tell_of(run) for run in ended]
+        return Told(tuple(w for one in told for w in one.warnings), all(one.whole for one in told))
 
-    def _tell_of(self, run: LeftRun) -> Sequence[Issue]:
+    def _tell_of(self, run: LeftRun) -> Told:
         if run.dry_run:  # a dry run's end is never kept
-            return ()
+            return Told()
         return self._tell_end(run.id, run.operation, "interrupted")
+
+    def _tell_cancelled(self, job: JobReport, reason: str) -> Told:
+        """End the run of a job whose end was taken as cancelled, for `reason`: in run history,
+        with where it ran and what its worker wrote, and with the operation its own ends with,
+        which is told how far it got. A main that lives tells of it too: whoever is first."""
+        history = RunHistory.for_session(self.context.tenant, self.context.config)
+        # the cancel took the job's end, so what its call recorded meanwhile (JOB_CANCELLED)
+        # gives way; its log stays, and so does where it ran
+        history.cancelled(
+            job.run_id,
+            reason,
+            worker_log=left_log(job.temp_folder, history.max_log_bytes),
+            report=job.placement.report(),
+        )
+        if job.at_end is None:
+            return Told()
+        progress = with_progress(None, read_progress(job.temp_folder))
+        return self._tell_end(job.run_id, job.operation, "cancelled", job.at_end, progress)
 
     def _tell_end(
         self,
@@ -195,12 +222,12 @@ class _TellsEnds(Handler):
         status: str,
         params: Mapping[str, Any] = MappingProxyType({}),
         value: Any = None,
-    ) -> Sequence[Issue]:
+    ) -> Told:
         """Have the operation that a run of `operation` ends with write that it ended so, with
         `params` (what its plan gave for it, where that is known) and `value`."""
         cls = self._operations.get(operation)  # none: its plugin is not installed now
         if cls is None or cls.ends_with is None:
-            return ()
+            return Told()
         tenant = self.context.tenant
         if tenant.session_tenant is not tenant:  # the call would write in personal's catalog
             why = f"it ran in {tenant.session_tenant.name}, and this call reads {tenant.name}"
@@ -209,16 +236,15 @@ class _TellsEnds(Handler):
             # Ctrl-C waits for the calls it makes too: half an end is never told again
             done = unbroken(self.context.dispatch)(cls.ends_with, value, check=False, **told)
             if done.ok:
-                return done.warnings
+                return Told(done.warnings, told_whole(done))
             why = ", ".join(dict.fromkeys(e.code for e in done.errors))
-        return (
-            Issue(
-                "END_NOT_RECORDED",
-                f"{cls.ends_with} did not write that run {run_id} was {status} ({why})",
-                f"Run history has it: toft runs show {run_id}. `toft doctor` looks at the "
-                "tenant's catalogs.",
-            ),
+        not_recorded = Issue(
+            "END_NOT_RECORDED",
+            f"{cls.ends_with} did not write that run {run_id} was {status} ({why})",
+            f"Run history has it: toft runs show {run_id}. `toft doctor` looks at the "
+            "tenant's catalogs.",
         )
+        return Told((not_recorded,), whole=False)
 
     @functools.cached_property
     def _operations(self) -> dict[str, type[Handler]]:
@@ -257,15 +283,9 @@ class Cancel(_TellsEnds):
         if not stopped.ok:
             raise _not_cancelled(row, stopped.errors[0])
         job = JobReport.from_dict(stopped.report)
-        # the cancel took the job's end, so what its call recorded meanwhile (JOB_CANCELLED)
-        # gives way; its log stays, and so does where it ran
-        history = RunHistory.for_session(tenant, self.context.config)
-        history.cancelled(
-            row.id,
-            "cancelled with toft runs cancel",
-            worker_log=left_log(job.temp_folder, history.max_log_bytes),
-            report=job.placement.report(),
-        )
+        told = self._tell_cancelled(job, "cancelled with toft runs cancel")
+        if told.whole:  # else a session tells it all again, once main is gone too
+            self.context.dispatch("sessions.job_told", check=False, ticket_id=job.ticket_id)
         report = {
             "run_id": row.id,
             "operation": row.operation,
@@ -273,11 +293,7 @@ class Cancel(_TellsEnds):
             "ticket_id": job.ticket_id,
             "stopped": stopped.report["stopped"],  # it stopped when told to, before its end
         }
-        warnings: Sequence[Issue] = ()
-        if job.at_end is not None:  # a main that lives tells of it too: whoever is first
-            progress = with_progress(None, read_progress(job.temp_folder))
-            warnings = self._tell_end(row.id, row.operation, "cancelled", job.at_end, progress)
-        return Outcome(report=report, warnings=tuple(warnings))
+        return Outcome(report=report, warnings=tuple(told.warnings))
 
 
 class SessionFinished(_TellsEnds):
@@ -307,7 +323,7 @@ class SessionFinished(_TellsEnds):
             ended = end_session(cat, p.session, utc_now(), p.keep)
         return Outcome(
             report={"session": p.session, "interrupted": len(ended)},
-            warnings=self._tell(ended),
+            warnings=tuple(self._tell(ended).warnings),
         )
 
 
@@ -388,12 +404,45 @@ class JobUnbegun(_TellsEnds):
         )
         cat = _own_history(self.context.tenant)
         if cat is None:
-            return Outcome(report={"run_id": p.run_id, "ended": False})
+            return Outcome(report={"run_id": p.run_id, "ended": False, "whole": True})
         with cat:
             ended = end_unbegun(cat, p.run_id, utc_now())
-        return Outcome(
-            report={"run_id": p.run_id, "ended": bool(ended)}, warnings=self._tell(ended)
+        told = self._tell(ended)
+        report = {"run_id": p.run_id, "ended": bool(ended), "whole": told.whole}
+        return Outcome(report=report, warnings=tuple(told.warnings))
+
+
+@dataclass(frozen=True, kw_only=True)
+class JobCancelledParams(Params):
+    job: dict[str, Any] = field(metadata={"help": "The job, as the sessions module reports it."})
+
+
+class JobCancelled(_TellsEnds):
+    """End the run of a job that was cancelled, by whom was killed before that was written (the
+    runtimes module's collect runs it): as `runs.cancel` does. `whole`: all that keeps how a run
+    ended was told."""
+
+    name = "runs.job_cancelled"
+    module = "runs"
+    safety_tier = "S0"  # a gone call's end
+    params_cls = JobCancelledParams
+    hidden = True
+    child_only = True
+    recorded = False
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: JobCancelledParams = request.params
+        refuse_unless_caller(
+            request,
+            self.name,
+            ("runtimes",),
+            "Nothing to do here: a session ends such a run itself. Cancel a running job with: "
+            "toft runs cancel RUN_ID",
         )
+        job = JobReport.from_dict(p.job)
+        told = self._tell_cancelled(job, "cancelled, and the session that did was gone")
+        report = {"run_id": job.run_id, "whole": told.whole}
+        return Outcome(report=report, warnings=tuple(told.warnings))
 
 
 def _not_cancelled(row: RunRow, refused: Issue) -> HandlerError:
@@ -418,5 +467,5 @@ def _not_cancelled(row: RunRow, refused: Issue) -> HandlerError:
 
 HANDLERS: tuple[type[Handler], ...] = (
     ListRuns, CountRuns, LatestRuns, Show, Recent, Log, Cancel, Rerun, *presets.HANDLERS,
-    SessionFinished, JobRunning, JobUnbegun,
+    SessionFinished, JobRunning, JobUnbegun, JobCancelled,
 )  # fmt: skip

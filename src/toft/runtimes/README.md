@@ -186,11 +186,12 @@ leads a session of its own). It runs to its end and keeps its result in its temp
 next session to open, or to make a call, finishes it (`runtimes.collect`): it takes over the
 job's temp scope (`storage.temp_take_over`), reads the result by ticket id, holds it
 against the grant record (`TICKET_MISMATCH` for another ticket; an effect without a free grant
-is never applied), applies the effects through the normal gates, takes the job's end and
-discards the temp scope. Two sessions finishing the same job apply its effects once. Until its
-end is taken the job's temp scope stays, whoever sweeps, and the session that started it does
-not expire; a session that finishes that one hands its running jobs to the one that resumes,
-and `toft sessions list` shows each session's running jobs.
+is never applied), applies the effects through the normal gates, takes the job's end, tells of it
+(run history, and the operation that keeps how its runs end) and discards the temp scope. Two
+sessions finishing the same job apply its effects once. Until all of its end was told the job's
+temp scope stays, whoever sweeps, and the session that started it does not expire; a session that
+finishes that one hands such jobs to the one that resumes, and `toft sessions list` shows each
+session's running jobs.
 
 On Windows, what a job's worker leaves running ends with it, whether its kernel still runs or
 not: a program that a handler opens from a job (an editor, `os.startfile`) closes as the call
@@ -213,6 +214,15 @@ So a download whose kernel was killed still lands where the call said, and its r
 file made in the meantime (`fail` leaves it and the run is `partial`, `FILE_EXISTS`), and the
 scope's classification still holds. `runtimes.collect` reports each run it finished, with the
 `files` it wrote.
+
+So it is too for a kernel that is killed just after its job ended, while it writes that down: the
+next session goes on where it stopped, and the run ends as the job did. When a live kernel can't
+write a part of it (another program holds a catalog), the call has its result and says so
+(`END_NOT_RECORDED`), and the session's next call writes the rest:
+
+```text
+toft: how pipeline.run ended (success) is written now: a catalog was not free then
+```
 
 A session that dies in the middle of it, or is stopped with Ctrl-C, loses nothing: its own next
 call, or the next session, goes on from there. What was written is not written again, a file
@@ -267,7 +277,7 @@ Two kinds of job end with their kernel, as a cursor does:
   one), the owner's call: toft keeps no secret for a later session. Its worker is tied to main
   (Windows: a job object only main holds; POSIX: it ends itself once stdin hangs up), its
   grant record keeps none of its deferred writes, and it keeps no result file. If main dies,
-  the next session records the run `JOB_ENDED_WITH_MAIN`: run the call again.
+  the next session records the run `JOB_ENDED_WITH_MAIN`: look at the run, then call it again.
 - **A job whose kernel runs in a Windows job object that lets nothing break away** (some
   launchers and IDEs): the run warns `JOB_ENDS_WITH_MAIN` as it starts. Start Jupyter or
   Python from a terminal for jobs that outlive it. Where Python is a venv's (as `uv` makes it),
@@ -482,7 +492,8 @@ with the range in the hint.
 | `EFFECTS_GIVEN_UP` | A job left by a gone kernel: 5 sessions in a row ended on its next write, so it and those after it were given up. The message names their files; run the call again for them (see "Jobs outlive their kernel"). |
 | `JOB_LOST` | A job whose session was gone ended without keeping a result (its worker crashed or was ended): nothing was applied. One whose worker never had the call is `interrupted` instead. |
 | `JOB_NOT_BEGUN` | The worker could not delete `unsent` in the call's temp scope, which says that nothing ran yet, so it did not run the call. Another program holds the file (a virus scanner, a backup): run the call again. |
-| `JOB_ENDED_WITH_MAIN` | A job that ends with its kernel (a deferred write holds a secret, or nothing could break away) lost its main before its result was applied: nothing was applied. Run the call again; what it was given: `toft runs show RUN_ID`. |
+| `JOB_ENDED_WITH_MAIN` | A job that ends with its kernel (a deferred write holds a secret, or nothing could break away) lost its main before its result was applied, so main wrote nothing for it. A lake table that the job had written itself keeps those rows: look at `toft runs show RUN_ID` (what it was given is there too), then run the call again. |
+| `JOB_END_UNTOLD` | (warning) A session could not write all of how a job ended, as another program held a catalog. The next call or session tries again, 5 times; then the job is let be, with what was written. |
 | `JOB_ENDS_WITH_MAIN` (warning) | The kernel runs in a Windows job object that lets nothing break away, so this job ends if the kernel does. Keep it running until the call ends, or start Jupyter or Python from a terminal. |
 | `CURSOR_NOT_FOUND` | A step on a cursor that is closed; one its idle watch closed says so. |
 | `CURSOR_IDLE_CLOSED` | (warning) The cursor's idle watch closed it; what it fetched until then is complete. |

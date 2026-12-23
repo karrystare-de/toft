@@ -1033,8 +1033,20 @@ to one tenant, an environment, and the jobs it started.
     Windows in a job object only main holds, on POSIX ending itself once stdin hangs up
     (`--ends-with-main`). Its grant record keeps none of its deferred writes and its worker
     keeps no result file. If main dies, a later session records the run failed,
-    `JOB_ENDED_WITH_MAIN`, whose hint says to run the call again. Every other job still
-    outlives its kernel.
+    `JOB_ENDED_WITH_MAIN`, whose hint says to look at the run before it is called again, as a
+    lake table the job had written itself keeps those rows. Every other job still outlives its
+    kernel.
+  - **A job's end is taken, then told *(call, ticket 103)*.** Between the two its effects are
+    applied and four things are written: run history, the operation that keeps how its runs end
+    (a pipeline's index), new tables' artifacts and links. A main killed there left a run
+    `interrupted` with every table written, and its hint said to run it again. So the job's record
+    has `told`: until all of it was told, its temp scope with the worker's answer stays, what each
+    effect gave is kept, and the next session goes on. Each can be told twice with one outcome: the
+    first end a run gets stays, and a cancel stands over it. A main that lives and could not tell
+    all of it (a locked catalog) lets go of the job, and its next call tells the rest. After 5
+    tries it is let be. *Rejected:* one transaction for all of it, as these are catalogs of
+    different modules; and ending the job only once all is told, as then a cancel could still win
+    while its effects are applied.
   - **What is told of a worker *(call, ticket 30)*:** running, gone, or unknown (its start
     time can't be read: access denied, `ps` too slow). Unknown is never gone: such a job is
     reported, never collected or ended. A job's worker that main's Windows job object keeps

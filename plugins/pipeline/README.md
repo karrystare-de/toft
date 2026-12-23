@@ -651,7 +651,8 @@ pipeline's last run.
 - **Each lake table it wrote is linked to the run** (`produced_by`), as soon as it is written: so
   the link is there when a later step fails (`toft artifacts related TABLE`).
 - **What can't be written of this** is a warning (`START_NOT_RECORDED`, `STEPS_NOT_KEPT`,
-  `RUN_NOT_LINKED`, `END_NOT_RECORDED`), and the run goes on.
+  `RUN_NOT_LINKED`, `END_NOT_RECORDED`), and the run goes on. For a run that was a job, the
+  session's next call writes the rest of its end.
 
 This document reads `sales.orders`, keeps its big orders since a day, and replaces `sales.big`
 with them:

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import signal
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +20,7 @@ from toft.core.ids import new_id
 from toft.core.params import Params
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request, RunStart
+from toft.dispatch.runlog import RunLog
 from toft.runs import MODULE as RUNS
 from toft.runs.catalog import RunHistory, RunsConfig
 
@@ -285,7 +286,11 @@ def unbegun(d: Dispatcher, run: str, who: str = "runtimes") -> ExecutionResult:
 
 def test_the_run_of_a_job_that_never_began_is_interrupted_and_says_nothing_ran(d, history):
     run, other = started(history, OLD), started(history, OLD)
-    assert unbegun(d, run).raise_for_error().report == {"run_id": run, "ended": True}
+    assert unbegun(d, run).raise_for_error().report == {
+        "run_id": run,
+        "ended": True,
+        "whole": True,
+    }
     assert unbegun(d, run).raise_for_error().report["ended"] is False  # once
     assert (statuses(d)[run], statuses(d)[other]) == ("interrupted", "running")
     stored = d.dispatch("runs.show", run_id=run).raise_for_error().report["result"]
@@ -316,9 +321,24 @@ def test_a_job_s_end_that_can_not_be_written_is_said(d, history, monkeypatch):
     monkeypatch.setitem(globals(), "BROKEN", run)
     told = unbegun(d, run).raise_for_error()
     assert told.report["ended"] is True and statuses(d)[run] == "interrupted"
+    assert told.report["whole"] is False  # so its job is kept, for another try
     (warning,) = told.warnings
     assert warning.code == "END_NOT_RECORDED"
     assert "KEPT_BUSY" in warning.message and run in warning.message
+
+
+def test_the_first_end_a_job_s_run_gets_stays_and_its_log(d, history):
+    """What was told of a job's end is told again when main was killed on the way: with the same
+    outcome, though the result is not there any more the second time."""
+    run = started(history, OLD)
+    good = ExecutionResult(run_id=run, operation="probe.call", status=Status.SUCCESS, report={})
+    history.finished(good, log=RunLog("what it said\n", 13))
+    lost = replace(good, status=Status.FAILED, errors=(Issue("RESULT_GONE", "gone"),))
+    history.finished(lost, log=RunLog("nothing\n", 8))
+    shown = d.dispatch("runs.show", run_id=run).raise_for_error().report
+    assert (shown["status"], shown["result"]["errors"]) == ("success", [])
+    log = d.dispatch("runs.log", run_id=run).raise_for_error().report["log"]
+    assert log == "what it said\n"
 
 
 def test_a_personal_read_s_session_tells_no_operation_of_personal_s(history, home):
