@@ -550,11 +550,14 @@ def test_bad_rule_shapes(t):
     assert "rule 1 (expect)" in function.message and "coalesce" in function.hint
 
 
-@pytest.mark.parametrize("expr", ["id + 1 > 0", "id * 2 == 4", "-id < 0"])
-def test_an_expect_expression_has_no_arithmetic(t, expr):
-    """As the README says: comparisons over columns, literals and the listed calls."""
-    e = error(check(t, rules=[{"type": "expect", "expr": expr}]))
-    assert e.code == "EXPRESSION_INVALID" and "coalesce" in e.hint
+def test_an_expect_expression_calculates_and_a_division_by_zero_is_the_rule_s_error(t):
+    ok(write(t, "sales.sums", pa.table({"net": [80, 90], "tax": [20, 10], "gross": [100, 101]})))
+    rules = [{"type": "expect", "expr": "net + tax == gross"}]
+    assert verdicts(check(t, "sales.sums", rules=rules))[0]["sample"] == [
+        {"net": 90, "tax": 10, "gross": 101}
+    ]
+    e = error(check(t, "sales.sums", rules=[{"type": "expect", "expr": "net / (tax - 10) > 1"}]))
+    assert (e.code, e.message) == ("DIVISION_BY_ZERO", "rule 1 (expect): a division by zero")
 
 
 def test_check_without_rules_says_how_to_give_them(t):

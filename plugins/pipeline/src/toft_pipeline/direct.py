@@ -13,20 +13,20 @@ Light: DuckDB is imported when a function runs."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from toft.core.dsl import parse
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import describe
-from toft.core.rules import VERDICT_COLUMNS, RuleType
+from toft.core.rules import VERDICT_COLUMNS
+from toft_pipeline._common import NOT_UNICODE, WRITE_AGAIN, all_unicode, bad_args, expression_at
 from toft_pipeline.builder import Handle, Operations, Pipeline, is_input
 from toft_pipeline.calls import (
     Holds,
     OpCall,
     WorksOn,
-    bad_call,
     hinted,
     holds_inputs,
     in_words,
@@ -87,7 +87,7 @@ def _only_a_step(op: Op) -> HandlerError:
     assert op.call is not None
     operation = op.call(SimpleNamespace(**{f.name: None for f in describe(op.args)})).operation
     now = "read rows now" if op.kind is OpKind.SOURCE else "write a table you hold"
-    return bad_call(
+    return bad_args(
         "it takes no table: it only makes a step, for a pipeline",
         f"To {now}, call toft.{operation}. A step is made so: {usage(op, None)}.",
     )
@@ -109,10 +109,13 @@ def _run(op: Op, asked: OpCall, config: PipelineConfig, operations: Operations) 
             "Use a newer toft.",
         )
     if asked.id is not None:
-        raise bad_call("`id` names a step, and with a table there is none", "Leave `id` out.")
+        raise bad_args("`id` names a step, and with a table there is none", "Leave `id` out.")
     tables = [_table(op, n, given) for n, given in enumerate(asked.inputs, 1)]
     refuse_count(op, len(tables), _ON_TABLES)
     args = read_args(op, asked.args)
+    for name, value in asked.args.items():
+        if not all_unicode([value]):  # as no pipeline holds one
+            raise bad_args(f"`{name}` {NOT_UNICODE}", WRITE_AGAIN)
     _refuse_variables(op, asked.args)
     from toft_pipeline.types.duckdb import tables as memory
 
@@ -121,9 +124,7 @@ def _run(op: Op, asked: OpCall, config: PipelineConfig, operations: Operations) 
             op.columns(args, tuple(frozenset(given.columns) for given in db.inputs))
         if op.check is None:
             return db.select(op.select(args, db.inputs, {}))
-        check = op.check(args)
-        _refuse_other_tables(check.rules)
-        found = [verdict.to_dict() for verdict in db.verdicts(check)]
+        found = [verdict.to_dict() for verdict in db.verdicts(op.check(args))]
     return operations.as_rows(found, VERDICT_COLUMNS)
 
 
@@ -134,7 +135,7 @@ def _table(op: Op, place: int, given: Any) -> pa.Table:
         return given
     if isinstance(given, pa.RecordBatch):
         return pa.Table.from_batches([given])
-    raise bad_call(
+    raise bad_args(
         f"input {place} is {in_words(given)}, and a direct function works on a pyarrow.Table",
         _way_to_a_table(op, given),
     )
@@ -158,21 +159,12 @@ def _way_to_a_table(op: Op, given: Any) -> str:
     return "Make it one first: pyarrow.table(data)."
 
 
-def _refuse_other_tables(rules: Iterable[Mapping[str, Any]]) -> None:
-    """A rule that looks in another table: there is no lake here to find it in."""
-    for n, rule in enumerate(rules, 1):
-        if rule["type"] == RuleType.RELATIONSHIP:
-            raise bad_call(
-                f"rule {n} ({rule['type']}) reads another table, and there is only the one given",
-                "Write the table to a lake and check it there: toft.dataset.check(table=..., "
-                "rules=[...]).",
-            )
-
-
 def _refuse_variables(op: Op, args: Mapping[str, Any]) -> None:
     for place, text in expressions(op, args):
-        for name in parse(text).variables:
-            raise bad_call(
+        with expression_at(place):
+            variables = parse(text).variables
+        for name in variables:
+            raise bad_args(
                 f"{place} names the variable `{name}`, and only a pipeline has variables",
                 f"Write the value itself, or build a Pipeline with vars={{'{name}': ...}}.",
             )

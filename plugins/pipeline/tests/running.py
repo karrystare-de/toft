@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import functools
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
@@ -74,14 +74,22 @@ def run(
     return s.dispatch("pipeline.run", name=document["name"], vars=vars, **more)
 
 
-def run_over(s: Session, table: pa.Table, *steps: Any) -> pa.Table:
+def run_over(s: Session, table: pa.Table | Sequence[pa.Table], *steps: Any) -> pa.Table:
     """The rows the last of `steps` has in a run whose source gives `table`: its step's file,
-    as whatever writes them to a lake reads it."""
-    Numbers.table = table
+    as whatever writes them to a lake reads it. Several tables are a source each, `t1`, `t2`,
+    and the first step takes them all, in that order."""
+    Numbers.held = (table,) if isinstance(table, pa.Table) else tuple(table)
+    sources = [
+        {"id": f"t{n}", "op": "numbers", "args": {"n": n}, "inputs": []}
+        for n in range(1, len(Numbers.held) + 1)
+    ]
+    first = {"id": "over", "inputs": [source["id"] for source in sources]}
+    op, args = steps[0]
     try:
-        run(s, ("numbers", {"n": 0}), *steps, ("look", {})).raise_for_error()
+        over = {**first, "op": op, "args": args}
+        run(s, *sources, over, *steps[1:], ("look", {})).raise_for_error()
     finally:
-        Numbers.table = None
+        Numbers.held = ()
     return Look.seen[-1].table
 
 
@@ -113,22 +121,23 @@ class NumberParams(Params):
 
 
 class Numbers(FetchHandler):
-    """The numbers from 0, ten a batch, however few are asked for; or the rows of `table`, when
-    a test gives it one."""
+    """The numbers from 0, ten a batch, however few are asked for; or, when a test gives it
+    `held`, the rows of the `n`th table."""
 
     module = "probe"
     source_cls = NumberParams
     runs_in = "main"
     given: ClassVar[list[int]] = []  # the rows of each batch
     closed: ClassVar[list[bool]] = []
-    table: ClassVar[pa.Table | None] = None
+    held: ClassVar[tuple[pa.Table, ...]] = ()
     turned_out: ClassVar[Classification | None] = None  # their level, when no plan knew it
 
     def batches(self, params: NumberParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
-        if self.table is not None:
+        if self.held:
+            table = self.held[params.n - 1]
             # the empty batch is made only when it is needed: a type may have none
-            empty = functools.partial(pa.RecordBatch.from_pylist, [], self.table.schema)
-            yield from self.table.to_batches() or [empty()]
+            empty = functools.partial(pa.RecordBatch.from_pylist, [], table.schema)
+            yield from table.to_batches() or [empty()]
             return
         try:
             for start in range(0, max(params.n, 1), 10):
@@ -231,7 +240,8 @@ def forget_probes() -> None:
     for kept in (Numbers.given, Numbers.closed, Look.seen):
         kept.clear()
     Look.act = None
-    Numbers.table = Numbers.turned_out = None
+    Numbers.held = ()
+    Numbers.turned_out = None
 
 
 # -- the ops -----------------------------------------------------------------------------------
