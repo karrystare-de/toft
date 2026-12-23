@@ -53,9 +53,14 @@ print(new.to_pydict())
   tried out on a table gives those rows in a pipeline too. A step's rows go through a Parquet
   file there, which has fewer types than Arrow: a duration comes back as its number, and a sum
   of whole numbers as a `DOUBLE`. A direct function gives them so as well.
-- **A column it can't take is refused by name** with `COLUMN_NOT_READ`: a type DuckDB has none
-  for, such as a dense union, or a value too big for the type a file would give the column. Cast
-  the column first, or leave it out.
+- **A decimal of more than 38 digits** is a `DOUBLE` in both, which holds 15 of them. Of a value
+  with more digits than that, a run may give another last place: DuckDB does not read the nearest
+  `DOUBLE` from a file, and a direct function does. Round such a column before you compare it.
+- **A column it can't take is refused by name** with `COLUMN_NOT_READ`: one of a type no Parquet
+  file holds, such as an interval, a union or a run-end encoded one, or with a value too big for
+  the type a file would give it. Cast the column first, or leave it out. In a pipeline the
+  source's step fails (`VALUE_NOT_WRITTEN`). A map with one key twice is refused here alone:
+  DuckDB reads one from a file.
 - **It takes tables first, then the op's args,** by place or by name: those the op needs, then the
   others. `help(toft.pipeline.filter)` lists them. It takes `pyarrow.Table` and `RecordBatch`; for
   anything else, a data frame or a reader, `pyarrow.table(data)` makes one.
@@ -353,6 +358,9 @@ kept, its run gives this report:
   (`LIST_VARIABLE_NOT_RUNNABLE`), and a step this toft can save and not run
   (`STEP_NOT_RUNNABLE`). Two columns of one name, in any case, are `DUPLICATE_COLUMNS` when
   their step runs, in what a source gives too.
+- **A column its file would not keep** is refused when its step runs, with `COLUMN_NOT_WRITTEN`:
+  an `INTERVAL`, a `UNION`, a `VARIANT`, a `GEOMETRY`, a struct with no fields, and a `TIMETZ`
+  inside a list or a struct. Make it text (`a::VARCHAR`) or a number (`epoch(a)`) in the step.
 
 **What a step's SQL can reach.** Each step's SELECT runs on a DuckDB of its own, in memory, with
 the sandbox that `dataset.fetch_all(sql=...)` has: it loads no extension, attaches no database

@@ -17,7 +17,7 @@ from typing import Any
 
 import pyarrow as pa
 
-from toft.core.arrow import holds, is_list_view, retyped
+from toft.core.arrow import holds, is_list_view, no_file_holds, retyped
 from toft.core.dsl import Compiled
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import needs
@@ -30,6 +30,7 @@ from toft_pipeline.types.duckdb import engine
 # ends at 2 GiB with an error: of this few rows no text is so long that they reach it
 _BATCH = 2048
 MAX_DIGITS = 38  # a decimal's in DuckDB: of more, a file's is read as a DOUBLE
+_ANOTHER_TYPE = "Cast the column to another type first, or leave it out."
 _KEPT_EXTENSIONS = ("arrow.uuid", "arrow.json")  # Arrow's types that Parquet has too
 # By their id, the DuckDB types a Parquet file has none for, and what COPY writes them as
 _WRITTEN = {
@@ -40,6 +41,7 @@ _WRITTEN = {
     "enum": "VARCHAR",
     "timestamp_s": "TIMESTAMP",
 }
+_KEY_TWICE = ("Arrow map contains duplicate key", "Map keys must be unique")  # DuckDB's words
 _MORE_MEMORY = (
     "A direct function holds all its rows in memory. Give it fewer or narrower columns, or more "
     "memory: toft.init(pipeline=PipelineConfig(memory_bytes=N)). Or save a pipeline with the "
@@ -80,7 +82,7 @@ class Tables:
                 ErrorCategory.UNSUPPORTED,
                 "COLUMN_NOT_READ",
                 f"DuckDB can't read the column `{field.name}` ({field.type})",
-                "Cast the column to another type first, or leave it out.",
+                _ANOTHER_TYPE,
             )
         _, described = engine.ran(self._con, f"DESCRIBE {ident(view)}")
         return Input(ident(view), {name: kind for name, kind, *_ in described})
@@ -91,7 +93,7 @@ class Tables:
 
         try:
             self._con.register(view, table)
-        except duckdb.NotImplementedException:
+        except (duckdb.Error, pa.ArrowException):  # its words may hold a value
             return False
         return True
 
@@ -103,6 +105,14 @@ class Tables:
         try:
             rows = self._con.run(lambda db: _read_all(db, query.sql))
         except (duckdb.Error, pa.ArrowException, OSError) as exc:
+            if any(words in str(exc) for words in _KEY_TWICE):
+                raise HandlerError(
+                    ErrorCategory.UNSUPPORTED,
+                    "COLUMN_NOT_READ",
+                    "it reads or makes a map with one key twice",
+                    "Give each key of a map one value, or leave the column out. DuckDB takes "
+                    "such a map from a file alone, as in a pipeline.",
+                ) from None
             error = sql_error(exc, query.sql)
             if "Out of Memory Error" in str(exc) or isinstance(exc, duckdb.OutOfMemoryException):
                 error.hint = _MORE_MEMORY
@@ -129,10 +139,23 @@ def read_back(table: pa.Table) -> pa.Table:
             "the table has no columns",
             "Give it a table with at least one column.",
         )
-    engine.refuse_same_fields(table.schema)
-    # a column of no name is called so when it is read
-    names = [name or f"C{place}" for place, name in enumerate(table.column_names)]
-    return _cast(table.rename_columns(names), _read)
+    table = table.rename_columns(engine.read_names(table.schema, "the table has"))
+    table = _cast(table, _read)
+    odd = no_file_holds(table.schema)
+    if odd is not None:
+        raise HandlerError(
+            ErrorCategory.UNSUPPORTED,
+            "COLUMN_NOT_READ",
+            f"no step's file can hold the column `{odd.name}` ({odd.type}), so no step reads it",
+            _ANOTHER_TYPE,
+        )
+    return table
+
+
+def _digits(type_: pa.DataType) -> pa.DataType:
+    """Text for a decimal that is to be a DOUBLE: Arrow's own cast is not to the nearest one."""
+    wide = pa.types.is_decimal256(type_) and type_.precision > MAX_DIGITS
+    return pa.string() if wide else type_
 
 
 def _read(type_: pa.DataType) -> pa.DataType:
@@ -153,11 +176,14 @@ def _read(type_: pa.DataType) -> pa.DataType:
 
 
 def _cast(table: pa.Table, leaf: Callable[[pa.DataType], pa.DataType]) -> pa.Table:
-    """`table` with each plain type in it as `leaf` gives it, and lists of a fixed size plain
-    ones; columns that hold nothing of the kind are left as they are."""
+    """`table` with each plain type in it as `leaf` gives it, and lists of a fixed size and
+    dictionaries of dictionaries plain ones; columns that hold nothing of the kind are left as
+    they are."""
+    t = pa.types
 
     def other(type_: pa.DataType) -> bool:
-        return pa.types.is_fixed_size_list(type_) or leaf(type_) != type_
+        twice = t.is_dictionary(type_) and t.is_dictionary(type_.value_type)
+        return twice or t.is_fixed_size_list(type_) or leaf(type_) != type_
 
     for place, field in enumerate(table.schema):
         if not holds(field.type, other):
@@ -166,7 +192,7 @@ def _cast(table: pa.Table, leaf: Callable[[pa.DataType], pa.DataType]) -> pa.Tab
         try:
             if holds(field.type, is_list_view):  # pyarrow loses values as it casts one
                 raise pa.ArrowNotImplementedError
-            column = table.column(place).cast(made)
+            column = table.column(place).cast(retyped(field.type, _digits)).cast(made)
         except pa.ArrowException:  # its words hold the value
             raise HandlerError(
                 ErrorCategory.UNSUPPORTED,
@@ -204,13 +230,12 @@ def _file_type(kind: Any) -> tuple[str, bool]:
     """The DuckDB type a file has for `kind`, and whether it is another."""
     if kind.id in _WRITTEN:
         return _WRITTEN[kind.id], True
+    inner = [(name, *_file_type(child)) for name, child in engine.inner_kinds(kind)]
+    changed = any(is_other for _, _, is_other in inner)
     if kind.id in ("list", "array"):
-        inner, changed = _file_type(kind.children[0][1])
-        return f"{inner}[]", changed or kind.id == "array"
-    if kind.id in ("struct", "map"):
-        inner = [(name, *_file_type(child)) for name, child in kind.children]
-        changed = any(is_other for _, _, is_other in inner)
-        if kind.id == "map":
-            return f"MAP({', '.join(made for _, made, _ in inner)})", changed
+        return f"{inner[0][1]}[]", changed or kind.id == "array"
+    if kind.id == "map":
+        return f"MAP({', '.join(made for _, made, _ in inner)})", changed
+    if kind.id == "struct":
         return f"STRUCT({', '.join(f'{ident(n)} {made}' for n, made, _ in inner)})", changed
     return str(kind), False

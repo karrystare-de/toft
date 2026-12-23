@@ -8,7 +8,7 @@ Light: pyarrow is imported when it is used."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -51,6 +51,31 @@ def is_list_view(type_: pa.DataType) -> bool:
 def holds(type_: pa.DataType, kind: Callable[[pa.DataType], bool]) -> bool:
     """Whether `type_` is of `kind`, or holds one in a list, map, struct or dictionary."""
     return kind(type_) or any(holds(inner, kind) for inner in inner_types(type_))
+
+
+def structs(type_: pa.DataType) -> Iterator[pa.StructType]:
+    """The struct `type_` is, or the first ones in it: not those in a struct's own fields."""
+    import pyarrow as pa
+
+    if pa.types.is_struct(type_):
+        yield type_
+    else:
+        for inner in inner_types(type_):
+            yield from structs(inner)
+
+
+def no_file_holds(schema: pa.Schema) -> pa.Field | None:
+    """The first column of a type that Arrow writes to no Parquet file, such as an interval, a
+    union or a decimal of negative scale; None when a file holds them all."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    for field in schema:
+        try:
+            pq.write_table(pa.schema([field]).empty_table(), pa.BufferOutputStream())
+        except (OSError, pa.ArrowException):
+            return field
+    return None
 
 
 def inner_types(type_: pa.DataType) -> list[pa.DataType]:

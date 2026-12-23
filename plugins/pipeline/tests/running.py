@@ -9,6 +9,7 @@ writes half of its rows, and may fail once they are committed."""
 from __future__ import annotations
 
 import datetime as dt
+import functools
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -115,8 +116,9 @@ class Numbers(FetchHandler):
 
     def batches(self, params: NumberParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
         if self.table is not None:
-            nothing = pa.RecordBatch.from_pylist([], self.table.schema)
-            yield from self.table.to_batches() or [nothing]
+            # the empty batch is made only when it is needed: a type may have none
+            empty = functools.partial(pa.RecordBatch.from_pylist, [], self.table.schema)
+            yield from self.table.to_batches() or [empty()]
             return
         try:
             for start in range(0, max(params.n, 1), 10):

@@ -17,11 +17,10 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
-from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from toft.core.arrow import inner_types
+from toft.core.arrow import structs
 from toft.core.dsl import Compiled
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import needs
@@ -121,7 +120,7 @@ class StepFiles:
         self._files[step] = file
         source = self._source(step)
         with pq.ParquetFile(source) as rows:  # as DuckDB reads it, the second has a new name
-            refuse_same_fields(rows.schema_arrow)
+            read_names(rows.schema_arrow, "its rows have")
         _, described = ran(self._con, f"DESCRIBE SELECT * FROM {_read(source)}")
         return {name: kind for name, kind, *_ in described}
 
@@ -142,12 +141,49 @@ def _read(file: Path) -> str:
 def columns_of(con: Stoppable[Any], sql: str, bound: Mapping[str, Any] = {}) -> dict[str, str]:
     """The columns a step's SELECT makes, with their DuckDB types, in order: how every step's
     SQL begins, wherever its inputs are. Text that is not exactly one SELECT is refused, and so
-    are two columns of one name."""
+    are two columns of one name and a column a step's file would not keep."""
     single_select(con, sql)
     # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
-    _, made = ran(con, f"DESCRIBE (\n{sql}\n)", bound)
-    refuse_same_names([column[0] for column in made])
-    return {name: kind for name, kind, *_ in made}
+    _, described = ran(con, f"DESCRIBE (\n{sql}\n)", bound)
+    made = {name: kind for name, kind, *_ in described}
+    _refuse_same_names([name for name, *_ in described], "it makes two columns")
+    kinds = con.run(lambda db: [db.type(kind) for kind in made.values()])
+    for name, kind in zip(made, kinds, strict=True):
+        if not _file_keeps(kind):
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "COLUMN_NOT_WRITTEN",
+                f"it makes the column `{name}` ({made[name]}), which a step's file can't keep",
+                "Make it text in the step, such as a::VARCHAR, or a number, such as epoch(a) of "
+                "an INTERVAL.",
+            )
+    return made
+
+
+# By their id, the DuckDB types COPY has none for in a Parquet file. It writes an interval as 12
+# bytes and a union as a struct, without a word, so what comes back is another thing.
+_NOT_KEPT = frozenset({"interval", "union", "variant", "geometry"})
+_MOMENT = "time with time zone"  # COPY writes one as the time it is in UTC
+
+
+def _file_keeps(kind: Any, inside: bool = False) -> bool:
+    """Whether a step's file keeps a column of DuckDB type `kind`: as it is, or as the type
+    `tables` gives a direct function's rows too, which it can't do for a moment `inside` a list,
+    a struct or a map."""
+    if kind.id in _NOT_KEPT or (inside and kind.id == _MOMENT):
+        return False
+    held = inner_kinds(kind)
+    if not held:
+        return kind.id != "struct"  # one with no fields
+    return all(_file_keeps(child, inside=True) for _, child in held)
+
+
+def inner_kinds(kind: Any) -> list[tuple[str, Any]]:
+    """The DuckDB types `kind` holds one level down, each with its name: a list's item, a
+    struct's fields, a map's key and value; none for a plain type."""
+    if kind.id in ("list", "array"):
+        return kind.children[:1]  # an array's second is its size
+    return kind.children if kind.id in ("struct", "map") else []
 
 
 def ran(
@@ -167,39 +203,51 @@ def ran(
         raise error from None
 
 
-def refuse_same_names(columns: list[str]) -> None:
-    """DUPLICATE_COLUMNS for two columns of one name: DuckDB would rename the second in the
+def read_names(schema: pa.Schema, whose: str) -> list[str]:
+    """What DuckDB calls the columns of a file with `schema`: one with no name is `C` and its
+    place. Refused are two columns of one name, two such fields of a struct, and a name with a
+    NUL in it, which ends one in Arrow's way to DuckDB. `whose` begins the message:
+    `the table has`."""
+    for place, field in enumerate(schema, 1):
+        if "\0" in field.name:
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "COLUMN_NOT_READ",
+                f"the name of column {place} has a NUL character in it",
+                "Rename the column first.",
+            )
+    names = [field.name or f"C{place}" for place, field in enumerate(schema)]
+    _refuse_same_names(schema.names, f"{whose} two columns")
+    try:
+        _refuse_same_names(names, f"{whose} two columns")
+    except HandlerError as exc:
+        exc.hint = "A column with no name is called so when it is read: give it one of its own."
+        raise
+    for field in schema:
+        _refuse_same_fields(field.type, f"{whose} a struct with two fields")
+    return names
+
+
+def _refuse_same_fields(type_: pa.DataType, two: str) -> None:
+    for struct in structs(type_):
+        _refuse_same_names([field.name for field in struct], two)
+        for field in struct:
+            _refuse_same_fields(field.type, two)
+
+
+def _refuse_same_names(names: Iterable[str], two: str) -> None:
+    """DUPLICATE_COLUMNS for `two columns` of one name: DuckDB would rename the second in the
     step's file, without a word. `a` and `A` are one, as they are to it and to a lake."""
     seen: set[str] = set()
-    for name in columns:
+    for name in names:
         if name.casefold() in seen:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "DUPLICATE_COLUMNS",
-                f"it makes two columns called `{name}`",
+                f"{two} called `{name}`",
                 "Give one of them another name, or leave it out.",
             )
         seen.add(name.casefold())
-
-
-def refuse_same_fields(fields: Iterable[pa.Field]) -> None:
-    """DUPLICATE_COLUMNS for two columns of one name in what a step takes, or two fields of a
-    struct in it."""
-    held = list(fields)
-    refuse_same_names([field.name for field in held])
-    for struct in chain.from_iterable(_structs(field.type) for field in held):
-        refuse_same_fields(struct)
-
-
-def _structs(type_: pa.DataType) -> Iterator[pa.StructType]:
-    """The struct `type_` is, or the first ones in it."""
-    import pyarrow as pa
-
-    if pa.types.is_struct(type_):
-        yield type_
-    else:
-        for inner in inner_types(type_):
-            yield from _structs(inner)
 
 
 def _short(value: Any) -> Any:

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import AnsweredPath, Ticket
+from toft.core.arrow import no_file_holds
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
@@ -200,8 +201,8 @@ def write_parquet(file: ScopedPath, tables: Iterator[pa.Table]) -> int:
     group; how many rows. One table is held at a time. The file has no smallest and largest value
     of a column: Arrow leaves NaN out of them, and a reader that passes over rows by them (DuckDB)
     would lose the NaNs. A file that is there already, or can't be
-    written (a full drive), is VALUE_NOT_WRITTEN; what `tables` itself raises passes as it is.
-    Either way no file is left."""
+    written (a full drive, a column of a type no such file holds), is VALUE_NOT_WRITTEN; what
+    `tables` itself raises passes as it is. Either way no file is left."""
     import pyarrow as pa
     import pyarrow.parquet as pq
 
@@ -229,6 +230,14 @@ def write_parquet(file: ScopedPath, tables: Iterator[pa.Table]) -> int:
     except (OSError, pa.ArrowException) as exc:
         if exc is failed:
             raise
+        column = no_file_holds(first.schema)
+        if column is not None:
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "VALUE_NOT_WRITTEN",
+                f"{file.name} can't hold the column `{column.name}` ({column.type})",
+                "Have the source give the column as another type, or leave it out.",
+            ) from None
         raise _not_written(f"{file.name} was", exc) from None
     return rows
 

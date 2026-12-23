@@ -5,7 +5,15 @@ from __future__ import annotations
 import pyarrow as pa
 import pytest
 
-from toft.core.arrow import holds, inner_types, is_list, is_list_view, retyped
+from toft.core.arrow import (
+    holds,
+    inner_types,
+    is_list,
+    is_list_view,
+    no_file_holds,
+    retyped,
+    structs,
+)
 
 
 def wide(type_: pa.DataType) -> pa.DataType:
@@ -40,3 +48,29 @@ def test_what_a_type_holds():
     assert inner_types(pa.int8()) == []
     assert is_list(pa.large_list_view(pa.int8())) and is_list_view(pa.large_list_view(pa.int8()))
     assert is_list(pa.list_(pa.int8(), 3)) and not is_list_view(pa.list_(pa.int8()))
+
+
+def test_the_first_structs_in_a_type():
+    inner = pa.struct([("a", pa.struct([("b", pa.int8())]))])
+    assert list(structs(inner)) == [inner]
+    assert list(structs(pa.map_(inner, pa.list_(inner)))) == [inner, inner]
+    assert list(structs(pa.list_(pa.int8()))) == []
+
+
+@pytest.mark.parametrize(
+    "type_",
+    [
+        pa.decimal128(10, -2),
+        pa.month_day_nano_interval(),
+        pa.dense_union([pa.field("a", pa.int8())]),
+        pa.sparse_union([pa.field("a", pa.int8())]),
+        pa.run_end_encoded(pa.int32(), pa.string()),
+        pa.run_end_encoded(pa.int32(), pa.dictionary(pa.int8(), pa.string())),
+        pa.list_(pa.run_end_encoded(pa.int32(), pa.string())),
+        pa.struct([]),
+    ],
+)
+def test_a_type_no_parquet_file_holds(type_):
+    odd = pa.field("odd", type_)
+    assert no_file_holds(pa.schema([("n", pa.int8()), odd])) == odd
+    assert no_file_holds(pa.schema([("n", pa.int8()), ("u", pa.uuid()), ("z", pa.null())])) is None

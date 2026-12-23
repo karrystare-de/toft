@@ -50,6 +50,12 @@ def same(s: Any, table: pa.Table, op: str, **args: Any) -> pa.Table:
     return direct
 
 
+def both_refuse(s: Any, table: pa.Table, op: str, **args: Any) -> tuple[HandlerError, HandlerError]:
+    """The refusals of the direct function and of the same step in a run."""
+    direct = refusal(lambda: getattr(s.pipeline, op)(table, **args))
+    return direct, refusal(lambda: run_over(s, table, (op, args)))
+
+
 def refusal(call: Any) -> HandlerError:
     with pytest.raises(HandlerError) as e:
         call()
@@ -165,6 +171,90 @@ def test_what_sql_makes_comes_out_as_a_run_gives_it(lakes, made):
     same(lakes, table, "raw", sql=f"SELECT {made} AS c, max(n) AS n FROM {{0}}")
 
 
+def test_a_decimal_of_more_digits_than_duckdb_has_is_the_double_a_run_reads(lakes):
+    """Up to the 15 digits a DOUBLE holds. Arrow's own cast is off by one place far sooner."""
+    context = decimal.Context(prec=60)
+    held = [decimal.Decimal(97 ** (n % 7 + 1) * (-1) ** n * (n + 1)) for n in range(400)]
+    held = [d.scaleb(-2, context) for d in held if len(d.as_tuple().digits) <= 15]
+    assert len(held) > 300
+    column = pa.array([*held, None], pa.decimal256(50, 2))
+    pairs = pa.StructArray.from_arrays([column], ["x"])
+    lists = pa.ListArray.from_arrays(pa.array(range(len(column) + 1), pa.int32()), column)
+    table = pa.table({"c": column, "l": lists, "s": pairs})
+    got = same(lakes, table, "raw", sql="SELECT * FROM {0}")
+    assert got.column("c").to_pylist() == [*map(float, held), None]
+    price = decimal.Decimal("8464189488.65")
+    one = pa.table({"price": pa.array([price], pa.decimal256(50, 2))})
+    assert same(lakes, one, "filter", expr="price == 8464189488.65").num_rows == 1
+
+
+def _ree(values: Any) -> pa.Array:
+    return pa.RunEndEncodedArray.from_arrays(pa.array([1, 2], pa.int32()), values)
+
+
+NO_FILE_HOLDS = {
+    "decimal of negative scale": pa.array([1, 2], pa.decimal128(38, 0)).view(pa.decimal128(38, -2)),
+    "interval": pa.array([(1, 2, 3), None], pa.month_day_nano_interval()),
+    "union": pa.UnionArray.from_sparse(
+        pa.array([0, 1], pa.int8()), [pa.array([1, 2]), pa.array(["a", "b"])]
+    ),
+    "run-end encoded": _ree(pa.array(["x", "y"])),
+    "run-end encoded dictionary": _ree(pa.array(["x", "y"]).dictionary_encode()),
+    "run-end encoded in a list": pa.ListArray.from_arrays(
+        pa.array([0, 1, 2], pa.int32()), _ree(pa.array(["x", "y"]))
+    ),
+    "struct with no fields": pa.array([{}, None], pa.struct([])),
+}
+
+
+@pytest.mark.parametrize("kind", NO_FILE_HOLDS)
+def test_a_column_no_file_holds_is_refused_by_name_as_in_a_run(lakes, kind):
+    table = pa.table({"n": [1, 2], "odd": NO_FILE_HOLDS[kind]})
+    direct, run = both_refuse(lakes, table, "filter", expr="n > 0")
+    assert (direct.code, run.code) == ("COLUMN_NOT_READ", "VALUE_NOT_WRITTEN")
+    for error in (direct, run):
+        assert "`odd`" in error.message and "another type" in error.hint, error.hint
+
+
+@pytest.mark.parametrize("values", [["b", "a"], [dt.date(2026, 3, 1), dt.date(2026, 3, 2)]])
+def test_a_dictionary_of_any_values_comes_out_as_its_values(lakes, values):
+    """Of dates, and of a dictionary too, which DuckDB alone reads as its indices."""
+    once = pa.array(values).dictionary_encode()
+    twice = pa.DictionaryArray.from_arrays(pa.array([1, 0, None], pa.int8()), once)
+    table = pa.table({"n": [1, 2, 3], "c": twice, "l": pa.array([[1], [], None])})
+    got = lakes.pipeline.filter(table, "n > 0")
+    assert got.column("c").to_pylist() == [values[1], values[0], None]
+
+
+@pytest.mark.parametrize(
+    "made",
+    [
+        "INTERVAL '1 day'",
+        "[INTERVAL '1 day']",
+        "union_value(a := 1)",
+        "1::VARIANT",
+        "'POINT(1 1)'::GEOMETRY",
+        "[TIMETZ '10:00:00+01']",
+        "{'t': TIMETZ '10:00:00+01'}",
+        "MAP {1: {'t': TIMETZ '10:00:00+01'}}",
+        "{}",
+        "[{}]",
+    ],
+)
+def test_what_sql_makes_and_no_file_keeps_is_refused_as_in_a_run(lakes, made):
+    """A run would write the first as 12 bytes and the third as a struct, without a word."""
+    table = pa.table({"n": [1]})
+    direct, run = both_refuse(lakes, table, "raw", sql=f'SELECT n, {made} AS "c""d" FROM {{0}}')
+    for error in (direct, run):
+        assert error.code == "COLUMN_NOT_WRITTEN" and '`c"d`' in error.message, error.message
+        assert "::VARCHAR" in error.hint
+
+
+def test_a_field_called_like_a_type_no_file_keeps_is_a_field(lakes):
+    made = """{'INTERVAL': 1, 'a UNION(b"': 2} AS "VARIANT" """
+    same(lakes, pa.table({"n": [1]}), "raw", sql=f"SELECT {made} FROM {{0}}")
+
+
 @pytest.mark.parametrize(
     "expr",
     ["f > 1", "f != 5", "not (f == 5)", "f == 0", "f in (0, 5)", "is_null(f)", "not is_null(f)"],
@@ -210,12 +300,45 @@ def test_a_column_may_be_named_like_anything(lakes):
 def test_two_columns_whose_names_differ_only_in_case_are_refused_as_in_a_run(lakes):
     """DuckDB would call the second `A_1`, without a word."""
     table = pa.table({"a": [1], "A": [2]})
-    direct = refusal(lambda: lakes.pipeline.filter(table, "a > 0"))
-    with pytest.raises(HandlerError) as run:
-        run_over(lakes, table, ("filter", {"expr": "a > 0"}))
-    assert (direct.code, run.value.code) == ("DUPLICATE_COLUMNS", "DUPLICATE_COLUMNS")
-    made = refusal(lambda: lakes.pipeline.raw(pa.table({"a": [1]}), sql="SELECT a, a FROM {0}"))
-    assert made.code == "DUPLICATE_COLUMNS"
+    direct, run = both_refuse(lakes, table, "filter", expr="a > 0")
+    assert (direct.code, run.code) == ("DUPLICATE_COLUMNS", "DUPLICATE_COLUMNS")
+    assert "the table has two columns called `A`" in direct.message
+    assert "its rows have two columns called `A`" in run.message
+    made = both_refuse(lakes, pa.table({"a": [1]}), "raw", sql="SELECT a, a FROM {0}")
+    for error in made:
+        assert error.code == "DUPLICATE_COLUMNS" and "it makes two columns" in error.message
+
+
+def test_two_fields_of_a_struct_with_one_name_are_refused_as_in_a_run(lakes):
+    struct = pa.StructArray.from_arrays([pa.array([1]), pa.array([2])], ["a", "A"])
+    held = pa.ListArray.from_arrays(pa.array([0, 1], pa.int32()), struct)
+    for error in both_refuse(lakes, pa.table({"n": [1], "c": held}), "filter", expr="n > 0"):
+        assert error.code == "DUPLICATE_COLUMNS"
+        assert "a struct with two fields called `A`" in error.message
+
+
+def test_a_column_with_no_name_beside_one_called_as_it_would_be_is_refused(lakes):
+    """DuckDB calls the first `C0` as it reads the file, and then finds two."""
+    table = pa.table([pa.array([1]), pa.array([2])], names=["", "C0"])
+    for error in both_refuse(lakes, table, "raw", sql="SELECT * FROM {0}"):
+        assert error.code == "DUPLICATE_COLUMNS" and "two columns called `C0`" in error.message
+        assert "with no name" in error.hint
+
+
+def test_a_name_with_a_nul_in_it_is_refused_by_its_place(lakes):
+    """DuckDB ends an Arrow name there, so `a` and what follows would be `a`."""
+    table = pa.table({"n": [1], "a\0b": [2]})
+    for error in both_refuse(lakes, table, "filter", expr="n > 0"):
+        assert error.code == "COLUMN_NOT_READ" and "column 2" in error.message
+        assert "\0" not in error.message and "Rename" in error.hint
+
+
+def test_a_map_with_one_key_twice_is_refused_with_words_that_help(lakes):
+    """DuckDB takes one from a file, and none from memory."""
+    pairs = pa.array([[("a", 1), ("a", 2)]], pa.map_(pa.string(), pa.int64()))
+    error = refusal(lambda: lakes.pipeline.filter(pa.table({"n": [1], "m": pairs}), "n > 0"))
+    assert error.code == "COLUMN_NOT_READ" and "a map with one key twice" in error.message
+    assert "pipeline" in error.hint
 
 
 def test_a_table_with_no_columns_has_nothing_to_shape(lakes):
