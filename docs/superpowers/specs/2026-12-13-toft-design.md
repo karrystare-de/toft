@@ -6582,7 +6582,9 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
 - **Finding and moving around:** Ctrl+K; recent and pinned documents; tabs, two documents
   side by side, back and forward; saved views; nested tags with suggestions; bulk tag,
   change kind and archive on lists.
-- **Templates and daily use:** a template per kind with fill-ins (date, title, initiative);
+- **Templates and daily use:** a template per kind with fill-ins (`{{date}}`, `{{title}}`,
+  `{{initiative}}`); saving a changed built-in template makes it the level's own, and the built-in
+  one can be brought back *(owner, ticket 56)*;
   "add missing sections" brings an older document up to its template; a checklist line can be
   turned into a real task, linked both ways (never automatically); print (and so save as PDF)
   and copy a link to any document.
@@ -6602,8 +6604,9 @@ the unchecked lines of the most recent earlier log are offered for carry-over *(
 
 ### Review queue
 
-The Review queue screen lists unsorted items, documents with open questions, and items not
-looked at for a while (by `updated_at`), so the knowledge base stays tidy.
+The Review queue screen lists unsorted items, documents with open questions, and items neither
+changed nor said to be still right for a while, so the knowledge base stays tidy. "Still right"
+starts that time again *(owner, ticket 56)*.
 
 ## Design space *(owner)*
 
@@ -6634,18 +6637,26 @@ looked at for a while (by `updated_at`), so the knowledge base stays tidy.
 
 - **A task** has a title, a status (`open`, `in_progress`, `waiting`, `done`, `dropped`), a due
   date, a priority, a repeat rule, one level of subtasks, links, a level and a description. A
-  task for today is a task due today: there is one kind of task.
+  task for today is a task due today: there is one kind of task. One set to `waiting` is asked
+  what it waits for, and keeps the answer *(owner, ticket 56)*.
 - **An initiative** is a piece of work with a goal (a migration, a report series): a goal,
   status, dates and level. Its page gathers the tasks, documents, designs, projects, lake
   tables and runs linked to it. No milestones, timelines or risk registers in v1. "Project"
-  always means the development scope.
+  always means the development scope. It shows when it moved last (when something linked to it
+  did), in amber after 7 quiet days; setting it `done` while tasks are open only warns *(owner,
+  ticket 56)*. A done one stays in the list until it is archived.
 
 ### The schedule (`schedule` plugin)
 
 - **Entries** are meetings, deadlines and time blocks, each with a time, a length, a repeat
-  rule and links. Task due dates show on the schedule without being entries.
+  rule and links. Task due dates show on the schedule without being entries. An entry can last
+  all day, and times are the computer's own. Changing a repeating one asks whether it is only that
+  day's or every one *(owner, ticket 56)*.
 - Entries are added by hand or imported from an `.ics` file. There is no sync. The schedule
-  never runs anything.
+  never runs anything. An import leaves the entries that are here already as they are *(owner,
+  ticket 56)*, and says what it left out and why.
+- **Free hours** are the gaps of an hour or more between entries, Monday to Friday from 09:00 to
+  17:00; a config field changes the days and hours *(owner, ticket 56)*.
 
 ### Capture, the inbox and the day
 
@@ -6820,8 +6831,8 @@ Writing the tickets raised these questions; the owner accepted each answer.
 - **Statuses.** An initiative is `active`, `paused`, `done` or `dropped`. A decision record is
   `proposed`, `accepted`, `superseded` or `rejected`.
 - **The review queue.** "Open questions" means a document whose "Open questions" section has
-  an unticked item. "Not looked at for a while" means not opened or changed for
-  `DocsConfig.stale_after_days` (90).
+  an unticked item. "Not looked at for a while" means neither changed nor said to be still right
+  for `DocsConfig.stale_after_days` (90). Opening one records nothing, so it does not count.
 - **The weekly review.** An open item is a task not `done` or `dropped`, or an unsorted inbox
   item. It is planned when it has a due date or a schedule entry, or is waiting on a date the
   owner sets; it is dropped by `dropped` (a task) or by deleting it (an inbox item). Each
