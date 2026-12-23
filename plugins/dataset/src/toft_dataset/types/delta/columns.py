@@ -14,9 +14,10 @@ value (1.5 into int64 is 1, a number into text is text).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING
 
+from toft.core.arrow import holds, is_list, is_list_view, retyped, structs
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 
 if TYPE_CHECKING:
@@ -29,7 +30,7 @@ _SIGNED_BITS = {8: 16, 16: 32, 32: 64, 64: 64}  # an unsigned integer's bits: De
 def stored(type_: pa.DataType) -> pa.DataType:
     """The type Delta keeps for a column of `type_`, as a first write makes it; `type_`
     itself when Delta keeps it as it is, or has none for it (see `held`)."""
-    return _retyped(type_, _kept)
+    return retyped(type_, _kept)
 
 
 def held(type_: pa.DataType) -> bool:
@@ -76,24 +77,6 @@ def _kept(type_: pa.DataType) -> pa.DataType:
     return type_
 
 
-def _retyped(type_: pa.DataType, leaf: Callable[[pa.DataType], pa.DataType]) -> pa.DataType:
-    """`type_` with `leaf` applied to each type in it that is not a list, map, struct or
-    dictionary; a dictionary becomes its values' type, and every kind of list a plain one."""
-    import pyarrow as pa
-
-    t = pa.types
-    if t.is_dictionary(type_):
-        return _retyped(type_.value_type, leaf)
-    if t.is_struct(type_):
-        return pa.struct([field.with_type(_retyped(field.type, leaf)) for field in type_])
-    if t.is_map(type_):
-        item = type_.item_field.with_type(_retyped(type_.item_type, leaf))
-        return pa.map_(_retyped(type_.key_type, leaf), item, keys_sorted=type_.keys_sorted)
-    if _is_list(type_):
-        return pa.list_(type_.value_field.with_type(_retyped(type_.value_type, leaf)))
-    return leaf(type_)
-
-
 def fits(given: pa.DataType, column: pa.DataType) -> bool:
     """Whether an appended column of type `given` goes into a table's column of type
     `column` with every value kept: the type Delta keeps for it (`stored`) is the column's,
@@ -121,7 +104,7 @@ def fits(given: pa.DataType, column: pa.DataType) -> bool:
         return names == set(theirs) and all(fits(f.type, theirs[f.name]) for f in given)
     if t.is_map(given) and t.is_map(column):
         return fits(given.key_type, column.key_type) and fits(given.item_type, column.item_type)
-    if _is_list(given) and _is_list(column):
+    if is_list(given) and is_list(column):
         return fits(given.value_type, column.value_type)
     if t.is_unsigned_integer(given) and t.is_signed_integer(column):
         return column.bit_width >= given.bit_width
@@ -162,39 +145,6 @@ def _digits(type_: pa.DataType) -> tuple[int, int]:
     return type_.precision - type_.scale, type_.scale
 
 
-def _is_list(type_: pa.DataType) -> bool:
-    import pyarrow as pa
-
-    t = pa.types
-    return t.is_list(type_) or t.is_large_list(type_) or t.is_fixed_size_list(type_) or _view(type_)
-
-
-def _view(type_: pa.DataType) -> bool:
-    import pyarrow as pa
-
-    return pa.types.is_list_view(type_) or pa.types.is_large_list_view(type_)
-
-
-def _holds(type_: pa.DataType, kind: Callable[[pa.DataType], bool]) -> bool:
-    """Whether `type_` is of `kind`, or holds one in a list, map, struct or dictionary."""
-    return kind(type_) or any(_holds(inner, kind) for inner in _inner(type_))
-
-
-def _inner(type_: pa.DataType) -> list[pa.DataType]:
-    """The types `type_` holds one level down: a struct's fields', a map's key and item, a
-    list's or dictionary's values; none for a plain type."""
-    import pyarrow as pa
-
-    t = pa.types
-    if t.is_struct(type_):
-        return [field.type for field in type_]
-    if t.is_map(type_):
-        return [type_.key_type, type_.item_type]
-    if t.is_dictionary(type_) or _is_list(type_):
-        return [type_.value_type]
-    return []
-
-
 def repeated_names(fields: Iterable[pa.Field], path: str = "") -> list[str]:
     """Each name given more than once among `fields`, ignoring case (Delta takes `a` and `A`
     as one column), by its path, in the order first given (`id twice`, or `a and A` when the
@@ -211,7 +161,7 @@ def repeated_names(fields: Iterable[pa.Field], path: str = "") -> list[str]:
         else:
             said.append(f"{', '.join(group[:-1])} and {group[-1]}")
     for field in fields:
-        for struct in _structs(field.type):
+        for struct in structs(field.type):
             said += repeated_names(struct, f"{path}{field.name}.")
     return said
 
@@ -255,17 +205,6 @@ def _bad_keys(problem: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", f"`keys` {problem}", hint)
 
 
-def _structs(type_: pa.DataType) -> Iterator[pa.StructType]:
-    """The struct `type_` is, or the first ones it holds in lists, maps and dictionaries."""
-    import pyarrow as pa
-
-    if pa.types.is_struct(type_):
-        yield type_
-        return
-    for inner in _inner(type_):
-        yield from _structs(inner)
-
-
 def _unview(values: pa.Array) -> pa.Array:
     """`values` with every list view in it made a plain list, and every dictionary decoded,
     values kept. pyarrow casts a list view wrong (26.0.1: an invalid offsets buffer, or
@@ -275,7 +214,7 @@ def _unview(values: pa.Array) -> pa.Array:
     import pyarrow.compute as pc
 
     type_ = values.type
-    if not _holds(type_, _view_or_dictionary):
+    if not holds(type_, _view_or_dictionary):
         return values
     if pa.types.is_dictionary(type_):
         return _decoded(values)
@@ -302,14 +241,14 @@ def _decoded(values: pa.DictionaryArray) -> pa.Array:
     import pyarrow as pa
 
     words = _unview(values.dictionary)
-    words = words.cast(_retyped(words.type, _unviewed), safe=True)
+    words = words.cast(retyped(words.type, _unviewed), safe=True)
     return pa.DictionaryArray.from_arrays(values.indices, words).dictionary_decode()
 
 
 def _view_or_dictionary(type_: pa.DataType) -> bool:
     import pyarrow as pa
 
-    return _view(type_) or pa.types.is_dictionary(type_)
+    return is_list_view(type_) or pa.types.is_dictionary(type_)
 
 
 def _unviewed(type_: pa.DataType) -> pa.DataType:
@@ -364,7 +303,7 @@ def _sub_micros(values: pa.Array) -> int:
     if pa.types.is_map(type_):
         _, keys, items = _map_parts(values)
         return _sub_micros(keys) + _sub_micros(items)
-    return _sub_micros(values.flatten()) if _is_list(type_) else 0
+    return _sub_micros(values.flatten()) if is_list(type_) else 0
 
 
 class Fit:
@@ -466,14 +405,14 @@ class Fit:
             return values
         try:
             values = _unview(values)
-            if _holds(values.type, _nanos):
+            if holds(values.type, _nanos):
                 cut = _sub_micros(values)
                 if cut:
                     self.truncated[name] = self.truncated.get(name, 0) + cut
-                values = values.cast(_retyped(values.type, _micros), safe=False)
-            if _holds(values.type, pa.types.is_integer) and _holds(to, pa.types.is_decimal):
+                values = values.cast(retyped(values.type, _micros), safe=False)
+            if holds(values.type, pa.types.is_integer) and holds(to, pa.types.is_decimal):
                 # pyarrow refuses int64 into decimal128(38, 20) outright, even for 5
-                values = values.cast(_retyped(values.type, _as_decimal), safe=True)
+                values = values.cast(retyped(values.type, _as_decimal), safe=True)
             return _cast(values, to)
         except pa.ArrowInvalid:
             raise _does_not_fit(self.table, name, given, to) from None

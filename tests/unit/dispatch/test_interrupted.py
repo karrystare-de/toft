@@ -70,7 +70,7 @@ class StoppedParent(Fine):
         raise AssertionError("Ctrl-C did not stop it")
 
 
-OPEN: list[object] = []  # the sources that are read and not closed
+OPEN: set[object] = set()  # a mark of each source that is read and not closed
 
 
 class Rows(FetchHandler):
@@ -80,14 +80,13 @@ class Rows(FetchHandler):
     runs_in = "main"
 
     def batches(self, params, context):
-        mine = object()
-        OPEN.append(mine)
+        mark = object()  # its own: Python may drop one that an earlier test left, any time
+        OPEN.add(mark)
         try:
             for i in range(3):
                 yield pa.record_batch({"id": pa.array([i])})
         finally:
-            if mine in OPEN:  # not one an earlier test left to the garbage collector
-                OPEN.remove(mine)
+            OPEN.discard(mark)
 
 
 @pytest.fixture

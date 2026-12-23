@@ -88,7 +88,8 @@ class ModuleSpec:
     # it names fills it (artifacts `@last`, runs `@last-run`); one module fills each word
     shortcuts: Mapping[str, Shortcut] = MappingProxyType({})
     # wraps the module's own command group facade (`s.<module>`): the session calls it once,
-    # with the generic facade, and gives what it returns (dataset's adds `s.dataset["a.t"]`)
+    # with the generic facade, and gives what it returns (dataset's adds `s.dataset["a.t"]`).
+    # The generic one's `module_config` is the module's config in that session
     facade: Callable[[Any], Any] | None = None
 
     def __post_init__(self) -> None:

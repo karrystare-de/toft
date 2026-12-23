@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -36,6 +37,8 @@ SPILL_FOLDER = "duckdb"  # under the caller's temp folder: DuckDB's spill files
 # kind on this list is kept, and nothing after it.
 STREAM_ERROR_KINDS = ("Conversion", "Invalid Input", "Out of Range", "Out of Memory", "IO")
 _STREAM_KIND = re.compile("(" + "|".join(map(re.escape, STREAM_ERROR_KINDS)) + ") Error:")
+_WRONG_VALUE = frozenset({"conversion", "invalidinput", "outofrange"})
+_NO_ROOM = frozenset({"outofmemory", "io"})
 
 _JSON_PATH = re.compile(r"(JSON path error)\b.*", re.DOTALL)
 # How SQL writes a text or a long number, and what is passed over to find one: a comment, a
@@ -215,15 +218,32 @@ def sql_error(exc: BaseException, sql: str, bound: Iterable[Any] = ()) -> Handle
         SQL_ERROR,
         f"the query failed ({_stream_kind(exc) or kind}); DuckDB's message is not kept, as it "
         "can hold row values",
-        "Compare the query's casts, conversions and functions with the columns' types, and "
-        "narrow it to the rows that fail. If DuckDB ran out of memory or disk, read fewer "
-        "rows or columns, or free disk space for the call's temp folder.",
+        _hint_of(_stream_kind(exc) or kind),
     )
+
+
+def _hint_of(kind: str) -> str:
+    """What to do about a failure of this kind: a value in the rows, or no room for them. One of
+    another kind may be either."""
+    values = (
+        "Compare the query's casts, conversions and functions with the columns' types, and "
+        "narrow it to the rows that fail."
+    )
+    room = (
+        "read fewer rows or columns, or free disk space for the call's temp folder, where "
+        "DuckDB puts what memory does not hold."
+    )
+    named = kind.removesuffix("Error").removesuffix("Exception").replace(" ", "").lower()
+    if named in _NO_ROOM:
+        return room[0].upper() + room[1:]
+    if named in _WRONG_VALUE:
+        return values
+    return f"{values} If DuckDB ran out of memory or disk, {room}"
 
 
 def sandboxed[C: Running](
     connect: Callable[[], C],
-    temp: Path,
+    temp: Path | None,
     allowed: Sequence[Path] = (),
     files: Sequence[Path] = (),
 ) -> Stoppable[C]:
@@ -258,25 +278,27 @@ class _NotOpen:
 
 
 def sandbox_statements(
-    allowed: Sequence[Path], temp: Path, files: Sequence[Path] = ()
+    allowed: Sequence[Path], temp: Path | None, files: Sequence[Path] = ()
 ) -> list[str]:
     """The SETs that lock a new DuckDB connection in: UTC timestamps, no extension installed
     or loaded on its own, spill files, secrets and `~` under `temp` (never the user's own
     folders), the files in the folders `allowed` and `files` themselves, and no other file,
-    extension or database. Run them in
-    order, before anything else. Turning external access off locks only the folders and
-    itself; the last SET, `lock_configuration`, makes DuckDB refuse to change any setting
-    after it, so a later statement cannot undo these."""
+    extension or database. With no `temp` it spills nowhere, so a query that needs more memory
+    than its limit fails. Run them in order, before anything else. Turning external access off
+    locks only the folders and itself; the last SET, `lock_configuration`, makes DuckDB refuse
+    to change any setting after it, so a later statement cannot undo these."""
     folders = ", ".join(_quoted(p) for p in allowed)
+    own = None if temp is None else temp / SPILL_FOLDER
+    spill, secrets = ("''", "''") if own is None else (_quoted(own), _quoted(own / "secrets"))
     return [
         "SET TimeZone = 'UTC'",  # else timestamps come back in the machine's local time
         "SET autoinstall_known_extensions = false",
         "SET autoload_known_extensions = false",
-        f"SET temp_directory = {_quoted(temp / SPILL_FOLDER)}",  # else <cwd>/.tmp, allowed too
+        f"SET temp_directory = {spill}",  # else <cwd>/.tmp, allowed too
         # else the user's own folders, which a query could read in a setting: DuckDB keeps
         # secrets in ~/.duckdb/stored_secrets and reads `~` in a path as the user's home
-        f"SET secret_directory = {_quoted(temp / SPILL_FOLDER / 'secrets')}",
-        f"SET home_directory = {_quoted(temp / SPILL_FOLDER)}",
+        f"SET secret_directory = {secrets}",
+        f"SET home_directory = {spill}",
         f"SET allowed_directories = [{folders}]",
         f"SET allowed_paths = [{', '.join(_quoted(p) for p in files)}]",
         "SET enable_external_access = false",
@@ -309,9 +331,7 @@ class Stoppable[C: Running]:
     def run[R](self, work: Callable[[C], R]) -> R:
         """What `work` gives of the connection. Stopped by Ctrl-C it is over before this raises
         KeyboardInterrupt, so the caller can close what the query used."""
-        # closed, it has its own error for that; and its thread can't wait for itself, as when
-        # Python drops there a query that nobody read to its end
-        if self._closed or self._on_its_thread():
+        if self._closed or self._is_alone():  # closed, it has its own error for that
             return work(self._con)
         ran, over = self._ask(work)
         try:
@@ -345,8 +365,11 @@ class Stoppable[C: Running]:
             self._con.interrupt()
             over.wait(_LOOK_S)
 
-    def _on_its_thread(self) -> bool:
-        return threading.current_thread() is self._thread
+    def _is_alone(self) -> bool:
+        """Whether nothing would do the work but the caller. The connection's own thread can't
+        wait for itself, as when Python drops there a query that nobody read to its end. And
+        when the process ends, Python has stopped that thread before it drops what is left."""
+        return threading.current_thread() is self._thread or sys.is_finalizing()
 
     def execute(self, sql: str, /, *parameters: Any) -> Stoppable[C]:
         self.run(lambda con: con.execute(sql, *parameters))
@@ -376,7 +399,7 @@ class Stoppable[C: Running]:
         if self._closed:
             return
         self._closed = True
-        if self._on_its_thread():  # as when Python drops it there: it can't wait for itself
+        if self._is_alone():
             self._jobs.put(None)
             self._con.close()
             return

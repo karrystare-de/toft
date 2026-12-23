@@ -74,6 +74,7 @@ def test_with_names_gives_the_closest_name_and_every_one():
     said = with_names("s has no 'dmeo'.", "dmeo", ["sessions", "demo"], "Command groups")
     assert said == "s has no 'dmeo'. Did you mean `demo`? Command groups: demo, sessions."
     assert with_names("No 'zz'.", "zz", ["b", "a"]) == "No 'zz'. Names: a, b."
+    assert with_names("x has no operation 'zz'.", "zz", []) == "x has no operation 'zz'."
 
 
 def test_more_is_added_to_the_hint_an_error_has_and_only_to_a_handler_error():

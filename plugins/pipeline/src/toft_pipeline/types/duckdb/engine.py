@@ -1,4 +1,6 @@
-"""DuckDB for a run's steps: the only place the pipeline plugin imports it.
+"""DuckDB for a run's steps. This folder is the only place the pipeline plugin imports it:
+`tables` runs the same SELECTs on Arrow tables in memory, for direct functions, with what is
+shared here (`limited`, `columns_of`, `ran`).
 
 A step's rows are a Parquet file in the run's temp scope, never a table: DuckDB writes the file
 as it reads the step's inputs (`COPY ... TO`), so no step is held in memory.
@@ -16,8 +18,9 @@ import os
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from toft.core.arrow import structs
 from toft.core.dsl import Compiled
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import needs
@@ -25,8 +28,11 @@ from toft.core.rules import json_safe
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import Stoppable, ident, literal, sandboxed, single_select, sql_error
 
+if TYPE_CHECKING:
+    import pyarrow as pa
+
 SAMPLE_CHARS = 200  # the most a sample row's value shows of a long text or list
-_IN_MAIN_OR_A_RUNTIME = (
+IN_MAIN_OR_A_RUNTIME = (
     "Main gets it with the `main` extra: uv sync --extra main (in a checkout: "
     "uv sync --all-packages --extra all); a runtime with the `pipeline` feature "
     "(toft runtimes install RUNTIME pipeline)."
@@ -36,7 +42,7 @@ _AS_PARQUET = "(FORMAT parquet, ROW_GROUP_SIZE_BYTES '16MiB')"
 _WORK = "sql"  # a folder of the run's own for a step's spill files; no step's file is called so
 
 
-_MORE_MEMORY = (
+MORE_MEMORY = (
     "The step's DuckDB ran out of memory, or the disk with the run's temp folder is full. Read "
     "fewer or narrower columns before this step, or give it more memory or fewer threads, as "
     "each thread holds rows of its own: toft.init(pipeline=PipelineConfig(memory_bytes=N, "
@@ -50,15 +56,9 @@ def opened(folder: ScopedPath, *, memory_bytes: int, threads: int) -> Iterator[S
     block ends, on every path, so Windows can remove them. It takes `memory_bytes` and
     `threads` at most: its own limit is most of the machine's memory, and for wide rows it
     uses what it may."""
-    with needs("duckdb", "a pipeline cannot run", _IN_MAIN_OR_A_RUNTIME):
+    with needs("duckdb", "a pipeline cannot run", IN_MAIN_OR_A_RUNTIME):
         import duckdb
-    limits = {
-        "memory_limit": f"{memory_bytes // 2**20}MiB",
-        "threads": str(min(threads, os.cpu_count() or threads)),
-        # by them COPY knows that a column holds no null now, and marks it required in the file;
-        # a lake table keeps that, and refuses the next day's null
-        "disabled_optimizers": "statistics_propagation",
-    }
+    limits = limited(memory_bytes, threads)
     (folder / _WORK).mkdir()
 
     def connect(temp: Path, folders: Sequence[Path], files: Sequence[Path]) -> Stoppable[Any]:
@@ -68,6 +68,17 @@ def opened(folder: ScopedPath, *, memory_bytes: int, threads: int) -> Iterator[S
     with closing(connect(path, [path], [])) as con:
         work = (folder / _WORK).os_path_to_write()
         yield StepFiles(con, lambda files: connect(work, [], files), folder)
+
+
+def limited(memory_bytes: int, threads: int) -> dict[str, str]:
+    """The settings of a DuckDB that runs a step's SELECT, in a run or in a direct function."""
+    return {
+        "memory_limit": f"{memory_bytes // 2**20}MiB",
+        "threads": str(min(threads, os.cpu_count() or threads)),
+        # by them COPY knows that a column holds no null now, and marks it required in the file;
+        # a lake table keeps that, and refuses the next day's null
+        "disabled_optimizers": "statistics_propagation",
+    }
 
 
 class StepFiles:
@@ -96,24 +107,27 @@ class StepFiles:
         copy = f"COPY (\n{query.sql}\n) TO {literal(str(target))} {_AS_PARQUET}"
         bound = {name: values[name] for name in query.scalars}
         with closing(self._alone([*sources.values(), target])) as con:
-            single_select(con, query.sql)
             for step, source in sources.items():
-                _ran(con, f"CREATE VIEW {ident(step)} AS SELECT * FROM {_read(source)}")
-            _, made = _ran(con, f"DESCRIBE (\n{query.sql}\n)", bound)
-            _refuse_same_names([column[0] for column in made])
-            _, copied = _ran(con, copy, bound)
+                ran(con, f"CREATE VIEW {ident(step)} AS SELECT * FROM {_read(source)}")
+            columns_of(con, query.sql, bound)
+            _, copied = ran(con, copy, bound)
         return int(copied[0][0])
 
     def show(self, step: str, file: str) -> dict[str, str]:
         """Take `file` as `step`'s; its columns with their DuckDB types, in order."""
+        import pyarrow.parquet as pq
+
         self._files[step] = file
-        _, described = _ran(self._con, f"DESCRIBE SELECT * FROM {_read(self._source(step))}")
+        source = self._source(step)
+        with pq.ParquetFile(source) as rows:  # as DuckDB reads it, the second has a new name
+            read_names(rows.schema_arrow, "its rows have")
+        _, described = ran(self._con, f"DESCRIBE SELECT * FROM {_read(source)}")
         return {name: kind for name, kind, *_ in described}
 
     def sample(self, step: str, rows: int) -> list[dict[str, Any]]:
         """The first `rows` rows of `step`, as JSON holds them, with a long value cut."""
         sql = f"SELECT * FROM {_read(self._source(step))} LIMIT {int(rows)}"
-        names, held = _ran(self._con, sql)
+        names, held = ran(self._con, sql)
         return [{n: _short(json_safe(v)) for n, v in zip(names, row, strict=True)} for row in held]
 
     def _source(self, step: str) -> Path:
@@ -124,7 +138,55 @@ def _read(file: Path) -> str:
     return f"read_parquet({literal(str(file))})"
 
 
-def _ran(
+def columns_of(con: Stoppable[Any], sql: str, bound: Mapping[str, Any] = {}) -> dict[str, str]:
+    """The columns a step's SELECT makes, with their DuckDB types, in order: how every step's
+    SQL begins, wherever its inputs are. Text that is not exactly one SELECT is refused, and so
+    are two columns of one name and a column a step's file would not keep."""
+    single_select(con, sql)
+    # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
+    _, described = ran(con, f"DESCRIBE (\n{sql}\n)", bound)
+    made = {name: kind for name, kind, *_ in described}
+    _refuse_same_names([name for name, *_ in described], "it makes two columns")
+    kinds = con.run(lambda db: [db.type(kind) for kind in made.values()])
+    for name, kind in zip(made, kinds, strict=True):
+        if not _file_keeps(kind):
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "COLUMN_NOT_WRITTEN",
+                f"it makes the column `{name}` ({made[name]}), which a step's file can't keep",
+                "Make it text in the step, such as a::VARCHAR, or a number, such as epoch(a) of "
+                "an INTERVAL.",
+            )
+    return made
+
+
+# By their id, the DuckDB types COPY has none for in a Parquet file. It writes an interval as 12
+# bytes and a union as a struct, without a word, so what comes back is another thing.
+_NOT_KEPT = frozenset({"interval", "union", "variant", "geometry"})
+_MOMENT = "time with time zone"  # COPY writes one as the time it is in UTC
+
+
+def _file_keeps(kind: Any, inside: bool = False) -> bool:
+    """Whether a step's file keeps a column of DuckDB type `kind`: as it is, or as the type
+    `tables` gives a direct function's rows too, which it can't do for a moment `inside` a list,
+    a struct or a map."""
+    if kind.id in _NOT_KEPT or (inside and kind.id == _MOMENT):
+        return False
+    held = inner_kinds(kind)
+    if not held:
+        return kind.id != "struct"  # one with no fields
+    return all(_file_keeps(child, inside=True) for _, child in held)
+
+
+def inner_kinds(kind: Any) -> list[tuple[str, Any]]:
+    """The DuckDB types `kind` holds one level down, each with its name: a list's item, a
+    struct's fields, a map's key and value; none for a plain type."""
+    if kind.id in ("list", "array"):
+        return kind.children[:1]  # an array's second is its size
+    return kind.children if kind.id in ("struct", "map") else []
+
+
+def ran(
     con: Stoppable[Any], sql: str, bound: Mapping[str, Any] = {}
 ) -> tuple[list[str], list[Any]]:
     """Run one statement to its end: its columns' names and its rows. A failure is one that is
@@ -137,20 +199,52 @@ def _ran(
     except duckdb.Error as exc:
         error = sql_error(exc, sql, bound.values())
         if isinstance(exc, duckdb.OutOfMemoryException):
-            error.hint = _MORE_MEMORY
+            error.hint = MORE_MEMORY
         raise error from None
 
 
-def _refuse_same_names(columns: list[str]) -> None:
-    """DUPLICATE_COLUMNS for two columns of one name: DuckDB would rename the second in the
+def read_names(schema: pa.Schema, whose: str) -> list[str]:
+    """What DuckDB calls the columns of a file with `schema`: one with no name is `C` and its
+    place. Refused are two columns of one name, two such fields of a struct, and a name with a
+    NUL in it, which ends one in Arrow's way to DuckDB. `whose` begins the message:
+    `the table has`."""
+    for place, field in enumerate(schema, 1):
+        if "\0" in field.name:
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "COLUMN_NOT_READ",
+                f"the name of column {place} has a NUL character in it",
+                "Rename the column first.",
+            )
+    names = [field.name or f"C{place}" for place, field in enumerate(schema)]
+    _refuse_same_names(schema.names, f"{whose} two columns")
+    try:
+        _refuse_same_names(names, f"{whose} two columns")
+    except HandlerError as exc:
+        exc.hint = "A column with no name is called so when it is read: give it one of its own."
+        raise
+    for field in schema:
+        _refuse_same_fields(field.type, f"{whose} a struct with two fields")
+    return names
+
+
+def _refuse_same_fields(type_: pa.DataType, two: str) -> None:
+    for struct in structs(type_):
+        _refuse_same_names([field.name for field in struct], two)
+        for field in struct:
+            _refuse_same_fields(field.type, two)
+
+
+def _refuse_same_names(names: Iterable[str], two: str) -> None:
+    """DUPLICATE_COLUMNS for `two columns` of one name: DuckDB would rename the second in the
     step's file, without a word. `a` and `A` are one, as they are to it and to a lake."""
     seen: set[str] = set()
-    for name in columns:
+    for name in names:
         if name.casefold() in seen:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "DUPLICATE_COLUMNS",
-                f"it makes two columns called `{name}`",
+                f"{two} called `{name}`",
                 "Give one of them another name, or leave it out.",
             )
         seen.add(name.casefold())

@@ -91,13 +91,14 @@ def never(*_given):
 @pytest.mark.parametrize(
     ("kind", "way"),
     [(kind, "select") for kind in OpKind if kind is not OpKind.SQL]
+    + [(kind, "check") for kind in OpKind if kind is not OpKind.CHECK]
     + [(kind, "call") for kind in OpKind if kind not in (OpKind.SOURCE, OpKind.WRITE)],
 )
 def test_an_op_says_how_its_own_kind_runs(kind, way):
     """The runner looks at the kind's own function, so another's would never be called."""
     error = refused(replace(KEEP, kind=kind, expressions=(), **{way: never}))
     assert error.code == "INVALID_OP" and f"`{way}`" in error.message
-    assert "`select`" in error.hint and "`call`" in error.hint
+    assert all(f"`{name}`" in error.hint for name in ("select", "check", "call"))
 
 
 @pytest.mark.parametrize("name", ["", "Keep", "keep it", "2keep", "keep\n", "k" * 42])
@@ -105,6 +106,25 @@ def test_an_op_name_follows_the_name_rule(name):
     error = refused(replace(KEEP, name=name))
     assert error.code == "INVALID_OP" and "[a-z][a-z0-9_]{0,40}" in error.hint
     assert name not in OPS
+
+
+@pytest.mark.parametrize("name", ["save", "document", "id", "load", "lambda"])
+def test_an_op_name_is_none_a_pipeline_or_python_has(name):
+    """An op is a method of a pipeline and of `toft.pipeline`, where these are something else."""
+    error = refused(replace(KEEP, name=name))
+    assert error.code == "INVALID_OP" and "save" in error.hint and name not in OPS
+
+
+@dataclass(frozen=True, kw_only=True)
+class NamedArgs(Params):
+    """An arg that takes the step's own name."""
+
+    id: str
+
+
+def test_no_arg_is_called_as_the_step_s_id():
+    error = refused(Op("fake_named", OpKind.SQL, NamedArgs))
+    assert error.code == "INVALID_OP" and "`id`" in error.message
 
 
 @pytest.mark.parametrize(("least", "most"), [(-1, 1), (2, 1)])
