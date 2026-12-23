@@ -10,6 +10,7 @@ import KeyHint from '../../components/KeyHint.vue'
 import MarkedText from '../../components/MarkedText.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { useFilters } from '../../filters'
+import { followLost } from '../../focus'
 import { useKey } from '../../keys'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { marked, wordsOf } from '../../marks'
@@ -30,7 +31,7 @@ const { tools, failure } = useTools(() => props.level)
 const { filters, pick, one } = useFilters(['of', 'about', 'does'])
 const [about, does] = [one('about'), one('does')]
 const text = shallowRef('')
-useKept('text', text)
+useKept('text', text, true)
 const textBox = useTemplateRef('textBox')
 useKey(() => 'Alt+Q', () => textBox.value?.focus())
 const words = computed(() => wordsOf(text.value))
@@ -68,6 +69,8 @@ const PAGE = 60
 const most = shallowRef(PAGE)
 useKept('most', most)
 watch([text, filters], () => { most.value = PAGE })
+const table = useTemplateRef('table')
+followLost(most, () => table.value?.querySelectorAll<HTMLElement>('tbody a')[most.value - PAGE]) // the button goes with the last rows
 const title = computed(() => {
   if (words.value.length) return `${rows.value.length} ${rows.value.length === 1 ? 'match' : 'matches'}`
   return filters.value.of ? visible(labelOfGroup(filters.value.of)) : 'All kits'
@@ -137,7 +140,7 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
       </div>
       <ChoiceRow v-if="subjects.length" v-model="about" name="Subject" keys="Alt+S" :choices="subjects" chips named />
       <div v-if="rows.length" class="scroll">
-        <table class="tools">
+        <table ref="table" class="tools">
           <thead><tr><th scope="col">Name</th><th scope="col">What it does</th><th scope="col">Safety</th><th scope="col">Runs in</th></tr></thead>
           <tbody>
             <tr v-for="tool in rows.slice(0, most)" :key="tool.name">

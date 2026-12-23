@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // The last runs of one operation, with what each was about.
-import { shallowRef } from 'vue'
+import { shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import StatusDot from '../../components/StatusDot.vue'
+import { followLost } from '../../focus'
 import { labelOf, pageIn, withQuery } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -21,10 +22,12 @@ usePoll<RunPage>({
   got: (answer) => { runs.value = answer.runs.filter(({ operation }) => operation === props.operation).slice(0, SHOWN) },
   every: () => 5000,
 })
+const box = useTemplateRef('box')
+followLost(runs, () => box.value?.querySelector('a')) // a newer one took its place
 </script>
 
 <template>
-  <section class="card" aria-label="Its last runs">
+  <section ref="box" class="card" aria-label="Its last runs">
     <h2>Its last runs</h2>
     <ul v-if="runs?.length" class="recent">
       <li v-for="run in runs" :key="run.run_id">

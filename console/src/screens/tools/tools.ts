@@ -25,7 +25,7 @@ export interface Tool {
 
 export function useTools(level: () => string) {
   const tools = shallowRef<Tool[] | null>(null)
-  useKept('tools', tools)
+  useKept('tools', tools, true)
   const { failure } = usePoll<{ operations: Tool[] }>({
     ask: (signal) => get(inLevel(level(), 'tools'), {}, signal),
     got: (answer) => { tools.value = answer.operations },

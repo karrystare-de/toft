@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // The presets of one operation: each opens its own page, with the form filled in.
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import { followLost } from '../../focus'
 import { notActive, pageIn } from '../../levels'
 import { visible } from '../../text'
 import { givenEachTime, isPersonals, usePresets } from './presets'
@@ -13,11 +14,13 @@ const props = defineProps<{ level: string; operation: string }>()
 const { presets, now } = usePresets(() => props.level)
 const mine = computed(() => presets.value?.filter(({ operation }) => operation === props.operation) ?? null)
 const using = ref<string | null>(null)
+const box = useTemplateRef('box')
+followLost(mine, () => box.value?.querySelector('a')) // it was archived elsewhere
 defineExpose({ now })
 </script>
 
 <template>
-  <section class="card" aria-label="Presets of it">
+  <section ref="box" class="card" aria-label="Presets of it">
     <h2>Presets of it</h2>
     <div v-for="one in mine" :key="one.id" class="row apart">
       <div class="grow">

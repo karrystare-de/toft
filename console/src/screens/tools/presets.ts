@@ -7,7 +7,7 @@ import type { PresetLine } from '../runs/shapes'
 
 export function usePresets(level: () => string) {
   const presets = shallowRef<PresetLine[] | null>(null)
-  useKept('presets', presets)
+  useKept('presets', presets, true)
   const { now } = usePoll<{ presets: PresetLine[] }>({
     ask: (signal) => get(inLevel(level(), 'presets'), {}, signal),
     got: (answer) => { presets.value = answer.presets },

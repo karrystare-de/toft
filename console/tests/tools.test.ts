@@ -130,6 +130,23 @@ describe('finding one', () => {
     expect((page.the('input[type=search]', 'Find') as HTMLInputElement).value).toBe('csv')
     expect(shown(page)[0]).toBe('toolkit.csvdoctor')
   })
+  it('gives who comes back the focus on the operation that was opened', async () => {
+    const page = await list({ [`${LEVEL}/runs`]: { runs: [row('A', { operation: 'storage.show' })], more: false } })
+    await find(page, 'list')
+    // the same page at another address: what does not depend on it is there for who comes back too
+    await page.click(page.the('[aria-label=Safety] label', 'Only read').querySelector('input') as HTMLElement)
+    const link = page.link('storage.list')
+    link.focus()
+    page.answers[`${LEVEL}/tools`] = () => new Promise<object>(() => undefined) // no answer comes in time
+    await page.click(link)
+    expect(location.pathname).toBe('/l/acme/commands/storage.list')
+    await page.press('Alt+ArrowLeft')
+    expect(location.search).toBe('?does=reads')
+    expect((page.the('input[type=search]', 'Find') as HTMLInputElement).value).toBe('list')
+    expect(document.activeElement?.getAttribute('href')).toBe('/l/acme/commands/storage.list')
+    await page.press('Alt+X')
+    expect(page.all('.lately a, .preset-cards article').length).toBeGreaterThan(1)
+  })
   it('is not remembered by the browser', async () => {
     expect((await list()).the('input[type=search]', 'Find').getAttribute('autocomplete')).toBe('one-time-code')
   })
@@ -158,9 +175,16 @@ describe('finding one', () => {
     expect(shown(page)).toHaveLength(60)
     await page.press('Alt+L')
     expect(shown(page)).toHaveLength(120)
-    expect(page.button('Show 10 more')).toBeTruthy()
+    page.button('Show 10 more').focus()
+    await page.press('Alt+L')
+    expect(shown(page)).toHaveLength(130)
+    expect(document.activeElement?.textContent).toBe('storage.op120') // the first of those that came
     await find(page, 'op')
     expect(shown(page)).toHaveLength(60) // another question starts anew
+  })
+  it('says so of a module there is none of, whatever its name', async () => {
+    const page = await list({}, '/l/acme/tools?of=constructor&does=constructor')
+    expect(page.text).toContain('Nothing here with these filters')
   })
   it('says that nothing matches', async () => {
     const page = await list()
@@ -222,6 +246,10 @@ it('what ran lately is there once each, and nothing that no form here has', asyn
   const page = await list({ [`${LEVEL}/runs`]: { runs, more: false } })
   expect(page.all('.lately a').map((a) => a.querySelector('.mono')?.textContent)).toEqual(['storage.list', 'storage.trash'])
   expect(page.the('.lately a', 'storage.list').textContent).toContain('succeeded')
+  page.the('.lately a', 'storage.trash').focus()
+  page.answers[`${LEVEL}/runs`] = { runs: runs.slice(0, 1), more: false }
+  await later(6000)
+  expect(document.activeElement?.textContent).toContain('storage.list')
 })
 
 it('in Global says how many presets each level keeps, never which', async () => {

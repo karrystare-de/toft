@@ -42,7 +42,7 @@ export const groupOf = ({ name, kit, no_form }: Pick<Tool, 'name' | 'kit' | 'no_
   if (no_form?.where === ALONE) return ALONE
   return kit ? KITS : name.slice(0, name.indexOf('.'))
 }
-export const labelOfGroup = (id: string): string => ({ kits: 'Kits', alone: 'Standalone kits' })[id] ?? id
+export const labelOfGroup = (id: string): string => (id === KITS ? 'Kits' : id === ALONE ? 'Standalone kits' : id)
 export const wordsFor = (tool: Tool): string => ABOUT[groupOf(tool)]?.words ?? ''
 
 export interface Group { id: string; label: string; about: string; tools: Tool[] }

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // The presets to run: what each is for, what it asks for, and how it went the last time.
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusDot from '../../components/StatusDot.vue'
+import { followLost } from '../../focus'
 import { notActive, pageIn } from '../../levels'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
@@ -16,10 +17,12 @@ const { presets, now } = usePresets(() => props.level)
 const SHOWN = 8
 const shown = computed(() => byUse(presets.value ?? []).slice(0, SHOWN))
 const using = ref<string | null>(null)
+const box = useTemplateRef('box')
+followLost(shown, () => box.value?.querySelector('a')) // it was archived elsewhere
 </script>
 
 <template>
-  <section class="group" aria-label="Your presets">
+  <section ref="box" class="group" aria-label="Your presets">
     <div class="row">
       <h2>Your presets</h2>
       <RouterLink v-if="presets && presets.length > SHOWN" class="small" :to="pageIn(level, 'presets')">All {{ presets.length }} presets</RouterLink>
