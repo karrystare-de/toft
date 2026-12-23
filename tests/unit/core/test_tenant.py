@@ -4,6 +4,10 @@ path in another tenant's folder is refused. The tenant list is seeded through `T
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+import tempfile
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 
@@ -318,3 +322,28 @@ def test_a_runtimes_tenant_refuses_a_name_the_rule_refuses(tmp_path):
     with pytest.raises(HandlerError) as e:
         TenantContext.for_runtime("Acme", None, tmp_path)
     assert e.value.code == "INVALID_NAME"
+
+
+def is_a_test_runs_own(home: Path) -> bool:
+    temp = Path(tempfile.gettempdir()).resolve()
+    return home != Path.home() / ".toft" and home.resolve().is_relative_to(temp)
+
+
+def test_a_test_that_undoes_its_monkeypatch_is_not_in_the_owners_home(monkeypatch, tmp_path):
+    """`monkeypatch.undo()` takes back the TOFT_HOME the test was given too (`_toft_env`)."""
+    monkeypatch.undo()
+    assert toft_home() != tmp_path / "toft_home"  # it was taken back
+    assert is_a_test_runs_own(toft_home())
+    assert os.environ["PYTHON_KEYRING_BACKEND"] == "keyring.backends.fail.Keyring"
+
+
+def test_nor_is_a_program_it_starts_then(monkeypatch):
+    monkeypatch.undo()
+    code = (
+        "import os; from toft.core.tenant import toft_home; "
+        "print(toft_home()); print(os.environ['PYTHON_KEYRING_BACKEND'])"
+    )
+    ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    home, keyring = ran.stdout.splitlines()
+    assert is_a_test_runs_own(Path(home)) and Path(home) == toft_home()
+    assert keyring == "keyring.backends.fail.Keyring"
