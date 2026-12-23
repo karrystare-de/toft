@@ -104,6 +104,29 @@ it('says that today has no log yet, starts it with the cursor in its text, and t
   expect(page.text).toContain('Today’s log is in the trash')
 })
 
+it('takes a log back with what was typed in it, which the trash has then', async () => {
+  const page = await open('/l/acme/daily', served(DAILY.before, { [`POST ${AT}/documents/${ID}/delete`]: () => { day = { ...DAILY.offered, status: 'trashed' }; return REAL.documents.deleted } }))
+  await page.press('Alt+M')
+  await written(page)
+  await type(page, 'Typed\n')
+  await page.press('Alt+Z')
+  const sent = page.asked.filter(({ method, path }) => method === 'POST' && path.includes(`/documents/${ID}/`))
+  expect(sent.at(-1)?.path).toContain('/delete')
+  expect(log.text).toBe('## Plan\nTyped\n')
+  await later(90_000)
+  expect(page.of(`${ID}/draft`, 'POST').length + page.of(`${ID}/save`, 'POST').length).toBe(sent.length - 1)
+  expect(page.text).not.toContain('typed last')
+})
+
+it('says once that the console does not answer', async () => {
+  const page = await show()
+  const gone = () => refused(503, 'LEVEL_UNREADABLE', 'its catalog can’t be read', 'Try again.')
+  for (const path of [`${AT}/daily/2026-12-14`, `${AT}/documents/${ID}`]) page.answers[path] = gone
+  await later(30_000)
+  expect(page.all('main .error')).toHaveLength(1)
+  expect(textOf(page)).toBe('## Plan\n')
+})
+
 it('offers the unticked lines of the last log, and carries over only those that stay picked', async () => {
   const page = await show()
   const box = page.the('section', 'Lines to carry over')

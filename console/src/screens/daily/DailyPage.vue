@@ -17,6 +17,7 @@ import { usePoll } from '../../poll'
 import { useTitle } from '../../title'
 import { useDocumentChanges } from '../documents/changes'
 import { madeNow } from '../documents/fresh'
+import { flushed } from '../documents/keeper'
 import TrashNote from '../documents/TrashNote.vue'
 import DayLog from './DayLog.vue'
 import type { Day, Started } from './shapes'
@@ -51,6 +52,11 @@ async function openToday(): Promise<void> {
 /** Why there is no next one. */
 const noNext = computed(() => (isToday.value ? 'Tomorrow’s log opens tomorrow, from the template' : 'No later day has a log yet'))
 
+/** To the trash with it, and what was typed in it meanwhile. */
+async function takeBack(id: string): Promise<void> {
+  await flushed(props.level, id)
+  await post(inLevel(props.level, 'documents', id, 'delete')).finally(now)
+}
 const { alone, making } = useOneAtATime()
 const start = () => alone(async () => {
   let done: Started | undefined
@@ -58,7 +64,7 @@ const start = () => alone(async () => {
     const { id, day, made } = done
     madeNow(id)
     shown.value = day // another one when it began just now
-    if (made) changed('Started today’s log from the daily log template (docs.daily).', () => post(inLevel(props.level, 'documents', id, 'delete')).finally(now))
+    if (made) changed('Started today’s log from the daily log template (docs.daily).', () => takeBack(id))
     else tell('Today’s log was started elsewhere already: this is it.')
   }
   await now()
@@ -104,7 +110,7 @@ followLost(() => `${said.value?.id} ${said.value?.status}`, () => previous.value
           <KeyButton keys="Alt+M" :unavailable="fixed" @press="start">Start another log for today</KeyButton>
         </EmptyState>
       </template>
-      <DayLog v-else-if="said.id" :id="said.id" :key="said.id" :level="level" :day="said" :look="now" />
+      <DayLog v-else-if="said.id" :id="said.id" :key="said.id" :level="level" :day="said" :look="now" :failing="!!failure" />
       <EmptyState v-else-if="isToday" title="No log for today yet">
         <span>It starts from the daily log template{{ said.previous ? `, and offers the unticked lines of your last log, ${shortDay(said.previous, said.today)}` : '' }}.</span>
         <KeyButton keys="Alt+M" look="main" :unavailable="fixed" @press="start">Start today’s log</KeyButton>

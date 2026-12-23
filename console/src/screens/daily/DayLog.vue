@@ -28,8 +28,8 @@ import LinkedFrom from './LinkedFrom.vue'
 import RunningJobs from './RunningJobs.vue'
 import type { Carried, Day } from './shapes'
 
-/** `look` asks what the day is now. */
-const props = defineProps<{ level: string; id: string; day: Day; look: () => Promise<void> }>()
+/** `look` asks what the day is now; `failing`: the page shows a failure of that already. */
+const props = defineProps<{ level: string; id: string; day: Day; look: () => Promise<void>; failing: boolean }>()
 const first = wasMadeNow(props.id)
 let rewrites = 0 // the changes made here, now, that give it another text
 let own: number | undefined // the edit of the last one
@@ -99,7 +99,7 @@ async function leave(): Promise<void> {
 </script>
 
 <template>
-  <ErrorBox v-if="failure && keeper?.state.phase !== 'failing'" :issue="failure" />
+  <ErrorBox v-if="failure && !failing && keeper?.state.phase !== 'failing'" :issue="failure" />
   <CarryBox v-if="offer && (!offer.answered || again)" :offer="offer" :from="from" :stopped="stopped" @carry="carry" @leave="leave" />
   <p v-else-if="offer" class="row small muted">
     <span>{{ many(offer.lines.length + offer.more, 'unticked line') }} of the log of {{ from }} {{ offer.lines.length + offer.more === 1 ? 'was' : 'were' }} left there.</span>

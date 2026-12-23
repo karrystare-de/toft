@@ -123,6 +123,10 @@ export const keepers = new Set<Keeper & { left: () => boolean }>()
 /** The one a page left with a text that is not kept yet. */
 export const findKeeper = (level: string, id: string): Keeper | undefined =>
   [...keepers].find((one) => one.left() && one.level === level && one.id === id)
+/** Have a document take what is typed of it here, before a change by one who has no keeper of it. */
+export async function flushed(level: string, id: string): Promise<void> {
+  await Promise.all([...keepers].filter((one) => one.level === level && one.id === id).map((one) => one.flush()))
+}
 
 const bytesOf = (body: object) => new TextEncoder().encode(JSON.stringify(body)).length
 
