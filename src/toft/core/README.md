@@ -10,6 +10,7 @@ tenant a call runs in:
 | `errors.py` | `HandlerError`, `ErrorCategory`, `add_hint` (what an undo left behind, in the error's hint), `did_you_mean` and `with_names`. |
 | `params.py` | `Params`, `parse`, `describe`, `sanitize`, `secret_values`, `global_flag_clashes`, and how the CLI reads words (`cli_value`, `cli_mismatch`, `list_type`, `pairs_type`). |
 | `redact.py` | `redact`, `Scrubber` and `is_secret_name`: text with every secret, bound value and connection string taken out; `holds_credential`: whether text holds what `redact` hides, for what refuses it; `holds_unmistakable_credential`: whether it holds a credential beyond doubt, for text that may be SQL or a sentence. |
+| `descriptions.py` | What a person says a thing is for: `description` (the text an artifact keeps, or its refusal: over 2,000 characters, or `SECRET_IN_TEXT`), so that a module refuses a bad one before it makes anything; and `looks_secret` and `refuse_secret`, the rule for any text an artifact keeps. |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
 | `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `validate_row_name` (a catalog row's name, such as a lookup's: the segment's pattern alone, as it is no file), `is_reserved`, `slug`. |
@@ -480,6 +481,9 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 - **Keep a transaction short, and call no operation inside it.** Others wait until it ends. A
   child call inside it writes to catalogs of its own, run history's at least, and flushes each
   write to disk, so on a slow disk a few of them hold the others up for longer than 5 seconds.
+  So a handler that calls one there is refused, `DISPATCH_IN_TRANSACTION`: call it first, and
+  take the lock for your own rows. The refusal knows the calling thread's transactions
+  (`held_catalog`), not one that is open on another thread.
 - **Windows.** A catalog's connection belongs to the thread that opened it. Close it (leave
   its `with` block) before deleting or moving its file: Windows refuses to delete an open file.
 - **Tests skip fsync.** The root `conftest.py` sets `toft.core.catalog.SYNCHRONOUS` to `OFF`

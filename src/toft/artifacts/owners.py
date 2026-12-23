@@ -11,6 +11,7 @@ from toft.artifacts.base import ID, REPAIR, ArtifactsHandler, Report, change, ex
 from toft.artifacts.catalog import MAIN, ArtifactRow, Stage, now
 from toft.artifacts.levels import Levels
 from toft.core.classification import Classification
+from toft.core.descriptions import description
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import Params
@@ -19,6 +20,7 @@ from toft.dispatch import Request
 # The one module that registers an artifact under an id it gives (the design: a scope's
 # artifact has the scope's id); any other gets a new one.
 ID_GIVER = "storage"
+RENAMED = "ARTIFACT_RENAMED"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -65,6 +67,10 @@ class UpdateParams(IdParams):
 class RenameParams(Params):
     id: str = field(metadata=ID)
     name: str = field(metadata={"help": "The new name.", "positional": True})
+    expected: str | None = field(
+        default=None,
+        metadata={"help": "The name it was found by: refused when it has another by now."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -105,7 +111,7 @@ class Register(ArtifactsHandler):
         row = ArtifactRow(
             id=p.id or new_id(), type=p.type, kind=fields.kind(p.kind), module=r.caller, name=name,
             name_key=fields.name_key(name), made_in=self.made_in(p.made_in),
-            description=fields.description(p.description),
+            description=description(p.description),
             tags=tuple(fields.tags(p.tags)) if p.tags is not None else (),
             classification=p.classification, status="archived" if archived else "active",
             superseded_by=None, archived_because="chosen" if archived else None, stage=p.stage,
@@ -170,10 +176,20 @@ class Rename(ArtifactsHandler):
     hidden = True
 
     def run(self, levels: Levels, p: RenameParams, r: Request) -> Report:
-        row = self.changeable(levels, p.id).row
-        owned(row, r.caller)
-        name = fields.name(p.name)
-        change(self.catalog(levels), row, name=name)
+        cat = self.catalog(levels)
+        with cat.transaction():  # no other rename comes between the look and the change
+            row = self.changeable(levels, p.id).row
+            owned(row, r.caller)
+            if p.expected is not None and row.name != p.expected:
+                raise HandlerError(
+                    ErrorCategory.CONFLICT,
+                    RENAMED,
+                    f"the {row.type} {row.id} is called {row.name!r} now, not "
+                    f"{fields.shown(p.expected)}",
+                    f"Another call renamed it: see toft artifacts get {row.id}",
+                )
+            name = fields.name(p.name)
+            change(cat, row, name=name)
         return {"id": row.id, "from": row.name, "to": name}
 
 

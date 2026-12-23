@@ -427,6 +427,7 @@ def told(name: LevelName, saved: Saved) -> Iterator[Issue]:
             f"this save left as they are: {ranges(saved.unlisted)}",
             f"Read them in as revisions of it: {INDEX.repair}",
         )
+    yield from saved.undescribed
 
 
 def revision_line(row: RevisionRow) -> Report:

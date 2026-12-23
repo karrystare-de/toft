@@ -3,8 +3,9 @@ makes one from its context: `SavedQueries(self.context)`.
 
 **Three places.** A query's name, status, description and tags are its artifact's
 (`toft.dispatch.named`); its engine and its revisions are in `QueryCatalog`, under the
-artifact's id; each revision's SQL is a file (`toft_query.files`). `toft_query.saving` changes
-all three as one, under the query catalog's write lock, which a rename waits for too.
+artifact's id; each revision's SQL is a file (`toft_query.files`). `toft_query.saving` finds or
+registers the artifact, and then changes the other two as one, under the query catalog's write
+lock. A rename changes the artifact alone.
 
 **What is stored is not trusted.** A revision's text is given only when its file is the one
 saved (its size and its sha256); any other is QUERY_CORRUPT, and saving the text again puts the
@@ -98,14 +99,11 @@ class SavedQueries:
 
     def rename(self, name: str, to: str) -> tuple[str, LevelName]:
         """Give a query another name, in the artifacts catalog; its id and its new name. Its
-        revisions and their files are not touched. It holds a save's lock: a save that found no
-        query of the new name would otherwise fail to register the one it makes."""
+        revisions and their files are not touched, and it needs no lock of theirs: a save of
+        either name at the same moment keeps its text under the query it found."""
         old, new = self.name(name), self.name(to)
-        refuse_change(old.personal or new.personal, "query.rename")
         try:
-            with QueryCatalog.for_tenant(self.tenant) as catalog, catalog.transaction():
-                found = self.named.found(old)
-                self.context.dispatch("artifacts.rename", id=found.id, name=new.name)
+            return self.named.rename(old, new).id, new
         except HandlerError as exc:
             if exc.code != "ARTIFACT_EXISTS":
                 raise
@@ -115,7 +113,6 @@ class SavedQueries:
                 f"there is a query `{new.name}` here already",
                 f"Pick another name, or rename that one first: toft query rename {new.name} NAME",
             ) from None
-        return found.id, new
 
     # -- one query ---------------------------------------------------------------------------
 

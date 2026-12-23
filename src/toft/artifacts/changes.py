@@ -5,7 +5,7 @@ length only: it is the owner's text. Each runs in one transaction, and can be un
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from toft.artifacts import fields
 from toft.artifacts.base import ID, ArtifactsHandler, Report, change, move, writer
@@ -19,6 +19,7 @@ from toft.artifacts.catalog import (
     now,
 )
 from toft.artifacts.levels import RUN, Levels
+from toft.core.descriptions import description
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.params import Params
@@ -159,7 +160,7 @@ class Describe(Change):
 
     def run(self, levels: Levels, p: DescribeParams, r: Request) -> Report:
         row = self.changeable(levels, p.id).row
-        text = fields.description(p.text)
+        text = description(p.text)
         change(self.catalog(levels), row, description=text)
         return {"id": row.id, "description": text}
 
@@ -236,6 +237,15 @@ class Link(Change):
     params_cls = LinkParams
     history_keys = ("id", "link_id")
 
+    def looked_up(self, levels: Levels, params: LinkParams) -> LinkParams:
+        """A run's whole id, from run history; RUN_NOT_FOUND. One that goes before the link is
+        written leaves it broken, as one that goes later does."""
+        if not params.target.startswith(RUN) or params.type == "supersedes":
+            return params
+        self.changeable(levels, params.source)  # it is refused before the target is
+        run = self.context.dispatch("runs.show", run_id=params.target[len(RUN) :])
+        return replace(params, target=RUN + str(run.report["run_id"]))
+
     def run(self, levels: Levels, p: LinkParams, r: Request) -> Report:
         source = self.changeable(levels, p.source)
         target = self.target(levels, p)
@@ -263,8 +273,7 @@ class Link(Change):
                 raise fields.invalid(
                     "a run can't be superseded", "Link supersedes to an artifact instead."
                 )
-            run = self.context.dispatch("runs.show", run_id=p.target[len(RUN) :])
-            return RUN + str(run.report["run_id"])
+            return p.target  # its whole id: `looked_up`
         found = levels.resolve(p.target)
         if p.type == "supersedes":
             found.refuse_change(f"{self.name} supersedes")  # it would change personal's status
