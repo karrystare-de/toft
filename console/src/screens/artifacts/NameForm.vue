@@ -5,28 +5,31 @@ import KeyButton from '../../components/KeyButton.vue'
 import NameOptions from '../../components/NameOptions.vue'
 import { useOwnKeys } from '../../keys'
 
-const props = defineProps<{ label: string; act: string; suggestions?: string[]; maxlength?: number; text?: string }>()
+const props = defineProps<{
+  label: string; act: string; suggestions?: string[]; maxlength?: number
+  /** What it begins with. */
+  begin?: string
+  /** Whether it may stay empty. */
+  optional?: boolean
+}>()
 const emit = defineEmits<{ save: [text: string]; cancel: [] }>()
 useOwnKeys()
-const text = ref(props.text ?? '')
+const text = ref(props.begin ?? '')
 const box = useTemplateRef('box')
 const list = useId()
-onMounted(() => {
-  box.value?.focus()
-  box.value?.select()
-})
+onMounted(() => { box.value?.focus(); box.value?.select() })
 const save = () => {
-  if (text.value.trim()) emit('save', text.value.trim())
+  if (text.value.trim() || props.optional) emit('save', text.value.trim())
 }
 </script>
 
 <template>
   <span class="row tight">
-    <span class="field short" :class="{ long: props.text }">
+    <span class="field short" :class="{ long: begin }">
       <input ref="box" v-model="text" type="text" :aria-label="props.label" :placeholder="props.label" :maxlength="maxlength ?? 200" autocomplete="off" :list="suggestions ? list : undefined">
     </span>
     <NameOptions v-if="suggestions" :id="list" :names="suggestions" />
-    <KeyButton keys="Enter" look="main" :unavailable="text.trim() ? null : 'Type it first'" @press="save">{{ act }}</KeyButton>
+    <KeyButton keys="Enter" look="main" :unavailable="text.trim() || optional ? null : 'Type it first'" @press="save">{{ act }}</KeyButton>
     <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
   </span>
 </template>

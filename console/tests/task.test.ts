@@ -130,11 +130,27 @@ describe('a task’s page', () => {
     const other = await show(waiting, { [AT(waiting.id)]: refused(400, 'NOT_A_TASK', 'it is no task', 'Look at it.') })
     expect(other.link('See what it is').getAttribute('href')).toBe(`/l/acme/artifacts/${waiting.id}`)
   })
+  it('has its tags, and puts one on or takes one off', async () => {
+    const page = await show({ ...waiting, tags: ['erp', 'dba'] }, {
+      [`${LEVEL}/artifacts/counts`]: { counts: [{ filter: 'tag', value: 'lake', artifacts: 2 }, { filter: 'tag', value: 'erp', artifacts: 1 }] },
+      [`POST ${LEVEL}/artifacts/${waiting.id}/tag`]: { undo: RUN }, [`POST ${LEVEL}/artifacts/${waiting.id}/untag`]: { undo: RUN },
+    })
+    const details = page.the('section[aria-label=Details]', '')
+    expect([...details.querySelectorAll('.tag')].map((e) => said(e).split(/[\s×]/)[0])).toEqual(['#erp', '#dba'])
+    await page.press('Alt+G')
+    expect([...details.querySelectorAll('datalist option')].map((e) => e.getAttribute('value'))).toEqual(['lake'])
+    await page.fill('A tag; it may be nested: orders/daily', 'lake')
+    await page.press('Enter')
+    await later(1000) // a second press at once does nothing
+    await page.click(page.the('button[aria-label="Remove the tag erp"]', ''))
+    expect(did(page).map(([path, body]) => [String(path).split('/').at(-1), body])).toEqual([['tag', { tags: ['lake'] }], ['untag', { tags: ['erp'] }]])
+    expect(notice(page)).toContain('Removed the tag #erp (artifacts.untag).')
+  })
   it('of an artifact that is a task leads here', async () => {
     const [name] = ['linked'] as const
     const artifact = { ...REAL.artifact[name], artifact: { ...REAL.artifact[name].artifact, id: 'T', type: 'task' } }
     const page = await open('/l/acme/artifacts/T', { [`${LEVEL}/artifacts/T`]: artifact })
-    expect(page.link('Open in Tasks').getAttribute('href')).toBe('/l/acme/tasks/T')
+    expect(page.link('Open the task').getAttribute('href')).toBe('/l/acme/tasks/T')
   })
 })
 

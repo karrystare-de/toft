@@ -19,6 +19,7 @@ import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import LinksCard from '../artifacts/LinksCard.vue'
 import NameForm from '../artifacts/NameForm.vue'
+import TagsRow from '../artifacts/TagsRow.vue'
 import TextForm from '../artifacts/TextForm.vue'
 import TouchedBy from '../artifacts/TouchedBy.vue'
 import { useWords } from '../artifacts/words'
@@ -96,7 +97,7 @@ const facts = computed(() => {
   const of = task.value
   if (!of) return []
   return ([
-    ['Level', personal.value ? 'Personal' : labelOf(props.level)], ['Tags', of.tags.map((tag) => `#${tag}`).join(' ') || '–'],
+    ['Level', personal.value ? 'Personal' : labelOf(props.level)],
     ['Made', wholeMoment(of.created_at)], ['Changed', wholeMoment(of.updated_at)], ['Id', of.id],
   ] as const).map(([fact, value]) => [fact, visible(value)] as const)
 })
@@ -136,7 +137,7 @@ const facts = computed(() => {
       <div class="row">
         <div class="row grow">
           <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
-          <NameForm v-if="renaming" label="Title" act="Rename" :text="title" @save="rename" @cancel="close('rename')" />
+          <NameForm v-if="renaming" label="Title" act="Rename" :begin="title" @save="rename" @cancel="close('rename')" />
           <h1 v-else>{{ title }}</h1>
           <span class="pill is-quiet">{{ task.part_of ? 'subtask' : 'task' }}</span>
           <TaskPill :status="task.status" />
@@ -177,7 +178,8 @@ const facts = computed(() => {
               </template>
               <template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd :class="{ mono: fact === 'Id' }">{{ value }}</dd></template>
             </dl>
-            <RouterLink class="small" :to="pageIn(level, 'artifacts', task.id)">Its tags, and archive it: in Artifacts</RouterLink>
+            <TagsRow :id="task.id" :level="level" :tags="task.tags" :fixed="fixed" :change="change" />
+            <RouterLink class="small" :to="pageIn(level, 'artifacts', task.id)">Archive it, in Artifacts</RouterLink>
           </section>
         </div>
       </div>

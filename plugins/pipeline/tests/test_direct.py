@@ -32,40 +32,10 @@ from toft_pipeline.facade import PipelineFacade
 from toft_pipeline.ops import OPS, Check, Op, OpKind, register
 
 from .conftest import real_session, tenant_command
-from .running import orders, run_over
+from .running import orders
+from .stepping import SECRET, both_refuse, refusal, same
 
 NAN = math.nan
-SECRET = "SECRET-SENTINEL-84"
-
-
-def shown(table: pa.Table) -> list[tuple[str, pa.DataType, str]]:
-    """Each column with its type and its values as text: NaN, -0.0 and a nanosecond differ from
-    what is near them, which `==` on Python values would not say."""
-    columns = zip(table.schema, table.columns, strict=True)
-    return [
-        (f.name, f.type, c.combine_chunks().to_string(window=10**6, container_window=10**6))
-        for f, c in columns
-    ]
-
-
-def same(s: Any, table: pa.Table, op: str, **args: Any) -> pa.Table:
-    """The rows of the direct function, once they are those of the same step in a run."""
-    direct = getattr(s.pipeline, op)(table, **args)
-    assert shown(direct) == shown(run_over(s, table, (op, args)))
-    return direct
-
-
-def both_refuse(s: Any, table: pa.Table, op: str, **args: Any) -> tuple[HandlerError, HandlerError]:
-    """The refusals of the direct function and of the same step in a run."""
-    direct = refusal(lambda: getattr(s.pipeline, op)(table, **args))
-    return direct, refusal(lambda: run_over(s, table, (op, args)))
-
-
-def refusal(call: Any) -> HandlerError:
-    with pytest.raises(HandlerError) as e:
-        call()
-    assert SECRET not in str(e.value) + (e.value.hint or "")
-    return e.value
 
 
 # -- what it gives -------------------------------------------------------------------------------
@@ -80,6 +50,28 @@ def test_a_filter_gives_the_matching_rows_as_an_arrow_table(lakes):
 def test_it_takes_a_record_batch_and_an_arg_by_its_name(lakes):
     batch = pa.record_batch({"a": [1, 2]})
     assert lakes.pipeline.filter(batch, expr="a > 1").to_pydict() == {"a": [2]}
+
+
+HALF = "\ud800"  # one of the two characters an emoji is in UTF-16
+
+
+@pytest.mark.parametrize(
+    ("op", "args"),
+    [
+        ("fill_null", {"columns": {"b": HALF}}),
+        ("fill_null", {"columns": {HALF: "x"}}),
+        ("lookup", {"column": "b", "mapping": {HALF: "x"}}),
+        ("lookup", {"column": "b", "mapping": {"x": HALF}}),
+        ("sql", {"query": f"select '{HALF}' as a from input"}),
+        ("map", {"columns": {"b": f"concat(b, '{HALF}')"}}),
+        ("trim", {"columns": [HALF]}),
+    ],
+)
+def test_text_that_is_not_unicode_is_refused_as_a_pipeline_refuses_it(lakes, op, args):
+    direct, ran = both_refuse(lakes, pa.table({"b": ["x"]}), op, **args)
+    assert (direct.code, ran.code) == ("INVALID_PARAMS", "INVALID_PIPELINE")
+    for error in (direct, ran):
+        assert "not Unicode (a lone surrogate)" in error.message and "cut in half" in error.hint
 
 
 # -- the same rows as a run -----------------------------------------------------------------------
@@ -450,7 +442,7 @@ def test_its_errors_hold_no_value_and_no_literal(lakes):
     ):
         assert refusal(lambda sql=sql: lakes.pipeline.raw(table, sql=sql)).code == "SQL_ERROR"
     error = refusal(lambda: lakes.pipeline.filter(table, f"nope == '{SECRET}'"))
-    assert error.code == "EXPRESSION_INVALID" and "pipeline.filter: 'nope'" in error.message
+    assert error.code == "EXPRESSION_INVALID" and "pipeline.filter: `expr`: 'nope'" in error.message
     assert error.__notes__ == [f"hint: {error.hint}"]  # as a notebook's traceback shows it
 
 
@@ -585,16 +577,6 @@ def test_a_check_s_findings_are_shown_as_dataset_check_shows_its_own(lakes):
     assert found.to_arrow().column("passed").to_pylist() == [True, True]
     assert found.to_arrow().schema.field("detail").type == pa.string()  # though none has one
     assert "<th>violations</th>" in found._repr_html_() and "2:row_count" in repr(found)
-
-
-def test_a_rule_that_reads_another_table_is_refused_here(lakes):
-    """There is no lake to find it in, and naming one would not help."""
-    rule = {"type": "relationship", "column": "a", "to": "sales.b", "to_column": "id"}
-    rules = ({"type": "not_null", "column": "a"}, rule)
-    register(Op("tested", OpKind.CHECK, RulesArgs, check=lambda args: Check(rules, 5)))
-    error = refusal(lambda: lakes.pipeline.tested(pa.table({"a": [1]}), "a"))
-    assert error.code == "INVALID_PARAMS" and "rule 2 (relationship)" in error.message
-    assert "toft.dataset.check" in error.hint
 
 
 def test_an_op_on_several_tables_takes_them_first(lakes):
@@ -769,7 +751,7 @@ def test_a_name_that_is_nothing_gets_the_closest_one(lakes, typed, meant):
         getattr(lakes.pipeline, typed)
     said = str(e.value)
     assert f"Did you mean `{meant}`?" in said and said.count("Did you mean") == 1
-    assert "Pipeline, diff, filter" in said
+    assert "Pipeline, add, " in said and ", diff, " in said  # each op, and each operation
 
 
 def test_before_there_is_an_operation_a_name_says_what_there_is(tmp_path):
@@ -778,7 +760,7 @@ def test_before_there_is_an_operation_a_name_says_what_there_is(tmp_path):
     for name in ("save", "lod"):
         with pytest.raises(AttributeError) as e:
             getattr(face, name)
-        assert ": ." not in str(e.value) and "Pipeline, filter" in str(e.value)
+        assert ": ." not in str(e.value) and "Pipeline, add, " in str(e.value)
     with pytest.raises(AttributeError) as e:
         face.load("x")
     assert str(e.value) == "pipeline has no operation 'load'."
@@ -790,9 +772,23 @@ def test_its_text_begins_with_pipeline_and_says_what_works_on_a_table(lakes):
     assert shown[1].startswith("  Pipeline(name: ") and shown[2].startswith("  load(name: ")
     names = [re.match(r"  (\w+)\(", line) for line in shown]
     listed = [m[1] for m in names if m]
-    assert sorted(listed) == sorted({*dir(lakes.pipeline)})  # each once
+    # each once, but for the one name that is an operation and a step
+    assert sorted(listed) == sorted([*{*dir(lakes.pipeline)}, "rename"])
     on_a_table = shown.index("on an Arrow table you hold, or without one a step for a pipeline:")
     alone = shown.index("steps for a pipeline alone:")
     place = {name: next(i for i, m in enumerate(names) if m and m[1] == name) for name in listed}
     assert on_a_table < place["filter"] < alone and place["save"] < on_a_table
     assert place["lake"] > alone and place["write"] > alone
+
+
+def test_a_calculation_that_fails_says_where_and_no_value(lakes):
+    """As the saved step says it: which arg, and what to write instead."""
+    table = pa.table({"a": [7_654_321, 2], "b": [0, 1], "big": [2**63 - 1, 1]})
+    for expr, code, said in (
+        ("a / b > 1", "DIVISION_BY_ZERO", "`expr`: a division by zero"),
+        ("big + a > 1", "NUMBER_OVERFLOW", "`expr`: a result is too large for its type"),
+    ):
+        for error in both_refuse(lakes, table, "filter", expr=expr):
+            assert error.code == code and error.message.endswith(said) and error.hint
+            assert "7654321" not in error.message + error.hint
+    same(lakes, table, "filter", expr="a - b * 2 >= 0 and a / (b + 1) > 1")

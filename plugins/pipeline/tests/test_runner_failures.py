@@ -253,6 +253,19 @@ def test_duckdb_out_of_memory_and_disk(lakes, monkeypatch):
     ok(run(lakes, LAKE, WIDE_SORT, write("sales.b")))
 
 
+def test_a_check_that_does_not_fit_in_memory_says_how_to_give_it_more(lakes, monkeypatch):
+    """As a query does: it is no fault of the rule."""
+    many = ("raw", {"sql": "SELECT md5(i::VARCHAR) AS h FROM range(2000000) t(i)"})
+    rules = [{"type": "row_count", "min": 1}, {"type": "unique", "columns": ["h"]}]
+    with monkeypatch.context() as patched:
+        limited(patched, memory_limit="40MB", threads=1, max_temp_directory_size="1MB")
+        res = run(lakes, LAKE, many, ("check", {"rules": rules}), write("sales.b"))
+    error = refused(res, "SQL_ERROR")
+    assert error.message.startswith("step `s3` (check): rule 2 (unique) can't run on its rows: ")
+    assert "OutOfMemory" in error.message and "more memory or fewer threads" in error.hint
+    assert nothing_left(lakes)
+
+
 def test_a_sort_that_does_not_fit_in_memory_spills_into_the_run_s_scope(lakes, monkeypatch):
     seen: list[set[str]] = []
     done = threading.Event()
@@ -276,16 +289,17 @@ def test_a_sort_that_does_not_fit_in_memory_spills_into_the_run_s_scope(lakes, m
 
 
 class HeldSpill:
-    """A DuckDB whose first `times` queries that write a file fail as they do on Windows while
+    """A DuckDB whose first `left` queries that begin with `query` fail as they do on Windows while
     another program, such as a virus scanner, holds one of its spill files open."""
 
     left = 0
+    query = ""
 
     def __init__(self, real: Any) -> None:
         self.real = real
 
     def execute(self, sql: str, *more: Any) -> Any:
-        if sql.startswith("COPY") and HeldSpill.left:
+        if sql.startswith(HeldSpill.query) and HeldSpill.left:
             HeldSpill.left -= 1
             raise duckdb.IOException(
                 f'IO Error: Failed to delete file "C:\\{MARKER}\\duckdb_temp_1.tmp": The process '
@@ -298,19 +312,34 @@ class HeldSpill:
 
 
 @pytest.mark.parametrize("times", [2, 3])
-def test_a_spill_file_another_program_holds_open_is_tried_again(lakes, monkeypatch, times):
+@pytest.mark.parametrize(
+    ("step", "query", "kept"),
+    [
+        (("filter", {"expr": "id > 1"}), "COPY", [2, 3, 4, 5]),
+        (
+            ("check", {"rules": [{"type": "unique", "columns": ["id"]}]}),
+            "SELECT count(*) FROM (",
+            [*range(6)],
+        ),
+    ],
+    ids=["filter", "check"],
+)
+def test_a_spill_file_another_program_holds_open_is_tried_again(
+    lakes, monkeypatch, step, query, kept, times
+):
     """DuckDB fails the whole query when it can't delete one. The step only reads, so it is run
     again, twice at most."""
-    real, HeldSpill.left = duckdb.connect, times
+    real, HeldSpill.left, HeldSpill.query = duckdb.connect, times, query
     with monkeypatch.context() as patched:
         patched.setattr(duckdb, "connect", lambda config: HeldSpill(real(config=config)))
-        res = run(lakes, LAKE, ("filter", {"expr": "id > 1"}), write("sales.a"))
+        res = run(lakes, LAKE, step, write("sales.a"))
     assert HeldSpill.left == 0 and nothing_left(lakes)
     if times == 2:
         ok(res)
-        assert ids(lakes, "sales.a") == [2, 3, 4, 5]
+        assert ids(lakes, "sales.a") == kept
         return
     error = refused(res, "SPILL_FILE_IN_USE")
+    assert error.message.startswith(f"step `s2` ({step[0]})")
     assert "another program" in error.message and "Run the pipeline again" in error.hint
     assert MARKER not in json.dumps(res.to_dict())
 
@@ -513,16 +542,16 @@ def test_a_row_is_in_a_dry_run_s_report_and_nowhere_else(lakes, capfd):
     real = run(lakes, source, ("write", {"table": "hr.kept"}))
     for res in (dry, real):
         refused(res, "CONTRACT_FAILED")
-        shown = s_json(lakes, res)
+        shown = s_json(lakes, res.run_id)
         assert MARKER not in shown + capfd.readouterr().err
     cast = run(lakes, source, ("filter", {"expr": "cast(note, 'integer') == 1"}))
     assert MARKER not in kept(lakes, cast, capfd)
 
 
-def s_json(s: Any, res: Any) -> str:
+def s_json(s: Any, run_id: str) -> str:
     """A call's run and log, as run history keeps them."""
-    shown = s.dispatch("runs.show", run_id=res.run_id)
-    return json.dumps([shown.to_dict(), s.dispatch("runs.log", run_id=res.run_id).to_dict()])
+    shown = s.dispatch("runs.show", run_id=run_id).raise_for_error()
+    return json.dumps([shown.to_dict(), s.dispatch("runs.log", run_id=run_id).to_dict()])
 
 
 def test_a_finding_is_as_strict_as_the_target_s_rows(lakes):

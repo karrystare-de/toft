@@ -448,3 +448,18 @@ def test_no_editor_is_refused_with_how_to_set_one(s, terminal, monkeypatch, valu
     e = refused(s.dispatch("docs.edit", doc="Extract by SCN"), "NO_EDITOR")
     assert "EDITOR" in e.hint
     assert os.environ.get("EDITOR") == value
+
+
+def test_a_page_that_asks_again_gets_the_text_only_when_it_was_edited(s):
+    id_ = new(s)
+    first = show(s, id_)
+    assert show(s, id_, unless_edit=first["edit"]) == {**first, "text": None}
+    s.dispatch("docs.rename", doc=id_, to="Another title").raise_for_error()
+    again = show(s, id_, unless_edit=first["edit"])  # what else changed is told all the same
+    assert (again["title"], again["text"]) == ("Another title", None)
+    drafted = ok(s.dispatch("docs.draft", id=id_, text="b", base=first["edit"]))
+    assert show(s, id_, unless_edit=first["edit"])["text"] == "b"
+    ok(s.dispatch("docs.save", doc=id_))
+    after = show(s, id_, unless_edit=drafted["edit"])
+    assert after["draft"] is False and after["latest"] == 2
+    refused(s.dispatch("docs.show", doc=id_, unless_edit=1, from_version=1), "INVALID_PARAMS")

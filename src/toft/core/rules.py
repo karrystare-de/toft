@@ -17,7 +17,7 @@ import json
 import math
 import re
 import tomllib
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -33,10 +33,13 @@ from toft.core.sql import (
     SANDBOX_ERROR,
     SQL_ERROR,
     SQL_TEXT_ERRORS,
+    RaisedError,
     Statements,
+    calculation_hint,
     ident,
     single_select,
     sql_error,
+    without_end,
     without_literals,
 )
 
@@ -120,8 +123,14 @@ class Family(StrEnum):
 
 _FAMILY_PREFIXES = (
     ("bool", Family.BOOLEAN),
+    ("interval", None),  # and not the integer it begins like
     ("int", Family.INTEGER),
     ("uint", Family.INTEGER),
+    ("ubigint", Family.INTEGER),
+    ("usmallint", Family.INTEGER),
+    ("utinyint", Family.INTEGER),
+    ("hugeint", Family.INTEGER),
+    ("uhugeint", Family.INTEGER),
     ("bigint", Family.INTEGER),
     ("smallint", Family.INTEGER),
     ("tinyint", Family.INTEGER),
@@ -155,8 +164,11 @@ _UNIT_HINT = "Ages look like 7d, 12h, 30m or 90s (at most 5 digits: write 604800
 
 
 def family(type_name: Any) -> Family | None:
-    """A column type's family (`DECIMAL(12,2)` is decimal), None when it has none."""
+    """A column type's family (`DECIMAL(12,2)` is decimal), None when it has none, as a list
+    (`BIGINT[]`) and an interval have."""
     t = str(type_name or "").lower()
+    if t.endswith("]"):
+        return None
     for prefix, fam in _FAMILY_PREFIXES:
         if t.startswith(prefix):
             return fam
@@ -188,11 +200,12 @@ def parse_rules_toml(text: str, *, source: str) -> list[dict[str, Any]]:
     return json_safe(rules)
 
 
-def load_rules(rules: object) -> list[dict[str, Any]]:
+def load_rules(rules: object, *, stored: bool = False) -> list[dict[str, Any]]:
     """Validate `rules` (a non-empty list of rule tables) and return plain dicts with
     `level` filled in. No I/O. Every refusal is INVALID_RULES with a hint, naming the rule,
     but a bad `expect` expression's, which is EXPRESSION_INVALID (the allowed functions in
-    its hint)."""
+    its hint). `stored`: they were let through before, and mean what they meant
+    (`dsl.parse`)."""
     if not isinstance(rules, list) or not rules or not all(isinstance(r, Mapping) for r in rules):
         raise _invalid(
             "rules must be a non-empty list of rule tables",
@@ -201,12 +214,12 @@ def load_rules(rules: object) -> list[dict[str, Any]]:
         )
     valid = []
     for n, rule in enumerate(rules, 1):
-        _validate_rule(n, rule)
+        _validate_rule(n, rule, stored)
         valid.append({**rule, "level": str(RuleLevel(rule.get("level", RuleLevel.ERROR)))})
     return valid
 
 
-def _validate_rule(n: int, rule: Mapping[str, Any]) -> None:
+def _validate_rule(n: int, rule: Mapping[str, Any], stored: bool) -> None:
     kind = rule.get("type")
     if not isinstance(kind, str) or kind not in RULES:
         # the type given is not repeated: only the close type names are
@@ -245,7 +258,10 @@ def _validate_rule(n: int, rule: Mapping[str, Any]) -> None:
             "Use level = 'warn' for a rule "
             "that reports without failing, or leave level out for error.",
         )
-    _VALIDATE_FIELDS[kind](who, rule)
+    if kind is RuleType.EXPECT:
+        _validate_expect(who, rule, stored)
+    else:
+        _VALIDATE_FIELDS[kind](who, rule)
 
 
 def _text(who: str, rule: Mapping[str, Any], *fields: str) -> None:
@@ -346,10 +362,10 @@ def _validate_columns(who: str, rule: Mapping[str, Any]) -> None:
         )
 
 
-def _validate_expect(who: str, rule: Mapping[str, Any]) -> None:
+def _validate_expect(who: str, rule: Mapping[str, Any], stored: bool) -> None:
     _text(who, rule, "expr")
     try:  # syntax only: column names are matched to the table's when the rule compiles
-        variables = dsl.parse(rule["expr"]).variables
+        variables = dsl.parse(rule["expr"], stored=stored).variables
     except dsl.ExpressionError as exc:
         raise dsl.ExpressionError(f"{who}: {exc.message}", exc.hint or "") from None
     if variables:
@@ -369,7 +385,6 @@ _VALIDATE_FIELDS = {
     RuleType.SQL: _validate_sql,
     RuleType.ROW_COUNT: _validate_row_count,
     RuleType.COLUMNS: _validate_columns,
-    RuleType.EXPECT: _validate_expect,
 }
 
 
@@ -429,14 +444,18 @@ def compile_rule(
             cutoff.isoformat(),
         )
     if kind is RuleType.SQL:
-        return _rows(re.sub(r"[;\s]+$", "", rule["sql"]))
+        return _rows(without_end(rule["sql"]))
     if kind is RuleType.EXPECT:
-        # a rule has no variables (`_validate_expect`): the condition binds nothing
-        test = dsl.to_sql(rule["expr"], list(columns)).sql
+        test = _condition(rule, columns).sql
         return _rows(f"SELECT * FROM {src} WHERE NOT COALESCE({test}, false)")
     if kind is RuleType.ROW_COUNT:
         return Query(f"SELECT count(*) FROM {src}", (), QueryKind.COUNT)
     return Query("", (), QueryKind.SCHEMA)  # columns
+
+
+def _condition(rule: Mapping[str, Any], columns: Collection[str]) -> dsl.Compiled:
+    """An `expect` rule's: `load_rules` let it through, and a rule has no variables to bind."""
+    return dsl.to_sql(dsl.parse(rule["expr"], stored=True), columns)
 
 
 def _rows(sql: str, *binds: Any) -> Query:
@@ -501,6 +520,44 @@ VERDICT_COLUMNS: Mapping[str, type] = MappingProxyType(
 def label(place: int, rule: Mapping[str, Any]) -> str:
     """A verdict's `rule`: the rule's name, else its place (from 1) and type, `2:unique`."""
     return rule.get("name") or f"{place}:{rule['type']}"
+
+
+# -- verdicts in words -------------------------------------------------------------------------
+
+_SHOWN = 5  # the failed rules a message names; the report's verdicts hold them all
+
+
+def failed_rules(verdicts: Sequence[Verdict]) -> list[Verdict]:
+    """The error-level rules that failed: a check fails on them."""
+    return [v for v in verdicts if v.level is RuleLevel.ERROR and not v.passed]
+
+
+def warned_rules(verdicts: Sequence[Verdict]) -> list[Verdict]:
+    """The warn-level rules that failed: a warning each."""
+    return [v for v in verdicts if v.level is RuleLevel.WARN and not v.passed]
+
+
+def rule_places(verdicts: Sequence[Verdict], picked: Sequence[Verdict]) -> str:
+    """`picked` of a call's `verdicts` (the first few), as a message names them: by place and
+    kind, with a count (`rule 2 (unique): 3 violations`). Run history keeps messages, and a
+    rule's name, bound or list may hold a value, so none is repeated."""
+    places = {id(v): n for n, v in enumerate(verdicts, 1)}
+    shown = [f"rule {places[id(v)]} ({v.type}): {_count(v)}" for v in picked[:_SHOWN]]
+    return _few(shown, len(picked))
+
+
+def _count(verdict: Verdict) -> str:
+    """How far off a verdict is, in counts, or that the rule cannot run: a row_count rule's
+    `detail` is `<n> rows, <its bound>`, and the bound is the rule's."""
+    if verdict.detail is not None:
+        return verdict.detail.partition(",")[0]
+    return f"{verdict.violations} violation{'s' * (verdict.violations != 1)}"
+
+
+def _few(shown: Sequence[str], count: int) -> str:
+    """The first of `count` things, and how many more there are."""
+    more = count - len(shown)
+    return "; ".join(shown) + (f"; and {more} more" if more > 0 else "")
 
 
 class RuleNotRun(HandlerError):
@@ -686,14 +743,17 @@ def _driver_error(
     keep the driver's first line, without the rule's own texts (INVALID_RULES); the sandbox's
     refusal and any other error go through `sql_error`, which keeps no row values."""
     kind, sql = rule["type"], rule.get("sql", "")
+    raises: tuple[RaisedError, ...] = ()
     if kind == "expect":
-        sql = dsl.to_sql(rule["expr"], columns).sql
+        compiled = _condition(rule, columns)
+        sql, raises = compiled.sql, compiled.raises
     name = type(exc).__name__
     if name in SQL_TEXT_ERRORS:
         first = (str(exc).strip().splitlines() or [name])[0]
         line = without_literals(first, sql)[:MESSAGE_CHARS]
-        return _invalid(line, _text_error_hint(line, kind, columns))
-    safe = sql_error(exc, sql)
+        hint = calculation_hint(first) or _text_error_hint(line, kind, columns)
+        return _invalid(line, hint)
+    safe = sql_error(exc, sql, raises=raises)
     hint = safe.hint
     if name == SANDBOX_ERROR:
         hint = "A rule reads only the table it checks (as `data` in a sql rule): no files, "

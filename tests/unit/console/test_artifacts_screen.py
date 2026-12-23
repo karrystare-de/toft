@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from toft.console.screens import artifacts
+from toft.console.screens import base
 from toft.core.errors import ErrorCategory
 from toft.session import Session
 
@@ -90,7 +90,7 @@ def test_the_page_says_whether_there_are_more_and_asks_for_no_more_than_it_may(s
         return len(said["artifacts"]), said["more"]
 
     assert asked("") == (50, True) and asked("limit=100") == (100, True)
-    assert asked("limit=99999") == (artifacts.MOST, True)
+    assert asked("limit=99999") == (base.MOST, True)
     for odd in ("0", "-1", "x", "%D9%A1", "1e3"):
         assert asked(f"limit={odd}") == (50, True)
 
