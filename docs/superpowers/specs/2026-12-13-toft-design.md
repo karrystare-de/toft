@@ -5219,13 +5219,14 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   - A save finds or registers the artifact first, and then holds the catalog's write lock over
     its file and the row that makes it count. A rename changes the artifact alone, and takes no
     lock of this catalog: it passes `artifacts.rename` the name it found (`expected`), so the
-    second of two renames of one query at once is `QUERY_NOT_FOUND`. A save that fails takes its file back. One that fails, or whose process dies, leaves an
-    artifact with no revision, listed as such, and a dead one can leave a file no row
-    names. The next save of that name completes the one, and never writes over the other: it
-    takes the file as it is when it holds the same text, and else the number after it, with a
-    `REVISION_NOT_LISTED` warning.
-  - The description of a query that was there changes last. When that fails the text is kept, and
-    the save warns `DESCRIPTION_NOT_KEPT`.
+    second of two renames of one query at once is `QUERY_NOT_FOUND`. A save that fails takes its
+    file back. One that fails, or whose process dies, leaves an artifact with no revision, listed
+    as such, and a dead one can leave a file no row names. The next save of that name completes
+    the one, and never writes over the other: it takes the file as it is when it holds the same
+    text, and else the number after it, with a `REVISION_NOT_LISTED` warning.
+  - The description of a query that was there changes last, compared with what it is then. So of
+    two saves at once the last description given wins, whichever text is the latest. When that
+    change fails the text is kept, and the save warns `DESCRIPTION_NOT_KEPT`.
   - The row keeps the file's size and sha256. A file changed or removed by hand is
     `QUERY_CORRUPT` when it is read, and never runs; saving its text again puts it back. An
     earlier revision's put back that way does not become the latest (`LATEST_KEPT`), so mending

@@ -147,8 +147,10 @@ folder and no file.
   its id, and the diff shows both. The changes hold what the args do: an operation that
   gives them keeps them out of run history (`history_keys`).
 - **A first save that fails,** or whose process dies halfway, can leave the pipeline's name with
-  no revision. The error and a listing say so, and saving that name again completes it. To drop
-  it instead, archive it: `toft artifacts set_status ID archived`.
+  no revision. A listing always says so, and saving that name again completes it. The error says
+  so too, but only when that save made the name and was refused: not after an unexpected error or
+  Ctrl-C, and not when a second save fails as well. To drop the name instead, archive it:
+  `toft artifacts set_status ID archived`.
 - **Levels.** From a tenant, `personal:NAME` is one of personal's, to list, load, show and
   compare; saving or renaming it is `PERSONAL_READ_ONLY`. A tenant reads personal's catalog
   read-only, so an older one is left out of a listing with a `CATALOG_OUTDATED` warning.

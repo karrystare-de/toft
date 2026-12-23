@@ -137,6 +137,15 @@ def test_a_first_save_that_fails_leaves_the_name_and_says_so(s):
     assert failed(s.dispatch("box.do", act="fail", name="orders"), "FULL").hint == "Free some."
 
 
+def test_a_save_is_refused_personal_s_name_from_a_tenant(s, personal):
+    """Whether it is there or not: neither is changed, and none is made in the tenant."""
+    do(personal, "save", "orders")
+    for name in ("personal:orders", "personal:new"):
+        error = failed(s.dispatch("box.do", act="save", name=name), "PERSONAL_READ_ONLY")
+        assert "box.save could change it" in error.message
+    assert do(s, "every") == {"names": []} and do(personal, "every") == {"names": ["orders"]}
+
+
 def around_register(
     monkeypatch, before: Callable[[], Any], after: Callable[[], Any] = lambda: None, times: int = 1
 ) -> None:

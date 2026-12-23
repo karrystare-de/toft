@@ -133,9 +133,14 @@ class NamedArtifacts:
     def for_save(self, name: LevelName, text: str | None = None) -> Iterator[NamedArtifact]:
         """The active one called `name`, for the block to keep a revision under: when there is
         none, one is registered with the description `text`. A text no artifact takes is refused
-        before that. An error from the block then says that the name stays registered, and what
-        completes it. Call `describe` after the block: only a save that kept something may
-        change what is said of one that was there."""
+        before that, and so is one of personal's names from a tenant, which only reads them.
+
+        Open the plugin's own catalog first, so that one that can't open registers no name, and
+        take its lock in the block. A refusal from the block then says that the name stays
+        registered, and that saving again completes it: raise one for which that is false, as
+        another save has completed it, after the block. Call `describe` after it too: only a
+        save that kept something may change what is said of one that was there."""
+        refuse_change(name.personal, f"{self.context.module}.save")
         found, made = self._find_or_register(name, description(text))
         try:
             yield found
@@ -185,11 +190,16 @@ class NamedArtifacts:
 
     def describe(self, one: NamedArtifact, text: str | None) -> tuple[Issue, ...]:
         """Say what `one`, just saved, is for ('' clears it, None leaves it), unless it says so
-        already. What was saved stays when that fails: the failure is a warning."""
-        if text is None or (description(text) or "") == (one.description or ""):
+        already: as it is now, since another save may have changed it. So of two saves at once
+        the last description given wins, whichever revision is the latest. What was saved stays
+        when that fails: the failure is a warning."""
+        if text is None:
             return ()
+        wanted = description(text)
         try:
-            self.context.dispatch("artifacts.describe", id=one.id, text=text)
+            now = self.context.dispatch("artifacts.get", id=one.id).report["description"]
+            if now != wanted:
+                self.context.dispatch("artifacts.describe", id=one.id, text=text)
         except HandlerError as exc:
             return (
                 Issue(

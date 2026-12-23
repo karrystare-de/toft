@@ -69,14 +69,17 @@ class Saving:
     def run(self) -> Saved:
         with self.named.for_save(self.name, self.description) as artifact:
             try:
-                saved = self._keep(artifact)
+                kept = self._keep(artifact)
             except BaseException:  # Ctrl-C too
                 self._take_back()
                 raise
+        if isinstance(kept, QueryRow):  # after the block, whose hint is for a name not completed
+            raise _other_engine(artifact, kept, self.engine)
         undescribed = self.named.describe(artifact, self.description)
-        return dataclasses.replace(saved, undescribed=undescribed)
+        return dataclasses.replace(kept, undescribed=undescribed)
 
-    def _keep(self, artifact: NamedArtifact) -> Saved:
+    def _keep(self, artifact: NamedArtifact) -> Saved | QueryRow:
+        """What the save kept, or the query, which is for another engine: then nothing."""
         try:
             return self._keep_once(artifact, indexed=True)
         except HandlerError as exc:
@@ -84,12 +87,12 @@ class Saving:
                 raise
             return self._keep_once(artifact, indexed=False)
 
-    def _keep_once(self, artifact: NamedArtifact, *, indexed: bool) -> Saved:
+    def _keep_once(self, artifact: NamedArtifact, *, indexed: bool) -> Saved | QueryRow:
         with self.catalog.transaction():
             # read here, also for an artifact just made: another save may have completed it
             query = self.catalog.entry(artifact.id)
             if query is not None and query.engine != self.engine:
-                raise _other_engine(artifact, query, self.engine)
+                return query
             return self._revision(artifact.id, query, indexed)
 
     def _revision(self, query_id: str, query: QueryRow | None, indexed: bool) -> Saved:

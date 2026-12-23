@@ -112,7 +112,8 @@ def test_a_save_for_another_engine_than_the_one_that_came_first_is_refused(s, mo
             lambda: save(other, sql="SELECT 1", engine="postgres"),
         )  # fmt: skip
         res = s.dispatch("query.save", name="orders", sql="SELECT 2", engine="sqlite")
-    refused(res, "ENGINE_MISMATCH")
+    hint = refused(res, "ENGINE_MISMATCH").hint or ""
+    assert "another name" in hint and "again" not in hint  # it is complete: for that engine
     assert (shown(s)["sql"], shown(s)["engine"]) == ("SELECT 1", "postgres")
     assert len(files()) == 1
 
@@ -241,6 +242,31 @@ def test_a_text_that_is_kept_is_saved_when_its_description_can_not_be_said(s, mo
     assert "still locked" in told.message and "Daily" not in told.message + (told.hint or "")
     assert f"toft artifacts describe {res.report['id']} TEXT" in (told.hint or "")
     assert (shown(s)["sql"], shown(s)["description"]) == ("SELECT 2", "Weekly")
+
+
+@pytest.mark.parametrize("mine", ["Weekly", ""], ids=["given", "cleared"])
+def test_the_last_description_given_wins_whichever_text_is_latest(s, monkeypatch, mine):
+    """Another save changes it after this one looked the query up, and before it says its own:
+    the same words as were there then, or none."""
+    save(s, sql="SELECT 0", description=mine)
+    with inline_session(modules=MODULES) as other:
+
+        def theirs() -> None:
+            save(other, sql="SELECT 'theirs'", description="Theirs")
+
+        act_before(monkeypatch, QueryCatalog, "transaction", theirs)
+        save(s, sql="SELECT 'mine'", description=mine)
+        assert (shown(s)["sql"], shown(s)["description"]) == ("SELECT 'mine'", mine or None)
+        act_before(monkeypatch, Describe, "on_handle", theirs)
+        save(s, sql="SELECT 'more'", description="Mine")
+    assert (shown(s)["sql"], shown(s)["description"]) == ("SELECT 'theirs'", "Mine")
+
+
+def test_a_description_that_is_there_already_is_not_written_again(s):
+    id_ = save(s, description="Weekly")["id"]
+    at = ok(s.dispatch("artifacts.get", id=id_))["updated_at"]
+    save(s, sql="SELECT 2", description=" Weekly ")
+    assert ok(s.dispatch("artifacts.get", id=id_))["updated_at"] == at
 
 
 @pytest.mark.parametrize(
