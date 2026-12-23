@@ -64,12 +64,3 @@ setting is there).
   never as a file (what is still in its `-wal` file would be missing), and `backup.restore`
   removes the catalog's `-wal` and `-shm` files before it puts the backup there. Test the
   restore after a kill in the middle of a write.
-- 2026-12-23, for ticket 85 (pipeline runs, not on main yet): a pipeline keeps its runs in an
-  index of its own (the pipeline catalog's `runs`), beside the tenant's run history. A backup
-  made while one runs has it as `running` in both. A restore ends the one in run history
-  (`RunCatalog.carry_over`); nothing ends the one in the pipeline catalog, so it would show as
-  running for ever. When both tickets are in, `PipelineCatalog` needs its own
-  `carry_over(today)`, which ends each `running` row of the backup as a run cut short (as its
-  `ends_with` operation does when a call is), and takes none from `today`: a running job is
-  LEVEL_IN_USE, so no pipeline runs while a level is restored. With a test in
-  `tests/unit/test_carry_over.py`.

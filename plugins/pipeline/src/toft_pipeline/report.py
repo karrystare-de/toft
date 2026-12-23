@@ -120,23 +120,39 @@ def child_error(result: ExecutionResult, rows: StepFile | None) -> Issue | None:
         if not result.errors:
             return None
         error = result.errors[0]
-    return dataclasses.replace(error, hint=with_child_run(_hint(error, rows), result.run_id))
+    return dataclasses.replace(error, hint=with_child_run(child_hint(error, rows), result.run_id))
 
 
-def _hint(error: Issue, rows: StepFile | None) -> str:
+def child_hint(error: Issue, rows: StepFile | None) -> str:
     """The hint of a lake read or write, for the owner of a pipeline: a step takes no flag, and
-    no level override."""
+    a level override is the run's to give, never a saved step's. `rows` is what a write was
+    given."""
     hint = error.hint or ""
     if error.code == "CLASSIFICATION_BLOCKED" and rows is not None:
         return (
             f"The rows are {rows.level} because of {rows.level_from}. Write them to a lake that "
             f"holds {rows.level} data: toft storage create SCOPE --kind lake --classification "
             f"{rows.level} makes one. Or raise the level of the scope that blocked it: toft "
-            f"storage mark SCOPE --classification {rows.level}"
+            f"storage mark SCOPE --classification {rows.level}. Or let this one run write them "
+            f"there: --allow-classification {rows.level}, or "
+            f"p.run(allow_classification={str(rows.level)!r})."
         )
     if hint.startswith(_NOTHING):
         hint = f"This step wrote nothing.{hint.removeprefix(_NOTHING)}"
     return hint.replace("--mode overwrite", '`mode="overwrite"` in this step')
+
+
+def level_changed(rows: StepFile) -> Issue:
+    """The error of a write whose rows are at another level than the run was planned with, so it
+    was not made: a lake was marked anew as the run read it, or a source did not say, as the
+    run was planned, how strict its rows are."""
+    return Issue(
+        "LEVEL_NOT_PLANNED",
+        f"its rows are {rows.level} because of {rows.level_from}, and the run was planned with "
+        "them at another level",
+        "It wrote nothing. Run the pipeline again: the new run is planned with the level the "
+        "source has now.",
+    )
 
 
 def of_step(issue: Issue, step: str, first_rows: int | None) -> Issue:

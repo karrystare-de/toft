@@ -19,9 +19,12 @@ What a press stopped may clean up in its `finally`: a query's connection, the fi
 next press waits for that too, but one that comes `CLEAN_UP_S` after the first stops it: nobody
 is held by a clean-up that hangs.
 
-Which of the two holds is read from the stack at the moment of the press, the innermost mark
-first. A flag, or a signal handler put in place and taken away around each part, would leave a
-step before it is set in which a press still does harm."""
+A press waits for the whole of what is `unbroken`, also for what is `interruptible` in it: for a
+few rows that say what was done, and that no later call would write.
+
+Which of them holds is read from the stack at the moment of the press, the innermost mark first,
+and one that is `unbroken` before any. A flag, or a signal handler put in place and taken away
+around each part, would leave a step before it is set in which a press still does harm."""
 
 from __future__ import annotations
 
@@ -30,7 +33,7 @@ import signal
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from types import FrameType
 from typing import Any
 
@@ -74,6 +77,28 @@ def interruptible[**P, R](work: Callable[P, R]) -> Callable[P, R]:
     return call
 
 
+def unbroken[**P, R](work: Callable[P, R]) -> Callable[P, R]:
+    """`work`, which a Ctrl-C does not stop, nor anything it calls. Only for what is short."""
+
+    @finishes
+    @functools.wraps(work)
+    def call(*args: P.args, **kwargs: P.kwargs) -> R:
+        return _whole(work, args, kwargs)
+
+    return call
+
+
+def say_committed(stop: BaseException, **what: Any) -> None:
+    """Say on `stop`, the Ctrl-C that ends a call, what the call had committed when it came: a
+    version of a table. A stopped call has no result, so whoever called it could not know."""
+    stop.toft_committed = what  # type: ignore[attr-defined]
+
+
+def committed(stop: BaseException) -> Mapping[str, Any] | None:
+    """What the call that `stop` ended had committed (`say_committed`); None: nothing."""
+    return getattr(stop, "toft_committed", None)
+
+
 def _finishing(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
     """Run `work`. While this is on the stack, with no `_open` inside it, a press waits."""
     global _began
@@ -102,7 +127,18 @@ def _open(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
     return work(*args, **kwargs)
 
 
+def _whole(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
+    """Run `work`. While this is on the stack, a press waits."""
+    return work(*args, **kwargs)
+
+
 def _pressed(signum: int, frame: FrameType | None) -> None:
+    at = frame
+    while at is not None:
+        if at.f_code is _whole.__code__:
+            _waiting.append(signum)
+            return
+        at = at.f_back
     at = frame
     while at is not None and at.f_code is not _open.__code__:
         if at.f_code is _finishing.__code__:

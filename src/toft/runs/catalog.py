@@ -11,10 +11,11 @@ than `RunsConfig.keep_log_days` are pruned whenever a new one is kept; the run's
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
-import sqlite3
-from collections.abc import Callable, Mapping, Sequence
+import threading
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -26,6 +27,7 @@ from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import other_types
+from toft.core.level_copy import caught_running
 from toft.core.processes import Liveness, ProcessIdentity, liveness, own_start
 from toft.dispatch import Level, OpenedBy, RunLog, RunStart, failed_result
 
@@ -239,8 +241,9 @@ class RunCatalog(Catalog):
         own among them, so today's history hands them over."""
         moment = utc_now()
         with self.transaction():
-            for row in _not_ended(self):
-                _interrupt(self, _backed_up_running(row["id"], row["operation"]), moment)
+            for run in _not_ended(self):
+                cut = failed_result(run.operation, caught_running(), run_id=run.id)
+                _interrupt(self, cut, moment)
             if today is not None:
                 # by its start too: a pid is used again, and an earlier process may have left
                 # a run `running` under it (NULL: one of a toft that kept no start)
@@ -301,9 +304,9 @@ MAKING: ContextVar[MadeAgain | None] = ContextVar("toft-runs-making", default=No
 
 class RunHistory:
     """The RunStore a tenant session injects (`ModuleSpec.run_store`, through
-    `for_session`). Each event opens the catalog briefly, so the store works from any thread
-    and holds no lock between runs. `clock` gives the time each event is stamped with (tests
-    pass their own)."""
+    `for_session`). Each event opens the catalog briefly, but for a thread that has it
+    `kept_open`, so the store works from any thread and holds no lock between runs. `clock`
+    gives the time each event is stamped with (tests pass their own)."""
 
     def __init__(
         self,
@@ -316,6 +319,7 @@ class RunHistory:
         self.max_log_bytes = config.max_log_bytes
         self.keep_log_days = config.keep_log_days
         self._clock = clock
+        self._kept = threading.local()  # `catalog`: the one its thread has open
 
     @classmethod
     def for_session(cls, tenant: CatalogPaths, config: ModuleConfig) -> RunHistory:
@@ -332,13 +336,39 @@ class RunHistory:
     def _now(self) -> str:
         return stamp(self._clock())
 
+    @contextlib.contextmanager
+    def kept_open(self) -> Iterator[None]:
+        """Hold the catalog open for this thread's events: to open, commit and close it takes
+        most of a short run's time. A catalog that can't be opened now is no reason to fail."""
+        if getattr(self._kept, "catalog", None) is not None:
+            yield
+            return
+        catalog = RunCatalog.for_tenant(self.tenant)
+        with contextlib.suppress(HandlerError):  # each event then tries, and says what is wrong
+            catalog.open()
+            self._kept.catalog = catalog
+        try:
+            yield
+        finally:
+            self._kept.catalog = None
+            catalog.close()
+
+    @contextlib.contextmanager
+    def _catalog(self) -> Iterator[RunCatalog]:
+        held = getattr(self._kept, "catalog", None)
+        if held is not None:
+            yield held
+            return
+        with RunCatalog.for_tenant(self.tenant) as cat:
+            yield cat
+
     def started(self, run: RunStart) -> None:
         opener = run.opener
         making = MAKING.get()
         # not a run that the call made again makes itself
         if making is not None and (making.run_id or making.operation != run.operation):
             making = None
-        with RunCatalog.for_tenant(self.tenant) as cat:
+        with self._catalog() as cat:
             cat.execute(
                 "INSERT INTO runs (id, operation, module, safety_tier, tenant, level, "
                 "environment, parent_run_id, caller, session_id, status, pid, started_at, "
@@ -418,7 +448,7 @@ class RunHistory:
     ) -> None:
         moment = self._clock()  # the run's end, unless it came with its own; prunes logs
         ended = (run_id, status, result_json, artifacts_json, runtime, at or moment)
-        with RunCatalog.for_tenant(self.tenant) as cat:
+        with self._catalog() as cat:
             with cat.transaction():
                 if log is None and worker_log is not None and not _log_known(cat, run_id):
                     log = worker_log
@@ -526,47 +556,50 @@ def never_began_result(run_id: str, operation: str) -> ExecutionResult:
     return failed_result(operation, error, run_id=run_id)
 
 
-def _backed_up_running(run_id: str, operation: str) -> ExecutionResult:
-    """The result contract of a run a backup caught `running`."""
-    error = HandlerError(
-        ErrorCategory.EXTERNAL,
-        "INTERRUPTED",
-        "the run was still running when the backup this level was restored from was made",
-        "How it ended is in the level as it was before the restore: toft backup list shows it.",
-    )
-    return failed_result(operation, error, run_id=run_id)
+@dataclass(frozen=True)
+class LeftRun:
+    """A run that never got an end; `dry_run`: it was called so."""
+
+    id: str
+    operation: str
+    dry_run: bool
 
 
-def end_session(cat: RunCatalog, session: str, moment: datetime, keep: Sequence[str] = ()) -> int:
+def end_session(
+    cat: RunCatalog, session: str, moment: datetime, keep: Sequence[str] = ()
+) -> list[LeftRun]:
     """End each run session `session` left `running` at `moment`, with its result contract
     (`interrupted_result`), so readers show it `interrupted` whatever process now has its
-    pid: how many. The runs in `keep` (its jobs still running) go on."""
+    pid: those runs. The ones in `keep` (its jobs still running) go on."""
     with cat.transaction():
-        left = [row for row in _not_ended(cat, "session_id", session) if row["id"] not in keep]
-        for row in left:
-            _interrupt(cat, interrupted_result(row["id"], row["operation"], session), moment)
-    return len(left)
+        left = [run for run in _not_ended(cat, "session_id", session) if run.id not in keep]
+        for run in left:
+            _interrupt(cat, interrupted_result(run.id, run.operation, session), moment)
+    return left
 
 
-def end_unbegun(cat: RunCatalog, run_id: str, moment: datetime) -> bool:
+def end_unbegun(cat: RunCatalog, run_id: str, moment: datetime) -> list[LeftRun]:
     """End run `run_id`, a job's that never began, at `moment` (`never_began_result`), so
-    readers show it `interrupted`; False when it had ended."""
+    readers show it `interrupted`: that run, or none when it had ended."""
     with cat.transaction():
         left = _not_ended(cat, "id", run_id)
-        for row in left:
-            _interrupt(cat, never_began_result(row["id"], row["operation"]), moment)
-    return bool(left)
+        for run in left:
+            _interrupt(cat, never_began_result(run.id, run.operation), moment)
+    return left
 
 
 def _not_ended(
     cat: RunCatalog, column: Literal["id", "session_id"] | None = None, value: str = ""
-) -> list[sqlite3.Row]:
+) -> list[LeftRun]:
     """The runs that never got an end: those with `value` in `column`, or every one."""
     of = "" if column is None else f" AND {column} = ?"
-    return cat.query(
-        f"SELECT id, operation FROM runs WHERE status = ? AND finished_at IS NULL{of}",
+    left = cat.query(
+        "SELECT id, operation, CASE WHEN json_valid(params_json) "
+        "THEN json_extract(params_json, '$.dry_run') END AS dry_run FROM runs "
+        f"WHERE status = ? AND finished_at IS NULL{of}",
         (RUNNING,) if column is None else (RUNNING, value),
     )
+    return [LeftRun(row["id"], row["operation"], row["dry_run"] == 1) for row in left]
 
 
 def _interrupt(cat: RunCatalog, result: ExecutionResult, moment: datetime) -> None:

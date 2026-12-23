@@ -1,7 +1,7 @@
 """The pipeline plugin's fixtures: a DuckDB connection locked in by core's sandbox, as the
 pipeline's own steps open one, and OPS put back after every test, so an op a test registers is
 never there for the next. For saved pipelines, a session in tenant t (`s`) and one in personal
-beside it (`personal`), both with the operations of `operations.py`. For the runner, `lakes`, a
+beside it (`personal`), both with the ops of `fakes.py`. For the runner, `lakes`, a
 real session that can start no runtime. And what the tests share to check a result."""
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from toft.vault.configs import VaultConfig
 from toft_pipeline.ops import register
 
 from .fakes import FAKES, kept_ops
-from .operations import document, specs
+from .operations import document
 from .running import PROBE, RUNNABLE, forget_probes, orders
 
 
@@ -59,15 +59,14 @@ def sandboxed(tmp_path: Path, lists: Path) -> Iterator[Any]:
 
 
 @pytest.fixture
-def with_operations(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every session of the test has the pipeline operations and the fake ops."""
-    monkeypatch.setattr(modules, "MODULES", specs())
+def fake_ops() -> None:
+    """The test's pipelines have the fake ops."""
     for op in FAKES:
         register(op)
 
 
 @pytest.fixture
-def s(with_operations: None) -> Iterator[Session]:
+def s(fake_ops: None) -> Iterator[Session]:
     with inline_session() as session:
         yield session
 
@@ -83,9 +82,9 @@ def personal(s: Session) -> Iterator[Session]:
 def lakes(monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
     """A real session, as a notebook opens one, whose runtimes make and install nothing: a call
     that needs a runtime fails, so what passes ran in main (ADR 0004). It has the lakes `sales`
-    and `hr` (confidential), `sales.orders` with ids 0 to 5, the pipeline operations, the ops
-    of `running.py` and its module `probe`."""
-    monkeypatch.setattr(modules, "MODULES", (*specs(), PROBE))
+    and `hr` (confidential), `sales.orders` with ids 0 to 5, the ops of `running.py` and its
+    module `probe`."""
+    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, PROBE))
     for op in RUNNABLE:
         register(op)
     forget_probes()

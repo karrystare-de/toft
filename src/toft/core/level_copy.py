@@ -178,6 +178,17 @@ def migrate_catalogs(folder: Path, classes: Classes) -> None:
                 pass
 
 
+def caught_running() -> HandlerError:
+    """How a run that a backup caught running ended, as far as its restored level can know: what
+    every catalog that keeps runs says of one (`Catalog.carry_over`)."""
+    return HandlerError(
+        ErrorCategory.EXTERNAL,
+        "INTERRUPTED",
+        "the run was still running when the backup this level was restored from was made",
+        "How it ended is in the level as it was before the restore: toft backup list shows it.",
+    )
+
+
 def carry_over(folder: Path, today: Path, classes: Classes) -> list[str]:
     """Let each catalog in `folder` take over what it must from today's in folder `today`
     (`Catalog.carry_over`). A module whose catalog is not in the backup gets one if today's

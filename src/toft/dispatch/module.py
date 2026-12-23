@@ -28,7 +28,7 @@ class NameSource:
     project's tasks need its `scope`); with one of them not typed yet, there are no names. A
     `maybe` field's value goes along when it is typed. For names too many to list, the
     param `typed` takes the word as it is typed so far, and the operation lists those that
-    start with it."""
+    start with it. `suffix` follows each name: `=` where the person types a value next."""
 
     operation: str
     key: str
@@ -38,6 +38,7 @@ class NameSource:
     params: Mapping[str, Any] = MappingProxyType({})
     maybe: tuple[str, ...] = ()
     typed: str | None = None
+    suffix: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "where", MappingProxyType(dict(self.where)))

@@ -92,7 +92,7 @@ class Restore(BackupHandler):
             Issue(
                 "CATALOG_OF_NO_MODULE",
                 f"no module or plugin installed here keeps the catalog(s) {', '.join(others)}, so "
-                "each goes back as it is",
+                "each goes back as it is, with what still ran in it when the backup was made",
                 "Install the plugin that kept each one to use it: toft backup restore needs "
                 "nothing more.",
             ),
