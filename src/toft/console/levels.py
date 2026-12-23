@@ -24,6 +24,7 @@ from typing import Any, Protocol
 from toft.console.run_script import toft_here
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.terminal import unattended
 from toft.dispatch import OperationInfo
 from toft.session import Session
 
@@ -97,6 +98,10 @@ class Worker[S: Calls]:
         return future
 
     def _run(self) -> None:
+        with unattended():  # who asks is at a page, not at the console's terminal
+            self._work()
+
+    def _work(self) -> None:
         while (asked := self._asked.get()) is not None:
             future, work = asked
             if not future.set_running_or_notify_cancel():

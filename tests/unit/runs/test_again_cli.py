@@ -80,6 +80,17 @@ def test_the_words_after_it_are_the_operations_own(s, toft_):
         assert (p.name, p.count, p.sizes, p.note) == ("ink", 4, (1, 2), "blue")
 
 
+def test_a_word_of_the_call_has_a_flag_too(s, toft_):
+    """To give the second one again, nobody has to type the first."""
+    run = order(s, count=2)
+    code, out, err = toft_("runs", "rerun", run, "--name", "ink", "--json")
+    assert code == 0 and json.loads(out)["report"]["ordered"] == "ink", err
+    code, _, err = toft_("runs", "rerun", run, "nibs", "--name", "ink")
+    assert code == 2 and "`--name` is given twice" in err
+    code, out, _ = toft_("_complete", "runs", "rerun", run, "--na")
+    assert out.split() == ["--name"]
+
+
 @pytest.mark.parametrize(
     ("words", "says"),
     [

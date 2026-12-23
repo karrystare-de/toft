@@ -9,6 +9,7 @@ import getpass
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TextIO
 
 
@@ -27,11 +28,25 @@ def is_terminal(stream: TextIO) -> bool:
     return _is_console(fd)
 
 
+_elsewhere: ContextVar[bool] = ContextVar("elsewhere", default=False)
+
+
+@contextmanager
+def unattended() -> Iterator[None]:
+    """In this block (and thread) nobody is asked in the terminal: the calls it makes are for a
+    person somewhere else, as the console's are for its page."""
+    token = _elsewhere.set(True)
+    try:
+        yield
+    finally:
+        _elsewhere.reset(token)
+
+
 def interactive() -> bool:
     """Whether a person is at a terminal to answer: stdin and stderr both are one
     (`is_terminal`: on Windows a console, never `< NUL`). A script, CI or a notebook is
-    never asked, so it never hangs."""
-    return is_terminal(sys.stdin) and is_terminal(sys.stderr)
+    never asked, so it never hangs; nor is a call made for somebody else (`unattended`)."""
+    return not _elsewhere.get() and is_terminal(sys.stdin) and is_terminal(sys.stderr)
 
 
 def ask(question: str) -> str:

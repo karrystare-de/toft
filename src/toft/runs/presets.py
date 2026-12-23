@@ -456,11 +456,19 @@ class KeptParams(Params):
         default=None, metadata={"help": "A run's id, or @last-run.", "complete": "run"}
     )
     name: str | None = field(default=None, metadata={"help": NAME_HELP, "complete": ARTIFACT_TYPE})
+    whole: bool = field(
+        default=True,
+        metadata={
+            "help": "Refuse a run that runs.rerun refuses for where or when it ran: one that "
+            "still runs, a part of another. No, for a call that a person types or saves."
+        },
+    )
 
 
 class WhatIsKept(Handler):
     """What is kept of the call a run or a preset made, for a form or a terminal that asks for
-    the rest before `runs.rerun` or `runs.preset_run` makes it again: refused as they refuse it."""
+    the rest before `runs.rerun` or `runs.preset_run` makes it again: refused as they refuse it.
+    A run's report says at which level and in which environment it ran."""
 
     name = KEPT
     module = "runs"
@@ -477,9 +485,19 @@ class WhatIsKept(Handler):
             source, of = at.source, {"name": at.artifact.name.shown}
         else:
             row = found_run(self.context, p.run_id or "")
-            refuse_run(self.context, row)
-            source, of = source_of(row), {"run_id": row.id}
-        kept = kept_params(refuse_operation(self.context, source.operation, source.what), source)
+            if p.whole:
+                refuse_run(self.context, row)
+            tenant = cast(TenantContext, self.context.tenant)
+            source = source_of(row)
+            of = {
+                "run_id": row.id,
+                "at": PERSONAL if row.level == PERSONAL else tenant.name,
+                "environment": row.environment,
+            }
+        info = refuse_operation(
+            self.context, source.operation, source.what, cursor=not p.whole and p.name is None
+        )
+        kept = kept_params(info, source)
         report = {
             **of,
             "operation": source.operation,

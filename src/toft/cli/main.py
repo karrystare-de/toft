@@ -35,6 +35,7 @@ from toft.cli.flags import (
     TOP_FLAGS,
     VERSION,
     add_globals,
+    by_flags,
     flag,
     globals_of,
     is_bool,
@@ -480,6 +481,8 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
                     nested = _nested(args, raw, fields, ops, runner)
             if nested is not None:
                 said = describe(nested.info.params_cls)  # its fields, by its own flags
+                if nested.asks_for is not None:
+                    said = by_flags(said)
                 raw[nested.field.name] = _typed(nested, finder, ask=ask)
         except HandlerError as exc:
             return render(failed_result(info.name, exc), as_json=args.json, fields=said)
@@ -573,6 +576,11 @@ def _nested(
     if not any(t.name == f.name for t in own):  # else the flag is the operation's own
         rest = _take_flag(rest, flag(f), raw, f.name)
     rest = _take_switches(rest, [g for g in fields if g.name not in {t.name for t in own}], raw)
+    by_name: dict[str, Any] = {}
+    if f.kept_by:  # each word of its command has a flag here
+        for t in (t for t in own if t.positional):
+            (name,) = by_flags([t])
+            rest = _take_flag(rest, flag(name), by_name, t.name)
     prog = f"toft {args.command} {args.op} {target.name}"
     command = f"toft {target.name.replace('.', ' ', 1)}"  # the operation's own command
     parser = Parser(prog=prog, description=target.help, own=command)
@@ -586,6 +594,16 @@ def _nested(
         if g.name in vars(ns):
             setattr(args, g.name, getattr(ns, g.name))
     given = {k[len(PREFIX) :]: v for k, v in vars(ns).items() if k.startswith(PREFIX)}
+    if twice := given.keys() & by_name.keys():
+        raise _refused(
+            f"`--{min(twice).replace('_', '-')}` is given twice: as a flag and as a word",
+            "Give it once.",
+        )
+    given |= {
+        t.name: by_name[t.name] if t.rest or list_type(t.type) is not None else by_name[t.name][-1]
+        for t in own
+        if t.name in by_name
+    }
     if f.name in raw:
         if given or extra:
             raise _invalid_args(

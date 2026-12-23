@@ -69,10 +69,12 @@ def refused(message: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.UNSUPPORTED, REFUSED, message, hint)
 
 
-def refuse_operation(context: HandlerContext, operation: str, what: str) -> OperationInfo:
+def refuse_operation(
+    context: HandlerContext, operation: str, what: str, *, cursor: bool = False
+) -> OperationInfo:
     """What `operation` declares, which `what` would call, once nothing refuses to make its
-    call again: it is there, a person can call it in a tenant, and it takes no rows and leaves
-    no cursor open."""
+    call again: it is there, a person can call it in a tenant, it takes no rows and leaves no
+    cursor open (`cursor`: that one may)."""
     try:
         info = operation_named(context, operation)
     except HandlerError as exc:
@@ -88,7 +90,7 @@ def refuse_operation(context: HandlerContext, operation: str, what: str) -> Oper
             f"{what} calls {operation}, which makes another call again",
             "Take the call itself: the operation that one runs, with its params.",
         )
-    if info.returns is Returns.CURSOR:
+    if info.returns is Returns.CURSOR and not cursor:
         raise refused(
             f"{what} calls {operation}, whose cursor only its own caller reads and closes",
             f"Open one yourself: s.{group}.{verb}(...), or toft {group} {verb} in a terminal; "
