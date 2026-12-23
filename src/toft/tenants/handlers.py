@@ -8,14 +8,17 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.personal import PERSONAL
 from toft.core.tenant import toft_home
 from toft.dispatch import Handler, HandlerContext, Outcome, Request
 from toft.tenants import service, settings
 from toft.tenants.configs import TenantConfig
+from toft.tenants.promote import FINDINGS, THINGS, WHAT_QUALIFIES, Promote
 
 # what archiving warns of
 RUNS_GO_ON = "RUNS_GO_ON"
@@ -79,6 +82,52 @@ class UndoSettingsParams(NameParams):
             "or in the change's report).",
             "positional": True,
         }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class PromoteParams(Params):
+    items: list[str] = field(
+        metadata={
+            "help": "What to take with you: document:TITLE, query:NAME, pipeline:NAME, "
+            "preset:NAME, project:SCOPE, or an artifact's id.",
+            "positional": True,
+            "unrecorded": True,  # a title may say anything
+        }
+    )
+    rename: Mapping[str, str] = field(
+        default_factory=dict,
+        metadata={
+            "help": "What a copy is called in personal, by the thing as you named it: "
+            "query:orders=orders_by_day.",
+            "unrecorded": True,
+        },
+    )
+    replace: Mapping[str, str] = field(
+        default_factory=dict,
+        metadata={
+            "help": "What to put in place of a text, everywhere in the copies: Contoso=shop.",
+            "unrecorded": True,
+        },
+    )
+    copies: Mapping[str, Any] = field(
+        default_factory=dict,
+        metadata={
+            "help": "Copies as you edited them, by thing: {name, parts: {PART: its whole text}, "
+            "leave_out, seen}. `texts` gives the parts.",
+            "unrecorded": True,
+        },
+    )
+    texts: bool = field(
+        default=False,
+        metadata={
+            "help": "Give each copy whole too, as `copies` takes it: its parts with their texts, "
+            "credentials covered."
+        },
+    )
+    confirm: bool = field(
+        default=False,
+        metadata={"help": "Make the copies, once nothing is found. Without it nothing is copied."},
     )
 
 
@@ -295,6 +344,50 @@ class UndoSettings(_SettingsHandler):
         return Outcome(report=report)
 
 
+class PromoteHere(Handler):
+    """Copy what you wrote here to personal, once nothing in it gives this tenant away.
+
+    It looks for the tenant's names and word list, credentials, email and IP addresses, and
+    hostnames. By default it only says what it found, and copies nothing. Change the copies until
+    it finds nothing (the originals stay as they are), then run it again with confirm."""
+
+    name = "tenant.promote"
+    module = "tenant"
+    full_help = True
+    params_cls = PromoteParams
+    safety_tier = "S1"
+    changes_tenant = False  # what it changes is in personal, so an archived tenant can be left
+    history_keys = ("picked", "found", "open", "copied")
+    tables = {"things": THINGS, "findings": FINDINGS}
+
+    def on_handle(self, request: Request) -> Outcome:
+        p, here = request.params, self.context.tenant
+        assert here is not None  # the operation needs a tenant
+        if request.caller is not None:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "PROMOTE_IS_YOURS",
+                "only you promote: no module, plugin or job does",
+                "Run it yourself: toft --tenant NAME tenant promote THING",
+            )
+        if here.name == PERSONAL:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "PROMOTE_FROM_TENANT",
+                "this is personal, where promote takes things",
+                f"Run it in the tenant that has them: toft --tenant NAME tenant promote THING. "
+                f"{WHAT_QUALIFIES}",
+            )
+        return Promote(self.context).run(
+            p.items,
+            rename=p.rename,
+            replace=p.replace,
+            copies=p.copies,
+            texts=p.texts,
+            confirm=p.confirm,
+        )
+
+
 HANDLERS = (
     Create,
     ListTenants,
@@ -304,4 +397,5 @@ HANDLERS = (
     Settings,
     SetPromoteWords,
     UndoSettings,
+    PromoteHere,
 )

@@ -93,6 +93,7 @@ NEEDS_NO_QUESTION = {
     "storage.write_file": MAKES,
     "tenant.archive": PUT_BACK,
     "tenant.create": MAKES,
+    "tenant.promote": "it makes new things in personal, and only with confirm",
     "tenant.set_promote_words": "tenant.undo_settings takes it back, for an hour",
     "tenant.undo_settings": PUT_BACK,
     "tenant.unarchive": PUT_BACK,
@@ -210,5 +211,5 @@ def test_it_is_a_sentence_and_a_fields_is_said_of_a_value_it_takes(handler):
     for f in fields:
         choices = (True, False) if f.type is bool else f.choices or ()
         assert set(said.get(f.name, ())) <= set(choices)
-    if any(f.name == "if_exists" for f in fields):
+    if any(f.name == "if_exists" and "overwrite" in (f.choices or ()) for f in fields):
         assert "overwrite" in said["if_exists"]

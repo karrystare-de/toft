@@ -62,9 +62,9 @@ Arrow; a failure raises `OperationError` with its code, message and hint (see
 [the api README](../api/README.md)). `s.run("sessions.list")` does the same by name, and
 `s.dispatch("sessions.list")` returns the call's `ExecutionResult` without raising, and
 `s.read("sessions.list")` does it with recording off, for a read that is no work of yours (the
-console's page loads and polls: only an operation that says it changes nothing, else `NOT_A_READ`). The
-tenant commands have no facade: they run without a tenant, from a terminal (`toft tenant list`) or
-the console. A session reaches its own tenant's settings by name:
+console's page loads and polls: only an operation that says it changes nothing, else `NOT_A_READ`). Of
+the tenant commands `s.tenant` has `promote` alone: the others run without a tenant, from a terminal
+(`toft tenant list`) or the console. A session reaches its own tenant's settings by name:
 `s.run("tenant.settings", name="acme")`.
 
 From a terminal, `toft sessions list` shows the open sessions. A CLI command runs in a

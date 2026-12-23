@@ -1,0 +1,38 @@
+"""A document's links in a copy for personal."""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from toft.tenants.links import Unlinked, unlinked
+
+
+@pytest.mark.parametrize(
+    ("text", "wanted"),
+    [
+        ("no link", Unlinked("no link")),
+        ("see [[Order rules]].", Unlinked("see Order rules.", links=1)),
+        ("[[a#Flow]] and [[query:b]]", Unlinked("a#Flow and query:b", links=2)),
+        ("[[personal:MERGE notes]]", Unlinked("[[MERGE notes]]")),
+        ("![[flow.png]] ![[personal:map.pdf]]", Unlinked("flow.png ![[map.pdf]]", shown=1)),
+        # apart in the text, one word in the copy: the scan has to read the copy
+        ("[[Con]]toso", Unlinked("Contoso", links=1)),
+        ("`[[ -f x ]]` [[y]]", Unlinked("`[[ -f x ]]` y", links=1)),
+        ("``a ` [[x]]`` [[y]]", Unlinked("``a ` [[x]]`` y", links=1)),
+        ("```sh\n[[ -f x ]]\n```\n[[y]]", Unlinked("```sh\n[[ -f x ]]\n```\ny", links=1)),
+        ("~~~\n[[x]]", Unlinked("~~~\n[[x]]")),
+        ("[[a\nb]] [[]] [x]", Unlinked("[[a\nb]] [[]] [x]")),
+        ("[[[x]]]", Unlinked("[x]", links=1)),
+    ],
+)
+def test_a_link_to_the_tenants_own_things_becomes_its_text(text, wanted):
+    assert unlinked(text) == wanted
+
+
+@pytest.mark.parametrize("part", ["`", "``` ", "```\n", "[[", "[[x", "![[", "``x`", "~~~\n[["])
+def test_a_text_made_to_be_slow_is_not(part):
+    begun = time.perf_counter()
+    unlinked(part * 100_000)
+    assert time.perf_counter() - begun < 5

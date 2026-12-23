@@ -346,12 +346,13 @@ def test_the_tenant_commands_are_a_managing_module():
         "tenant.settings": "S0",
         "tenant.set_promote_words": "S1",
         "tenant.undo_settings": "S1",
+        "tenant.promote": "S1",
     }
     assert all(h.__doc__.splitlines()[0].endswith(".") for h in ops.values())  # their help
 
 
-def test_the_tenant_commands_need_no_tenant(tenants, create):
-    assert not any(h.needs_tenant for h in MODULE.handlers)
+def test_the_tenant_commands_need_no_tenant_but_promote(tenants, create):
+    assert [h.name for h in MODULE.handlers if h.needs_tenant] == ["tenant.promote"]
     create("acme")
     assert ok(tenants.dispatch("tenant.archive", name="acme"))["status"] == "archived"
     assert ok(tenants.dispatch("tenant.unarchive", name="acme"))["status"] == "active"
@@ -369,8 +370,8 @@ OPERATIONS = {
 @pytest.mark.parametrize("archived", [False, True])
 @pytest.mark.parametrize("operation", OPERATIONS)
 def test_a_tenants_session_runs_no_tenant_command(create, operation, archived):
-    """The tenant commands are the only operations without a tenant context: a session in
-    acme may not show, archive or make another tenant, nor list them."""
+    """These run without a tenant context: a session in acme may not show, archive or make
+    another tenant, nor list them."""
     home = create("acme", "beta")
     with Dispatcher(TenantContext.at(home, "acme", archived=archived), {}, NullRunStore()) as d:
         d.register(MODULE)

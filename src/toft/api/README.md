@@ -21,8 +21,8 @@ plain output.
 `command_groups(ops, needs_tenant=None)` groups the Dispatcher's `operations()` by command
 group (the name before the dot), leaving out the hidden and child-only ones; a session makes
 one `Facade(group, ops, run)` per group whose operations run in a tenant
-(`needs_tenant=True`). The tenant commands need no tenant, so no facade has them: they are the
-CLI's and the console's (`toft tenant list`). A method:
+(`needs_tenant=True`). Of the tenant commands only `promote` does: the others need no tenant, so no
+facade has them and asking for one says where it runs, in a terminal (`toft tenant list`). A method:
 
 - has a real keyword-only signature: each public field of its params, with its type and
   default, so Jupyter's `?` and Tab show them, then `value` for an operation that needs one

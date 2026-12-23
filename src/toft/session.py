@@ -61,7 +61,7 @@ import os
 import re
 import sys
 import threading
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -231,11 +231,11 @@ def folder_mismatch(belongs_to: str, wanted: str, *, locked: bool) -> HandlerErr
 @dataclass(frozen=True)
 class SessionGroups:
     """The command groups a session reaches (`s.<group>`), each with its operations by name,
-    and `cli_only`: the groups only the CLI runs (the tenant commands, which need no tenant),
-    named so that asking a session for one says where it runs."""
+    and `cli_only`: the operations only the CLI runs (the tenant commands that need no tenant),
+    by group, named so that asking a session for one says where it runs."""
 
     reached: Mapping[str, Mapping[str, OperationInfo]]
-    cli_only: frozenset[str] = frozenset()
+    cli_only: Mapping[str, Collection[str]] = MappingProxyType({})
     # group -> its module, for those that wrap their facade (`ModuleSpec.facade`)
     wrapped: Mapping[str, ModuleSpec] = MappingProxyType({})
 
@@ -257,7 +257,7 @@ class SessionGroups:
                 f"Rename the `{taken[0]}.*` operations: these names are toft's own: "
                 f"{', '.join(sorted(own))}.",
             )
-        return cls(reached, frozenset(command_groups(ops, needs_tenant=False)), wrapped)
+        return cls(reached, command_groups(ops, needs_tenant=False), wrapped)
 
     def tables(self, operation: str) -> Mapping[str, Mapping[str, type]]:
         """The tables `operation`'s report holds (`Handler.tables`); none for one not here."""
@@ -442,10 +442,11 @@ class _Facades:
     def _made(self, name: str, groups: SessionGroups) -> Any:
         """The facade of group `name`, as its module wraps it, with the module's config."""
         ops, spec = groups.reached[name].values(), groups.wrapped.get(name)
+        cli_only = groups.cli_only.get(name, ())
         if spec is None or spec.facade is None:
-            return Facade(name, ops, self._run_method)
+            return Facade(name, ops, self._run_method, cli_only=cli_only)
         config = self._module_configs.get(name) or spec.config_cls()
-        return spec.facade(Facade(name, ops, self._run_method, config))
+        return spec.facade(Facade(name, ops, self._run_method, config, cli_only))
 
     def __dir__(self) -> list[str]:
         groups = self.__dict__.get("_groups")

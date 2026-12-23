@@ -104,7 +104,6 @@ class Show(QueryHandler):
     name = "query.show"
     params_cls = ShowParams
     history_keys = ("name", "engine", "rev", "latest", "sha256")
-    reads_only = True
 
     def on_handle(self, request: Request[ShowParams]) -> Outcome:
         p, saved = request.params, self.saved

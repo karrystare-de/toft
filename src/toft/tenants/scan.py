@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
-from collections.abc import Iterable, Iterator, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -40,17 +41,20 @@ class FindingKind(StrEnum):
 
 @dataclass(frozen=True)
 class Text:
-    """A text to scan; `code`: in a language where a bare word is a variable."""
+    """A text to scan; `code`: in a language where a bare word is a variable. `own` gives the
+    places of it, in order, that toft wrote and nobody can change: what is in one is no finding,
+    but for a credential."""
 
     text: str
     code: bool = False
+    own: Callable[[str], Iterable[Place]] | None = None
 
 
 @dataclass(frozen=True)
 class Finding:
     """Something that gives the tenant away. `start` and `end` are its place in the text as
-    covered; `matched` is what stands there, or a credential's kind. `first` to `last` is the
-    whole word around it."""
+    covered; `matched` is what stands there, or a credential's kind, and `shown` always what
+    stands there. `first` to `last` is the whole word around it."""
 
     kind: FindingKind
     line: int
@@ -61,6 +65,10 @@ class Finding:
     last: int = 0
     around: str | None = None
 
+    @property
+    def shown(self) -> str:
+        return cover(self.matched) if self.kind is FindingKind.CREDENTIAL else self.matched
+
     def __post_init__(self) -> None:
         if not self.last:  # nothing around it
             object.__setattr__(self, "first", self.start)
@@ -69,12 +77,16 @@ class Finding:
 
 @dataclass(frozen=True)
 class Scanned:
-    """A text with its credentials covered, what is in it, in order, and how much that is: of
-    more than `MOST_FINDINGS`, the first."""
+    """A text with its credentials covered, what is in it, in order (of more than
+    `MOST_FINDINGS`, the first), and how much there is of each kind."""
 
     text: str
     findings: tuple[Finding, ...]
-    count: int
+    counts: Mapping[FindingKind, int]
+
+    @property
+    def count(self) -> int:
+        return sum(self.counts.values())
 
 
 MOST_FINDINGS = 1000  # of one text: nobody reads more, and the first ones have to go anyway
@@ -110,15 +122,16 @@ class Scanner:
         covers = [*known]
         covers += [Credential(*m.span(), Kind(m[1])) for m in _COVER.finditer(given.text)]
         text, taken, kinds = _covered(given.text, covers)
+        own = list(given.own(text)) if given.own is not None else []
         for kind, places in self._looked(text, given.code):
-            taken = _with(taken, kind, places)
+            taken = _with(taken, kind, _outside(places, own))
         starts = [0, *(m.end() for m in _BREAK.finditer(text))]
         covered = iter(kinds)
         found = [
             _finding(text, starts, one, next(covered) if one[2] is FindingKind.CREDENTIAL else None)
             for one in taken[:MOST_FINDINGS]
         ]
-        return Scanned(text, tuple(found), len(taken))
+        return Scanned(text, tuple(found), Counter(kind for _, _, kind in taken))
 
     def _looked(self, text: str, code: bool) -> Iterator[tuple[FindingKind, list[Place]]]:
         """Everything but credentials, what is most telling first."""
@@ -165,18 +178,40 @@ def _finding(text: str, starts: Sequence[int], one: _Taken, credential: Kind | N
 type _Taken = tuple[int, int, FindingKind]
 
 
+# what may stand in a credential's place: no scan finds it, wherever a credential may be
+STAND_IN = "<from the vault>"
+
+
+def cover(kind: str) -> str:
+    """What stands where a credential was."""
+    return f"‹{kind}, covered›"
+
+
 def _covered(text: str, known: Sequence[Credential]) -> tuple[str, list[_Taken], list[Kind]]:
     """`text` with each credential covered, where the covers are in it, and of what kinds."""
     places, taken, kinds, grown = [], [], [], 0
     for one in apart(known):
         breaks = "".join(_BREAK.findall(text, one.start, one.end))
-        cover = f"‹{one.kind}, covered›"
-        places.append((one.start, one.end, cover + breaks))
+        covered = cover(one.kind)
+        places.append((one.start, one.end, covered + breaks))
         start = one.start + grown
-        taken.append((start, start + len(cover), FindingKind.CREDENTIAL))
+        taken.append((start, start + len(covered), FindingKind.CREDENTIAL))
         kinds.append(one.kind)
-        grown += len(cover) + len(breaks) - (one.end - one.start)
+        grown += len(covered) + len(breaks) - (one.end - one.start)
     return Rewritten.of(text, places).text, taken, kinds
+
+
+def _outside(places: list[Place], own: Sequence[Place]) -> list[Place]:
+    """Those of `places` that no one of `own`, which are in order and apart, holds whole."""
+    if not own:
+        return places
+    starts = [start for start, _ in own]
+
+    def held(place: Place) -> bool:
+        n = bisect_right(starts, place[0]) - 1
+        return n >= 0 and place[1] <= own[n][1]
+
+    return [place for place in places if not held(place)]
 
 
 def _with(taken: list[_Taken], kind: FindingKind, places: Iterable[Place]) -> list[_Taken]:

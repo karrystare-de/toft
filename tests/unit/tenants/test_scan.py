@@ -11,7 +11,7 @@ import unicodedata
 
 import pytest
 
-from toft.tenants.scan import FindingKind, Scanner, Text
+from toft.tenants.scan import STAND_IN, FindingKind, Scanner, Text
 
 # the same in every process of a run, which name a test by its values
 CHANCE = random.Random(95)
@@ -289,3 +289,22 @@ def test_a_hostile_text_takes_no_longer_than_its_length(unit: str) -> None:
     start = time.perf_counter()
     scan(unit * (100_000 // len(unit)), "ab cd", own=("ab",))
     assert time.perf_counter() - start < 15  # squared, it would be minutes
+
+
+def test_what_toft_wrote_is_passed_by_and_what_stands_beside_it_is_not() -> None:
+    text = '"table": "table of table_1"'
+    own = Text(text, own=lambda text: [(1, 6)])
+    found = Scanner([], ["table"]).scan([own])[0].findings
+    assert [(f.start, f.around) for f in found] == [(10, None), (19, "table_1")]
+
+
+@pytest.mark.parametrize("code", [False, True])
+@pytest.mark.parametrize(
+    "where",
+    ["{}", "password: {}", "db_password = '{}'", "PWD={};Server=x", "postgresql://u:{}@db/x",
+     "Authorization: Basic {}", "scott/{}@orcl", 'IDENTIFIED BY "{}"', "--password {}",
+     "curl -u me:{}", "x-api-key: {}"],
+)  # fmt: skip
+def test_what_stands_in_for_a_credential_is_never_one(where: str, code: bool) -> None:
+    text = where.format(STAND_IN)
+    assert Scanner(["acme"], []).scan([Text(text, code)])[0].findings == ()

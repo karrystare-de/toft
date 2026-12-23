@@ -1,0 +1,788 @@
+"""Promote (`tenant.promote`): copies of what the owner wrote in a tenant, in personal, once a
+scan finds nothing of the tenant's in them. Two real sessions, a home each test makes."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import zlib
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from toft.cli.main import main
+from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.tenant import toft_home
+from toft.session import Session
+from toft.storage import projects
+from toft.tenants import promote as promoting
+from toft.tenants.scan import STAND_IN
+from toft.testing import act_before, inline_session, ok, tenant_command
+from toft.testing import failed as failed_with
+
+TENANT, DISPLAY = "kestrelco", "Kestrel & Co"
+# made up here: none of them was ever a real one
+PASSWORD = "Vq9" + "-tern-" + "Lx27"
+TOKEN = "ghp_" + "Ab3dE6gH9jK2mN5pQ8rS1tU4vW7xY0zA3bC6"
+
+
+@pytest.fixture
+def s(monkeypatch) -> Iterator[Session]:
+    """A session in the tenant, which has a display name and words."""
+    monkeypatch.setattr(projects, "find_uv", lambda: "uv")
+    tenant_command("tenant.create", name=TENANT, display_name=DISPLAY)
+    tenant_command("tenant.set_promote_words", name=TENANT, words=["Halden Mills", "ZX-20417"])
+    with inline_session(TENANT) as session:
+        yield session
+
+
+@pytest.fixture
+def personal(s) -> Iterator[Session]:
+    with inline_session("personal") as session:
+        yield session
+
+
+def note(s: Session, title: str = "Order rules", text: str = "# Rules\n", **more: Any) -> str:
+    return ok(s.dispatch("docs.new", title=title, text=text, **more)).report["id"]
+
+
+def query(s: Session, name: str = "orders", sql: str = "SELECT 1", **more: Any) -> str:
+    return ok(s.dispatch("query.save", name=name, sql=sql, engine="sqlite", **more)).report["id"]
+
+
+def pipeline(s: Session, name: str = "daily", **step: Any) -> str:
+    steps = [{"op": "lake", "args": {"table": "raw.orders"}}, *([step] if step else [])]
+    document = {"schema_version": 1, "name": name, "steps": steps}
+    return ok(s.dispatch("pipeline.save", document=document)).report["id"]
+
+
+def project(s: Session, scope: str = "work/fx", level: str = TENANT, **files: str) -> Path:
+    """A project with `files` committed too, by its owner."""
+    ok(s.dispatch("storage.create", scope=scope, kind="project"))
+    root = toft_home() / "tenants" / level / "files" / scope
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8", newline="\n")
+    if files:
+        git(root, "add", "--all")
+        git(root, "commit", "-q", "-m", f"{DISPLAY}: the first load")
+    return root
+
+
+def git(root: Path, *args: str) -> str:
+    who = ("-c", "user.name=Ann Lee", "-c", "user.email=ann@kestrelco.test")
+    done = subprocess.run(
+        ["git", "-C", str(root), *who, "-c", "commit.gpgsign=false", *args],
+        check=True, capture_output=True, text=True, encoding="utf-8",
+    )  # fmt: skip
+    return done.stdout
+
+
+def promote(s: Session, *items: str, **params: Any) -> ExecutionResult:
+    return s.dispatch("tenant.promote", items=list(items), **params)
+
+
+def looked(s: Session, *items: str, **params: Any) -> dict[str, Any]:
+    """What a dry run says, each copy by its original's id."""
+    return dict(ok(promote(s, *items, texts=True, **params)).report)
+
+
+def one_copy(s: Session, item: str, **params: Any) -> dict[str, Any]:
+    (copy,) = looked(s, item, **params)["copies"].values()
+    return copy
+
+
+def found(report: dict[str, Any]) -> list[tuple[str, int, str, str]]:
+    return [(f["part"], f["line"], f["kind"], f["matched"]) for f in report["findings"]]
+
+
+def failed(result: ExecutionResult) -> Issue:
+    """The one error of a call that failed, whatever its code."""
+    return failed_with(result, result.errors[0].code if result.errors else "")
+
+
+def names(s: Session) -> list[tuple[str, str]]:
+    """Every artifact of the session's own level."""
+    level = "tenant" if TENANT in repr(s) else "personal"
+    lines = ok(s.dispatch("artifacts.find", status="all", level=level, limit=1000)).report
+    return sorted((a["type"], a["name"]) for a in lines["artifacts"])
+
+
+# -- what qualifies -----------------------------------------------------------------------------
+
+
+def test_each_kind_of_thing_the_owner_writes_is_copied(s, personal):
+    note(s, "Order rules", "# Rules\n\nOne line each.\n", kind="design", tags=["sales/daily"],
+         description="How orders are kept")  # fmt: skip
+    ok(s.dispatch("docs.set_fields", doc="Order rules", fields={"stage": "building"}))
+    query(s, "orders", "SELECT :day", description="What came in")
+    pipeline(s, "daily", op="filter", inputs=["s1"], args={"expr": "amount > 1"})
+    call = {"operation": "storage.show", "params": {"scope": "raw", "size": True}}
+    ok(s.dispatch("runs.preset_save", name="sizes", description="How large", **call))
+    project(s, "work/fx", **{"src/fx/rates.py": "RATE = 2\n"})
+
+    items = ["document:Order rules", "query:orders", "pipeline:daily", "preset:sizes",
+             "project:work/fx"]  # fmt: skip
+    done = ok(promote(s, *items, confirm=True))
+    assert (done.report["copied"], done.report["open"]) == (5, 0)
+
+    shown = ok(personal.dispatch("docs.show", doc="Order rules")).report
+    assert (shown["text"], shown["kind"]) == ("# Rules\n\nOne line each.\n", "design")
+    assert (shown["tags"], shown["description"]) == (["sales/daily"], "How orders are kept")
+    assert shown["fields"] == {"stage": "building"}
+    shown = ok(personal.dispatch("query.show", name="orders")).report
+    assert (shown["sql"], shown["engine"], shown["description"]) == (
+        "SELECT :day", "sqlite", "What came in",
+    )  # fmt: skip
+    copied = ok(personal.dispatch("pipeline.load", name="daily")).report["document"]
+    assert copied == ok(s.dispatch("pipeline.load", name="daily")).report["document"]
+    shown = ok(personal.dispatch("runs.preset_show", name="sizes")).report
+    assert (shown["operation"], shown["params"]) == (call["operation"], call["params"])
+    folder = toft_home() / "tenants/personal/files/work/fx"
+    assert (folder / "src/fx/rates.py").read_text("utf-8") == "RATE = 2\n"
+    ids = {t["id"] for t in done.report["things"]} | {t["copy"] for t in done.report["things"]}
+    assert len(ids) == 10  # each copy has an id of its own
+
+
+@pytest.mark.parametrize(
+    ("item", "says"),
+    [
+        ("raw", "a folder of files"),
+        ("scope:raw", "a folder of files"),
+        ("raw:rows.csv", "a file in a scope"),
+        ("work/fx:inputs/a.csv", "a file in a scope"),
+        ("sales", "a lake"),
+        ("lake_table:sales.orders", "a lake table"),
+        ("table:sales.orders", "a lake table"),
+        ("{run}", "a run"),
+        ("{scope}", "a folder of files"),
+        ("profile:shop", "a profile"),
+    ],
+)
+def test_data_and_runs_are_refused_with_what_qualifies(s, item, says):
+    made = ok(s.dispatch("storage.create", scope="raw", kind="folder"))
+    ok(s.dispatch("storage.create", scope="sales", kind="lake", alias="sales"))
+    project(s, "work/fx")
+    error = failed(promote(s, item.format(run=made.run_id, scope=made.report["id"])))
+    assert error.code == "NOT_PROMOTED" and says in error.message
+    assert "document:TITLE" in error.hint and "project:SCOPE" in error.hint
+
+
+def test_what_is_not_there_or_not_clear_is_refused_and_not_repeated(s):
+    note(s, "orders")
+    query(s, "orders")
+    error = failed(promote(s, "query:orders", f"query:{PASSWORD}"))
+    assert error.code == "PROMOTE_NOT_FOUND" and "item 2" in error.message
+    assert PASSWORD not in f"{error.message} {error.hint}"
+    error = failed(promote(s, "orders"))
+    assert error.code == "PROMOTE_AMBIGUOUS" and "document:, query:" in error.hint
+    assert failed(promote(s)).code == "INVALID_PARAMS"
+    assert failed(promote(s, "personal:orders")).code == "NOT_PROMOTED"
+
+
+def test_an_archived_thing_is_not_promoted(s):
+    id_ = query(s)
+    ok(s.dispatch("artifacts.set_status", id=id_, status="archived"))
+    error = failed(promote(s, "query:orders"))
+    assert error.code == "NOT_PROMOTED" and f"set_status {id_} active" in error.hint
+
+
+def test_a_thing_is_named_by_its_id_or_in_any_case_and_once(s):
+    id_ = note(s, "ADR: Order rules")
+    for item in (id_, id_.lower(), "adr: order rules", "document:ADR: Order rules"):
+        (thing,) = looked(s, item, "document:ADR: Order rules")["things"]
+        assert thing["id"] == id_
+
+
+# -- the scan -----------------------------------------------------------------------------------
+
+
+def test_every_part_of_a_thing_is_looked_through(s):
+    """The title, the text, the tags, the description, a file's name and what is in it."""
+    note(s, "Kick-off with Halden Mills", "# x\nAsk zx-20417.\n", tags=["halden_mills/x"],
+         description="From ann@orders.internal")  # fmt: skip
+    query(s, "kestrelco_orders", "-- from db7.orders.internal\nSELECT 1")
+    pipeline(s, "daily", op="filter", inputs=["s1"], args={"expr": "owner == 'HaldenMills'"})
+    params = {"scope": "raw/zx-20417"}
+    ok(s.dispatch("runs.preset_save", name="sizes", operation="storage.show", params=params))
+    project(s, "work/fx", **{"src/haldenmills/a.py": "HOST = '10.20.30.9'\n"})
+    report = looked(s, "document:Kick-off with Halden Mills", "query:kestrelco_orders", "daily",
+                    "sizes", "project:work/fx")  # fmt: skip
+    assert found(report) == [
+        ("text", 2, "word", "zx-20417"),
+        ("about", 1, "word", "halden_mills"),
+        ("about", 2, "email", "ann@orders.internal"),
+        ("SQL", 1, "host", "db7.orders.internal"),
+        ("steps", 21, "word", "HaldenMills"),
+        ("params", 2, "word", "zx-20417"),
+        ("src/haldenmills/a.py", 1, "ip", "10.20.30.9"),
+        ("file names", 17, "word", "haldenmills"),
+    ]
+    named = {c["original"]: c["name_problem"] for c in report["copies"].values()}
+    assert "“Halden Mills”" in named["Kick-off with Halden Mills"]
+    assert "the tenant's name" in named["kestrelco_orders"]
+    assert report["open"] == 10
+    assert report["found"] == "1 email address, 1 IP address, 1 hostname, 5 words of the list"
+
+
+def test_what_toft_wrote_is_no_finding(s):
+    """A tenant may be called as a field of a pipeline: nobody can change that one."""
+    tenant_command("tenant.set_promote_words", name=TENANT, words=["lake", "table", "scope"])
+    pipeline(s, "daily", op="sql", inputs=["s1"], args={"query": "select 1 as table"})
+    params = {"scope": "raw"}
+    ok(s.dispatch("runs.preset_save", name="sizes", operation="storage.show", params=params))
+    report = looked(s, "daily", "sizes")
+    assert [(f["part"], f["matched"], f["around"]) for f in report["findings"]] == [
+        ("steps", "table", None)
+    ]
+
+
+def test_a_new_project_as_toft_makes_it_is_clean(s):
+    project(s)
+    report = looked(s, "project:work/fx")
+    assert (found(report), report["open"]) == ([], 0)
+
+
+def test_the_latest_version_is_copied_never_a_draft_or_an_older_one(s, personal):
+    id_ = note(s, text="one Halden Mills\n")
+    edit = ok(s.dispatch("docs.show", doc=id_)).report["edit"]
+    done = ok(s.dispatch("docs.save", doc=id_, text="two\n", base=edit)).report
+    ok(s.dispatch("docs.draft", id=id_, text=f"three {PASSWORD}\n", base=done["edit"]))
+    copy = one_copy(s, id_)
+    assert (copy["parts"]["text"], copy["count"]) == ("two\n", 0)
+    assert "version 2 is not saved" in " ".join(copy["notes"])
+    ok(promote(s, id_, confirm=True))
+    assert ok(personal.dispatch("docs.show", doc="Order rules")).report["text"] == "two\n"
+
+
+# -- a dry run, and what keeps it one -----------------------------------------------------------
+
+
+def test_without_confirm_it_lists_everything_and_copies_nothing(s, personal):
+    note(s, text="# x\nAsk Halden Mills.\n")
+    query(s)
+    before = names(personal)
+    report = dict(ok(promote(s, "document:Order rules", "query:orders")).report)
+    assert [(t["thing"], t["to"], t["findings"], t["copy"]) for t in report["things"]] == [
+        ("document:Order rules", "Order rules", 1, None),
+        ("query:orders", "orders", 0, None),
+    ]
+    assert found(report) == [("text", 2, "word", "Halden Mills")]
+    assert (report["open"], report["copied"]) == (1, 0) and "copies" not in report
+    assert names(personal) == before
+    assert not [r for r in runs(personal) if r["operation"].startswith("docs")]
+
+
+def test_while_a_finding_is_open_confirm_copies_nothing_at_all(s, personal):
+    note(s, text="Ask Halden Mills.\n")
+    query(s)
+    before = names(personal)
+    result = promote(s, "query:orders", "document:Order rules", confirm=True)
+    error = failed(result)
+    assert error.code == "PROMOTE_FINDINGS_OPEN" and "1 finding in 1 of 2 things" in error.message
+    assert "Edit the copy, or drop the thing" in error.hint and "--replace" in error.hint
+    assert found(dict(result.report)) == [("text", 1, "word", "Halden Mills")]
+    assert names(personal) == before
+
+
+# -- the owner's changes ------------------------------------------------------------------------
+
+
+def test_a_copy_can_be_edited_until_nothing_is_found_and_the_original_stays(s, personal):
+    id_ = note(s, "Halden Mills rules", "Ask Halden Mills.\n", description="For Halden Mills")
+    change = {"name": "Rules", "parts": {"text": "Ask them, ZX-20417.\n", "about": "For all"}}
+    copy = one_copy(s, id_, copies={id_: change})
+    assert (copy["count"], copy["name_problem"]) == (1, None)
+    change["parts"]["text"] = "Ask them.\n"
+    ok(promote(s, id_, copies={id_: change}, confirm=True))
+    shown = ok(personal.dispatch("docs.show", doc="Rules")).report
+    assert (shown["text"], shown["description"]) == ("Ask them.\n", "For all")
+    original = ok(s.dispatch("docs.show", doc=id_)).report
+    assert (original["title"], original["text"]) == ("Halden Mills rules", "Ask Halden Mills.\n")
+
+
+def test_a_terminal_changes_them_by_rename_and_replace(s, personal):
+    note(s, "Halden Mills rules", "Ask Halden Mills, or HALDEN_MILLS.\n")
+    query(s, "orders", "-- Halden Mills\nSELECT 1")
+    what = {
+        "rename": {"query:orders": "orders_by_day"},
+        "replace": {"Halden Mills": "the shop", "HALDEN_MILLS": "them"},
+    }
+    ok(promote(s, "Halden Mills rules", "query:orders", confirm=True, **what))
+    shown = ok(personal.dispatch("docs.show", doc="the shop rules")).report
+    assert shown["text"] == "Ask the shop, or them.\n"
+    assert (
+        ok(personal.dispatch("query.show", name="orders_by_day"))
+        .report["sql"]
+        .startswith("-- the shop\n")
+    )
+
+
+def test_a_thing_can_be_left_out_and_still_tells_of_a_credential(s, personal):
+    """A password in a sentence is only known for one because another thing says so."""
+    query(s, "orders", f"-- password = '{PASSWORD}'\nSELECT 1".replace("password", "db_password"))
+    id_ = note(s, text=f"Try {PASSWORD} first.\n")
+    left = {"query:orders": {"leave_out": True}}
+    report = looked(s, "query:orders", id_, copies=left)
+    assert [f["kind"] for f in report["findings"]] == ["credential"]
+    assert [t["thing"] for t in report["things"]] == ["document:Order rules"]
+    fixed = {**left, id_: {"parts": {"text": "Try it first.\n"}}}
+    assert ok(promote(s, "query:orders", id_, copies=fixed, confirm=True)).report["copied"] == 1
+    assert ("query", "orders") not in names(personal)
+    nothing = promote(s, "query:orders", copies=left, confirm=True)
+    assert failed(nothing).code == "NOTHING_TO_PROMOTE"
+
+
+def test_changes_that_fit_nothing_are_refused(s):
+    query(s)
+    for changes in (
+        {"rename": {"query:other": "x"}},
+        {"copies": {"query:other": {}}},
+        {"copies": {"query:orders": {"title": "x"}}},
+        {"copies": {"query:orders": {"parts": {"SQL": 1}}}},
+        {"copies": {"query:orders": {"parts": {"text": "x"}}}},
+        {"copies": {"query:orders": "x"}},
+        {"copies": {"query:orders": {"leave_out": "yes"}}},
+    ):
+        error = failed(promote(s, "query:orders", **changes))
+        assert error.code == "INVALID_PARAMS" and "entry 1" in error.message, changes
+
+
+@pytest.mark.parametrize(
+    ("item", "part", "text", "says"),
+    [
+        ("pipeline:daily", "steps", "{", "no JSON any more, at line 1"),
+        ("pipeline:daily", "steps", "[]", "no JSON object"),
+        ("preset:sizes", "params", "{'a': 1}", "no JSON any more"),
+        ("project:work/fx", "file names", "a.py\n", "have to be"),
+        ("project:work/fx", "about", "tags: a\u200bb", "does not show"),
+    ],
+)
+def test_an_edit_that_makes_no_copy_is_told_and_nothing_is_copied(s, item, part, text, says):
+    pipeline(s)
+    ok(s.dispatch("runs.preset_save", name="sizes", operation="storage.show",
+                  params={"scope": "raw"}))  # fmt: skip
+    ok(s.dispatch("storage.create", scope="work/fx", kind="project", purpose="Rates"))
+    changed = {item: {"parts": {part: text}}}
+    copy = one_copy(s, item, copies=changed)
+    assert says in copy["problem"]
+    error = failed(promote(s, item, copies=changed, confirm=True))
+    assert error.code == "PROMOTE_FINDINGS_OPEN" and "1 copy that can't be made" in error.message
+
+
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        (lambda paths: ["/".join(["..", *paths[0].split("/")]), *paths[1:]], "`.` or `..`"),
+        (lambda paths: [paths[1], *paths[1:]], "name one file"),
+        (lambda paths: [f"{paths[1]}/x", *paths[1:]], "is where a folder is"),
+        (lambda paths: [".git/config", *paths[1:]], "`.git` folder"),
+        (lambda paths: ["aux.py", *paths[1:]], "reserved name"),
+    ],
+)
+def test_a_file_can_be_renamed_to_a_name_that_every_machine_takes(s, change, says):
+    project(s)
+    paths = one_copy(s, "project:work/fx")["parts"]["file names"].splitlines()
+    changed = "\n".join(change(paths))
+    copy = one_copy(s, "project:work/fx", copies={"project:work/fx": {
+        "parts": {"file names": changed}
+    }})  # fmt: skip
+    assert says in copy["problem"]
+
+
+# -- names in personal --------------------------------------------------------------------------
+
+
+def test_a_name_personal_has_is_refused_until_the_copy_has_another(s, personal):
+    query(personal, "orders", "SELECT 2")
+    note(personal, "order RULES")
+    ok(personal.dispatch("storage.create", scope="work", kind="folder"))
+    query(s)
+    note(s, "Order Rules")
+    project(s, "work/fx")
+    items = ("query:orders", "document:Order Rules", "project:work/fx")
+    problems = [c["name_problem"] for c in looked(s, *items)["copies"].values()]
+    assert "Personal has a query of this name" in problems[0]
+    assert "Personal has a document of this name" in problems[1]
+    assert "none lies inside another" in problems[2]
+    error = failed(promote(s, *items, confirm=True))
+    assert error.code == "PROMOTE_FINDINGS_OPEN" and "3 names to change" in error.message
+    other = {"query:orders": "orders_2", "document:Order Rules": "Mine", "project:work/fx": "fx"}
+    assert ok(promote(s, *items, rename=other, confirm=True)).report["copied"] == 3
+    assert ok(personal.dispatch("query.show", name="orders")).report["sql"] == "SELECT 2"
+
+
+@pytest.mark.parametrize(
+    ("item", "name", "says"),
+    [
+        ("query:orders", "", "needs a name"),
+        ("query:orders", "Orders By Day", "lower-case letters"),
+        ("query:orders", "orders_haldenmills", "word of the list"),
+        ("query:orders", "customers", "Two of what you picked"),
+        ("document:Order rules", "a\nb", "one line"),
+        ("document:Order rules", f"password: {PASSWORD}", "holds a password"),
+        ("project:work/fx", "work//fx", "work/fx"),
+    ],
+)
+def test_a_name_that_can_not_be_is_told(s, item, name, says):
+    query(s)
+    query(s, "customers")
+    note(s)
+    project(s)
+    report = looked(s, item, "query:customers", rename={item: name})
+    first = next(iter(report["copies"].values()))
+    assert says in first["name_problem"], first["name_problem"]
+    assert PASSWORD not in json.dumps(report)
+
+
+# -- what stays behind --------------------------------------------------------------------------
+
+
+def test_the_dry_run_says_what_a_copy_names_and_does_not_bring(s, personal):
+    note(s, text="See [[Kick-off]], [[personal:MERGE notes]] and ![[flow.png]].\n")
+    query(s)
+    query(s, "customers")
+    query(personal, "customers")
+    pipeline(s)
+    for name, profile in (("orders", "shop"), ("customers", "shop")):
+        params = {"name": name, "profile": profile}
+        ok(s.dispatch("runs.preset_save", name=f"get_{name}", operation="query.fetch_all",
+                      params=params))  # fmt: skip
+    report = looked(s, "document:Order rules", "query:orders", "pipeline:daily",
+                    "preset:get_orders", "preset:get_customers")  # fmt: skip
+    said = {c["original"]: " ".join(c["notes"]) for c in report["copies"].values()}
+    assert "1 link to the tenant's own things becomes plain text" in said["Order rules"]
+    assert "It shows 1 thing of the tenant's" in said["Order rules"]
+    first = next(iter(report["copies"].values()))
+    assert first["parts"]["text"] == "See Kick-off, [[MERGE notes]] and flow.png.\n"
+    assert "lake table raw.orders, which stays. Personal has none" in said["daily"]
+    assert "query orders, which comes along" in said["get_orders"]
+    assert "Profiles never go along" in said["get_orders"]
+    assert "query customers, which stays. Personal has one" in said["get_customers"]
+    assert "daily: It names the lake table raw.orders" in report["notes"]
+
+
+def test_a_project_goes_without_its_history_its_data_and_its_notebooks_outputs(s, personal):
+    book = {
+        "cells": [
+            {"cell_type": "code", "execution_count": 3, "metadata": {}, "source": ["1 + 1"],
+             "outputs": [{"output_type": "stream", "name": "stdout", "text": ["Halden Mills"]}]},
+        ],
+        "metadata": {"widgets": {"x": "Halden Mills"}}, "nbformat": 4, "nbformat_minor": 5,
+    }  # fmt: skip
+    root = project(s, **{"notebooks/a.ipynb": json.dumps(book), "old.txt": "Halden Mills"})
+    git(root, "rm", "-q", "old.txt")
+    git(root, "commit", "-q", "-m", "gone")
+    (root / "inputs/orders.csv").write_text("Halden Mills", encoding="utf-8")
+    (root / "later.py").write_text("x = 1\n", encoding="utf-8")
+    copy = one_copy(s, "project:work/fx")
+    assert copy["count"] == 0
+    said = " ".join(copy["notes"])
+    assert "git history stays" in said and "1 file has changes that are not committed" in said
+    assert "What 1 notebook put out stays" in said
+    ok(promote(s, "project:work/fx", confirm=True))
+    made = toft_home() / "tenants/personal/files/work/fx"
+    assert git(made, "log", "--all", "--format=%an %s").splitlines() == ["toft First commit"]
+    cell = json.loads((made / "notebooks/a.ipynb").read_text("utf-8"))["cells"][0]
+    assert (cell["outputs"], cell["execution_count"], cell["source"]) == ([], None, ["1 + 1"])
+    assert not (made / "later.py").exists() and not (made / "inputs/orders.csv").exists()
+
+
+# -- no trace -----------------------------------------------------------------------------------
+
+
+def test_personal_keeps_no_trace_of_the_tenant(s, personal):
+    note(s, "Order rules", "See [[Kick-off]].\n", tags=["sales"], description="Rules")
+    query(s, "orders", "SELECT 1", description="What came in")
+    pipeline(s)
+    ok(s.dispatch("runs.preset_save", name="sizes", operation="storage.show",
+                  params={"scope": "raw"}))  # fmt: skip
+    project(s, **{"src/fx/a.py": "x = 1\n"})
+    items = ["document:Order rules", "query:orders", "pipeline:daily", "preset:sizes",
+             "project:work/fx"]  # fmt: skip
+    done = ok(promote(s, *items, confirm=True))
+    ids = {t["id"] for t in done.report["things"]} | {r["run_id"] for r in runs(s)}
+    ids |= {a["id"] for a in ok(s.dispatch("artifacts.find", status="all", limit=1000,
+                                           level="tenant")).report["artifacts"]}  # fmt: skip
+    ids.add(s.token)
+    assert len(ids) > 15
+    held = list(everything(toft_home() / "tenants/personal"))
+    assert len(held) > 60
+    for needle in (TENANT, "Kestrel", "Ann Lee", "ann@", *ids):
+        for spelled in (needle.casefold().encode(), needle.casefold().encode("utf-16-le")):
+            where = [name for name, data in held if spelled in data.lower()]
+            assert where == [], needle
+
+
+def everything(folder: Path) -> Iterator[tuple[str, bytes]]:
+    """Each file of a level as its bytes, with its name; a git object as what it holds."""
+    for path in folder.rglob("*"):
+        name = path.relative_to(folder).as_posix()
+        if not path.is_file():
+            yield name, name.encode()
+            continue
+        try:
+            data = path.read_bytes()
+        except PermissionError:  # a session's lock, which its holder alone reads
+            assert path.suffix == ".lock"
+            data = b""
+        if "/.git/objects/" in name and "/pack/" not in name and "/info/" not in name:
+            data = zlib.decompress(data)
+        yield name, name.encode() + b"\n" + data
+
+
+# -- history ------------------------------------------------------------------------------------
+
+
+def runs(s: Session) -> list[dict[str, Any]]:
+    return list(ok(s.dispatch("runs.list", all=True, limit=1000)).report["runs"])
+
+
+def test_the_tenants_history_has_the_promote_and_personals_only_the_copies(s, personal):
+    note(s, text="Halden Mills\n")
+    query(s)
+    ok(promote(s, "query:orders", "document:Order rules"))
+    done = ok(promote(s, "query:orders", confirm=True))
+    kept = [r for r in runs(s) if r["operation"] == "tenant.promote"]
+    assert len(kept) == 2
+    shown = ok(s.dispatch("runs.show", run_id=done.run_id)).report
+    assert shown["result"]["report"] == {
+        "picked": "1 query", "found": "nothing", "open": 0, "copied": 1,
+    }  # fmt: skip
+    (child,) = [c for c in shown["children"] if c["operation"] == "query.save"]
+    assert child["level"] == "personal"
+    assert ("query.show", "orders") in [(c["operation"], c["about"]) for c in shown["children"]]
+    theirs = [r["operation"] for r in runs(personal)]
+    assert "query.save" in theirs and not [o for o in theirs if o.startswith("tenant")]
+
+
+def test_a_credential_is_found_and_appears_in_no_result_run_or_log(s, personal, caplog):
+    texts = [
+        f"db_password = '{PASSWORD}'\n",
+        f"postgresql://reader:{PASSWORD}@db7.orders.internal/x\n",
+        f"Authorization: Bearer {TOKEN}\n",
+    ]
+    ids = [note(s, f"note {n}", text) for n, text in enumerate(texts)]
+    project(s, **{"a.ipynb": json.dumps({"cells": [
+        {"cell_type": "code", "metadata": {}, "source": [f'pw = "{PASSWORD}"\n'], "outputs": []}
+    ], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}), f"k-{TOKEN}.bin": "\0"})  # fmt: skip
+    items = [*ids, "project:work/fx"]
+    results = [
+        promote(s, *items),
+        promote(s, *items, texts=True),
+        promote(s, *items, confirm=True),
+        promote(s, *items, copies={ids[0]: {"parts": {"text": f"pw: {TOKEN}\n"}}}, texts=True),
+        promote(s, *items, rename={ids[0]: PASSWORD}, replace={PASSWORD: TOKEN}),
+        promote(s, PASSWORD, f"query:{TOKEN}"),
+        promote(s, ids[0], copies={TOKEN: {PASSWORD: 1}}),
+    ]
+    assert [f["matched"] for f in results[0].report["findings"] if f["kind"] == "credential"] == [
+        "‹password, covered›", "‹connection string, covered›", "‹access token, covered›",
+        "‹password, covered›",
+    ]  # fmt: skip
+    told = "".join(json.dumps(r.to_dict(), default=str) for r in results) + caplog.text
+    catalogs = [
+        data
+        for level in (TENANT, "personal")
+        for name, data in everything(toft_home() / "tenants" / level)
+        if "runs" in name or "/logs/" in name or level == "personal"
+    ]
+    for secret in (PASSWORD, TOKEN):
+        assert secret not in told
+        assert not [1 for data in catalogs if secret.encode() in data]
+
+
+# -- who may, and where -------------------------------------------------------------------------
+
+
+def test_it_runs_in_a_tenant_and_not_in_personal(personal):
+    error = failed(promote(personal, "query:orders"))
+    assert error.code == "PROMOTE_FROM_TENANT" and "toft --tenant NAME" in error.hint
+
+
+def test_an_archived_tenant_can_still_be_promoted_from(s, personal):
+    query(s)
+    tenant_command("tenant.archive", name=TENANT)
+    with inline_session(TENANT) as gone:
+        assert failed(gone.dispatch("query.save", name="x", sql="SELECT 1", engine="sqlite")).code
+        done = ok(promote(gone, "query:orders", confirm=True))
+        assert done.run_id in {r["run_id"] for r in runs(gone)}
+    assert ("query", "orders") in names(personal)
+
+
+def test_a_process_kept_to_one_tenant_reaches_no_personal(s, personal, monkeypatch):
+    query(s)
+    monkeypatch.setenv("TOFT_TENANT", TENANT)
+    ok(promote(s, "query:orders"))
+    error = failed(promote(s, "query:orders", confirm=True))
+    assert error.code == "TENANT_LOCKED"
+    assert ("query", "orders") not in names(personal)
+
+
+# -- what goes wrong half way -------------------------------------------------------------------
+
+
+def test_what_changed_since_the_dry_run_is_not_copied(s, personal):
+    id_ = note(s, text="one\n")
+    seen = one_copy(s, id_)["seen"]
+    kept = ok(s.dispatch("docs.show", doc=id_)).report["edit"]
+    ok(s.dispatch("docs.save", doc=id_, text="two\n", base=kept))
+    error = failed(promote(s, id_, copies={id_: {"seen": seen}}, confirm=True))
+    assert error.code == "PROMOTE_CHANGED"
+    assert ("document", "Order rules") not in names(personal)
+    copy = one_copy(s, id_, copies={id_: {"seen": seen, "parts": {"text": "mine\n"}}})
+    assert "changed after you did" in copy["notes"][0] and copy["parts"]["text"] == "mine\n"
+    ok(promote(s, id_, copies={id_: {"seen": copy["seen"]}}, confirm=True))
+
+
+def test_one_that_fails_stops_the_rest_and_the_same_again_makes_no_second_copy(
+    s, personal, monkeypatch
+):
+    from toft_query.handlers import Save
+
+    query(s, "a")
+    query(s, "b")
+    note(s, "c")
+    real, calls = Save.on_handle, []
+
+    def second_fails(self: Any, request: Any) -> Any:
+        calls.append(request.params.name)
+        if len(calls) == 2:
+            raise HandlerError(ErrorCategory.EXTERNAL, "DISK_FULL", "no room", "Make some.")
+        return real(self, request)
+
+    monkeypatch.setattr(Save, "on_handle", second_fails)
+    result = promote(s, "query:a", "query:b", "document:c", confirm=True)
+    assert result.status is Status.PARTIAL and result.report["copied"] == 1
+    assert (result.errors[0].code, calls) == ("DISK_FULL", ["a", "b"])
+    assert "1 of 3 copies made: number 2 failed" in result.errors[0].message
+    assert [bool(t["copy"]) for t in result.report["things"]] == [True, False, False]
+    again = failed(promote(s, "query:a", "query:b", "document:c", confirm=True))
+    assert again.code == "PROMOTE_FINDINGS_OPEN"
+    assert ok(promote(s, "query:b", "document:c", confirm=True)).report["copied"] == 2
+    assert [n for t, n in names(personal) if t in ("query", "document")] == ["c", "a", "b"]
+
+
+def test_a_name_taken_as_it_copies_adds_nothing_to_what_personal_has(s, personal, monkeypatch):
+    query(s, sql="SELECT 1")
+    from toft_query.handlers import Save
+
+    act_before(monkeypatch, Save, "on_handle", lambda: query(personal, sql="SELECT 2"))
+    result = promote(s, "query:orders", confirm=True)
+    assert failed(result).code == "QUERY_EXISTS"
+    shown = ok(personal.dispatch("query.show", name="orders")).report
+    assert (shown["sql"], shown["count"]) == ("SELECT 2", 1)
+
+
+def test_a_copy_whose_tags_fail_is_made_all_the_same_and_says_so(s, personal, monkeypatch):
+    from toft.artifacts.changes import Tag
+
+    id_ = query(s)
+    ok(s.dispatch("artifacts.tag", id=id_, tags=["daily"]))
+
+    def fails(self: Any, *args: Any) -> Any:
+        raise HandlerError(ErrorCategory.EXTERNAL, "DISK_FULL", "no room", "Make some.")
+
+    monkeypatch.setattr(Tag, "run", fails)
+    result = ok(promote(s, "query:orders", confirm=True))
+    assert [w.code for w in result.warnings] == ["COPY_NOT_WHOLE"]
+    assert ("query", "orders") in names(personal)
+
+
+def test_one_thing_that_can_not_be_read_stops_no_other(s):
+    query(s, "good")
+    query(s, "bad")
+    folder = toft_home() / "tenants" / TENANT / "files/query"
+    id_ = ok(s.dispatch("query.show", name="bad")).report["id"]
+    (folder / id_ / "1.sql").write_text("changed by hand", encoding="utf-8")
+    report = looked(s, "query:good", "query:bad")
+    copies = {c["original"]: c for c in report["copies"].values()}
+    assert copies["good"]["problem"] is None and "It can't be read" in copies["bad"]["problem"]
+    assert failed(promote(s, "query:good", "query:bad", confirm=True))
+    ok(promote(s, "query:good", confirm=True))
+
+
+def test_more_than_can_be_looked_through_is_refused(s, monkeypatch):
+    note(s, text="x" * 200)
+    monkeypatch.setattr(promoting, "MOST_TEXT", 100)
+    assert failed(promote(s, "document:Order rules")).code == "PROMOTE_TOO_MUCH"
+
+
+# -- what it warns of ---------------------------------------------------------------------------
+
+
+def test_a_tenant_with_no_words_or_a_very_short_name_is_warned_of(s):
+    tenant_command("tenant.set_promote_words", name=TENANT, words=[])
+    query(s)
+    assert [w.code for w in promote(s, "query:orders").warnings] == ["NO_PROMOTE_WORDS"]
+    with inline_session("ab") as short:
+        query(short, sql="-- ab, and absolutely\nSELECT 1")
+        result = promote(short, "query:orders")
+        assert [w.code for w in result.warnings] == ["NO_PROMOTE_WORDS", "SHORT_TENANT_NAME"]
+        assert found(dict(result.report)) == [("SQL", 1, "tenant", "ab")]
+
+
+# -- odd things -----------------------------------------------------------------------------
+
+
+def test_a_project_with_files_named_like_toft_s_own_parts_keeps_them(s, personal):
+    project(s, **{"about": "of the file\n", "file names": "x\n"})
+    note = {"project:work/fx": {"parts": {"about": "tags: a, b\nWhat it is for"}}}
+    error = failed(promote(s, "project:work/fx", copies=note))
+    assert error.code == "INVALID_PARAMS"  # it has no description: `about` is no part of it
+    parts = one_copy(s, "project:work/fx")["parts"]
+    assert (parts["./about"], parts["./file names"]) == ("of the file\n", "x\n")
+    assert "about" in parts["file names"].splitlines()
+    ok(promote(s, "project:work/fx", confirm=True))
+    folder = toft_home() / "tenants/personal/files/work/fx"
+    assert (folder / "about").read_text("utf-8") == "of the file\n"
+
+
+def test_a_file_of_a_project_can_be_renamed_and_moved(s, personal):
+    project(s, **{"src/haldenmills/load.py": "x = 1\n"})
+    copy = one_copy(s, "project:work/fx")
+    paths = copy["parts"]["file names"].replace("haldenmills", "shop")
+    change = {"project:work/fx": {"seen": copy["seen"], "parts": {"file names": paths}}}
+    ok(promote(s, "project:work/fx", copies=change, confirm=True))
+    folder = toft_home() / "tenants/personal/files/work/fx/src"
+    assert (folder / "shop/load.py").exists() and not (folder / "haldenmills").exists()
+
+
+def test_two_promotes_of_one_thing_at_once_make_one_copy(s, personal):
+    query(s)
+    with inline_session(TENANT) as other, ThreadPoolExecutor(2) as pool:
+        both = list(pool.map(lambda one: promote(one, "query:orders", confirm=True), (s, other)))
+    assert sorted(r.status.value for r in both) == ["failed", "success"]
+    (lost,) = [r for r in both if r.errors]
+    assert failed(lost).code in ("QUERY_EXISTS", "PROMOTE_FINDINGS_OPEN")
+    assert ok(personal.dispatch("query.show", name="orders")).report["count"] == 1
+
+
+def test_the_last_thing_is_then_the_copy_which_the_tenant_reads_as_personals(s, personal):
+    query(s)
+    (thing,) = ok(promote(s, "query:orders", confirm=True)).report["things"]
+    last = ok(s.dispatch("artifacts.get", id="@last")).report
+    assert (last["id"], last["name"]) == (f"personal:{thing['copy']}", "personal:orders")
+
+
+def test_a_terminal_says_what_was_found_and_ends_with_1_while_it_is_open(s, capsys):
+    note(s, text=f"Ask Halden Mills.\ndb_password = '{PASSWORD}'\n")
+    call = ["--tenant", TENANT, "tenant", "promote", "Order rules"]
+    assert main(call) == 0
+    out, err = capsys.readouterr()
+    assert "found: 1 credential, 1 word of the list" in out and "copied: 0" in out
+    assert PASSWORD not in out + err
+    assert main([*call, "--confirm"]) == 1
+    out, err = capsys.readouterr()
+    cover = "‹password, covered›"
+    assert "PROMOTE_FINDINGS_OPEN" in err and f"--replace '{cover}={STAND_IN}'" in err
+    changed = ["--replace", "Halden Mills=them", "--replace", f"{cover}={STAND_IN}"]
+    assert main([*call, *changed, "--rename", "Order rules=Rules", "--confirm"]) == 0
+    assert "copied: 1" in capsys.readouterr().out
+    with inline_session("personal") as mine:
+        shown = ok(mine.dispatch("docs.show", doc="Rules")).report
+    assert shown["text"] == f"Ask them.\ndb_password = '{STAND_IN}'\n"
