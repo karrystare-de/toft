@@ -146,11 +146,12 @@ _ORDER = f"""ORDER BY t.closed_at IS NOT NULL, t.closed_at DESC, t.due IS NULL, 
 @dataclass
 class Journal:
     """What a change replaced: per task each column it set, with its value before and after; each
-    title, before and after; and the tasks it made."""
+    title, before and after; and the tasks it made, each with what artifacts held on it then
+    (`Tasks.marks`)."""
 
     rows: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
     titles: dict[str, list[str]] = field(default_factory=dict)
-    made: list[str] = field(default_factory=list)
+    made: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def __bool__(self) -> bool:
         return bool(self.rows or self.titles or self.made)
@@ -241,8 +242,6 @@ class WorkCatalog(Catalog):
         self.execute(
             f"INSERT INTO tasks ({', '.join(values)}) VALUES ({marks})", tuple(values.values())
         )
-        if self.journal is not None:
-            self.journal.made.append(row.id)
 
     def change(self, row: TaskRow, **changes: Any) -> bool:
         """Set `changes` (column: value) on the task that is `row` now; whether any is new."""

@@ -3,15 +3,16 @@
 Each change (`work.create`, `set_status`, `update`) keeps what it replaced in the level's catalog
 under its run's id (`changing`): the columns it set, the titles it gave, and the tasks it made.
 Undo holds that against what is there now, in one transaction, and puts it back: CHANGED_SINCE,
-with nothing changed, when a later change set the same thing or worked on a task it made. So
-undoing a repeating task's `done` takes the next one away again.
+with nothing changed, when a later change set the same thing, or when anything at all was done to
+a task it made: here, or by another door, which artifacts is asked for (`Tasks.marks`). So undoing
+a repeating task's `done` takes the next one away again, and nothing of the owner's with it.
 
 The last `CHANGES_KEPT` are kept, each once and for an hour: what one replaced may be a secret
 typed by mistake. A change another module's operation asked for is that module's to take back."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -60,14 +61,16 @@ class Undo(WorkChange):
     def on_handle(self, request: Request[UndoParams]) -> Outcome:
         tasks, run_id = self.tasks, request.params.run_id.strip().upper()
         with tasks.to_write() as catalog:
-            titles = kept_change(catalog, run_id).journal.titles
+            before = kept_change(catalog, run_id).journal
+            titles = before.titles
             held = tasks.about(titles)  # another catalog's: read before this one is locked
             if any(held.get(i, {}).get("name") != now for i, (_, now) in titles.items()):
                 raise changed_since("its title was changed again")
+            marks = tasks.marks(before.made)
             with catalog.transaction():
                 kept = kept_change(catalog, run_id)
                 what = kept.journal
-                take_back(catalog, what)
+                take_back(catalog, what, marks)
                 catalog.drop_change(run_id)
         warnings: tuple[Issue, ...] = ()
         for id_, (was, now) in titles.items():
@@ -79,7 +82,7 @@ class Undo(WorkChange):
         back = list(dict.fromkeys((*what.rows, *what.titles)))
         warnings += tasks.tell(back)
         report = {"undone": kept.operation, "run_id": kept.run_id, "tasks": back,
-                  "removed": what.made}  # fmt: skip
+                  "removed": list(what.made)}  # fmt: skip
         return Outcome(report=report, warnings=warnings, artifacts=tuple(back))
 
 
@@ -97,16 +100,17 @@ def kept_change(catalog: WorkCatalog, run_id: str) -> ChangeRow:
     return kept
 
 
-def take_back(catalog: WorkCatalog, what: Journal) -> None:
-    """Put back what a change replaced; CHANGED_SINCE when a task isn't as the change left it."""
+def take_back(catalog: WorkCatalog, what: Journal, marks: Mapping[str, Any]) -> None:
+    """Put back what a change replaced; CHANGED_SINCE when a task isn't as the change left it, or
+    one that it made has other `marks` than it had then."""
     rows = catalog.tasks({*what.rows, *what.made})
-    for id_ in what.made:
+    for id_, mark in what.made.items():
         row = rows.get(id_)
         if row is None:
             raise changed_since("the task it made is gone")
         others = [sub for sub in catalog.subtasks(id_) if sub.id not in what.made]
-        if row.edit != 1 or others:
-            raise changed_since("the task it made was changed since")
+        if row.edit != 1 or others or marks.get(id_) != mark:
+            raise worked_on(row.parent_id if row.parent_id in what.made else id_)
     for id_, columns in what.rows.items():
         if (row := rows.get(id_)) is None:
             raise changed_since("the task is gone")
@@ -121,6 +125,16 @@ def take_back(catalog: WorkCatalog, what: Journal) -> None:
                                     "changed again")  # fmt: skip
         catalog.change(row, **{column: before for column, (before, _) in columns.items()})
     catalog.delete(what.made)
+
+
+def worked_on(id_: str) -> HandlerError:
+    """CHANGED_SINCE for a change that made task `id_`: what was done to it since would go too."""
+    exc = changed_since("the task it made was changed since")
+    exc.hint = (
+        "Undo would take the task away with what you did to it, so nothing was changed. If it "
+        f"is not to be done: toft work set-status dropped {id_}"
+    )
+    return exc
 
 
 def changed_since(why: str) -> HandlerError:

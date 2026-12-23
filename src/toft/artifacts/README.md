@@ -61,6 +61,9 @@ Everything else is open to anyone at the level. A module that finds its artifact
 then renames it passes that name as `expected`: when another call renamed the artifact
 meanwhile, the rename is `ARTIFACT_RENAMED` and changes nothing. `remove` deletes the links an
 artifact makes; links to it stay, broken, until `toft artifacts doctor --repair` drops them.
+A module that is asked to take back one it made holds `marks` of it (when it was last changed,
+its links both ways, whether it is pinned) against what they were when it was made: anything
+else is something its owner did.
 
 Nothing an artifact keeps may hold a secret: a name, description, tag or saved view that
 looks like one is `SECRET_IN_TEXT`, which names the field and never the text. Keep

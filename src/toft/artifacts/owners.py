@@ -1,6 +1,7 @@
 """The operations only an artifact's module runs: `register`, `update`, `touch`, `rename`,
-`remove` and `set_classification` (a child call from that module; anyone else is NOT_OWNER). They
-are hidden, as a person makes an artifact through its module's own commands."""
+`remove` and `set_classification` (a child call from that module; anyone else is NOT_OWNER), and
+`marks`, which it reads before it takes one of its own away. They are hidden, as a person makes an
+artifact through its module's own commands."""
 
 from __future__ import annotations
 
@@ -8,8 +9,9 @@ from dataclasses import dataclass, field
 
 from toft.artifacts import fields
 from toft.artifacts.base import ID, REPAIR, ArtifactsHandler, Report, change, exists_error, owned
-from toft.artifacts.catalog import MAIN, ArtifactRow, Stage, now
+from toft.artifacts.catalog import MAIN, ArtifactRow, Filter, Stage, now
 from toft.artifacts.levels import Levels
+from toft.artifacts.reads import Read
 from toft.core.classification import Classification
 from toft.core.descriptions import description
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
@@ -226,6 +228,37 @@ class Rename(ArtifactsHandler):
         return {"id": row.id, "from": row.name, "to": name}
 
 
+class Marks(Read):
+    """What tells whether anyone did anything to each artifact: when it was last changed, the ids
+    of its links both ways, and whether it is pinned.
+
+    A module that made an artifact and is asked to take it back holds this against what it was
+    when it was made: tags, a description, a stage, a link, are its owner's. One that is gone is
+    left out. A tenant's link to a personal artifact is not seen from personal."""
+
+    name = "artifacts.marks"
+    params_cls = IdsParams
+    hidden = True
+    recorded = False
+
+    def run(self, levels: Levels, p: IdsParams, r: Request) -> Report:
+        cat = levels.own
+        if cat is None:
+            return {"artifacts": []}
+        rows = cat.found(Filter(status=None, ids=tuple(p.ids)))
+        return {
+            "artifacts": [
+                {
+                    "id": row.id,
+                    "changed": row.updated_at,
+                    "links": sorted(k.id for k in cat.links_from(row.id) + cat.links_to(row.id)),
+                    "pinned": cat.view("pin", row.id) is not None,
+                }
+                for row in rows
+            ]
+        }
+
+
 class Remove(ArtifactsHandler):
     """Remove an artifact and the links it makes; links to it stay, broken (its module only)."""
 
@@ -263,4 +296,4 @@ class SetClassification(ArtifactsHandler):
         return {"id": row.id, "classification": p.level}
 
 
-HANDLERS = (Register, Update, Touch, Rename, Remove, SetClassification)
+HANDLERS = (Register, Update, Touch, Rename, Marks, Remove, SetClassification)

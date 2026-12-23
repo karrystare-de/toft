@@ -25,6 +25,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.find": {"text": "raw", "status": "all", "level": "all", "wide": True},
     "artifacts.get": {"id": "{artifact}"},
     "artifacts.graph": {"id": "{artifact}", "depth": 2},
+    "artifacts.marks": {"ids": ["{artifact}"]},
     "artifacts.named": {"ids": ["{artifact}", "01MAENN4PR486KWMXGZ5NGHNR0"]},
     "artifacts.names": {},
     "artifacts.recent": {},

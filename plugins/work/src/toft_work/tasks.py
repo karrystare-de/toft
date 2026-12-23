@@ -261,6 +261,14 @@ class Tasks:
         self.unsaid(*(own_part(one["name"]) for one in rows))
         return {own_part(one["id"]): one for one in rows}
 
+    def marks(self, ids: Collection[str]) -> dict[str, dict[str, Any]]:
+        """What tells whether anyone did anything to each of `ids` by another door than this
+        module's: a tag, a link, a description, a pin (`artifacts.marks`)."""
+        if not ids:
+            return {}
+        found = self.context.dispatch("artifacts.marks", ids=list(ids)).report["artifacts"]
+        return {one["id"]: dict(one) for one in found}
+
     def put_away(self, *, personal: bool = False) -> set[str]:
         """The tasks no list shows: archived with `toft artifacts set-status`, or superseded."""
         away = [

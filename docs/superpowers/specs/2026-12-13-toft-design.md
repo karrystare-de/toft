@@ -6884,8 +6884,10 @@ starts that time again *(owner, ticket 56)*.
   - **A rule with no due date** makes the task due on the rule's next day from today. When the
     owner takes that date away, the next one counts from the day the task is done.
   - **Undo** (`work.undo RUN_ID`) takes back one of the last 100 changes, within an hour, as the
-    artifacts' own does. That of a `done` takes the next one away again, unless it was worked on
-    (`CHANGED_SINCE`). The console's Undo asks the module that made the change.
+    artifacts' own does. That of a `done` takes the next one away again, and that of a `create` the
+    task. Neither does once anything was done to a task that would go, or to its subtasks, by
+    whichever door: a title, a date, a tag, a link either way, a pin (`CHANGED_SINCE`; the module
+    asks `artifacts.marks`). The console's Undo asks the module that made the change.
   - **Subtasks** are tasks with a `parent`. A task with open ones may be set done: the answer says
     how many are left. One can be moved to another task or made a task of its own
     (`--parent none`); a task that has subtasks can't become one.

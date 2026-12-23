@@ -94,8 +94,9 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   `--subtasks`. `work update ID --parent none` makes one a task of its own.
 - **Undo** takes back one change (`work undo RUN_ID`, the `undo` of its report): the last 100, each
   once and for an hour. Undoing a repeating task's done takes the next one away again, and undoing
-  `create` takes the task away. When a later change set the same thing, or the next task was
-  worked on, it is `CHANGED_SINCE` and nothing changes.
+  `create` takes the task away. When a later change set the same thing it is `CHANGED_SINCE`, and
+  nothing changes. So it is when anything at all was done to a task that would go, or to its
+  subtasks: a title, a date, a tag, a link either way, a pin. Drop that one instead.
 - **There is no delete.** Drop a task that is not to be done. `toft artifacts set-status ID
   archived` takes one out of every list, its subtasks with it, and `active` brings it back.
 - **Levels.** A tenant lists personal's tasks too, as `personal:TITLE`, to read; changing one is

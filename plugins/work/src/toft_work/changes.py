@@ -147,10 +147,12 @@ class Create(WorkChange):
                     repeat=None if rule is None else rule.text,
                     description=description,
                 )
+                marks = tasks.marks([row.id])
                 with changing(catalog, request) as journal:
                     if parent is not None:
                         refuse_parent(catalog, parent.id)
                     catalog.add(row)
+                    journal.made = marks
         except BaseException:
             making.take_back()
             raise
@@ -268,8 +270,10 @@ class SetStatus(WorkChange):
             for move in moves:
                 if move.following is not None:
                     made[move.task.id] = make_next(making, move.task, move.row, move.following)
+            marks = tasks.marks(making.ids)
             with tasks.to_write() as catalog, changing(catalog, request) as journal:
                 still(catalog, {move.task.id: move.row for move in moves})
+                journal.made = marks
                 for move in moves:
                     new = dict(move.new)
                     if (after := made.get(move.task.id)) is not None:

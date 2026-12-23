@@ -113,6 +113,37 @@ def test_a_module_says_so_of_several_at_once_or_of_none(s):
     assert names()[0] == "c"
 
 
+TOUCHED = {
+    "a tag": ("artifacts.tag", {"id": "{a}", "tags": ["star"]}),
+    "a description": ("artifacts.describe", {"id": "{a}", "text": "Words"}),
+    "a stage": ("artifacts.set_stage", {"id": "{a}", "stage": "captured"}),
+    "a status": ("artifacts.set_status", {"id": "{a}", "status": "archived"}),
+    "sorted": ("artifacts.sort", {"id": "{a}"}),
+    "a link": ("artifacts.link", {"source": "{a}", "type": "used_by", "target": "{b}"}),
+    "a link to it": ("artifacts.link", {"source": "{b}", "type": "used_by", "target": "{a}"}),
+    "a link less": ("artifacts.unlink", {"link_id": "{link}"}),
+    "a pin": ("artifacts.views", {"action": "pin", "id": "{a}"}),
+}
+
+
+@pytest.mark.parametrize("by", TOUCHED)
+def test_a_module_can_tell_that_anyone_did_anything_to_its_artifact(s, by):
+    a, b = reg(s, "a", unsorted=True), reg(s, "b")
+    link = ok(s.dispatch("artifacts.link", source=a, type="related_to", target=b))["link_id"]
+    marks = lambda: ok(s.dispatch("artifacts.marks", ids=[a, "gone"]))["artifacts"]  # noqa: E731
+    was = marks()
+    assert [(one["id"], one["links"], one["pinned"]) for one in was] == [(a, [link], False)]
+    ok(s.dispatch("artifacts.visit", id=a))
+    ok(s.dispatch("artifacts.get", id=a))
+    ok(s.dispatch("artifacts.tag", id=b, tags=["star"]))
+    assert marks() == was  # it was looked at, and another one changed
+    operation, given = TOUCHED[by]
+    ids = {"a": a, "b": b, "link": link}
+    given = {k: v.format(**ids) if isinstance(v, str) else v for k, v in given.items()}
+    ok(s.dispatch(operation, **given))
+    assert marks() != was
+
+
 def test_a_module_registers_only_its_own_types(s):
     e = err(as_(s, "maker", "artifacts.register", type="reprot", name="x"), "INVALID_PARAMS")
     assert "Did you mean `report`?" in e.hint
