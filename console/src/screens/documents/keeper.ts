@@ -8,8 +8,9 @@
 //
 // Nothing here puts a text in the editor in place of one that is not kept: when another was
 // written meanwhile, this one becomes a version of its own, and the writer says which goes on.
-// A rename is no other text: what this one links to has another title, and `docs` puts that in the
-// text as it takes it. The editor shows it once nothing was typed since.
+// What toft changes itself is no other text: the title of what this one links to, or the lines
+// carried over into a daily log. `docs` puts that in the text as it takes it, and the editor shows
+// it once nothing was typed since.
 import { shallowReactive } from 'vue'
 import { Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
 import { tellFailure } from '../../notices'
@@ -65,6 +66,8 @@ export interface State {
   keptAt: number | null
   /** How often a rename changed a name in the text while it was here. */
   renames: number
+  /** How often lines were carried over into it, a daily log, or taken out again. */
+  carries: number
   /** The document's latest version, and whether its text is not in one yet. */
   latest: number
   draft: boolean
@@ -160,7 +163,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   let { id } = first
   const writer = crypto.randomUUID()
   const state = shallowReactive<State>({
-    phase: 'kept', failure: null, stuck: false, apart: null, keptAt: null, renames: 0, latest: first.latest, draft: first.draft,
+    phase: 'kept', failure: null, stuck: false, apart: null, keptAt: null, renames: 0, carries: 0, latest: first.latest, draft: first.draft,
   })
   let { title } = first
   let editor: Editing | null = null
@@ -217,21 +220,21 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     Object.assign(state, { latest: now.latest, draft: now.draft ?? false })
   }
   /** `its`, the text of the change `no`, was taken; what the document has of it, which differs
-   * when a rename changed a name in it. What was typed since still says the old one: it goes as
-   * made before the rename, so that `docs` changes it there too. */
-  function takes(said: { edit: number; latest: number; draft?: boolean; text?: string }, its: string, no: number): string {
+   * when toft changed something in it. What was typed since has not got that: it goes as made
+   * before it, so that `docs` changes it there too. */
+  function takes(said: { edit: number; latest: number; draft?: boolean; text?: string; renamed?: boolean }, its: string, no: number): string {
     const { edit } = known
     knows(said, said.text ?? its)
     if (said.text === undefined) return its
-    if (typedNo === no) shows(said.text)
+    if (typedNo === no) shows(said.text, said.renamed ? 'renames' : 'carries')
     else known.edit = edit
     return said.text
   }
-  /** The editor has the text the document has after a rename. */
-  function shows(its: string) {
+  /** The editor has the text the document has after a change that toft made in it. */
+  function shows(its: string, why: 'renames' | 'carries') {
     last = its
     editor?.show(its)
-    state.renames += 1
+    state[why] += 1
   }
 
   /** Have the document take `its`, by the operation `what`. */
@@ -430,7 +433,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       if (!isOther) return false
       owed = false
       if (now.renamed) {
-        shows(now.text)
+        shows(now.text, 'renames')
         return false
       }
       last = now.text

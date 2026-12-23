@@ -24,13 +24,13 @@ class Server {
   /** What happens to the next requests before they are answered. */
   before: ((path: string) => Promise<Response | undefined> | undefined)[] = []
   fail: { status: number; code: string } | 'down' | null = null
-  /** What it links to was renamed: which change of its text that was, and the names. */
-  renames: { edit: number; was: string; now: string }[] = []
+  /** What toft changed in its text by itself: which change that was, and how. */
+  own: { edit: number; to: (text: string) => string; renamed: boolean }[] = []
 
   shown = (): Document => ({
     id: 'D', title: 'Plan', kind: 'note', fields: {}, tags: [], description: null, level: 'tenant', read_only: false,
     status: 'active', restore_by: null, created_at: '', updated_at: '', version: this.draft ? null : this.versions.length,
-    latest: this.versions.length, versions: this.versions.length, draft: this.draft, draft_at: null, edit: this.edit, text: this.text, renamed: this.renames.at(-1)?.edit === this.edit,
+    latest: this.versions.length, versions: this.versions.length, draft: this.draft, draft_at: null, edit: this.edit, text: this.text, renamed: this.own.at(-1)?.edit === this.edit && !!this.own.at(-1)?.renamed,
   })
   /** Someone else's text: a notebook's, another page's. */
   elsewhere(text: string, writer: string | null = null) {
@@ -38,9 +38,16 @@ class Server {
   }
   /** What it links to has another title: its text says that one, as a version. */
   rename(was: string, now: string) {
-    this.text = this.text.replaceAll(`[[${was}]]`, `[[${now}]]`)
+    this.change((text) => text.replaceAll(`[[${was}]]`, `[[${now}]]`), true)
+  }
+  /** A line is carried over into it. */
+  carry(line: string) {
+    this.change((text) => `${line}\n${text}`, false)
+  }
+  change(to: (text: string) => string, renamed: boolean) {
+    this.text = to(this.text)
     this.edit += 1
-    this.renames.push({ edit: this.edit, was, now })
+    this.own.push({ edit: this.edit, to, renamed })
     this.cut()
   }
   put({ text: given = '', base, writer = null, number = 0 }: Body) {
@@ -48,16 +55,16 @@ class Server {
     if (mine && number <= this.number) return { kept: this.text === given }
     let text = given
     const from = base ?? this.edit
-    const since = this.renames.filter(({ edit }) => edit > from)
+    const since = this.own.filter(({ edit }) => edit > from)
     if (since.length && (mine || from + since.length === this.edit)) {
-      for (const { was, now } of since) text = text.replaceAll(`[[${was}]]`, `[[${now}]]`)
+      for (const { to } of since) text = to(text)
       base = this.edit
     }
-    if (!mine && text !== this.text && base !== undefined && base !== this.edit) return { stale: true }
+    if (!mine && text !== this.text && base !== undefined && base !== this.edit) return { stale: true as const }
     if (!mine && base === undefined && this.draft && text !== this.text) this.cut()
     if (text !== this.text) Object.assign(this, { text, edit: this.edit + 1, writer, draft: true })
     if (writer) Object.assign(this, { writer, number })
-    return { kept: true, text: text === given ? undefined : text }
+    return { kept: true, ...(text === given ? {} : { text, renamed: since.every(({ renamed }) => renamed) }) }
   }
   cut() {
     if (this.text !== this.versions.at(-1)) this.versions.push(this.text)
@@ -94,15 +101,15 @@ class Server {
       this.versions.push(body.text ?? '', theirs)
       return say({ mine: this.versions.length - 1, theirs: this.versions.length, edit: this.edit })
     }
-    let reworded: string | undefined
+    let merged = {}
     if (body.text !== undefined) {
       const did = this.put(body)
       if (did.stale) return this.refuse(409, 'DRAFT_STALE')
-      if (path === '/draft' || !did.kept) return say({ kept: did.kept, text: did.text, ...about() })
-      reworded = did.text
+      if (path === '/draft' || !did.kept) return say({ ...did, ...about() })
+      merged = did
     }
     this.cut()
-    return say({ kept: true, new: true, version: this.versions.length, name: body.name ?? null, text: reworded, ...about() })
+    return say({ ...merged, kept: true, new: true, version: this.versions.length, name: body.name ?? null, ...about() })
   }
   of = (path: string) => this.asked.filter((one) => one.path === path)
 }
@@ -305,6 +312,28 @@ it('a text that was written elsewhere is shown when nothing here waits', async (
   type(keeper, ' and mine')
   await later(3000)
   expect([server.text, server.versions]).toEqual(['theirs and mine', ['one']])
+})
+
+describe('lines carried over into the text', () => {
+  it('are put in what was typed meanwhile, and are no rename and no text of someone else', async () => {
+    const keeper = open()
+    const was = text
+    type(keeper, ' typed')
+    server.carry('- [ ] Ask Ana')
+    keeper.seen(server.shown())
+    await later(3000)
+    expect([server.text, text]).toEqual(Array(2).fill(`- [ ] Ask Ana\n${was} typed`))
+    expect([keeper.state.carries, keeper.state.renames, keeper.state.apart]).toEqual([1, 0, null])
+    type(keeper, ' on')
+    await later(3000)
+    expect(server.text).toBe(`- [ ] Ask Ana\n${was} typed on`)
+  })
+  it('are just shown where nothing was typed since', () => {
+    const keeper = open()
+    server.carry('- [ ] Ask Ana')
+    expect(keeper.seen(server.shown())).toBe(true)
+    expect(text).toContain('Ask Ana')
+  })
 })
 
 describe('a rename of what the text links to', () => {

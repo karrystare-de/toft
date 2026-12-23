@@ -75,9 +75,11 @@ export interface Words {
 
 /** A document that was just made. */
 export interface Made { id: string; title: string; version: number; edit: number }
-/** What a text that was sent says back. `text`: as it is kept, when a rename changed a name in it. */
-export interface Drafted { kept: boolean; edit: number; draft: boolean; draft_at: string | null; latest: number; text?: string }
-export interface Saved extends Version { new: boolean; kept: boolean; edit: number; draft_kept_as?: number; was_named?: string; text?: string }
+/** What a text that was sent says back. `text`: as it is kept, when toft changed something in it,
+ * which is only names when it was `renamed`. */
+interface Merged { text?: string; renamed?: boolean }
+export interface Drafted extends Merged { kept: boolean; edit: number; draft: boolean; draft_at: string | null; latest: number }
+export interface Saved extends Version, Merged { new: boolean; kept: boolean; edit: number; draft_kept_as?: number; was_named?: string }
 /** What renaming one changed: the documents that say its title. */
 export interface Renamed { changed: number }
 /** What a `[[link]]` names. */
