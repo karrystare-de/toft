@@ -337,6 +337,17 @@ def test_a_thing_can_be_left_out_and_still_tells_of_a_credential(s, personal):
     assert failed(nothing).code == "NOTHING_TO_PROMOTE"
 
 
+def test_a_replacement_that_is_in_no_copy_says_so_by_its_place(s, personal):
+    note(s, "Rules", f"Ask Halden Mills.\npassword: {PASSWORD}\n")
+    query(s, "orders", "-- Halden Mills\nSELECT 1")
+    replace = {"Halden Mills": "the shop", "halden mills": "it", PASSWORD: "x"}
+    result = ok(promote(s, "Rules", "query:orders", replace=replace))
+    said = [w for w in result.warnings if w.code == "REPLACED_NOTHING"]
+    assert [w.message.split(" is ")[0] for w in said] == ["replacement 2", "replacement 3"]
+    assert "halden" not in str(said) and PASSWORD not in str(result)
+    assert result.report["found"] == "1 credential"
+
+
 def test_changes_that_fit_nothing_are_refused(s):
     query(s)
     for changes in (
@@ -463,7 +474,9 @@ def test_the_dry_run_says_what_a_copy_names_and_does_not_bring(s, personal):
     assert "query orders, which comes along" in said["get_orders"]
     assert "Profiles never go along" in said["get_orders"]
     assert "query customers, which stays. Personal has one" in said["get_customers"]
-    assert "daily: It names the lake table raw.orders" in report["notes"]
+    notes = {n["note"]: n["thing"] for n in report["notes"]}
+    assert any("lake table raw.orders" in said for said in notes)
+    assert set(notes.values()) >= {"document:Order rules", "pipeline:daily", "preset:get_orders"}
 
 
 def test_a_project_goes_without_its_history_its_data_and_its_notebooks_outputs(s, personal):

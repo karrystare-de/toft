@@ -352,7 +352,7 @@ describe('a dry run', () => {
     await page.click(page.the('.button.thing', 'loader'))
     findings(page)[0]?.querySelector('input')?.focus()
     await page.press('Alt+L', document.activeElement as Element)
-    expect(document.activeElement?.outerHTML).toMatch(/^<h2.*loader<\/h2>$/)
+    expect(document.activeElement).toBe(page.the('.copy h2', 'loader'))
   })
   it('wants another name where Personal has it already', async () => {
     const page = await open('/l/acme/promote', server([{ thing: thing('Q2', 'orders_taken', { type: 'query' }), parts: { SQL: 'SELECT 1' } }]).answers)

@@ -43,6 +43,7 @@ from toft.tenants.scan import (
     Scanned,
     Scanner,
     Text,
+    cover,
 )
 from toft.tenants.written import KINDS, Kind, Named, NotACopy, Part, Thing, counted
 
@@ -280,9 +281,8 @@ class Promote:
         first = _Batch(going)
         first.scan(self.scanner)
         if replace:
-            for one in going:
-                one.name = _replaced(one.name, replace)
-                one.texts = {part: _replaced(text, replace) for part, text in one.texts.items()}
+            for n, (old, new) in enumerate(replace.items(), 1):
+                self._replace(going, n, old, new)
             _Batch(going).scan(self.scanner)
         for one in going:
             if one.thing is None:
@@ -295,6 +295,22 @@ class Promote:
                 one.kind.checked(one.thing, one.texts)
             except NotACopy as exc:
                 one.problem = str(exc)
+
+    def _replace(self, going: list[Copy], n: int, old: str, new: str) -> None:
+        """Put `new` in place of `old`, the `n`th to replace, in every copy."""
+        if old and any(old in text for one in going for text in (one.name, *one.texts.values())):
+            for one in going:
+                one.name = one.name.replace(old, new)
+                one.texts = {part: text.replace(old, new) for part, text in one.texts.items()}
+            return
+        self.warnings.append(
+            Issue(
+                "REPLACED_NOTHING",
+                f"replacement {n} is in none of the copies, so nothing was put in its place",
+                "Give the text as `matched` has it, capitals too. A credential is covered in the "
+                f"copies: replace what covers it (--replace '{cover('password')}={STAND_IN}').",
+            )
+        )
 
     def _say_what_is_not_looked_for(self) -> None:
         if not self.word_count:
@@ -523,13 +539,6 @@ def _refuse_too_much(going: list[Copy]) -> None:
         )
 
 
-def _replaced(text: str, replace: Mapping[str, str]) -> str:
-    for old, new in replace.items():
-        if old:
-            text = text.replace(old, new)
-    return text
-
-
 # -- what is said --------------------------------------------------------------------------------
 
 # types that hold data, or a run's: what no promote takes
@@ -682,6 +691,7 @@ FINDINGS = {
     "matched": str,
     "around": str,
 }
+NOTES = {"thing": str, "note": str}
 
 
 def _report(going: list[Copy], copied: int, *, texts: bool) -> dict[str, Any]:
@@ -690,7 +700,6 @@ def _report(going: list[Copy], copied: int, *, texts: bool) -> dict[str, Any]:
     kinds: Counter[FindingKind] = Counter()
     for scanned in (s for one in live for s in one.scanned.values()):
         kinds.update(scanned.counts)
-    notes = [f"{one.label}: {said}" for one in live for said in (*one.problems, *one.notes)]
     report: dict[str, Any] = {
         "picked": _listed(counted(n, type_, KINDS[type_].many) for type_, n in types.items()),
         "found": _listed(counted(kinds[k], *_FOUND[k]) for k in FindingKind if kinds[k]),
@@ -718,7 +727,11 @@ def _report(going: list[Copy], copied: int, *, texts: bool) -> dict[str, Any]:
             }
             for one, part, found in _first(live)
         ],
-        "notes": "\n".join(notes),
+        "notes": [
+            {"thing": one.label, "note": said}
+            for one in live
+            for said in (*one.problems, *one.notes)
+        ],
     }
     if texts:
         report["copies"] = _copies(going)

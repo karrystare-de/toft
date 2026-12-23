@@ -869,22 +869,40 @@ Promote copies something the owner wrote from a tenant to personal.
   Each finding names the item, the line and what matched; a credential finding names only
   its kind (a key, a token, a password), never the text *(owner)*. The owner edits the copy or drops
   the item; nothing is copied while a finding is open.
-- **The owner confirms.** `promote(items, dry_run=True)` is the default in a terminal and in
+- **What is scanned is what is copied** *(call, ticket 95)*. The copy is made of the text that the
+  same call scanned: the last saved version of each thing, with the owner's changes, which come with
+  the call and are kept nowhere. The scan reads every text that goes along (a project's files and
+  their names, the description, the tags, the copy's name), however a word is written there: in
+  another case or with other accents, apart by a space, a dash or nothing, or as a URL or a string
+  in code has it. The original is scanned with it, so a credential known there is found in the copy
+  too, and is covered in both before anything is told.
+- **What it can't know** *(call, ticket 95)*: a person's name, a figure, a rule only that employer
+  has. The dry run says so, and to read each copy once.
+- **The owner confirms.** `tenant.promote(items)` is a dry run by default, in a terminal and in
   the console: it lists what would be copied and every finding. The copy needs
-  `confirm=True`.
+  `confirm=True`. Only the owner's own call promotes: no job, module or plugin does.
+- **One by one** *(call, ticket 95)*. Every copy is looked at before the first is made; then each
+  is made by itself, as no transaction spans the modules. The first that fails stops the rest, and
+  the call says which were made. As a name that personal has is refused, the same call again never
+  makes a second copy.
 - **What stays behind** *(owner, ticket 93)*. What a query or pipeline names (a profile, a table,
   another saved thing) is not copied with it: the dry run warns of each. A name that personal has
   already is refused until the copy is given another. An archived tenant can still be promoted
-  from.
+  from: promote changes personal and nothing in the tenant, so it is not `TENANT_ARCHIVED`
+  (`changes_tenant = False`), and only its run is recorded there *(call, ticket 95)*.
 - **No trace of the tenant.** The copy is made through personal's own operations, with new
   ids, no links to tenant artifacts, and no tenant name in it. A project's files are copied
   without its git history (a fresh repository with one commit). The tenant's run history
-  records the promote; personal's records only that the items were created.
+  records the promote; personal's records only that the items were created. The tenant's run has a
+  child for each copy, which names its id in personal; personal's run has no parent, and nothing that
+  says where it came from. No run keeps what matched *(call, ticket 95)*.
 - **Who owns it *(owner)*:** the `tenants` module, the one module that works across tenants. It
   gets a `TenantGateway` from the session *(owner)*, as `runs` gets the run store and
   `runtimes` gives the executor: a narrow way to dispatch one operation in another
   tenant's session, recorded in both. Only `tenants` may use it (`GATEWAY_OWNED` for any
-  other module). It reads no catalog directly.
+  other module). It reads no catalog directly. From a tenant it reaches personal alone
+  (`LEVEL_OUT_OF_REACH`), and nothing while `TOFT_TENANT` holds the process to its tenant
+  (`TENANT_LOCKED`) *(call, ticket 95)*.
 
 ### The global view
 
@@ -1056,6 +1074,7 @@ to one tenant, an environment, and the jobs it started.
 - `toft tenant create|list|show|archive|unarchive|settings|set-promote-words|undo-settings`.
   These are the only operations without a tenant context, and they own `TenantCatalog`. The last
   three also run in a session of the tenant they name, which reaches no other tenant's settings.
+  `tenant promote` runs in a session of the tenant it copies from.
 - **Tenant settings** hold the promote word list. They are records in `TenantCatalog`, set
   through operations, never a settings file. The words show in that tenant alone: every other
   answer, error and run has how many there are. What a change replaced stays in the record for
@@ -7007,7 +7026,8 @@ was built (Task 21b)").
   validation; every action is a dispatch (tests drive the server with a fake session); no
   response holds a secret; copy without showing never returns the value.
 - **Promote.** The scan finds each kind of finding; nothing is copied while one is open;
-  the copy holds no tenant name, id or link.
+  the copy holds no tenant name, id or link: a test looks for them in personal's catalogs, files
+  and run history. A planted credential is in no result, run or log.
 - **`scripts/affected_tests.py`** reads the change from the branch's base (the same reading
   as CI's `.github/scripts/ci_changes.py`, untracked files included):
   - a file in `src/toft/<module>/` or `tests/unit/<module>/` selects that module's test

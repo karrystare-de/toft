@@ -2,7 +2,9 @@
 
 A **tenant** is one employer's sealed level: its work, data, credentials, documents and
 tasks. Nothing of one tenant reaches another. Every operation runs in a tenant, except the
-tenant commands here, which make and look after them.
+tenant commands here, which make and look after them. What you wrote yourself can go along to
+personal, once nothing in it gives the tenant away: that is
+[promote](#promote-take-what-you-wrote-to-personal).
 
 **Personal** is your own level, above every tenant: what you keep from job to job. toft
 keeps it like a tenant, under the reserved name `personal`. It is made with your first
@@ -73,6 +75,7 @@ the only employer tenant.
 | `tenant.settings(name)` | S0 | The tenant's settings: its promote word list; and for each setting its last change (`changes`): when, how many there were (`edit`), and the run whose change can still be undone (`undo`). |
 | `tenant.set_promote_words(name, words, base=None, dry_run=False)` | S1 | Replaces the promote word list. |
 | `tenant.undo_settings(name, run_id)` | S1 | Takes back the last change of a setting, within an hour of it: the one that run made. |
+| `tenant.promote(items, rename={}, replace={}, copies={}, texts=False, confirm=False)` | S1 | Copies what you wrote in this tenant to personal; without `confirm` it only says what it would copy and what it found. It runs in the tenant it copies from. |
 
 Archiving or unarchiving a tenant that already is changes nothing; the report says
 `already: True`. An archived tenant still runs its `S0` operations (reads); the Dispatcher
@@ -83,8 +86,8 @@ The current tenant in the list is the tenant toft takes when none is named (belo
 The module lists the tenants' names for the CLI (`MODULE.names`): `toft tenant show` lists
 them when asked in a terminal, and Tab completes them; `--tenant` completes the active ones.
 
-The tenant commands are the only operations without a tenant context: they run on a
-Dispatcher with no tenant, as the CLI's `toft tenant ...` does. A session in a tenant cannot
+The tenant commands (all of these but `promote`) are the only operations without a tenant context:
+they run on a Dispatcher with no tenant, as the CLI's `toft tenant ...` does. A session in a tenant cannot
 run them (`TENANT_COMMAND_IN_TENANT`), so it cannot see, archive or make another tenant. It
 reaches its own settings alone: the last three commands, with its own name.
 
@@ -103,14 +106,15 @@ Archiving leaves the tenant's secrets in the OS keyring, and says so (the warnin
 Archive its profiles first (`toft --tenant NAME vault archive PROFILE`) when you are done with them
 for good.
 
-In the console all of this is **Tenants and settings** (screen 32).
+In the console all of this is **Tenants and settings** (screen 32), and promote is **Promote**
+(screen 31).
 
 ## Settings: the promote word list
 
 A tenant's **settings** are records in the tenant list, changed only through these commands. There
 is no settings file. The first setting is the **promote word list**: the companies, systems, hosts
-and codes that give the employer away. Promote looks for each one in what you take to personal, in
-any case and inside longer words.
+and codes that give the employer away. [Promote](#promote-take-what-you-wrote-to-personal) looks for
+each one in what you take to personal, in any case and inside longer words.
 
 ```sh
 toft tenant set-promote-words acme "Acme Retail" ORA7 legacy-dw   # replaces the whole list
@@ -142,6 +146,93 @@ toft tenant set-promote-words acme '[]'                           # clears it
 
 An older toft can't open a tenant list that has settings: it says to upgrade (`CATALOG_TOO_NEW`).
 
+## Promote: take what you wrote to personal
+
+Your own documents, saved queries, saved pipelines, presets and projects can go along to personal, as
+copies. Data never does: a lake table, a file in a scope, a project's `inputs/` and `outputs/` and a
+run are refused (`NOT_PROMOTED`).
+
+```sh
+toft --tenant acme tenant promote query:orders "document:Order rules"
+```
+
+```text
+picked: 1 query, 1 document
+found: 1 email address, 1 word of the list
+open: 2
+copied: 0
+things:
+  thing                 to           findings  problem  copy  id
+  query:orders          orders       2         -        -     01MAJ8RPMCH0QJNJZAVGGYPE13
+  document:Order rules  Order rules  0         -        -     01MAJ8QJN1F9GAHNKBG4F4DB8H
+findings:
+  thing         part  line  kind   matched               around
+  query:orders  SQL   1     word   ora7                  ora7_orders
+  query:orders  SQL   2     email  ops@kestrel.internal  -
+notes: none
+```
+
+That is a dry run, and nothing is copied. Say what to put in place of what was found until `open` is
+0. Then add `--confirm`:
+
+```sh
+toft --tenant acme tenant promote query:orders "document:Order rules" \
+  --rename query:orders=orders_by_day \
+  --replace ora7_orders=orders --replace ops@kestrel.internal="the team" --confirm
+```
+
+- **Naming a thing.** `TYPE:NAME` (`document`, `query`, `pipeline`, `preset`, `project`), its name
+  alone when only one thing has it, or its artifact id.
+- **You change the copy, never the original.** `--replace OLD=NEW` puts another text everywhere in
+  the copies; an `OLD` that is in none of them is told (the warning `REPLACED_NOTHING`). `--rename THING=NAME` gives a copy another
+  name, which it needs when personal has that name already. Or leave the thing out of the call. The
+  console's page lets you edit each copy's text.
+- **What is confirmed is what is scanned.** The confirmed call scans again, and copies the very
+  text it scanned. It takes the last saved version of each: a draft and a project's uncommitted
+  changes stay behind, and a note says so.
+- **All or nothing, as far as it can be.** Every copy is looked at before the first is made. One that
+  personal then can't take (a full disk, say) stops the rest: the call fails, and its report has the
+  copies that were made. Run it again for the others. A name personal has is refused, so no second
+  copy is ever made of one.
+
+### What the scan looks for
+
+| Kind | What it is |
+|---|---|
+| `word` | A word of the promote word list, in any case, inside longer words (`KESTREL_DW`), with other accents, or as a URL or a string in code writes it. |
+| `tenant` | The tenant's name and its display name, the same way. A name of one or two characters only as a word of its own (the warning `SHORT_TENANT_NAME`). |
+| `credential` | A key, a token, a password or a connection string with one. Only its kind is told (`a password`), also in what you edited: its text is in no answer, run or log. |
+| `email`, `ip`, `host` | Email addresses, IP addresses (never this machine's, nor those kept for examples) and hostnames (never `example.com` and the like, nor well-known public sites). |
+
+It reads every text that would be copied: the SQL, a pipeline's steps, a preset's params, each file
+of a project and the files' names, the description, the tags and the name of the copy.
+
+**It can't know everything.** A person's name, a figure, a rule only that employer has: the scan
+does not see those. Read each copy once before you confirm. With an empty word list it looks for the
+tenant's name alone, and says so (`NO_PROMOTE_WORDS`).
+
+### What the copy has, and what stays
+
+- A copy is made by personal's own operations. It has a new id, no link to the original, and nothing
+  that says where it came from. Links to the tenant's other things become plain text.
+- **What it names is not copied with it**: the query a preset runs, a pipeline's lake tables, a
+  profile. The dry run has a note for each, and says whether personal has one of that name.
+- **A project** goes as its committed text files, into a new project with one commit. Its git
+  history, `inputs/`, `outputs/` and links stay behind. A notebook goes without its outputs. What can't be
+  looked through stays too, each with a note: a file that is not text or is over 5 MB, a `.env`, a
+  submodule.
+- **Two histories.** The tenant's has the promote, with a child run for each copy that names its id in
+  personal. Personal's has what any new query or document leaves (`query.save`), with no parent.
+- **An archived tenant** can still be promoted from. Promote changes nothing in the tenant, so it is
+  not `TENANT_ARCHIVED`; its run is recorded there all the same.
+- Only you promote, in a terminal, a notebook or the console: a job or another module is
+  `PROMOTE_IS_YOURS`. A process that `TOFT_TENANT` holds to its tenant can look, and not confirm (`TENANT_LOCKED`).
+
+In a notebook it is `s.tenant.promote([...])`. `texts=True` gives each copy whole, as `copies` takes
+it back with what you changed: `{"query:orders": {"name": ..., "parts": {"SQL": ...}, "seen": ...}}`.
+`seen` is a short sum of the original: when that changed since you looked, a confirmed call is
+refused (`PROMOTE_CHANGED`).
+
 ## In run history
 
 A tenant command stands in the run history of the tenant it names, as if that tenant's own session
@@ -154,7 +245,9 @@ no run, as there is no history they belong to:
 - while `TOFT_TENANT` is set, one about any other tenant. Personal can be seen from there, and
   `tenant show personal` leaves no run in it, as a session of that tenant could not either.
 
-A run of `tenant.set_promote_words` keeps how many words were given, never one of them.
+A run of `tenant.set_promote_words` keeps how many words were given, never one of them. A run of
+`tenant.promote` keeps what was picked and how many findings of each kind there were (`toft runs list
+--where open=0`), never what matched, a thing's name or a changed text.
 
 ## Which tenant a call runs in
 
@@ -196,6 +289,14 @@ to a tenant: every tenant may read it. A personal session reaches no tenant's fo
 | `TOO_MANY_WORDS` | More than 1,000 words. | Keep the words that give the tenant away. |
 | `CHANGED_SINCE` | The settings were changed since `--base`, or since the change to undo, by its own undo too. | Read them as they are now: `toft tenant settings NAME`. |
 | `CHANGE_NOT_FOUND` | The change to undo is over an hour old, or the settings were never changed. | Set the words as you want them now. |
+| `NOT_PROMOTED` | Something that is data, archived or personal's own was named to promote. | What qualifies. |
+| `PROMOTE_NOT_FOUND`, `PROMOTE_AMBIGUOUS` | Nothing you wrote has that name, or things of two types do. | What qualifies, and how to see them; the types to put before the name. |
+| `PROMOTE_FINDINGS_OPEN` | A confirmed promote that found something, or a name personal can't take. Nothing is copied. | Edit the copy, or drop the thing. |
+| `PROMOTE_CHANGED` | An original is not what you looked at any more (`seen`). | Look again, without `confirm`. |
+| `NOTHING_TO_PROMOTE` | Every thing is left out. | Take one along again. |
+| `PROMOTE_TOO_MUCH` | More than 30,000,000 characters in one call. | Promote fewer at a time. |
+| `PROMOTE_FROM_TENANT` | A promote in personal. | Run it in the tenant that has the thing. |
+| `PROMOTE_IS_YOURS` | A job, a runtime or another module promotes. | Do it yourself, in a terminal, a notebook or the console. |
 | `TENANT_ARCHIVED` | The settings of an archived tenant changed or undone. | `toft tenant unarchive NAME`. |
 | `TENANT_REQUIRED` | No tenant named, and not exactly one active employer tenant. | The tenants, `toft tenant unarchive NAME` when all are archived, or `toft tenant create NAME`. |
 | `TENANT_COMMAND_IN_TENANT` | A tenant command on a tenant's Dispatcher (a session in a tenant), or another tenant's settings there. | Run it on its own, with no tenant: `toft tenant list`. |

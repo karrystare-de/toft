@@ -1,4 +1,5 @@
-"""The tenant commands: the only operations without a tenant context. They run on a
+"""The tenant commands, and promote (`toft.tenants.promote`), which runs in the tenant it takes
+from. The commands are the only operations without a tenant context. They run on a
 Dispatcher with no tenant (`needs_tenant = False`) and are refused on a tenant's, so a session
 in one tenant cannot see, archive or make another. Only a tenant's own settings can be read and
 changed in its session too: the console does it there, so that no other level's session ever
@@ -18,7 +19,7 @@ from toft.core.tenant import toft_home
 from toft.dispatch import Handler, HandlerContext, Outcome, Request
 from toft.tenants import service, settings
 from toft.tenants.configs import TenantConfig
-from toft.tenants.promote import FINDINGS, THINGS, WHAT_QUALIFIES, Promote
+from toft.tenants.promote import FINDINGS, NOTES, THINGS, WHAT_QUALIFIES, Promote
 
 # what archiving warns of
 RUNS_GO_ON = "RUNS_GO_ON"
@@ -358,7 +359,7 @@ class PromoteHere(Handler):
     safety_tier = "S1"
     changes_tenant = False  # what it changes is in personal, so an archived tenant can be left
     history_keys = ("picked", "found", "open", "copied")
-    tables = {"things": THINGS, "findings": FINDINGS}
+    tables = {"things": THINGS, "findings": FINDINGS, "notes": NOTES}
 
     def on_handle(self, request: Request) -> Outcome:
         p, here = request.params, self.context.tenant
