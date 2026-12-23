@@ -11,6 +11,7 @@ or it reads as no call, there is no command: the sentence says it all the same.
 
 from __future__ import annotations
 
+import itertools
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -29,6 +30,7 @@ from toft.dispatch import OperationInfo
 DRY_RUN = "dry_run"  # the param of a call that says what it would do, and does nothing
 TYPED_HIDDEN = "-"  # what a secret's flag takes for one that the terminal then asks for
 MOST = 10  # commands of one fix
+LOOKS = 100  # places in one where a command may start: reading each takes some milliseconds
 WORDS = 200  # and words of one command
 _START = re.compile(rf"(?<![^\s(`])(?:{TOFT}|(uv))(?=\s)")
 _PART = re.compile(r"\"([^\"]*)\"|'([^']*)'|([^\s\"'`]+)")
@@ -74,7 +76,7 @@ def fixes_in(
     """The commands `hint` names, in its order, each once."""
     ops = {info.name: info for info in infos}
     found: dict[str, Fix] = {}
-    for at in _START.finditer(hint):
+    for at in itertools.islice(_START.finditer(hint), LOOKS):
         words = list(_words(hint, at.end()))
         if at[1]:
             stop = _uv(words)
