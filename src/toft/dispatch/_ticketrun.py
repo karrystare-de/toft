@@ -159,20 +159,17 @@ def _scrubbed(
     envelope: RuntimeResult,
     scrub: Scrub,
     names: Sequence[str],
-    planned: Sequence[Mapping[str, Any]],
 ) -> RuntimeResult:
     """`envelope` with every text the job made scrubbed (`scrub`), keys included: its outcome but
-    for the names in its report (`names`), its child runs' params and results, its effects' params
-    but for those main `planned` (each effect's grant's), which it knows. An effect scrubbed of
-    anything no longer matches its grant, so main refuses it rather than receive the secret."""
+    for the names in its report (`names`), its child runs' params and results, its effects' params.
+    What main planned of an effect it takes from its own grant (`Effect.grant`), so a name with a
+    secret's letters is not lost. What the job named itself, scrubbed of anything, no longer
+    matches that, so main refuses it rather than receive the secret."""
     data = envelope.to_dict()
     data["outcome"] = scrubbed_result(data["outcome"], scrub, names)
     data["child_runs"] = [_scrubbed_run(run, scrub) for run in data["child_runs"]]
-    for effect, known in zip(data["effects"], planned, strict=True):
-        effect["params"] = {
-            name: value if name in known and known[name] == value else scrubbed_json(value, scrub)
-            for name, value in effect["params"].items()
-        }
+    for effect in data["effects"]:
+        effect["params"] = scrubbed_json(effect["params"], scrub)
     return RuntimeResult.from_dict(data)
 
 
@@ -200,7 +197,6 @@ class TicketRun:
         self._grants = Grants.from_ticket(ticket)
         self._store = BufferedRunStore()
         self._effects: list[Effect] = []
-        self._planned: list[Mapping[str, Any]] = []  # each effect's params as main planned them
         self._secrets: frozenset[str] = frozenset()  # what the call met, once it ran
         self._used = False
         # a cursor's state between batches: the open Dispatcher, the opening call's result,
@@ -422,8 +418,8 @@ class TicketRun:
             effects=tuple(self._effects),
         )
         own = (h for spec in self._modules for h in spec.handlers if h.name == operation)
-        names = next((h.report_names for h in own), ())
-        return _scrubbed(envelope, Scrubber(self._secrets).scrub, names, self._planned)
+        names = next((h.result_names for h in own), ())
+        return _scrubbed(envelope, Scrubber(self._secrets).scrub, names)
 
     # -- the runtime's Dispatcher ------------------------------------------------------
 
@@ -497,12 +493,11 @@ class TicketRun:
                 "Write the data into the call's temp folder (context.tenant.temp) and pass "
                 "its path as `staged` (or `from_file`) instead of a value.",
             )
-        used = self._grants.use(call)
+        place, used = self._grants.take(call)
         params = {**call.params, **used.ids}  # allocated params carry main's ids
-        effect = Effect(Call(call.module, call.operation, params))
-        again = {"again": True} if effect in self._effects else {}
-        self._effects.append(effect)
-        self._planned.append({**used.call.to_dict()["params"], **used.ids})
+        asked = Call(call.module, call.operation, params)
+        again = {"again": True} if asked in [e.call for e in self._effects] else {}
+        self._effects.append(Effect(asked, grant=place))
         return Outcome(report={"deferred": True, **again, **used.ids})
 
     def _run(self, dispatcher: Dispatcher, *, cursor: bool) -> ExecutionResult:

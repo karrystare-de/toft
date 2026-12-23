@@ -9,11 +9,12 @@ from typing import Any
 
 import pytest
 
-from toft.contracts import Call, DeferredGrant, Status
+from toft.contracts import Call, DeferredGrant, Effect, Status, json_value
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import Handler, HandlerContext, ModuleSpec, Outcome, Request
 from toft.dispatch._ticketrun import TicketRun
+from toft.dispatch.grants import Grants
 from toft.dispatch.scrubbing import scrubbed_result
 
 GONE = "<redacted>"
@@ -58,7 +59,7 @@ class Work(Handler):
     params_cls = NamedParams
     safety_tier = "S1"
     runs_in = "runtime"
-    report_names = ("tables.*.name", "by_step", "at.step")
+    result_names = ("report.tables.*.name", "report.by_step", "report.at.step")
     act: Any = None
 
     def on_handle(self, request: Request) -> Outcome:
@@ -77,18 +78,56 @@ def work(make_ticket: Any, act: Any, *values: Any, **grants: Any) -> Any:
     return run
 
 
-def test_what_main_planned_of_an_effect_reaches_it_whatever_secret_it_holds(make_ticket):
-    """A table `sales.a` in a run that was given `sales`: scrubbed, the effect matched no grant."""
-    grant = DeferredGrant(Call("probe", "probe.keep", {"name": "sales.a", "binds": {}}))
-    run = work(
-        make_ticket,
-        lambda context: context.dispatch("probe.keep", name="sales.a").report,
-        "sales",
-        "name",
-        deferred=(grant,),
-    )
-    (effect,) = run.effects
-    assert effect.call.params["name"] == "sales.a"
+def test_an_effect_says_which_grant_it_is_under_and_no_secret(make_ticket):
+    """A table `sales.b` in a run that was given `sales`. Main has the name in its own ticket, so
+    nothing the job sends holds it."""
+    grants = [
+        DeferredGrant(Call("probe", "probe.keep", {"name": name, "binds": {}}))
+        for name in ("sales.a", "sales.b", "sales.b")
+    ]
+
+    def act(context: HandlerContext) -> None:
+        for name in ("sales.b", "sales.a", "sales.b"):
+            context.dispatch("probe.keep", name=name)
+
+    run = work(make_ticket, act, "sales", deferred=tuple(grants))
+    assert [(e.grant, e.call.params["name"]) for e in run.effects] == [
+        (1, f"{GONE}.b"),
+        (0, f"{GONE}.a"),
+        (2, f"{GONE}.b"),
+    ]
+
+
+KEEP = Call("probe", "probe.keep", {"name": "sales.a", "binds": {}})
+FILE = {"scope": "in", "path": "out", "staged": None, "from_file": None, "if_exists": "fail"}
+FOLDER = DeferredGrant(Call("probe", "storage.write_file", FILE), path_under="out")
+
+
+@pytest.mark.parametrize(
+    ("sent", "grant", "planned"),
+    [
+        (KEEP.params, 0, KEEP.params),
+        ({"name": f"{GONE}.a", "binds": {}}, 0, KEEP.params),
+        ({"name": "b"}, 0, KEEP.params),  # it never decides what is written
+        ({"name": "b"}, None, {"name": "b"}),  # an older runtime's: matched by its params
+        ({"name": "b"}, 1, {"name": "b"}),  # another operation's grant
+        ({"name": "b"}, 7, {"name": "b"}),
+        ({"name": "b"}, -2, {"name": "b"}),
+    ],
+)
+def test_main_takes_what_it_planned_of_an_effect_from_its_own_grant(
+    make_ticket, sent, grant, planned
+):
+    grants = Grants.from_ticket(make_ticket("probe.work", deferred=(DeferredGrant(KEEP), FOLDER)))
+    call = grants.as_planned(Effect(Call("probe", "probe.keep", sent), grant=grant))
+    assert call.to_dict()["params"] == json_value(planned)
+
+
+def test_the_file_of_a_folder_grant_is_the_job_s_own_word(make_ticket):
+    grants = Grants.from_ticket(make_ticket("probe.work", deferred=(FOLDER,)))
+    sent = {**FILE, "scope": GONE, "path": "out/a.csv", "if_exists": "overwrite"}
+    call = grants.as_planned(Effect(Call("probe", "storage.write_file", sent), grant=0))
+    assert dict(call.params) == {**FILE, "path": "out/a.csv"}
 
 
 def test_a_job_that_asks_for_one_write_twice_is_told_so(make_ticket):
@@ -139,10 +178,9 @@ def test_what_a_job_names_itself_is_scrubbed_of_an_effect(make_ticket):
     run = TicketRun(ticket, (PROBE, storage)).result()
     assert run.outcome.status is Status.SUCCESS, run.outcome.errors
     assert run.effects[0].call.params["path"] == f"out/{GONE}.csv"
-    assert run.effects[0].call.params["scope"] == "in"
 
 
-def test_the_names_an_operation_says_stand_in_its_report_stay(make_ticket):
+def test_the_names_an_operation_says_stand_in_its_result_stay(make_ticket):
     def act(context: HandlerContext) -> dict[str, Any]:
         return {
             "tables": [{"name": "sales.a", "note": "of sales", "sales": 1}],
@@ -181,10 +219,11 @@ def test_a_result_s_own_fields_stay_and_an_issue_s_code_stays_a_code():
 
     out = scrubbed_result(result, scrub)
     same = ("schema_version", "run_id", "operation", "status", "classification", "artifacts")
-    assert [out[name] for name in (*same, "metrics")] == [
-        result[name] for name in (*same, "metrics")
-    ]
+    assert [out[name] for name in same] == [result[name] for name in same]
     assert out["report"] == {GONE: GONE}
+    # a metric's name is the operation's own word only when it says so
+    assert out["metrics"] == {GONE: 1}
+    assert scrubbed_result(result, scrub, ("metrics",))["metrics"] == {"rows": 1}
     assert out["warnings"] == [{"code": "NO_REDACTED", "message": f"no {GONE}", "hint": None}]
 
 

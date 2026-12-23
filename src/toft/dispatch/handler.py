@@ -375,11 +375,11 @@ class Handler(ABC):
     # the report keys run history keeps of each call, when their values are short text,
     # numbers or yes/no; nothing else of the report is ever stored
     history_keys: ClassVar[tuple[str, ...]] = ()
-    # the places in the report that hold a name and never a text of a source, a driver or a value
+    # the places in the result that hold a name and never a text of a source, a driver or a value
     # the call was given: a table's, a step's id. Each is the keys down to it, `*` for each item:
-    # `steps.*.id`. What stands there is never taken for a secret it happens to hold, as toft
-    # reads it again; of a mapping there, that goes for its keys
-    report_names: ClassVar[tuple[str, ...]] = ()
+    # `report.steps.*.id`. What stands there is never taken for a secret it happens to hold, as
+    # toft reads it again; of a mapping there (`metrics`), that goes for its keys
+    result_names: ClassVar[tuple[str, ...]] = ()
     # the report's lists of records, each with its columns' types (str, int, float, bool,
     # list, dict), so a facade gives each as a table whose Arrow columns are typed even with
     # no row

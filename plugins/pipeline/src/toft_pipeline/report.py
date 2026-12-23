@@ -39,27 +39,28 @@ TABLES: Mapping[str, Mapping[str, type]] = {
     "writes": {"step": str, "table": str, "version": int, "rows": int},
 }
 
-# What in a run's report is a name: the pipeline's, a step's, an op's, a table's, a variable's, a
+# What in a run's result is a name: the pipeline's, a step's, an op's, a table's, a variable's, a
 # rule's type and level. Never a value given for the run, nor what a source or a driver says
-# (`Handler.report_names`)
+# (`Handler.result_names`)
 NAMES = (
-    "id",
-    "name",
-    "sha256",
-    "failed",
-    "steps.*.id",
-    "steps.*.op",
-    "steps.*.findings.*.type",
-    "steps.*.findings.*.level",
-    "steps.*.error.code",
-    "variables.*.name",
-    "variables.*.kind",
-    "writes.*.step",
-    "writes.*.table",
-    "samples",
-    "verdicts.*.step",
-    "verdicts.*.type",
-    "verdicts.*.level",
+    "report.id",
+    "report.name",
+    "report.sha256",
+    "report.failed",
+    "report.steps.*.id",
+    "report.steps.*.op",
+    "report.steps.*.findings.*.type",
+    "report.steps.*.findings.*.level",
+    "report.steps.*.error.code",
+    "report.variables.*.name",
+    "report.variables.*.kind",
+    "report.writes.*.step",
+    "report.writes.*.table",
+    "report.samples",
+    "report.verdicts.*.step",
+    "report.verdicts.*.type",
+    "report.verdicts.*.level",
+    "metrics",
 )
 
 _SHOWN = 10  # the most writes, or steps, an issue names

@@ -228,8 +228,10 @@ back: the `ticket_id`, the `outcome` (an `ExecutionResult` for the ticket's run)
 `value_file` that holds the output value (an Arrow file in the temp scope, or None), the
 `child_runs` it ran (records the runtime already sanitized), and its `effects`, in order.
 An `Effect` is a main-side write the job asks main to apply: its `call` (`module`,
-`operation`, `params`) and the `value_file` that holds the write's value, if any; its bytes
-hold the four side by side. Main applies only the effects the ticket granted.
+`operation`, `params`), the `value_file` that holds the write's value, if any, and `grant`, the
+place of the ticket's `deferred` grant it is under; its bytes hold the five side by side. Its
+params are scrubbed, so main takes those it planned from that grant, and applies only the effects
+the ticket granted.
 
 **A cursor's messages** carry no schema version: they pass only between main and the worker
 that already read the ticket, so both run the same toft. `BatchRequest` asks for the next

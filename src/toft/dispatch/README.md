@@ -64,7 +64,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `recorded` | `False`: run history does not keep it (the session's bookkeeping, reads of run history); a recorded child of it hangs under the nearest recorded run, but one that only reads (`reads_only`) records none of the reads it makes. Default `True`. |
 | `tables` | The report's lists of records, each with its columns' Python types (`str`, `int`, `float`, `bool`): `{"nodes": {"id": str, ...}}`. A facade gives each as `Rows` whose `to_arrow()` has those typed columns even with no row (see `toft.api`). Default: none. |
 | `history_keys` | The report keys run history keeps, each when its value is a number, a yes/no or text of at most 200 characters (`HISTORY_TEXT_MAX`); `toft runs list --where KEY=VALUE` matches them. Default `()`: none (`vault.secret` names none, so its secret is never stored). |
-| `report_names` | The places in the report that hold a name, never a text of a source, a driver or a value the call was given: each the keys down to it, `*` for each item (`("steps.*.id", "writes.*.table")`). What stands there is not redacted for a secret whose letters it holds, as toft reads it again; of a mapping there, that goes for its keys. Default `()`: none. |
+| `result_names` | The places in the result that hold a name, never a text of a source, a driver or a value the call was given: each the keys down to it, `*` for each item (`("report.steps.*.id", "report.writes.*.table", "metrics")`). What stands there is not redacted for a secret whose letters it holds, as toft reads it again; of a mapping there, that goes for its keys. Default `()`: none. |
 | `needs_tenant` | `False` only for the tenant commands, which run without a tenant (and refuse a tenant's Dispatcher). Default `True`. |
 | `value_required` | The hint for a call with no value, for an operation whose data comes only as the call's value (`dataset.write`'s rows). A top-level call with none is `VALUE_REQUIRED` once its params parse, before it plans or runs, with no run recorded; the CLI, which never has a value, refuses it before any prompt. A child call reaches the handler. Its facade method takes `value`. Default `None`. |
 
@@ -790,13 +790,15 @@ envelope it scrubs every text the job made in it of the secrets the call met
 (`Dispatcher.ticket_secrets`: its secret params, the secret answers it read, what its
 handlers marked): the outcome's report, keys included, every warning's and error's code,
 message and hint, the child runs' params and results, and the effects' params. A code stays a
-code (`SAID_REDACTED`), and a scrubbed effect no longer matches its grant, so main refuses it
-rather than receive the secret. Main scrubs what it records again with the call's own secrets.
+code (`SAID_REDACTED`). Main scrubs what it records again with the call's own secrets.
 
 **A name is no secret** (`scrubbing.py`). A scrubber goes by the letters alone, and a value may be
-any word: a run given `sales` lost its table `sales.a`, and main refused the write. So three things
-stay as they are: a result's own fields and its metrics' names, what stands at the operation's
-`report_names`, and each param of an effect that is what main planned for it.
+any word: a run given `sales` lost its table `sales.a`, and main refused the write. So two things
+stay as they are: a result's own fields, and what stands at the operation's `result_names`. A
+write main planned is scrubbed like the rest, and says which grant it is under (`Effect.grant`):
+main takes each param it planned from its own ticket. A file the job named itself (a folder
+grant's) no longer matches once it is scrubbed, so main refuses it rather than receive the secret.
+A planned param the runtime scrubbed is kept in no run history of main's either.
 
 Back in main, `apply_result(context, ticket, result)` takes the envelope against the ticket
 main planned, and trusts nothing else:
@@ -814,7 +816,8 @@ main planned, and trusts nothing else:
    value.
 3. Each effect is applied in order, as a child dispatch from its module through the normal
    gates (`dispatch_for`), and only if the ticket deferred it and the grant is still free;
-   allocated params take the grant's ids. The first effect that does not fully succeed,
+   allocated params take the grant's ids, and planned ones what the plan said
+   (`Grants.as_planned`). The first effect that does not fully succeed,
    `FAILED` or `PARTIAL` (read from its status, not its errors), stops the rest, which may
    depend on it: the call is `PARTIAL` (`FAILED` stays `FAILED`) with every error and
    warning of that effect, and an `EFFECTS_SKIPPED` warning counts the rest. A call that

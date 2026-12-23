@@ -50,7 +50,7 @@ def a_result() -> RuntimeResult:
                 Call("echo", "storage.write_file", {"to_name": "a.csv", "token": SECRET}),
                 "tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000/a.arrow",
             ),
-            Effect(Call("echo", "artifacts.register", {"name": "a"})),
+            Effect(Call("echo", "artifacts.register", {"name": "a"}), grant=0),
         ),
     )
 
@@ -72,7 +72,7 @@ def test_a_runtime_result_holds_the_outcome_its_value_child_runs_and_effects():
         "effects",
         "schema_version",
     ]
-    assert [f.name for f in dataclasses.fields(Effect)] == ["call", "value_file"]
+    assert [f.name for f in dataclasses.fields(Effect)] == ["call", "value_file", "grant"]
     assert a_result().schema_version == RUNTIME_RESULT_SCHEMA_VERSION == 1
 
 
@@ -91,12 +91,14 @@ def test_a_runtime_result_turns_into_json_bytes():
                 "operation": "storage.write_file",
                 "params": {"to_name": "a.csv", "token": SECRET},
                 "value_file": "tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000/a.arrow",
+                "grant": None,
             },
             {
                 "module": "echo",
                 "operation": "artifacts.register",
                 "params": {"name": "a"},
                 "value_file": None,
+                "grant": 0,
             },
         ],
     }
@@ -122,6 +124,13 @@ def test_a_runtime_result_with_only_an_outcome_takes_the_defaults():
     assert (result.value_file, result.child_runs, result.effects) == (None, (), ())
 
 
+def test_an_effect_of_a_runtime_that_names_no_grant_is_read_all_the_same():
+    effect = Effect(Call("echo", "artifacts.register", {"name": "a"}), grant=3)
+    data = json.loads(effect.to_bytes())
+    assert data.pop("grant") == 3
+    assert Effect.from_dict(data).grant is None
+
+
 def test_an_effect_comes_back_unchanged_from_its_bytes_and_never_prints_its_params():
     effect = a_result().effects[0]
 
@@ -129,7 +138,7 @@ def test_an_effect_comes_back_unchanged_from_its_bytes_and_never_prints_its_para
     assert SECRET not in f"{effect!r} {effect!s} {a_result()!r}"
     assert repr(effect) == (
         "Effect(call=Call(module='echo', operation='storage.write_file'), "
-        "value_file='tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000/a.arrow')"
+        "value_file='tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000/a.arrow', grant=None)"
     )
 
 

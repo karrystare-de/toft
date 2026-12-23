@@ -234,7 +234,7 @@ class Run(PipelineHandler):
     ends_with = RECORD_RUN
     # never `samples` or `verdicts`, which hold rows; the run index has `steps` and `writes`
     history_keys = ("id", "name", "rev", "sha256", "dry_run", "failed")
-    report_names = report.NAMES
+    result_names = report.NAMES
     tables = report.TABLES
 
     @classmethod
@@ -346,13 +346,14 @@ def _linked(
         done = context.dispatch("artifacts.link", check=False, **link) if done.ok else done
     if done.ok:
         return ()
-    why = ", ".join(dict.fromkeys(error.code for error in done.errors))
-    return (
-        Issue(
-            "RUN_NOT_LINKED",
-            f"{table} was written, and not linked to this run ({why})",
-            f"Its rows are there, and its history names the run: toft dataset history {table}",
-        ),
+    return (_not_linked(table, ", ".join(dict.fromkeys(error.code for error in done.errors))),)
+
+
+def _not_linked(table: str, why: str) -> Issue:
+    return Issue(
+        "RUN_NOT_LINKED",
+        f"{table} was written, and not linked to this run ({why})",
+        f"Its rows are there, and its history names the run: toft dataset history {table}",
     )
 
 
@@ -396,7 +397,7 @@ class RecordRun(PipelineHandler):
                 gone = {"run": p.run, "recorded": False}
                 return Outcome(report=gone, warnings=(_unknown(p.run),))
             row = catalog.revision(run.pipeline_id, run.rev)
-            tables = {}
+            tables: Mapping[str, str] | None = {}
             # a run in main has told of its steps itself, and linked its tables
             if row is not None and _was_job(row):
                 if steps:
@@ -404,10 +405,14 @@ class RecordRun(PipelineHandler):
                 # what is kept, not what is told: who told first may have been killed right here
                 writes = (catalog.run(p.run) or run).writes
                 tables = _tables_of(catalog, row) if writes else {}
-        wrote = dict.fromkeys(tables.get(str(write.get("step"))) for write in writes)
+        wrote = dict.fromkeys((tables or {}).get(str(write.get("step"))) for write in writes)
         warnings = [w for t in wrote if t for w in _linked(self.context, t, p.run, job=True)]
         # a table without its link: a job's end is told again, as long as that is worth a try
         said = {"run": p.run, "recorded": ended, "tell_again": bool(warnings)}
+        if tables is None:  # which none is worth
+            names = dict.fromkeys(str(write.get("table")) for write in writes)
+            why = f"revision {run.rev} of the pipeline can't be read any more"
+            warnings = [_not_linked(name, why) for name in names]
         return Outcome(report=said, warnings=tuple(warnings))
 
 
@@ -416,16 +421,16 @@ def _was_job(row: RevisionRow) -> bool:
     return any(op in OPS and OPS[op].in_runtime for op in row.ops)
 
 
-def _tables_of(catalog: PipelineCatalog, row: RevisionRow) -> Mapping[str, str]:
-    """The lake table each write step of a revision writes, by the step's id; none when it can't be
-    read any more."""
+def _tables_of(catalog: PipelineCatalog, row: RevisionRow) -> Mapping[str, str] | None:
+    """The lake table each write step of a revision writes, by the step's id; None when it can't be
+    read any more, or is not the document that was saved."""
     stored = catalog.document(row)
     if digest(stored) != row.sha256:
-        return {}
+        return None
     try:
         return lake_tables(PipelineDocument.from_dict(read_json(stored.decode("utf-8"))))
     except HandlerError:
-        return {}
+        return None
 
 
 def _unknown(run: str) -> Issue:

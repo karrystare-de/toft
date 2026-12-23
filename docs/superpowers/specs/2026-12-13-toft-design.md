@@ -681,7 +681,7 @@ toft code a module or plugin may import.
 - **Result contracts:** `ExecutionResult`, `Issue`, `Status`, `ErrorCategory`.
 - **Runtime contracts:** `Ticket` and `RuntimeResult`, schema version 1 (see "Planning a call"
   and "Results, effects and run history"); the effect record (`module`, `operation`, `params`,
-  `value_file`); the cursor's messages: the next-batch request (`size`, or `close`) and the
+  `value_file`, `grant`); the cursor's messages: the next-batch request (`size`, or `close`) and the
   batch message (`rows`, `value_file`, `done`).
 - **Versioning.** Every contract has a schema version, except a cursor's two messages: they
   pass only between main and the worker that already read the ticket, after its version
@@ -1814,9 +1814,10 @@ plugin's light part, and goes through the normal gates.
     runtime marks each text of a secret answer when the job reads it, so the child runs, the
     errors, the warnings and the outcome are scrubbed before the envelope is built: no part of
     the envelope holds it, and main scrubs again *(ticket 18 review)*. The names a run goes by
-    are never scrubbed, whatever letters they hold: a result's own fields, what an operation
-    says are names in its report (`report_names`), and an effect's params as main planned them
-    *(call, ticket 103 review)*;
+    are never scrubbed, whatever letters they hold: a result's own fields, and what an operation
+    says are names in its result (`result_names`). An effect's params are scrubbed, and main takes
+    those it planned from its own ticket, by the grant the effect names *(call, ticket 103
+    review)*;
   - `children`: the runtime operations allowed, with their params;
   - `deferred`: the main-side writes allowed, with their params and allocated ids;
   - `temp`: the path of the call's temp scope, which storage created for this ticket;

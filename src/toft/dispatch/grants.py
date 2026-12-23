@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from toft.contracts import Answer, Call, DeferredGrant, Issue, Ticket
+from toft.contracts import Answer, Call, DeferredGrant, Effect, Issue, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.paths import same_name_key
@@ -312,10 +312,29 @@ class Grants:
         """Take the deferred grant that allows this write, so it allows no second one. The
         effect is `{**call.params, **grant.ids}`: allocated params take main's ids. Raises
         NOT_GRANTED."""
+        return self.take(call)[1]
+
+    def take(self, call: Call) -> tuple[int, DeferredGrant]:
+        """`use`, with the grant's place in the ticket (`Effect.grant`)."""
         with self._taking:  # from the look to the mark: no other thread takes it between
             slot = self._free(call)
             self._used.add(slot.mark)
-        return slot.grant
+        return slot.mark[0], slot.grant
+
+    def as_planned(self, effect: Effect) -> Call:
+        """The call `effect` asks for, with each param main planned taken from its own grant: a
+        runtime scrubs all it sends, and a table `sales.a` holds the letters of a value `sales`.
+        Only the file of a folder grant is the job's own word. An effect that names no grant of
+        its operation stays as it is, for `use` to match."""
+        call, place = effect.call, effect.grant
+        if place is None or not 0 <= place < len(self.deferred):
+            return call
+        grant = self.deferred[place]
+        if (grant.call.module, grant.call.operation) != (call.module, call.operation):
+            return call
+        own = {} if grant.path_under is None else call.params
+        file = {k: v for k, v in own.items() if k in _LOOSE}
+        return Call(call.module, call.operation, {**grant.call.params, **file})
 
     def _free(self, call: Call) -> _Slot:
         slots = self._slots(call)

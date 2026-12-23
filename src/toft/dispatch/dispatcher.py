@@ -778,7 +778,7 @@ class Dispatcher:
                 handed_by.capture.add_secrets(call.secrets)
             result, given = self._open_handed(result, HandedBy(run_id, call))
             if not self._keep_if_open(cls, result, frame, recorded=True):
-                note = self._finished(result, cls.history_keys, frame, cls.report_names) or note
+                note = self._finished(result, cls.history_keys, frame, cls.result_names) or note
             left = self._after_end(frame)
         except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
             self._cancelled(run_id, frame, exc)
@@ -1124,7 +1124,7 @@ class Dispatcher:
         if result is not None and not ending.cancelled:  # a cancelled job's says only that
             frame = self._frame.get()
             secrets = frame.secrets if frame is not None else frozenset()
-            given = scrubbed_result(result.to_dict(), Scrubber(secrets).scrub, cls.report_names)
+            given = scrubbed_result(result.to_dict(), Scrubber(secrets).scrub, cls.result_names)
             status = result.status.value
         given = with_progress(given, ending.progress)
         return self._tell_end(cls, request.run_id, ending.params, status, given)
@@ -1477,12 +1477,12 @@ class Dispatcher:
         cls = self._ops.get(job.operation)
         if cls is not None and cls.ends_with is not None and job.at_end is not None:
             scrub = Scrubber(frame.secrets).scrub
-            given = scrubbed_result(result.to_dict(), scrub, cls.report_names)
+            given = scrubbed_result(result.to_dict(), scrub, cls.result_names)
             given = with_progress(given, job.progress)
             with self._in(cls.module, frame):
                 told = self._tell_end(cls, job.run_id, job.at_end, result.status.value, given)
             result = _noted(result, *told)
-        keys, names = (cls.history_keys, cls.report_names) if cls else ((), ())
+        keys, names = (cls.history_keys, cls.result_names) if cls else ((), ())
         note = self._finished(result, keys, frame, names)
         return _noted(result, note), frame.telling.whole
 
@@ -1547,7 +1547,7 @@ class Dispatcher:
             raise _record_invalid("its result is not a result") from None
         if (result.run_id, result.operation) != (run_id, operation):
             raise _record_invalid("it holds the result of another run")
-        keys, names = (cls.history_keys, cls.report_names) if cls else ((), ())
+        keys, names = (cls.history_keys, cls.result_names) if cls else ((), ())
         return _ImportedRun(start, _for_history(result, keys, secrets, names), "", finished_at)
 
     def _finish(self, result: ExecutionResult, log: RunLog | None) -> Issue | None:
@@ -2097,11 +2097,11 @@ def _for_history(
     whose values are short text, numbers or yes/no (a report can quote rows, files and
     secrets: `vault.secret` names none, so its secret is never stored), and those of
     EXECUTOR_HISTORY_KEYS an executor added; each warning and error redacted with the call's
-    `secrets`, and each text of the report but its `names` (`Handler.report_names`); never the
+    `secrets`, and each text of the report but its `names` (`Handler.result_names`); never the
     value."""
     keys = (*keys, *(k for k in EXECUTOR_HISTORY_KEYS if k in result.executor_keys))
     report = {
-        k: redact(v, secrets) if isinstance(v, str) and k not in names else v
+        k: redact(v, secrets) if isinstance(v, str) and f"report.{k}" not in names else v
         for k in keys
         if k in result.report and _short(v := result.report[k])
     }

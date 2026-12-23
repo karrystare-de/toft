@@ -222,6 +222,20 @@ def test_the_job_s_plan_and_the_job_go_by_what_the_first_plan_heard(s):
     assert res.report["looked"] == 1 and ran().count("port.look") == 1
 
 
+def test_the_job_s_plan_has_the_time_of_the_first(s, monkeypatch):
+    """A name with `{date}` that the first plan gave is the one the job's plan grants."""
+    times, plan = [], Trip.plan.__func__
+
+    def timed(cls: type[Handler], params: TripParams, planner: Planner) -> None:
+        times.append(planner.planned_at)
+        plan(cls, params, planner)
+
+    monkeypatch.setattr(Trip, "plan", classmethod(timed))
+    Trip.act = staticmethod(lambda context, request: times.append(request.planned.at))
+    s.dispatch("port.trip", far=True).raise_for_error()
+    assert len(times) == 3 and len(set(times)) == 1
+
+
 def test_its_job_may_make_no_call_its_plan_did_not_name(s):
     Trip.act = staticmethod(lambda context, request: context.dispatch("port.far", name="b"))
     refused(s.dispatch("port.trip", far=True), "NOT_GRANTED")
@@ -355,6 +369,26 @@ def test_what_a_job_reports_stands_before_what_its_progress_said(s):
     res = s.dispatch("port.trip", far=True).raise_for_error()
     report = told()[1][2]["report"]
     assert (report["made"], report["looked"]) == ("all", res.report["looked"])
+
+
+def test_a_planned_write_that_holds_a_secret_only_the_job_knew_is_made_and_kept_nowhere(s):
+    """Main takes the name from its own plan. That the runtime scrubbed it says that it is one."""
+
+    def act(context: HandlerContext, request: Request) -> None:
+        context.mark_secret("late-7f")
+        context.dispatch("port.keep", name="for late-7f")
+
+    Trip.planned = staticmethod(lambda planner: planner.defer("port.keep", name="for late-7f"))
+    Trip.act = staticmethod(act)
+    res = s.dispatch("port.trip", far=True).raise_for_error()
+    assert [p.name for name, p in _Port.done if name == "port.keep"] == ["a", "for late-7f"]
+    children = s.dispatch("runs.show", run_id=res.run_id).raise_for_error().report["children"]
+    kept = [
+        s.dispatch("runs.show", run_id=child["run_id"]).raise_for_error().report["params"]["name"]
+        for child in children
+        if child["operation"] == "port.keep"
+    ]
+    assert sorted(kept) == ["<redacted>", "a"]
 
 
 def test_a_dry_run_is_a_job_too_that_nothing_is_told_of(s):
