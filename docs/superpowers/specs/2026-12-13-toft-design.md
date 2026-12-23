@@ -1689,7 +1689,8 @@ plugin's light part, and goes through the normal gates.
   - **Its end is told once, by whoever ends it:** main, when it lives; the session that finishes
     the job when main is gone (`Dispatcher.finish_job`; the grant record keeps what `at_end` said,
     or nothing of it when it holds a secret, and a dry run is told of nowhere); and `runs.cancel`. A job that was cancelled is told of as
-    `cancelled`, whoever is first.
+    `cancelled`, whoever is first. The second to tell adds only the progress, when the first had
+    none (a main that lives removes the job's folder once it has read it).
   - **Ctrl-C asks such a job to stop** before it ends the worker, as `runs cancel` does (5 s at
     most, and a second press ends it at once), so a write committed as the stop came is in its
     progress.
@@ -4089,13 +4090,14 @@ docs.
     and a Parquet file takes 32,767 groups.
   - *(Ticket 83)* **After the commit nothing fails the write.** When the artifact can't be
     registered the outcome is `partial`: the report has `table`, `version` and `rows` as ever,
-    and the error's hint says not to write them again. `ARTIFACT_EXISTS` then is another first
-    write's, and its artifact is taken. In a job main registers after the job is over, so
-    there the later of two first writes still ends `partial`.
+    and the error's hint says not to write them again. An artifact another first write
+    registered meanwhile is taken (`artifacts.ensure`, which registers, or gives the module's
+    active one of the name): in a job too, where main registers after the job is over, so a
+    pipeline may write one new table twice *(ticket 103)*.
   - A new table is one with no active `lake_table` artifact of exactly its name, in plan and
     runtime alike: `artifacts.find(type="lake_table", name=table, exact=True)`, because a
     plain `find` matches a part of a name and keeps the newest 100. Its artifact is a
-    deferred `artifacts.register(type="lake_table", name=table)` without an id.
+    deferred `artifacts.ensure(type="lake_table", name=table)` without an id.
   - The value's level is its producer's: the internal `classification` param a calling
     operation sets (Task 18b), else `internal` for a top-level value. `check_classification`
     compares it with the lake's level in `plan()` (PR 6a review: `CLASSIFICATION_BLOCKED`
@@ -6474,7 +6476,7 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
 | `write(table, mode)` | `child dataset.write`, without a write answer when `dry_run` |
 | step files | the call's temp scope (a run in main gets one of its own) |
 | lookups in expressions | `ask lookups.get` |
-| bookkeeping | `at_end(pipeline, rev)` for `pipeline.record_run`, `defer artifacts.link(type=produced_by, ...)` for each lake table |
+| bookkeeping | `at_end(pipeline, rev)` for `pipeline.record_run`; `defer artifacts.link(type=produced_by, ...)` for each lake table, when the run is in main |
 
 - **Every read and write goes through the `dataset.*` and `storage.*` gates,** as the planned
   children, answers and deferred writes above.
@@ -6502,9 +6504,11 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
     `pipeline.runs` reads it for a run that goes, whether the kernel that started it lives or not.
     They are written into the row as the run ends. *Rejected:* a deferred write for each step,
     which main applies only when the job is over.
-  - **The links.** Each lake table's `produced_by` link is a deferred write, which main makes as it
-    applies the job's result, a failed run's too. A job that left no result has its links made by
-    `pipeline.record_run`, from its progress.
+  - **The links.** `pipeline.record_run` makes each lake table's `produced_by` link as it is told
+    of the job's end, from its result or, when it left none, from its progress. It takes the tables
+    from the write steps of the saved revision, never from what a job says it wrote. *Rejected:* a
+    deferred write for each, as a link that can't be made would end the run `partial`, where in main
+    it is a `RUN_NOT_LINKED` warning, and a job without a result would need this way too.
   - **What is lost:** a worker that is killed between a commit and the next line of its progress.
     The table has the version then, and its history names the run; the run index does not.
   - **Which runtime:** the usual selection, until each pipeline has its own (below; ticket 92).

@@ -50,6 +50,7 @@ from toft.core.search import check_limit
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
 from toft.dispatch.named import NamedArtifacts
+from toft_pipeline import report
 from toft_pipeline._common import WHERE, is_name, refused
 from toft_pipeline.catalog import RUNNING, LastRun, PipelineCatalog, RevisionRow, RunRow
 from toft_pipeline.diff import Change, changes
@@ -311,15 +312,20 @@ class SavedPipelines:
         )
 
     def _status(self, run_id: str, status: str, personal: bool) -> str:
-        """How a run stands. The index says `running` of one whose process was killed too, until
+        return self._standing(run_id, status, personal)[0]
+
+    def _standing(self, run_id: str, status: str, personal: bool) -> tuple[str, Any]:
+        """How a run stands, and what a job of it has done so far, as it says itself (None: it
+        is no job that runs). The index says `running` of one whose process was killed too, until
         a session finishes what that one left; run history tells them apart. It keeps no run of
         personal's for a tenant."""
         if status != RUNNING or personal:
-            return status
+            return status, None
         try:
-            return str(self.context.read("runs.show", run_id=run_id).report["status"])
+            shown = self.context.read("runs.show", run_id=run_id).report
         except HandlerError as exc:
-            return INTERRUPTED if exc.code == "RUN_NOT_FOUND" else status
+            return (INTERRUPTED if exc.code == "RUN_NOT_FOUND" else status), None
+        return str(shown["status"]), shown.get("progress")
 
     def runs(self, name: str, limit: int) -> tuple[str, str, list[RunRow]]:
         """The pipeline's id and name, and its real runs, the newest first, up to `limit`."""
@@ -327,11 +333,16 @@ class SavedPipelines:
         with self._catalog(pipeline) as catalog:
             rows = catalog.runs(pipeline.id, min(limit, _EVERY_RUN))
         personal = pipeline.name.personal
-        runs = [
-            dataclasses.replace(row, status=self._status(row.run_id, row.status, personal))
-            for row in rows
-        ]
-        return pipeline.shown_id, pipeline.name.shown, runs
+        return pipeline.shown_id, pipeline.name.shown, [self._now(row, personal) for row in rows]
+
+    def _now(self, row: RunRow, personal: bool) -> RunRow:
+        """A run as it stands. What a job's steps did is in the index once it is over: until then
+        the job says it."""
+        status, progress = self._standing(row.run_id, row.status, personal)
+        if not isinstance(progress, Mapping):
+            return dataclasses.replace(row, status=status)
+        steps, writes = report.kept(progress)
+        return dataclasses.replace(row, status=status, steps=tuple(steps), writes=tuple(writes))
 
     def show(
         self, name: str, rev: int | None = None, limit: int = SHOWN_REVISIONS

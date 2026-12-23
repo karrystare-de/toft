@@ -225,7 +225,7 @@ def test_fetch_all_to_plans_the_write_as_a_child_with_its_path_and_register(j):
         {"scope": "work/sales", "relative": "orders", "write": True},
     )
     (register,) = got.deferred  # a new table: registered once the job is done
-    assert register.call.operation == "artifacts.register" and register.call.module == "dataset"
+    assert register.call.operation == "artifacts.ensure" and register.call.module == "dataset"
     assert (register.call.params["type"], register.call.params["name"]) == (
         "lake_table",
         "sales.orders",
@@ -434,7 +434,7 @@ def test_a_dry_run_fed_a_reader_in_the_runtime_checks_the_table_and_writes_nothi
 
 def test_a_child_write_that_is_a_dry_run_plans_no_register_and_no_write_path(j):
     assert [g.call.operation for g in plan(j, "feeder.feed", table="sales.fed").deferred] == [
-        "artifacts.register"
+        "artifacts.ensure"
     ]
     got = plan(j, "feeder.feed", table="sales.fed", probe=True)  # not a dry run itself
     assert got.deferred == ()
@@ -455,7 +455,7 @@ def test_runtimes_explain_lists_a_new_table_s_deferred_register(j):
 
     new = explained(table="sales.fed")
     assert (new["runs_in"], new["children"]) == ("runtime", ["dataset.write"])
-    assert new["writes"] == ["artifacts.register"]
+    assert new["writes"] == ["artifacts.ensure"]
     assert "sales.fed" not in str(new)  # a param's value: never shown
     ok(write(j, "sales.orders", orders()))
     assert explained(table="sales.orders")["writes"] == []

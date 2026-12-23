@@ -718,7 +718,8 @@ can do, and what changes between the plan and the run can't make it do anything 
   `progress` while the job runs. When the job leaves no result, as its worker crashed or it was
   stopped, the operation it `ends_with` gets the progress as its value's `report`. Whoever ends
   the job tells of it: main, the session that finds it done, or `toft runs cancel`. So that
-  operation may be told of one end twice, and keeps the first. Ctrl-C tells such a job to stop
+  operation may be told of one end twice. It keeps the first, but for how far the job got: who
+  is first may know only that it is over, as the job's folder was gone. Ctrl-C tells such a job to stop
   and waits 5 s for it before it ends the worker; a second Ctrl-C ends it at once. Put names,
   counts and codes in the progress. A value of the call, or the message of an error, may be
   secret, and nothing takes it out.

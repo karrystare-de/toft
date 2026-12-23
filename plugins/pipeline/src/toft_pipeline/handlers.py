@@ -7,6 +7,11 @@ steps (`toft_pipeline.runner`). A real run has a row in the run index as soon as
 which revision it is, before it asks about a table: `pipeline.record_run` writes it, and ends it
 once, however the run ends. A dry run has none.
 
+When a step's operation runs in a runtime the whole run is one job there (`Ready.is_job`), and
+still the one call and the one recorded run. The catalogs are main's, so the job says how far it
+got in its progress, which `pipeline.runs` reads while it goes; `pipeline.record_run` writes that
+into the run index as the job ends, whoever ends it, and links the tables it wrote.
+
 A save, a rename and a real run name the pipeline's artifact on their run, which `@last` reads.
 Ported from debox dc3289409f21, `debox.pipelines.handlers`."""
 
@@ -22,9 +27,12 @@ from toft.core.interrupts import unbroken
 from toft.core.search import check_limit
 from toft.dispatch import Handler, HandlerContext, Outcome, Planner, Request
 from toft.dispatch.dispatcher import refuse_unless_caller
+from toft.dispatch.progress import write_progress
 from toft_pipeline import report
-from toft_pipeline.catalog import RUNNING, PipelineCatalog
+from toft_pipeline.catalog import RUNNING, PipelineCatalog, RevisionRow
 from toft_pipeline.configs import PipelineConfig
+from toft_pipeline.document import PipelineDocument, digest, read_json
+from toft_pipeline.ops import OPS
 from toft_pipeline.params import (
     DiffParams,
     LoadParams,
@@ -35,7 +43,15 @@ from toft_pipeline.params import (
     SaveParams,
     ShowParams,
 )
-from toft_pipeline.plan import Asked, Ready, asked, plan_steps, produced_by, ready
+from toft_pipeline.plan import (
+    Asked,
+    Ready,
+    asked,
+    lake_tables,
+    plan_steps,
+    produced_by,
+    ready,
+)
 from toft_pipeline.runner import run_pipeline
 from toft_pipeline.saved import SavedPipelines, ignored
 
@@ -203,6 +219,8 @@ class Rename(PipelineHandler):
 class Run(PipelineHandler):
     """Run a saved pipeline: each step in order, as one recorded run.
 
+    It runs in main when every step can, and else as one job, which outlives its session.
+
     With dry_run it reads the first rows of each source, runs every step and writes nothing; a
     document that was never saved can only be run so."""
 
@@ -210,6 +228,7 @@ class Run(PipelineHandler):
     params_cls = RunParams
     safety_tier = "S1"
     planned_in_main = True
+    may_be_job = True
     ends_with = RECORD_RUN
     # never `samples` or `verdicts`, which hold rows; the run index has `steps` and `writes`
     history_keys = ("id", "name", "rev", "sha256", "dry_run", "failed")
@@ -219,7 +238,10 @@ class Run(PipelineHandler):
     def plan(cls, params: RunParams, planner: Planner) -> None:
         config = planner.config
         assert isinstance(config, PipelineConfig)
-        plan_steps(ready(_begun(params, planner, config), planner.ask), planner)
+        run = ready(_begun(params, planner, config), planner.ask)
+        if run.is_job and planner.as_job():
+            return
+        plan_steps(run, planner)
 
     def on_handle(self, request: Request[RunParams]) -> Outcome:
         def ask(operation: str, /, **params: Any) -> Mapping[str, Any]:
@@ -234,7 +256,7 @@ class Run(PipelineHandler):
             done = run_pipeline(self.context, request, run)
             return dataclasses.replace(done, report={**revision, **done.report})
         assert what.id is not None  # the params run a document only with dry_run
-        kept = _Kept(self.context, request.run_id, run)
+        kept = _Kept(self.context, request, run)
         done = run_pipeline(self.context, request, run, step_done=kept.step_done)
         return dataclasses.replace(
             done, report={**revision, **done.report}, artifacts=(what.id, *done.artifacts)
@@ -253,42 +275,50 @@ def _begun(params: RunParams, planner: Planner, config: PipelineConfig) -> Asked
 class _Kept:
     """What a real run keeps of itself as it goes: its row in the run index, and the link of
     each lake table it wrote to it, made as the write is done, so it stands when a later step
-    fails. Nothing it can't keep stops the run: that is a warning."""
+    fails. A job keeps its progress instead, for `pipeline.record_run` to do both. Nothing it can't
+    keep stops the run: that is a warning."""
 
-    def __init__(self, context: HandlerContext, run_id: str, run: Ready) -> None:
-        self.context, self.run_id, self.asked = context, run_id, run.asked
-        self.tables = {step.id: step.lake_table for step in run.steps}
+    def __init__(self, context: HandlerContext, request: Request, run: Ready) -> None:
+        self.context, self.request, self.asked = context, request, run.asked
+        self.run_id, self.is_job, self.tables = request.run_id, run.is_job, run.lake_tables
         self.linked: set[str] = set()
         self.behind = False  # whether it has said that the index can't be written
 
     def step_done(
         self, steps: Sequence[report.StepLine], writes: Sequence[report.Write]
     ) -> Sequence[Issue]:
-        return [*self._went_on(steps, writes), *self._link(writes)]
+        said = self._went_on(steps, writes)
+        return said if self.is_job else [*said, *self._link(writes)]
 
     def _went_on(
         self, steps: Sequence[report.StepLine], writes: Sequence[report.Write]
     ) -> Sequence[Issue]:
-        lines = [line.to_dict() for line in steps]
-        for line in lines:
-            del line["columns"]  # a wide table's are most of it, and its lake has them
-            if (error := line["error"]) is not None:
-                # its message may quote a secret, which the Dispatcher takes out of the run's own
-                line["error"] = {"code": error["code"]}
+        said = {
+            name: [one.to_dict() for one in s] for name, s in (("steps", steps), ("writes", writes))
+        }
+        lines, wrote = report.kept(said)
         try:
-            with PipelineCatalog.for_tenant(self.context.tenant) as catalog:
-                wrote = [write.to_dict() for write in writes]
-                if not catalog.run_went_on(self.run_id, lines, wrote):  # its start was not written
-                    assert self.asked.id is not None and self.asked.rev is not None
-                    catalog.start_run(self.run_id, self.asked.id, self.asked.rev)
-                    catalog.run_went_on(self.run_id, lines, wrote)
-        except HandlerError as exc:
+            if self.is_job:
+                write_progress(self.request, {"steps": lines, "writes": wrote})
+            else:
+                self._index(lines, wrote)
+        except (HandlerError, OSError) as exc:
             if self.behind:
                 return ()
             self.behind = True
-            why = f"the run index can't be written ({exc.message}): it does not show every step"
+            why = exc.message if isinstance(exc, HandlerError) else type(exc).__name__
+            why = f"the run index can't be written ({why}): it does not show every step"
             return (Issue("STEPS_NOT_KEPT", why, "The run goes on, and its report has them all."),)
         return ()
+
+    def _index(
+        self, lines: Sequence[Mapping[str, Any]], wrote: Sequence[Mapping[str, Any]]
+    ) -> None:
+        with PipelineCatalog.for_tenant(self.context.tenant) as catalog:
+            if not catalog.run_went_on(self.run_id, lines, wrote):  # its start was not written
+                assert self.asked.id is not None and self.asked.rev is not None
+                catalog.start_run(self.run_id, self.asked.id, self.asked.rev)
+                catalog.run_went_on(self.run_id, lines, wrote)
 
     def _link(self, writes: Sequence[report.Write]) -> Sequence[Issue]:
         """Link the table the last write went to, the first time the run writes it."""
@@ -296,28 +326,35 @@ class _Kept:
         if table is None or table in self.linked:
             return ()
         self.linked.add(table)
-        done = self.context.dispatch(
-            "artifacts.link", check=False, **produced_by(table, self.run_id)
-        )
-        if done.ok:
-            return ()
-        why = ", ".join(dict.fromkeys(error.code for error in done.errors))
-        return (
-            Issue(
-                "RUN_NOT_LINKED",
-                f"{table} was written, and not linked to this run ({why})",
-                f"Its rows are there, and its history names the run: toft dataset history {table}",
-            ),
-        )
+        return _linked(self.context, table, self.run_id)
+
+
+def _linked(context: HandlerContext, table: str, run_id: str) -> Sequence[Issue]:
+    """Link a lake table to the run that wrote it; a warning when that can't be done."""
+    done = context.dispatch("artifacts.link", check=False, **produced_by(table, run_id))
+    if done.ok:
+        return ()
+    why = ", ".join(dict.fromkeys(error.code for error in done.errors))
+    return (
+        Issue(
+            "RUN_NOT_LINKED",
+            f"{table} was written, and not linked to this run ({why})",
+            f"Its rows are there, and its history names the run: toft dataset history {table}",
+        ),
+    )
 
 
 class RecordRun(PipelineHandler):
     """Write in the run index that a run began, or how it ended, once.
 
     The Dispatcher runs it as each real run is known to be one, and as it ends; the runs module,
-    for one whose process was killed. A run whose start could not be written gets its row as it
-    ends. Of one that was killed before anything knew its pipeline there is nothing to write,
-    which is a warning."""
+    for one whose process was killed or whose job was cancelled. A run whose start could not be
+    written gets its row as it ends. Of one that was killed before anything knew its pipeline
+    there is nothing to write, which is a warning.
+
+    A job could write nothing here itself: what its steps did is in the result it is told of, or
+    in its progress. The tables its write steps name (the document's, never what a job says) are
+    linked to the run now."""
 
     name = RECORD_RUN
     params_cls = RecordRunParams
@@ -334,16 +371,44 @@ class RecordRun(PipelineHandler):
             "A run records itself: toft pipeline run NAME, and toft pipeline runs NAME lists them.",
         )
         p = request.params
+        told = request.value if isinstance(request.value, Mapping) else {}
+        steps, writes = report.kept(told.get("report") or {})
         with PipelineCatalog.for_tenant(self.context.tenant) as catalog:
             if p.pipeline is not None and p.rev is not None:
                 catalog.start_run(p.run, p.pipeline, p.rev)
             if p.status == RUNNING:
                 return Outcome(report={"run": p.run, "recorded": True})
-            ended = catalog.end_run(p.run, p.status, _ended_by(request.value))
-            known = ended or catalog.run(p.run) is not None
-        return Outcome(
-            report={"run": p.run, "recorded": ended}, warnings=() if known else (_unknown(p.run),)
-        )
+            ended = catalog.end_run(p.run, p.status, _ended_by(told))
+            run = catalog.run(p.run)
+            if run is None:
+                gone = {"run": p.run, "recorded": False}
+                return Outcome(report=gone, warnings=(_unknown(p.run),))
+            row = catalog.revision(run.pipeline_id, run.rev)
+            tables = {}
+            # a run in main has told of its steps itself, and linked its tables
+            if steps and row is not None and _was_job(row):
+                fresh = catalog.run_went_on(p.run, steps, writes)
+                tables = _tables_of(catalog, row) if fresh and writes else {}
+        wrote = dict.fromkeys(tables.get(str(write.get("step"))) for write in writes)
+        warnings = [w for t in wrote if t for w in _linked(self.context, t, p.run)]
+        return Outcome(report={"run": p.run, "recorded": ended}, warnings=tuple(warnings))
+
+
+def _was_job(row: RevisionRow) -> bool:
+    """Whether a run of this revision is a job: one of its steps needs a runtime."""
+    return any(op in OPS and OPS[op].in_runtime for op in row.ops)
+
+
+def _tables_of(catalog: PipelineCatalog, row: RevisionRow) -> Mapping[str, str]:
+    """The lake table each write step of a revision writes, by the step's id; none when it can't be
+    read any more."""
+    stored = catalog.document(row)
+    if digest(stored) != row.sha256:
+        return {}
+    try:
+        return lake_tables(PipelineDocument.from_dict(read_json(stored.decode("utf-8"))))
+    except HandlerError:
+        return {}
 
 
 def _unknown(run: str) -> Issue:
@@ -356,9 +421,9 @@ def _unknown(run: str) -> Issue:
     )
 
 
-def _ended_by(result: Any) -> Mapping[str, Any] | None:
+def _ended_by(result: Mapping[str, Any]) -> Mapping[str, Any] | None:
     """The first error of a run's result (JSON, with no secret of the call in it)."""
-    errors = result.get("errors") if isinstance(result, Mapping) else None
+    errors = result.get("errors")
     if not errors:
         return None
     return {name: errors[0].get(name) for name in ("code", "message", "hint")}

@@ -4,8 +4,12 @@ own NOT_JSON, so a planned answer and the ticket that carries it refuse alike.""
 
 from __future__ import annotations
 
+import datetime as dt
+import json
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
 
@@ -41,6 +45,53 @@ def test_to_json_turns_sets_paths_tuples_and_configs_into_json_values():
         "ok": [True, "x"],
     }
     assert fields_to_json(Shelf(), "a config") == {"where": "/lake", "tags": ["a", "b"]}
+
+
+@dataclass(frozen=True, kw_only=True)
+class Given(Params):
+    vars: Mapping[str, Any] = field(default_factory=dict, metadata={"bound": True})
+    other: Mapping[str, Any] = field(default_factory=dict)
+
+
+VALUES = [
+    dt.date(2026, 3, 1),
+    dt.time(23, 59, 59, 999999),
+    dt.time(1, 2, tzinfo=dt.UTC),
+    dt.datetime(2026, 3, 1, 12, 30, 0, 1),
+    dt.datetime(2026, 3, 1, 12, 30, tzinfo=dt.timezone(dt.timedelta(hours=5, minutes=30))),
+    Decimal("12345678901234567890.1234567890"),
+    Decimal("NaN"),
+    Decimal("1E+3"),
+    math.inf,
+    -math.inf,
+    2**80,
+    1.5,
+    True,
+    None,
+    "date",
+    "",
+]
+
+
+@pytest.mark.parametrize("value", [*VALUES, VALUES], ids=lambda v: type(v).__name__)
+def test_a_bound_value_crosses_as_what_it_is(value):
+    sent = json.loads(json.dumps(fields_to_json(Given(vars={"a": value})), allow_nan=False))
+    back = parse(Given, fields_from_json(Given, sent)).vars["a"]
+    assert repr(back) == repr(value)  # NaN is not itself, and True is 1
+
+
+def test_a_date_in_any_other_field_does_not_cross_and_is_not_named():
+    with pytest.raises(HandlerError) as caught:
+        fields_to_json(Given(other={"a": dt.date(2026, 3, 1)}), "the call's params")
+    assert caught.value.code == "NOT_JSON" and "2026" not in caught.value.message
+    assert fields_from_json(Given, {"other": {"a": {"date": "2026-03-01"}}}) == {
+        "other": {"a": {"date": "2026-03-01"}}
+    }
+
+
+def test_what_only_looks_like_a_typed_value_stays_as_it_is():
+    for odd in ({"date": "soon"}, {"decimal": "x"}, {"date": 1}, {"date": "2026-03-01", "b": 1}):
+        assert fields_from_json(Given, {"vars": {"a": odd}}) == {"vars": {"a": odd}}
 
 
 def deep(levels: int) -> list[object]:

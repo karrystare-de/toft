@@ -119,6 +119,19 @@ def test_registering_an_active_name_of_the_type_is_artifact_exists(s):
     assert b in e.hint
 
 
+def test_a_module_may_ask_for_the_active_one_when_the_name_is_taken(s):
+    """Two calls that each make the table a write needs register it once, whoever is first."""
+    again = {"type": "report", "name": "Q3"}
+    a = ok(as_(s, "maker", "artifacts.ensure", type="report", name="q3"))["id"]
+    assert ok(as_(s, "maker", "artifacts.ensure", **again))["id"] == a
+    assert ok(s.dispatch("artifacts.find", type="report"))["artifacts"][0]["name"] == "q3"
+    ok(s.dispatch("artifacts.set_status", id=a, status="archived"))
+    b = ok(as_(s, "maker", "artifacts.ensure", **again))["id"]
+    assert b != a  # an archived one is none
+    err(as_(s, "other", "artifacts.ensure", **again), "NOT_OWNER")  # and another module's is not it
+    err(s.dispatch("artifacts.ensure", **again), "NOT_OWNER")
+
+
 def test_a_rename_that_expects_a_name_changes_no_artifact_that_has_another(s):
     a = reg(s, "q3")
     ok(as_(s, "maker", "artifacts.rename", id=a, name="q4", expected="q3"))

@@ -106,6 +106,22 @@ class Write:
         return dataclasses.asdict(self)
 
 
+def kept(report: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """A run's `steps` and `writes`, from its report or a job's progress, as the run index keeps
+    them: no step's columns, as a wide table's are most of it and its lake has them, and of an
+    error its code alone, as its message may quote a secret, which the Dispatcher takes out of the
+    run's own. What is no record of either is left out."""
+    steps, writes = (
+        [dict(line) for line in report.get(name) or () if isinstance(line, Mapping)]
+        for name in ("steps", "writes")
+    )
+    for line in steps:
+        line.pop("columns", None)
+        if isinstance(error := line.get("error"), Mapping):
+            line["error"] = {"code": error.get("code")}
+    return steps, writes
+
+
 def findings(verdicts: Sequence[Mapping[str, Any]]) -> tuple[Finding, ...]:
     """The rules of a check, or of a write's contract, that failed, from all its `verdicts`."""
     return tuple(

@@ -7,6 +7,10 @@ is saved, renamed or set meanwhile. `plan_steps` then names the operation of eac
 write with every param it will have, and the run may make those calls and no other
 (NOT_GRANTED).
 
+A document with a step whose operation runs in a runtime makes the whole run one job there
+(`Ready.is_job`). Main then plans it once more as the job's, with the same code and the answers it
+has, and the job goes by the answers in its ticket.
+
 What is wrong with a call (an unknown variable, a name another pipeline has now) is refused by
 `asked`; what is wrong with the pipeline or what it reaches (a step this toft can't run, a table
 that is gone, rows too strict for their lake), by `ready` and `plan_steps`. The first is no run of
@@ -129,6 +133,16 @@ class Ready:
         """What each parameter of a step's SQL is bound to: the variables, and the lookups."""
         read = {lookup_parameter(name): value for name, value in self.lookups.items()}
         return {**self.asked.values, **read}
+
+    @property
+    def is_job(self) -> bool:
+        """Whether the run is one job in a runtime: a step of it calls what only runs there."""
+        return any(step.op.in_runtime for step in self.steps)
+
+    @property
+    def lake_tables(self) -> dict[str, str]:
+        """The lake table each write step writes, by the step's id."""
+        return {step.id: step.lake_table for step in self.steps if step.lake_table is not None}
 
 
 # -- what was asked for ----------------------------------------------------------------------
@@ -331,16 +345,25 @@ def _of(step: Runnable, exc: HandlerError, hint: str | None) -> HandlerError:
     return HandlerError(exc.category, exc.code, f"{step.name}: {exc.message}", hint)
 
 
+def lake_tables(document: PipelineDocument) -> dict[str, str]:
+    """The lake table each write step of a document writes, by the step's id."""
+    steps = [Runnable(s, OPS[s.op], read_args(OPS[s.op], s.args)) for s in document.order()]
+    return {step.id: step.lake_table for step in steps if step.lake_table is not None}
+
+
 # -- what it calls ---------------------------------------------------------------------------
 
 
 def plan_steps(run: Ready, planner: Planner) -> None:
     """Name each call the run makes: every source's and every write's, with the level its rows
-    will have, and the link of each lake table to the run. What refuses one of them refuses the
-    run here, before it reads a row or writes one.
+    will have, and the link of each lake table to the run (a job's are made by what is told of its
+    end, `pipeline.record_run`). What refuses one of them refuses the run here, before it reads a
+    row or writes one.
 
     A dry run is for finding all that is wrong, so it takes no such refusal for its answer: the
-    call is named all the same, and its step says what is wrong when it comes."""
+    call is named all the same, and its step says what is wrong when it comes. It reads each
+    source as a real run does, so what that needs is planned too."""
+    reading = planner.reading()
     made: dict[str, StepFile] = {}  # by the step's id
     tables: dict[str, Runnable] = {}  # each lake table written so far, with its step
     for step in run.steps:
@@ -350,14 +373,14 @@ def plan_steps(run: Ready, planner: Planner) -> None:
             rows = inputs[0] if step.op.kind is OpKind.WRITE else None
             call = step.call(run.asked, rows)
             try:
-                level = planner.child(call.operation, **call.params)
+                level = (planner if rows else reading).child(call.operation, **call.params)
             except HandlerError as exc:
                 if not run.asked.dry_run:
                     raise _step_refused(step, exc, rows, call, tables) from None
         if step.lake_table is not None:
             tables.setdefault(step.lake_table, step)
         made[step.id] = step.rows(inputs, level)
-    for table in tables:
+    for table in () if run.is_job else tables:
         planner.defer("artifacts.link", **produced_by(table, planner.run_id))
 
 

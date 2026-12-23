@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 from toft.artifacts import fields
 from toft.artifacts.base import ID, REPAIR, ArtifactsHandler, Report, change, exists_error, owned
-from toft.artifacts.catalog import MAIN, ArtifactRow, Stage, now
+from toft.artifacts.catalog import MAIN, ArtifactCatalog, ArtifactRow, Stage, now
 from toft.artifacts.levels import Levels
 from toft.core.classification import Classification
 from toft.core.descriptions import description
@@ -126,8 +126,12 @@ class Register(ArtifactsHandler):
         except HandlerError as exc:
             if exc.code != "CATALOG_DUPLICATE":
                 raise
-            raise exists_error(cat, row.type, row.name) from None
+            return self.taken(cat, row)
         return {"id": row.id, "type": row.type, "name": row.name}
+
+    def taken(self, cat: ArtifactCatalog, row: ArtifactRow) -> Report:
+        """An active artifact has the name."""
+        raise exists_error(cat, row.type, row.name) from None
 
     def refuse_type(self, module: str, type_: str) -> None:
         spec = next((m for m in self.context.dispatcher.modules() if m.name == module), None)
@@ -151,6 +155,19 @@ class Register(ArtifactsHandler):
                 "Pass main, or a project scope's name (toft storage list --kind project).",
             )
         return str(scope["id"])
+
+
+class Ensure(Register):
+    """Register an artifact, or give the module's active one that has the name (modules only)."""
+
+    name = "artifacts.ensure"
+
+    def taken(self, cat: ArtifactCatalog, row: ArtifactRow) -> Report:
+        there = cat.active_named(row.type, row.name_key)
+        if there is None:  # archived meanwhile
+            return super().taken(cat, row)
+        owned(there, row.module)
+        return {"id": there.id, "type": there.type, "note": "already registered"}
 
 
 class Update(ArtifactsHandler):
@@ -229,4 +246,4 @@ class SetClassification(ArtifactsHandler):
         return {"id": row.id, "classification": p.level}
 
 
-HANDLERS = (Register, Update, Rename, Remove, SetClassification)
+HANDLERS = (Register, Ensure, Update, Rename, Remove, SetClassification)

@@ -101,13 +101,12 @@ class Show(Read):
             }
             shown["operation"] = "  " * (k.depth - 1) + shown["operation"]  # the tree
             children.append(shown)
+        progress = read_progress(job.temp_folder) if job is not None else None
         return {
             "run_id": row.id,
             "operation": row.operation,
             "about": told["about"],
             "status": status,
-            # how far a running job got, as it says itself (a pipeline's steps); mostly none
-            "progress": read_progress(job.temp_folder) if job is not None else None,
             "module": row.module,
             "caller": row.caller,
             "parent_run_id": row.parent_run_id,
@@ -129,6 +128,8 @@ class Show(Read):
             "result": json.loads(row.result_json) if row.result_json else None,
             "artifacts": json.loads(row.artifacts_json),
             "children": children,
+            # how far a running job got, when it says so itself (a pipeline's steps)
+            **({} if progress is None else {"progress": progress}),
         }
 
 

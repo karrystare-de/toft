@@ -73,8 +73,11 @@ _LEAVES = frozenset(_SCALARS)  # by exact type: a much cheaper test than against
 class Params:
     """Frozen base for operation params. Field metadata keys: help, secret (never recorded),
     unrecorded (run history keeps how many items the field holds, never the items: a batch's
-    names, or a text's length), complete (what the shell completes: "profile", "scope",
-    "operation"), internal (child dispatch only), positional, ask (the CLI asks for the
+    names, or a text's length), bound (beside unrecorded: values the caller gives by name, one
+    or a list under each, bound into what the call runs, so what each holds is redacted wherever
+    a run writes it, and a date, a time or a decimal crosses to a runtime as one), complete (what
+    the shell completes: "profile", "scope", "operation"), internal (child dispatch only),
+    positional, ask (the CLI asks for the
     optional field in a terminal when it is not given, hidden when it is secret; Enter leaves
     it out), confirm (a terminal asks for the value twice and compares, as for a passphrase
     whose typo can't be undone), names_only (a mapping whose names run history keeps, never

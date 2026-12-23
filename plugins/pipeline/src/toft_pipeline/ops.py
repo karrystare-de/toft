@@ -119,7 +119,8 @@ class Op:
     them, or a mapping of a name to each. `sql` names the arg that holds SQL text, which a
     saved pipeline is shown with by its sha256. `select` is how an SQL op's step runs, `check`
     how a check's does, and `call` how a source's or a write's does; a pipeline with an op that
-    has none can be saved, and not run (STEP_NOT_RUNNABLE)."""
+    has none can be saved, and not run (STEP_NOT_RUNNABLE). `in_runtime` says that the operation it
+    calls runs in a runtime: the run of a pipeline with a step like it is one job there."""
 
     name: str
     kind: OpKind
@@ -132,6 +133,7 @@ class Op:
     select: Select | None = None
     check: Callable[[Any], Check] | None = None
     call: Callable[[Any], Call] | None = None
+    in_runtime: bool = False
 
     @property
     def can_run(self) -> bool:
@@ -258,6 +260,11 @@ def _refuse_other_way_to_run(op: Op) -> None:
                 f"the op `{op.name}` is a {op.kind}, which has no `{name}`",
                 "An SQL op has `select`, a check has `check`, and a source or a write `call`.",
             )
+    if op.in_runtime and op.call is None:
+        raise _invalid(
+            f"the op `{op.name}` is `in_runtime`, and calls no operation",
+            "Give it `call`, or leave `in_runtime` out.",
+        )
 
 
 def names_given(cls: type[Params | Config], given: Mapping[str, Any]) -> Iterator[str]:

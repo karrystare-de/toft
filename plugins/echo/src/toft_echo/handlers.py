@@ -201,7 +201,9 @@ class Trip(_Echo):
 
 
 class TripEnded(_Echo):
-    """Register what a trip's end is told as an echo artifact: `<name>.<status>`."""
+    """Register what a trip's end is told as an echo artifact: `<name>.<status>`.
+
+    One that ended, and does not say how far it got, has `.over` behind its name."""
 
     name = "echo.trip_ended"
     params_cls = TripEndedParams
@@ -214,13 +216,14 @@ class TripEnded(_Echo):
         p: TripEndedParams = request.params
         told = request.value or {}
         codes = [error["code"] for error in told.get("errors", ())]
-        said = json.dumps({"at": told.get("report", {}).get("at"), "errors": codes})
+        at = told.get("report", {}).get("at")
+        over = ".over" if at is None and p.status != "running" else ""
         self.context.dispatch(
             "artifacts.register",
             check=False,  # told twice, the first is kept
             type="echo",
-            name=f"{p.name or p.run.lower()}.{p.status}",
-            description=said,
+            name=f"{p.name or p.run.lower()}.{p.status}{over}",
+            description=json.dumps({"at": at, "errors": codes}),
         )
         return Outcome()
 

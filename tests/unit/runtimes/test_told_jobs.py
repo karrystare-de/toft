@@ -23,11 +23,14 @@ TRIP = "echo.trip"
 
 
 def told(s: Any, name: str = "t") -> dict[str, dict[str, Any]]:
-    """What `echo.trip_ended` was told of trip `name`, by the status it was told."""
+    """What `echo.trip_ended` was told of trip `name`, by the status it was told. One who knew only
+    that it is over may have told of it first; what the other knew is what counts."""
     found = ok(s.dispatch("artifacts.find", type="echo")).report["artifacts"]
     ends = {a["name"]: a["id"] for a in found if a["name"].startswith(f"{name}.")}
     shown = {n: ok(s.dispatch("artifacts.get", id=i)).report for n, i in ends.items()}
-    return {n.partition(".")[2]: json.loads(row["description"]) for n, row in shown.items()}
+    said = {n.partition(".")[2]: json.loads(row["description"]) for n, row in shown.items()}
+    over = {n.removesuffix(".over"): said.pop(n) for n in list(said) if n.endswith(".over")}
+    return {**over, **said}
 
 
 def on_its_way() -> list[Any]:
@@ -53,7 +56,7 @@ def test_a_live_call_s_job_is_told_of_with_its_result(create, process_watch):
             a["name"] for a in s.dispatch("artifacts.find", type="echo").report["artifacts"]
         }
         shown = ok(s.dispatch("runs.show", run_id=res.run_id)).report
-        assert shown["runs_in"] == "default" and shown["progress"] is None
+        assert shown["runs_in"] == "default" and "progress" not in shown
 
 
 def test_one_whose_worker_dies_is_told_of_with_how_far_it_got(create, process_watch):
@@ -85,7 +88,7 @@ def test_a_running_job_s_run_shows_how_far_it_got_though_its_kernel_is_gone(crea
         shown = ok(s.dispatch("runs.show", run_id=job.run_id)).report
         assert (shown["status"], shown["progress"]) == ("running", {"at": "half"})
         ok(s.dispatch("runs.cancel", run_id=job.run_id))
-        assert ok(s.dispatch("runs.show", run_id=job.run_id)).report["progress"] is None
+        assert "progress" not in ok(s.dispatch("runs.show", run_id=job.run_id)).report
 
 
 @pytest.mark.parametrize("kernel_lives", [True, False], ids=["kernel lives", "kernel gone"])

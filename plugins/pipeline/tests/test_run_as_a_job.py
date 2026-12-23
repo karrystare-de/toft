@@ -1,0 +1,186 @@
+"""A pipeline with a step that needs a runtime: one call and one recorded run all the same. The
+whole run is planned as one job and goes by its ticket, and all it leaves behind is what a run in
+main leaves. The step is `far` (`running.py`); the calls a runtime runs go through the whole ticket
+path in this process (`inline_session`)."""
+
+from __future__ import annotations
+
+import datetime as dt
+from decimal import Decimal
+from typing import Any
+
+import pytest
+
+from toft.contracts import Status
+from toft.testing import ctrl_c, plan_of
+
+from .conftest import ok, refused
+from .running import DAY, Look, Numbers, chain, ids, lake_files, run, temp_scopes
+from .test_run_values import everywhere
+
+FAR = ("far", {"n": 25})
+LAKE = ("lake", {"table": "sales.orders"})
+NUMBERS = ("numbers", {"n": 25})
+
+
+def write(table: str, **args: Any) -> tuple[str, dict[str, Any]]:
+    return ("write", {"table": table, **args})
+
+
+def past(s: Any, name: str = "p") -> list[dict[str, Any]]:
+    return ok(s.dispatch("pipeline.runs", name=name))["runs"]
+
+
+def linked(s: Any, table: str) -> list[str]:
+    report = ok(s.dispatch("artifacts.related", id=table))
+    return [link["id"] for link in report["links"] if link["type"] == "produced_by"]
+
+
+def runs_of(s: Any, operation: str = "pipeline.run") -> list[dict[str, Any]]:
+    listed = ok(s.dispatch("runs.list", operation=operation))["runs"]
+    return [run for run in listed if run["operation"] == operation]  # and none that begins so
+
+
+def said(res: Any) -> dict[str, Any]:
+    """A run's report without what differs from run to run: times, and where it ran."""
+    report = ok(res)
+    for line in report["steps"]:
+        del line["seconds"]
+        line["op"] = line["op"].replace("far", "numbers")
+    return {k: v for k, v in report.items() if k not in ("sha256", "rev", "runtime", "effects")}
+
+
+def test_it_is_one_run_that_leaves_what_a_run_in_main_leaves(jobs, tickets):
+    steps = (("filter", {"expr": "id > 1"}), write("sales.a"))
+    res = run(jobs, FAR, *steps)
+    assert [(t.operation, t.run_id) for t in tickets] == [("pipeline.run", res.run_id)]
+    (kept,) = past(jobs)
+    assert (kept["run_id"], kept["rev"], kept["status"]) == (res.run_id, 1, "success")
+    assert [(s["id"], s["op"], s["rows"]) for s in kept["steps"]] == [
+        ("s1", "far", 25),
+        ("s2", "filter", 23),
+        ("s3", "write", 23),
+    ]
+    assert kept["writes"] == [{"step": "s3", "table": "sales.a", "version": 0, "rows": 23}]
+    assert "columns" not in kept["steps"][0] and kept["finished_at"]
+    assert linked(jobs, "sales.a") == [f"run:{res.run_id}"]
+    (recorded,) = runs_of(jobs)
+    assert (recorded["run_id"], recorded["status"]) == (res.run_id, "success")
+    assert temp_scopes(jobs) == []
+    # and the same report, artifacts and rows
+    before = said(res)
+    again = run(jobs, NUMBERS, *steps)
+    assert len(tickets) == 1  # that one ran in main
+    assert {**said(again), "writes": []} == {**before, "writes": []}
+    assert again.artifacts == res.artifacts and again.metrics == res.metrics
+    assert again.classification == res.classification
+    assert ids(jobs, "sales.a") == [*range(2, 25)] * 2
+
+
+def test_its_plan_is_one_ticket_that_names_all_it_does(jobs):
+    ok(jobs.dispatch("pipeline.save", document=chain(FAR, FAR, LAKE, write("sales.a"))))
+    plan = plan_of(jobs, "pipeline.run", name="p")
+    assert [c.operation for c in plan.children] == [
+        "distant.fetch_all",
+        "distant.fetch_all",
+        "dataset.fetch_all",
+        "dataset.write",
+    ]
+    assert {f.partition("[")[0] for f in plan.features} >= {"pipeline", "distant", "dataset"}
+
+
+def test_without_such_a_step_it_is_no_job(jobs, tickets):
+    ok(run(jobs, NUMBERS, LAKE, write("sales.a")))
+    assert tickets == []
+    shown = ok(jobs.dispatch("runtimes.explain", operation="pipeline.run", params={"name": "p"}))
+    assert shown["runs_in"] == "main"
+    ok(run(jobs, FAR, write("sales.a")))
+    shown = ok(jobs.dispatch("runtimes.explain", operation="pipeline.run", params={"name": "p"}))
+    assert shown["runs_in"] == "runtime"
+
+
+def test_a_step_that_fails_leaves_what_was_written_before_it(jobs):
+    far = {"op": "far", "args": {"n": 25, "fault": "expected"}, "inputs": [], "id": "bad"}
+    res = run(jobs, FAR, write("sales.a"), far, write("sales.b"))
+    assert res.status is Status.FAILED and [e.code for e in res.errors] == ["SOURCE_BROKE"]
+    assert "sales.a version 0" in res.errors[0].hint
+    (kept,) = past(jobs)
+    assert (kept["run_id"], kept["status"]) == (res.run_id, "failed")
+    assert kept["error"]["code"] == "SOURCE_BROKE" and [w["table"] for w in kept["writes"]] == [
+        "sales.a"
+    ]
+    assert kept["steps"][-1]["error"] == {"code": "SOURCE_BROKE"}
+    assert linked(jobs, "sales.a") == [f"run:{res.run_id}"]
+    refused(jobs.dispatch("dataset.fetch_all", table="sales.b"), "TABLE_NOT_FOUND")
+    assert temp_scopes(jobs) == []
+
+
+def test_ctrl_c_in_the_middle_of_a_source_ends_it_as_cancelled_with_its_steps(jobs):
+    before = lake_files(jobs)
+    forever = ("far", {"n": 10**9})
+    ok(jobs.dispatch("pipeline.save", document=chain(LAKE, forever, write("sales.a"))))
+    with ctrl_c(lambda: bool(Numbers.given)):
+        jobs.dispatch("pipeline.run", name="p")
+    assert Numbers.closed == [True]
+    (kept,) = past(jobs)
+    assert kept["status"] == "cancelled" and kept["finished_at"]
+    assert [line["id"] for line in kept["steps"]] == ["s1"]
+    assert lake_files(jobs) == before and temp_scopes(jobs) == []
+
+
+def test_a_dry_run_reads_its_source_writes_nothing_and_is_in_no_index(jobs, tickets):
+    before = lake_files(jobs)
+    ok(jobs.dispatch("pipeline.save", document=chain(FAR, write("sales.a"))))
+    res = jobs.dispatch("pipeline.run", name="p", dry_run=True, rows=3)
+    assert res.ok and [w.code for w in res.warnings] == ["FIRST_ROWS_ONLY"]
+    rows = res.report["samples"]["s1"]
+    assert [row["id"] for row in rows] == [0, 1, 2] and rows[0]["day"] == DAY.isoformat()
+    assert len(tickets) == 1 and past(jobs) == [] and lake_files(jobs) == before
+
+
+@pytest.mark.parametrize("table", ["sales.new", "sales.orders"])
+def test_two_steps_may_write_one_table(table, jobs):
+    overwrite = write(table, mode="overwrite")
+    res = run(jobs, FAR, overwrite, ("filter", {"expr": "id < 3"}), overwrite)
+    ok(res)
+    assert ids(jobs, table) == [0, 1, 2]
+    assert linked(jobs, table) == [f"run:{res.run_id}"]
+
+
+def test_rows_too_strict_for_their_lake_refuse_it_before_a_step_runs(jobs, tickets):
+    res = run(jobs, ("far", {"n": 5, "level": "confidential"}), write("sales.a"))
+    refused(res, "CLASSIFICATION_BLOCKED")
+    assert tickets == [] and Numbers.given == []
+    (kept,) = past(jobs)
+    assert (kept["status"], kept["steps"]) == ("failed", [])
+
+
+def test_a_level_only_the_run_knows_is_not_written(jobs):
+    Numbers.turned_out = "confidential"
+    before = lake_files(jobs)
+    res = run(jobs, ("far", {"n": 5, "level": "internal"}), write("sales.a"))
+    refused(res, "LEVEL_NOT_PLANNED")
+    assert lake_files(jobs) == before
+
+
+@pytest.mark.parametrize(
+    ("value", "expr"),
+    [
+        (dt.date(2026, 3, 2), "day == :v"),
+        (dt.datetime(2026, 3, 2), "day == :v"),
+        (Decimal("1.0"), "amount == :v"),
+        (1, "id == :v"),
+        ("2026-03-02", "day == cast(:v, 'date')"),
+    ],
+    ids=lambda v: type(v).__name__,
+)
+def test_a_variable_reaches_its_expressions_as_what_it_is(value, expr, jobs):
+    ok(run(jobs, FAR, ("filter", {"expr": expr}), ("look", {}), vars={"v": value}))
+    assert [row["id"] for row in Look.seen[-1].rows] == [1]
+
+
+def test_no_value_of_a_variable_is_kept_anywhere(jobs):
+    marker = "vk-Marker-Value-88"
+    ok(run(jobs, FAR, ("filter", {"expr": "note != :v"}), write("sales.a"), vars={"v": marker}))
+    assert ids(jobs, "sales.a") == [*range(25)]
+    assert everywhere(marker) == []

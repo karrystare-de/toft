@@ -2,7 +2,8 @@
 pipeline's own steps open one, and OPS put back after every test, so an op a test registers is
 never there for the next. For saved pipelines, a session in tenant t (`s`) and one in personal
 beside it (`personal`), both with the ops of `fakes.py`. For the runner, `lakes`, a
-real session that can start no runtime. And what the tests share to check a result."""
+real session that can start no runtime, and `jobs`, the same lakes in one whose runtime calls run
+here, through the whole ticket path. And what the tests share to check a result."""
 
 from __future__ import annotations
 
@@ -14,10 +15,11 @@ from typing import Any
 import pytest
 
 from toft import modules
-from toft.contracts import ExecutionResult, Issue, Status
+from toft.contracts import ExecutionResult, Issue, Status, Ticket
 from toft.core import sql
 from toft.core.config import ModuleConfig
 from toft.dispatch import Dispatcher, NullRunStore
+from toft.dispatch._inline import InlineExecutor
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session, TenantCommands
 from toft.tenants import MODULE as TENANTS
@@ -27,7 +29,7 @@ from toft_pipeline.ops import register
 
 from .fakes import FAKES, kept_ops
 from .operations import document
-from .running import PROBE, RUNNABLE, forget_probes, orders
+from .running import DISTANT, PROBE, RUNNABLE, forget_probes, orders
 
 
 @pytest.fixture(autouse=True)
@@ -92,10 +94,39 @@ def lakes(monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
         tenants.register(TENANTS)
         ok(tenants.dispatch("tenant.create", name="t"))
     with real_session() as session:
-        for scope, level in (("work/sales", "internal"), ("work/hr", "confidential")):
-            ok(session.dispatch("storage.create", scope=scope, kind="lake", classification=level))
-        ok(session.dispatch("dataset.write", orders(6), table="sales.orders"))
-        yield session
+        yield _with_lakes(session)
+
+
+@pytest.fixture
+def jobs(monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
+    """`lakes`, with the module `distant` too, in a session that runs a runtime's calls inline."""
+    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, PROBE, DISTANT))
+    for op in RUNNABLE:
+        register(op)
+    forget_probes()
+    with inline_session() as session:
+        yield _with_lakes(session)
+
+
+@pytest.fixture
+def tickets(monkeypatch: pytest.MonkeyPatch) -> list[Ticket]:
+    """Each ticket a session's executor hands to a runtime, as it does."""
+    seen: list[Ticket] = []
+    run = InlineExecutor.ticket_run
+
+    def ticket_run(self: InlineExecutor, ticket: Ticket, value: Any) -> Any:
+        seen.append(ticket)
+        return run(self, ticket, value)
+
+    monkeypatch.setattr(InlineExecutor, "ticket_run", ticket_run)
+    return seen
+
+
+def _with_lakes(session: Session) -> Session:
+    for scope, level in (("work/sales", "internal"), ("work/hr", "confidential")):
+        ok(session.dispatch("storage.create", scope=scope, kind="lake", classification=level))
+    ok(session.dispatch("dataset.write", orders(6), table="sales.orders"))
+    return session
 
 
 def real_session(**more: ModuleConfig) -> Session:
