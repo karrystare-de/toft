@@ -49,7 +49,9 @@ onBeforeUnmount(() => {
   editor?.close()
 })
 watch(() => props.readOnly, (on) => editor?.fix(on))
-useKey(() => 'Alt+E', () => editor?.focus())
+const focus = () => editor?.focus()
+useKey(() => 'Alt+E', focus)
+defineExpose({ focus })
 </script>
 
 <template>

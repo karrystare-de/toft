@@ -246,6 +246,29 @@ it('says what becomes of a text once the console does not answer, or would refus
   expect(box.textContent).not.toContain('by itself')
 })
 
+it('takes what is typed along while a new document is made of it', async () => {
+  let made: (it: object) => void = () => {}
+  const isMade = new Promise<object>((ok) => { made = ok })
+  const drafts: unknown[] = []
+  const page = await show({
+    [`POST ${AT}/${ID}/draft`]: refused(409, 'DOCUMENT_TRASHED', 'that document is in the trash', 'Restore it first.'), [`POST ${AT}/new`]: () => isMade,
+    [`${AT}/${OLD}`]: () => ({ ...DOCS.document, id: OLD, text: `${TEXT} More.`, edit: 1 }), [`${AT}/${OLD}/versions`]: DOCS.versions,
+    [`POST ${AT}/${OLD}/draft`]: ({ body }: Asked) => { drafts.push((body as { text: string }).text); return { ...DOCS.drafted, edit: 2 } },
+    [`POST ${AT}/${OLD}/save`]: { ...DOCS.saved, edit: 2 },
+  })
+  await type(page, ' More.')
+  await later(2500)
+  await page.press('Alt+N')
+  await page.press('Alt+N') // twice: one is made
+  await type(page, ' And this.')
+  made({ ...DOCS.made, id: OLD })
+  await vi.waitFor(async () => { await settled(); expect(window.location.pathname).toBe(`/l/acme/documents/${OLD}`); editor(page) }, { timeout: 5000 })
+  expect(editor(page).state.doc.toString()).toContain('More. And this.')
+  await later(2500)
+  expect([page.of('/new', 'POST').length, drafts.at(-1)]).toEqual([1, `${TEXT} More. And this.`])
+  await page.click(page.link('Knowledge base'))
+})
+
 it('asks before it lets go of what was typed', async () => {
   const page = await show({ [`POST ${AT}/${ID}/draft`]: refused(500, 'DISK_FULL', 'the disk is full', 'Make room.') })
   await type(page, ' More.')
@@ -278,15 +301,122 @@ it('shows both texts when another was written meanwhile, and goes on with the on
   expect(page.all('.unkept')).toEqual([])
 })
 
-it('shows a text that was written elsewhere, and says so', async () => {
+it('says why what is typed on is not kept beside the other one', async () => {
+  let no = false
+  const page = await show({
+    [`POST ${AT}/${ID}/draft`]: () => { now = { ...now, text: 'theirs', edit: 9 }; return Response.json(DOCS.stale, { status: 409 }) },
+    [`POST ${AT}/${ID}/aside`]: () => (no ? refused(400, 'TEXT_TOO_LARGE', 'the text is over 10,000,000 bytes', 'Split it.') : { mine: 7, theirs: 8, edit: 9 }),
+  })
+  await type(page, ' mine')
+  await later(2500)
+  no = true
+  await type(page, ' and on')
+  await later(16_000)
+  const box = page.the('.unkept', 'changed elsewhere while you typed')
+  expect(box.textContent).toContain('the text is over 10,000,000 bytes')
+  expect(box.textContent).toContain('What you typed since is on this page only, and is sent again once you change it.')
+  expect(box.textContent).not.toContain('Nothing is lost')
+  expect(page.the('.save-line', '').textContent).toContain('Not saved yet')
+})
+
+it('shows a text that was written elsewhere, and says so to one who writes', async () => {
   const page = await show()
   now = { ...now, text: 'theirs', edit: 6 }
   await later(5500)
   expect(editor(page).state.doc.toString()).toBe('theirs')
+  expect(page.text).not.toContain('changed elsewhere') // who only reads just reads it
+  await type(page, '!')
+  await later(2500)
+  now = { ...now, text: 'theirs again', edit: 9 }
+  await later(5500)
   expect(page.text).toContain('was changed elsewhere: this is its text now')
   await later(20_000)
   expect(page.text).toContain('Changed elsewhere, and shown here as it is now')
-  expect(posted(page, 'draft')).toEqual([])
+  expect(posted(page, 'draft').length).toBe(1)
+})
+
+it('goes on with the same editor when its page is left and found again before all is kept', async () => {
+  let answered = () => {}
+  const isAnswered = new Promise<void>((ok) => { answered = ok })
+  const answers = served()
+  const taken = answers[`POST ${AT}/${ID}/draft`] as (asked: Asked) => object
+  const page = await show({ [`POST ${AT}/${ID}/draft`]: async (asked: Asked) => { await isAnswered; return taken(asked) } })
+  await type(page, ' More.')
+  await page.click(page.link('Knowledge base'))
+  const [keeper] = keepers
+  if (!keeper) throw new Error('it is kept already')
+  const { attach } = keeper
+  keeper.attach = (given) => { window.setTimeout(() => attach(given), 300) } // an editor that loads slowly
+  window.history.back()
+  await vi.waitFor(async () => { await settled(); editor(page) }, { timeout: 5000 })
+  answered()
+  await later(400)
+  const same = editor(page)
+  await type(page, ' And on.')
+  await later(6000)
+  expect(editor(page)).toBe(same)
+  expect([same.state.doc.toString().endsWith(' More. And on.'), now.text]).toEqual([true, `${TEXT} More. And on.`])
+})
+
+/** What has the focus, as a person knows it. */
+const focused = () => {
+  const { activeElement: it } = document
+  return it === document.body ? 'nothing' : it?.getAttribute('aria-label') ?? it?.textContent?.replace(/\s+/g, ' ').trim()
+}
+
+it('keeps the keyboard where the work goes on', async () => {
+  const page = await show({
+    [`POST ${AT}/${ID}/rename`]: {},
+    [`POST ${AT}/${ID}/delete`]: () => { now = { ...now, status: 'trashed', restore_by: '2027-01-21T14:00:00.000+00:00' }; return {} },
+    [`POST ${AT}/${ID}/restore`]: () => { now = { ...now, status: 'active', restore_by: null }; return {} },
+    [`POST ${AT}/${ID}/draft`]: () => { now = { ...now, text: 'theirs', edit: 9 }; return Response.json(DOCS.stale, { status: 409 }) },
+    [`POST ${AT}/${ID}/aside`]: () => ({ mine: 7, theirs: 8, edit: 9 }),
+  })
+  await page.press('Alt+M')
+  await page.press('Alt+R')
+  expect(focused()).toBe('Its title')
+  await page.press('Escape')
+  expect(focused()).toMatch(/^More/)
+  await page.press('Alt+M')
+  await page.press('Escape')
+  expect(focused()).toMatch(/^More/)
+  await page.press('Alt+M')
+  await page.press('Alt+X')
+  expect(focused()).toMatch(/^Restore(?! under)/)
+  await later(500)
+  await page.press('Alt+W')
+  expect(focused()).toMatch(/^More/)
+  await later(500)
+  await page.press('Alt+M')
+  await page.press('Alt+X')
+  await later(500)
+  await page.press('Alt+X')
+  await page.press('Enter', page.the('input', 'Another title for it'))
+  expect(focused()).toMatch(/^More/)
+  await type(page, ' mine')
+  await later(2500)
+  const chosen = page.button('Go on with the other')
+  chosen.focus()
+  await page.click(chosen)
+  expect(document.activeElement?.className).toBe('editor')
+})
+
+it('says nothing of a change that was made here, nor of its Undo', async () => {
+  const page = await show({ [`POST ${AT}/${ID}/kind`]: ({ body }: Asked) => {
+    const { kind } = body as { kind: string }
+    const was = now.kind
+    now = { ...now, kind, text: `the template of ${kind}`, edit: now.edit + 1 }
+    return { ...DOCS.kinded, was, edit: now.edit }
+  } })
+  await type(page, '!')
+  await later(2500)
+  await page.fill('Kind', 'idea')
+  await page.press('Alt+K')
+  expect(editor(page).state.doc.toString()).toBe('the template of idea')
+  await page.press('Alt+Z')
+  await later(6000)
+  expect(editor(page).state.doc.toString()).toBe('the template of decision')
+  expect(page.text).not.toContain('hanged elsewhere')
 })
 
 it('changes its title, kind, fields and place, each with its Undo', async () => {
@@ -341,6 +471,7 @@ it('compares two versions, only the lines that changed, and brings the older one
   expect(page.text).not.toContain('was changed elsewhere')
   await page.press('Alt+Z')
   expect(posted(page, 'save').at(-1)).toEqual({ from_version: 5 })
+  expect(editor(page).state.doc.toString()).toBe('the text of 5\n')
 })
 
 it('shows personal’s read-only in a tenant', async () => {

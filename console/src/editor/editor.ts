@@ -43,8 +43,6 @@ interface Opening {
   place?: Place
   /** Called after each change the reader makes. */
   typed: () => void
-  /** What else it does: suggestions, a preview, dropped files. */
-  more?: Extension
 }
 
 // Markdown is read a paragraph at a time (a table is one, too): all of it, again at each letter
@@ -89,10 +87,11 @@ const keys = keymap.of([
   ...standardKeymap,
 ])
 
-export function openEditor({ box, text, name, readOnly, place, typed, more = [] }: Opening): Editor {
+export function openEditor({ box, text, name, readOnly, place, typed }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
-  const fixedBy = (on: boolean) => [EditorState.readOnly.of(on), EditorView.contentAttributes.of({ 'aria-readonly': String(on) })]
+  // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
+  const fixedBy = (on: boolean) => [EditorState.readOnly.of(on), EditorState.changeFilter.of(() => !on), EditorView.contentAttributes.of({ 'aria-readonly': String(on) })]
   let own = true // whether a change is the reader's
   const { doc, own: ends } = opening(text)
   const within = (at: number) => Math.min(at, doc.length)
@@ -108,7 +107,7 @@ export function openEditor({ box, text, name, readOnly, place, typed, more = [] 
         highlightSelectionMatches(), search({ top: true }), EditorView.lineWrapping,
         EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': 'Tab leaves the text' }),
         EditorView.updateListener.of(({ docChanged }) => { if (docChanged && own) typed() }),
-        fixed.of(fixedBy(readOnly)), more,
+        fixed.of(fixedBy(readOnly)),
       ],
     }),
     scrollTo: place && EditorView.scrollIntoView(within(place.top), { y: 'start', yMargin: 0 }),

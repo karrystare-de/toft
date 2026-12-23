@@ -2,41 +2,47 @@
 // takes one back is another operation of `docs` (`docs.restore` after `docs.delete`).
 import { inLevel, post } from '../../api'
 import { useOneAtATime } from '../../changes'
-import { attempt, changed, type Notice, tell } from '../../notices'
+import { attempt, changed, tell } from '../../notices'
 
 /** An operation of `docs` on one document, by the end of its address, and what it is given. */
 export type Step = [what: string, given?: object]
-interface Told<T> {
+interface Told {
   text: string
-  /** What takes it back, when something does; or why it changed nothing. */
+  /** What takes it back, when something does. */
   back?: Step
+  /** Whether it changed nothing. */
   same?: boolean
-  hint?: string
-  act?: Notice['act']
-  answer?: T
 }
+interface How {
+  /** Done before it: have what was typed kept, say. */
+  first?: () => Promise<unknown>
+  /** Whether it can give the document another text, and so can its Undo. */
+  rewrites?: boolean
+}
+type Within = <T>(make: () => Promise<T>) => Promise<T>
 
-export function useDocumentChanges(level: () => string, then: () => Promise<unknown>) {
+/** `then` shows what there is after each change; `rewriting` has those in it that rewrite. */
+export function useDocumentChanges(level: () => string, then: () => Promise<unknown>, rewriting: Within = (make) => make()) {
   const { alone, making } = useOneAtATime()
-  /** Do one of the document `id`, `first` having what was typed kept; `said` tells what was done,
-   * from its answer. True when it was done. */
-  const change = async <T>(
-    id: string, [what, given]: Step, said: (answer: T) => Told<T>, first?: () => Promise<unknown>,
-  ): Promise<boolean> => await alone(async () => {
+  /** Do one of the document `id`; `said` tells what was done, from its answer. True when it was done. */
+  const change = async <T>(id: string, [what, given]: Step, said: (answer: T) => Told, { first, rewrites }: How = {}): Promise<boolean> => {
     const there = level() // where it was made, wherever the reader is by the time of an undo
     const one = ([path, body]: Step) => post<T>(inLevel(there, 'documents', id, path), body)
-    let answer: T | undefined
-    const done = await attempt(async () => {
-      await first?.()
-      return (answer = await one([what, given]))
-    })
-    if (done) {
-      const { text, back, same, hint, act } = said(answer as T)
-      if (same || (hint && !back)) tell(text, { hint, act })
-      else changed(text, back && (() => one(back).finally(then)), act)
-    }
-    await then()
-    return done
-  }) ?? false
+    const within: Within = rewrites ? rewriting : (make) => make()
+    return await alone(() => within(async () => {
+      let answer: T | undefined
+      const done = await attempt(async () => {
+        await first?.()
+        return (answer = await one([what, given]))
+      })
+      if (done) {
+        const { text, back, same } = said(answer as T)
+        if (same) tell(text)
+        else changed(text, back && (() => within(() => one(back).finally(then))))
+      }
+      await then()
+      return done
+    })) ?? false
+  }
   return { change, making }
 }

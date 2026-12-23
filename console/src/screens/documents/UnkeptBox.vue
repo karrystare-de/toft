@@ -3,10 +3,10 @@
 // the editor all the while, and is sent again by itself.
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { inLevel, post } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { useOneAtATime } from '../../changes'
 import { pageIn } from '../../levels'
 import { attempt, tell } from '../../notices'
 import type { Keeper } from './keeper'
@@ -35,17 +35,14 @@ async function again(): Promise<void> {
 async function copy(): Promise<void> {
   if (await attempt(() => navigator.clipboard.writeText(props.keeper.text()))) tell('Copied the text.')
 }
-async function keepAsNew(): Promise<void> {
+const { alone, making } = useOneAtATime()
+const keepAsNew = () => alone(async () => {
+  const { keeper, kind } = props // this box is gone by then
   const title = `${props.title} (kept ${new Date().toLocaleString('sv').slice(0, 16)})`
-  let id = ''
-  const done = await attempt(async () => {
-    ({ id } = await post<{ id: string }>(inLevel(props.keeper.level, 'documents', 'new'), { title, kind: props.kind, text: props.keeper.text() }))
-  })
-  if (!done) return
-  props.keeper.drop()
+  if (!await attempt(() => keeper.keepAsNew(title, kind))) return
   tell(`Kept the text as “${title}” (docs.new).`)
-  await router.push(pageIn(props.keeper.level, 'documents', id))
-}
+  await router.push(pageIn(keeper.level, 'documents', keeper.id)) // it goes on there
+})
 </script>
 
 <template>
@@ -55,7 +52,7 @@ async function keepAsNew(): Promise<void> {
     <div class="row">
       <KeyButton keys="Alt+S" :unavailable="trying ? 'It is being sent' : null" @press="again">Send it now</KeyButton>
       <KeyButton keys="Alt+Y" :look="stopped ? 'main' : undefined" @press="copy">Copy the text</KeyButton>
-      <KeyButton v-if="isDocument" keys="Alt+N" @press="keepAsNew">Keep it as a new document</KeyButton>
+      <KeyButton v-if="isDocument" keys="Alt+N" :unavailable="making" @press="keepAsNew">Keep it as a new document</KeyButton>
       <KeyButton keys="Alt+B" look="danger" @press="dropping = true">Let it go…</KeyButton>
     </div>
     <ConfirmBox v-if="dropping" title="Let go of what you typed?" keep="Keep it" act="Let it go" danger @keep="dropping = false" @act="emit('dropped')">

@@ -1,5 +1,6 @@
 // What a page can still send of a long text as it closes: the piece that changed, and which text
 // it was made from (`left` in src/toft/console/screens/documents.py puts it in).
+import { changeOf } from '../../editor/differ'
 
 export interface Piece {
   /** Of the text it was made from: its length, and the CRC-32 of its UTF-16. */
@@ -27,17 +28,8 @@ export function sumOf(text: string): number {
   return (sum ^ 0xffffffff) >>> 0
 }
 
-const isHigh = (unit: number) => unit >= 0xd800 && unit < 0xdc00
-const isLow = (unit: number) => unit >= 0xdc00 && unit < 0xe000
-
 /** What makes `text` of `old`: the least that does, with no letter cut in two. */
 export function pieceOf(old: string, text: string): Piece {
-  const most = Math.min(old.length, text.length)
-  let from = 0
-  while (from < most && old.charCodeAt(from) === text.charCodeAt(from)) from += 1
-  if (from > 0 && isHigh(old.charCodeAt(from - 1))) from -= 1
-  let after = 0
-  while (after < most - from && old.charCodeAt(old.length - 1 - after) === text.charCodeAt(text.length - 1 - after)) after += 1
-  if (after > 0 && isLow(old.charCodeAt(old.length - after))) after -= 1
-  return { length: old.length, sum: sumOf(old), from, to: old.length - after, insert: text.slice(from, text.length - after) }
+  const { from, to, start, end } = changeOf(old, text)
+  return { length: old.length, sum: sumOf(old), from, to, insert: text.slice(start, end) }
 }

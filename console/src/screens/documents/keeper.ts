@@ -13,7 +13,7 @@ import { Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
 import { tellFailure } from '../../notices'
 import { failing } from '../../poll'
 import { type Piece, pieceOf } from './piece'
-import type { Aside, Document, Drafted, Saved } from './shapes'
+import type { Aside, Document, Drafted, Made, Saved } from './shapes'
 
 const DRAFT_AFTER = 2000 // ms after the first letter that is not sent yet
 const PACE = 10 // a draft that takes a second is sent every ten: at most a tenth of the time
@@ -52,7 +52,8 @@ export interface Editing {
 export interface State {
   /** `typing`: some of it is not sent yet. `apart`: another text was written meanwhile. */
   phase: 'kept' | 'typing' | 'sending' | 'failing' | 'apart'
-  /** Why it is not kept; or, of one that is, why no version of it is. */
+  /** Why it is not kept (while two are `apart`: what was typed since is not); or, of one that is,
+   * why no version of it is. */
   failure: Failure | null
   /** Whether it is sent again only once it is another text: this one would be refused again. */
   stuck: boolean
@@ -69,12 +70,15 @@ export interface Keeper {
   readonly writer: string
   readonly state: State
   readonly level: string
+  /** Of its document: another once `keepAsNew` made one. */
   readonly id: string
   /** The text, also while no page shows it. */
   text: () => string
   /** Which change of the text it knows (`edit`), to ask for a later one only. */
   edit: () => number
   attach: (editor: Editing) => void
+  /** A page is there again, its editor in a moment: it goes on, and doesn't end. */
+  stay: () => void
   /** The writer changed the text. */
   typed: () => void
   /** What the document is now: its text is shown if it is a newer one, and nothing here waits.
@@ -88,6 +92,8 @@ export interface Keeper {
   /** Of two texts that were written at once, go on with this one, or the other. */
   takeMine: () => Promise<void>
   takeTheirs: () => Promise<void>
+  /** Go on as the text of a new document, and what is typed while that is made too; its id. */
+  keepAsNew: (title: string, kind: string) => Promise<string>
   /** The page is left: keep a version, and end once all is kept. */
   leave: () => void
   /** Let the text go. */
@@ -143,7 +149,7 @@ interface Keeping {
   versionAfter: () => number
 }
 export function keepText({ level, document: first, versionAfter }: Keeping): Keeper {
-  const { id } = first
+  let { id } = first
   const writer = crypto.randomUUID()
   const state = shallowReactive<State>({
     phase: 'kept', failure: null, stuck: false, apart: null, keptAt: null, latest: first.latest, draft: first.draft,
@@ -155,7 +161,11 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   let maybe: string | null = null // what was sent since, with no word on whether it came
   let aside: string | null = null // the text that is a version of its own already
   let number = 0
-  let changed = false // whether the text may be another than `known`
+  // Each change of the text here has a number. Only an answer that says a text is kept, in the
+  // document or beside it, makes its number the last one kept.
+  let typedNo = 0
+  let sentNo = 0
+  let keptNo = 0
   let changedAt = 0 // when the first letter came that is not sent yet
   let typedAt = 0
   let owed = false // whether what was typed here is in no version yet
@@ -168,17 +178,20 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   let timer: number | undefined
 
   const text = () => editor?.text() ?? last
+  const isChanged = () => typedNo !== keptNo
+  /** The text to send now, and its number. */
+  const taken = (): [its: string, no: number] => [text(), (sentNo = typedNo)]
   const at = (...path: string[]) => inLevel(level, 'documents', id, ...path)
 
   /** Ask the server: to do `what`, or with no `body` to say what the document is. */
-  async function asked<T>(what: string, body?: object): Promise<T> {
+  async function asked<T>(what: string, body?: object, path = at(what)): Promise<T> {
     const stop = new AbortController()
     const long = window.setTimeout(() => {
       Object.assign(state, { phase: 'failing', failure: new Failure(NOT_ANSWERED) })
     }, LONG)
     const end = window.setTimeout(() => stop.abort(), GIVEN_UP)
     try {
-      return await (body ? post<T>(at(what), body, { signal: stop.signal }) : get<T>(at(), {}, stop.signal))
+      return await (body ? post<T>(path, body, { signal: stop.signal }) : get<T>(at(), {}, stop.signal))
     } catch (error) {
       throw stop.signal.aborted ? new Failure(NOT_ANSWERED) : failureOf(error)
     } finally {
@@ -225,7 +238,6 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     const apart = await asked<Aside>('aside', { text: its })
     Object.assign(state, { apart, latest: Math.max(apart.mine, apart.theirs), draft: false })
     aside = its
-    tries = 0
   }
 
   /** Do `work` after what is being done, so no older text can come after a newer one. */
@@ -240,28 +252,31 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     return turn
   }
 
-  /** Send the text there is now, and keep a version of it: when one is `owed`, or when `asked` for. */
+  /** Send the text there is now, and keep a version of it: when one is `owed`, or when `asked` for.
+   * While two are apart it is kept beside the other one. */
   function send(version: 'none' | 'owed' | 'asked', name?: string): Promise<Saved | undefined> {
-    const its = text()
-    changed = false
     return inTurn(async () => {
-      if (state.apart && !left) throw new Failure(ELSEWHERE)
+      const [its, no] = taken()
+      if (state.apart) {
+        await beside(its, no)
+        if (left || version === 'none') return undefined
+        throw new Failure(ELSEWHERE) // no version can be the document's until one is chosen
+      }
       if (state.phase !== 'failing') state.phase = 'sending'
       try {
-        const saved = state.apart ? await setAside(its) : await sent(its, version, name)
-        Object.assign(state, { phase: 'kept', failure: null })
+        const saved = await sent(its, no, version, name)
+        Object.assign(state, { phase: 'kept', failure: null, stuck: false })
         tries = 0
-        return saved ?? undefined
+        return saved
       } catch (error) {
         const failure = failureOf(error)
-        const isDraft = its === known.text && maybe === null
-        if (!isDraft) changed = true
-        if (failure.code === ELSEWHERE.code) {
-          state.failure = null
-          changed = text() !== aside
-        }
-        else if (!isDraft || NOT_RUN.has(failure.code)) {
+        if (failure.code === ELSEWHERE.code) { // it is kept beside the other one
+          keptNo = no
+          Object.assign(state, { failure: null, stuck: false })
+          tries = 0
+        } else if (keptNo !== no || NOT_RUN.has(failure.code)) {
           Object.assign(state, { phase: 'failing', failure, stuck: SAME_AGAIN.has(failure.code) })
+          tries += 1
         } else {
           state.phase = 'kept'
           if (version === 'owed') { // each try would be a failed run
@@ -274,7 +289,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       }
     })
   }
-  async function sent(its: string, version: 'none' | 'owed' | 'asked', name?: string): Promise<Saved | undefined> {
+  async function sent(its: string, no: number, version: 'none' | 'owed' | 'asked', name?: string): Promise<Saved | undefined> {
     if (its !== known.text || maybe !== null) {
       const began = performance.now()
       const said = await take<Drafted>('draft', its)
@@ -282,11 +297,27 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       pace = Math.min(Math.max(DRAFT_AFTER, PACE * (performance.now() - began)), SLOWEST)
       owed = said.draft
     }
+    keptNo = no
     if (version === 'none' || (version === 'owed' && !owed)) return undefined
     const saved = await take<Saved>('save', its, name ? { name } : {})
     knows({ edit: saved.edit, latest: saved.version }, its)
     owed = false
     return saved
+  }
+  /** Keep what was typed on, while the writer has yet to choose, beside the other one as well. */
+  async function beside(its: string, no: number) {
+    try {
+      if (its !== aside) await setAside(its)
+    } catch (error) {
+      const failure = failureOf(error)
+      // any other failure is a run, and the next try would be one more
+      Object.assign(state, { failure, stuck: !NOT_RUN.has(failure.code) })
+      tries += 1
+      throw failure
+    }
+    keptNo = no
+    Object.assign(state, { failure: null, stuck: false })
+    tries = 0
   }
 
   /** Nothing is on its way: say how things stand, and when the next thing is due. */
@@ -297,16 +328,17 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       timer = window.setTimeout(() => void send(version).catch(() => {}), Math.max(ms, 0))
     }
     failing.delete(me)
-    if (state.apart && (!left || text() === aside)) {
+    const isUnkept = state.apart ? isChanged() && text() !== aside : state.phase === 'failing'
+    if (left && isUnkept && state.failure) failing.set(me, { failure: new Failure(named(state.failure, 'does not have what was typed last')), now: me.again })
+    if (state.apart) {
       state.phase = 'apart'
-      if (left) leaveApart(state.apart)
-      else if (changed) timer = window.setTimeout(asideAgain, Math.max(tries ? pause() : changedAt + SLOWEST - Date.now(), 0))
+      if (!isUnkept) {
+        state.failure = null
+        if (left) leaveApart(state.apart)
+      } else if (!state.stuck) after(state.failure ? pause() : left ? 0 : changedAt + SLOWEST - Date.now(), 'none')
     } else if (state.phase === 'failing') {
-      if (left) failing.set(me, { failure: new Failure(named(state.failure, 'does not have what was typed last')), now: me.again })
-      if (state.stuck) return
-      after(pause(), left || !changed ? 'owed' : 'none')
-      tries += 1
-    } else if (changed) {
+      if (!state.stuck) after(pause(), left || !isChanged() ? 'owed' : 'none')
+    } else if (isChanged()) {
       state.phase = 'typing'
       after(left ? 0 : changedAt + pace - Date.now(), left ? 'owed' : 'none')
     } else {
@@ -315,17 +347,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       else if (left) me.drop()
     }
   }
-  const pause = () => RESTS[Math.min(tries, RESTS.length - 1)] as number
-  /** Keep what was typed on, while the writer has yet to choose, beside the other one as well. */
-  const asideAgain = () => void inTurn(async () => {
-    changed = false
-    try {
-      if (text() !== aside) await setAside(text())
-    } catch {
-      changed = true
-      tries += 1
-    }
-  })
+  const pause = () => RESTS[Math.min(Math.max(tries, 1), RESTS.length) - 1] as number
   /** Nobody is there to choose: the document keeps the other text, and this one its version. */
   function leaveApart({ mine, theirs }: Aside) {
     tellFailure({
@@ -335,11 +357,20 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     })
     me.drop()
   }
+  /** The document has the text of the change `no`, and its page goes on from there. */
+  function goesOn(no: number) {
+    keptNo = no
+    owed = false
+    aside = null
+    tries = 0
+    Object.assign(state, { phase: 'kept', failure: null, stuck: false, apart: null })
+  }
   const named = (failure: Failure | null, what: string): Issue =>
     ({ code: failure?.code ?? '', message: `“${title}” ${what}: ${failure?.message}`, hint: failure?.hint })
 
   const me: Keeper & { left: () => boolean } = {
-    writer, state, level, id, text,
+    writer, state, level, text,
+    get id() { return id },
     left: () => left,
     ended: () => dropped,
     edit: () => known.edit,
@@ -348,17 +379,23 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       left = false
       if (!turns) rest()
     },
+    stay() {
+      left = false
+      if (!turns) rest()
+    },
     typed() {
       typedAt = Date.now()
-      if (changed && !state.stuck) return // it is on its way already
-      if (!changed) changedAt = typedAt
-      changed = true
+      if (typedNo === sentNo) changedAt = typedAt
+      const isWaiting = isChanged() && !state.stuck
+      typedNo += 1
+      if (isWaiting) return // it is on its way already
       state.stuck = false
       if (!turns) rest()
     },
     seen(now) {
+      if (now.id !== id) return false // it goes on as a new one
       title = now.title
-      if (now.text === null || now.edit <= known.edit || turns || changed || maybe !== null || state.apart) return false
+      if (now.text === null || now.edit <= known.edit || turns || isChanged() || maybe !== null || state.apart) return false
       const isOther = now.text !== known.text
       knows(now, now.text)
       if (!isOther) return false
@@ -371,40 +408,37 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     keepVersion: async (name) => (await send('asked', name)) as Saved,
     async again() {
       state.stuck = false
-      tries = 0
-      if (!state.apart) await send(left ? 'owed' : 'none')
-      else asideAgain()
+      await send(left ? 'owed' : 'none')
     },
-    takeMine() {
-      const its = text()
-      changed = false
-      return inTurn(async () => {
-        try {
-          const saved = await asked<Saved>('save', { text: its })
-          knows({ edit: saved.edit, latest: saved.version }, its)
-        } catch (error) {
-          changed = true
-          throw error
-        }
-        Object.assign(state, { phase: 'kept', failure: null, apart: null, keptAt: Date.now() })
-        owed = false
-        tries = 0
-      })
-    },
+    takeMine: () => inTurn(async () => {
+      const [its, no] = taken()
+      const saved = await asked<Saved>('save', { text: its })
+      knows({ edit: saved.edit, latest: saved.version }, its)
+      goesOn(no)
+      state.keptAt = Date.now()
+    }),
     takeTheirs: () => inTurn(async () => {
       for (;;) {
-        const its = text()
+        const [its, no] = taken()
         if (its !== aside) await setAside(its)
+        keptNo = no
         const now = await asked<Document>('')
-        if (text() !== its) continue // more was typed meanwhile
+        if (typedNo !== no) continue // more was typed meanwhile
         knows(now, now.text ?? '')
         last = known.text
         editor?.show(known.text)
-        changed = owed = false
-        tries = 0
-        Object.assign(state, { phase: 'kept', failure: null, apart: null })
+        goesOn(no)
         return
       }
+    }),
+    keepAsNew: (called, kind) => inTurn(async () => {
+      const [its, no] = taken()
+      const made = await asked<Made>('new', { title: called, kind, text: its }, inLevel(level, 'documents', 'new'))
+      ;({ id, title } = made)
+      knows({ edit: made.edit, latest: made.version }, its)
+      goesOn(no)
+      state.keptAt = Date.now()
+      return id
     }),
     leave() {
       if (left) return
@@ -421,7 +455,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       if (!keepers.size) listen(false)
     },
     hurry() {
-      if (changed && !turns && state.phase === 'typing') void send('none').catch(() => {})
+      if (isChanged() && !turns && state.phase === 'typing') void send('none').catch(() => {})
     },
     closing(room) {
       const its = text()

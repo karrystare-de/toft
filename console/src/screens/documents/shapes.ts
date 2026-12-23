@@ -68,9 +68,11 @@ export interface KindField { name: string; help: string; choices: string[]; defa
 export interface Kind { name: string; about: string; fields: KindField[]; template: string }
 export interface Words {
   kinds: Kind[]
-  settings: { version_after_s: number; max_text_bytes: number }
+  settings: { version_after_s: number }
 }
 
+/** A document that was just made. */
+export interface Made { id: string; title: string; version: number; edit: number }
 /** What a text that was sent says back. */
 export interface Drafted { kept: boolean; edit: number; draft: boolean; draft_at: string | null; latest: number }
 export interface Saved extends Version { new: boolean; kept: boolean; edit: number; draft_kept_as?: number; was_named?: string }

@@ -11,7 +11,6 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusPill from '../../components/StatusPill.vue'
-import { useKey } from '../../keys'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
@@ -20,15 +19,18 @@ import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import NameForm from '../artifacts/NameForm.vue'
 import TagsRow from '../artifacts/TagsRow.vue'
+import { useActs } from './acts'
 import ApartBox from './ApartBox.vue'
-import { useDocumentChanges } from './changes'
 import EditorBox from './EditorBox.vue'
 import { wasMadeNow } from './fresh'
 import KindRow from './KindRow.vue'
 import { findKeeper, type Keeper, keepText } from './keeper'
 import LinksPanel from './LinksPanel.vue'
+import MoreMenu from './MoreMenu.vue'
 import SaveLine from './SaveLine.vue'
-import { type Document, type Saved, titleOf } from './shapes'
+import SaveVersion from './SaveVersion.vue'
+import { type Document, titleOf } from './shapes'
+import TrashNote from './TrashNote.vue'
 import UnkeptBox from './UnkeptBox.vue'
 import VersionsPanel from './VersionsPanel.vue'
 import { useDocumentWords } from './words'
@@ -38,18 +40,19 @@ const name = computed(() => visible(labelOf(props.level)))
 const words = useDocumentWords(props.level)
 
 /** What it is now, but for its text: that is the keeper's. */
-const about = shallowRef<Document | null>(null)
+const document = shallowRef<Document | null>(null)
 /** A text the page was left with, and that is not kept yet, is there before any answer. */
 const keeper = shallowRef<Keeper | null>(findKeeper(props.level, props.id) ?? null)
+keeper.value?.stay()
 const first = wasMadeNow(props.id)
 const elsewhere = ref(false) // the text that shows was written somewhere else
-let ours = false // a change made here gives it another text
 const { failure, now } = usePoll<Document>({
   ask: (signal) => get(inLevel(props.level, 'documents', props.id), { unless_edit: keeper.value?.edit() }, signal),
   got(answer) {
-    about.value = { ...answer, text: null }
+    document.value = { ...answer, text: null }
     if (!keeper.value || keeper.value.ended()) keeper.value = keepText({ level: props.level, document: answer, versionAfter: () => words.value.settings.version_after_s })
-    if (!keeper.value.seen(answer) || ours) return
+    // who only reads here just gets the text
+    if (!keeper.value.seen(answer) || acts.isRewriting() || keeper.value.state.keptAt === null) return
     elsewhere.value = true
     tell(`“${answer.title}” was changed elsewhere: this is its text now.`, { hint: 'Its versions show what changed.' })
   },
@@ -59,7 +62,6 @@ const { failure, now } = usePoll<Document>({
 onBeforeUnmount(() => keeper.value?.leave())
 watch(() => keeper.value?.state.keptAt, () => { elsewhere.value = false })
 
-const document = computed(() => about.value)
 const title = computed(() => (document.value ? titleOf(document.value) : ''))
 useTitle(() => document.value && title.value)
 /** It is not in the level (any more). What was typed here is still shown, when there is any. */
@@ -78,78 +80,32 @@ watch(() => document.value?.id, (id) => {
   if (id) post(inLevel(props.level, 'artifacts', id, 'visit')).catch(() => undefined)
 }, { immediate: true })
 
-const { change, making } = useDocumentChanges(() => props.level, now)
+const acts = useActs({ level: () => props.level, document, keeper, now })
+const { making } = acts
 const changes = ref(0)
 const { change: changeArtifact } = useChanges(() => props.level, async () => { changes.value += 1; await now() })
-/** Have what was typed kept before a change that is about the text. */
-const flushed = async () => { await keeper.value?.flush() }
-/** Make a change that gives the document another text: it is shown without a word. */
-async function rewriting(make: () => Promise<boolean>): Promise<boolean> {
-  ours = true
-  try {
-    return await make()
-  } finally {
-    ours = false
-  }
-}
-const id = computed(() => document.value?.id ?? props.id)
 
-const more = ref(false)
-const moreButton = useTemplateRef('moreButton')
-const menu = useTemplateRef('menu')
-watch(more, async (open) => {
+const page = useTemplateRef('page')
+const more = useTemplateRef('more')
+const trashNote = useTemplateRef('trashNote')
+const editorBox = useTemplateRef('editorBox')
+// what had the focus goes as the document comes into the trash, or out of it
+watch(trashed, async () => {
+  if (!page.value?.querySelector('.menu-place, .trash-note')?.contains(window.document.activeElement)) return
   await nextTick()
-  if (open) menu.value?.querySelector<HTMLElement>('button, a')?.focus()
-  else moreButton.value?.focus()
+  ;(trashNote.value ?? more.value)?.focus()
 })
-useKey(() => (more.value ? 'Escape' : undefined), () => { more.value = false })
-const from = (run: () => unknown) => { more.value = false; void run() }
 
-const naming = ref<'version' | 'title' | 'restored' | null>(null)
-const saveButton = useTemplateRef('saveButton')
-watch(naming, (now, was) => { if (!now) void nextTick(() => (was === 'version' ? saveButton : moreButton).value?.focus()) })
-async function saveVersion(called: string): Promise<void> {
-  if (naming.value !== 'version') return // the second of a double click
-  naming.value = null
-  let saved: Saved | undefined
-  if (!await attempt(async () => { saved = await keeper.value?.keepVersion(called || undefined) }) || !saved) return
-  const { version, name: its } = saved
-  if (saved.new) tell(`Kept version ${version}${its ? ` “${its}”` : ''} (docs.save).`, { hint: 'Every version stays: Versions compares them, and brings one back.' })
-  else tell(called ? `Version ${version} is called “${its}” now (docs.save).` : `Nothing changed since version ${version}.`)
-  await now()
+const renaming = ref(false)
+function renamed(): void {
+  renaming.value = false
+  void nextTick(() => more.value?.focus())
 }
 async function rename(to: string): Promise<void> {
-  const was = title.value
-  if (to === was || await change(id.value, ['rename', { to }], () => ({ text: `“${was}” is called “${to}” now (docs.rename).`, back: ['rename', { to: was }] }))) naming.value = null
+  if (await acts.rename(to)) renamed()
 }
-const setKind = (kind: string) => rewriting(() => change<{ was: string }>(
-  id.value, ['kind', { kind }], ({ was }) => ({ text: `“${title.value}” is ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind} now (docs.set_kind).`, back: ['kind', { kind: was }] }), flushed,
-))
-function setFields(fields: Record<string, string>) {
-  const was = Object.fromEntries(Object.keys(fields).map((field) => [field, document.value?.fields[field] ?? '']))
-  const said = Object.entries(fields).map(([field, value]) => `${field} ${value}`).join(', ')
-  return change(id.value, ['fields', { fields }], () => ({ text: `“${title.value}”: ${said} (docs.set_fields).`, back: ['fields', { fields: was }] }))
-}
-const archived = computed(() => document.value?.status === 'archived')
-const toggleArchive = () => (archived.value
-  ? change(id.value, ['unarchive'], () => ({ text: `“${title.value}” is in lists again (docs.unarchive).`, back: ['archive'] }))
-  : change(id.value, ['archive'], () => ({ text: `Archived “${title.value}”: it leaves the lists, and keeps its links (docs.archive).`, back: ['unarchive'] })))
-const trash = () => change(id.value, ['delete'], () => ({ text: `Moved “${title.value}” to the trash: it can be restored for 30 days (docs.delete).`, back: ['restore'] }), flushed)
-async function restore(as_?: string): Promise<void> {
-  const done = await change(id.value, ['restore', as_ ? { as_ } : {}], () => ({ text: `“${as_ ?? title.value}” is back (docs.restore).`, back: ['delete'] }))
-  if (!done) return
-  naming.value = null
-  keeper.value?.again().catch(() => {}) // what was typed before it went
-}
-const restoreVersion = (version: number) => rewriting(() => change<Saved>(
-  id.value, ['save', { from_version: version }],
-  (saved) => (saved.new
-    ? { text: `The document has the text of version ${version} again, as version ${saved.version} (docs.save).`, back: ['save', { from_version: saved.version - 1 }] }
-    : { text: `The document has the text of version ${version} already.`, same: true }),
-  flushed,
-))
 async function copyLink(): Promise<void> {
-  const address = window.location.origin + pageIn(props.level, 'documents', id.value)
+  const address = window.location.origin + pageIn(props.level, 'documents', props.id)
   if (await attempt(() => navigator.clipboard.writeText(address))) tell('Copied the link to it.')
 }
 
@@ -171,7 +127,7 @@ const size = computed(() => {
 </script>
 
 <template>
-  <section class="page">
+  <section ref="page" class="page">
     <div class="crumbs">
       <RouterLink :to="pageIn(level, 'knowledge')">Knowledge base</RouterLink><span>›</span>
       <RouterLink v-if="document" :to="withQuery(pageIn(level, 'knowledge'), { kind: document.kind })">{{ visible(document.kind) }}</RouterLink>
@@ -187,55 +143,37 @@ const size = computed(() => {
         <span class="grow"><b>Personal · read-only in {{ name }}.</b> Change it at the Personal level: every tenant then sees it as it is there.</span>
         <RouterLink class="button" :to="pageIn('personal', 'documents', document.id.replace(/^personal:/, ''))">Open in Personal</RouterLink>
       </div>
-      <div v-else-if="trashed" class="warnings row">
-        <span class="grow"><b>In the trash.</b> It can be restored until {{ wholeMoment(document.restore_by) }}, with its text and every version.</span>
-        <NameForm v-if="naming === 'restored'" label="Another title for it" act="Restore" :begin="title" @save="restore" @cancel="naming = null" />
-        <template v-else>
-          <KeyButton keys="Alt+W" look="main" :unavailable="notActive(level) ?? making" @press="restore()">Restore</KeyButton>
-          <KeyButton keys="Alt+X" :unavailable="notActive(level) ?? making" @press="naming = 'restored'">Restore under another title…</KeyButton>
-        </template>
-      </div>
+      <TrashNote v-else-if="trashed" ref="trashNote" :title="title" :until="document.restore_by" :unavailable="notActive(level) ?? making" @restore="acts.restore" />
       <div class="row">
         <div class="row grow">
           <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
-          <NameForm v-if="naming === 'title'" label="Its title" act="Rename" :begin="title" @save="rename" @cancel="naming = null" />
+          <NameForm v-if="renaming" label="Its title" act="Rename" :begin="title" @save="rename" @cancel="renamed" />
           <h1 v-else>{{ visible(title) }}</h1>
           <StatusPill v-if="document.status !== 'active'" :status="document.status" />
         </div>
         <div class="row document-acts">
           <SaveLine v-if="keeper" :keeper="keeper" :document="document" :read-only="!!fixed" :elsewhere="elsewhere" />
-          <NameForm v-if="naming === 'version'" label="Name this version, or leave it empty" act="Save" optional @save="saveVersion" @cancel="naming = null" />
-          <KeyButton v-else ref="saveButton" keys="Ctrl+S" :unavailable="fixed" @press="naming = 'version'">Save version</KeyButton>
-          <div v-if="!trashed" class="menu-place">
-            <KeyButton ref="moreButton" keys="Alt+M" :aria-expanded="more" @press="more = !more">More</KeyButton>
-            <div v-if="more" ref="menu" class="menu" role="group" aria-label="More actions">
-              <KeyButton keys="Alt+R" :unavailable="fixed" @press="from(() => { naming = 'title' })">Rename…</KeyButton>
-              <KeyButton keys="Alt+C" @press="from(copyLink)">Copy link</KeyButton>
-              <RouterLink :to="pageIn(level, 'artifacts', document.id)">What touched it, its description</RouterLink>
-              <hr>
-              <KeyButton keys="E" :unavailable="fixed ?? making" @press="from(toggleArchive)">{{ archived ? 'Unarchive' : 'Archive' }}</KeyButton>
-              <KeyButton keys="Alt+X" look="danger" :unavailable="fixed ?? making" @press="from(trash)">Move to trash</KeyButton>
-            </div>
-          </div>
+          <SaveVersion :keeper="keeper" :fixed="fixed" @saved="now" />
+          <MoreMenu v-if="!trashed" ref="more" :level="level" :document="document" :fixed="fixed" :making="making" @rename="renaming = true" @copy="copyLink" @archive="acts.toggleArchive" @trash="acts.trash" />
         </div>
       </div>
       <div class="row about-document">
-        <KindRow :document="document" :kinds="words.kinds" :fixed="fixed" :making="making" @kind="setKind" @fields="setFields" />
+        <KindRow :document="document" :kinds="words.kinds" :fixed="fixed" :making="making" @kind="acts.setKind" @fields="acts.setFields" />
         <TagsRow :id="document.id" :level="level" :tags="document.tags" :fixed="fixed" :change="changeArtifact" />
         <span class="muted">Created {{ wholeMoment(document.created_at).slice(0, 10) }} · {{ size }}</span>
       </div>
     </template>
     <template v-if="keeper">
-      <ApartBox v-if="keeper.state.apart" :keeper="keeper" :apart="keeper.state.apart" />
+      <ApartBox v-if="keeper.state.apart" :keeper="keeper" :apart="keeper.state.apart" :to-text="() => editorBox?.focus()" />
       <UnkeptBox v-else-if="keeper.state.phase === 'failing'" :keeper="keeper" :title="title" :kind="document?.kind ?? 'note'" @dropped="letGo" />
       <div v-if="(document && !gone) || keeper.state.phase !== 'kept'" class="document">
-        <EditorBox :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :first="first" />
+        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :first="first" />
         <aside v-if="document && !gone" class="document-panel" aria-label="Versions and links">
           <div class="segments">
             <KeyButton keys="Alt+I" look="segment" :current="panel === 'versions'" @press="panel = 'versions'">Versions <span class="count">{{ document.versions }}</span></KeyButton>
             <KeyButton keys="Alt+L" look="segment" :current="panel === 'links'" @press="panel = 'links'">Links</KeyButton>
           </div>
-          <VersionsPanel v-if="panel === 'versions'" :id="document.id" :level="level" :latest="Math.max(document.latest, keeper.state.latest)" :fixed="fixed" :bring-back="restoreVersion" />
+          <VersionsPanel v-if="panel === 'versions'" :id="document.id" :level="level" :latest="Math.max(document.latest, keeper.state.latest)" :fixed="fixed" :bring-back="acts.restoreVersion" />
           <LinksPanel v-else :id="document.id" :level="level" :fixed="fixed" :change="changeArtifact" :changes="changes" />
         </aside>
       </div>

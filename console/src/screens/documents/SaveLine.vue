@@ -15,7 +15,7 @@ const since = (at: number) => {
 }
 const line = computed<[look: 'good' | 'busy' | 'bad', text: string]>(() => {
   const { phase, failure, keptAt, latest, draft } = props.keeper.state
-  if (phase === 'apart') return ['bad', 'Not in the document: it was changed elsewhere']
+  if (phase === 'apart') return ['bad', failure ? 'Not saved yet: what you typed last is only on this page' : 'Not in the document: it was changed elsewhere']
   if (phase === 'failing') return ['bad', 'Not saved yet: what you typed is only on this page']
   if (phase === 'sending') return ['busy', 'Saving…']
   if (phase === 'typing') return ['busy', 'Typing: it is saved in a moment']

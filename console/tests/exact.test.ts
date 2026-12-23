@@ -78,6 +78,44 @@ it('a text that came from elsewhere takes the place of this one, and undo leaves
   expect(new Typed('a\nb').do(showing(opened('a\nb'), 'a\nb')).text).toBe('a\nb')
 })
 
+it('one that differs in several places leaves what is typed between them to be taken back', () => {
+  const typed = new Typed('one\ntwo\n\nlast\n').do({ changes: { from: 7, insert: 'A' }, annotations: step })
+  typed.do({ changes: { from: 8, insert: 'B' }, annotations: step }).do({ selection: { anchor: 9 } })
+  typed.do(showing(typed.state, 'ONE\ntwoAB\n\nfour\nlast one\n'))
+  expect([typed.text, typed.state.selection.main.anchor]).toEqual(['ONE\ntwoAB\n\nfour\nlast one\n', 9])
+  expect(typed.undo().text).toBe('ONE\ntwoA\n\nfour\nlast one\n')
+  expect(typed.undo().text).toBe('ONE\ntwo\n\nfour\nlast one\n')
+  expect(typed.redo().redo().text).toBe('ONE\ntwoAB\n\nfour\nlast one\n')
+})
+
+it('any text shows in place of any other, letter for letter', () => {
+  const lines = ['a\n', 'b\r\n', 'c c\n', '\n', '\r', '🙂\n', 'same\n', 'end']
+  for (let seed = 1; seed <= 400; seed += 1) {
+    const next = numbers(seed)
+    const some = () => Array.from({ length: next(14) }, () => lines[next(lines.length)]).join('')
+    const [first, other] = [some(), some()]
+    const typed = new Typed(first).do(showing(opened(first), other))
+    expect(typed.text, `seed ${seed}`).toBe(other)
+    for (const { from, to } of changed(first, other)) expect([half(first, from), half(first, to)], `seed ${seed}`).toEqual([false, false])
+  }
+})
+const half = (text: string, at: number) => /[\ud800-\udbff]/.test(opening(text).doc.toString()[at - 1] ?? '')
+const changed = (first: string, other: string) => {
+  const found: { from: number; to: number }[] = []
+  const state = opened(first)
+  state.update(showing(state, other)).changes.iterChanges((from, to) => { found.push({ from, to }) })
+  return found
+}
+
+it('a long text takes the place of another at once', () => {
+  const text = Array.from({ length: 200_000 }, (_, i) => `line ${i % 5000} of it\n`)
+  const state = opened(text.join(''))
+  const other = ['first\n', ...text.slice(0, 90_000), 'between\n', ...text.slice(90_100)].join('')
+  const began = performance.now()
+  expect(textOf(state.update(showing(state, other)).state) === other).toBe(true)
+  expect(performance.now() - began).toBeLessThan(3000)
+})
+
 /** A generator that gives the same numbers each time. */
 function numbers(seed: number) {
   let at = seed

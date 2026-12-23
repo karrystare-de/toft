@@ -6,7 +6,7 @@ import type { Words } from './shapes'
 
 /** The words of a level, asked for once; no kinds until they come. */
 export function useDocumentWords(level: string): ShallowRef<Words> {
-  const words = shallowRef<Words>({ kinds: [], settings: { version_after_s: 60, max_text_bytes: 10_000_000 } })
+  const words = shallowRef<Words>({ kinds: [], settings: { version_after_s: 60 } })
   usePoll<Words>({
     ask: (signal) => get(inLevel(level, 'documents', 'words'), {}, signal),
     got: (answer) => { words.value = answer },

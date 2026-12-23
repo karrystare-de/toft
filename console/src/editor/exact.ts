@@ -6,6 +6,7 @@ import {
   type EditorState, type Extension, RangeSet, RangeSetBuilder, RangeValue, StateEffect, StateField, Text, Transaction,
   type TransactionSpec,
 } from '@codemirror/state'
+import { changesOf } from './differ'
 
 type End = '\n' | '\r\n' | '\r'
 /** The mark of a line end that is not as most are. It goes when what it is on is deleted. */
@@ -105,18 +106,14 @@ export function textOf(state: EditorState): string {
 }
 
 /** What shows `text` in place of what `state` holds, changing only where they differ, so the
- * cursor and what can be undone stay with their words. It is no step of the reader's own. */
+ * cursor and what can be undone stay with their words. It is no step of the reader's own, and goes
+ * into a text that is read-only too. */
 export function showing(state: EditorState, text: string): TransactionSpec {
   const { doc, own } = opening(text)
-  const [now, next] = [state.doc.toString(), doc.toString()]
-  let start = 0
-  const shortest = Math.min(now.length, next.length)
-  while (start < shortest && now.charCodeAt(start) === next.charCodeAt(start)) start += 1
-  let end = 0
-  while (end < shortest - start && now.charCodeAt(now.length - 1 - end) === next.charCodeAt(next.length - 1 - end)) end += 1
   return {
-    changes: { from: start, to: now.length - end, insert: doc.slice(start, next.length - end) },
+    changes: changesOf(state.doc.toString(), doc.toString()).map(({ from, to, start, end }) => ({ from, to, insert: doc.slice(start, end) })),
     effects: others.of(own),
     annotations: Transaction.addToHistory.of(false),
+    filter: false,
   }
 }

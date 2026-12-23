@@ -1,15 +1,49 @@
 // The editor itself (`editor.ts`): what it leaves out for a text that would make each letter wait.
-import { EditorView } from '@codemirror/view'
+import { EditorView, keymap } from '@codemirror/view'
 import { afterEach, expect, it } from 'vitest'
 import { type Editor, openEditor } from '../src/editor/editor'
 
 let editor: Editor | undefined
-function opened(text: string): EditorView {
+let typed = 0
+function opened(text: string, readOnly = false): EditorView {
+  typed = 0
   const box = document.body.appendChild(document.createElement('div'))
-  editor = openEditor({ box, text, name: 'Text of Plan', readOnly: false, typed: () => {} })
+  editor = openEditor({ box, text, name: 'Text of Plan', readOnly, typed: () => { typed += 1 } })
   return EditorView.findFromDOM(box.shadowRoot?.querySelector('.cm-content') as HTMLElement) as EditorView
 }
 afterEach(() => { editor?.close(); document.body.replaceChildren() })
+
+it('changes no letter of a text that is read-only, whatever key is pressed', () => {
+  const text = 'one two\n  three\ntwo\n'
+  const bindings = opened(text).state.facet(keymap).flat()
+  expect(bindings.length).toBeGreaterThan(50)
+  for (const { key, mac, linux, run, shift } of bindings) {
+    for (const wasOpen of [false, true]) {
+      for (const command of [run, shift]) {
+        editor?.close()
+        const view = opened(text, !wasOpen)
+        if (wasOpen) { // it was written in, then moved to the trash: there is a change to take back
+          view.dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' })
+          editor?.fix(true)
+        }
+        const before = [view.state.doc.toString(), typed]
+        for (const [from, to] of [[0, 0], [4, 7], [8, 18], [18, 18]] as const) {
+          view.dispatch({ selection: { anchor: from, head: to } })
+          command?.(view)
+          expect([view.state.doc.toString(), typed], `${key ?? mac ?? linux} from ${from} to ${to}`).toEqual(before)
+        }
+      }
+    }
+  }
+})
+
+it('shows another text also in one that is read-only', () => {
+  const view = opened('one', true)
+  editor?.show('two')
+  expect([view.state.doc.toString(), typed]).toEqual(['two', 0])
+  view.dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.drop' })
+  expect(view.state.doc.toString()).toBe('two')
+})
 
 const LINE = 'A line of text, as long as most are.\n'
 const TITLED = '# Runbook\n\n'
