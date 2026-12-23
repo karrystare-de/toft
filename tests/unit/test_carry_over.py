@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from toft.runs.catalog import RunCatalog, status_of
+from toft.core import level_copy
+from toft.core.processes import own_start
+from toft.runs.catalog import RunCatalog, RunRow, status_of
 from toft.sessions.catalog import SessionsCatalog
 from toft.storage.catalog import StorageCatalog
 
@@ -86,44 +88,79 @@ def test_a_job_of_the_backup_never_runs_on(tmp_path):
         assert then.running_jobs() == [] and ids(then, "sessions", "token") == ["both"]
 
 
-def runs(path: Path, *rows: tuple[str, str, int]) -> RunCatalog:
+def runs(path: Path, *rows: tuple[str, str, int, str | None]) -> RunCatalog:
     catalog = RunCatalog(path)
-    for run_id, status, pid in rows:
+    for run_id, status, pid, started in rows:
         catalog.execute(
             "INSERT INTO runs (id, operation, module, safety_tier, level, status, pid, "
-            "started_at, params_json) VALUES (?, 'backup.create', 'backup', 'S1', 'tenant', "
-            "?, ?, ?, '{}')",
-            (run_id, status, pid, AT),
+            "process_started, started_at, params_json) VALUES (?, 'backup.create', 'backup', "
+            "'S1', 'tenant', ?, ?, ?, ?, '{}')",
+            (run_id, status, pid, started, AT),
         )
     return catalog
 
 
-@pytest.mark.parametrize("pid", [GONE, os.getpid()], ids=["its process gone", "still there"])
-def test_a_run_the_backup_caught_running_is_cut_short(tmp_path, pid):
+MINE = (os.getpid(), own_start())
+
+
+@pytest.mark.parametrize("process", [(GONE, "then"), MINE], ids=["its process gone", "still there"])
+def test_a_run_the_backup_caught_running_is_cut_short(tmp_path, process):
     """The backup's own run, always: a console that made it may run still, with that pid."""
-    then = runs(tmp_path / "then.sqlite", ("create", "running", pid), ("done", "success", pid))
-    now = runs(tmp_path / "now.sqlite", ("create", "success", pid))
+    then = runs(tmp_path / "then.sqlite", ("create", "running", *process), ("ok", "success", *MINE))
+    now = runs(tmp_path / "now.sqlite", ("create", "success", *process))
     with then, now:
         then.carry_over(now)
-        cut, done = then.query("SELECT * FROM runs ORDER BY id", row=_row)
+        cut, done = then.query("SELECT * FROM runs ORDER BY id", row=RunRow)
         assert (status_of(cut), status_of(done)) == ("interrupted", "success")
         assert "still running when the backup" in cut.result_json
 
 
+def test_a_run_that_ended_with_its_session_keeps_that_end(tmp_path):
+    with runs(tmp_path / "then.sqlite", ("cut", "running", GONE, "then")) as then:
+        then.execute("UPDATE runs SET finished_at = ?, result_json = 'its own'", (AT,))
+        then.carry_over(None)
+        (run,) = then.query("SELECT * FROM runs", row=RunRow)
+        assert (run.finished_at, run.result_json) == (AT, "its own")
+
+
 def test_this_process_s_runs_go_on_in_the_new_history(tmp_path):
+    """And no other's: an earlier process left a run `running` under the pid this one has now,
+    in this toft or in one that kept no start."""
+    pid, started = MINE
     then = runs(tmp_path / "then.sqlite")
     now = runs(
         tmp_path / "now.sqlite",
-        ("restore", "running", os.getpid()),
-        ("gone", "running", GONE),
-        ("since", "success", os.getpid()),
+        ("restore", "running", pid, started),
+        ("unknown", "running", pid, ""),  # its start could not be told
+        ("reused", "running", pid, "an earlier process's start"),
+        ("older", "running", pid, None),
+        ("gone", "running", GONE, "then"),
+        ("since", "success", pid, started),
     )
     with then, now:
         then.carry_over(now)
-        assert ids(then, "runs", "id") == ["restore"]
+        assert ids(then, "runs", "id") == ["restore", "unknown"]
 
 
-def _row(**columns):
-    from toft.runs.catalog import RunRow
+def test_a_backup_of_a_toft_that_kept_no_start_of_a_run_s_process(tmp_path):
+    """Its history is migrated as it is restored; its running runs are cut short all the same,
+    though a process with their pid runs."""
 
-    return RunRow(**columns)
+    class Before(RunCatalog):
+        MIGRATIONS = RunCatalog.MIGRATIONS[:4]
+
+    with Before(tmp_path / "stage/runs.sqlite") as old:
+        old.execute(
+            "INSERT INTO runs (id, operation, module, safety_tier, level, status, pid, "
+            "started_at, params_json) VALUES ('old', 'backup.create', 'backup', 'S1', 'tenant', "
+            "'running', ?, ?, '{}')",
+            (os.getpid(), AT),
+        )
+    runs(tmp_path / "today/runs.sqlite", ("restore", "running", *MINE)).close()
+    classes = {"runs": RunCatalog}
+    level_copy.migrate_catalogs(tmp_path / "stage", classes)
+    assert level_copy.carry_over(tmp_path / "stage", tmp_path / "today", classes) == []
+    with RunCatalog(tmp_path / "stage/runs.sqlite") as stage:
+        old, restore = stage.query("SELECT * FROM runs ORDER BY id", row=RunRow)
+        assert (status_of(old), old.process_started) == ("interrupted", None)
+        assert status_of(restore) == "running"

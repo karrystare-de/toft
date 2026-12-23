@@ -19,14 +19,12 @@ from typing import IO, TYPE_CHECKING
 
 from toft.core.ids import new_id
 from toft.core.names import is_segment, validate_segment
-from toft.core.paths import PRIVATE
+from toft.core.paths import DENIED_S, PRIVATE, while_held
 
 if TYPE_CHECKING:
     from toft.core.tenant import TenantContext
 
 POLL_S = 0.05
-DENIED_S = 2.0  # how long Windows' refusal to open a lock's file is tried again
-DENIED_POLL_S = 0.005
 GATE = "change.lock"  # a LockFolder's gate
 USE = "use-{}.lock"  # a LockFolder's use lock, by its id
 USES = USE.format("*")
@@ -62,15 +60,11 @@ def _opened(path: Path, denied_s: float) -> IO[bytes]:
     """`path` open, for its lock. Windows refuses to open a file another process is removing
     just then (`drop`; a PermissionError): it is gone a moment later, so it is tried again,
     for up to `denied_s`. A folder in its place or a read-only file raises at once."""
-    since: float | None = None
-    while True:
-        try:
-            return open(path, "a+b")
-        except PermissionError:
-            since = since or time.monotonic()
-            if os.name != "nt" or time.monotonic() - since >= denied_s or refused(path):
-                raise
-        time.sleep(DENIED_POLL_S)
+
+    def passing(_: PermissionError) -> bool:
+        return os.name == "nt" and not refused(path)
+
+    return while_held(lambda: open(path, "a+b"), passing=passing, for_s=denied_s)
 
 
 def refused(path: Path) -> bool:

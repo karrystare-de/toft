@@ -18,7 +18,6 @@ import os
 import re
 import shutil
 import sys
-import time
 from collections.abc import Collection, Mapping, Sequence
 from contextvars import ContextVar, Token
 from dataclasses import asdict, dataclass, replace
@@ -35,6 +34,7 @@ from toft.core.paths import (
     WIN_ACCESS_DENIED,
     held_open,
     make_private_folder,
+    while_held,
     write_atomic,
 )
 from toft.core.scoped_paths import long_form
@@ -43,7 +43,6 @@ RESTORE, REPLACED = "restore", "replaced"
 LOCK, JOURNAL, UNFINISHED, STAGE = "lock", "journal.json", "unfinished.json", "new"
 WAIT_S = 10.0  # how long a call waits for a restore that is swapping the level
 RENAME_S = 5.0  # how long a rename Windows refuses is tried again
-_POLL_S = 0.05
 _PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # a name in a path of the journal's
 
 # the level this thread restores (its folder): the restorer's own calls go in while it is closed
@@ -219,18 +218,16 @@ def _back(root: Path, moves: Sequence[Move]) -> bool:
 def rename_folder(source: Path, target: Path) -> None:
     """Rename a folder to a name nothing has. Windows refuses while any program has a file in
     it open (a virus scanner, for a moment): it is tried again for RENAME_S."""
-    until = time.monotonic() + RENAME_S
-    while True:
+
+    def rename() -> None:
         if os.path.lexists(target):  # POSIX would put it over an empty folder
             raise FileExistsError(target)
-        try:
-            os.rename(source, target)
-            return
-        except PermissionError as exc:
-            denied = getattr(exc, "winerror", None) == WIN_ACCESS_DENIED or held_open(exc)
-            if not denied or time.monotonic() >= until:
-                raise
-        time.sleep(_POLL_S)
+        os.rename(source, target)
+
+    def passing(exc: PermissionError) -> bool:
+        return getattr(exc, "winerror", None) == WIN_ACCESS_DENIED or held_open(exc)
+
+    while_held(rename, passing=passing, for_s=RENAME_S)
 
 
 def _reopen(root: Path, journal: Journal) -> None:

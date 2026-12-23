@@ -12,13 +12,15 @@ import subprocess
 import sys
 import warnings
 from datetime import datetime, timedelta
+from typing import Any
 
 import pytest
 
 import toft
 from toft.cli import main
+from toft.core import processes
 from toft.runs import RunsConfig
-from toft.runs.catalog import RunCatalog, pid_alive
+from toft.runs.catalog import RunCatalog
 from toft.session import Session
 from toft.testing import ctrl_c_at
 
@@ -51,7 +53,7 @@ def test_every_dispatch_is_a_run_with_what_the_design_lists(s, home):
     assert (row["operation"], row["module"], row["safety_tier"]) == ("probe.ok", "probe", "S0")
     assert (row["tenant"], row["environment"], row["session_id"]) == ("acme", "dev", s.token)
     assert (row["parent_run_id"], row["caller"], row["status"]) == (None, None, "success")
-    assert row["pid"] == os.getpid()
+    assert (row["pid"], row["process_started"]) == (os.getpid(), processes.own_start())
     started, finished = (datetime.fromisoformat(row[k]) for k in ("started_at", "finished_at"))
     assert timedelta(0) <= finished - started < timedelta(minutes=1)
     assert json.loads(row["params_json"])["token"] == "<redacted>"
@@ -309,15 +311,58 @@ def test_a_run_whose_process_ended_shows_as_interrupted(s, home):
     assert [r["run_id"] for r in runs(s, status="running")] == [res.run_id]
 
 
-def test_pid_alive_is_portable():
-    assert pid_alive(os.getpid())
-    done = subprocess.run(
-        [sys.executable, "-c", "import os; print(os.getpid())"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert not pid_alive(int(done.stdout)) and not pid_alive(0)
+def left_running(s: Session, **columns: Any) -> str:
+    """A run of this process that never ended, its row's `columns` set so."""
+    run_id = str(s.dispatch("probe.ok").run_id)
+    sets = {"status": "running", "finished_at": None, "result_json": None, **columns}
+    with RunCatalog.for_tenant(s.context) as cat:
+        cat.execute(
+            f"UPDATE runs SET {', '.join(f'{c} = ?' for c in sets)} WHERE id = ?",
+            (*sets.values(), run_id),
+        )
+    return run_id
+
+
+def test_a_run_whose_pid_another_process_has_now_stays_interrupted(s):
+    """Windows gives a pid out again within seconds: the process that has it now, and began at
+    another time, is not the run's."""
+    mine = left_running(s)
+    other = left_running(s, process_started="a start long gone")
+    assert {r["run_id"]: r["status"] for r in runs(s)} == {mine: "running", other: "interrupted"}
+    assert show(s, other)["status"] == "interrupted"
+    counted = ok(s.dispatch("runs.counts"))["counts"]
+    assert {c["value"]: c["runs"] for c in counted if c["filter"] == "status"} == {
+        "running": 1,
+        "interrupted": 1,
+    }
+
+
+def test_a_run_whose_process_is_known_by_its_pid_alone_runs_while_the_pid_does(s):
+    """One kept before toft kept when its process began, or that couldn't be told."""
+    for unknown in (None, ""):
+        left_running(s, process_started=unknown)
+    assert [r["status"] for r in runs(s)] == ["running", "running"]
+    left_running(s, process_started=None, pid=0)
+    assert runs(s)[0]["status"] == "interrupted"
+
+
+def test_a_list_looks_each_process_up_once(s, monkeypatch):
+    """However many runs a process left: macOS starts `ps` for each look."""
+    for _ in range(3):
+        left_running(s, process_started="a start long gone")
+        left_running(s)
+    looked_up: list[int] = []
+    started_at = processes.started_at
+
+    def counted(pid: int) -> str | None:
+        looked_up.append(pid)
+        return started_at(pid)
+
+    monkeypatch.setattr(processes, "started_at", counted)
+    for read in ("runs.list", "runs.recent", "runs.counts"):
+        looked_up.clear()
+        ok(s.dispatch(read))
+        assert len(looked_up) <= 2, read  # two processes: this one, and one that is gone
 
 
 # -- runs.list's filters ------------------------------------------------------------------------
