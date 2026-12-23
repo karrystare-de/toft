@@ -59,3 +59,18 @@ plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "S
   (`toft.core.scoped_paths.Outside`: a file to read by default; `folder=True` for a folder and
   what is inside it; `write=True` only if the operation writes or removes it). It is only read:
   `Outside()`.
+- 2026-12-24, from ticket 57's review: the schedule is the third plugin with the owner's things in a
+  catalog of its own and their titles in artifacts', so what `docs` and `work` each have a copy of
+  moves to core with it, instead of being copied again.
+  - **The things a call reaches**: `Documents`/`Document` in `docs`, `Tasks`/`Task` in `work` (a name
+    or an id to the one thing, `personal:`, the closest title, titles kept out of history). They
+    differ in this: an active document has its title alone, and one may be in the trash; any two tasks may
+    share a title, so a title may name several (`TASK_AMBIGUOUS`).
+  - **The changes that can be undone** (`Journal`, `keep_change`, `kept_change`, `drop_change`,
+    `forget_changes`, `changed_since`): in `artifacts` and in `work`. A change there is of one
+    artifact, its columns and links; here of several tasks, their columns, their titles (which are
+    another catalog's) and the tasks it made. `artifacts` erases what is over an hour old at any use,
+    a read too; `work` at the next change only, so a read waits for no writer: take that one.
+  - **A change that stops between the two catalogs**: `toft_docs.making` and `toft_work.halfway`
+    (`begun`). Only `work` knows what a killed call was about to do, so its repair takes it back or
+    ends it; `docs` finishes what it finds.
