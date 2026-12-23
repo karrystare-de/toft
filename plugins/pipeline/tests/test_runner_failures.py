@@ -542,16 +542,16 @@ def test_a_row_is_in_a_dry_run_s_report_and_nowhere_else(lakes, capfd):
     real = run(lakes, source, ("write", {"table": "hr.kept"}))
     for res in (dry, real):
         refused(res, "CONTRACT_FAILED")
-        shown = s_json(lakes, res)
+        shown = s_json(lakes, res.run_id)
         assert MARKER not in shown + capfd.readouterr().err
     cast = run(lakes, source, ("filter", {"expr": "cast(note, 'integer') == 1"}))
     assert MARKER not in kept(lakes, cast, capfd)
 
 
-def s_json(s: Any, res: Any) -> str:
+def s_json(s: Any, run_id: str) -> str:
     """A call's run and log, as run history keeps them."""
-    shown = s.dispatch("runs.show", run_id=res.run_id)
-    return json.dumps([shown.to_dict(), s.dispatch("runs.log", run_id=res.run_id).to_dict()])
+    shown = s.dispatch("runs.show", run_id=run_id).raise_for_error()
+    return json.dumps([shown.to_dict(), s.dispatch("runs.log", run_id=run_id).to_dict()])
 
 
 def test_a_finding_is_as_strict_as_the_target_s_rows(lakes):

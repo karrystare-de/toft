@@ -70,4 +70,4 @@ limits", "Quality rules", "SQL"
     given as null.
 - 2026-12-23, from this ticket's own review: 22 points, each fixed with a test. What the design
   says of them is under "Settled when it was built" in "Step catalogue". `check` runs in ticket
-  85's `runner.py`, so that ticket merges first.
+  85's `runner.py`, which was merged first.
