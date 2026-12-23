@@ -4,7 +4,7 @@
 import type { Changed } from '../src/changes'
 import type { Counts } from '../src/counts'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
-import type { Aside, Diff, Document, Drafted, Found as Documents, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
+import type { Aside, Diff, Document, Drafted, Found as Documents, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Call, Listed, Past } from '../src/screens/promote/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Made, Started } from '../src/screens/search/form'
@@ -84,6 +84,11 @@ interface Real {
     versions: Versions & Warned
     diff: Diff & Warned
     stale: { error: Issue }
+    linked: Omit<ArtifactPage, 'links'> & { links: object[] }
+    followed: { names: Named | null } & Warned
+    named_nothing: { names: Named | null } & Warned
+    renamed: Renamed & Warned
+    reworded: Drafted & Warned
   }
   storage: {
     scopes: Scopes & Warned

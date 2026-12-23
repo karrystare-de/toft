@@ -344,6 +344,8 @@ def linked_note(context: HandlerContext, id_: str) -> str | None:
     """What the artifact `id_` is linked with, either way, by type: a document's tasks, say. No link
     is copied, and what is at its other end only when it was picked too."""
     links = context.read("artifacts.related", id=id_).report["links"]
+    # a link a text's module wrote is one of the text's own `[[names]]`, which `Unlinked` tells of
+    links = [one for one in links if one["type"] != "mentions" or one["written_by"] == "owner"]
     others = {(one["end_type"], one["id"]) for one in links if one["end_type"] != "-"}
     if not others:
         return None

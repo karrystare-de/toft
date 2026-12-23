@@ -40,6 +40,7 @@ export const look = EditorView.theme({
   '.cm-activeLine': { backgroundColor: '#f3f5fb' },
   '.cm-activeLineGutter': { backgroundColor: '#f3f5fb', color: 'var(--accent-dark)' },
   '.cm-specialChar': { color: 'var(--bad)' },
+  '.cm-mention': { color: 'var(--accent)', textDecoration: 'underline', textDecorationColor: 'var(--line-strong)', textUnderlineOffset: '3px' },
   '.cm-panels': { backgroundColor: 'var(--soft)', color: 'var(--ink)', borderColor: 'var(--line)' },
   '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--line)' },
   '.cm-search': { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 8px', padding: '8px 34px 8px 12px !important', fontSize: '12.5px' },

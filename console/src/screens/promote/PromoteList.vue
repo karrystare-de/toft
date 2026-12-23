@@ -29,7 +29,7 @@ const emit = defineEmits<{ scan: [] }>()
 const { level, work, running } = props.promote
 const name = visible(level)
 
-const { filters, filtered, clear, one, typing } = useFilters(['text', 'type'])
+const { filters, filtered, clear, one, typing } = useFilters(['type'], ['text'])
 const text = typing('text')
 const type = one('type')
 const textBox = useTemplateRef('textBox')

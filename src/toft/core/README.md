@@ -16,12 +16,14 @@ tenant a call runs in:
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
 | `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `validate_row_name` (a catalog row's name, such as a lookup's: the segment's pattern alone, as it is no file), `is_reserved`, `slug` and `tenant_slug` (the closest name that follows the rule). |
-| `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
+| `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, the progress lines of a long copy, or of anything counted. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`; `parse_moment`: an age back from now, or an ISO time; `stamp`: a moment as UTC ISO text to the millisecond, so stamps compare as text. |
 | `days.py` | `parse_day`: a day as a person types it (`24 Dec`, `fri`, `tomorrow`, `2026-12-24`), or its refusal; `monday`, `day_text`. Which day today is, its caller says: the computer's own, never UTC's. |
 | `repeats.py` | `parse_repeat`: a repeat rule, the part of iCalendar's `RRULE` toft has (every day, week, month or year, with an end or none), or its refusal with what to write; `Repeat` keeps it in one form (`text`), says it (`words`: every Mon, Thu) and gives its dates (`dates`). |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps; `for_tenant` gives a tenant's, `existing` gives it only when the file is there (a read makes nothing). |
 | `search.py` | Search over a catalog's search index: `search_words` (the words a person typed), `fts_query` (those words as an FTS5 query with no syntax), `HIGHLIGHT` (the mark around a snippet's matched word), `bounded_snippet` (a few words around each match), `snippet_of` (the same made from a long text itself: FTS5's own snippet takes seconds on a text with tens of thousands of matches), `check_limit` (a search's or a list's `limit`), `without_accents` (a text outside a search index as a search compares it: no case, no accents), and `IndexedCatalog`, a catalog with a search index (`SearchIndex`) that tells a doctor what is wrong with it (`index_problem`), makes it again (`rebuild_index`; from the rows, or filled by the caller when the text is in no row), and turns a damaged or missing one, or one with a part gone, into `SEARCH_INDEX_STALE` with the repair command. |
+| `mentions.py` | `[[name]]` in a Markdown text, a link to the artifact of that name: `mentions_in` (each link, and whether a rename may change it), `readings` (what one can mean, the longest name first), `reworded` (the same text with other names in its links), and `escaped`, a name as a link writes it. |
+| `markdown.py` | `code_in`: which parts of a Markdown text are code, where no link is one. It reads the blocks of a text as the console's editor does; where the two may differ it says that a part is doubtful. |
 | `diff.py` | `text_diff`: what changed between two texts, line by line, as a unified diff (`TextDiff`), in seconds at most whatever they hold. |
 | `editor.py` | The person's own text editor: `find_editor` (what `$VISUAL`, else `$EDITOR`, names; `NO_EDITOR`), and `run_editor`, which runs it on a file in a folder until it ends, and looks at the file meanwhile. |
 | `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant`, `locked_out`, and `default_environment` (`TOFT_ENVIRONMENT`). |
@@ -480,7 +482,10 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
   own `BEGIN IMMEDIATE`, which reads the version again under the lock, so two processes
   apply each step exactly once. A migration is never edited or removed once it is out:
   change a table with a new migration at the end. A migration holds no `BEGIN` or `COMMIT`
-  of its own.
+  of its own. What SQL can't say a subclass does in `migrated(version)`, with its own reads and
+  writes, in the same transaction.
+- **A damaged page.** Once a transaction reads one, SQLite refuses each write of it. `beside()` is
+  the catalog through another connection, which only reads: what may be damaged is read there.
 - **Transactions.** `transaction()` commits every write inside it, or none when the block
   raises. It does not nest. A write outside it is a transaction of its own.
 - **Rows.** `query` gives every row, `one` the first or None, and `execute` the rows a

@@ -188,10 +188,27 @@ export async function later(ms: number): Promise<void> {
   await settled()
 }
 
-export async function open(address: string, answers: Answers = {}): Promise<ShownPage> {
+/** From now on, every address the page is at, writes to the browser or leads to. `vi` restores the
+ * browser's own afterwards. */
+export function addressesSeen(): () => string {
+  const been: string[] = []
+  for (const how of ['pushState', 'replaceState'] as const) {
+    const real = window.history[how].bind(window.history)
+    vi.spyOn(window.history, how).mockImplementation((state, title, url) => {
+      been.push(String(url ?? ''), JSON.stringify([state?.current, state?.back, state?.forward]))
+      real(state, title, url)
+    })
+  }
+  return () => [...been, location.href, document.title, ...[...document.querySelectorAll('a[href]')].map((a) => (a as HTMLAnchorElement).href)].join('\n')
+}
+
+/** Open the page at `address`; `typed` is what was typed on it to look for something, as a reload
+ * finds it. */
+export async function open(address: string, answers: Answers = {}, typed: Record<string, string> = {}): Promise<ShownPage> {
   vi.useFakeTimers({ now: new Date('2026-12-22T15:00:00Z') })
   const page = new ShownPage(answers)
-  window.history.replaceState(null, '', address)
+  const step = { back: null, current: address, forward: null, position: window.history.length - 1, replaced: true, scroll: null }
+  window.history.replaceState(Object.keys(typed).length ? { ...step, typed } : null, '', address)
   const place = document.createElement('div')
   place.id = 'app'
   document.body.replaceChildren(place)

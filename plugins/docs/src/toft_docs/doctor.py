@@ -9,6 +9,7 @@ from functools import partial
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 from toft.core.personal import from_tenant
+from toft.core.search import INDEX_STALE
 from toft.dispatch import Outcome, Request, refuse_changes
 from toft.dispatch.doctor import DoctorNote, Finding, of_personal, report_of
 from toft_docs import clock
@@ -16,7 +17,6 @@ from toft_docs.base import DocsHandler
 from toft_docs.catalog import DocsCatalog
 from toft_docs.documents import (
     EVERY,
-    REPAIR,
     TRASH_DAYS,
     UPGRADE,
     Documents,
@@ -24,9 +24,14 @@ from toft_docs.documents import (
     past_restoring,
 )
 from toft_docs.kinds import KINDS, NOTE, kind_of
+from toft_docs.linking import link_again, make_links, out_of_step
 from toft_docs.making import NewDocument, add_text, register
 from toft_docs.params import DOCUMENT, DoctorParams
+from toft_docs.renaming import change_texts, unfinished
+from toft_docs.titles import put_away
 from toft_docs.unsaved import unsaved_texts
+
+SHOWN = 5  # documents that one finding of many names
 
 
 class Doctor(DocsHandler):
@@ -37,9 +42,14 @@ class Doctor(DocsHandler):
     since when it is in the trash; repair makes it whole without them. DOCUMENT_UNREGISTERED: a
     text's artifact is gone, and its title with it; repair lists it again as "Recovered document
     ID". DOCUMENT_TRASH_STALE: a document in the trash is still listed as an artifact; repair
-    takes it out. DOCUMENT_TEXT_UNSAVED: what docs edit could not keep in a document is still in
-    its file, for you to open. From a tenant, also why personal's documents can't be read, such as
-    CATALOG_OUTDATED. A document past restoring is a note: docs gc deletes it."""
+    takes it out. DOCUMENT_UNREADABLE: a page of the catalog that a text is on is damaged; a backup
+    has it. SEARCH_INDEX_STALE: the search index is damaged, or holds other words than the
+    documents; repair makes it again. DOCUMENT_RENAME_UNFINISHED: a rename stopped before every
+    text said the new title; repair does the rest. DOCUMENT_MENTIONS_STALE: the mentions links of
+    documents are not those their [[links]] ask for; repair makes them so. DOCUMENT_TEXT_UNSAVED:
+    what docs edit could not keep in a document is still in its file, for you to open. From a
+    tenant, also why personal's documents can't be read, such as CATALOG_OUTDATED. A document past
+    restoring is a note: docs gc deletes it."""
 
     name = "docs.doctor"
     params_cls = DoctorParams
@@ -71,7 +81,7 @@ class Doctor(DocsHandler):
             yield Finding(
                 "DOCUMENT_UNFINISHED",
                 f"the document {id_} has no text: making it stopped halfway",
-                REPAIR,
+                documents.repair,
                 partial(add_text, documents, id_, kind_of(artifacts[id_]["kind"]).template),
             )
         for id_ in ids:
@@ -79,7 +89,7 @@ class Doctor(DocsHandler):
                 yield Finding(
                     "DOCUMENT_UNREGISTERED",
                     f"the document {id_} has its text, but no artifact, so nothing lists it",
-                    REPAIR,
+                    documents.repair,
                     partial(recover, documents, id_, trashed=id_ in trashed),
                 )
         for row in damaged:
@@ -91,7 +101,7 @@ class Doctor(DocsHandler):
             yield Finding(
                 "DOCUMENT_DAMAGED",
                 f"the document {row.id} has a row toft can't read whole: " + " and ".join(unread),
-                f"{REPAIR} gives it {' and '.join(instead)}",
+                f"{documents.repair} gives it {' and '.join(instead)}",
                 partial(mend, documents, row.id),
             )
         for id_ in trashed:
@@ -99,9 +109,10 @@ class Doctor(DocsHandler):
                 yield Finding(
                     "DOCUMENT_TRASH_STALE",
                     f"the document {id_} is in the trash, but still listed as an artifact",
-                    REPAIR,
-                    partial(documents.hide, id_),
+                    documents.repair,
+                    partial(put_away, documents, id_, artifacts[id_]["name"], trashed=True),
                 )
+        yield from self.of_texts(documents)
         for path in unsaved_texts(self.context):
             yield Finding(
                 "DOCUMENT_TEXT_UNSAVED",
@@ -110,6 +121,43 @@ class Doctor(DocsHandler):
             )
         if from_tenant(documents.tenant):
             yield from of_personal(DocsCatalog, UPGRADE, "documents")
+
+    @staticmethod
+    def of_texts(documents: Documents) -> Iterator[Finding]:
+        """What is made from the documents' texts: the search index, and the links."""
+        catalog = documents.catalog()
+        if catalog is None:
+            return
+        with catalog:
+            unread, problem = catalog.unreadable(), catalog.index_problem()
+        for id_ in unread:
+            yield Finding(
+                "DOCUMENT_UNREADABLE",
+                f"the text of the document {id_} can't be read: a page of {catalog.path.name} is "
+                "damaged",
+                "Restore a backup of the level (toft backup restore NAME). A version before may be "
+                f"whole: toft docs versions {id_}",
+            )
+        if problem is not None:
+            yield Finding(INDEX_STALE, problem, documents.repair, partial(index_again, documents))
+        for one in unfinished(documents):
+            yield Finding(
+                "DOCUMENT_RENAME_UNFINISHED",
+                f"{len(one.left)} document(s) still say the old title of the document "
+                f"{one.renamed}: "
+                "renaming it stopped halfway",
+                documents.repair,
+                partial(go_on, documents, one.change),
+            )
+        if stale := out_of_step(documents):
+            few = ", ".join(stale[:SHOWN]) + (", ..." if len(stale) > SHOWN else "")
+            yield Finding(
+                "DOCUMENT_MENTIONS_STALE",
+                f"{len(stale)} document(s) have other mentions links than the [[links]] of their "
+                f"text: {few}",
+                documents.repair,
+                partial(link_again, documents, stale),
+            )
 
     @staticmethod
     def notes(documents: Documents) -> list[DoctorNote]:
@@ -134,6 +182,18 @@ def mend(documents: Documents, id_: str) -> None:
         catalog.mend(id_, stamp(clock.now()))
 
 
+def index_again(documents: Documents) -> None:
+    with documents.to_write() as catalog:
+        catalog.rebuild_index()
+
+
+def go_on(documents: Documents, change: str) -> None:
+    done = change_texts(documents, change)
+    make_links(documents, done.changed)
+    if done.why is not None:
+        raise done.why
+
+
 def recover(documents: Documents, id_: str, *, trashed: bool) -> None:
     """List a text whose artifact is gone again, under a new id: only storage's artifacts keep
     an id they are given."""
@@ -147,5 +207,6 @@ def recover(documents: Documents, id_: str, *, trashed: bool) -> None:
         to = next(r["id"] for r in rows if r["status"] == "active")
     with documents.to_write() as catalog:
         catalog.rekey(id_, to)
+    make_links(documents, [to])
     if trashed:
-        documents.hide(to)
+        put_away(documents, to, title, trashed=True)

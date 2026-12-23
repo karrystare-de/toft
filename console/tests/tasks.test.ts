@@ -55,7 +55,7 @@ function server(tasks: Task[], more: Answers = {}): Answers {
   }
 }
 type Page = Awaited<ReturnType<typeof open>>
-const show = (tasks: Task[] = SOME, more: Answers = {}, query = '') => open(`/l/acme/tasks${query}`, server(tasks, more))
+const show = (tasks: Task[] = SOME, more: Answers = {}, query = '', typed = {}) => open(`/l/acme/tasks${query}`, server(tasks, more), typed)
 const did = (page: Page) => page.asked.filter((a) => a.method === 'POST').map((a) => [a.path.replace(`${LEVEL}/`, ''), a.body])
 const notice = (page: Page) => page.all('.notice').map((e) => e.textContent).join()
 const column = (page: Page, name: string) => page.the('.column', name)
@@ -494,7 +494,7 @@ describe('the filters', () => {
     expect(page.of('/tasks').at(-1)?.query).toEqual({ closed: 'all' })
   })
   it('that leave many show the first of them', async () => {
-    const page = await show(Array.from({ length: 60 }, (_, n) => task(`t${n}`)), {}, '?text=task')
+    const page = await show(Array.from({ length: 60 }, (_, n) => task(`t${n}`)), {}, '', { text: 'task' })
     expect(inColumn(page, 'Open')).toHaveLength(50)
     await page.click(page.button('Show 10 more'))
     expect(inColumn(page, 'Open')).toHaveLength(60)

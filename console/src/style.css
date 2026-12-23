@@ -448,6 +448,9 @@ aside.activity { width: 240px; }
 aside.document-panel { width: 320px; padding: 12px; gap: 10px; border-left: 1px solid var(--line); background: var(--ground); border-radius: 0 8px 8px 0; }
 .document-panel .segments { align-self: flex-start; }
 .document-panel .links { flex-basis: 100%; }
+.backlinks { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.backlinks li { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); overflow-wrap: anywhere; }
+.backlinks .grow { flex: 1 1 140px; }
 .version { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); overflow-wrap: anywhere; cursor: pointer; }
 .version.on { border-color: var(--accent); }
 .version:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }

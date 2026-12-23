@@ -563,9 +563,10 @@ def redact(text: str, secrets: Iterable[str] = ()) -> str:
 def holds_credential(text: str) -> bool:
     """Whether `text` holds what `redact` hides from any output: a URL with a login, an Oracle
     user/password@host, a connection string, `password=...`, a bearer token, a private key, or
-    a token known by its shape (`TOKENS`). What keeps text it was given (a profile's settings, a lookup) refuses such text
-    instead. Hiding too much does no harm, so it takes `pass = 1` for a password: text that
-    may be SQL, an expression or a sentence goes through `holds_unmistakable_credential`."""
+    a token known by its shape (`TOKENS`). What keeps text it was given (a profile's settings,
+    a lookup) refuses such text instead. Hiding too much does no harm, so it takes `pass = 1`
+    for a password: text that may be SQL, an expression or a sentence goes through
+    `holds_unmistakable_credential`."""
     return redact(text) != text
 
 

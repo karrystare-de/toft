@@ -5,6 +5,7 @@ import KeyButton from '../components/KeyButton.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
 import { labelOf, pageIn, start } from '../levels'
 import { FIRST, screenAt } from '../screens'
+import { placeOf } from '../looking'
 import { beside, openTab } from '../tabs'
 import { visible } from '../text'
 import RunningNow from './RunningNow.vue'
@@ -41,7 +42,7 @@ function go(level: string | null): void {
       <KeyButton keys="Alt+ArrowRight" look="icon" label="Forward" :unavailable="forward ? null : 'Nothing to go forward to'" @press="router.forward()">
         <ShapeIcon shape="forward" />
       </KeyButton>
-      <KeyButton keys="Alt+A" look="icon" label="Open this page in a new tab" @press="openTab(router, route.fullPath)">
+      <KeyButton keys="Alt+A" look="icon" label="Open this page in a new tab" @press="openTab(router, placeOf(route, router))">
         <ShapeIcon shape="tab" />
       </KeyButton>
       <KeyButton keys="Alt+J" look="icon" :on="!!beside" :label="beside ? 'Close the page beside' : 'Open this page beside it too'" @press="emit('beside')">
