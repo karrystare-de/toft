@@ -9,7 +9,7 @@ operations that already exist.
 **Blocked by:** 34 Notes, contracts and the dataset doctor, 46 The console, with Runs and jobs, 67
 Mockups: lakes, queries, pipelines, tools
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Dataset (`toft-dataset`)", "Config, catalog and lakes", "In main", "In a
 runtime", "Stats, check and reconcile", "Contracts", "Lakes", "What it is", "Screens",
