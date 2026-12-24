@@ -38,7 +38,7 @@ from toft.dispatch.fetch import LAKE_TABLE
 from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import PipelineDocument, Step
-from toft_pipeline.names import Names, expressions, read_args
+from toft_pipeline.names import Names, expressions
 from toft_pipeline.ops import (
     OPS,
     Ask,
@@ -116,8 +116,7 @@ class Runnable:
     @property
     def output(self) -> str:
         """What the steps after it call its rows: its id, or the name of its temporary table."""
-        made = self.step.made
-        return made.name if made is not None and made.is_table else self.id
+        return self.step.output or self.id
 
     @property
     def name(self) -> str:
@@ -453,7 +452,7 @@ def ready(run: Asked, ask: Ask) -> Ready:
 
 def _runnable(step: Step, names: Names) -> Runnable:
     op = OPS[step.op]
-    made = Runnable(step, op, read_args(op, step.args), tables=step.tables(names.by_word))
+    made = Runnable(step, op, step.read, tables=step.tables(names.by_word))
     if not op.can_run:
         raise HandlerError(
             ErrorCategory.UNSUPPORTED,
@@ -506,7 +505,7 @@ def _of(step: Runnable, exc: HandlerError, hint: str | None) -> HandlerError:
 
 def lake_tables(document: PipelineDocument) -> dict[str, str]:
     """The lake table each write step of a document writes, by the step's id."""
-    steps = [Runnable(s, OPS[s.op], read_args(OPS[s.op], s.args)) for s in document.order()]
+    steps = [Runnable(s, OPS[s.op], s.read) for s in document.order()]
     return {step.id: step.lake_table for step in steps if step.lake_table is not None}
 
 

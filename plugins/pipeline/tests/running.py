@@ -277,10 +277,15 @@ class NoArgs(Params):
 class NumbersArgs(Params):
     """How many numbers, at which level."""
 
+    read: ClassVar[list[int]] = []  # the `n` of each, as often as a step's args are read
+
     n: int
     level: str | None = None
     fault: str | None = None
     max_rows: int | None = None
+
+    def __post_init__(self) -> None:
+        NumbersArgs.read.append(self.n)
 
 
 @dataclass(frozen=True, kw_only=True)

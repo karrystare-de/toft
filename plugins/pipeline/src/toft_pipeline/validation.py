@@ -39,7 +39,7 @@ from toft_pipeline._common import (
     too_big,
     views,
 )
-from toft_pipeline.names import Names, expressions, own_sql, read_args
+from toft_pipeline.names import Names, expressions, own_sql
 from toft_pipeline.ops import BANNED_ARGS, OPS, OVERRIDES, Columns, Op, OpKind, names_given
 from toft_pipeline.sql_names import loose_lists, variables
 from toft_pipeline.values import OF_ONE_TYPE, list_column
@@ -120,7 +120,7 @@ def validate(document: PipelineDocument) -> None:
             raise _credential(f"`{name}`")
     if document.runtime is not None and not is_segment(document.runtime):
         raise refused("`runtime` is no runtime's name", SEGMENT_HINT)
-    variable_kinds(document.vars)
+    _ = document.kinds  # each of `vars` may be a variable
     if not document.steps:
         raise refused("the pipeline has no steps", "Give it at least one step.")
     validate_steps(document)
@@ -138,15 +138,35 @@ def validate_steps(document: PipelineDocument) -> dict[str, Columns]:
     columns: dict[str, Columns] = {}
     for step in document.order():
         made = validate_step(step, document.names, [columns[i] for i in step.inputs])
-        is_table = step.made is not None and step.made.is_table
-        columns[step.made.name if is_table else step.id] = made
+        columns[step.output] = made
     return columns
+
+
+def validate_added(document: PipelineDocument, columns: Mapping[str, Columns]) -> Columns:
+    """`validate_step` for the last step of a document whose others were validated, and for each
+    of those that says the name it makes: it was another table, or a text, until now. The
+    columns of the last one's output, from those of the others (`columns`)."""
+    *others, added = document.steps
+    concerned = [step for step in others if added.made is not None and step.says(added.made.name)]
+    for step in concerned:
+        validate_step(step, document.names, [columns.get(i) for i in step.inputs])
+    return validate_step(added, document.names, [columns.get(i) for i in added.inputs])
+
+
+def kinds_made(step: Step) -> dict[str, VariableKind]:
+    """The kind of the variable a step makes, by its name (`Step.kinds`)."""
+    made = step.made
+    if made is None or made.kind is None:
+        return {}
+    if made.constant:
+        return variable_kinds({made.name: made.value}, f"step `{step.id}` ({step.op})")
+    return {made.name: made.kind}
 
 
 def names_of(document: PipelineDocument) -> Names:
     """The names of a document; INVALID_PIPELINE for one that two things have, and for a table's
     that is a step's id too."""
-    kinds = variable_kinds(document.vars)
+    kinds = dict(document.kinds)
     constants = dict(document.vars)
     tables: dict[str, str] = {}
     # a variable and a table share one set of names, in one case, as DuckDB takes `$a` and `$A` for
@@ -176,10 +196,8 @@ def names_of(document: PipelineDocument) -> Names:
                 )
             tables[made.name] = step.id
         elif made.constant:
-            kinds |= variable_kinds({made.name: made.value}, who)
             constants[made.name] = made.value
-        else:
-            kinds[made.name] = made.kind
+        kinds |= step.kinds
     return Names(kinds, constants, tables)
 
 
@@ -311,7 +329,7 @@ class _StepValidator:
                 known = ", ".join(f"`{f.name}`" for f in dataclasses.fields(args)) or "no args"
                 raise self._refused(f"arg {n} is none `{self.op.name}` takes", f"It takes {known}.")
         try:
-            return read_args(self.op, self.step.args)
+            return self.step.read
         except HandlerError as exc:
             raise self._refused(exc.message.removeprefix(f"{args.__name__}: "), exc.hint) from None
 

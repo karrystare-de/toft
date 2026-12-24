@@ -17,6 +17,7 @@ refused is INVALID_PIPELINE, naming the place and never a value."""
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import hashlib
 import heapq
@@ -31,9 +32,10 @@ from typing import Any, ClassVar, NoReturn, Self
 from toft.contracts import canonical, json_value, refuse_not_json
 from toft.contracts.schema import frozen, refuse_other_version
 from toft.core.config import fix_hint, matches_type, mismatch
+from toft.core.dsl import VariableKind
 from toft.core.errors import HandlerError, did_you_mean
 from toft.core.names import is_reserved
-from toft.core.params import MAX_NESTING, nested_too_deep
+from toft.core.params import MAX_NESTING, Params, nested_too_deep
 from toft_pipeline._common import (
     MAX_DOCUMENT_BYTES,
     NOT_UNICODE,
@@ -45,9 +47,9 @@ from toft_pipeline._common import (
     refused,
     too_big,
 )
-from toft_pipeline.names import Names, made_by, variables_read, words_of
-from toft_pipeline.ops import NAME_RULE, Made
-from toft_pipeline.validation import names_of, validate
+from toft_pipeline.names import Names, made_by, read_args, variables_read, words_of
+from toft_pipeline.ops import NAME_RULE, OPS, Made
+from toft_pipeline.validation import kinds_made, names_of, validate, variable_kinds
 
 PIPELINE_SCHEMA_VERSION = 1
 MAX_DIGITS = 38  # a whole number's: DuckDB's widest decimal, so no column holds more
@@ -98,7 +100,41 @@ class Step(_AsJson):
         object.__setattr__(self, "inputs", tuple(self.inputs))
         object.__setattr__(self, "args", frozen(self.args, "args"))
 
-    # -- what it makes and names beside its rows (`toft_pipeline.names`) ----------------------
+    # -- what its args come to (`toft_pipeline.names`): once, as a step never changes ---------
+
+    @cached_property
+    def read(self) -> Params:
+        """Its args as its op takes them. Args it does not take are refused each time."""
+        return read_args(OPS[self.op], self.args)
+
+    @cached_property
+    def no_id(self) -> str | None:
+        """Why its id is none; None for an id."""
+        if not is_name(self.id):
+            return "breaks the rule for ids"
+        if is_reserved(self.id):  # its rows go to a file of that name
+            return "is a name Windows keeps for a device"
+        return None
+
+    def says(self, name: str) -> bool:
+        """Whether `name` is a part of its args' text, in any case. A step that does not say a
+        name neither reads what is called so nor is refused for it."""
+        return name.lower() in self._text
+
+    @cached_property
+    def _text(self) -> str:
+        return canonical(json_value(self.args)).lower()
+
+    @cached_property
+    def kinds(self) -> Mapping[str, VariableKind]:
+        """The kind of the variable it makes, by its name; nothing in it for one that makes none.
+        A constant that no variable may hold is refused."""
+        return kinds_made(self)
+
+    @property
+    def output(self) -> str | None:
+        """What the steps after it call its rows: its id, or the name of its temporary table."""
+        return self.made.name if self.made is not None and self.made.is_table else self.id
 
     @cached_property
     def made(self) -> Made | None:
@@ -203,7 +239,20 @@ class PipelineDocument(_AsJson):
         """Read a document's JSON text: `from_dict` of what `read_json` gives."""
         return cls.from_dict(read_json(text))
 
+    def adding(self, step: Step) -> Self:
+        """This document with one step more. What it holds already is not looked at again, so a
+        pipeline that is built takes a time that grows with its steps, not with their square."""
+        made = copy.copy(self)
+        made.__dict__.pop("names", None)
+        object.__setattr__(made, "steps", _named((*self.steps, step)))
+        return made
+
     # -- its names ---------------------------------------------------------------------------
+
+    @cached_property
+    def kinds(self) -> Mapping[str, VariableKind]:
+        """The kind of each of its `vars`; one that may be no variable is refused."""
+        return variable_kinds(self.vars)
 
     @cached_property
     def names(self) -> Names:
@@ -476,20 +525,17 @@ def _named(steps: Sequence[Step]) -> tuple[Step, ...]:
             number = max(number + 1, place)
             while f"s{number}" in taken:
                 number += 1
-            step = dataclasses.replace(step, id=f"s{number}")
+            step = copy.copy(step)  # with what its args came to
+            object.__setattr__(step, "id", f"s{number}")
         named.append(step)
     return tuple(named)
 
 
 def _refuse_id(place: int, step: Step) -> None:
-    if not is_name(step.id):
-        why = "breaks the rule for ids"
-    elif is_reserved(step.id):  # its rows go to a file of that name
-        why = "is a name Windows keeps for a device"
-    else:
+    if step.no_id is None:
         return
     raise refused(
-        f"its id {why}",
+        f"its id {step.no_id}",
         f"An id is {NAME_RULE} (a letter a-z, then at most 40 of a-z, 0-9 and _), and none of "
         f"Windows' device names. Without one the step is called s{place}.",
         f"step {place}",

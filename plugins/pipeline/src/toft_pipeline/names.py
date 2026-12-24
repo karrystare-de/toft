@@ -95,7 +95,7 @@ def made_by(step: Step) -> Made | None:
     if op is None or op.makes is None:
         return None
     try:
-        return op.makes(read_args(op, step.args))
+        return op.makes(step.read)
     except HandlerError:
         return None
 
@@ -106,7 +106,7 @@ def variables_read(step: Step) -> tuple[str, ...]:
     if op is None or not (op.expressions or op.sql):
         return ()
     try:
-        read_args(op, step.args)  # so each text of theirs is one
+        _ = step.read  # so each text of theirs is one
         return tuple(dict.fromkeys(name for _, name in variables_named(op, step.args)))
     except HandlerError:
         return ()

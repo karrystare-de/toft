@@ -69,7 +69,6 @@ from toft_pipeline.document import (
     read_json,
     unknown_fields,
 )
-from toft_pipeline.names import read_args
 from toft_pipeline.ops import OPS
 from toft_pipeline.validation import source_binds
 
@@ -307,7 +306,7 @@ class SavedPipelines:
             if pin is not None:
                 who = f"step `{step.id}` ({op.name})"
                 try:
-                    kept, said = pin(read_args(op, step.args), before.get(step.id, {}), ask)
+                    kept, said = pin(step.read, before.get(step.id, {}), ask)
                 except HandlerError as exc:
                     raise HandlerError(
                         exc.category, exc.code, f"{who}: {exc.message}", exc.hint

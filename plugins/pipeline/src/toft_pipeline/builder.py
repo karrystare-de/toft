@@ -46,7 +46,7 @@ from toft_pipeline.document import PipelineDocument, Step
 from toft_pipeline.ops import OPS, Columns, Op
 from toft_pipeline.validation import (
     source_binds,
-    validate_step,
+    validate_added,
     validate_steps,
     variable_kinds,
 )
@@ -309,18 +309,12 @@ class Pipeline:
     def _add(self, step: Step) -> Handle | Pipeline:
         """Add a step; what the step after it takes, which is not the rows of one that keeps
         them under a name but those it was given itself."""
-        steps = (*self._document.steps, step)
-        document = dataclasses.replace(self._document, steps=steps)
+        document = self._document.adding(step)
         document.order()  # its id is one, and taken by no other step; its inputs are steps
         added = document.steps[-1]
-        op = OPS.get(added.op)
-        if op is not None and op.makes is not None:  # a step before it may have its name
-            columns = validate_steps(document)
-        else:
-            inputs = [self._columns.get(i) for i in added.inputs]
-            made = validate_step(added, document.names, inputs)
-            columns = {**self._columns, added.id: made}  # a copy of the pipeline has its own
-        self._document, self._columns = document, columns
+        made = validate_added(document, self._columns)
+        self._document = document
+        self._columns = {**self._columns, added.output: made}  # a copy of the pipeline has its own
         if added.made is None:
             return Handle(self, added.id)
         ids = {one.id for one in document.steps}

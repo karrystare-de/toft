@@ -593,6 +593,9 @@ skip     list    [3]          1
 - **A run may give a variable another value,** also one a slice makes: `p.run(late=[2, 3])`, or
   `--var 'late=[2,3]'`. The slice is not run then, nor its lake table read. A list takes a list and
   one value one value (`INVALID_VARIABLE`); a temporary table takes none.
+- **Many thousands of values are better cut with a slice.** toft looks for each value given to a run
+  in all that the run says, to keep it out: 1,000 of them cost nothing you notice, 100,000 some 10
+  seconds. Save them as a lake table and cut it: `p.slice("late", from_="ref.late", columns=["id"])`.
 - **What reads a slice is as strict as the rows it was cut from:** `id in :staff`, with `staff` cut from
   a confidential table, makes confidential rows. A step that only stands after the slice does not.
 - **A dry run shows each value** in `variable_values`: a list by its first 20, with its `count`. A real

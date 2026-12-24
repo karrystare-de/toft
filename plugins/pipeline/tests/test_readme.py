@@ -35,6 +35,7 @@ BECOMES = {
     "least=-5": -5,
     "share=2.5": 2.5,
     "code=007": "007",
+    "rate=2.50": "2.50",
     "size=1e5": "1e5",
     "paid=true": True,
     "paid=false": False,

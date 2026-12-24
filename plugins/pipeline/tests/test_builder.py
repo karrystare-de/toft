@@ -851,6 +851,39 @@ def test_a_close_name_is_found_in_any_case_of_a_variable_and_a_table(lakes, pl):
     assert "Did you mean `li`?" in refused(res, "UNKNOWN_VARIABLE").hint
 
 
+def test_a_step_added_looks_at_no_other_step_s_args_again(pl):
+    """A pipeline with a hundred slices took a hundred looks at each of its steps, and one with a
+    long list in a `var` step half a minute to build and to run."""
+    from .running import NumbersArgs
+
+    p = pl.Pipeline("many", vars={"least": 1})
+    rows = p.numbers(n=7)
+    NumbersArgs.read.clear()
+    for n in range(5):
+        rows.slice(f"ids_{n}", columns=["id"], where="id > :least").var(f"most_{n}", n)
+        rows.filter(f"id in :ids_{n} and id < :most_{n}").slice(f"big_{n}")
+    assert NumbersArgs.read == []
+    p.document.validate()
+    assert NumbersArgs.read == [] and len(p.document.steps) == 21
+
+
+def test_a_name_made_after_a_step_that_says_it_is_held_against_that_step(pl):
+    """A step is looked at again for the names it says, and for no other."""
+    p = pl.Pipeline("late")
+    rows = p.lake("sales.orders")
+    asked = p.source(profile="shop", query="select 1 as id where 1 = :since", binds={"since": 1})
+    with pytest.raises(HandlerError) as e:
+        rows.slice("since", columns=["day"], scalar=True)
+    assert "step `s2` (source)" in e.value.message and "since" not in p.document.names.kinds
+    asked.slice("until", columns=["id"])
+    said = rows.sql("select big.id from big")
+    with pytest.raises(HandlerError) as e:
+        said.slice("BIG")
+    assert "wait for each other" in e.value.message
+    rows.slice("big", columns=["id", "day"])
+    assert [step.id for step in p.document.order()] == ["s1", "s2", "s3", "s5", "s4"]
+
+
 def test_a_table_may_be_called_as_toft_calls_a_step(pl):
     p = pl.Pipeline("ids")
     rows = p.lake("sales.orders").slice("s3", columns=["id", "day"]).slice("S4")
