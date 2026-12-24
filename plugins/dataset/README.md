@@ -381,6 +381,12 @@ rule fails to run, with `DIVISION_BY_ZERO` or `NUMBER_OVERFLOW`. An `expect` rul
 has no variables (one with `:since` is refused when the rules load). A bad expression is
 `EXPRESSION_INVALID`, naming the functions or the close column names.
 
+**Numbers of two types are compared as they are,** in `accepted_values`, `range`, `relationship` and
+`expect`: 1.2350 in a `DECIMAL(12,4)` is not in a `DECIMAL(38,2)` column that has 1.24, and a long
+whole number is not the `DOUBLE` next to it. An `expect` rule that would have to round one, as
+`coalesce(n, f) > 0` may, fails to run with `VALUE_NOT_TAKEN`, and so does a `range` whose bound is a
+text with more digits than can be told apart. A `sql` rule is DuckDB's own, its rounding too.
+
 **Verdicts.** A check returns one verdict per rule: `passed`, `violations` and up to
 `DatasetConfig.sample_rows` (20; 0 to 1000) violating rows in `sample`. Samples are JSON-safe:
 decimals are text, dates and times ISO text, bytes hex. A failed error-level rule fails the

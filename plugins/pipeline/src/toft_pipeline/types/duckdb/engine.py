@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from toft.core.arrow import structs
-from toft.core.dsl import LIST_COLUMN, Compiled
+from toft.core.dsl import LIST_COLUMN, Compiled, TypeOf
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import needs
 from toft.core.rules import Verdict, evaluate, json_safe
@@ -143,8 +143,7 @@ class StepFiles:
         target = (self._folder / file).os_path_to_write()
         lists = {name: self._lists[name] for name in query.lists}
         bound = {name: values[name] for name in query.values}
-        types = {name: self._types[name] for name in query.scalars if name in self._types}
-        query = dataclasses.replace(query, sql=typed(query.sql, types))
+        query = self._typed(query)
 
         def copied(con: Stoppable[Any]) -> int:
             made = with_lists(con, query, lists, bound)
@@ -155,6 +154,22 @@ class StepFiles:
             return int(rows[0][0])
 
         return self._over(inputs, copied, [target, *lists.values()], tables)
+
+    def _typed(self, query: Compiled) -> Compiled:
+        """`query` with what a slice cut read as its column's type."""
+        types = {name: self._types[name] for name in query.scalars if name in self._types}
+        return dataclasses.replace(query, sql=typed(query.sql, types))
+
+    def type_of(self, step: str, values: Mapping[str, Any]) -> TypeOf:
+        """What says the type of a part of an expression over the rows of `step`, with the variables
+        and lookups it names as `make` binds them."""
+
+        def asked(part: Compiled) -> str:
+            bound = {name: values[name] for name in part.values}
+            bound |= {name: str(self._lists[name]) for name in part.lists}
+            return type_of(self._con, self._typed(part), _read(self._source(step)), bound)
+
+        return asked
 
     def _over[T](
         self,
@@ -288,6 +303,13 @@ def with_lists(
 
     sql = exactly(query, files, lambda statement: ran(con, statement)[1], refusal)
     return dataclasses.replace(query, sql=sql, lists=())
+
+
+def type_of(con: Stoppable[Any], part: Compiled, rows: str, bound: Mapping[str, Any] = {}) -> str:
+    """The DuckDB type of `part`, a part of an expression over `rows`, a table as SQL has it."""
+    described = f"DESCRIBE SELECT {part.sql} AS part FROM {rows}"
+    _, ((_, type_, *_),) = ran(con, described, bound, part.raises)
+    return str(type_)
 
 
 def columns_of(

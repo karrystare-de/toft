@@ -867,7 +867,8 @@ print(paid.sql)  # ((upper(trim("status")) IN ('OPEN', 'PAID')) AND ("amount" >=
 - a calculation with `+`, `-`, `*` and `/`, or `-` before a value (`price * qty - discount`), in
   brackets where needed (see "Arithmetic" below);
 - a comparison, `==`, `!=`, `<`, `<=`, `>` or `>=`, one per pair of operands (`a < b < c` is
-  refused). `x == None` is SQL's `x IS NULL`, and `x != None` its `IS NOT NULL`;
+  refused). `x == None` is SQL's `x IS NULL`, and `x != None` its `IS NOT NULL`. Numbers of two
+  types are compared as they are (see "Numbers of two types" below);
 - `in` and `not in` a tuple or a list of values (`status in ('open', 'paid')`, `id in [1, 2]`)
   or a list variable (`id in :ids`);
 - conditions joined by `and`, `or` and `not`, in brackets where needed. These words are lower
@@ -891,7 +892,34 @@ argument. A function's name is written as the list has it: `TRIM(x)` is refused,
 
 A call becomes its DuckDB function (`split` is `string_split`, `json_get` is
 `json_extract_string`, `slice` is `array_slice`) and gives what DuckDB gives: `date_add` on
-a date gives a timestamp, for one.
+a date gives a timestamp, for one. Only where DuckDB would round a number to the type of another is
+the SQL toft's own:
+
+### Numbers of two types
+
+DuckDB makes one type of two numbers before it compares them or takes one, and rounds what does
+not fit it, without a word: `coalesce(price, total)`, a `DECIMAL(12,4)` beside a `DECIMAL(38,2)`,
+would make 1.2350 into 1.24. In a step and in a rule no digit is lost:
+
+- **`coalesce` and `case` give the number itself,** and `concat` of lists each number in them. The
+  type has the most places of any of the values and 38 digits in all, here `DECIMAL(38,4)`; it is a
+  `DOUBLE` when one of them is a `DOUBLE`. A number that this type has not fails
+  (`VALUE_NOT_TAKEN`), and the hint has the cast to write: `coalesce(n, f)` with 9007199254740993 in
+  a `BIGINT` beside a `DOUBLE`, which keeps some 15 digits. A value that is not taken fails nothing.
+  A `UBIGINT` beside a number that may be negative makes a `DECIMAL(20,0)`, as a file has no `HUGEINT`.
+- **`==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `between`, `nullif`, `list_contains` and `contains`
+  compare the numbers as they are:** 1.2350 is not 1.24, and 9007199254740993 is more than the
+  `DOUBLE` 9007199254740992. Beside a decimal, a fraction in a `DOUBLE` or a `FLOAT` is the one it is
+  written as, `19.99`.
+- **A text beside a number is read as one,** as DuckDB does it, but with all its digits:
+  `total == '1.2350'` is false for 1.24. When the two differ only past the 38 digits of a decimal,
+  `<` and the like can't tell which comes first, and fail (`VALUE_NOT_TAKEN`).
+- **Numbers inside lists, structs and maps go the same way,** each with the one in its place. `<` of
+  two that differ only in digits that one of them has not fails too.
+
+To round, say so: `coalesce(cast(price, 'decimal(38,2)'), total)`. Where nothing can be lost, the
+SQL and its type are DuckDB's own, as for `coalesce(price, 0)`. A calculation has rules of its own,
+which come next.
 
 ### Arithmetic
 

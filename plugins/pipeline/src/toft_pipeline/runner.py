@@ -335,12 +335,15 @@ class _Run:
         """Write what a step's SELECT gives over `inputs`, each after its name, to the step's file;
         how many rows it has."""
         assert ready.op.select is not None
-        views = tuple(Input(ident(name), given.columns) for name, given in inputs)
-        query = ready.op.select(args, views, self.asked.kinds)
-        if ready.variable is not None:
-            query = dataclasses.replace(query, sql=as_variable(query.sql))
+        views = tuple(
+            Input(ident(name), given.columns, self.db.type_of(name, self.values))
+            for name, given in inputs
+        )
         names = [name for name, _ in inputs]
         try:
+            query = ready.op.select(args, views, self.asked.kinds)
+            if ready.variable is not None:
+                query = dataclasses.replace(query, sql=as_variable(query.sql))
             return self.db.make(query, self.values, file_name(ready.id), names, ready.tables)
         except HandlerError as exc:
             for _, text in own_sql(ready.op, ready.step.args) if exc.code == SQL_ERROR else ():

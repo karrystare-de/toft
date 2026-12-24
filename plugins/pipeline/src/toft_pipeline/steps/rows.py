@@ -42,7 +42,12 @@ def _refuse_count(n: int | None) -> None:
 class FilterArgs(Params):
     """Keep the rows an expression is true for."""
 
-    expr: str = field(metadata={"help": "The condition, such as amount > 100 and status == 'new'."})
+    expr: str = field(
+        metadata={
+            "help": "The condition, such as amount > 100 and status == 'new'. Numbers of two types "
+            "are compared as they are, none rounded to the other's."
+        }
+    )
 
 
 def _filter(

@@ -17,6 +17,10 @@ a scalar is the DuckDB parameter ``$name``, and a list is a subquery over its Pa
 whose path is ``$name``. ``parse`` reads the syntax only; column and variable names are matched
 to the caller's when the expression compiles.
 
+DuckDB rounds one of two numbers to the other's type before it compares them or takes one. A caller
+that runs the SQL gives ``type_of``, which asks DuckDB what a part of it is, and then no digit is
+lost: the numbers are compared as they are, and one that the type of several has not fails.
+
 Where the caller reads lookups (``lookups=True``: a pipeline's steps), ``lookup('vat_rate')`` is
 the value of the lookup of that name. The name is a text literal, so an expression says before
 it runs which lookups it reads, and no variable or column can change that. Its value is bound
@@ -33,14 +37,35 @@ import math
 import re
 import tokenize
 import unicodedata
-from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from enum import StrEnum
 from typing import TypeGuard
 
 from toft.core.errors import ErrorCategory, HandlerError, close_names
-from toft.core.sql import NUMBER_OVERFLOW, RaisedError, ident, literal
+from toft.core.sql import (
+    DECIMAL_DIGITS,
+    FLOATS,
+    NO_TYPE,
+    NUMBER_OVERFLOW,
+    TEXTS,
+    VALUE_NOT_TAKEN,
+    WHOLE,
+    RaisedError,
+    Value,
+    among,
+    compared,
+    digits_of,
+    ident,
+    in_one_type,
+    is_number,
+    item_of,
+    list_has,
+    literal,
+    loses_digits,
+    number_value,
+)
 
 EXPRESSION_INVALID = "EXPRESSION_INVALID"
 
@@ -303,6 +328,11 @@ class Compiled:
         return (*self.scalars, *map(lookup_parameter, self.lookups))
 
 
+# What DuckDB says the type of a part of an expression is, over the columns the whole one reads:
+# `toft.core.sql.Stoppable` or a connection of the caller's describes it, with the values it binds
+type TypeOf = Callable[[Compiled], str]
+
+
 @dataclass(frozen=True)
 class Expression:
     """An expression whose syntax is the language's (`parse`). Its names are not matched to
@@ -428,15 +458,22 @@ def to_sql(
     variables: Mapping[str, VariableKind] = {},
     lookups: bool = False,
     place: str = "",
+    type_of: TypeOf | None = None,
 ) -> Compiled:
     """`expr`, a text or what `parse` gave for one, as DuckDB SQL over `columns`, with
     `variables` (name -> kind; its text, `scalar` or `list`, is taken too) as parameters, and
     the lookups a text may name when the caller reads them (`lookups`). Their values are never
     given here: they are bound when the SQL runs (`Compiled`). `place` is where the expression
-    stands, for the errors its SQL raises; messages keep it."""
+    stands, for the errors its SQL raises; messages keep it.
+
+    The SQL is to run only where `type_of` says what DuckDB makes of its parts, with `columns` a
+    mapping of each one's name to its type: two numbers of which DuckDB's one type would round one
+    are then compared as they are, and one of several keeps all its digits or is VALUE_NOT_TAKEN.
+    Without it the SQL says whether the names are right, and no more."""
     kinds = _kinds(variables)
     expression = expr if isinstance(expr, Expression) else parse(expr, lookups=lookups)
-    return _Compiler(expression, frozenset(columns), kinds, place).compiled()
+    types = dict(columns) if isinstance(columns, Mapping) else {}
+    return _Compiler(expression, frozenset(columns), kinds, place, types, type_of).compiled()
 
 
 def _read(expr: object, stored: bool) -> Expression:
@@ -777,12 +814,16 @@ class _Compiler:
         columns: frozenset[str],
         kinds: Mapping[str, VariableKind],
         place: str,
+        types: Mapping[str, str],
+        type_of: TypeOf | None,
     ) -> None:
         self.expression, self.columns, self.kinds = expression, columns, kinds
+        self.type_of = type_of
+        self.types = {ident(name): type_ for name, type_ in types.items()}  # by a part's SQL
         self.used: dict[str, None] = {}  # in the order first used: dicts keep it
         self.lookups: dict[str, None] = {}
         self.raises: dict[RaisedError, None] = {}
-        at = f"{place}: " if place else ""
+        self.at = at = f"{place}: " if place else ""
         self.by_zero = RaisedError("DIVISION_BY_ZERO", f"{at}a division by zero", _DIVIDE_SAFELY)
         self.overflow = RaisedError(
             NUMBER_OVERFLOW, f"{at}a result is too large for its type", _WIDER
@@ -855,20 +896,34 @@ class _Compiler:
     def compare(self, node: ast.Compare) -> str:
         op, other = node.ops[0], node.comparators[0]
         if isinstance(op, ast.In | ast.NotIn):
-            word = "IN" if isinstance(op, ast.In) else "NOT IN"
-            return f"({self.sql(node.left)} {word} {self.members(node.left, other)})"
+            return self.within(node.left, other, "IN" if isinstance(op, ast.In) else "NOT IN")
         if isinstance(op, ast.Eq | ast.NotEq) and (_is_none(node.left) or _is_none(other)):
             # `= NULL` is never true in SQL: `x != None` would flag every row
             value = node.left if _is_none(other) else other
             test = "IS NULL" if isinstance(op, ast.Eq) else "IS NOT NULL"
             return f"({self.sql(value)} {test})"
-        return f"({self.sql(node.left)} {_OPS[type(op)]} {self.sql(other)})"
+        sign, texts = _OPS[type(op)], [self.sql(node.left), self.sql(other)]
+        exact = self.exactly(
+            [node.left, other], texts, lambda one, two: f"({self.compared(one, sign, two)})"
+        )
+        return exact or f"({texts[0]} {sign} {texts[1]})"
+
+    def within(self, left: ast.expr, right: ast.expr, word: str) -> str:
+        """`left in right`, or `not in`: a tuple's or a list's values, or a list variable's."""
+        one = self.sql(left)
+        if not isinstance(right, ast.Tuple | ast.List):
+            return f"({one} {word} {self.members(left, right)})"
+        values = [self.sql(value) for value in right.elts]
+        no = "" if word == "IN" else "NOT "
+        exact = self.exactly(
+            [left, *right.elts],
+            [one, *values],
+            lambda one, *values: f"({no}({among(one, values, self.not_told)}))",
+        )
+        return exact or f"({one} {word} ({', '.join(values)}))"
 
     def members(self, left: ast.expr, right: ast.expr) -> str:
-        """What `in` matches against: a tuple's or a list's values, or a list variable's
-        Parquet file."""
-        if isinstance(right, ast.Tuple | ast.List):
-            return "(" + ", ".join(self.sql(v) for v in right.elts) + ")"
+        """The Parquet file of a list variable, whose values `in` matches against."""
         variable = self.expression.variable(right)
         if variable is None:
             raise _in_takes()
@@ -894,6 +949,9 @@ class _Compiler:
         name = _called(node)
         function = FUNCTIONS[name]
         args = [self.sql(a) for a in node.args]
+        exact = self.exact_call(name, node.args, args) if self.type_of is not None else None
+        if exact is not None:
+            return exact
         word = ""
         if function.literal is not None and function.literal[0] < len(node.args):
             index, kind = function.literal
@@ -902,6 +960,150 @@ class _Compiler:
         if callable(function.sql):
             return function.sql(args, word)
         return f"{function.sql or name}({', '.join(args)})"
+
+    # -- values of which DuckDB would make one type, and round one
+
+    def exact_call(self, name: str, nodes: Sequence[ast.expr], args: Sequence[str]) -> str | None:
+        """The call of `name` with each argument as it is, when DuckDB makes one type of several of
+        them and may round one; else None."""
+        if name in ("coalesce", "case", "concat"):
+            return self.one_of(name, nodes, args)
+        if name == "between":
+            return self.exactly(
+                nodes,
+                args,
+                lambda x, low, high: (
+                    f"({self.compared(x, '>=', low)} AND {self.compared(x, '<=', high)})"
+                ),
+            )
+        if name == "nullif":
+            return self.exactly(
+                nodes,
+                args,
+                lambda x, y: f"(CASE WHEN {self.compared(x, '=', y)} THEN NULL ELSE {x.sql} END)",
+            )
+        if name in ("list_contains", "contains"):
+            of, one = item_of(self.value(nodes[0], args[0]).type), self.value(nodes[1], args[1])
+            if of is None or of in TEXTS or (one.type in TEXTS and not one.given):
+                return None  # no list, or a text and a number, which DuckDB refuses
+            if loses_digits([Value("", of), one]):
+                return self.of_held(nodes, args, lambda held, one: list_has(name, held, of, one))
+        return None
+
+    def exactly(
+        self, nodes: Sequence[ast.expr], texts: Sequence[str], write: Callable[..., str]
+    ) -> str | None:
+        """What `write` makes of `nodes`, whose own SQL is `texts`, to compare each as it is; None
+        when DuckDB's own comparison can round none of them."""
+        if self.type_of is None or not loses_digits(map(self.value, nodes, texts)):
+            return None
+        return self.of_held(nodes, texts, write)
+
+    def of_held(
+        self, nodes: Sequence[ast.expr], texts: Sequence[str], write: Callable[..., str]
+    ) -> str:
+        """What `write` makes of `nodes`, each of which it may name again and again."""
+        held: list[str] = []
+        named = [
+            self.once(node, self.value(node, text), held)
+            for node, text in zip(nodes, texts, strict=True)
+        ]
+        return self.holding(held, write(*named))
+
+    def once(self, node: ast.expr, value: Value, held: list[str]) -> Value:
+        """`value`, under a name of its own when it is more than one: `held` has what that is."""
+        if _is_plain(node):
+            return value
+        held.append(value.sql)
+        return replace(value, sql=f"{self.held}.a{len(held) - 1}")
+
+    def holding(self, held: Sequence[str], sql: str) -> str:
+        """`sql`, which names each of `held` by its place, `a0`: they are worked out once, in a list
+        of one that a lambda takes. SQL that repeated them would double with each one inside
+        another."""
+        if not held:
+            return sql
+        fields = ", ".join(f"'a{n}': {text}" for n, text in enumerate(held))
+        return f"list_transform([{{{fields}}}], lambda {self.held}: {sql})[1]"
+
+    def one_of(self, name: str, nodes: Sequence[ast.expr], args: Sequence[str]) -> str | None:
+        """The call of `name`, which gives one of its values, or a list of all theirs: each value as
+        their one type, or VALUE_NOT_TAKEN when that would round it. It is worked out only when it
+        is taken, as DuckDB does."""
+        last = len(nodes) - 1
+        places = [n for n in range(len(nodes)) if name != "case" or n % 2 or n == last]
+        values = {n: self.value(nodes[n], args[n]) for n in places}
+        kinds = {value.type for value in values.values()} - {NO_TYPE}
+        if len(kinds) < 2 or (name == "concat" and not all(map(item_of, kinds))):
+            return None  # of one type, or texts to join
+        held: dict[int, list[str]] = {n: [] for n in places}
+        named = [self.once(nodes[n], values[n], held[n]) for n in places]
+        fits = in_one_type(named, functools.partial(self.not_taken, name))
+        texts = [*args]
+        for n, value, fit in zip(places, named, fits, strict=True):
+            once = fit.count(value.sql) == 1  # as in a cast that always fits
+            texts[n] = fit.replace(value.sql, args[n]) if once else self.holding(held[n], fit)
+        if texts == [*args]:
+            return None
+        return _case(texts, "") if name == "case" else f"{name}({', '.join(texts)})"
+
+    def value(self, node: ast.expr, text: str) -> Value:
+        """The part `node`, whose SQL is `text`, with its type."""
+        if _is_number(node):
+            return number_value(text, ast.literal_eval(node))
+        if isinstance(node, ast.Constant):
+            return Value(text, NO_TYPE if node.value is None else "VARCHAR", given=True)
+        column = isinstance(node, ast.Name) and self.expression.variable(node) is None
+        name = node.id if isinstance(node, ast.Name) and column else None
+        given = _is_plain(node) and not column
+        return Value(text, self.type_said(node, text), given=given, name=name)
+
+    def type_said(self, node: ast.expr, text: str) -> str:
+        """The type DuckDB says the part `node` has, whose SQL is `text`."""
+        if isinstance(node, ast.Compare | ast.BoolOp):
+            return "BOOLEAN"
+        if text not in self.types:
+            assert self.type_of is not None
+            parts = list(ast.walk(node))
+            named = {self.expression.variable(part) for part in parts}
+            read = {_lookup_name(part) for part in parts if _is_lookup(part)}
+            used = [name for name in self.used if name in named]
+            self.types[text] = self.type_of(
+                Compiled(
+                    text,
+                    tuple(name for name in used if self.kinds[name] is VariableKind.SCALAR),
+                    tuple(name for name in used if self.kinds[name] is VariableKind.LIST),
+                    tuple(name for name in self.lookups if name in read),
+                    tuple(self.raises),
+                )
+            )
+        return self.types[text]
+
+    def compared(self, one: Value, op: str, other: Value) -> str:
+        return compared(one, op, other, self.not_told)
+
+    def not_told(self, one: Value, other: Value) -> str:
+        """The error for two values of which none can be said to come first."""
+        return self.error(
+            RaisedError(
+                VALUE_NOT_TAKEN,
+                f"{self.at}{_said(one)} and {_said(other)} differ only in digits that one of the "
+                "two types has not, so none comes first",
+                "Make them one type, and say how they are rounded: cast(x, 'decimal(38,6)').",
+            )
+        )
+
+    def not_taken(self, function: str, value: Value, made: str) -> str:
+        """The error for a value that is none of `made`, the one type of all `function` gives."""
+        return self.error(
+            RaisedError(
+                VALUE_NOT_TAKEN,
+                f"{self.at}{function} makes one type of its values, and {_said(value)} has a "
+                f"number with more digits than {made if _has_no_names(made) else 'their one type'} "
+                "keeps",
+                _way_out(value, made),
+            )
+        )
 
 
 class _Calculation:
@@ -944,10 +1146,7 @@ class _Calculation:
         overflow = self.compiler.error(self.compiler.overflow)
         whens.append(f"WHEN {made} IS NULL OR (NOT {_finite_sql(made)}{finite}) THEN {overflow}")
         case = f"(CASE {' '.join(whens)} ELSE {made} END)"
-        if not self.held:
-            return case
-        held = ", ".join(f"'a{n}': {text}" for n, text in enumerate(self.held))
-        return f"list_transform([{{{held}}}], lambda {self.compiler.held}: {case})[1]"
+        return self.compiler.holding(self.held, case)
 
     def write(self, node: ast.expr) -> str:
         if _is_number(node):
@@ -981,6 +1180,52 @@ class _Calculation:
 def _finite_sql(value: str) -> str:
     """Whether `value` is no infinity and no NaN: true for a type that has none, such as a date."""
     return f"coalesce(isfinite(TRY_CAST({value} AS DOUBLE)), true)"
+
+
+_A_TEXT = "a text"
+
+
+def _is_plain(node: ast.AST) -> bool:
+    """Whether the SQL of `node` is a name or a literal, which may stand in it more than once."""
+    return isinstance(node, ast.Name | ast.Constant) or _is_number(node) or _is_lookup(node)
+
+
+def _said(value: Value) -> str:
+    """A value as an error names it: by its column and its type, and never by what it is."""
+    if value.type in TEXTS:
+        return _A_TEXT
+    return f"{f'`{value.name}`' if value.name else 'a value'} ({_type_words(value.type)})"
+
+
+def _type_words(type_: str) -> str:
+    """A type as an error names it: without the names inside a struct, which a person wrote."""
+    return type_ if _has_no_names(type_) else type_.partition("(")[0]
+
+
+def _has_no_names(type_: str) -> bool:
+    return re.fullmatch(r"\w+(\(\d+,\d+\))?(\[\d*\])*", type_) is not None
+
+
+def _way_out(value: Value, made: str) -> str:
+    """The cast to write when `value` has more digits than `made` keeps."""
+    if not is_number(made):
+        return (
+            "Make their numbers one type in SQL first, such as CAST(a AS DECIMAL(38,6)[]) for a "
+            "list: each `cast` of an expression is of one number, cast(x, 'decimal(38,6)')."
+        )
+    if made in FLOATS or value.type in TEXTS:
+        # a type that `cast` knows, and that DuckDB makes `made` or a wider one of
+        known = {"FLOAT": "double", "UBIGINT": "decimal(38,0)", "HUGEINT": "decimal(38,0)"}
+        to = known.get(made) or ("bigint" if made in WHOLE else made.lower())
+        return (
+            f"Write cast({value.name or 'x'}, '{to}') to have it rounded, or cast the others to a "
+            "decimal, which keeps every digit: cast(y, 'decimal(38,6)')."
+        )
+    places = digits_of(value.digits)[1]
+    return (
+        f"A decimal has {DECIMAL_DIGITS} digits, and another value has more of them after the "
+        f"point. Cast that one, which rounds it: cast(y, 'decimal({DECIMAL_DIGITS},{places})')."
+    )
 
 
 def _is_none(node: ast.AST) -> bool:

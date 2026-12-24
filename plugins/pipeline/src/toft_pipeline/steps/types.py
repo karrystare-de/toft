@@ -10,23 +10,16 @@ Light: no driver."""
 
 from __future__ import annotations
 
-import re
 import struct
 from collections.abc import Iterable, Sequence
 from decimal import Decimal, InvalidOperation
 
 from toft.core.rules import Family, family
-from toft.core.sql import literal
+from toft.core.sql import SIGNED, WHOLE, digits_of, is_number, literal, one_type
 
 ONLY_NULLS = '"NULL"'  # DuckDB's type of a column with no value and no type of its own
 NUMBERS = frozenset({Family.INTEGER, Family.DECIMAL, Family.FLOAT})
 EXACT = frozenset({Family.INTEGER, Family.DECIMAL})  # numbers that are kept digit by digit
-_WIDEST = 38  # the most digits a DECIMAL holds
-_SURE_DOUBLE = 15  # a number of so many digits is the same one in a DOUBLE and back
-_WHOLE = {  # the most digits of a whole number's type
-    "TINYINT": 3, "SMALLINT": 5, "INTEGER": 10, "BIGINT": 19,
-    "UTINYINT": 3, "USMALLINT": 5, "UINTEGER": 10, "UBIGINT": 20,
-}  # fmt: skip
 _BITS = {"TINYINT": 8, "SMALLINT": 16, "INTEGER": 32, "BIGINT": 64}
 
 # Every character Python's `str.strip` takes off: spaces of any width, tabs, line breaks. The
@@ -93,48 +86,15 @@ def goes(held: str, made: str) -> bool:
 # -- one type for several ---------------------------------------------------------------------
 
 
-def _digits(type_: str) -> tuple[int, int]:
-    """The most digits before and after the point of a type of `EXACT`."""
-    found = re.fullmatch(r"DECIMAL\((\d+),(\d+)\)", type_)
-    if found is None:
-        return _WHOLE.get(type_, _WIDEST), 0
-    return int(found[1]) - int(found[2]), int(found[2])
-
-
 def common(types: Iterable[str]) -> str | None:
     """The type for the values of columns of these types, which are `alike`; None when DuckDB finds
-    one that holds them all. With a FLOAT or a DOUBLE it is a DOUBLE. Else a decimal has the most
-    places of any and, before them, as many digits as 38 leave: `fitted` refuses a value with
-    more."""
+    one that holds them all. It is `one_type`'s, so `fitted` makes a value one of it."""
     held = {type_ for type_ in types if type_ != ONLY_NULLS}
-    kinds = {kind_of(type_) for type_ in held}
-    if len(held) < 2 or not kinds <= NUMBERS:
+    if len(held) < 2 or not all(map(is_number, held)):
         return None
-    if Family.FLOAT in kinds:
-        return "DOUBLE"
-    if Family.DECIMAL not in kinds and not ("UBIGINT" in held and _BITS.keys() & held):
+    if held <= WHOLE.keys() and not ("UBIGINT" in held and SIGNED & held):
         return None
-    digits = [_digits(type_) for type_ in held]
-    places = max(after for _, after in digits)
-    whole = max(before for before, _ in digits)
-    return f"DECIMAL({min(whole + places, _WIDEST)},{places})"
-
-
-def fitted(value: str, held: str, made: str, error: str) -> str:
-    """The SQL of `value`, a column of the type `held`, as one of `made` (`common`'s): the same
-    number, or `error`, the SQL of one."""
-    if _always_fits(held, made):
-        return f"CAST({value} AS {made})"
-    cast = f"TRY_CAST({value} AS {made})"
-    same = f"TRY_CAST({cast} AS {held}) = {value}" if made == "DOUBLE" else f"{cast} IS NOT NULL"
-    return f"CASE WHEN {value} IS NULL OR {same} THEN {cast} ELSE {error} END"
-
-
-def _always_fits(held: str, made: str) -> bool:
-    if held == ONLY_NULLS or kind_of(held) not in EXACT:
-        return True
-    before, after = _digits(held)
-    return before + after <= _SURE_DOUBLE if made == "DOUBLE" else before <= _digits(made)[0]
+    return one_type(held)
 
 
 def as_keys(values: Sequence[str], types: Sequence[str]) -> list[str]:
@@ -174,7 +134,7 @@ def written(value: str | int | float | bool, type_: str) -> str | None:
 
 def _exactly(number: Decimal, type_: str) -> str | None:
     """`number` with its digits written out, None when the type of `EXACT` has not as many."""
-    before, after = _digits(type_)
+    before, after = digits_of(type_)
     _, digits, exponent = number.as_tuple()
     assert isinstance(exponent, int)  # it is finite
     spare = len(digits) - len("".join(map(str, digits)).rstrip("0"))

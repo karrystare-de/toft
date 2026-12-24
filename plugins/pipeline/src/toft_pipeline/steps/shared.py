@@ -222,14 +222,21 @@ class Parts:
     errors it raises itself. `compiled` gives the whole."""
 
     def __init__(self, rows: Input, kinds: Mapping[str, VariableKind] = {}) -> None:
-        self._rows, self._columns, self._kinds = rows, frozenset(rows.columns), kinds
+        self._rows, self._kinds = rows, kinds
         self._parts: list[Compiled] = []
         self._raises: list[RaisedError] = []
 
     def expression(self, text: str, place: str) -> str:
         """The SQL of the expression at `place`, which its errors begin with."""
         with expression_at(place):
-            part = to_sql(text, self._columns, variables=self._kinds, lookups=True, place=place)
+            part = to_sql(
+                text,
+                self._rows.columns,
+                variables=self._kinds,
+                lookups=True,
+                place=place,
+                type_of=self._rows.type_of,
+            )
         self._parts.append(part)
         return part.sql
 

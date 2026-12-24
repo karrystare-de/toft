@@ -11,7 +11,7 @@ from typing import Literal
 
 from toft.core.dsl import Compiled
 from toft.core.params import Params
-from toft.core.sql import ident, literal
+from toft.core.sql import VALUE_NOT_TAKEN, ident, literal
 from toft_pipeline._common import bad_args, place_of
 from toft_pipeline.ops import Columns, Input
 from toft_pipeline.steps.shared import (
@@ -162,7 +162,7 @@ def _fill_null(args: FillNullArgs, inputs: tuple[Input, ...]) -> Compiled:
                 'text for any other: a date is "2026-03-01". Or `cast` the column first.',
             )
         error = parts.error(
-            "VALUE_NOT_TAKEN",
+            VALUE_NOT_TAKEN,
             f"{where}: the value is none a {said(type_)} column can hold",
             "Give one of the column's type, with no more digits than it keeps, or `cast` the "
             "column first.",

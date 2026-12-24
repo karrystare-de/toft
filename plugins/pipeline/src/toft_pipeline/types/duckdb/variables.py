@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from toft.core.dsl import LIST_COLUMN, Compiled, VariableKind, variable_sql
-from toft.core.sql import ident, literal
+from toft.core.sql import DECIMAL_DIGITS, as_number, digits_of, ident, is_number, literal
 from toft.core.sql_text import DUCKDB, UnendedSql, sql_tokens
 
 _V = ident(LIST_COLUMN)
@@ -32,13 +32,6 @@ _V = ident(LIST_COLUMN)
 _REFUSED = re.compile(
     r"Cannot compare values of type (.+) and STRUCT\(_in(\d+) BLOB\)\[\] in IN/ANY/ALL", re.DOTALL
 )
-_WHOLE = {
-    "TINYINT": 3, "SMALLINT": 5, "INTEGER": 10, "BIGINT": 19, "HUGEINT": 39,
-    "UTINYINT": 3, "USMALLINT": 5, "UINTEGER": 10, "UBIGINT": 20, "UHUGEINT": 39,
-}  # fmt: skip
-_DECIMAL = re.compile(r"DECIMAL\((\d+),(\d+)\)")
-_FLOATS = ("FLOAT", "DOUBLE")
-_MOST_DIGITS = 38  # of a DECIMAL
 # for the types with no wider one: a value at their very end
 _AT_THE_END = {
     "FLOAT": "-1e-45", "DOUBLE": "-4.9406564584124654e-324",
@@ -161,7 +154,7 @@ class _Lists:
             ((_, own, *_),) = self._run(f"DESCRIBE SELECT {_V} FROM {self._files[name]}")
             self._types[name] = own
         own = self._types[name]
-        if type_ == own or not (_is_number(type_) and _is_number(own)):
+        if type_ == own or not (is_number(type_) and is_number(own)):
             type_ = own  # DuckDB takes both as one, or says that they are not
         if (name, type_) not in self._made:
             view = self._made[name, type_] = f"_as{len(self._made):06}"
@@ -173,8 +166,9 @@ class _Lists:
         file = self._files[name]
         if type_ == own:
             return f"SELECT {_V} FROM {file}"
-        there = f"SELECT {_V} AS o, {_cast(_V, own, type_)} AS n FROM {file}"
-        same = f"SELECT n AS {_V} FROM ({there}) WHERE o IS NULL OR {_cast('n', type_, own)} = o"
+        there = f"SELECT {_V} AS o, {as_number(_V, own, type_)} AS n FROM {file}"
+        back = as_number("n", type_, own)
+        same = f"SELECT n AS {_V} FROM ({there}) WHERE o IS NULL OR {back} = o"
         ((given, kept),) = self._run(
             f"SELECT (SELECT count(*) FROM {file}), (SELECT count(*) FROM ({same}))"
         )
@@ -182,31 +176,11 @@ class _Lists:
         return same if kept or not given else f"SELECT {_no_value_s(type_)} AS {_V}"
 
 
-def _is_number(type_: str) -> bool:
-    return type_ in _WHOLE or type_ in _FLOATS or _DECIMAL.fullmatch(type_) is not None
-
-
-def _cast(value: str, own: str, type_: str) -> str:
-    """`value`, a number of type `own`, as one of `type_`: null where that has none like it. A
-    whole DOUBLE is the number it is, and another the one it is written as, `19.99`: DuckDB's own
-    casts between a DOUBLE and a DECIMAL go through a product, which is not exact."""
-    if own in _FLOATS and type_ not in _FLOATS:
-        whole = type_ if type_ in _WHOLE else "HUGEINT"
-        return (
-            f"CASE WHEN {value} = trunc({value}) THEN TRY_CAST(TRY_CAST({value} AS {whole}) AS "
-            f"{type_}) ELSE TRY_CAST({value}::VARCHAR AS {type_}) END"
-        )
-    if type_ in _FLOATS and own not in _FLOATS:
-        return f"TRY_CAST({value}::VARCHAR AS {type_})"
-    return f"TRY_CAST({value} AS {type_})"
-
-
 def _no_value_s(type_: str) -> str:
     """A value that nothing of `type_` is: of a wider type, one too large for it."""
     if type_ in _AT_THE_END:
         return f"CAST('{_AT_THE_END[type_]}' AS {type_})"
-    found = _DECIMAL.fullmatch(type_)
-    digits, places = map(int, found.groups()) if found else (_WHOLE[type_], 0)
-    if digits < _MOST_DIGITS:
-        return f"CAST('1{'0' * (digits - places)}' AS DECIMAL({digits + 1},{places}))"
-    return f"CAST('-{'9' * (digits - places)}.{'9' * places}' AS {type_})"
+    before, places = digits_of(type_)
+    if before + places < DECIMAL_DIGITS:
+        return f"CAST('1{'0' * before}' AS DECIMAL({before + places + 1},{places}))"
+    return f"CAST('-{'9' * before}.{'9' * places}' AS {type_})"

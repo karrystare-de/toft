@@ -13,7 +13,7 @@ from typing import Literal
 
 from toft.core.dsl import Compiled
 from toft.core.params import Params
-from toft.core.sql import ident, literal
+from toft.core.sql import VALUE_NOT_TAKEN, fitted, ident, literal
 from toft_pipeline._common import bad_args
 from toft_pipeline.ops import Columns, Input
 from toft_pipeline.steps.shared import (
@@ -36,7 +36,6 @@ from toft_pipeline.steps.types import (
     as_keys,
     common,
     comparable,
-    fitted,
     own_type,
     read,
     said,
@@ -169,7 +168,7 @@ def _in_one_type(parts: Parts, name: str, values: Sequence[str], types: Sequence
     if made is None:
         return [*values]
     error = parts.error(
-        "VALUE_NOT_TAKEN",
+        VALUE_NOT_TAKEN,
         f"a number has too many digits for {made}, the type for that column of all inputs",
         f"The column is `{name}`. Make it one type in a `cast` step before this one.",
     )

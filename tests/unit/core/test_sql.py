@@ -23,9 +23,18 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sql import (
     RaisedError,
     Stoppable,
+    Value,
+    among,
+    compared,
+    fitted,
     ident,
+    in_one_type,
+    item_of,
     literal,
+    loses_digits,
     names_written,
+    number_value,
+    one_type,
     sandbox_statements,
     sandboxed,
     single_select,
@@ -860,3 +869,117 @@ def test_a_script_that_ends_with_a_query_left_open_ends():
     )
     assert (done.returncode, done.stderr) == (0, "")
     assert done.stdout.split("\n")[:3] == ["read 1", "left 1", "closed"]
+
+
+# -- numbers of several types -----------------------------------------------------------------
+
+
+def fails(one: Value, other: Value | str) -> str:
+    return "error('told')"
+
+
+@pytest.mark.parametrize(
+    ("types", "one", "loses"),
+    [
+        # as many digits before the point as any, and as many after it: 38 hold them or don't
+        (["DECIMAL(12,4)", "DECIMAL(18,2)"], "DECIMAL(20,4)", False),
+        (["DECIMAL(12,4)", "DECIMAL(38,2)"], "DECIMAL(38,4)", True),
+        (["DECIMAL(38,0)", "DECIMAL(10,2)"], "DECIMAL(38,2)", True),
+        (["INTEGER", "DECIMAL(12,4)"], "DECIMAL(14,4)", False),
+        (["BIGINT", "DECIMAL(38,30)"], "DECIMAL(38,30)", True),
+        # a DOUBLE keeps 15 digits for sure, and a FLOAT 6
+        (["INTEGER", "DOUBLE"], "DOUBLE", False),
+        (["BIGINT", "DOUBLE"], "DOUBLE", True),
+        (["DECIMAL(15,2)", "DOUBLE"], "DOUBLE", False),
+        (["DECIMAL(16,2)", "DOUBLE"], "DOUBLE", True),
+        (["SMALLINT", "FLOAT"], "DOUBLE", False),
+        (["INTEGER", "FLOAT"], "DOUBLE", True),
+        (["FLOAT", "DOUBLE"], "DOUBLE", False),
+        (["DECIMAL(38,2)", "DECIMAL(38,2)"], "DECIMAL(38,2)", False),
+    ],
+)
+def test_the_one_type_of_several_and_whether_duckdb_s_own_may_round(types, one, loses):
+    for order in (types, types[::-1]):
+        assert one_type(order) == one
+        assert loses_digits(Value("x", type_) for type_ in order) is loses
+
+
+def test_whole_numbers_and_what_is_no_number_lose_nothing():
+    for types in (["BIGINT", "UTINYINT"], ["DATE", "TIMESTAMP"], ["VARCHAR", "DATE"], ["BOOLEAN"]):
+        assert not loses_digits(Value("x", type_) for type_ in types)
+    assert loses_digits([Value("x", "VARCHAR"), Value("y", "INTEGER")])  # '2.5' beside 2
+
+
+@pytest.mark.parametrize(
+    ("number", "type_", "digits"),
+    [
+        (5, "INTEGER", "DECIMAL(1,0)"),
+        (-5000000000, "BIGINT", "DECIMAL(10,0)"),
+        (2**100, "HUGEINT", "DECIMAL(31,0)"),
+        (1.25, "DECIMAL(3,2)", "DECIMAL(3,2)"),
+        (0.1, "DECIMAL(2,1)", "DECIMAL(2,1)"),
+        (1e-20, "DOUBLE", "DOUBLE"),
+        (2**130, "DOUBLE", "DOUBLE"),
+    ],
+)
+def test_a_number_somebody_wrote_has_the_digits_it_is_written_with(number, type_, digits):
+    value = number_value("n", number)
+    assert (value.type, value.digits, value.given) == (type_, digits, True)
+
+
+def test_a_comparison_that_loses_nothing_is_the_plain_one():
+    small, wide = Value("a", "DECIMAL(12,4)"), Value("b", "DECIMAL(18,2)")
+    assert compared(small, "<", wide, fails) == "a < b"
+    assert among(small, [wide, Value("5", "INTEGER")], fails) == "a IN (b, 5)"
+    assert in_one_type([small, wide], fails) == ["a", "b"]
+
+
+def test_values_made_one_type_name_the_one_that_may_not_fit_it():
+    price, total = Value("a", "DECIMAL(12,4)"), Value("b", "DECIMAL(38,2)")
+    sqls = in_one_type([price, total], lambda value, to: f"error('{value.sql} {to}')")
+    assert sqls[0] == "CAST(a AS DECIMAL(38,4))"  # each of them fits
+    assert "error('b DECIMAL(38,4)')" in sqls[1]
+
+
+def test_a_boolean_and_a_null_go_with_numbers_that_may_lose_digits():
+    for with_any in ("BOOLEAN", '"NULL"'):
+        for of in ("", "[]"):
+            types = [f"{with_any}{of}", f"BIGINT{of}", f"DOUBLE{of}"]
+            assert loses_digits(Value("x", type_) for type_ in types)
+            assert not loses_digits(Value("x", type_) for type_ in types[:2])
+    _, whole, _ = in_one_type([Value(n, t) for n, t in zip("abc", types, strict=True)], fails)
+    assert "TRY_CAST(CAST(_in0 AS VARCHAR) AS DOUBLE)" in whole and "'told'" in whole
+    assert fitted("a", '"NULL"', "DOUBLE", "error('told')") == "CAST(a AS DOUBLE)"
+
+
+def test_what_a_struct_holds_becomes_one_type_field_by_field():
+    one, other = (
+        Value("a", "STRUCT(n INTEGER, m BIGINT)"),
+        Value("b", 'STRUCT("M" DOUBLE, N BIGINT)'),
+    )
+    first, second = in_one_type([one, other], fails)
+    assert "\"n\" := CAST(TRY_CAST(struct_extract(_in0, 'n') AS BIGINT) AS BIGINT)" in first
+    assert second == 'CAST(b AS STRUCT("n" BIGINT, "m" DOUBLE))'  # each number of it fits
+
+
+def test_types_that_do_not_go_together_are_left_to_duckdb():
+    assert not loses_digits([
+        Value("a", "MAP(BIGINT, BIGINT)"), Value("b", 'STRUCT("key" DOUBLE, "value" BIGINT)')
+    ])  # fmt: skip
+    number = Value("a", "DOUBLE")
+    for type_ in (
+        "BIGINT[]",
+        "STRUCT(x BIGINT)",
+        "STRUCT(x BIGINT, y BIGINT)",
+        "MAP(BIGINT, BIGINT)",
+    ):
+        assert not loses_digits([Value("b", type_), number])
+        assert compared(Value("b", type_), "=", number, fails) == "b = a"
+        assert in_one_type([Value("b", type_), number], fails) == ["b", "a"]
+
+
+def test_the_type_of_a_list_s_items():
+    assert item_of("DECIMAL(12,4)[]") == "DECIMAL(12,4)"
+    assert item_of("BIGINT[3]") == "BIGINT"
+    assert item_of("BIGINT[][]") == "BIGINT[]"
+    assert item_of("BIGINT") is None
