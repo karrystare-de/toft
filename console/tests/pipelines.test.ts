@@ -296,6 +296,16 @@ describe('the page of a pipeline', () => {
     await later(1500)
     expect(toldOf(page)).toContain('Every step ended well.')
   })
+  it('of a run that was stopped shows the step it stopped in, and no error of that step’s engine', async () => {
+    const [, done] = runsOf('by_region').runs as [Run, Run]
+    const [first, second, third] = done.steps as [Went, Went, Went]
+    const cut: Run = { ...done, status: 'interrupted', writes: [], steps: [first, second, { ...third, rows: null, error: { code: 'SQL_ERROR' } }] }
+    const page = await show(REGIONS, { [pathOf('by_region', 'runs')]: { runs: [cut], more: false } })
+    expect(toldOf(page)).toMatch(/interrupted It was cut off: .* Nothing was written\./)
+    expect(stepsOf(page).slice(2, 4)).toEqual([expect.stringMatching(/^skipped: sane, check, stopped, /), 'skipped: regions, sql, did not run'])
+    expect(cardOf(page)).toMatch(/^sane check stopped /)
+    expect(page.text).not.toContain('SQL_ERROR')
+  })
   it('looks further back for the run that its address names, once, and says when it has none', async () => {
     const id = idOf('by_region', 2)
     const page = await show(REGIONS, { [pathOf('by_region', 'runs')]: ({ query }: Asked) => (query.limit === '20' ? { runs: runsOf('by_region').runs.slice(0, 1), more: true } : runsOf('by_region')) }, `?run=${id}`)

@@ -35,8 +35,9 @@ const STATES: Record<State, [label: string, look: string]> = {
   waiting: ['', ''], running: ['running', 'is-running'], done: ['ended well', 'is-success'], cut: ['ended well', 'is-success'],
   warned: ['ended, with a warning', 'is-partial'], failed: ['failed', 'is-failed'], skipped: ['', 'is-quiet'],
 }
-/** Why it failed: how to mend that stands above the diagram. */
-const why = computed(() => (went.value?.error ? { code: went.value.error.code, message: went.value.error.message ?? props.issue?.message ?? '' } : null))
+/** Why it failed: how to mend that stands above the diagram. One that was stopped has an error of
+ * its engine's, which says only that it was. */
+const why = computed(() => (went.value?.error && props.shown.state === 'failed' ? { code: went.value.error.code, message: went.value.error.message ?? props.issue?.message ?? '' } : null))
 const pill = computed(() => {
   const [label, look] = STATES[props.shown.state]
   return { label: label || (props.shown.state === 'skipped' ? props.shown.says : props.run ? '' : 'not run'), look }

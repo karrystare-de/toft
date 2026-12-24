@@ -37,6 +37,17 @@ it('a step that failed says so, and those after it did not run', () => {
   expect(saidOf(failed({}))[1]).toBe('failed|failed|0.4 s|CHECK_FAILED')
   expect(saidOf(run({ status: 'cancelled', steps: [went('orders')] })).slice(1)).toEqual(['skipped|stopped||stopped in it', 'skipped|did not run||did not run'])
 })
+it('a step that could still say that it was stopped is the one the run stopped in, not the next', () => {
+  const stopped = went('sane', { rows: null, error: { code: 'DUCKDB_FAILED' } })
+  for (const status of ['interrupted', 'cancelled']) {
+    expect(saidOf(run({ status, steps: [went('orders'), stopped] }), 'sane')).toEqual(['done|1,200 rows|0.4 s|', 'skipped|stopped|0.4 s|stopped in it', 'skipped|did not run||did not run'])
+    expect(toldOf(run({ status, steps: [went('orders'), stopped] }), doc, nothing).text).toMatch(/ Nothing was written\.$/)
+  }
+  const writing = went('kept', { rows: null, error: { code: 'LAKE_FAILED' } })
+  const all = (writes: Run['writes']) => toldOf(run({ status: 'interrupted', steps: [went('orders'), went('sane'), writing], writes }), doc, nothing).text
+  expect(all([])).toContain('Whether step kept wrote sales.big is not known here')
+  expect(all([{ step: 'kept', table: 'sales.big', version: 3, rows: 1 }])).toBe('Started 4 Mar 2025, took 1 min 20 s.')
+})
 it('a run that failed though no step of it did stopped in the one after the last that ended', () => {
   const crashed = (steps: Went[], more: Partial<Run> = {}) => saidOf(run({ status: 'failed', steps, ...more })).map((each) => each.split('|')[1])
   expect(crashed([went('orders')])).toEqual(['1,200 rows', 'stopped', 'did not run'])

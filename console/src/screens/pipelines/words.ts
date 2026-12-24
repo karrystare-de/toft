@@ -94,22 +94,29 @@ function shownOf(step: Step, went: Went, run: Run): Shown {
     found: [warned ? `${many(warned, 'rule')} broken, only a warning` : '', wrote].filter(Boolean).join('; '),
   }
 }
+/** The place of the step that was at work when a run was stopped, or its process went away; -1 of
+ * one that ended by itself. It is the one after the last that ended, or the last when that could
+ * still tell of an error. */
+function cutOffAt({ status, steps, refused }: Run): number {
+  const failed = steps?.findIndex(({ error }) => error) ?? -1
+  if (!steps || !(isStopped({ status }) || (status === 'failed' && !refused && failed < 0))) return -1
+  return failed < 0 ? steps.length : failed
+}
 /** Each step as `run` left it, by its id. Without a run, or of one whose steps nobody kept, what
  * each is made of stands there; `failed` is all that history says of such a one. */
-/** Whether it ended while a step was at work that told of nothing: it was stopped, or its process went away. */
-const isCutOff = (run: Run): boolean => isStopped(run) || (run.status === 'failed' && !run.refused && !run.steps?.some(({ error }) => error))
 export function stepsOf(steps: readonly Step[], run: Run | null, failed: string | null = null): Map<string, Shown> {
   const went = new Map(run?.steps?.map((one) => [one.id, one]))
   const at = run?.steps?.length ?? 0
+  const cutOff = run ? cutOffAt(run) : -1
   return new Map(steps.map((step, place): [string, Shown] => {
     const names = step.reads ?? step.writes ?? step.query ?? ''
     const own = went.get(step.id)
-    if (run && own) return [step.id, shownOf(step, own, run)]
-    if (step.id === failed) return [step.id, { state: 'failed', says: 'failed', more: '', found: '' }]
+    if (run && own && !(own.error && isStopped(run))) return [step.id, shownOf(step, own, run)]
+    if (step.id === failed && cutOff < 0) return [step.id, { state: 'failed', says: 'failed', more: '', found: '' }]
     if (!run?.steps) return [step.id, { state: 'waiting', says: names, more: '', found: '' }]
-    if (place === at && isCutOff(run)) {
+    if (place === cutOff) {
       // of one that failed with no step done nobody knows whether the first had begun
-      return [step.id, { state: 'skipped', more: '', ...(at || isStopped(run) ? { says: 'stopped', found: 'stopped in it' } : { says: 'did not end', found: 'did not end' }) }]
+      return [step.id, { state: 'skipped', more: own?.seconds == null ? '' : seconds(own.seconds), ...(at || isStopped(run) ? { says: 'stopped', found: 'stopped in it' } : { says: 'did not end', found: 'did not end' }) }]
     }
     if (!isRunning(run)) return [step.id, { state: 'skipped', says: 'did not run', more: '', found: 'did not run' }]
     // a dry run says nothing of its steps until it ends
@@ -150,12 +157,12 @@ export function toldOf(run: Run | null, { steps, rev, level }: { steps: readonly
   const took = tookOf(run)
   const when = `${dry ? 'Dry run of' : 'Started'} ${startedAt(run.started_at)}${took ? `, took ${took}` : ''}.`
   const wrote = dry ? [] : run.writes ?? []
-  const at = isCutOff(run) && run.steps ? steps[done] : undefined
+  const at = steps[cutOffAt(run)]
   const wroteNone = (): string => {
     if (dry) return ' Nothing was written.'
     if (!run.writes) return ' What it wrote is not known here.'
     // one that is made as the process goes away is in the history of its table alone
-    if (at?.writes) return ` Whether ${run.status === 'failed' ? 'that step' : `step ${at.id}`} wrote ${at.writes} is not known here: the table’s own history says it.`
+    if (at?.writes && !run.writes.some(({ step }) => step === at.id)) return ` Whether ${run.status === 'failed' ? 'that step' : `step ${at.id}`} wrote ${at.writes} is not known here: the table’s own history says it.`
     return run.writes.length ? '' : ' Nothing was written.'
   }
   if (run.status === 'failed') {
