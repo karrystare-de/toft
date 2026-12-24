@@ -63,7 +63,7 @@ def test_the_stored_times_name_test_files_by_their_path_from_the_root():
     assert all("\\" not in f and s >= 0.0 for f, s in stored.items())
 
 
-@pytest.mark.parametrize("count", range(1, 11))
+@pytest.mark.parametrize("count", range(1, 13))
 def test_every_test_file_of_the_repo_gets_one_part_and_every_part_gets_files(count):
     dealt = deal(with_new(_stored(), _sizes()), count)
     assert sorted(dealt) == _repo_test_files()
