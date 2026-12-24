@@ -82,7 +82,7 @@ export const carrying = (files: readonly File[], folders: readonly string[] = []
     ...folders.map((name) => ({ kind: 'file', getAsFile: () => new File([], name), webkitGetAsEntry: () => ({ isDirectory: true, name }) })),
   ],
   getData: (type: string) => (type === 'text/plain' || type === 'Text' ? words : ''),
-  dropEffect: 'none',
+  dropEffect: 'move', // what a browser begins with
 }) as unknown as DataTransfer
 /** Have `target` hear of a paste or a drag with `data`; what was made of it. */
 export function hand(what: 'paste' | 'dragover' | 'dragleave' | 'drop', target: Element, data: DataTransfer): Event & { dataTransfer?: DataTransfer } {

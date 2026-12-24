@@ -12,8 +12,9 @@ import pytest
 
 from toft.contracts import Status
 from toft.core.scoped_paths import ScopedPath
-from toft.testing import inline_session, tenant_command
+from toft.testing import act_before, inline_session, tenant_command
 from toft_docs import clock
+from toft_docs.catalog import DocsCatalog
 
 from .conftest import MODULES, catalog_file, new, ok, refused, runs, show
 from .library import PDF, PNG, SLIDES, files, put, stored
@@ -281,6 +282,18 @@ def test_gc_leaves_a_file_that_is_in_use_and_says_so(s, old, monkeypatch):
     assert result.status is Status.SUCCESS and result.report["files"] == 0
     assert [w.code for w in result.warnings] == ["LIBRARY_FILE_KEPT"] and result.warnings[0].hint
     assert ok(s.dispatch("docs.gc"))["files"] == 1 and stored() == [PNG]
+
+
+def test_gc_leaves_a_file_that_somebody_restores_just_then(s, old, monkeypatch):
+    def restores() -> None:
+        now = clock.now()
+        with monkeypatch.context() as m:
+            m.setattr(clock, "now", lambda: now - timedelta(days=2))  # the 29th day was its last
+            ok(s.dispatch("docs.library_restore", file=old))
+
+    act_before(monkeypatch, DocsCatalog, "library_file", restores)
+    assert ok(s.dispatch("docs.gc"))["files"] == 0
+    assert ok(s.dispatch("docs.library_show", file=old))["missing"] is False
 
 
 # -- levels ----------------------------------------------------------------------------------

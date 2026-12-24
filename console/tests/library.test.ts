@@ -548,7 +548,8 @@ describe('files over the page', () => {
 
   it('never lets the browser open one in the console’s place', async () => {
     await open('/l/acme/runs')
-    expect(drag('dragover', document.body, [file('a.pdf')]).defaultPrevented).toBe(true)
+    const over = drag('dragover', document.body, [file('a.pdf')])
+    expect([over.defaultPrevented, over.dataTransfer?.dropEffect]).toEqual([true, 'none']) // and the pointer says so
     expect(drag('drop', document.body, [file('a.pdf')]).defaultPrevented).toBe(true)
   })
 })
