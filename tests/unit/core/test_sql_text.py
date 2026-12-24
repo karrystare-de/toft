@@ -51,6 +51,8 @@ MARKER = "hunter2_Marker"
         (POSTGRES, "SELECT * FROM t WHERE name LIKE 'A%' AND n % 2 = 0", ()),  # % is itself
         (POSTGRES, "SELECT '%(no)s', $$%(no)s$$, \"%(no)s\" -- %(no)s", ()),
         (POSTGRES, "SELECT '%%(no)s', 'A%%' /* 5%% */ WHERE x = %(yes)s", ("yes",)),
+        (POSTGRES, "SELECT 1 -- it's\r, %(yes)s -- it's\r\n, 2", ("yes",)),  # a \r ends one
+        (SQLITE, "SELECT 1 -- :no\r, :no", ()),  # and here none does
         (POSTGRES, "SELECT 7 % (3) s, 7 % s, 7 %span, 7 %(3) FROM t", ()),  # modulo, each one
         (POSTGRES, "SELECT '%s', $$%(order-id)s$$ /* %b */ WHERE n LIKE '%s'", ()),  # text
     ],

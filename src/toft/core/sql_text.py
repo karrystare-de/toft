@@ -91,6 +91,7 @@ _DIALECTS = {
     POSTGRES: _Dialect(
         re.compile(r"[A-Za-z_][A-Za-z0-9_$]*"),
         {'"': '"'},
+        line_end=re.compile(r"[\r\n]"),
         nested_comments=True,
         e_strings=True,
         dollar_quotes=True,
