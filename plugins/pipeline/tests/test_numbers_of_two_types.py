@@ -497,6 +497,8 @@ INSIDE = one(
     keys64=pa.array([[(float(BIG), 1)]], pa.map_(pa.float64(), pa.int32())),
     maps=pa.array([[[("a", D("1234567890.12"))]]], pa.list_(_MAP)),
     maps64=pa.array([[[("a", POINT)]]], pa.list_(pa.map_(pa.string(), pa.float64()))),
+    wide=pa.array([[D(10**35)]], pa.list_(pa.decimal128(38, 2))),
+    no_fine=pa.array([None], pa.list_(pa.decimal128(12, 4))),
     ul=pa.array([[BIG]], pa.list_(pa.uint64())),
     nl=pa.array([[-BIG]], pa.list_(pa.int64())),
     n=pa.array([BIG], pa.int64()),
@@ -529,6 +531,12 @@ INSIDE_ARE = {
     # a struct's fields go by their names, in any order and case
     "s == r": False,
     "no_s == r": None,
+    # a null is not told from a number that the one type has not
+    "s == no_r": None,
+    "not (s == no_r)": None,
+    "s != no_r": None,
+    "wide < no_fine": None,
+    "wide in (no_fine, no_fine)": None,
     "small == five": True,
     "coalesce(no_r, small)": {"K": 1, "Id": 5.0},
     "coalesce(no_s, five)": {"id": 5.0, "k": 1},

@@ -986,7 +986,8 @@ def compared(one: Value, op: str, other: Value, unsure: Callable[[Value, Value],
     pairs = [_cast_and_same(value.sql, value.type, made) for value in (one, other)]
     left, right = (cast for cast, _ in pairs)
     same = " AND ".join(same for _, same in pairs)
-    return f"CASE WHEN {same} THEN {left} {op} {right} ELSE {differ} END"
+    null = f"{one.sql} IS NULL OR {other.sql} IS NULL"
+    return f"CASE WHEN {null} THEN NULL WHEN {same} THEN {left} {op} {right} ELSE {differ} END"
 
 
 def _beside_a_text(one: Value, op: str, other: Value, unsure: Callable[[Value, Value], str]) -> str:
