@@ -36,8 +36,10 @@ from toft.runtimes.common import (
     checkout_processors,
     failure_code,
     install_command,
+    is_draft,
     not_being_removed,
     not_found,
+    of_pipeline,
     progress,
     summary,
     timestamp,
@@ -241,6 +243,7 @@ class RuntimeChanges(Configured):
         *,
         lock: locks.ChangeLock | None = None,
         artifact_id: str | None = None,
+        whole: bool = True,
         **params: Any,
     ) -> Changed:
         """Run storage's runtime operation `op` on runtime `row`, then read what the
@@ -254,13 +257,15 @@ class RuntimeChanges(Configured):
 
         The row is `building` meanwhile. When `op` fails, however it fails (Ctrl-C too), the
         row keeps its status if storage refused before changing anything (REFUSED_FIRST),
-        else it is `broken`; either way it records the code (`failure_code`). When `op`
+        else it is `broken`; either way it records the code (`failure_code`). It is `ready`
+        once `op` worked, or as broken as before when `op` does not make it `whole`. When `op`
         worked but the read-back fails, the runtime is `ready` with what `op` reported, and
         a RUNTIME_UNREAD warning says why the rest is not up to date."""
         if lock is None:
             not_being_removed(row)  # before the lock, which a running remove holds
             with self.change_lock(row.name) as taken:
-                return self.change(cat, row, op, lock=taken, artifact_id=artifact_id, **params)
+                how: dict[str, Any] = {"lock": taken, "artifact_id": artifact_id, "whole": whole}
+                return self.change(cat, row, op, **how, **params)
         row = not_being_removed(self.drained(cat, row.name, lock))
         cat.update(row.name, status="building")
         try:
@@ -273,11 +278,11 @@ class RuntimeChanges(Configured):
         said = dict(got.report)
         cat.update(
             row.name,
-            status="ready",
+            status="ready" if whole else "broken",
             features=said.get("features", row.features),
             packages=said.get("packages", row.packages),
             toft_version=toft_version(),
-            last_error_code=None,
+            last_error_code=None if whole else row.last_error_code or "INTERRUPTED",
         )
         warnings = tuple(got.warnings) + self.read_back(cat, row)
         if artifact_id is None:
@@ -511,6 +516,15 @@ class CatalogHandler(Configured, Handler):
     def run(self, cat: RuntimeCatalog, p: Any) -> dict[str, Any] | Outcome:
         raise NotImplementedError
 
+    def whose(self, row: RuntimeRow) -> str | None:
+        """The pipeline whose own runtime `row` is, by the name it has now: `pipeline:sales`; by
+        its id once it is gone, and None for a runtime that is no pipeline's."""
+        if row.made_for is None or is_draft(row.made_for):
+            return row.made_for
+        kind, _, pipeline = row.made_for.partition(":")
+        got = self.context.dispatch("artifacts.get", check=False, id=pipeline)
+        return f"{kind}:{got.report['name']}" if got.ok else row.made_for
+
 
 class RuntimeChange(RuntimeChanges, CatalogHandler):
     """An operation that makes or changes runtimes, through storage."""
@@ -595,6 +609,8 @@ class Install(RuntimeChange):
 
     def run(self, cat: RuntimeCatalog, p: InstallParams) -> Outcome:
         row = not_being_removed(runtime_row(cat, p.name))
+        if row.made_by == "pipeline" and (p.features or p.kit or p.package):
+            raise of_pipeline(row, "nothing is installed in it by hand")
         found = checkout_processors()
         feats = wanted(found, p.features, p.kit)
         found.refuse_changes()
@@ -627,6 +643,8 @@ class Uninstall(RuntimeChange):
 
     def run(self, cat: RuntimeCatalog, p: ChangeParams) -> Outcome:
         row = not_being_removed(runtime_row(cat, p.name))
+        if row.made_by == "pipeline":
+            raise of_pipeline(row, "nothing is uninstalled from it by hand")
         feats = normalized(p.features, p.kit)
         pkgs = list(p.package)
         if not feats and not pkgs:
@@ -733,6 +751,7 @@ class ListRuntimes(CatalogHandler):
             size, issue = self.size(r)
             warnings += [issue] if issue else []
             got = {**r.to_dict(), "size": None if size is None else human_size(size)}
+            got["made_for"] = self.whose(r)
             rows.append({k: v for k, v in {**got, "bytes": size}.items() if k in columns})
         return Outcome(report={"runtimes": rows}, warnings=tuple(warnings))
 
@@ -781,7 +800,7 @@ class Show(CatalogHandler):
 
     def run(self, cat: RuntimeCatalog, p: NameParams) -> Outcome:
         row = runtime_row(cat, p.name)
-        report = row.to_dict()
+        report = {**row.to_dict(), "made_for": self.whose(row)}
         report["packages"] = [{"package": s, "lock": "unknown"} for s in row.packages]
         report["installed"] = []
         report["recent_runs"], unread = self.recent_runs(row.name)

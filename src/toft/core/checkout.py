@@ -21,6 +21,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 PYPROJECT = "pyproject.toml"
 LOCK = "uv.lock"
 NAME = "toft"  # the root package of the workspace
+DISTRIBUTION = f"{NAME}-"  # a plugin's distribution: toft-<name>
 # a plugin's name, with its extras in brackets: echo, db[oracle], db[oracle,postgres]
 _EXTRA = r"[a-z0-9][a-z0-9_-]*"
 FEATURE = re.compile(rf"^([a-z][a-z0-9_-]*)(?:\[({_EXTRA}(?:,{_EXTRA})*)\])?$")
@@ -65,6 +66,48 @@ def feature_text(plugin: str, extras: Iterable[str]) -> str:
     """A feature as runtime.toml keeps it: `db[mssql,oracle]`, its extras sorted."""
     ordered = sorted(extras)
     return plugin + (f"[{','.join(ordered)}]" if ordered else "")
+
+
+type Clash = list[tuple[str, str]]  # a plugin and one extra of it, "" for the plugin itself
+
+
+def declared_conflicts(root: Path) -> list[Clash]:
+    """What can't be installed in one runtime, two or more of each set, as checkout `root` declares
+    it in its `[tool.uv] conflicts`. What is no plugin there (the root's own extras, a dependency
+    group) is left out."""
+    try:
+        tool = tomllib.loads((root / PYPROJECT).read_text(encoding="utf-8")).get("tool")
+    except (OSError, ValueError):  # `checkout` finds no checkout then
+        return []
+    uv = tool.get("uv") if isinstance(tool, dict) else None
+    sets = uv.get("conflicts") if isinstance(uv, dict) else None
+    if not isinstance(sets, list):
+        return []
+    clashes = [[part for one in s if (part := _part(one))] for s in sets if isinstance(s, list)]
+    return [clash for clash in clashes if len(clash) > 1]
+
+
+def _part(one: object) -> tuple[str, str] | None:
+    package = one.get("package") if isinstance(one, dict) else None
+    if not isinstance(one, dict) or not isinstance(package, str) or "group" in one:
+        return None
+    if not package.startswith(DISTRIBUTION):
+        return None
+    return package.removeprefix(DISTRIBUTION), str(one.get("extra", ""))
+
+
+def conflicting(declared: Iterable[Clash], features: Iterable[str]) -> tuple[str, ...]:
+    """Those of `features` that can't be installed together: the ones that the first set of
+    `declared` has two or more of, each a plugin or a plugin with one extra; () for none."""
+    held: dict[str, set[str]] = {}
+    for text in features:
+        plugin, extras = split_feature(text)
+        held.setdefault(plugin, set()).update(extras)
+    for declares in declared:
+        clash = [(p, x) for p, x in declares if p in held and (not x or x in held[p])]
+        if len(clash) > 1:
+            return tuple(feature_text(p, [x] if x else []) for p, x in clash)
+    return ()
 
 
 PLUGINS = Path("plugins")  # the checkout's plugins: uv's workspace members (plugins/*)

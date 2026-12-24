@@ -17,6 +17,8 @@ from toft.core.checkout import (
     as_it_is,
     bad_project,
     checkout,
+    conflicting,
+    declared_conflicts,
     feature_text,
     file_sha256,
     indexed_kits,
@@ -243,3 +245,40 @@ def test_main_own_checkout_has_only_usable_plugins():
     assert ck is not None
     found = plugin_projects(ck)
     assert "echo" in [p.name for p in found] and all(p.problem is None for p in found)
+
+
+CONFLICTS = """
+[tool.uv]
+conflicts = [
+    [{ package = "toft-toolkit", extra = "old" }, { package = "toft-toolkit", extra = "new" }],
+    [{ package = "toft-db", extra = "oracle" }, { package = "toft-files" }],
+    [{ extra = "all" }, { extra = "main" }],
+    [{ package = "toft-db", group = "dev" }, { package = "toft-db", extra = "postgres" }],
+    "not a set",
+    [7, { package = 7 }],
+]
+"""
+
+
+@pytest.mark.parametrize(
+    ("features", "clash"),
+    [
+        (["toolkit[old]", "toolkit[new]"], ("toolkit[old]", "toolkit[new]")),
+        (["toolkit[new,old,other]", "db"], ("toolkit[old]", "toolkit[new]")),
+        (["files[excel]", "db[oracle,postgres]"], ("db[oracle]", "files")),
+        (["db", "files"], ()),  # the extra clashes, and its plugin alone does not
+        (["toolkit[old]", "toolkit"], ()),
+        (["db[postgres]"], ()),
+        ([], ()),
+    ],
+)
+def test_conflicting_names_the_features_that_can_t_be_installed_together(tmp_path, features, clash):
+    (tmp_path / "pyproject.toml").write_text(CONFLICTS, encoding="utf-8")
+    assert conflicting(declared_conflicts(tmp_path), features) == clash
+
+
+@pytest.mark.parametrize("text", [None, "", "[tool]\nuv = 7\n", "[tool.uv]\nconflicts = 7\n", "=("])
+def test_a_checkout_that_declares_no_conflicts_has_none(tmp_path, text):
+    if text is not None:
+        (tmp_path / "pyproject.toml").write_text(text, encoding="utf-8")
+    assert declared_conflicts(tmp_path) == []

@@ -167,7 +167,8 @@ class Plan:
     outside: tuple[PlannedOutside, ...] = ()
     refused: tuple[RefusedCall, ...] = ()  # the children whose own plan refused them, and why
     runtime: str | None = None  # the runtime the call must run in; None: the executor picks
-    made_for: str | None = None  # what that runtime was made for (a pipeline's id)
+    made_for: str | None = None  # what that runtime was made for (`pipeline:ID`)
+    exact: bool = False  # that runtime is to hold `features`, and no others
     # a call planned in main that said it is a job: main's own plan of it says no more than what
     # it heard until then, and the executor plans it whole (`Planner.for_job`)
     as_job: bool = False
@@ -267,6 +268,7 @@ class _State:
     would_defer: list[DeferredGrant] = field(default_factory=list)  # explain
     runtime: str | None = None
     made_for: str | None = None
+    exact: bool = False
     chain: list[str] = field(default_factory=list)  # operations being planned, outermost first
     in_main: bool = False  # main runs the planned call itself, and each child is a call of its own
     as_job: bool = False  # a call planned in main that is a job after all (`Planner.as_job`)
@@ -310,6 +312,7 @@ class Planner:
         temp_scope: str | None,
         dry_run: bool = False,
         explain: bool = False,
+        features_only: bool = False,
         ending: Ending | None = None,
     ) -> None:
         self._context = context
@@ -317,6 +320,9 @@ class Planner:
         self.temp_scope = temp_scope
         self.dry_run = dry_run or explain  # explaining must not change anything either
         self.explain = explain
+        # the plan is for the runtime alone (to prepare it, say), explaining: a hook that would
+        # refuse the call for what a run gives it (a value, a table) goes on without that
+        self.features_only = features_only
         self.call_dry_run = dry_run  # the call's own: explaining one names no write
         self._contexts = contexts
         self._ending = Ending() if ending is None else ending
@@ -382,6 +388,7 @@ class Planner:
             refused=tuple(s.refused.values()),
             runtime=s.runtime,
             made_for=s.made_for,
+            exact=s.exact,
             as_job=s.as_job,
             tenant=tenant.name if tenant else None,
             environment=tenant.environment if tenant else None,
@@ -747,11 +754,15 @@ class Planner:
         planner.call_dry_run = False
         return planner
 
-    def use_runtime(self, name: str, *, made_for: str | None = None) -> None:
-        """The call must run in runtime `name` (a pipeline's own, or one its document names),
-        made for `made_for` (the pipeline's id)."""
+    def use_runtime(self, name: str, *, made_for: str | None = None, exact: bool = False) -> None:
+        """The call must run in runtime `name`. Without `made_for` that one must be there and
+        have every feature (one a pipeline's document names). With it (`pipeline:ID`, or
+        `pipeline:NAME` for one that was never saved) it is the runtime made for that, which is
+        made, called `name` when no other runtime is, and filled; `exact` also takes away what
+        the plan does not need, as the pipeline's latest revision may."""
         self._state.runtime = name
         self._state.made_for = made_for
+        self._state.exact = exact
 
     # -- files (toft.dispatch.files) -----------------------------------------------------
 

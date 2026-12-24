@@ -1,0 +1,455 @@
+"""A pipeline's own runtime (ticket 92): whose it is and what it is called, that it holds what the
+pipeline's latest revision needs and nothing else, and that nothing else uses it. Every change
+goes through the fake storage; `test_pipeline_jobs.py` runs a pipeline in one."""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
+from toft.core.params import Params
+from toft.dispatch import Handler, Outcome, Planner, Request
+from toft.runtimes import locks
+from toft.runtimes.configs import RuntimesConfig
+from toft.runtimes.ensure import foresee
+
+from .conftest import acme, ago, err, free, ok, row, rows, set_row
+from .test_maintenance import as_, calling
+from .test_select import PAST, ensure, progress, refused
+
+WAIT_S = 60
+SALES, OTHER = new_id(), new_id()
+
+
+def own(name: str = "sales", key: str = SALES, **more: Any) -> dict[str, Any]:
+    """The plan of a run of the pipeline `name`: its runtime, made for `key`."""
+    return {"runtime": f"pipeline-{name}", "made_for": f"pipeline:{key}", **more}
+
+
+def declare(checkout: Path, *clash: tuple[str, str | None]) -> None:
+    """The checkout declares that these can't be installed together."""
+    parts = (
+        f'{{ package = "toft-{plugin}"' + (f', extra = "{extra}" }}' if extra else " }")
+        for plugin, extra in clash
+    )
+    text = f"[tool.uv]\nconflicts = [[{', '.join(parts)}]]\n"
+    (checkout / "pyproject.toml").write_text(text, encoding="utf-8")
+
+
+def removed(storage: Any) -> list[tuple[str, list[str]]]:
+    asked = [p for op, _, p in storage.calls if op == "storage.env_remove"]
+    return [(p["scope"], list(p["features"])) for p in asked]
+
+
+# -- whose it is ------------------------------------------------------------------------------
+
+
+def test_a_renamed_pipeline_keeps_the_runtime_it_has(d, storage):
+    ensure(d, "db", **own())
+    ready = ensure(d, "db", **own("orders"))
+    assert ready.row.name == "pipeline-sales" and ready.installed == ()
+    assert [r.name for r in rows()] == ["pipeline-sales"]
+
+
+def test_a_name_another_runtime_has_gets_a_number(d, storage):
+    ok(d.dispatch("runtimes.create", name="pipeline-sales", features=["db"]))
+    assert ensure(d, "db", **own()).row.name == "pipeline-sales-2"
+    assert ensure(d, "db", **own(key=OTHER)).row.name == "pipeline-sales-3"
+    assert ensure(d, "db", **own()).row.name == "pipeline-sales-2"
+    assert row("pipeline-sales").made_by == "manual"
+    assert foresee(d._context("runtimes"), ["db"], **own(key=OTHER)).runtime == "pipeline-sales-3"
+
+
+def test_a_saved_pipeline_takes_over_the_runtime_its_draft_was_tried_in(d, storage):
+    ensure(d, "db", "echo", **own(key="sales"))
+    assert row("pipeline-sales").made_for == "pipeline:sales"
+    assert foresee(d._context("runtimes"), ["db"], **own()).runtime == "pipeline-sales"
+    ready = ensure(d, "db", **own(exact=True))
+    assert (ready.row.name, ready.row.made_for) == ("pipeline-sales", f"pipeline:{SALES}")
+    assert ready.row.features == ("db",) and len(rows()) == 1
+    # the draft of another pipeline of that name has one of its own again
+    assert ensure(d, "db", **own(key="sales")).row.name == "pipeline-sales-2"
+
+
+def test_two_first_runs_of_two_pipelines_that_want_one_name_get_two(make_d, storage, on_wait):
+    """The second waits for the first one's build, finds another pipeline's runtime there and
+    takes the next name."""
+    waiting = threading.Event()
+    on_wait(lambda what: waiting.set())
+
+    def slow() -> None:
+        assert waiting.wait(WAIT_S)
+
+    storage.hooks["storage.env_add"] = slow
+    start = threading.Barrier(2, timeout=WAIT_S)
+
+    def call(disp: Any, key: str) -> str:
+        start.wait()
+        return ensure(disp, "db", **own(key=key)).row.name
+
+    with ThreadPoolExecutor(2) as pool:
+        made = [pool.submit(call, make_d(), key) for key in (SALES, OTHER)]
+        names = {f.result(timeout=WAIT_S) for f in made}
+    assert names == {"pipeline-sales", "pipeline-sales-2"}
+    assert {r.made_for for r in rows()} == {f"pipeline:{SALES}", f"pipeline:{OTHER}"}
+
+
+# -- what it holds ----------------------------------------------------------------------------
+
+
+def test_the_latest_revision_takes_away_what_it_no_longer_needs(d, storage, capsys):
+    ensure(d, "db[oracle,postgres]", "dataset", "echo", **own(exact=True))
+    progress(capsys)
+    ready = ensure(d, "db[oracle]", "dataset", **own(exact=True))
+    assert ready.row.features == ("dataset", "db[oracle]") and ready.installed == ()
+    assert removed(storage) == [("runtimes/pipeline-sales", ["db[postgres]", "echo"])]
+    assert progress(capsys) == [
+        "runtime pipeline-sales: removing db[postgres], echo, which its pipeline no longer needs"
+    ]
+    # other features: what goes, goes first, so the new ones never meet it
+    ensure(d, "files", **own(exact=True))
+    assert row("pipeline-sales").features == ("files",)
+    changes = [op for op in storage.ops() if op in ("storage.env_remove", "storage.env_add")]
+    assert changes[-2:] == ["storage.env_remove", "storage.env_add"]
+
+
+def test_the_same_features_change_nothing(d, storage):
+    ensure(d, "db[oracle]", "dataset", **own(exact=True))
+    calls = len(storage.calls)
+    ensure(d, "dataset", "db", "db[oracle]", **own(exact=True))
+    assert set(storage.ops()[calls:]) == {"storage.env_status"}
+
+
+def test_another_run_adds_what_it_lacks_and_takes_nothing_away(d, storage):
+    """An older revision, a dry run, a draft: the latest one's features stay for its next run."""
+    ensure(d, "db", **own(exact=True))
+    assert ensure(d, "echo", **own()).installed == ("echo",)
+    assert row("pipeline-sales").features == ("db", "echo") and removed(storage) == []
+
+
+def test_what_can_t_stand_beside_the_others_takes_their_place(d, storage, capsys):
+    """An older revision whose features can't be installed beside the latest one's."""
+    ensure(d, "db[oracle]", **own(exact=True))
+
+    def clash() -> None:
+        scope = storage.runtime(storage.calls[-1][2]["scope"])
+        if "db[oracle]" in scope.features and storage.calls[-1][2]["features"]:
+            raise HandlerError(ErrorCategory.CONFLICT, "ENV_CONFLICT", "clash", "fix")
+
+    storage.hooks["storage.env_add"] = clash
+    progress(capsys)
+    ready = ensure(d, "db[postgres]", **own())
+    assert (ready.row.status, ready.row.features) == ("ready", ("db[postgres]",))
+    assert progress(capsys) == [
+        "runtime pipeline-sales: installing db[postgres] (first use)",
+        "runtime pipeline-sales: removing db[oracle], which this run can't have beside its own",
+        "runtime pipeline-sales: installing db[postgres] (first use)",
+    ]
+
+
+def test_it_waits_for_the_runs_in_it_before_it_takes_a_feature_away(make_d, storage):
+    d = make_d(runtimes=RuntimesConfig(busy_wait_s=0.2))
+    held = ensure(d, "db", "echo", hold=True, **own(exact=True))
+    refused(lambda: ensure(d, "db", **own(exact=True)), "RUNTIME_BUSY")
+    assert row("pipeline-sales").features == ("db", "echo") and removed(storage) == []
+    assert ensure(d, "db", **own()).installed == ()  # one that takes nothing away goes on
+    held.lock.release()
+    assert ensure(d, "db", **own(exact=True)).row.features == ("db",)
+
+
+def test_a_feature_whose_plugin_is_gone_stops_nothing(d, storage, capsys):
+    """It goes before the runtime is rebuilt, which would refuse it."""
+    ensure(d, "db", "echo", **own(exact=True))
+    set_row("pipeline-sales", expires_at=PAST)
+
+    def gone() -> None:
+        if "echo" in storage.defs["runtimes/pipeline-sales"].features:
+            raise HandlerError(ErrorCategory.NOT_FOUND, "FEATURE_UNKNOWN", "no echo", "fix")
+
+    storage.hooks["storage.env_reset"] = gone
+    storage.defs["runtimes/pipeline-sales"].built_at = PAST
+    storage.defs["runtimes/pipeline-sales"].expires_after_days = 1
+    progress(capsys)
+    assert ensure(d, "db", **own(exact=True)).row.features == ("db",)
+    assert [line.split(": ")[1].split(" ")[0] for line in progress(capsys)] == [
+        "removing",
+        "rebuilding",
+    ]
+
+
+@pytest.mark.parametrize("status", ["broken", "building"])
+def test_one_left_half_changed_is_never_ready_before_it_is_rebuilt(d, storage, status):
+    """Taking a feature away from it mends nothing: it stays broken until the rebuild is done."""
+    ensure(d, "db", "echo", **own(exact=True))
+    set_row("pipeline-sales", status=status, last_error_code=None)
+    seen = []
+    storage.hooks["storage.env_reset"] = lambda: seen.append(row("pipeline-sales").status)
+    storage.fail["storage.env_reset"] = HandlerError(ErrorCategory.EXTERNAL, "UV_FAILED", "m", "h")
+    refused(lambda: ensure(d, "db", **own(exact=True)), "UV_FAILED")
+    assert row("pipeline-sales").status == "broken"
+    del storage.fail["storage.env_reset"]
+    ensure(d, "db", **own(exact=True))
+    r = row("pipeline-sales")
+    assert (r.status, r.features, seen) == ("ready", ("db",), ["building", "building"])
+
+
+def test_one_whose_first_build_was_refused_is_built_for_the_revision_that_runs_next(d, storage):
+    storage.fail["storage.env_add"] = HandlerError(
+        ErrorCategory.CONFLICT, "ENV_CONFLICT", "clash", "fix"
+    )
+    clash = refused(lambda: ensure(d, "db", "echo", **own(exact=True)), "ENV_CONFLICT")
+    assert "Make two pipelines" in clash.hint and row("pipeline-sales").status == "broken"
+    del storage.fail["storage.env_add"]
+    ready = ensure(d, "db", **own(exact=True))
+    assert (ready.row.status, ready.row.features) == ("ready", ("db",))
+    assert removed(storage) == []
+
+
+def test_it_is_not_called_ready_between_the_two_changes(d, storage):
+    """So a process killed there leaves no half runtime that the next run takes for a whole one."""
+    ensure(d, "db", "echo", **own(exact=True))
+    set_row("pipeline-sales", status="broken", last_error_code="UV_FAILED")
+    seen = []
+
+    def look() -> None:
+        r = row("pipeline-sales")
+        if "storage.env_remove" in storage.ops():
+            seen.append((r.status, r.last_error_code, r.features))
+
+    storage.hooks["storage.env_status"] = look
+    ensure(d, "db", **own(exact=True))
+    assert seen[0] == ("broken", "UV_FAILED", ("db",))
+
+
+def test_what_it_would_do_is_told_without_doing_it(d, storage):
+    ensure(d, "db", "echo", **own(exact=True))
+    ops = len(storage.calls)
+    seen = foresee(d._context("runtimes"), ["db", "files"], **own(exact=True))
+    assert (seen.runtime, seen.remove, seen.install) == ("pipeline-sales", ("echo",), ("files",))
+    assert foresee(d._context("runtimes"), ["db"], **own()).remove == ()
+    assert set(storage.ops()[ops:]) <= {"storage.env_status"}
+
+
+def test_features_the_checkout_declares_at_odds_are_refused_before_anything_runs(
+    d, storage, checkout
+):
+    declare(checkout, ("db", "oracle"), ("echo", None))
+    error = refused(lambda: ensure(d, "db[oracle]", "echo", **own()), "ENV_CONFLICT")
+    assert "db[oracle] and echo" in error.message and "two" in error.hint
+    assert storage.ops() == [] and rows() == []
+    seen = foresee(d._context("runtimes"), ["db[oracle]", "echo"], **own())
+    assert seen.refused is not None and seen.refused.code == "ENV_CONFLICT"
+    assert not locks.folder(acme(), "pipeline-sales").path.exists()
+
+
+# -- that it is nobody else's -------------------------------------------------------------------
+
+
+def test_a_document_can_t_name_another_pipeline_s_runtime(d, storage):
+    ensure(d, "db", **own())
+    error = refused(lambda: ensure(d, "db", runtime="pipeline-sales"), "RUNTIME_OF_PIPELINE")
+    assert "toft runtimes create" in error.hint
+    seen = foresee(d._context("runtimes"), ["db"], runtime="pipeline-sales")
+    assert seen.refused is not None and seen.refused.code == "RUNTIME_OF_PIPELINE"
+
+
+def test_nothing_is_installed_in_it_by_hand(d, storage):
+    """Its next run would take it away again. Its expiry is the owner's to set."""
+    ensure(d, "db", **own(key="sales"))
+    for given in ({"features": ["echo"]}, {"package": ["requests"]}, {"kit": ["fixedwidth"]}):
+        error = err(
+            d.dispatch("runtimes.install", name="pipeline-sales", **given), "RUNTIME_OF_PIPELINE"
+        )
+        assert "toft runtimes create" in error.hint
+    err(
+        d.dispatch("runtimes.uninstall", name="pipeline-sales", features=["db"]),
+        "RUNTIME_OF_PIPELINE",
+    )
+    ok(d.dispatch("runtimes.install", name="pipeline-sales", expires_after=3))
+    assert row("pipeline-sales").features == ("db",) and row("pipeline-sales").expires_at
+
+
+def test_one_that_a_run_uses_is_not_removed(make_d):
+    d = make_d(runtimes=RuntimesConfig(busy_wait_s=0.2))
+    held = ensure(d, "db", hold=True, **own())
+    err(d.dispatch("runtimes.remove", name="pipeline-sales"), "RUNTIME_BUSY")
+    held.lock.release()
+    free("pipeline-sales")
+    assert row("pipeline-sales").status == "ready"
+
+
+def test_removing_it_says_that_the_next_run_makes_it_again(d):
+    ensure(d, "db", **own())
+    got = ok(d.dispatch("runtimes.remove", name="pipeline-sales"))
+    assert "next run of its pipeline" in got["note"] and "runtimes create" not in got["note"]
+    assert ensure(d, "db", **own()).installed == ("db",)
+
+
+def test_a_draft_s_goes_when_nobody_used_it_for_long(d):
+    """Nothing says when a pipeline that was never saved is gone."""
+    ensure(d, "db", **own(key="sales"))
+    set_row("pipeline-sales", expires_at=ago(1))
+    assert ok(d.dispatch("runtimes.gc", dry_run=True))["items"] == []
+    set_row("pipeline-sales", last_used_at=ago(31))
+    (item,) = ok(d.dispatch("runtimes.gc"))["items"]
+    assert (item["name"], item["reason"]) == (
+        "pipeline-sales",
+        "unused for 31 days (keep_unused_days 30)",
+    )
+
+
+# -- whose it is, as it is shown, and made ready without a run ----------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunParams(Params):
+    needs: tuple[str, ...] = ()
+    key: str | None = None
+    refused: bool = False
+
+
+class FakeRun(Handler):
+    """A pipeline's run, as far as main plans it: a job when it is made for a runtime."""
+
+    name = "pipeline.run"
+    module = "pipeline"
+    params_cls = RunParams
+    safety_tier = "S1"
+    planned_in_main = True
+    may_be_job = True
+
+    @classmethod
+    def plan(cls, params: RunParams, planner: Planner) -> None:
+        assert planner.features_only
+        for feature in params.needs:
+            planner.feature(feature)
+        if params.key is not None:
+            planner.use_runtime("pipeline-sales", made_for=f"pipeline:{params.key}", exact=True)
+            planner.as_job()
+        if params.refused:
+            with contextlib.suppress(HandlerError):
+                planner.child("pipeline.no_run")
+
+    def on_handle(self, request: Request) -> Outcome:
+        raise AssertionError("it is not run")
+
+
+class NoRun(Handler):
+    """What no run may do."""
+
+    name = "pipeline.no_run"
+    module = "pipeline"
+    runs_in = "runtime"
+    safety_tier = "S1"
+
+    @classmethod
+    def plan(cls, params: Params, planner: Planner) -> None:
+        raise HandlerError(ErrorCategory.NOT_FOUND, "TABLE_NOT_FOUND", "no such table", "make it")
+
+    def on_handle(self, request: Request) -> Outcome:
+        raise AssertionError("it is not run")
+
+
+@pytest.fixture
+def plugin(d: Any) -> Any:
+    call = calling("pipeline", artifact_types=("pipeline",))
+    d.register(dataclasses.replace(call, handlers=(*call.handlers, FakeRun, NoRun)))
+    return d
+
+
+def made_ready(d: Any, *needs: str, dry_run: bool = False, **params: Any) -> Any:
+    given = {"operation": "pipeline.run", "params": {"needs": list(needs), **params}}
+    return as_(d, "pipeline", "runtimes.ensure", dry_run=dry_run, **given)
+
+
+def test_a_call_s_runtime_is_made_ready_without_the_call(plugin, storage):
+    got = ok(made_ready(plugin, "db", "echo", key=SALES, dry_run=True))
+    assert got["would"] == (
+        "create runtime pipeline-sales for its pipeline alone with db, echo, pipeline"
+    )
+    assert (got["installed"], storage.ops()) == (["db", "echo", "pipeline"], [])
+    assert rows() == [] and not locks.folder(acme(), "pipeline-sales").path.exists()
+    got = ok(made_ready(plugin, "db", "echo", key=SALES))
+    assert (got["runtime"], got["installed"]) == ("pipeline-sales", ["db", "echo", "pipeline"])
+    got = ok(made_ready(plugin, "db", "files", key=SALES, dry_run=True))
+    assert got["would"] == ("remove echo from runtime pipeline-sales; then install files into it")
+    assert (got["installed"], got["removed"]) == (["files"], ["echo"])
+    got = ok(made_ready(plugin, "db", "files", key=SALES))
+    assert (got["installed"], got["removed"]) == (["files"], ["echo"])
+    free("pipeline-sales")
+
+
+def test_a_call_that_runs_in_main_has_none(plugin, storage):
+    got = ok(made_ready(plugin, "db"))
+    assert got["runs_in"] == "main" and storage.ops() == [] and rows() == []
+
+
+def test_its_own_runtime_that_the_call_does_not_use_is_told(plugin, storage):
+    whose = {"made_for": f"pipeline:{SALES}"}
+
+    def unused(*needs: str, **params: Any) -> str | None:
+        given = {"operation": "pipeline.run", "params": {"needs": list(needs), **params}}
+        return ok(as_(plugin, "pipeline", "runtimes.ensure", **given, **whose))["unused"]
+
+    assert unused("db") is None
+    assert unused("db", key=SALES) is None
+    assert unused("db") == "pipeline-sales"
+    whose["made_for"] = f"pipeline:{OTHER}"
+    assert unused("db") is None
+
+
+def test_what_refuses_a_part_of_the_call_is_a_warning(plugin, storage):
+    """What that part needs is not known then, so nothing is taken away."""
+    ok(made_ready(plugin, "db", "echo", key=SALES))
+    for dry_run in (True, False):
+        done = made_ready(plugin, "db", key=SALES, refused=True, dry_run=dry_run)
+        assert [w.code for w in done.warnings] == ["TABLE_NOT_FOUND"]
+        assert ok(done)["removed"] == []
+    assert row("pipeline-sales").features == ("db", "echo", "pipeline")
+
+
+def test_only_a_module_s_own_call_is_made_ready(plugin):
+    err(plugin.dispatch("runtimes.ensure", operation="pipeline.run"), "CHILD_ONLY")
+    plugin.register(calling("other"))
+    err(as_(plugin, "other", "runtimes.ensure", operation="pipeline.run"), "NOT_FOR_CALLER")
+
+
+def test_conflicts_are_told_of_a_job_alone(plugin, checkout):
+    def asked(*needs: str, **params: Any) -> Any:
+        given = {"operation": "pipeline.run", "params": {"needs": list(needs), **params}}
+        return as_(plugin, "pipeline", "runtimes.conflicts", **given)
+
+    ok(asked("db[oracle]", "echo", key=SALES))
+    declare(checkout, ("db", "oracle"), ("echo", None))
+    err(asked("db[oracle]", "echo", key=SALES), "ENV_CONFLICT")
+    ok(asked("db[oracle]", "echo"))  # it runs in main, which has every plugin
+    ok(asked("db[oracle]", key=SALES))
+
+
+def test_it_is_shown_by_the_name_its_pipeline_has_now(plugin):
+    made = ok(as_(plugin, "pipeline", "artifacts.register", type="pipeline", name="sales"))["id"]
+    ok(made_ready(plugin, "db", key=made))
+
+    def shown() -> set[str]:
+        (line,) = ok(plugin.dispatch("runtimes.list"))["runtimes"]
+        return {
+            line["made_for"],
+            ok(plugin.dispatch("runtimes.show", name=line["name"]))["made_for"],
+        }
+
+    assert shown() == {"pipeline:sales"}
+    ok(as_(plugin, "pipeline", "artifacts.rename", id=made, name="orders"))
+    assert shown() == {"pipeline:orders"}
+    ok(as_(plugin, "pipeline", "artifacts.remove", id=made))
+    assert shown() == {f"pipeline:{made}"}
+    set_row("pipeline-sales", made_for="pipeline:draft")
+    assert shown() == {"pipeline:draft"}

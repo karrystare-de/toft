@@ -35,6 +35,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `apply.py` | `apply_result`: what main does with a runtime's result, once (child runs recorded, then effects in order); `Progress`, how far a session that is gone got with it. |
 | `finishing.py` | What a session says on stderr of the jobs it finishes for sessions that are gone: a line each, and one while a job takes long. |
 | `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket; and `own_temp`, a temp scope of its own for an operation that makes a file in main, discarded however the call ends (`TEMP_NOT_REMOVED` when storage can't); the call's children find a file there by its name (`values.shared_file`). |
+| `explain.py`, `ahead.py` | The operations every executor module shares, on a call's plan: what the call would need (`Explain`), its runtime made ready ahead of it (`Ensure`), and a job refused whose features can't be installed together (`Conflicts`, `refuse_conflict`: what `[tool.uv] conflicts` declares, with no uv run). A subclass gives the name and module (`runtimes.explain`, `runtimes.ensure`, `runtimes.conflicts`). |
 | `_inline.py` | `InlineExecutor` (private): the whole ticket path in this process, for tests (`toft.testing.inline_session`). |
 | `channel.py` | The frames between main and a worker (`write_frame`, `read_frame`, `MAX_FRAME`), main's end of them (`WorkerChannel`), the worker's result payload (`result_payload`), the command that starts a worker (`worker_argv`), and how a hint names a runtime and the command that fixes it (`runtime_name`, `doctor_hint`: `toft runtimes doctor NAME, then toft runtimes reset NAME`). See `src/toft/worker/README.md`. |
 | `values.py` | A call's Arrow value as a file in its temp scope, through `ScopedPath`: `write_value`, `write_value_in`, `read_value`, and `temp_scope`, a call's temp scope inside a runtime (`ticket_temp`, `files.staged_file`) and the path a `storage.path` answer carries (`answered_path`): the one `ScopedPath` maker outside storage. And a table a child call shares with its caller, as a Parquet file in the caller's temp scope: `shared_file` finds it, `write_parquet` writes it. |
@@ -490,7 +491,7 @@ hook may use:
 | `planner.at_end(**params)` | For a call `planned_in_main`: the operation it `ends_with` is run with these params, now (`running`) and once as the call ends. Nothing in a dry run, or in a child's plan. |
 | `planner.as_job()` | For an operation that `may_be_job`: this call needs a runtime. `True`: name nothing more and return, for the hook runs again to plan the job. `False`: go on. See "A call main plans for itself". |
 | `planner.reading()` | The planner for a child that a dry run runs all the same, as it only reads: `planner.reading().child(...)` plans its profile with its secret and its driver in a dry run too. |
-| `planner.use_runtime(name, made_for=None)` | The call must run in this runtime (a pipeline's own). |
+| `planner.use_runtime(name, made_for=None, exact=False)` | The call must run in this runtime. Without `made_for` it is one somebody made, which must hold every feature. With it (`pipeline:<id>`) it is that pipeline's alone: found by `made_for` whatever it is called, or made as `name`. `exact`: features the call does not need go from it before the call runs. |
 | `planner.resolve_source(params)` | Checks a `FileSource` and asks storage for its file now (`storage.path`), so a scope's rules refuse it before any runtime starts. See "Files: sources and targets". |
 | `planner.stage(path)` | Copies an outside file into the call's temp scope now. |
 | `planner.download_targets(params, classification=..., sources=(), level_from=None)` | Grants one `storage.write_file` per file under a `FileTarget`'s folder. |
@@ -502,6 +503,11 @@ Those verbs are all a hook can do. It can read `planner.module` (the module it p
 `planner.is_call_scope(scope)` compares), and ask `planner.has_operation(name)`, but the
 planner keeps the context it asks with private: a hook that could dispatch past the verbs
 could fetch a secret in explain.
+
+`planner.features_only` is true when the plan is made for the runtime's sake alone and the call
+does not follow (`toft.dispatch.ahead`). A hook that would refuse the call for what only a run
+gives it, such as the value of a variable, goes on without that, so that the plan still names
+every feature.
 
 `planner.dry_run` is true in a dry run and in explain. Then `defer` grants nothing (it still
 returns the ids) and an `ask` with `write=True` is refused, so the plan cannot write. A child
