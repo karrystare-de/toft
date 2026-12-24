@@ -8,7 +8,7 @@ the Design library (screen 16), New design (screen 17) and the Design page (scre
 
 **Blocked by:** 51 Documents, 111 The Knowledge home and the document page
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Design space", "Documents", "Artifacts (module `artifacts`)" (toft writes the
 links it knows), "Personal, tenant and global", "Screens"
