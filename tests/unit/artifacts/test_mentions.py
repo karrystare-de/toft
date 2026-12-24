@@ -257,6 +257,36 @@ def test_the_links_to_a_personal_that_cant_be_read_stay_with_a_warning(s, p, a, 
     assert as_(s, "writer", "artifacts.mention", texts={a: ["Orders"]}).warnings == ()
 
 
+# -- who names it ----------------------------------------------------------------------------------
+
+
+def mentioning(s: Session, *ids: str) -> dict[str, list[tuple[str, str]]]:
+    found = ok(s.dispatch("artifacts.mentioning", ids=list(ids)))["mentioning"]
+    return {ref: [(one["id"], one["name"]) for one in rows] for ref, rows in found.items()}
+
+
+def test_mentioning_says_which_texts_name_each(s, p, a):
+    orders, stock, theirs = doc(s, "Orders"), doc(s, "Stock"), doc(p, "Mine")
+    b, mine = doc(s, "B"), doc(p, "Notes")
+    mention(s, a, "Orders", "personal:Mine")
+    mention(s, b, "Orders")
+    mention(p, mine, "Mine")
+    # one that the owner made is no text's
+    ok(s.dispatch("artifacts.link", source=a, type="mentions", target=stock))
+    ok(s.dispatch("artifacts.link", source=b, type="explains", target=stock))
+    assert mentioning(s, orders, stock, f"personal:{theirs}", "gone") == {
+        orders: [(a, "Source"), (b, "B")],
+        stock: [],
+        f"personal:{theirs}": [(a, "Source"), (f"personal:{mine}", "personal:Notes")],
+        "gone": [],
+    }
+    named_here = [(mine, "Notes")]
+    assert mentioning(p, theirs, f"personal:{theirs}") == {
+        theirs: named_here, f"personal:{theirs}": named_here,
+    }  # fmt: skip
+    err(s.dispatch("artifacts.mentioning", ids=["x"] * 5000), "INVALID_PARAMS")
+
+
 # -- in step ---------------------------------------------------------------------------------------
 
 

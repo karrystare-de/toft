@@ -15,6 +15,7 @@ from toft_docs.library_adding import HANDLERS as LIBRARY_ADDING
 from toft_docs.library_handlers import HANDLERS as LIBRARY
 from toft_docs.library_params import LIBRARY_FILE
 from toft_docs.library_trash import HANDLERS as LIBRARY_TRASH
+from toft_docs.library_uses import HANDLERS as LIBRARY_USES
 from toft_docs.params import DOCUMENT, KIND
 from toft_docs.search import Search
 from toft_docs.trash import HANDLERS as TRASH
@@ -33,6 +34,7 @@ MODULE = ModuleSpec(
         *LIBRARY_ADDING,
         *LIBRARY,
         *LIBRARY_TRASH,
+        *LIBRARY_USES,
         Doctor,
     ),
     owns_scope=True,

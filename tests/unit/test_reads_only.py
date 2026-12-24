@@ -37,6 +37,7 @@ CASES: dict[str, dict[str, Any] | str] = {
         "texts": {"{document}": ["raw", "Plan#x"]},
         "as_if": {"{artifact}": "x"},
     },
+    "artifacts.mentioning": {"ids": ["{artifact}"]},
     "artifacts.marks": {"ids": ["{artifact}"]},
     "artifacts.named": {"ids": ["{artifact}", "01MAENN4PR486KWMXGZ5NGHNR0"]},
     "artifacts.names": {},
@@ -57,6 +58,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.kinds": {},
     "docs.library_list": {"status": "all"},
     "docs.library_show": {"file": "{library_file}"},
+    "docs.library_uses": {"files": ["{library_file}"], "sentences": True},
     "docs.list": {"status": "all", "tags": ["star"]},
     "docs.search": {"text": "two", "part": True},
     "docs.settings": {},
@@ -146,6 +148,7 @@ def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
         s.dispatch("docs.daily").raise_for_error()
         (tmp_path / "paper.txt").write_text("four", "utf-8")
         added = s.dispatch("docs.library_add", file=str(tmp_path / "paper.txt")).raise_for_error()
+        s.dispatch("docs.new", title="By it", text="![[paper.txt]]").raise_for_error()
         task = {"title": "Load raw", "due": "2027-01-04", "repeat": "weekly"}
         made_task = s.dispatch("work.create", **task).raise_for_error().artifacts[0]
         s.dispatch("work.create", title="Ask for it", parent=made_task).raise_for_error()

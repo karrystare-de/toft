@@ -1,7 +1,7 @@
 """The `mentions` links of the texts modules keep: what each `[[name]]` names
-(`artifacts.mentioned`), and the links kept in step with it (`artifacts.mention`). Both are
-hidden: a document's module runs them, with the links it found in its text
-(`toft.core.mentions.Mention.link`).
+(`artifacts.mentioned`), the links kept in step with it (`artifacts.mention`), and which texts
+name an artifact (`artifacts.mentioning`). All are hidden: a document's module runs them, with the
+links it found in its text (`toft.core.mentions.Mention.link`).
 
 **What a name names.** The longest start of the target that is an artifact's name, or, after a
 type (`query:orders`), one of that type's: also of one put away, or the links to `C# notes` would
@@ -24,11 +24,12 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
+from toft.artifacts import fields
 from toft.artifacts.base import ArtifactsHandler, Report, owned
 from toft.artifacts.catalog import ArtifactCatalog, ArtifactRow, Called, LinkRow, now
 from toft.artifacts.fields import name_key
 from toft.artifacts.levels import Found, Levels
-from toft.artifacts.reads import Read
+from toft.artifacts.reads import NAMED_MAX, Read, line
 from toft.core.ids import new_id
 from toft.core.mentions import Reading, readings, shows
 from toft.core.params import Params
@@ -234,6 +235,46 @@ def said(means: tuple[Found, Reading] | None) -> Report | None:
     }
 
 
+@dataclass(frozen=True, kw_only=True)
+class MentioningParams(Params):
+    ids: list[str] = field(metadata={"help": f"Artifact ids, at most {NAMED_MAX:,} at once."})
+
+
+class Mentioning(Read):
+    """Say which artifacts' texts mention each of these, by the links their modules wrote
+    (modules only). From a tenant, one of personal's may be named by both levels' texts."""
+
+    name = "artifacts.mentioning"
+    params_cls = MentioningParams
+    hidden = True
+    recorded = False
+
+    def run(self, levels: Levels, p: MentioningParams, r: Request) -> Report:
+        if len(p.ids) > NAMED_MAX:
+            raise fields.invalid(
+                f"`ids` holds {len(p.ids):,} ids", f"Pass at most {NAMED_MAX:,} at once."
+            )
+        found: dict[str, list[Report]] = {ref: [] for ref in p.ids}
+        own: dict[str, list[str]] = {}  # what a link of the level says, and the ids given for it
+        theirs: dict[str, list[str]] = {}  # and one of personal's own, from a tenant
+        for ref in found:
+            at = levels.where(ref)
+            own.setdefault(ref if at.personal else at.key, []).append(ref)
+            if at.personal:
+                theirs.setdefault(at.key, []).append(ref)
+        for cat, targets, personal in (
+            (levels.own, own, False),
+            (levels.personal() if theirs else None, theirs, True),
+        ):
+            for link in cat.links_at((), targets) if cat is not None else ():
+                source = cat.artifact(link.source_id) if link.type == MENTIONS else None
+                if source is None or source.module != link.written_by:
+                    continue
+                for ref in targets[link.target]:
+                    found[ref].append(line(Found(source, personal=personal)))
+        return {"mentioning": found}
+
+
 class Mention(ArtifactsHandler):
     """Keep the mentions links of texts in step with their [[links]] (their module only)."""
 
@@ -260,4 +301,4 @@ class Mention(ArtifactsHandler):
         return {"added": added, "removed": removed}
 
 
-HANDLERS = (Mentioned, Mention)
+HANDLERS = (Mentioned, Mentioning, Mention)
