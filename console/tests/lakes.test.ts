@@ -494,15 +494,18 @@ describe('the columns', () => {
     await end()
     expect(page.text).toContain('from version 0. The table is at version 1 now.')
   })
-  it('say that a summary is older than a version of the same number, which comes again after a restore', async () => {
+  it.each([
+    ['written since', () => new Date().toISOString()],
+    ['of a backup, and so written before', () => '2026-01-01T00:00:00+00:00'],
+  ])('say that a summary is of other rows than a version of the same number that is %s', async (_, at) => {
     const { more, end } = jobs(ORDERS.table, 'summary', said.summary)
     const page = await show(ORDERS, more)
     await page.press('Alt+S')
     await end()
     expect(page.text).toContain('from version 1. Shown here only')
-    page.answers[pathOf(ORDERS.table)] = { ...ORDERS, mark: 'another', at: new Date().toISOString() }
+    page.answers[pathOf(ORDERS.table)] = { ...ORDERS, mark: 'another', at: at() }
     await later(10_000)
-    expect(page.text).toContain('from version 1. The table was written since.')
+    expect(page.text).toContain('from version 1. The table has other rows now.')
   })
   it('say why a summary did not start, was cancelled, failed, or is not known any more', async () => {
     let page = await show(ORDERS, { [`POST ${pathOf(ORDERS.table)}/job/summary`]: refused(409, 'NO_RUNTIME', 'no runtime can be made', 'Install uv.') })
@@ -599,13 +602,16 @@ describe('the contract', () => {
     expect(rowsOf(page, 'Rules')[2]).toBe('3row_countat most 2 rowswarn–')
     expect(page.text).toContain('was of an earlier version or of other rules')
   })
-  it('nor once its version was written again, as after a restore of the level', async () => {
+  it.each([
+    ['written again', () => new Date().toISOString()],
+    ['a backup’s', () => '2026-01-01T00:00:00+00:00'],
+  ])('nor once its version is %s, as after a restore of the level', async (_, at) => {
     const { more, end } = jobs(CHECKED.table, 'check', { ...said.checked, version: 0 })
     const page = await show(CHECKED, more, '?tab=contract')
     await page.press('Alt+K')
     await end()
     expect(rowsOf(page, 'Rules')[2]).toContain('1 violation')
-    page.answers[pathOf(CHECKED.table)] = { ...CHECKED, mark: 'another', at: new Date().toISOString() }
+    page.answers[pathOf(CHECKED.table)] = { ...CHECKED, mark: 'another', at: at() }
     await later(10_000)
     expect(rowsOf(page, 'Rules')[2]).toBe('3row_countat most 2 rowswarn–')
     expect(page.text).toContain('was of an earlier version or of other rules')

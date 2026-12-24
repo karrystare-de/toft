@@ -11,11 +11,14 @@ import type { Begun } from '../search/form'
 import type { Answer } from './shapes'
 
 export type Job = 'summary' | 'check'
-/** `of`: what it was started on (a contract at a version), to tell a result that is older. */
-interface Started { id: string; of: string; at: string }
-/** Whether a table whose version is of `at` was written after the job was started. The version's
- * number does not tell: after a restore of the level, the same ones come again. */
-export const writtenSince = (job: Started | undefined, at: string | null): boolean => !!job && !!at && Date.parse(at) > Date.parse(job.at)
+/** `of`: what it was started on (a contract at a version), and `written`: when the version that the
+ * page showed was made, to tell a result that is of something else. */
+interface Started { id: string; of: string; written: string | null; at: string }
+/** Whether a version made at `written` is another than the job read, though it has the same number:
+ * after a restore of the level, numbers come again. The one it read was made before the job was
+ * started, and not before the one that the page showed then. */
+export const isAnother = (job: Started | undefined, written: string | null): boolean => !!job && !!written
+  && (Date.parse(written) > Date.parse(job.at) || (!!job.written && Date.parse(written) < Date.parse(job.written)))
 const started = shallowReactive(new Map<string, Started>())
 /** For a test: a page that starts anew has started none. */
 export const forgetJobs = (): void => started.clear()
@@ -43,7 +46,7 @@ export function useJob(level: () => string, table: () => string, job: Job) {
     refused.value = why
   })
 
-  async function start(of: string): Promise<void> {
+  async function start(of: string, written: string | null): Promise<void> {
     if (running.value || cannot.value) return
     const [there, name, mine] = [level(), table(), key()]
     starting.value = true
@@ -52,7 +55,7 @@ export function useJob(level: () => string, table: () => string, job: Job) {
       const { started: id } = await post<Begun>(inLevel(there, 'lakes', 'table', name, 'job', job), { once: crypto.randomUUID() })
       if (!id) return
       now.value = null
-      started.set(mine, { id, of, at: new Date().toISOString() })
+      started.set(mine, { id, of, written, at: new Date().toISOString() })
     } catch (error) {
       refused.value = failureOf(error)
     } finally {

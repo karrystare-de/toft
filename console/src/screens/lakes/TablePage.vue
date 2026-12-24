@@ -91,7 +91,7 @@ watch(tab, () => {
 
 /** Check the contract where the job, its log and what it finds show. */
 function checkNow(): void {
-  void check.start(table.value?.contract.checked_as ?? '')
+  void check.start(table.value?.contract.checked_as ?? '', table.value?.at ?? null)
   void pick({ tab: 'contract' })
 }
 

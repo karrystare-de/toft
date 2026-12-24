@@ -17,7 +17,7 @@ import CallBox from '../search/CallBox.vue'
 import type { Started } from '../search/form'
 import { setContract } from './contract'
 import JobCard from './JobCard.vue'
-import { type OneJob, writtenSince } from './jobs'
+import { type OneJob, isAnother } from './jobs'
 import type { Table, Verdict } from './shapes'
 import { bare, many, number } from './words'
 
@@ -83,7 +83,7 @@ const why = computed(() => props.fixed ?? making.value)
 // -- the check of it ---------------------------------------------------------------------------
 
 /** What the last check found, when it was of these rules at this version. */
-const isOfThis = computed(() => kept.value?.of === contract.value.checked_as && !writtenSince(kept.value, props.table.at))
+const isOfThis = computed(() => kept.value?.of === contract.value.checked_as && !isAnother(kept.value, props.table.at))
 const verdicts = computed(() => (now.value?.ended && isOfThis.value ? now.value.verdicts : null))
 const older = computed(() => !!now.value?.verdicts && !verdicts.value)
 const verdictOf = (place: number): Verdict | undefined => verdicts.value?.find((one) => one.place === place)
@@ -96,7 +96,7 @@ const cannotCheck = computed(() => {
 })
 const checkButton = useTemplateRef('checkButton')
 followLost(running, () => checkButton.value)
-const check = () => start(contract.value.checked_as ?? '')
+const check = () => start(contract.value.checked_as ?? '', props.table.at)
 const whole = (sample: Verdict['sample']) => async (row: number, column: number): Promise<string> => {
   const cell = sample.rows[row]?.[column]
   if (cell == null) throw new Failure({ code: 'NO_CELL', message: 'the page has no such cell' } satisfies Issue)
