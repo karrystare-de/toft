@@ -37,7 +37,7 @@ class RowsCall:
     n: int = 0
 
 
-def read_call(text: object, place: str, names: Collection[str] | None = None) -> RowsCall:
+def rows_call(text: object, place: str, names: Collection[str] | None = None) -> RowsCall:
     """The call that `text`, the entry at `place`, is: of one of `names`, or of any function there
     is. The expression in it is not read here."""
     with expression_at(place):

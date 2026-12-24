@@ -24,7 +24,7 @@ from toft.core.params import Params
 from toft.core.params import parse as parse_params
 from toft_pipeline._common import entries, expression_at, place_of
 from toft_pipeline.ops import OPS, Made, Op, OpKind
-from toft_pipeline.over_rows import read_call
+from toft_pipeline.over_rows import rows_call
 from toft_pipeline.sql_names import variables, words
 
 if TYPE_CHECKING:
@@ -62,7 +62,7 @@ def expressions(op: Op, args: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
         yield from _texts(name, args.get(name))
     for name in op.calls:
         for place, text in _texts(name, args.get(name)):
-            of = read_call(text, place).of
+            of = rows_call(text, place).of
             if of is not None:
                 yield place, of
 

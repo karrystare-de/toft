@@ -15,7 +15,7 @@ from toft.core.params import Params
 from toft.core.sql import VALUE_NOT_TAKEN, ident, item_of, literal
 from toft_pipeline._common import bad_args, expression_at, place_of
 from toft_pipeline.ops import Columns, Input
-from toft_pipeline.over_rows import read_call
+from toft_pipeline.over_rows import rows_call
 from toft_pipeline.steps.aggregates import OverRows, grouped
 from toft_pipeline.steps.shared import (
     Parts,
@@ -84,7 +84,7 @@ class GroupByArgs(Params):
         refuse_names("agg", self.agg)
         for n, (name, text) in enumerate(self.agg.items(), 1):
             where = place_of("agg", n, name)
-            read_call(text, where, AGGREGATES)
+            rows_call(text, where, AGGREGATES)
             refuse_clash(where, name, self.keys, "Give it another name: that one is a key's.")
         self._refuse_sets()
 
@@ -156,7 +156,7 @@ def _group_by(
     made = {}
     for n, (name, text) in enumerate(args.agg.items(), 1):
         where = place_of("agg", n, name)
-        made[name] = work.aggregate(read_call(text, where), grouped, where)
+        made[name] = work.aggregate(rows_call(text, where), grouped, where)
     named = [f"_all.{key} AS {ident(name)}" for name, key in keys.items()]
     named += [f"{made[name]} AS {ident(name)}" for name in sorted(made)]
     listed, order = [*keys.values(), *work.pieces], [f"_all.{k} NULLS LAST" for k in keys.values()]
@@ -215,7 +215,7 @@ class PivotArgs(Params):
     def __post_init__(self) -> None:
         if not self.values:
             raise bad_args("`values` has no entry", 'Give each value, such as values=["north"].')
-        read_call(self.agg, "`agg`", AGGREGATES)
+        rows_call(self.agg, "`agg`", AGGREGATES)
         seen: dict[tuple[type, _Value | None], int] = {}
         for n, (where, _, value) in enumerate(self.columns, 1):
             refuse_odd_number(where, value)
@@ -247,7 +247,7 @@ def _name(value: _Value) -> str:
 
 def _beside(args: PivotArgs, known: Iterable[str]) -> list[str]:
     """The columns that say which row of the result a row goes to."""
-    call = read_call(args.agg, "`agg`")
+    call = rows_call(args.agg, "`agg`")
     with expression_at("`agg`"):
         taken = () if call.of is None else parse(call.of, lookups=True).columns
     return [name for name in known if name != args.on and name not in taken]
@@ -278,7 +278,7 @@ def _pivot(
     (rows,) = inputs
     work = OverRows(rows, kinds)
     keys = {name: work.key(name) for name in _beside(args, rows.columns)}
-    on, call = work.key(args.on), read_call(args.agg, "`agg`")
+    on, call = work.key(args.on), rows_call(args.agg, "`agg`")
     made = work.aggregate(call, grouped, "`agg`")
     every = ", ".join(dict.fromkeys([*keys.values(), on]))
     groups = (

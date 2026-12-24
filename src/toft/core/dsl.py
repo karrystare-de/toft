@@ -507,7 +507,10 @@ class OuterCall:
     args: tuple[str, ...]
 
 
-_ONE_CALL = "Write one call and nothing around it, such as sum(price * qty)."
+_ONE_CALL = (
+    "Write one call and nothing around it, such as sum(price * qty). Calculate with what it gives "
+    "in a step after this one."
+)
 _BLANK = frozenset(
     {tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT, tokenize.INDENT, tokenize.DEDENT}
     | {tokenize.ENDMARKER}

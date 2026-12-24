@@ -18,7 +18,7 @@ from toft.core.params import Params
 from toft.core.sql import NUMBER_OVERFLOW, ident, literal
 from toft_pipeline._common import bad_args, place_of
 from toft_pipeline.ops import Columns, Input
-from toft_pipeline.over_rows import RowsCall, read_call
+from toft_pipeline.over_rows import RowsCall, rows_call
 from toft_pipeline.steps.aggregates import ROW, OverRows, along, as_double, unscaled
 from toft_pipeline.steps.shared import (
     SAME_CASE,
@@ -143,7 +143,7 @@ class WindowArgs(Params):
         refuse_list("outputs", self.outputs, 'outputs={"n": "row_number()"}')
         refuse_names("outputs", self.outputs)
         for n, (name, text) in enumerate(self.outputs.items(), 1):
-            read_call(text, place_of("outputs", n, name), (*WINDOW_FUNCTIONS, *AGGREGATES))
+            rows_call(text, place_of("outputs", n, name), (*WINDOW_FUNCTIONS, *AGGREGATES))
         _refuse_per(self.per)
 
     @property
@@ -168,7 +168,7 @@ def _window(
     groups, new = _Groups(work, args.per, args.order), {}
     for n, (name, text) in enumerate(args.outputs.items(), 1):
         where = place_of("outputs", n, name)
-        new[name] = _output(work, groups, read_call(text, where), where)
+        new[name] = _output(work, groups, rows_call(text, where), where)
     return _added(work, dict(sorted(new.items())))
 
 
