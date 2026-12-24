@@ -31,6 +31,12 @@ def test_every_other_type_still_has_a_name_once(s):
     assert held in e.hint
 
 
+def test_none_of_the_type_is_the_one_to_give_for_a_name(s):
+    e = err(as_(s, "maker", "artifacts.ensure", type="entry", name="weekly look"), "INVALID_PARAMS")
+    assert "artifacts.register" in e.hint
+    assert ok(s.dispatch("artifacts.find", type="entry"))["artifacts"] == []
+
+
 def test_a_name_several_have_names_none_of_them(s):
     first, second = reg(s, "weekly look", "entry"), reg(s, "weekly look", "entry")
     for asked in ({"type": "entry", "name": "weekly look"}, {"id": "weekly look"}):

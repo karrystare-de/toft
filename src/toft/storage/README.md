@@ -106,7 +106,7 @@ query's SQL): from a tenant it reads its own scope of personal's as `personal:<s
 to write. Any other scope named with the prefix, or asked for by another module or by you, is
 `INVALID_NAME`: you read personal's scopes through `s.personal`. No job of a tenant takes a
 path of personal's, not one of that module's either: the plan is refused
-(`PERSONAL_NOT_COPIED`).
+(`PERSONAL_NOT_COPIED`), and the hint has the Python that copies a file from there.
 
 `OutsidePath` is the one other kind of path a handler takes: a path outside `TOFT_HOME`,
 for the few operations that bring files in or send them out (see the core README, Paths).
@@ -285,7 +285,9 @@ once a second, then `copied 3.4 GiB`; never in a report or a log.
 - across disks it copies, reading every file again to compare its SHA-256
   (`MOVE_VERIFY_FAILED`) and the source's size and change time and the folder's listing
   (`SOURCE_CHANGED`) before the original goes. Either leaves the original untouched and
-  nothing in the scope. A file moved this way reports its `sha256`;
+  nothing in the scope. An original saved in the last ten minutes is read once more right before
+  it goes, as its time alone can't tell a second save right after. One that `--if-exists skip`
+  did not put in the scope stays. A file moved this way reports its `sha256`;
 - an original that can't go (in use, read-only) makes the call PARTIAL with `ORIGINAL_KEPT`,
   naming where it still is (home as `~`): the copy in the scope is complete and verified.
 

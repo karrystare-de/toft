@@ -40,11 +40,15 @@ def test_echo_registers_and_every_operation_runs_in_a_runtime():
         "echo.stage",
         "echo.stdin",
         "echo.token",
+        "echo.trip",
+        "echo.trip_ended",
         "echo.wait",
     ]
     for name, h in handlers.items():
-        # the vault's connector check runs in main, beside the vault; the rest in a runtime
-        runs_in = "main" if name == "echo.connector_schema" else "runtime"
+        # the vault's connector check runs in main, beside the vault, a trip's plan says that it
+        # is a job, and what is told of its end is main's; the rest runs in a runtime
+        in_main = ("echo.connector_schema", "echo.trip", "echo.trip_ended")
+        runs_in = "main" if name in in_main else "runtime"
         assert (h.module, h.runs_in) == ("echo", runs_in)
         assert h.__doc__.splitlines()[0].endswith(".")  # a whole sentence of help
     assert list(spec.connector_configs) == ["echo"]  # the platform tests put profiles on

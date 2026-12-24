@@ -48,6 +48,19 @@ class WaitParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class TripParams(WaitParams):
+    dies: bool = field(default=False, metadata={"help": "End its worker half way."})
+    dry_run: bool = field(default=False, metadata={"help": "Register nothing."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class TripEndedParams(Params):
+    run: str = field(metadata={"help": "The trip's run."})
+    status: str = field(metadata={"help": "How it stands."})
+    name: str | None = field(default=None, metadata={"help": "The trip's name."})
+
+
+@dataclass(frozen=True, kw_only=True)
 class StageParams(DownloadInto):
     text: str = field(default="", metadata={"help": "What the file holds."})
     level: Classification = field(

@@ -19,7 +19,7 @@ from toft.artifacts.base import (
     owned,
     writer,
 )
-from toft.artifacts.catalog import MAIN, ArtifactRow, Filter, Stage, now
+from toft.artifacts.catalog import MAIN, ArtifactCatalog, ArtifactRow, Filter, Stage, now
 from toft.artifacts.levels import Levels
 from toft.artifacts.reads import Read
 from toft.core.classification import Classification
@@ -147,14 +147,18 @@ class Register(ArtifactsHandler):
         cat = self.catalog(levels)
         if p.id and (there := cat.artifact(p.id)) is not None:
             owned(there, r.caller)  # registering again is nothing new for its owner
-            return {"id": there.id, "type": there.type, "note": "already registered"}
+            return _already(there)
         try:
             cat.add(row)
         except HandlerError as exc:
             if exc.code != "CATALOG_DUPLICATE":
                 raise
-            raise exists_error(cat, row.type, row.name) from None
-        return {"id": row.id, "type": row.type, "name": row.name}
+            return self.taken(cat, row)
+        return {"id": row.id, "type": row.type, "name": row.name, "created": True}
+
+    def taken(self, cat: ArtifactCatalog, row: ArtifactRow) -> Report:
+        """An active artifact has the name."""
+        raise exists_error(cat, row.type, row.name) from None
 
     def spec_of(self, module: str, type_: str) -> ModuleSpec:
         """The calling module's own spec, once it says that `type_` is one of its types."""
@@ -180,6 +184,34 @@ class Register(ArtifactsHandler):
                 "Pass main, or a project scope's name (toft storage list --kind project).",
             )
         return str(scope["id"])
+
+
+class Ensure(Register):
+    """Register an artifact, or give the module's active one that has the name (modules only).
+    `created` in the report says which."""
+
+    name = "artifacts.ensure"
+
+    def spec_of(self, module: str, type_: str) -> ModuleSpec:
+        spec = super().spec_of(module, type_)
+        if type_ in spec.shared_names:
+            raise fields.invalid(
+                f"artifacts of type {type_} may share a name, so none is the one to give",
+                "Register each with artifacts.register.",
+            )
+        return spec
+
+    def taken(self, cat: ArtifactCatalog, row: ArtifactRow) -> Report:
+        there = cat.active_named(row.type, row.name_key)
+        if there is None:  # archived meanwhile
+            return super().taken(cat, row)
+        owned(there, row.module)
+        return _already(there)
+
+
+def _already(there: ArtifactRow) -> Report:
+    note = "already registered"
+    return {"id": there.id, "type": there.type, "created": False, "note": note}
 
 
 class Update(ArtifactsHandler):
@@ -315,4 +347,4 @@ class SetClassification(ArtifactsHandler):
         return {"id": row.id, "classification": p.level}
 
 
-HANDLERS = (Register, Update, Touch, Rename, Marks, Remove, SetClassification)
+HANDLERS = (Register, Ensure, Update, Touch, Rename, Marks, Remove, SetClassification)

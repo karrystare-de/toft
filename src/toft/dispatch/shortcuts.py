@@ -57,7 +57,8 @@ class RemoteFile:
     operation's own params naming the file (`source`; never its target), what the file is
     kept as in the call's temp scope (`name`: the remote file's own, made safe here; its
     extension says the format when `options.format` does not) and how it is read
-    (`options`: the call's own params)."""
+    (`options`: the call's own params). A call that shares its rows as a file (`to_parquet`) keeps
+    the download under that file's name too, `s1.response.csv`."""
 
     download: str
     source: Mapping[str, Any] = field(repr=False)  # what was asked for: it can hold a value
@@ -110,7 +111,10 @@ class Calls:
         return got, context.dispatch(self.read, **self.read_params())
 
     def _kept_as(self) -> str:
-        return _SPECIAL.sub("_", safe_name(self.file.name))
+        name, shared = self.file.name, self.limits.get("to_parquet")
+        if shared is not None:  # its caller may make several such calls in the one temp scope
+            name = f"{shared.removesuffix('.parquet')}.{safe_name(name)}"
+        return _SPECIAL.sub("_", safe_name(name))
 
 
 def _needs_files(download: str) -> HandlerError:

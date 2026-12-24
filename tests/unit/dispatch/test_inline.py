@@ -7,6 +7,7 @@ The vault, storage and artifacts are toft's own; the vault keeps its secrets in 
 from __future__ import annotations
 
 import dataclasses
+import json
 import sqlite3
 import sys
 from collections.abc import Callable, Iterator
@@ -878,6 +879,7 @@ class Tampering(InlineExecutor):
     twice, or in another call."""
 
     how = "widen"
+    said = ""
     last: ClassVar[tuple[Ticket, RuntimeResult] | None] = None  # main's ticket, its result
 
     def _run(self, call: RuntimeCall, temp: Temp) -> Outcome:
@@ -913,6 +915,7 @@ class Tampering(InlineExecutor):
             "not text": {"operation": 3},
             "other result": {"result": {"run_id": "R-OTHER"}},
             "no time": {"started_at": "yesterday"},
+            "no name": {"params": {"profile": "prod", self.said: 1}},
         }.get(self.how)
         if changes is None:
             return result
@@ -988,6 +991,17 @@ def test_a_run_the_runtime_sent_malformed_is_not_recorded_and_says_why(tampered,
 
 
 # -- secrets --------------------------------------------------------------------------------
+
+
+def test_what_a_runtime_calls_a_param_is_kept_only_if_the_operation_has_one(
+    tampered, monkeypatch, marker
+):
+    """The names of an operation's own params are never scrubbed; main goes by its own list."""
+    monkeypatch.setattr(Tampering, "how", "no name")
+    monkeypatch.setattr(Tampering, "said", marker)
+    tampered.dispatch("sink.spill", profile="prod").raise_for_error()
+    (child,) = runs("sink.blurt")
+    assert json.loads(child["params_json"]) == {"profile": "prod", "<redacted>": 1}
 
 
 def test_no_part_of_the_envelope_holds_a_secret_the_job_read(tampered, marker):

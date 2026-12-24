@@ -9,6 +9,7 @@ import hashlib
 import os
 import sys
 import threading
+import time
 import tracemalloc
 import zipfile
 from pathlib import Path
@@ -17,7 +18,7 @@ import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.files import NAMES_FOLD_CASE
-from toft_files import listing
+from toft_files import listing, packing
 from toft_files.configs import FilesConfig
 from toft_files.listing import PACK_HINT
 
@@ -633,6 +634,45 @@ def test_a_file_rewritten_in_place_as_it_is_packed_is_refused(s, work, monkeypat
         if still_open:
             os.close(writing[0])
     assert len(writing) == 1 and e.message == "in/a.csv changed while it was packed"
+
+
+@pytest.mark.parametrize("ago_s", [0, 3600])
+def test_a_file_written_to_within_a_tick_of_the_clock_is_never_packed_torn(
+    s, work, monkeypatch, ago_s
+):
+    """Saved, opened by pack, and saved again halfway through: the disk's clock had not moved on,
+    so its time is the same. Only a file that was saved just before is read once more."""
+    old, new = (os.urandom(packing.CHUNK) * 2 for _ in range(2))
+    path = put(s, "in/a.bin", old)
+    then = time.time_ns() - ago_s * 1_000_000_000
+    os.utime(path, ns=(then, then))
+    real_open, real_read, real_crc = zipfile.ZipFile.open, packing._read, packing._crc
+    copying, again = [], []
+
+    def open_(archive, *args, **kwargs):  # what is read from now on goes into the zip
+        copying.append(True)
+        return real_open(archive, *args, **kwargs)
+
+    def read(source, *args):
+        chunk = real_read(source, *args)
+        if copying and not ago_s:
+            copying.clear()
+            path.write_bytes(new)
+            os.utime(path, ns=(then, then))
+        return chunk
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", open_)
+    monkeypatch.setattr(packing, "_read", read)
+    monkeypatch.setattr(packing, "_crc", lambda *args: again.append(True) or real_crc(*args))
+    if ago_s and os.name != "nt":  # when a file changed last can't be set: so the clock is
+        clock = time.time_ns
+        monkeypatch.setattr(time, "time_ns", lambda: clock() + ago_s * 1_000_000_000)
+    if ago_s:
+        ok(pack(s, "in", "a.bin"))
+        assert not again
+    else:
+        e = refused(s, pack(s, "in", "a.bin"), "FILE_CHANGED", work)
+        assert again and e.message == "in/a.bin changed while it was packed"
 
 
 def test_a_file_gone_once_it_was_walked_is_said(s, work, monkeypatch):

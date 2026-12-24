@@ -23,22 +23,26 @@ RUNTIME_RESULT_SCHEMA_VERSION = 1
 class Effect(WireContract):
     """A main-side write the job asks main to run once it finishes: its `call`, as the call's
     module (main owns the catalogs). `value_file` names the Arrow file in the job's temp scope
-    that holds the write's value, if it has one. Main runs only the effects the ticket
-    granted. Its bytes are the call's fields with `value_file` beside them."""
+    that holds the write's value, if it has one. `grant` is the place of the ticket's `deferred`
+    grant it is under: the call's params are scrubbed on the way, and main has those it planned
+    there. Main runs only the effects the ticket granted. Its bytes are the call's fields with
+    `value_file` and `grant` beside them."""
 
     WHERE: ClassVar[str] = "effect"
 
     call: Call
     value_file: str | None = None
+    grant: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {**self.call.to_dict(), "value_file": self.value_file}
+        return {**self.call.to_dict(), "value_file": self.value_file, "grant": self.grant}
 
     @classmethod
     def from_dict(cls, data: Any, where: str = WHERE) -> Effect:
         return cls(
             Call.from_dict(data, where),
             field_of(data, "value_file", str | None, where, None),
+            field_of(data, "grant", int | None, where, None),
         )
 
 

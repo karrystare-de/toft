@@ -1,6 +1,7 @@
 """The ops a pipeline's steps may be. Importing the package registers them, each group from a
 module of its own:
 
+- `sources`: `file`, `source`, `api`
 - `lakes`: `lake`, `write`
 - `columns`: `select`, `drop`, `rename`, `reorder`, `map`, `add`, `cast`
 - `cleaning`: `trim`, `blank_to_null`, `fill_null`, `standardize_case`, `dedupe`, `drop_empty_rows`
@@ -24,6 +25,15 @@ Light: no driver."""
 
 from __future__ import annotations
 
-from toft_pipeline.steps import checks, cleaning, columns, joining, lakes, query, rows
+from toft_pipeline.steps import (
+    checks,
+    cleaning,
+    columns,
+    joining,
+    lakes,
+    query,
+    rows,
+    sources,
+)
 
-__all__ = ["checks", "cleaning", "columns", "joining", "lakes", "query", "rows"]
+__all__ = ["checks", "cleaning", "columns", "joining", "lakes", "query", "rows", "sources"]

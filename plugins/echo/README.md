@@ -31,6 +31,8 @@ Plugin `toft-echo` (import `toft_echo`), module `echo`.
 | `echo.stage` | runtime | S1 | Stage a file, then ask main to move it into a scope (a fixture for jobs' files). |
 | `echo.stdin` | runtime | S0 | Report what input() and sys.stdin.read() give (a fixture for the worker's stdin). |
 | `echo.token` | runtime | S0 | Report the length of a token, never the token (a fixture for secret params). |
+| `echo.trip` | main | S1 | Plan a call in main that is a job (a fixture for jobs whose end is told). |
+| `echo.trip_ended` | main | S0 | Register what a trip's end is told as an echo artifact: `<name>.<status>`. |
 | `echo.wait` | runtime | S1 | Wait a while, then register an echo artifact (a fixture for jobs). |
 
 ## Tests

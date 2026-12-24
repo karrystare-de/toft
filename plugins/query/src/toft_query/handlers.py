@@ -21,12 +21,11 @@ from toft.core.diff import TextDiff, text_diff
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import LevelName, from_tenant
 from toft.core.search import INDEX_STALE, check_limit, search_words
-from toft.core.sql_text import bind_names
+from toft.core.sql_text import bind_names, match_binds, refuse_other_platform
 from toft.dispatch import Handler, HandOff, Outcome, Planner, Request, Returns
 from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
 from toft.dispatch.handler import raised_or_errors
 from toft.dispatch.named import ranges
-from toft_query.binds import matched
 from toft_query.catalog import INDEX, RevisionRow
 from toft_query.configs import QueriesConfig
 from toft_query.listing import LINE, found, levels
@@ -325,7 +324,9 @@ class QueryFetch(QueryHandler):
     def db_params(cls, p: FetchParams, name: str, engine: str, sql: str) -> dict[str, Any]:
         """The params of db's verb that run `sql`, the query's: its binds are given and no
         other, and the verb's own options are given on."""
-        binds = matched(bind_names(sql, engine), p.binds, engine=engine, query=name)
+        binds = match_binds(
+            bind_names(sql, engine), p.binds, platform=engine, of=f"the query `{name}`"
+        )
         options = {option: getattr(p, option) for option, *_ in cls.verb.own_fields()}
         return {"profile": p.profile, "sql": sql, "binds": binds, **options}
 
@@ -417,20 +418,6 @@ class QueryFetchMany(QueryFetch):
         at, params = self.call(request)
         call = HandOff(self.operation, params, own)
         return Outcome(report=self.source(at), value=call)
-
-
-def refuse_other_platform(query: str, engine: str, profile: str, platform: str) -> None:
-    """ENGINE_MISMATCH: SQL written for one platform, sent to another, gives its driver's errors
-    at best."""
-    if platform != engine:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "ENGINE_MISMATCH",
-            f"the query `{query}` is written for {engine}, and the profile `{profile}` is on "
-            f"{platform}",
-            f"Run it with a profile on {engine} (toft vault list), or save its text for "
-            f"{platform} under another name.",
-        )
 
 
 def own(issue: Issue) -> Issue:

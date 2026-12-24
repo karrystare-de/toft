@@ -8,7 +8,7 @@ a source step runs as one job; one without still runs in main.
 **Blocked by:** 36 Showing, writing and packing files, 71 db: `fetch_*` and `download`, 72 The query
 plugin, 74 The httpapi plugin, 85 Pipeline: handlers, run plan and CLI
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Design:** "Step catalogue", "The pipeline document", "Locality (decided by the owner)",
 "Classification, sources and limits", "Running a pipeline: `pipeline.run`"
@@ -17,23 +17,23 @@ plugin, 74 The httpapi plugin, 85 Pipeline: handlers, run plan and CLI
 
 ## Acceptance criteria
 
-- [ ] Sources: `file(scope, path, format)` plans `child files.fetch_all` with `path` split into
+- [x] Sources: `file(scope, path, format)` plans `child files.fetch_all` with `path` split into
       `dir` and `name`, so a path that leaves its scope is refused (`PATH_OUTSIDE_SCOPE`);
       `source(profile, query | saved_query, binds)` plans the profile and `child
       db.fetch_all`; `api(profile, ...)` plans the profile and `child httpapi.fetch_all`.
       Binds are saved constants or scalar `p.run` overrides only.
-- [ ] `pipeline.save` pins each saved query: a child `query.show(name)` gives its current
+- [x] `pipeline.save` pins each saved query: a child `query.show(name)` gives its current
       revision, stored in the step as `saved_query` and `rev`, and the plan reads the SQL with
       `ask query.text(name, rev=<pinned rev>)`. A query changed after the save doesn't change
       the rerun; a draft's dry run reads the current revision.
-- [ ] A pinned revision that is gone fails the plan with `QUERY_NOT_FOUND`; the hint names the
+- [x] A pinned revision that is gone fails the plan with `QUERY_NOT_FOUND`; the hint names the
       pipeline, the step and the revision, and says to save the pipeline again.
-- [ ] A truncated source fails the run with `SOURCE_TRUNCATED` unless its step sets
+- [x] A truncated source fails the run with `SOURCE_TRUNCATED` unless its step sets
       `max_rows`; a dry run's own sampling cap is exempt.
-- [ ] A pipeline with a `source`, `api` or `file` step is planned as one runtime call (one
+- [x] A pipeline with a `source`, `api` or `file` step is planned as one runtime call (one
       job, one ticket, its writes planned children in the same runtime); one without such a
       step still runs in main.
-- [ ] The plugin's README lists the sources with an example each, and this ticket's status in
+- [x] The plugin's README lists the sources with an example each, and this ticket's status in
       the plan is updated.
 
 ## Comments

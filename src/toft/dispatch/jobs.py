@@ -16,7 +16,9 @@ started them). A job is a one-shot runtime call; a cursor is never one.
   (`begin`). A session that finds it still there, main and worker gone, knows that nothing of
   the job ran (`never_began`): main died in between.
 - `stop`: written by `toft runs cancel` to tell the worker to stop (`ask_to_stop`); the worker
-  watches for it (`stop_asked`), and is ended anyway once the cancel's wait is over.
+  watches for it (`stop_asked`), and is ended anyway once the cancel's wait is over. A main
+  that Ctrl-C stops writes it too, for a call whose end an operation is told of.
+- `progress.json`: how far the job got, as it says itself (`toft.dispatch.progress`).
 
 Each name is a plain file in the temp scope, reached through a `ScopedPath`.
 
@@ -49,13 +51,16 @@ from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch.apply import Progress, apply_result
 from toft.dispatch.dispatcher import FinishedJob
+from toft.dispatch.executor import RuntimeCall
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Placement
+from toft.dispatch.progress import read_progress
 from toft.dispatch.runlog import Capture, RunLog
 from toft.dispatch.values import temp_scope
-from toft.dispatch.wire import fields_from_json
+from toft.dispatch.wire import fields_from_json, to_json
 
 GRANTS_VERSION = 1
 LOG_CHUNK = 64 * 1024  # how much of a job's log a session reads at a time
+STOP_WAIT_S = 5.0  # how long a worker that was told to stop has for it, before it is ended
 LOG_FILE = "worker.log"
 RESULT_FILE = "result.json"
 STOP_FILE = "stop"
@@ -208,6 +213,7 @@ class JobReport:
     status: str
     started_at: str
     ended_at: str | None
+    let_go: bool  # its main lives, and left what is still to be told of its end
 
     def to_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
@@ -221,34 +227,49 @@ class JobReport:
         """Where it ran, as run history keeps it for a live job's run."""
         return Placement(runtime=self.runtime, installed=self.installed, ticket_id=self.ticket_id)
 
+    @property
+    def at_end(self) -> Mapping[str, Any] | None:
+        """What the operation the job's own ends with is told beside its run and its status;
+        None when it is told of nothing (no such operation, or a dry run)."""
+        return json.loads(self.grants).get("at_end")
+
 
 @dataclass(frozen=True)
 class JobGrants:
     """What a job's grant record keeps of its ticket: `text`, JSON (the caller, when the call
-    was planned, its deferred writes), and whether the job `ends_with_main`: a deferred write
-    it may ask for holds a secret, so the record keeps none of them."""
+    was planned, its deferred writes, what its end is told with), and whether the job
+    `ends_with_main`: a deferred write it may ask for holds a secret, so the record keeps none
+    of them."""
 
     text: str
     ends_with_main: bool
 
 
-def grants_for(context: HandlerContext, ticket: Ticket, params: Params) -> JobGrants:
+def grants_for(context: HandlerContext, ticket: Ticket, call: RuntimeCall) -> JobGrants:
     """`job_grants` for a call `context`'s Dispatcher plans."""
-    return job_grants(ticket, params, context.dispatcher.handler_for)
+    at_end = call.ending.params if call.ending is not None else None
+    return job_grants(ticket, call.request.params, context.dispatcher.handler_for, at_end)
 
 
 def job_grants(
-    ticket: Ticket, params: Params, handler_for: Callable[[str], type[Handler]]
+    ticket: Ticket,
+    params: Params,
+    handler_for: Callable[[str], type[Handler]],
+    at_end: Mapping[str, Any] | None = None,
 ) -> JobGrants:
     """The grant record's grants for `ticket`, whose call has `params` (`handler_for`: the
-    Dispatcher's, which names each deferred write's handler)."""
+    Dispatcher's, which names each deferred write's handler; `at_end`: `Ending.params`)."""
     scrubber = Scrubber(_secrets(ticket, params))
     tied = any(_holds_secret(handler_for, g.call, scrubber) for g in ticket.deferred)
+    told = None if at_end is None else to_json(at_end, "what a job's end is told with")
+    if told is not None and _says_a_secret(told, scrubber):
+        told = {}  # it is told of the run and its status alone, as an interrupted one is
     grants = {
         "schema_version": GRANTS_VERSION,
         "caller": ticket.caller,
         "planned_at": ticket.planned_at.isoformat(),
         "deferred": [] if tied else [g.to_dict() for g in ticket.deferred],
+        "at_end": told,
     }
     return JobGrants(json.dumps(grants, sort_keys=True), tied)
 
@@ -280,18 +301,21 @@ def finish_job(
     kept: RuntimeResult | None,
     missing: HandlerError,
     progress: Progress | None = None,
-) -> ExecutionResult:
+) -> tuple[ExecutionResult, bool]:
     """Finish the run of `job` (its grant record), whose main is gone, with the result its
     worker `kept` (None: the run fails with `missing`): applied as `apply_result` applies a
     live one, held against the grant record, with the worker's whole log as its run log and
     where it ran (`JobReport.placement`) in its history. `progress`: how far sessions that
-    died finishing it got."""
+    died finishing it got. Beside the result: whether all that keeps its end was told
+    (`Dispatcher.finish_job`)."""
     finishing = FinishedJob(
         run_id=job.run_id,
         operation=job.operation,
         started=_moment(job.started_at),
         log=log_chunks(job.temp_folder),
         placement=job.placement,
+        at_end=job.at_end,
+        progress=read_progress(job.temp_folder) if kept is None else None,
     )
 
     def apply() -> Outcome:
@@ -309,8 +333,7 @@ def _holds_secret(
     """Whether a deferred write's params hold a secret: a value the call met as one, or a
     field its operation keeps secret, not left empty. One whose params can't be read counts
     as one too."""
-    text = json.dumps(call.to_dict(), sort_keys=True, default=str)
-    if scrubber.scrub(text) != text:
+    if _says_a_secret(call.to_dict(), scrubber):
         return True
     try:
         cls = handler_for(call.operation)
@@ -319,6 +342,11 @@ def _holds_secret(
     except HandlerError:
         return True
     return any(secret_values(params))
+
+
+def _says_a_secret(value: Mapping[str, Any], scrubber: Scrubber) -> bool:
+    text = json.dumps(value, sort_keys=True, default=str)
+    return scrubber.scrub(text) != text
 
 
 def _secrets(ticket: Ticket, params: Params) -> set[str]:
