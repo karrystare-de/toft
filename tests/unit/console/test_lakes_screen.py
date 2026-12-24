@@ -21,7 +21,7 @@ from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
 from toft.testing import inline_session, ok
 
-from .conftest import Browser, failed, over_own_sessions, result, until
+from .conftest import Browser, failed, kept_under, over_own_sessions, result, until
 
 ACME = "/api/levels/acme/"
 ORDERS = f"{ACME}lakes/table/sales.orders"
@@ -619,9 +619,8 @@ def test_a_summary_is_a_job_whose_values_are_in_its_answer_alone(page):
     with inline_session("acme") as s:
         kept = ok(s.read("runs.show", run_id=run["run_id"])).report
     assert kept["result"]["report"]["table"] == "sales.orders"
-    files = [p for p in (toft_home() / "tenants/acme").rglob("*")
-             if p.is_file() and "files" not in p.parts and p.suffix != ".lock"]  # fmt: skip
-    assert files and not any(b"name 2" in p.read_bytes() for p in files)
+    level = toft_home() / "tenants/acme"
+    assert b"name 2" not in kept_under(level, but="files")  # the table itself is there
     assert "report" not in said
 
 
