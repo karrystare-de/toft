@@ -158,7 +158,7 @@ class FakeUv:
         self.locked: list[str] | None = None  # the wheels a runtime's lock names (None: all)
         self.hooks: dict[str, Callable[[Call], None]] = {}
 
-    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None) -> int:
+    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None) -> int:
         if self.real is not None and str(argv[0]) != self.exe:
             return self.real(argv, cwd=cwd, env=env, hide=hide, tail=tail, stdout=stdout)
         call = Call([str(a) for a in argv[1:]], Path(cwd), dict(env), tuple(hide))

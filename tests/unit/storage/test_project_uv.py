@@ -73,7 +73,7 @@ class FakeUv:
     writes: dict[str, bytes] = field(default_factory=lambda: {"python list": PYTHONS})
     does: dict[str, Callable[[Call], None]] = field(default_factory=dict)
 
-    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None) -> int:
+    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None) -> int:
         call = Call(list(argv), Path(cwd), dict(env), tuple(hide))
         self.calls.append(call)
         command = argv[1] if argv[1] not in ("pip", "python") else " ".join(argv[1:3])

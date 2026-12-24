@@ -29,6 +29,8 @@ def test_the_overview_has_each_runtime_with_what_the_doctor_finds(d, storage):
     found = overview(d)
     assert list(found) == ["default", "dev", "fine", "old"]
     assert found["dev"]["features"] == ["db"] and found["dev"]["status"] == "ready"
+    assert ok(d.read("runtimes.overview", name="dev"))["runtimes"] == [found["dev"]]
+    assert ok(d.read("runtimes.overview", name="nope"))["runtimes"] == []
     assert found["default"]["is_default"] and not found["dev"]["is_default"]
     by_doctor = ok(d.dispatch("runtimes.doctor"))["findings"]
     mine = [f for r in found.values() for f in r["findings"]]
@@ -73,7 +75,8 @@ def test_looking_makes_no_catalog_where_there_is_none(create):
     with Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore()) as d:
         for spec in (STORAGE, ARTIFACTS, RUNTIMES):
             d.register(spec)
-        assert ok(d.read("runtimes.overview")) == {"runtimes": []}
+        said = ok(d.read("runtimes.overview"))
+        assert said == {"runtimes": [], "store_large_at": 2 * 1024**3}
         err(d.read("runtimes.show", name="dev"), "RUNTIME_NOT_FOUND")
     assert files_of(level) == before
 

@@ -149,12 +149,23 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
         name = "storage.show"
         params_cls = real.ShowParams
         safety_tier = "S0"
+        reads_only = True
 
         def run(self, p):
             if p.scope not in state.scopes:
                 raise no_scope(p.scope)
             size = {"bytes": state.sizes.get(p.scope, 0)} if p.size else {}
             return {"name": p.scope, "kind": state.scopes[p.scope], **size}
+
+    class List(_Fake):
+        name = "storage.list"
+        params_cls = real.ListParams
+        safety_tier = "S0"
+        reads_only = True
+
+        def run(self, p):
+            found = {name: kind for name, kind in state.scopes.items() if p.kind in (None, kind)}
+            return {"scopes": [{"id": n, "name": n, "kind": k} for n, k in found.items()]}
 
     class ReadPath(_Fake):
         name = "storage.read_path"
@@ -399,7 +410,7 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
         EnvReset,
         EnvDownload,
     )
-    handlers += (EnvDoctor, EnvTest, Trash, EnvGcStore)
+    handlers += (List, EnvDoctor, EnvTest, Trash, EnvGcStore)
     return ModuleSpec("storage", StorageConfig, handlers)
 
 

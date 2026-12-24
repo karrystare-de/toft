@@ -53,7 +53,7 @@ class Recorder:
     sync_exit_code: int = 0
     output: tuple[str, ...] = ()  # the lines every other call shows
 
-    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None) -> int:
+    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None) -> int:
         self.calls.append(Spawned(list(argv), Path(cwd), dict(env), tuple(hide)))
         if argv[1] in SYNC_STEPS:
             return self.sync_exit_code

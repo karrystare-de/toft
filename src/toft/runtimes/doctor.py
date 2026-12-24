@@ -197,18 +197,31 @@ def _unpinned(name: str, loose: list[str], status: Mapping[str, Any]) -> tuple[s
     return why, f"Pin {it} at the version installed now: {install} {said}"
 
 
+@dataclass(frozen=True, kw_only=True)
+class OverviewParams(Params):
+    name: str | None = field(default=None, metadata={"help": "Only this runtime."})
+
+
 class Overview(Findings, CatalogLook):
     """Every runtime with what is wrong with it, for the console's list: what `runtimes.list` and
-    `runtimes.doctor` say, but for the sizes, which are slow to count."""
+    `runtimes.doctor` say, but for the sizes, which are slow to count. `store_large_at`: from how
+    many bytes the package store is a finding too."""
 
     name = "runtimes.overview"
+    params_cls = OverviewParams
     hidden = True
     recorded = False
 
-    def run(self, cat: RuntimeCatalog | None, p: Params) -> dict[str, Any]:
+    def run(self, cat: RuntimeCatalog | None, p: OverviewParams) -> dict[str, Any]:
         now = datetime.now(UTC)
-        every = [] if cat is None else cat.all()
+        if cat is None:
+            every = []
+        elif p.name is None:
+            every = cat.all()
+        else:
+            every = [row for row in [cat.get(p.name)] if row is not None]
         return {
+            "store_large_at": STORE_LARGE_BYTES,
             "runtimes": [
                 {
                     **row.to_dict(),
@@ -218,7 +231,7 @@ class Overview(Findings, CatalogLook):
                 }
                 for row in every
                 if cat is not None
-            ]
+            ],
         }
 
 

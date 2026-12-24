@@ -16,6 +16,8 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,16 +28,23 @@ import pyarrow as pa
 import pytest
 from deltalake import write_deltalake
 
+from toft import modules
 from toft.artifacts.catalog import ArtifactCatalog, LinkRow, now
 from toft.console.transfers import SENT
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch.jobs import LOG_FILE
+from toft.runtimes.catalog import RuntimeCatalog
 from toft.session import Session, TenantCommands
+from toft.storage import projects as storage_projects
 from toft.storage.catalog import StorageCatalog
 from toft.storage.temp_problems import BAD_NAME
-from toft.testing import add_profile, inline_session, make_tenants
+from toft.testing import MemorySecrets, add_profile, inline_session, make_tenants
+from toft.vault.configs import VaultConfig
 
+from ..runtimes.conftest import STORE, FakeStorage
+from ..runtimes.executor_helpers import Spawns, executor_storage
+from ..storage.test_project_uv import FakeUv, venv_python
 from ..storage.test_temp import insert_temp_row
 from .conftest import Browser, over_own_sessions
 from .test_commands import begin, ended, until
@@ -71,6 +80,7 @@ SAME = {
     "added_at": "2026-12-22T14:00:00.000+00:00",
     "mark": "1.2.3",
     "restore_by": "2027-01-21T14:00:00.000+00:00",
+    "asked_at": "2026-12-22T14:00:00+00:00",
     "sized_at": "2026-12-22T14:00:00.000+00:00",
     "modified": "2026-12-22T14:00:00.000+00:00",
     "oldest": "2026-12-22T14:00:00.000+00:00",
@@ -945,6 +955,158 @@ def pipelines_of() -> dict[str, Any]:
         }
 
 
+LOCKED = """version = 1
+
+[[package]]
+name = "scn-extract"
+version = "0.1.0"
+source = { editable = "." }
+
+[[package]]
+name = "httpx"
+version = "0.27.0"
+
+[[package]]
+name = "six"
+version = "1.16.0"
+"""
+FORGE = "/api/levels/forge/"
+
+
+def projects_of(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """What is said of projects, in a tenant of its own: one whose lint went well and whose tests
+    failed, with files git knows of and does not, a secret that is approved and one that is not;
+    one that nothing was run in; and one whose pyproject.toml can't be read."""
+    uv = FakeUv()
+    monkeypatch.setattr(storage_projects, "spawn", uv)
+    monkeypatch.setattr(storage_projects, "find_uv", lambda: sys.executable)  # never run
+    uv.writes["pip list"] = json.dumps(
+        [{"name": "httpx", "version": "0.27.0", "latest_version": "0.28.1"}]
+    ).encode()
+    kept = MemorySecrets()
+
+    def session(level: str, environment: str | None = None) -> Session:
+        vault = VaultConfig(secret_store=kept)
+        return inline_session(level, environment=environment, vault=vault)
+
+    make_tenants("forge")
+    asks = {"tasks": {"extract": "python -m scn_extract"}, "secrets": {"DWH": "erp"}}
+    with session("forge") as s:
+
+        def do(operation: str, **params: Any) -> Any:
+            return s.dispatch(operation, **params).raise_for_error()
+
+        what = {"purpose": "Tables by SCN, <b>only new</b> rows", "classification": "internal"}
+        do("storage.create", scope="scn-extract", kind="project", project=asks | what)
+        do("storage.create", scope="work/rates", kind="project", project={"kind": "experiment"})
+        do("storage.create", scope="torn", kind="project")
+        add_profile(s, "erp", "oracle", secret="not in any answer", settings={"host": "db"})
+        do("storage.approve_secrets", scope="scn-extract", confirm=True)
+        root = toft_home() / "tenants/forge/files/scn-extract"
+        for path, text in {
+            "uv.lock": LOCKED,
+            "src/scn_extract/mốc_nước.py": "x = 1\n",
+            "README.md": "# scn-extract\n\nReads <script>alert(1)</script> *tables*.\n",
+        }.items():
+            (root / path).write_text(text, encoding="utf-8", newline="\n")
+        venv_python(root)
+        (root / ".venv/pyvenv.cfg").write_text("version_info = 3.12.4\n", encoding="utf-8")
+        (toft_home() / "tenants/forge/files/torn/pyproject.toml").write_text("[", encoding="utf-8")
+        do("storage.lint", scope="scn-extract")
+        do("storage.outdated", scope="scn-extract")
+        uv.exits["run"] = 1
+        uv.says["run"] = ["FAILED tests/test_merge.py::test_merge"]
+        assert not s.dispatch("storage.test", scope="scn-extract").ok
+    with over_own_sessions(session, open_in=session) as browser:
+
+        def get(path: str) -> Any:
+            return browser.get(f"{FORGE}{path}").json()
+
+        def ran(operation: str, **params: Any) -> Any:
+            body = {"params": params, "once": new_id()}
+            begun = browser.post(f"{FORGE}commands/{operation}/start", body).json()["started"]
+            found = until(lambda: now if (now := get(f"started/{begun}"))["ended"] else None)
+            return found
+
+        failed = ran("storage.test", scope="scn-extract")
+        for name in ("scn-extract", "torn", "work/rates"):  # whatever git calls a first one
+            subprocess.run(["git", "-C", root.parent / name, "branch", "-M", "main"], check=True)
+        (root / "CLAUDE.md").unlink()
+        tasks = root / ".vscode/tasks.json"  # no list, so an update leaves it to a person
+        tasks.write_text('{"version": "2.0.0", "tasks": {}}', encoding="utf-8")
+        said = (root / "pyproject.toml").read_text(encoding="utf-8")
+        more = said.replace('DWH = "erp"', 'DWH = "erp"\nSFTP = "partner"')
+        assert more != said
+        (root / "pyproject.toml").write_text(more, encoding="utf-8", newline="\n")
+        page = "projects/project/scn-extract"
+        one = get(page)
+        # neither is the same the next time
+        one["git"]["last"]["id"], one["port"] = "a41c9e2", 24817
+        return {
+            "list": get("projects"),
+            "git": get("projects/git"),
+            "count": get("projects/count"),
+            "form": get("projects/form"),
+            "one": one,
+            "bare": get("projects/project/work%2Frates") | {"port": 24818, "git": None},
+            "torn": get("projects/project/torn") | {"port": None, "git": None},
+            "gone": get("projects/project/scn"),
+            "files": get(f"{page}/files"),
+            "inner": get(f"{page}/files?dir=src/scn_extract&limit=1"),
+            "runs": get("runs/about?module=storage&name=scn-extract"),
+            "reset": ran("storage.project_reset", scope="scn-extract", dry_run=True),
+            "update": ran("storage.project_update", scope="scn-extract", dry_run=True),
+            "failed": failed,
+            "refused": ran("storage.test", scope="scn-extract"),  # a secret it asks for since
+        }
+
+
+YARD = "/api/levels/yard/"
+
+
+def runtimes_of(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """What is said of runtimes, in a tenant of its own, over a fake storage (no uv, no wheel): the
+    default one, one that is stale with a package nothing pins, a pipeline's own, and one that
+    expired."""
+    state = FakeStorage()
+    specs = [m for m in modules.MODULES if m.name != "storage"]
+    make_tenants("yard")
+    with monkeypatch.context() as patched:  # what follows has the real storage
+        patched.setattr(modules, "MODULES", (executor_storage(state, Spawns()), *specs))
+        with Session("yard") as s:
+
+            def do(operation: str, **params: Any) -> Any:
+                return s.dispatch(operation, **params).raise_for_error()
+
+            for name in ("default", "dev", "old", "pipeline-sales"):
+                do("runtimes.create", name=name, features=["db"])
+            do("runtimes.install", name="dev", package=["polars==1.9.0"])
+            state.stale["runtimes/dev"] = {"plugins/db": {"runtime": "a", "main": "b"}}
+            level = TenantContext.at(toft_home(), "yard")
+            with RuntimeCatalog.for_tenant(level) as rows:
+                rows.update("old", status="expired", expires_at="2026-12-20T10:00:00+00:00")
+                rows.update("pipeline-sales", made_by="pipeline", made_for="draft:sales")
+        state.sizes = {
+            STORE: 3 * 1024**3,
+            "runtimes/dev": 200 * 1024**2,
+            "runtimes/default": 1024**2,
+        }
+        with over_own_sessions() as browser:
+
+            def get(path: str) -> Any:
+                return browser.get(f"{YARD}{path}").json()
+
+            return {
+                "list": get("runtimes"),
+                "count": get("runtimes/count"),
+                "one": {name: get(f"runtimes/runtime/{name}") for name in ("default", "dev")},
+                "gone": get("runtimes/runtime/devv"),
+                "sizes": until(
+                    lambda: now if (now := get("runtimes/sizes"))["left"] == 0 else None
+                ),
+            }
+
+
 def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """What is said of the daily logs: on Friday 11 December 2026 the first one is made, on Monday
     the next, and lines of the first are carried over into it."""
@@ -1060,6 +1222,8 @@ def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
                 "designs": designs_of(browser),
                 "library": library_of(browser, tmp_path / "files"),
                 "pipelines": pipelines_of(),  # the last, so the other ids stay as they were
+                "projects": projects_of(monkeypatch),
+                "runtimes": runtimes_of(monkeypatch),
             }
         )
 

@@ -5,12 +5,14 @@ from __future__ import annotations
 
 from toft.console.screens.again import dropped, not_here
 from toft.console.screens.base import Action, Asked, Report, Route
+from toft.console.screens.fields import invalid
 
 PAGE = 50  # runs on a page
 FILTERS = (
     "operation", "exact", "level", "status", "since", "all", "where", "find", "module",
     "in_environment", "runtime", "opened_by", "artifact",
 )  # fmt: skip
+ABOUT, LOOKED_AT = 20, 300  # runs about a thing in one answer, of those that name it somewhere
 LOG_PART = 128 * 1024  # bytes of a log in one answer
 
 
@@ -22,6 +24,17 @@ def runs(asked: Asked) -> Report:
 
 def counts(asked: Asked) -> Report:
     return asked.read("runs.counts", **asked.given)
+
+
+def about(asked: Asked) -> Report:
+    """The last runs of a module's operations about one thing (a project, a runtime), whoever
+    started them: what a page of that thing shows of them, and how it finds one that still runs."""
+    module, name = asked.given.get("module"), asked.given.get("name")
+    if not module or not name:
+        raise invalid("the runs about a thing need its `module` and its `name`", "Reload the page.")
+    found = asked.read("runs.list", module=module, find=name, wide=True, limit=LOOKED_AT)["runs"]
+    mine = [row for row in found if row["about"] == name]
+    return {"runs": mine[:ABOUT], "more": len(mine) > ABOUT}
 
 
 def run(asked: Asked) -> Report:
@@ -55,6 +68,7 @@ def finish(asked: Action) -> Report:
 ROUTES = (
     Route("GET", "runs", runs, takes=(*FILTERS, "before")),
     Route("GET", "runs/counts", counts, takes=FILTERS, opens=False),
+    Route("GET", "runs/about", about, takes=("module", "name"), apart=True),
     Route("GET", "runs/{run_id}", run),
     Route("GET", "runs/{run_id}/log", log, takes=("after", "before")),
     Route("POST", "runs/{run_id}/cancel", cancel),
