@@ -328,7 +328,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   toft docs library-add D:/scans/map.png --title "Network map" --mode move   # it leaves D:/scans
   toft docs library-list --kind pdf                # --title, --tags, --status archived|trashed
   toft docs library-show slides.pdf                # its type and size, and where it is stored
-  toft docs library-rename slides.pdf "MERGE talk" --dry-run   # which texts would say it
+  toft docs library-rename slides.pdf "MERGE talk" # --dry-run lists the texts that would say it
   toft docs library-set-source "Network map" "Ana, by mail"
   toft artifacts link "MERGE talk" supports "Kafka naming"
   toft docs library-delete "MERGE talk"            # 30 days: toft docs library-restore "MERGE talk"
@@ -347,7 +347,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   - **The same file twice is one.** toft knows a file by its SHA-256: a second one adds nothing, and the
     answer is the file that is there (`LIBRARY_FILE_THERE`), also when it is in the trash. What
     you say of the second one (a title, tags) is not taken over; the warning says so.
-  - **A newer edition** is a file of its own. Link it, `toft artifacts link NEW supersedes OLD`: a text
+  - **A newer edition** is a file of its own. Link it to the old one with `supersedes`, as above: a text
     goes on showing the edition it was written with.
   - **The title** is the file's name unless you give one, with a number when another file has it (`notes
     (2).pdf`). One that you give is refused then (`LIBRARY_FILE_EXISTS`). A document may have the same
