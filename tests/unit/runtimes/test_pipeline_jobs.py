@@ -208,6 +208,29 @@ def test_its_runtime_is_made_ahead_and_follows_its_revisions(saved):
         assert "remove" not in prepared(s, rev=3)["note"]
 
 
+def test_a_saved_pipeline_runs_in_the_runtime_its_draft_was_tried_in(saved):
+    """Also when that has a number, as its name was taken."""
+    saved.go.set()
+    draft = DOCUMENT | {"name": "q", "steps": STEPS[:2]}
+
+    def whose(s: Any) -> dict[str, str | None]:
+        return {
+            r["name"]: r["made_for"] for r in ok(s.dispatch("runtimes.list")).report["runtimes"]
+        }
+
+    with session() as s:
+        ok(s.dispatch("runtimes.create", name="pipeline-q"))
+        ok(s.dispatch(RUN, document=draft, dry_run=True))
+        assert whose(s) == {"pipeline-q": None, "pipeline-q-2": "draft:q"}
+        ok(s.dispatch("pipeline.save", document=draft))
+        asked = {"operation": RUN, "params": {"name": "q"}}
+        assert ok(s.dispatch("runtimes.explain", **asked)).report["runtime"] == "pipeline-q-2"
+        told = ok(s.dispatch("pipeline.prepare", name="q", dry_run=True)).report
+        assert (told["runtime"], told["installed"]) == ("pipeline-q-2", [])
+        assert ok(s.dispatch(RUN, name="q")).report["runtime"] == "pipeline-q-2"
+        assert whose(s) == {"pipeline-q": None, "pipeline-q-2": "pipeline:q"}
+
+
 def test_a_runtime_its_document_names_has_what_it_needs_or_the_run_is_refused(saved):
     with session() as s:
         ok(s.dispatch("runtimes.create", name="mine", features=["files"]))

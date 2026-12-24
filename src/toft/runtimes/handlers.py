@@ -402,7 +402,7 @@ class RuntimeChanges(Configured):
         except HandlerError as exc:
             if exc.code != "CATALOG_DUPLICATE":
                 raise
-            if cat.get(name) is None and not adopted:  # its pipeline has another
+            if cat.get(name) is None:  # its pipeline has another
                 self.context.dispatch("storage.trash", scope=scope)
             raise _exists(name) from None  # made meanwhile, by another process
         try:

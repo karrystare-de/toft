@@ -20,6 +20,7 @@ from toft.core.packages import toft_version
 from toft.core.params import Params
 from toft.dispatch import Handler, Outcome, Planner, Request
 from toft.runtimes import locks
+from toft.runtimes.catalog import RuntimeCatalog
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.ensure import foresee
 from toft.runtimes.explain import would
@@ -100,6 +101,26 @@ def test_a_renamed_pipeline_keeps_the_runtime_it_has(d, storage):
     ready = ensure(d, "db", **own("orders"))
     assert ready.row.name == "pipeline-sales" and ready.installed == ()
     assert [r.name for r in rows()] == ["pipeline-sales"]
+
+
+def test_a_draft_s_runtime_is_left_when_the_pipeline_gets_one_as_it_is_taken_over(
+    make_d, storage, monkeypatch
+):
+    first, second = make_d(), make_d()
+    ensure(first, "db", **draft())
+    update, there = RuntimeCatalog.update, []
+
+    def meanwhile(cat: RuntimeCatalog, name: str, **changes: Any) -> None:
+        if "made_for" in changes and not there:
+            there.append(ensure(second, "db", **own("orders")).row.name)
+        update(cat, name, **changes)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(RuntimeCatalog, "update", meanwhile)
+        ready = ensure(first, "db", **own())
+    assert [ready.row.name] == there == ["pipeline-orders"]
+    assert row("pipeline-sales").made_for == "draft:sales"
+    free("pipeline-sales")
 
 
 def test_a_name_another_runtime_has_gets_a_number(d, storage):
@@ -313,6 +334,27 @@ def test_a_feature_whose_plugin_is_gone_stops_nothing(d, storage, capsys, expire
     )
 
 
+@pytest.mark.parametrize("code", ["ENV_CONFLICT", "PACKAGES_UNAVAILABLE"])
+def test_so_does_one_that_can_t_be_installed_with_the_rest_any_more(d, storage, code):
+    """An upgrade brought a clash, or there is no network and the store lacks what it needs."""
+    ensure(d, "db", "echo", **own())
+    set_row("pipeline-sales", toft_version="0.0.0-old")
+
+    def with_echo() -> None:
+        if "echo" in storage.defs["runtimes/pipeline-sales"].features:
+            raise failure(code)
+
+    storage.hooks["storage.env_sync"] = with_echo
+    ready = ensure(d, "db", **own())
+    assert (ready.row.status, ready.row.features) == ("ready", ("db",))
+    assert changes(storage)[1:] == ["storage.env_sync", "storage.env_remove"]
+    # and one that the run needs is refused as storage says
+    set_row("pipeline-sales", toft_version="0.0.0-old")
+    storage.hooks.clear()
+    storage.fail["storage.env_sync"] = failure(code)
+    refused(lambda: ensure(d, "db", **own()), code)
+
+
 def test_a_plugin_that_is_gone_and_an_upgrade_of_toft_at_once(d, storage):
     ensure(d, "db", "echo", **own(exact=True))
     set_row("pipeline-sales", toft_version="0.0.0-old")
@@ -451,6 +493,7 @@ def test_a_clash_with_what_default_holds_takes_nothing_from_it(d, storage, check
     assert (seen.runtime, seen.remove) == ("default", ()) and seen.conflict is not None
     assert ensure(d, "db[postgres]").row.name == seen.conflict
     assert row("default").features == ("db[oracle]",)
+    assert "storage.env_remove" not in storage.ops()
 
 
 def test_features_the_checkout_declares_at_odds_are_refused_before_anything_runs(

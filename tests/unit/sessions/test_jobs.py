@@ -10,6 +10,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -22,7 +23,7 @@ from toft.core.params import Params
 from toft.core.processes import Liveness, ProcessIdentity, liveness, start_or_empty
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
-from toft.sessions import MODULE
+from toft.sessions import MODULE, jobs
 from toft.sessions.catalog import JobRecord, SessionsCatalog
 
 from ..conftest import job_record
@@ -269,12 +270,23 @@ def test_a_cancelled_job_is_left_until_its_worker_is_gone(
     assert step(d, *left, runtime="default")["report"]["runs"] == []
 
 
-def test_a_cancel_is_done_once_the_worker_it_ended_is_gone(create, tmp_path, gone, worker):
-    """So a change of the runtime that comes next finds none of its files in use."""
+def test_a_cancel_is_done_once_the_worker_it_ended_is_gone(
+    create, tmp_path, gone, worker, monkeypatch
+):
+    """So a change of the runtime that comes next finds none of its files in use. A system ends a
+    process a moment after it is asked to."""
+    end = jobs.end
+
+    def later(identity: ProcessIdentity) -> bool:
+        threading.Timer(0.3, end, [identity]).start()
+        return True
+
     d = dispatcher(home := create("acme"))
     missing = tmp_path / "gone"  # its temp scope: nothing there to tell it to stop with
     job = recorded(home, job_record(temp=missing, worker=worker, main=gone))
-    got = step(d, "runs", "sessions.cancel_job", run_id=job.run_id)["report"]
+    with monkeypatch.context() as patched:
+        patched.setattr(jobs, "end", later)
+        got = step(d, "runs", "sessions.cancel_job", run_id=job.run_id)["report"]
     assert (got["stopped"], got["still_runs"]) == (False, False)
     assert liveness(worker) is Liveness.GONE
 

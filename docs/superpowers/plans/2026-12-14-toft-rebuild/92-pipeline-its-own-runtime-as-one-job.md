@@ -29,9 +29,10 @@ can't run gets a runtime. The runtime side extends debox `src/debox/runtimes/` a
 - [x] `pipeline.prepare(name, rev=None, dry_run=False)` (S1, main) child-dispatches the hidden,
       child-only `runtimes.ensure`, which builds or updates the runtime without running the
       pipeline; `dry_run=True` lists what it would install.
-- [x] A new revision that needs other features updates the runtime before the next run
-      (`env_add`, and `env_remove` for features it no longer needs), waiting for running calls;
-      a revision with the same features leaves it alone.
+- [x] A new revision that needs more features updates the runtime before the next run
+      (`env_add`), waiting for running calls; a revision with the same features leaves it alone.
+      What it no longer needs goes (`env_remove`) at a run that has the runtime to itself, or at
+      `prepare`: it is never what a run waits for, nor what refuses one.
 - [x] `pipeline.save` plans the revision in explain mode and refuses features that can't
       install together (declared in the root `[tool.uv] conflicts`, read by the hidden
       `runtimes.conflicts`) with `ENV_CONFLICT`, naming them, before anything runs; there is
@@ -66,5 +67,10 @@ can't run gets a runtime. The runtime side extends debox `src/debox/runtimes/` a
   - **A rename** changes nothing: the runtime is found by the pipeline's id (`made_for` is
     `pipeline:<id>`), and keeps its first name. `runtimes list` shows whose it is now.
   - **A dry run of a pipeline that was never saved** has no id to go by. Its runtime is made for
-    the name, and is the pipeline's once that is saved and run.
+    the name (`draft:<name>`), and is the pipeline's once that is saved and run.
   - **Taking a feature away** is for the real runs of the latest revision and for `prepare` of it.
+    It comes last, waits for nobody (but at `prepare`) and refuses no run: a removal that fails is
+    a warning. The first build had it the other way round, and an upgrade of toft with a new
+    dependency then refused every run.
+  - **One runtime for each pipeline**: the catalog takes no second one with the same `made_for`
+    (its migration 2), so an older toft refuses the catalog once this one opened it.
