@@ -492,7 +492,9 @@ def test_a_pdf_has_an_address_of_its_own_that_the_page_may_frame(real):
     said = policy(reply)
     assert said["frame-ancestors"] == "'self'" and said["default-src"] == "'none'"
     assert "script-src" not in said
-    assert policy(real.get("/"))["frame-src"] == f"{real.console.origin}/pdf/"
+    # and JupyterLab, through a page of the console's: test_labs.py
+    origin = real.console.origin
+    assert policy(real.get("/"))["frame-src"] == f"{origin}/pdf/ {origin}/lab/"
     assert real.get(f"/pdf/acme/{id_}", cookie=None).status == 403
     assert real.get(f"/pdf/acme/{id_}", sec_fetch_site="cross-site").status == 403
     assert real.post(f"/pdf/acme/{id_}").status == 405

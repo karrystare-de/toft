@@ -104,6 +104,7 @@ CASES: dict[str, dict[str, Any] | str] = {
         "operation": "db.fetch_one",
         "params": {"profile": "app", "sql": "SELECT 1"},
     },
+    "sessions.jobs": {"token": "{session}"},
     "sessions.list": {},
     "sessions.waiting_jobs": {},
     "sessions.running_job": "a child of runs.show and runs.log",
@@ -192,7 +193,7 @@ def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
         ids["design"] = made_design
         ids["initiative"] = billing
         ids |= {"library_file": added.artifacts[0], "file": str(tmp_path / "paper.txt")}
-        yield ids | {"run": made.run_id, "job": job.run_id}
+        yield ids | {"run": made.run_id, "job": job.run_id, "session": str(s.token)}
 
 
 def contents() -> dict[str, Any]:
