@@ -41,7 +41,9 @@ export const look = EditorView.theme({
   '.cm-activeLineGutter': { backgroundColor: '#f3f5fb', color: 'var(--accent-dark)' },
   '.cm-specialChar': { color: 'var(--bad)' },
   '.cm-mention': { color: 'var(--accent)', textDecoration: 'underline', textDecorationColor: 'var(--line-strong)', textUnderlineOffset: '3px' },
-  '.cm-diagram': { margin: '4px 20px 10px 10px', padding: '8px 10px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--soft)', overflowX: 'auto' },
+  // no margin at its edges: CodeMirror measures a line without it, and a click would land beside its place
+  '.cm-diagram': { padding: '4px 10px 0 0' },
+  '.cm-diagram > div': { padding: '8px 10px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--soft)', overflowX: 'auto' },
   '.cm-diagram img': { display: 'block', maxWidth: '100%', height: 'auto' },
   '.cm-diagram .is-old': { opacity: '.45' },
   '.cm-diagram p': { margin: '0', fontSize: '12.5px', color: 'var(--ink-2)', overflowWrap: 'anywhere' },

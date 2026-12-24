@@ -41,6 +41,21 @@ it('changes no letter of a text that is read-only, whatever key is pressed', () 
   }
 }, 20_000) // each of 100 keys has an editor of its own
 
+it('puts a text of several lines in itself when it comes in one piece, as from dictation', () => {
+  const view = opened('one two\r\nthree\r\n')
+  const comes = (data: string) => {
+    const event = new InputEvent('beforeinput', { inputType: 'insertText', data, bubbles: true, cancelable: true })
+    view.contentDOM.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  view.dispatch({ selection: { anchor: 3, head: 7 } })
+  expect([comes('\n- a\n- b'), editor?.text(), typed]).toEqual([true, 'one\r\n- a\r\n- b\r\nthree\r\n', 1])
+  expect(view.state.selection.main.head).toBe(11)
+  expect(comes('of one line')).toBe(false) // the browser's, as each letter is
+  editor?.fix(true)
+  expect([comes('\nx'), typed]).toEqual([false, 1])
+})
+
 describe('the [[links]] of a text', () => {
   const marks = (view: EditorView) => [...view.contentDOM.querySelectorAll('.cm-mention')].map((one) => one.textContent)
   const ENTER = { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }

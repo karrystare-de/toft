@@ -35,11 +35,10 @@ def design(asked: Asked) -> Report:
 
 
 def _changing(operation: str, path: str, takes: tuple[str, ...]) -> Route:
-    """A POST that changes the design its path names. What is typed in a line is no word of the
-    CLI: `none` is then the word."""
+    """A POST that changes the design its path names."""
 
     def answer(asked: Action) -> Report:
-        return asked.do(f"docs.{operation}", from_cli=False, doc=asked.path["id"], **asked.given)
+        return asked.do(f"docs.{operation}", doc=asked.path["id"], **asked.given)
 
     return Route("POST", f"designs/{{id}}/{path}", answer, takes=takes)
 

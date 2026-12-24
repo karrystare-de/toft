@@ -495,6 +495,7 @@ aside.document-panel { width: 320px; padding: 12px; gap: 10px; border-left: 1px 
 .version { padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); overflow-wrap: anywhere; }
 .version > label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
 .version-mark { padding: 4px 0 0 22px; }
+.version-mark .button:not([aria-disabled=true]) { color: var(--accent-dark); font-weight: 600; }
 .version.on { border-color: var(--accent); }
 .version:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* the design space */

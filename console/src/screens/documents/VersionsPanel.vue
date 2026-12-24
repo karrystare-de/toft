@@ -54,7 +54,7 @@ async function restore(): Promise<void> {
     </label>
     <div v-if="props.baseline?.design.value && (!fixed || one.version === marked)" class="row version-mark">
       <span v-if="one.version === marked" class="pill stage-designed">baseline</span>
-      <KeyButton v-if="!fixed" alike small look="link" :unavailable="props.baseline.making.value" @press="one.version === marked ? props.baseline.unmark() : props.baseline.mark(one.version)">
+      <KeyButton v-if="!fixed" alike small look="bare" :unavailable="props.baseline.making.value" @press="one.version === marked ? props.baseline.unmark() : props.baseline.mark(one.version)">
         {{ one.version === marked ? 'Take it off' : 'Mark as baseline' }}<span class="hidden">: version {{ one.version }}</span>
       </KeyButton>
     </div>

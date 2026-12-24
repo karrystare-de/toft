@@ -86,8 +86,9 @@ async function make(): Promise<void> {
     const made = await post<{ id: string; title: string }>(inLevel(level, 'documents', 'new'), asked)
     const open = () => { madeNow(made.id); return router.push(pageIn(level, 'design', made.id)) }
     const undo = () => post(inLevel(level, 'documents', made.id, 'delete'))
-    if (!left) await open()
-    changed(`Made “${made.title}”, ${aOf(asked.template)} design (docs.new).`, undo, left ? { label: 'Open it', run: open } : undefined, warningsIn(made))
+    const act = left ? { label: 'Open it', run: open } : undefined // nobody is taken away from where they went
+    if (!act) await open()
+    changed(`Made “${made.title}”, ${aOf(asked.template)} design (docs.new).`, undo, act, warningsIn(made))
   } catch (error) {
     const failure = failureOf(error)
     if (left) {

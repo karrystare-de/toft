@@ -197,7 +197,7 @@ describe('in a text', () => {
   const fence = (text: string) => `\`\`\`mermaid\n${text}\n\`\`\``
   const boxes = (view: EditorView) => [...view.contentDOM.querySelectorAll('.cm-diagram')].map((box) => ({
     alt: box.querySelector('img')?.alt, old: box.querySelector('img')?.className === 'is-old', said: [...box.querySelectorAll('p')].map((p) => p.textContent),
-    above: box.previousElementSibling?.textContent,
+    above: box.closest('.cm-line')?.firstChild?.textContent,
   }))
   const drawnIn = (view: EditorView, n = 1) => vi.waitFor(() => { expect(boxes(view).filter(({ said }) => !said.includes('Drawing it…')).length).toBe(n) }, 5000)
 
@@ -209,7 +209,7 @@ describe('in a text', () => {
       { alt: 'The parts: a drawing of the flowchart that is written above', old: false, said: [], above: '```' },
       { alt: 'The parts: a drawing of the ER diagram that is written above', old: false, said: [], above: '```' },
     ])
-    const image = view.contentDOM.querySelector('img') as HTMLImageElement
+    const image = view.contentDOM.querySelector('.cm-diagram img') as HTMLImageElement
     expect([image.src.startsWith('data:image/svg+xml;'), image.width > 50, image.style.minWidth]).toEqual([true, true, `${Math.round(image.width * 0.6)}px`])
     expect(view.contentDOM.querySelector('svg, a, script, iframe')).toBeNull()
     expect([view.state.doc.toString(), editor?.text(), typed]).toEqual([text, text, 0]) // the text is Mermaid's, as it was typed
@@ -224,6 +224,19 @@ describe('in a text', () => {
     }]) }, 5000)
     view.dispatch({ changes: { from: at, insert: ']' }, userEvent: 'input.type' })
     await vi.waitFor(() => { expect(boxes(view)[0]).toMatchObject({ old: false, said: [] }) }, 5000)
+  })
+  it('what a browser writes beside one is all that changes: no line break near it is lost', async () => {
+    const text = `${fence(some(1))}\n\nend`
+    const view = opened(text)
+    await drawnIn(view)
+    view.focus()
+    const closing = [...view.contentDOM.querySelectorAll('.cm-line')].find((line) => /^```(?!mermaid)/.test(line.textContent ?? '')) as Element
+    const words = document.createTreeWalker(closing, NodeFilter.SHOW_TEXT).nextNode() as Text
+    for (const more of ['a', 'b']) { // as it does with a letter: into the page, where the editor finds it
+      words.data += more
+      await new Promise((ok) => { setTimeout(ok, 60) })
+    }
+    expect(view.state.doc.toString()).toBe(text.replace('\n\nend', 'ab\n\nend'))
   })
   it('a fence that is not closed, or of another language, or gone, has none', async () => {
     const view = opened(`${fence(some(1))}\n\n    \`\`\`mermaid\n    ${some(2)}\n\n\`\`\`mermaid\n${some(3)}`)
@@ -243,7 +256,7 @@ describe('in a text', () => {
   it('a picture that the browser refuses leaves its text and a line that says so', async () => {
     const view = opened(fence(some(1)))
     await drawnIn(view)
-    view.contentDOM.querySelector('img')?.dispatchEvent(new Event('error'))
+    view.contentDOM.querySelector('.cm-diagram img')?.dispatchEvent(new Event('error'))
     expect(boxes(view)[0]).toMatchObject({ alt: undefined, said: ['The browser can’t show this drawing. Its text is kept.'] })
   })
   it('one that is closed waits for no picture', async () => {

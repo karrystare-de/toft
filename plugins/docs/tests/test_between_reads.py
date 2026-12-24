@@ -15,7 +15,7 @@ import pytest
 from toft.core.catalog import held_catalog
 from toft_docs.catalog import DocsCatalog
 
-from .conftest import new, ok, show
+from .conftest import new, ok, refused, show
 
 TYPED = "typed, and in the draft only\n"
 
@@ -74,3 +74,22 @@ def test_the_editor_opens_the_text_the_document_holds(s, after_each_read, monkey
     for id_ in after_each_read(""):
         ok(s.dispatch("docs.edit", doc=id_))
         assert show(s, id_)["text"] == f"{TYPED}and more"
+
+
+@pytest.mark.parametrize("operation", ["docs.design_tick", "docs.design_baseline"])
+def test_a_design_put_in_the_trash_meanwhile_is_not_changed(s, monkeypatch, operation):
+    id_ = ok(s.dispatch("docs.new", title="Orders", template="system"))["id"]
+    real, mine, put = DocsCatalog.transaction, get_ident(), []
+
+    def transaction(self):
+        if get_ident() == mine and not put:
+            put.append(id_)
+            with ThreadPoolExecutor(1) as other:  # after this call read that it is not
+                ok(other.submit(s.dispatch, "docs.delete", doc=id_).result())
+        return real(self)
+
+    monkeypatch.setattr(DocsCatalog, "transaction", transaction)
+    line = {"line": 1} if operation == "docs.design_tick" else {}
+    refused(s.dispatch(operation, doc=id_, **line), "DOCUMENT_TRASHED")
+    said = ok(s.dispatch("docs.design_show", doc=id_))
+    assert (put, said["ticked"], said["baseline"]) == ([id_], 0, None)

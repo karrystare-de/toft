@@ -63,6 +63,8 @@ const { failure: notLinked, now: nowLinked } = usePoll<ArtifactPage>({
 })
 const design = useDesign(() => props.level, document)
 const { isDesign, design: about } = design
+/** The screen it is on in any level. */
+const screen = computed(() => (isDesign.value ? 'design' : 'documents'))
 const { change: changeArtifact } = useChanges(() => props.level, async () => { await Promise.all([nowLinked(), now()]) })
 
 const page = useTemplateRef('page')
@@ -85,7 +87,7 @@ async function rename(to: string): Promise<void> {
   if (await acts.rename(to)) renamed()
 }
 async function copyLink(): Promise<void> {
-  const address = window.location.origin + pageIn(props.level, 'documents', props.id)
+  const address = window.location.origin + pageIn(props.level, screen.value, props.id)
   if (await attempt(() => navigator.clipboard.writeText(address))) tell('Copied the link to it.')
 }
 
@@ -105,8 +107,14 @@ const panels = computed<{ name: Panel; label: string; keys: string; count?: numb
   { name: 'links', label: 'Links', keys: 'Alt+L' },
   { name: 'graph', label: 'Graph', keys: 'Alt+O' },
 ])
+const segment = () => page.value?.querySelector<HTMLElement>('.document-panel .segment[aria-current]')
 // what had the focus in one goes with it
-followLost(panel, () => page.value?.querySelector<HTMLElement>('.document-panel .segment[aria-current]'))
+followLost(panel, segment)
+async function showChecklist(): Promise<void> {
+  picked.value = 'checklist'
+  await nextTick()
+  segment()?.focus()
+}
 const size = computed(() => {
   void keeper.value?.state.keptAt // it is counted again when it is kept
   void document.value
@@ -134,7 +142,7 @@ const size = computed(() => {
     <template v-if="document && !gone">
       <div v-if="personal" class="personal-note">
         <span class="grow"><b>Personal · read-only in {{ name }}.</b> Change it at the Personal level: every tenant then sees it as it is there.</span>
-        <RouterLink class="button" :to="pageIn('personal', 'documents', document.id.replace(/^personal:/, ''))">Open in Personal</RouterLink>
+        <RouterLink class="button" :to="pageIn('personal', screen, document.id.replace(/^personal:/, ''))">Open in Personal</RouterLink>
       </div>
       <TrashNote v-else-if="trashed" ref="trashNote" :title="title" :until="document.restore_by" :unavailable="notActive(level) ?? making" @restore="acts.restore" />
       <div class="row">
@@ -155,7 +163,7 @@ const size = computed(() => {
         <TagsRow :id="document.id" :level="level" :tags="document.tags" :fixed="fixed" :change="changeArtifact" />
         <span class="muted">Created {{ wholeMoment(document.created_at).slice(0, 10) }} · {{ size }}</span>
       </div>
-      <DesignBar v-if="isDesign" :level="level" :document="document" :acts="design" :fixed="fixed" :making="making" @stage="acts.setFields({ stage: $event })" @checklist="picked = 'checklist'" />
+      <DesignBar v-if="isDesign" :level="level" :document="document" :acts="design" :fixed="fixed" :making="making" @stage="acts.setFields({ stage: $event })" @checklist="showChecklist" />
     </template>
     <template v-if="keeper">
       <ApartBox v-if="keeper.state.apart" :keeper="keeper" :apart="keeper.state.apart" :to-text="() => editorBox?.focus()" />

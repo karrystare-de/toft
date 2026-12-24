@@ -445,6 +445,8 @@ def test_the_library_is_filtered_by_the_project_that_implements_a_design(s, pers
     project(s, "orders-extract", many["Orders"])
     project(s, "orders-tests", many["Orders"])
     project(personal, "backoff", many["Backoff"])
+    note = {"source": new(s, "Its notes"), "type": "implements"}  # which is no project
+    ok(s.dispatch("artifacts.link", **note, target=many["Lake layout"]))
     listed = {one["title"]: one["projects"] for one in library(s)["designs"]}
     both = ["orders-extract", "orders-tests"]
     assert listed == {"Orders": both, "Lake layout": [], "personal:Backoff": ["personal:backoff"]}

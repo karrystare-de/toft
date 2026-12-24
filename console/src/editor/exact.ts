@@ -6,6 +6,7 @@ import {
   type EditorState, type Extension, RangeSet, RangeSetBuilder, RangeValue, StateEffect, StateField, Text, Transaction,
   type TransactionSpec,
 } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
 import { changesOf } from './differ'
 
 type End = '\n' | '\r\n' | '\r'
@@ -58,8 +59,20 @@ const marksToo = invertedEffects.of(({ changes, startState }) => {
   return gone.length ? [again.of(gone)] : []
 })
 
+/** A text of several lines that comes in one piece (dictation, a program that types for you) is put
+ * in here. The browser would make the lines in the page, and CodeMirror 6.44 loses a line break
+ * when it reads them back from a text that is scrolled. */
+const inOnePiece = EditorView.domEventHandlers({
+  beforeinput(event, view) {
+    if (event.inputType !== 'insertText' || !/[\r\n]/.test(event.data ?? '') || !event.cancelable || view.state.readOnly) return false
+    event.preventDefault()
+    view.dispatch(view.state.replaceSelection(event.data ?? ''), { userEvent: 'input.type', scrollIntoView: true })
+    return true
+  },
+})
+
 /** Keeps how each line ends, from what `opening` found. */
-export const exact = (own: Ends): Extension => [field.init(() => own), marksToo]
+export const exact = (own: Ends): Extension => [field.init(() => own), marksToo, inOnePiece]
 
 /** The lines of `text`, and how they end. */
 export function opening(text: string): { doc: Text; own: Ends } {

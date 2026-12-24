@@ -65,6 +65,7 @@ it('is filtered by stage, project, level and title, and an address keeps all but
   await page.fill('Project', 'none')
   expect(page.of('/designs').at(-1)?.query).toMatchObject({ implemented: 'no' })
   expect(page.of('/designs').at(-1)?.query).not.toHaveProperty('project')
+  await page.fill('Project', 'named orders-lake')
   await page.press('Alt+X')
   expect(page.of('/designs').at(-1)?.query).toEqual({ sort: 'checklist', limit: '50' })
   expect(page.the('th[aria-sort]', 'Checklist').getAttribute('aria-sort')).toBe('descending')
@@ -139,8 +140,9 @@ it('has no level to pick in Personal, and says what an archived tenant is', asyn
 })
 
 it('counts them by stage for each level in Global, and names none', async () => {
-  const page = await show('/global/designs', { [`${AT}/counts`]: REALS.counts })
-  expect(page.text).toContain('acme3 designs · 2 captured · 1 designed')
+  const counts = REALS.counts.counts.map((one) => (one.stage === 'archived' ? { ...one, designs: 7 } : one))
+  const page = await show('/global/designs', { [`${AT}/counts`]: { ...REALS.counts, counts } })
+  expect(page.text).toContain('acme3 designs · 2 captured · 1 designed · 7 archived')
   expect(page.shown).not.toContain('Orders')
   expect(page.of('/designs')).toEqual([])
 })
@@ -183,6 +185,7 @@ it('makes one from a template and opens it; its Undo puts it in the trash', asyn
   await isAt(`/l/acme/design/${ID}`)
   expect(page.of('/documents/new', 'POST').map(({ body }) => body)).toEqual([{ title: 'Orders extract', template: 'api' }])
   expect(page.text).toContain('Made “Orders extract”, an api design (docs.new).')
+  expect(page.text).not.toContain('Open it') // it is open
   await page.press('Alt+Z')
   expect(page.of(`${ID}/delete`, 'POST').length).toBe(1)
 })
@@ -384,12 +387,14 @@ it('asks before a stage that means the checklist is done, and leads to what is o
   await page.click(stage('building'))
   expect(posted(page, 'fields')).toEqual([{ fields: { stage: 'building' } }])
   await later(1000)
+  stage('validated').focus()
   await page.click(stage('validated'))
   expect(page.the('dialog', '').textContent).toContain('12 checklist lines are still open.')
   await later(600)
   await page.press('Alt+F') // the question's, not the page's
   expect(page.all('dialog')).toEqual([])
   expect(page.button('Checklist').getAttribute('aria-current')).toBe('true')
+  expect(focused()).toContain('Checklist')
   expect(posted(page, 'fields').length).toBe(1)
   await page.click(stage('validated'))
   await later(600)
@@ -447,6 +452,7 @@ it('shows personal’s read-only in a tenant: nothing of it can be changed', asy
     [`${TEXTS}/${encodeURIComponent(id)}`]: { ...REALS.document, id, title: REALS.of_personal.title, level: 'personal', read_only: true },
   }, id)
   expect(page.text).toContain('Personal · read-only in acme.')
+  expect(page.link('Open in Personal').getAttribute('href')).toBe(`/l/personal/design/${id.replace('personal:', '')}`)
   expect(page.all('.checklist-line').length).toBe(12)
   expect(page.all<HTMLInputElement>('.checklist-line input').every((box) => box.disabled)).toBe(true)
   expect(page.all('.add-line, .checklist-line button')).toEqual([])
@@ -465,7 +471,23 @@ it('can only be read in the trash, and its key brings it back', async () => {
   expect(page.of('/diff')).toEqual([])
 })
 
-it('stops asking for a design that is no design any more, and asks nothing of a note', async () => {
+it('looks at the baseline again when another version is kept, and no more once it is no design', async () => {
+  let text: Document = REALS.document
+  const page = await design({ ...ofDesign(), [`${TEXTS}/${ID}`]: () => text })
+  its = { ...its, latest: 4, since: 2 }
+  text = { ...text, latest: 4 }
+  await later(5100)
+  expect(page.the('.design-base', '').textContent).toContain('2 versions since')
+  const asked = page.of(`/designs/${ID}`).length
+  text = { ...text, kind: 'note', fields: {} }
+  await later(5100)
+  expect(page.all('.design-base, .design-sections, .checklist-line')).toEqual([])
+  expect(page.button('Backlinks').getAttribute('aria-current')).toBe('true')
+  await later(25_000)
+  expect(page.of(`/designs/${ID}`).length).toBe(asked)
+})
+
+it('asks nothing about a design of a note, and leads from it to a new design', async () => {
   const page = await show(`/l/acme/documents/${ID}`, { ...ofDesign(), [`${TEXTS}/${ID}`]: { ...REALS.document, kind: 'note', fields: {} } })
   await later(25_000)
   expect(page.of(`/designs/${ID}`)).toEqual([])

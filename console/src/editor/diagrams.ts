@@ -36,8 +36,9 @@ class Diagram extends WidgetType {
 
   override toDOM(view: EditorView): HTMLElement {
     const { picture, old, said, under } = this.shown
-    const box = document.createElement('div')
-    box.className = 'cm-diagram'
+    const place = document.createElement('div')
+    place.className = 'cm-diagram'
+    const box = place.appendChild(document.createElement('div'))
     if (picture) {
       const image = document.createElement('img')
       image.alt = `${under ? `${visible(under)}: ` : ''}${old ? 'the last drawing' : 'a drawing'} of the ${picture.kind} that is written above`
@@ -51,7 +52,7 @@ class Diagram extends WidgetType {
       box.append(image)
     }
     box.append(...said.map(line))
-    return box
+    return place
   }
 
   override get estimatedHeight(): number {
@@ -125,7 +126,9 @@ class Drawer implements PluginValue {
     const set = found.map((one, at) => {
       const shown = this.shownOf(one)
       if (more && at === MOST - 1) shown.said.push(`Only the first ${MOST} diagrams of a document are drawn: ${more} more follow.`)
-      return Decoration.widget({ widget: new Diagram(shown), block: true, side: 1 }).range(one.to)
+      // in the fence's last line, not a block between two: CodeMirror 6.44 loses the line break
+      // behind such a block when it reads a typed letter back from the page
+      return Decoration.widget({ widget: new Diagram(shown), side: 1 }).range(one.to)
     })
     this.view.dispatch({ effects: shows.of(Decoration.set(set)) })
   }
