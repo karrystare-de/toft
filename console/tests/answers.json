@@ -7712,6 +7712,7 @@
       "title": "Orders <b>extract</b>",
       "baseline": 2,
       "was": null,
+      "changed": true,
       "undo": "01K00000000000000000000145",
       "warnings": []
     },
@@ -7722,6 +7723,7 @@
       "ticked": 1,
       "lines": 12,
       "on": true,
+      "changed": true,
       "undo": "01K00000000000000000000146",
       "warnings": []
     },
@@ -7732,6 +7734,7 @@
       "ticked": 1,
       "lines": 12,
       "on": true,
+      "changed": false,
       "note": "it was so already; nothing changed",
       "warnings": []
     },
@@ -7741,6 +7744,7 @@
       "line": 13,
       "ticked": 1,
       "lines": 13,
+      "changed": true,
       "undo": "01K00000000000000000000147",
       "warnings": []
     },

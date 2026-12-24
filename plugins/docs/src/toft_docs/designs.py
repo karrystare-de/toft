@@ -220,12 +220,12 @@ class DesignChanging(DocsChange):
         return found
 
 
-def undo_id(request: Request[Any], changed: bool) -> Report:
-    """What a change's report says of undoing it: the run `docs.undo` takes, or that there is
-    nothing to undo."""
+def ending(request: Request[Any], changed: bool) -> Report:
+    """How a change's report ends: whether it changed anything, and the run `docs.undo` takes, or
+    that there is nothing to undo."""
     if not changed:
-        return {"note": "it was so already; nothing changed"}
-    return {"undo": request.run_id} if request.caller is None else {}
+        return {"changed": False, "note": "it was so already; nothing changed"}
+    return {"changed": True, **({"undo": request.run_id} if request.caller is None else {})}
 
 
 class Baseline(DesignChanging):
@@ -233,7 +233,7 @@ class Baseline(DesignChanging):
 
     name = "docs.design_baseline"
     params_cls = BaselineParams
-    history_keys = ("id", "baseline", "was")
+    history_keys = ("id", "baseline", "was", "changed")
 
     def change(self, request: Request[BaselineParams]) -> Outcome:
         p, found = request.params, self.to_change(request.params.doc)
@@ -260,7 +260,7 @@ class Baseline(DesignChanging):
             "baseline": design.kept.baseline,
             "was": was,
         }
-        report |= undo_id(request, changed)
+        report |= ending(request, changed)
         if changed and draft:
             report["note"] = (
                 "its draft is no part of that version: keep it as one (docs save) and mark again, "
@@ -289,7 +289,7 @@ class Tick(DesignChanging):
 
     name = "docs.design_tick"
     params_cls = TickParams
-    history_keys = ("id", "line", "on", "ticked", "lines")
+    history_keys = ("id", "line", "on", "ticked", "lines", "changed")
 
     def change(self, request: Request[TickParams]) -> Outcome:
         p, found = request.params, self.to_change(request.params.doc)
@@ -301,7 +301,7 @@ class Tick(DesignChanging):
                 catalog.put_line(found.id, replace(one, ticked_at=at))
 
         design, changed = self.changed(request, found, p.line, tick)
-        report = {**counted(found, p.line, design), "on": not p.off, **undo_id(request, changed)}
+        report = {**counted(found, p.line, design), "on": not p.off, **ending(request, changed)}
         return Outcome(report=report, artifacts=(found.id,))
 
 
@@ -320,7 +320,7 @@ class AddLine(DesignChanging):
 
     name = "docs.design_add_line"
     params_cls = AddLineParams
-    history_keys = ("id", "line", "ticked", "lines")
+    history_keys = ("id", "line", "ticked", "lines", "changed")
 
     def change(self, request: Request[AddLineParams]) -> Outcome:
         p, line = request.params, None
@@ -344,7 +344,7 @@ class AddLine(DesignChanging):
             return line
 
         design, changed = self.changed(request, found, 0, add)
-        report = {**counted(found, line, design), **undo_id(request, changed)}
+        report = {**counted(found, line, design), **ending(request, changed)}
         return Outcome(report=report, artifacts=(found.id,))
 
 
@@ -353,7 +353,7 @@ class RemoveLine(DesignChanging):
 
     name = "docs.design_remove_line"
     params_cls = RemoveLineParams
-    history_keys = ("id", "line", "ticked", "lines")
+    history_keys = ("id", "line", "ticked", "lines", "changed")
 
     def change(self, request: Request[RemoveLineParams]) -> Outcome:
         p, found = request.params, self.to_change(request.params.doc)
@@ -370,7 +370,7 @@ class RemoveLine(DesignChanging):
             catalog.drop_line(found.id, p.line)
 
         design, changed = self.changed(request, found, p.line, remove)
-        report = {**counted(found, p.line, design), **undo_id(request, changed)}
+        report = {**counted(found, p.line, design), **ending(request, changed)}
         return Outcome(report=report, artifacts=(found.id,))
 
 
