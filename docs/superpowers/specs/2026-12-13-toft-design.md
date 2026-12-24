@@ -7165,7 +7165,9 @@ once the owner has turned to something else.
   tables in five lakes: the list shows after 0.5 s, all that it says of them has come after 30 s,
   and 200 that did not change are asked again in 0.25 s. A table of 10,000 versions takes 0.3 s,
   or 10 s when its log has no checkpoint (toft's own writes leave one each hundred versions); the
-  level's other requests take 0.03 to 0.15 s meanwhile.
+  level's other requests take 0.03 to 0.15 s meanwhile. A restore needs the level to itself, so
+  it waits for the looks that run, 30 s at most, and until it has ended no other begins
+  (`Levels.give_way`): the page keeps what it shows, and asks again.
 - **What is cut says so.** The list has 5,000 tables at most, 50 of a lake at first; a page 5,000
   columns, 500 of them shown at once, and a filter finds the others; the history 1,000 versions,
   then the command that lists more.

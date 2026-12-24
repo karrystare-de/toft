@@ -11,7 +11,7 @@ import { useKey } from '../../keys'
 import { visible } from '../../text'
 import { startedAt } from '../../time'
 import JobCard from './JobCard.vue'
-import type { OneJob } from './jobs'
+import { type OneJob, writtenSince } from './jobs'
 import type { Summary, Table } from './shapes'
 import { many, number } from './words'
 
@@ -21,7 +21,7 @@ const WIDE = 20 // columns: more of them have a filter, and are a list of names 
 const MOST = 500 // shown at once
 
 const summary = computed(() => (now.value?.status === 'success' || now.value?.status === 'partial' ? now.value.columns : null))
-const older = computed(() => summary.value && now.value?.version !== props.table.version)
+const older = computed(() => summary.value && (now.value?.version !== props.table.version || writtenSince(kept.value, props.table.at)))
 interface Line { name: string; type: string; found: Summary | null }
 const all = computed((): Line[] => {
   const types = new Map(props.table.columns.map(({ name, type }) => [name, type]))
@@ -64,7 +64,7 @@ followLost(running, () => button.value)
       <span class="muted small grow">
         <template v-if="summary">
           Read {{ startedAt(kept?.at) }} from version {{ now?.version }}.
-          <template v-if="older"><b>The table is at version {{ table.version }} now.</b> </template>
+          <template v-if="older"><b>{{ now?.version === table.version ? 'The table was written since.' : `The table is at version ${table.version} now.` }}</b> </template>
           Shown here only: run history keeps no values.
         </template>
         <template v-else-if="running">A summary of each column is on its way.</template>

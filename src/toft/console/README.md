@@ -371,7 +371,8 @@ Sizes and Doctor hold up nothing either: each has a session of its own for each 
 levels' sizes are counted at once. An answer has 100 findings of each doctor at most, and says how
 many more there are. Sizes and what Doctor found are in the console's memory only: they go when it
 stops. What may take long to read, a lake table or its history, is asked in a session of its own that only
-reads, six at once in all levels: a table with thousands of versions holds up nothing else. A list of
+reads, six at once in all levels: a table with thousands of versions holds up nothing else. A restore waits
+for those that run in its level, and none begins until it has ended. A list of
 lakes has 5,000 tables at most and a table's page 5,000 columns, and both say how many more there are.
 Eight cursors are open at once at most (`TOO_MANY_CURSORS`), each in a session of its own, and
 the console keeps up to 32 MB of the long cells of each (`cursors.py`).

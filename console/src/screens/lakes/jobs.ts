@@ -13,6 +13,9 @@ import type { Answer } from './shapes'
 export type Job = 'summary' | 'check'
 /** `of`: what it was started on (a contract at a version), to tell a result that is older. */
 interface Started { id: string; of: string; at: string }
+/** Whether a table whose version is of `at` was written after the job was started. The version's
+ * number does not tell: after a restore of the level, the same ones come again. */
+export const writtenSince = (job: Started | undefined, at: string | null): boolean => !!job && !!at && Date.parse(at) > Date.parse(job.at)
 const started = shallowReactive(new Map<string, Started>())
 /** For a test: a page that starts anew has started none. */
 export const forgetJobs = (): void => started.clear()

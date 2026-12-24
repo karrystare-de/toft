@@ -494,6 +494,16 @@ describe('the columns', () => {
     await end()
     expect(page.text).toContain('from version 0. The table is at version 1 now.')
   })
+  it('say that a summary is older than a version of the same number, which comes again after a restore', async () => {
+    const { more, end } = jobs(ORDERS.table, 'summary', said.summary)
+    const page = await show(ORDERS, more)
+    await page.press('Alt+S')
+    await end()
+    expect(page.text).toContain('from version 1. Shown here only')
+    page.answers[pathOf(ORDERS.table)] = { ...ORDERS, mark: 'another', at: new Date().toISOString() }
+    await later(10_000)
+    expect(page.text).toContain('from version 1. The table was written since.')
+  })
   it('say why a summary did not start, was cancelled, failed, or is not known any more', async () => {
     let page = await show(ORDERS, { [`POST ${pathOf(ORDERS.table)}/job/summary`]: refused(409, 'NO_RUNTIME', 'no runtime can be made', 'Install uv.') })
     await page.press('Alt+S')
@@ -585,6 +595,17 @@ describe('the contract', () => {
     await end()
     expect(rowsOf(page, 'Rules')[2]).toContain('1 violation')
     page.answers[pathOf(CHECKED.table)] = { ...CHECKED, mark: 'another', contract: { ...CHECKED.contract, id: 'NEW', checked_as: 'NEW@0' } }
+    await later(10_000)
+    expect(rowsOf(page, 'Rules')[2]).toBe('3row_countat most 2 rowswarn–')
+    expect(page.text).toContain('was of an earlier version or of other rules')
+  })
+  it('nor once its version was written again, as after a restore of the level', async () => {
+    const { more, end } = jobs(CHECKED.table, 'check', { ...said.checked, version: 0 })
+    const page = await show(CHECKED, more, '?tab=contract')
+    await page.press('Alt+K')
+    await end()
+    expect(rowsOf(page, 'Rules')[2]).toContain('1 violation')
+    page.answers[pathOf(CHECKED.table)] = { ...CHECKED, mark: 'another', at: new Date().toISOString() }
     await later(10_000)
     expect(rowsOf(page, 'Rules')[2]).toBe('3row_countat most 2 rowswarn–')
     expect(page.text).toContain('was of an earlier version or of other rules')

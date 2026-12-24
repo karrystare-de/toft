@@ -17,7 +17,7 @@ import CallBox from '../search/CallBox.vue'
 import type { Started } from '../search/form'
 import { setContract } from './contract'
 import JobCard from './JobCard.vue'
-import type { OneJob } from './jobs'
+import { type OneJob, writtenSince } from './jobs'
 import type { Table, Verdict } from './shapes'
 import { bare, many, number } from './words'
 
@@ -83,7 +83,8 @@ const why = computed(() => props.fixed ?? making.value)
 // -- the check of it ---------------------------------------------------------------------------
 
 /** What the last check found, when it was of these rules at this version. */
-const verdicts = computed(() => (now.value?.ended && kept.value?.of === contract.value.checked_as ? now.value.verdicts : null))
+const isOfThis = computed(() => kept.value?.of === contract.value.checked_as && !writtenSince(kept.value, props.table.at))
+const verdicts = computed(() => (now.value?.ended && isOfThis.value ? now.value.verdicts : null))
 const older = computed(() => !!now.value?.verdicts && !verdicts.value)
 const verdictOf = (place: number): Verdict | undefined => verdicts.value?.find((one) => one.place === place)
 const broke = (verdict: Verdict) => (verdict.violations === null ? 'broken' : many(verdict.violations, 'violation'))
