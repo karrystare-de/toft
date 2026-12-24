@@ -7650,6 +7650,7 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   file is a card there that leads to its page, and one that can't be shown is a line that says why.
   The text itself stays as typed. A file that is pasted or dropped goes where the cursor is, or where
   it was dropped, after the words that are picked, and one Undo takes out both the file and its name.
+  Files that are given one after the other in one place are shown in that order.
   Words that are copied with a picture (Word and Excel do) are pasted as words. A file that has to
   ask first goes by the Library page. Leaving the page stops what is on its way.
 - **Linking:** backlinks, each with the sentence around it; unlinked mentions (where this
