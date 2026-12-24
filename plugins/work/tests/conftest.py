@@ -10,6 +10,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import closing
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -18,11 +19,35 @@ import pytest
 
 import toft_work
 from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
 from toft.core.tenant import toft_home
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.session import Session
 from toft.testing import TenantCli, inline_commands, inline_session, run_cli, tenant_cli
 
 OSLO = timezone(timedelta(hours=1))
+
+
+@dataclass(frozen=True, kw_only=True)
+class CallParams(Params):
+    op: str = field(metadata={"help": "Operation."})
+    args: dict[str, Any] = field(
+        default_factory=dict, metadata={"help": "Its params.", "unrecorded": True}
+    )
+
+
+class Call(Handler):
+    """Another module's operation, which calls `op`: so what only a module calls has its caller."""
+
+    name, module, params_cls, safety_tier = "maker.call", "maker", CallParams, "S1"
+
+    def on_handle(self, request: Request[CallParams]) -> Outcome:
+        done = self.context.dispatch(request.params.op, **request.params.args)
+        return Outcome(report=done.report, warnings=done.warnings)
+
+
+MAKER = ModuleSpec("maker", ModuleConfig, (Call,), artifact_types=("made",))
 
 
 class Clock:

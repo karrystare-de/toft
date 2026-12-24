@@ -22,7 +22,7 @@ from toft.testing import act_before, inline_session
 from toft_work.catalog import WorkCatalog
 from toft_work.tasks import Tasks
 
-from .conftest import initiatives, link, listed, new, ok, refused, start, titles
+from .conftest import MAKER, initiatives, link, listed, new, ok, refused, start, titles
 
 
 def state(s: Session) -> tuple[Any, ...]:
@@ -88,8 +88,14 @@ class Homes:
 @contextmanager
 def session_in(monkeypatch: pytest.MonkeyPatch, home: Path) -> Iterator[Session]:
     monkeypatch.setenv("TOFT_HOME", str(home))
-    with inline_session(modules=(toft_work.MODULE,)) as s:
+    with inline_session(modules=(toft_work.MODULE, MAKER)) as s:
         yield s
+
+
+@pytest.fixture
+def s() -> Iterator[Session]:
+    with inline_session(modules=(toft_work.MODULE, MAKER)) as session:
+        yield session
 
 
 def repaired(s: Session, clock: Any) -> tuple[Any, ...]:
@@ -127,6 +133,13 @@ def a_task_of_one(s: Session) -> tuple[str, dict[str, Any]]:
     return "work.create", {"title": "Load erp", "initiative": start(s, "Billing")}
 
 
+def of_a_project(s: Session) -> tuple[str, dict[str, Any]]:
+    """The tasks another module makes for something new."""
+    args = {"thing": start(s, "Billing"), "change": "01K0000000000000000000RVN1"}
+    args["tasks"] = [{"title": "Load erp", "description": "Words"}, {"title": "Load crm"}]
+    return "maker.call", {"op": "work.create_for", "args": args}
+
+
 def an_initiative(s: Session) -> tuple[str, dict[str, Any]]:
     return "work.initiative_create", {"name": "Billing", "goal": "All new", "end": "2027-03-31"}
 
@@ -149,6 +162,7 @@ CHANGES = {
     "done": a_done,
     "a new title and date": a_renaming,
     "a task of an initiative": a_task_of_one,
+    "tasks for a project": of_a_project,
     "an initiative": an_initiative,
     "a new name and date": another_name,
     "links": some_links,
@@ -162,7 +176,9 @@ def change(s, request) -> tuple[str, dict[str, Any]]:
     name, undone = request.param
     operation, params = CHANGES[name](s)
     if undone:
-        return "work.undo", {"run_id": ok(s.dispatch(operation, **params))["undo"]}
+        report = ok(s.dispatch(operation, **params))
+        run_id = params["args"]["change"] if operation == "maker.call" else report["undo"]
+        return "work.undo", {"run_id": run_id}
     return operation, params
 
 

@@ -11,7 +11,8 @@ a repeating task's `done` takes the next one away again, and nothing of the owne
 
 The last `CHANGES_KEPT` are kept, each once and for an hour: what one replaced may be a secret
 typed by mistake. The next change erases those whose hour is over. A change another module's
-operation asked for is that module's to take back."""
+operation asked for is that module's to take back: by the run it named, if it did
+(`work.create_for`)."""
 
 from __future__ import annotations
 
@@ -44,11 +45,15 @@ from toft_work.titled import Titled, refuse_archived
 
 @contextmanager
 def changing(
-    catalog: WorkCatalog, request: Request[Any], making: Making | None = None
+    catalog: WorkCatalog,
+    request: Request[Any],
+    making: Making | None = None,
+    *,
+    kept_as: str | None = None,
 ) -> Iterator[Journal]:
     """One transaction of `request`'s, with what it replaces kept for undo when the owner made
-    the call; what it was `making` is made with it. Dispatch nothing in it: it holds the catalog's
-    lock."""
+    the call, or as the change of the run `kept_as`; what it was `making` is made with it. Dispatch
+    nothing in it: it holds the catalog's lock."""
     now = clock.now()
     with catalog.transaction():
         erased = catalog.forget_changes()
@@ -59,8 +64,9 @@ def changing(
             catalog.journal = None
         if making is not None:
             making.end(catalog)
-        if journal and request.caller is None:
-            catalog.keep_change(request.run_id, request.operation, stamp(now), journal)
+        run = request.run_id if request.caller is None else kept_as
+        if journal and run is not None:
+            catalog.keep_change(run, request.operation, stamp(now), journal)
     if erased:
         catalog.empty_log()
 

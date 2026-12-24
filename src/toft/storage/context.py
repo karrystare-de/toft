@@ -119,8 +119,7 @@ class Context(ProjectHandler):
             }
             if not p.dry_run:
                 self.write(row, there, files)
-        warnings = tuple(self.warnings(row, there, package))
-        return Outcome(report=report, warnings=warnings, artifacts=(row.id,))
+        return Outcome(report=report, warnings=tuple(self.warnings(row, there, package)))
 
     @contextmanager
     def alone(self, row: ScopeRow) -> Iterator[None]:

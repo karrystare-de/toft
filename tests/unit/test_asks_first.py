@@ -89,6 +89,7 @@ NEEDS_NO_QUESTION = {
     "storage.add": KEPT_IN_GIT,
     "storage.approve_secrets": "it has a question of its own: confirm",
     "storage.build": "it makes dist/ again, which is made of the project's own files",
+    "storage.context": "it replaces only copies that toft wrote, and leaves any other file there",
     "storage.copy_in": MAKES,
     "storage.create": MAKES,
     "storage.debug": OWN_TASK,
