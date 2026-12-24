@@ -86,7 +86,7 @@ const carry = (lines: number[]) => alone(async () => {
       if (!carried) tell('Nothing was carried over.', { hint: note })
       else changed(
         `Carried ${many(carried, 'line')} over into today’s log. The log of ${day} stays as it is (docs.daily_carry).`,
-        undo ? () => rewriting(() => takeBack(undo).finally(see)).finally(goOn) : undefined,
+        undo ? () => rewriting(() => takeBack(undo).finally(see)) : undefined,
       )
     }
     await see()
