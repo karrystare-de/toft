@@ -36,7 +36,7 @@ from urllib.parse import unquote
 from toft.core import catalog
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import is_segment
-from toft.core.paths import LAKE_LOCKS, held_open, make_private_folder, while_held
+from toft.core.paths import LAKE_LOCKS, Seen, held_open, make_private_folder, seen, while_held
 from toft.core.scoped_paths import final_path_of_file, long_form, open_shared, same_path
 from toft.core.sql import ident
 
@@ -611,12 +611,17 @@ def measure_files(root: Path, skips: Skips, *, opened: bool = False) -> Files:
 
 
 class _Line(NamedTuple):
-    """What a copy knows of a file it has: its line in the listing, but for the path."""
+    """What a copy knows of a file it has: its line in the listing, but for the path, and what the
+    file was when what was read last of it began to be read."""
 
     bytes: int
     sha256: str
     modified_ns: int
     mode: int
+    seen: Seen
+
+    def listed(self) -> dict[str, int | str]:
+        return {name: value for name, value in self._asdict().items() if name != "seen"}
 
 
 type _Lines = dict[str, _Line | None]  # by path; None for a folder
@@ -665,7 +670,7 @@ class Copying:
     def write(self, listing: IO[str]) -> None:
         """The listing: a line of JSON for each file and folder, a folder before what is in it."""
         for path, line in sorted(self._all().items()):
-            entry = {"folder": True} if line is None else line._asdict()
+            entry = {"folder": True} if line is None else line.listed()
             # ASCII only: a name that is no text survives too
             listing.write(json.dumps({"path": path, **entry}) + "\n")
 
@@ -731,19 +736,31 @@ class Copying:
 
     def _stays(self, lines: _Lines, found: Found) -> bool:
         """Whether the copy has the file or folder as it is now. Windows' list of a folder is late
-        with a file that is still open, so the file itself is asked."""
+        with a file that is still open, so the file itself is asked. One that went since it was
+        listed does not stay: it may have been saved first, and be somewhere else by now."""
         if not isinstance(found, _File):
             return found.path in lines
         line = lines.get(found.path)
         if line is None:
             return False
         try:
-            now = os.lstat(found.at)
-        except FileNotFoundError:
-            return True  # it went since: there is nothing to copy
-        except OSError:
+            now = seen(partial(os.lstat, found.at))
+            if line.seen.moved(now):
+                return False
+            return line.seen.surely(now) or self._reads_the_same(lines, found, line)
+        except (OSError, CantCopyError):
             return False
-        return (now.st_size, now.st_mtime_ns) == (line.bytes, line.modified_ns)
+
+    def _reads_the_same(self, lines: _Lines, found: _File, line: _Line) -> bool:
+        """Whether a file whose time can't say so has the bytes that were copied: it was saved
+        just before it was read, say, and may have been saved again within the same tick."""
+        with open_to_copy(Path(found.at)) as source:
+            now = seen(partial(os.fstat, source.fileno()))
+            digest, _ = _stream(source, None, lambda _: None)
+        if digest != line.sha256:
+            return False
+        lines[found.path] = line._replace(seen=now)  # at rest by now, its time tells from here on
+        return True
 
     def _drop(self, lines: _Lines, there: Collection[tuple[str, bool]]) -> bool:
         """Drop from the copy each of `lines` that is not `there` any more, as the file or the
@@ -785,7 +802,7 @@ class Copying:
             self._leave(found.path, str(exc))
             return False
         with source:
-            before = os.fstat(source.fileno())
+            before = seen(partial(os.fstat, source.fileno()))
             to = self._place(found.path, again=found.path in lines)
             try:
                 digest, size = _stream(source, to, self._report)
@@ -797,7 +814,7 @@ class Copying:
                 self._leave(found.path, f"it can't be copied ({type(exc).__name__})")
                 return False
             after = os.fstat(source.fileno())
-        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+        if (after.st_size, after.st_mtime_ns) != (before.size, before.modified_ns):
             _forget(to)
             self._leave(found.path, "it changed while it was copied, each time")
             return True
@@ -808,7 +825,7 @@ class Copying:
                 return False
             _dress(place, after.st_mtime_ns, after.st_mode)
         mode = stat.S_IMODE(after.st_mode)
-        lines[found.path] = _Line(size, digest, after.st_mtime_ns, mode)
+        lines[found.path] = _Line(size, digest, after.st_mtime_ns, mode, before)
         self._left_out.pop(found.path, None)  # an earlier try of this round
         return True
 
@@ -866,11 +883,12 @@ class Copying:
         """Whether the table's log only went on since it was copied: each commit the copy has is
         there as it was, or was cleaned up. Another table may have its name by now."""
         log = f"{found.path}/{DELTA_LOG}/"
-        return all(
-            self._stays(table.log, _File(path, os.path.join(found.at, DELTA_LOG, name), 0))
+        commits = (
+            _File(path, os.path.join(found.at, DELTA_LOG, name), 0)
             for path in table.log
             if (name := path.removeprefix(log)) != path and name != LAST_CHECKPOINT
         )
+        return all(not os.path.lexists(one.at) or self._stays(table.log, one) for one in commits)
 
     def _not_in_a_version(self, found: _TableAt) -> Iterator[Found]:
         """What is in the table's folder that no version of it is made of, and what holds it."""

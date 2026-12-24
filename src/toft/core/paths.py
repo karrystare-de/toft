@@ -3,8 +3,9 @@ on-disk names, never by spelling: on a case-insensitive volume `TENANTS/Acme` is
 folder as `tenants/acme`, and a link is followed to where it leads (`locate`,
 `refuse_other_tenant`). Also `TOFT_HOME`'s layout names, `make_private_folder`,
 `write_atomic`, `path_too_long` / `held_open` for Windows' errors, `while_held` to try again
-what one of them refuses for a moment, and `shown_home` for a path in a message. The kinds of
-path a handler holds are in `toft.core.scoped_paths`."""
+what one of them refuses for a moment, `seen` to tell whether a file was written to since it was
+read, and `shown_home` for a path in a message. The kinds of path a handler holds are in
+`toft.core.scoped_paths`."""
 
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
@@ -60,6 +61,10 @@ WIN_HELD_OPEN = (32, 33)  # Windows' sharing and lock violations; access denied 
 WIN_ACCESS_DENIED = 5
 DENIED_S = 2.0  # how long what Windows refuses for a moment is tried again (`while_held`)
 DENIED_POLL_S = 0.005
+# How old a file's time must be for a later write to show in it (`seen`): FAT keeps it to two
+# seconds, every other file system finer; and some more, as a clock is read in steps.
+RESTS_S = 3.0
+OTHER_CLOCK_S = 600.0  # the same on a server, whose clock may be slow (Windows lets in 5 minutes)
 PRIVATE = 0o700  # a folder toft makes: only its owner reads it
 
 
@@ -130,6 +135,37 @@ def while_held[T](
             if time.monotonic() - since >= limit or not passing(exc):
                 raise
         time.sleep(DENIED_POLL_S)
+
+
+class Seen(NamedTuple):
+    """A file as it was when a read of it began (`seen`): what tells whether it was written to
+    since."""
+
+    size: int
+    modified_ns: int
+    which: tuple[int, int, int]  # its disk, its id, and on POSIX when anything of it changed
+    rests: bool  # whether a write that comes later shows in its time
+
+    def moved(self, now: Seen) -> bool:
+        """Whether a write shows: another size, or another time."""
+        return (now.size, now.modified_ns) != (self.size, self.modified_ns)
+
+    def surely(self, now: Seen) -> bool:
+        """Whether it surely is as it was. When it neither `moved` nor is `surely` the same, only
+        its content can tell: a file saved twice within a tick of its disk's clock has one time,
+        and another file may have been given the time of this one."""
+        return self.rests and (now.size, now.modified_ns, now.which) == self[:3]
+
+
+def seen(look: Callable[[], os.stat_result], *, rests_s: float = RESTS_S) -> Seen:
+    """The file that `look` looks at (`os.fstat` of the open file, right before it is read)."""
+    began = time.time_ns()  # first: a write between the two must not count as an old one
+    found = look()
+    # Windows has the time a file was made there, which says nothing of a write
+    changed = 0 if os.name == "nt" else found.st_ctime_ns
+    rests = max(found.st_mtime_ns, changed) <= began - int(rests_s * 1_000_000_000)
+    which = (found.st_dev, found.st_ino, changed)
+    return Seen(found.st_size, found.st_mtime_ns, which, rests)
 
 
 def _open_error(path: str) -> int | None:
