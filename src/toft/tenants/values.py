@@ -66,6 +66,8 @@ _SCHEME = re.compile(r"(?:bearer|basic|token|digest|negotiate|ntlm|apikey)\b[ \t
 # a name in code, or what is made of one: `cfg.password`, `os.environ[`, `getpass.getpass(`. A
 # digit makes it a password somebody forgot the quotes of, unless it is a secret's name.
 _REFERENCE = re.compile(r"[A-Za-z_]+(?:\.[A-Za-z_]+)*(?:[(\[].*)?", re.DOTALL)
+_RUNS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")  # `get`, `HTTP`, `Token`
+_JUMBLE = ((32, 4.0), (20, 3.4))  # from so many letters on, runs shorter than this are no words
 _NOTHING = re.compile(r"!?[\d.]{1,4}|[+|]?|[(\[{].*", re.DOTALL)  # a short number, an expression
 _CLOSING = ")]},:+|`.;*_"
 # words, and nothing else: `the unit of a text`, `vault.secret`, `basic`
@@ -237,7 +239,7 @@ def stands_for_one(value: str, *, code: bool) -> bool:
     if not code:
         return False
     said = value.rstrip(_CLOSING)
-    if _NOTHING.fullmatch(said) or _REFERENCE.fullmatch(said):
+    if _NOTHING.fullmatch(said) or (_REFERENCE.fullmatch(said) and not _jumbled(said)):
         return True
     return is_secret_name(said.rstrip("0123456789"))
 
@@ -256,7 +258,18 @@ def says_nothing(value: str, kind: Kind) -> bool:
         return False
     if " " in said:  # a sentence
         return not any(map(looks_secret, said.split()))
+    if _jumbled(said):
+        return False
     return bool(_WORDS.fullmatch(_QUOTED_NAME.sub("a", value)) or _REFERENCE.fullmatch(said))
+
+
+def _jumbled(value: str) -> bool:
+    """Whether letters are a random token's, though no digit is among them: one of 43 letters,
+    digits and `_` has none about once in 1,500 times. The case of a name changes less often."""
+    runs = _RUNS.findall(value)
+    letters = sum(map(len, runs))
+    longest = next((most for least, most in _JUMBLE if letters >= least), 0)
+    return letters < longest * len(runs)
 
 
 def _trimmed(bare: re.Match[str]) -> int:

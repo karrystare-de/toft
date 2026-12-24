@@ -217,6 +217,21 @@ def test_a_hostile_text_takes_no_longer_than_its_length(text: str) -> None:
     assert time.perf_counter() - start < 15  # squared, it would be minutes
 
 
+def test_a_random_token_that_happens_to_have_no_digit_is_found() -> None:
+    """One of a link's 43 letters, digits and marks in 1,500 is of letters alone."""
+    made = random.Random(8)
+    tokens = ["".join(made.choices(string.ascii_letters + "_", k=43)) for _ in range(300)]
+    texts = "https://x.internal/a?token={0}", "token: {0}", "api_key = '{0}'"
+    missed = [t for t in tokens for text in texts if not credentials(text.format(t))]
+    assert len(missed) <= 2 * len(texts)  # a very few look like names
+    for name in (
+        "getJWTTokenFromCacheOrLogin",
+        "HTTPServerOAuthAPIKeyName",
+        "AWSSecretAccessKeyID",
+    ):
+        assert not [one for text in texts for one in credentials(text.format(name))]
+
+
 def test_a_key_in_puttys_own_format_is_found_whole() -> None:
     lines = ["PuTTY-User-Key-File-3: ssh-ed25519", "Encryption: none", "Private-Lines: 1", PW]
     text = "\n".join(["a", *lines, f"Private-MAC: {PW}", "b"])
