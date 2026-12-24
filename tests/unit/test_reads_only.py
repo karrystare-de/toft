@@ -25,8 +25,8 @@ from toft.testing import add_profile
 from toft.vault import portable
 
 # each operation that sets `reads_only`, with params that make it read what the level has:
-# {artifact} is one of its artifacts, {document} a document, {task} a task, {run} a run that
-# ended, {job} one that runs
+# {artifact} is one of its artifacts, {document} a document, {design} one that is a design, {task}
+# a task, {run} a run that ended, {job} one that runs
 CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.counts": {"level": "all", "tags": ["star"]},
     "artifacts.find": {"text": "raw", "status": "all", "level": "all", "wide": True},
@@ -54,12 +54,15 @@ CASES: dict[str, dict[str, Any] | str] = {
     "dataset.tables": {},
     "docs.daily_days": {},
     "docs.daily_show": {},
+    "docs.design_list": {"stages": ["captured", "archived"], "sort": "checklist"},
+    "docs.design_show": {"doc": "{design}"},
     "docs.diff": {"doc": "{document}"},
     "docs.kinds": {},
     "docs.list": {"status": "all", "tags": ["star"]},
     "docs.search": {"text": "two", "part": True},
     "docs.settings": {},
     "docs.show": {"doc": "{document}"},
+    "docs.templates": {},
     "docs.versions": {"doc": "{document}"},
     "pipeline.diff": {"name": "daily", "a": 1, "b": 2},
     "pipeline.list": {},
@@ -122,8 +125,9 @@ MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 @pytest.fixture
 def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
     """Tenant acme with artifacts, runs, a saved query, a preset, a document with two versions
-    and a draft, today's daily log, a task that repeats and has a subtask, an initiative, a
-    backup, a job that runs and an open session; the ids that CASES name."""
+    and a draft, today's daily log, a design with a baseline and a ticked line, a task that repeats
+    and has a subtask, an initiative, a backup, a job that runs and an open session; the ids that
+    CASES name."""
     monkeypatch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="acme").raise_for_error()
@@ -152,6 +156,10 @@ def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
         edit = s.dispatch("docs.show", doc=doc).raise_for_error().report["edit"]
         s.dispatch("docs.draft", id=doc, text="three", base=edit).raise_for_error()
         s.dispatch("docs.daily").raise_for_error()
+        design = {"title": "Extract", "template": "data pipeline", "derived_from": doc}
+        made_design = s.dispatch("docs.new", **design).raise_for_error().artifacts[0]
+        s.dispatch("docs.design_tick", doc=made_design, line=1).raise_for_error()
+        s.dispatch("docs.design_baseline", doc=made_design).raise_for_error()
         task = {"title": "Load raw", "due": "2027-01-04", "repeat": "weekly"}
         made_task = s.dispatch("work.create", **task).raise_for_error().artifacts[0]
         s.dispatch("work.create", title="Ask for it", parent=made_task).raise_for_error()
@@ -165,6 +173,7 @@ def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()
         job = start_job(s)
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
+        ids["design"] = made_design
         ids["initiative"] = billing
         yield ids | {"run": made.run_id, "job": job.run_id}
 

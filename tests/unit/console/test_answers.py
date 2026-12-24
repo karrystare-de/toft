@@ -58,6 +58,9 @@ SAME = {
     "updated_at": "2026-12-22T14:00:00.000+00:00",
     "closed_at": "2026-12-22T14:00:00.000+00:00",
     "saved_at": "2026-12-22T14:00:00.000+00:00",
+    "baseline_saved_at": "2026-12-22T14:00:00.000+00:00",
+    "baseline_at": "2026-12-22T14:00:00.000+00:00",
+    "ticked_at": "2026-12-22T14:00:00.000+00:00",
     "last_run_at": "2026-12-22T14:00:00.000+00:00",
     "moved_at": "2026-12-22T14:00:00.000+00:00",
     "made_at": "2026-12-22T14:00:00.000+00:00",
@@ -391,6 +394,56 @@ def documents(browser: Browser) -> dict[str, Any]:
     writing = {"base": naming["edit"], "writer": "w", "number": 1}
     drafted = post(f"{naming['id']}/draft", text=f"See {link}. More.", **writing)
     return {**said, "renamed": renamed, "reworded": drafted}
+
+
+def designs_of(browser: Browser) -> dict[str, Any]:
+    """What is said of designs: one of two versions since its baseline, with ticks and a line of its
+    own, that came from an idea and that a project implements; one without; and personal's."""
+    at = "/api/levels/acme/designs"
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"/api/levels/acme/{path}", body).json()
+
+    with Session("personal", opened_by="script") as mine:
+        theirs = mine.dispatch("docs.new", title="Watermarks", template="system").report["id"]
+        mine.dispatch("docs.design_tick", doc=theirs, line=1).raise_for_error()
+    idea = post("documents/new", title="Read less", kind="idea", text="Reload <b>less</b>.\n")
+    asked = {"template": "data pipeline", "derived_from": idea["id"]}
+    made = post("documents/new", title="Orders <b>extract</b>", **asked)
+    doc = made["id"]
+    on = f"designs/{doc}"
+    text = browser.get(f"/api/levels/acme/documents/{doc}").json()["text"]
+    post(f"documents/{doc}/save", text=f"{text}\nOne\n", name="agreed <with> the DBA")
+    marked = post(f"{on}/baseline", to_version=2)
+    post(f"documents/{doc}/save", text=f"{text}\nTwo\n")
+    post(f"documents/{doc}/fields", fields={"stage": "designed"})
+    ticked = post(f"{on}/tick", line=1)
+    said = {
+        "made": made,
+        "marked": marked,
+        "ticked": ticked,
+        "again": post(f"{on}/tick", line=1),
+        "added": post(f"{on}/lines/add", text="The <b>DBA</b> read it"),
+        "secret": post(f"{on}/lines/add", text="password=Hunter2-Zx91!"),
+        "no_line": post(f"{on}/tick", line=999),
+        "taken": post("documents/new", title="Orders <b>extract</b>", template="system"),
+        "personals": post(f"designs/personal%3A{theirs}/tick", line=2),
+    }
+    post("documents/new", title="Lake layout", template="data model")
+    with Session("acme", opened_by="script") as s:
+        s.dispatch("storage.create", scope="orders-lake", kind="project").raise_for_error()
+        project = {"source": "orders-lake", "source_type": "project"}
+        s.dispatch("artifacts.link", **project, type="implements", target=doc).raise_for_error()
+    return {
+        **said,
+        "templates": browser.get(f"{at}/templates").json(),
+        "list": browser.get(at).json(),
+        "initiatives": browser.get("/api/levels/acme/initiatives/names").json(),
+        "counts": browser.get(f"{at}/counts").json(),
+        "design": browser.get(f"{at}/{doc}").json(),
+        "document": browser.get(f"/api/levels/acme/documents/{doc}").json(),
+        "of_personal": browser.get(f"{at}/personal%3A{theirs}").json(),
+    }
 
 
 def storage_of(browser: Browser) -> dict[str, Any]:
@@ -908,6 +961,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
                 "due": get("levels/acme/daily/due"),
                 **tenants_of(browser),
                 "promote": promotes(browser),
+                "designs": designs_of(browser),
                 "pipelines": pipelines_of(),  # the last, so the other ids stay as they were
             }
         )

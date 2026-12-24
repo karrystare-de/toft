@@ -177,6 +177,24 @@ it('an edit is saved as a new revision, made from the one it began with', async 
   expect(page.text).toContain('Rev 2 is kept')
   expect(page.text).not.toContain('edited, not saved')
 })
+it('a letter that an exception kept out of the SQL is said, until the editor has it', async () => {
+  const page = await open('/l/acme/queries', LIBRARY)
+  await page.press('Alt+N')
+  const view = await editorOf(page)
+  await write(page, 'SELECT 1')
+  const letter = async () => {
+    view.contentDOM.querySelector('.cm-line')?.append('0')
+    view.contentDOM.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }))
+    await later(500)
+  }
+  const { dispatch } = view
+  view.dispatch = () => { view.dispatch = dispatch; window.dispatchEvent(new ErrorEvent('error', { error: new RangeError('made to fail') })) }
+  await letter()
+  expect(page.threw()).toBeInstanceOf(RangeError)
+  expect(page.the('.unkept', '').textContent).toBe('The editor did not take what you typed last: copy it, and reload the page.')
+  await letter()
+  expect([view.state.doc.toString(), page.all('.unkept')]).toEqual(['SELECT 10', []])
+})
 it('the line ends of the saved text stay as they were', async () => {
   const crlf = { ...said.query.orders, query: { ...said.query.orders.query, sql: 'SELECT 1\r\nFROM a\r\n' } }
   const page = await edit({ [ONE]: crlf, [`POST ${ONE}/save`]: said.saved })

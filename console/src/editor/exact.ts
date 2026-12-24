@@ -6,6 +6,7 @@ import {
   type EditorState, type Extension, RangeSet, RangeSetBuilder, RangeValue, StateEffect, StateField, Text, Transaction,
   type TransactionSpec,
 } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
 import { changesOf } from './differ'
 
 type End = '\n' | '\r\n' | '\r'
@@ -58,8 +59,24 @@ const marksToo = invertedEffects.of(({ changes, startState }) => {
   return gone.length ? [again.of(gone)] : []
 })
 
+/** Of a long text only a part is drawn, with a gap above it. When the browser adds several lines at
+ * once (an IME, dictation, a program that types for you), CodeMirror 6.44.5 reads all of the page
+ * back, and forgets the line break behind that gap: here it is put back. No browser can take that
+ * one away, as the gap is no text to it; only what is typed over a selection from above it does. */
+const breakOfTheGap = EditorView.inputHandler.of((view, from, to, text, insert) => {
+  const { state, viewport } = view
+  const { main } = state.selection
+  const its = viewport.from - 1
+  if (its < 0 || from < its || to === from || /[^\n]/.test(state.sliceDoc(its, from + 1)) || (!main.empty && main.from <= from)) return false
+  const now = `\n${text.replaceAll(/\r\n?/g, '\n')}`
+  const changes = state.changes(changesOf(state.sliceDoc(from, to), now).map((one) => ({ from: from + one.from, to: from + one.to, insert: state.toText(now.slice(one.start, one.end)) })))
+  const head = Math.min(insert().newSelection.main.head + 1, changes.newLength)
+  view.dispatch({ changes, selection: { anchor: head }, scrollIntoView: true, userEvent: 'input.type' })
+  return true
+})
+
 /** Keeps how each line ends, from what `opening` found. */
-export const exact = (own: Ends): Extension => [field.init(() => own), marksToo]
+export const exact = (own: Ends): Extension => [field.init(() => own), marksToo, breakOfTheGap]
 
 /** The lines of `text`, and how they end. */
 export function opening(text: string): { doc: Text; own: Ends } {

@@ -19,6 +19,9 @@ export function visible(text: string): string {
     .replace(HIDDEN, (c) => `⟨${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}⟩`)
 }
 
+/** The name of a stage, as words: `in_use` is what a command takes. */
+export const inWords = (name: string): string => visible(name).replaceAll('_', ' ')
+
 /** A param or a result's value on one line, or as indented JSON. */
 export function shownValue(value: unknown): string {
   if (value === null || value === undefined) return '–'

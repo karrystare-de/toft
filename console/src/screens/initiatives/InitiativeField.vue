@@ -14,12 +14,14 @@ import { useKept } from '../../visits'
 import { type In, type Linked, listed, nameOf, saidOfLink, saidOfUnlink } from './initiatives'
 import PickOne from './PickOne.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   level: string; id: string; fixed: string | null; making: string | null
   /** What its page holds of the thing: this is asked again whenever the page is. */
   page: unknown
   change: ReturnType<typeof useChanges>['change']
-}>()
+  /** Its button's, where something else on the page has `Alt+P`. */
+  keys?: string
+}>(), { keys: 'Alt+P' })
 const its = shallowRef<In[] | null>(null)
 useKept('its initiatives', its)
 usePoll<{ initiatives: In[] }>({
@@ -63,6 +65,6 @@ followLost(its, () => box.value) // the button goes with its line
       :other="others.length ? `Beside ${others.length > 1 ? 'them' : 'it'}` : undefined" :not-other="already"
       @pick="put($event, true)" @other="put($event, false)" @cancel="close"
     />
-    <div v-else-if="its && !fixed"><KeyButton ref="button" keys="Alt+P" small @press="picking = true">{{ its.length ? 'Another one…' : 'Put it in one…' }}</KeyButton></div>
+    <div v-else-if="its && !fixed"><KeyButton ref="button" :keys="keys" small @press="picking = true">{{ its.length ? 'Another one…' : 'Put it in one…' }}</KeyButton></div>
   </div>
 </template>

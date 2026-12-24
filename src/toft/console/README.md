@@ -221,6 +221,32 @@ as open until they expire, or until **Finish now**.
   and what runs now; beside every log, what it links to. When a new day begins while the page is
   open, it stays at its day and says so. Global has no log: it says which levels have started
   today's.
+- **Diagrams.** A code block marked `mermaid` in a document is drawn under its text as you type:
+  `flowchart LR`, `sequenceDiagram`, `erDiagram` and `stateDiagram-v2`. Another kind stays text, and
+  a line under it says so. What is wrong with one is said under it, with its line, and the last
+  drawing stays until it is right again. A drawing is a picture: a link or a script in it does
+  nothing, and nothing in it is asked of another computer. One that takes over 4 seconds is given
+  up, and tried again as you type on. Of one text the first 50 are drawn. A click on a drawing puts
+  the cursor behind its text.
+- **Design library** (screen 16) lists every design of the level, and personal's beside them,
+  read-only in a tenant: its stage, the initiatives it belongs to, the projects that implement it, its
+  baseline and how far its checklist is. Filter by stage, initiative (or none), project, level or part
+  of the title, and sort by a heading; `Alt`+`B` shows them by stage. Archived ones show when you pick that stage. Global says how many each level
+  has at each stage, and never which.
+- **New design** (screen 17) shows what each of the five templates brings, its sections, diagrams
+  and review checklist, before you pick one (`Alt`+`K`). **Start from** makes it out of an idea or
+  research: it is linked to that one (`derived_from`), with what it says first under Context. Any
+  other document can be the start too: **Make a design of it…** in its **More**. `Ctrl`+`Enter`
+  makes it and opens it. **Initiative** puts it in one of the level that goes on.
+- **A design's page** (screen 18) is a document's page with more around the text. Its stages stand
+  above it; one that usually means the checklist is done asks first while lines are open. The
+  **baseline** is the version agreed on: mark the text as it is now (`Alt`+`W`; what is in no
+  version yet is made one first), or any version under **Versions** (`Alt`+`I`). Marking another
+  moves it, and `Alt`+`W` then shows what changed since. On the left are its template's sections,
+  and which have nothing written in them yet; press one to go there. The **Checklist** (`Alt`+`F`) is
+  ticked beside the text and is no part of it; you may add lines for this design alone. A tick, a
+  line and the baseline each have an **Undo**, for an hour. **Initiative** says what it belongs to,
+  and `Alt`+`C` puts it in one.
 - **What you type is kept as you go,** and the line beside the title says so: as a draft within 2
   seconds (up to 15 for a text of several MB), and as a version after 60 seconds without a letter,
   when you leave the page or close the browser, and with **Save version** (`Ctrl`+`S`), which can
@@ -229,6 +255,10 @@ as open until they expire, or until **Finish now**.
   asks which one goes on. When the document can't take your text, it stays in the editor, with the
   reason, and is sent again: so it is when its tenant is archived meanwhile, until the tenant is
   back. The browser asks before it closes a page whose text is not kept yet.
+
+  An error in the page can keep a letter out of the text, though you see it. The line then says "The
+  editor did not take what you typed last: copy it, and reload the page", and never "Saved". The
+  same is said under the SQL of a query.
 
   **What can't be kept:**
   - what you typed in the last 2 seconds (up to 15 in a text of several MB, or while two texts wait
@@ -617,6 +647,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/tasks/create`, `…/tasks/status`, `…/tasks/ID/update` | `work.create`, `work.set_status` (also its dry run), `work.update` |
 | `GET …/initiatives` | `work.initiatives` (`archived=true`: those too), up to 500, beside the level's session |
 | `GET …/initiatives/counts` | `work.initiative_counts`, for Global |
+| `GET …/initiatives/names` | `work.initiative_names`: the level's, and personal's beside them, to pick one |
 | `GET …/initiatives/ID`, `…/initiatives/of/ID` | `work.initiative_show`; `work.initiatives_of` a task, an artifact or a run |
 | `POST …/initiatives/ID/status`, `…/link`, `…/unlink` | `work.initiative_set_status`, `work.initiative_link` (`instead`: out of the others), `work.initiative_unlink` |
 | `GET …/documents`, `…/documents/words` | `docs.list`; `docs.kinds` and `docs.settings` |
@@ -625,6 +656,9 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |
 | `POST …/documents/ID/aside` | `docs.save` with `aside`: a text that another one came before, as a version before the document's own |
 | `POST …/documents/ID/follow` | `artifacts.mentioned`, with recording off: what a `[[link]]` names, by its `target`, as it is written |
+| `GET …/designs`, `…/designs/counts` | `docs.design_list`: the designs, with their projects, baseline and checklist, and `work.initiatives_of` those it shows (`initiative=ID`, or `none`: only its designs, by `work.initiative_things`); for Global only how many at each stage |
+| `GET …/designs/templates`, `…/designs/ID` | `docs.templates`; `docs.design_show`: what a design has beside its text |
+| `POST …/designs/ID/baseline`, `…/tick`, `…/lines/add`, `…/lines/remove` | `docs.design_baseline`, `docs.design_tick`, `docs.design_add_line`, `docs.design_remove_line` |
 | `GET …/daily`, `…/daily/DAY` | `docs.daily_days`: the log of a day (today's), the days around it, and the lines that can be carried over |
 | `GET …/daily/due` | `work.list` of what is late or due today |
 | `POST …/daily/start`, `…/daily/carry` | `docs.daily`; `docs.daily_carry`, with `lines` and the `of` they were numbered in, or `leave` |

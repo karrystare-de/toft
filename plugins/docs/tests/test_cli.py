@@ -37,7 +37,8 @@ def test_help_lists_the_operations(cli, capsys):
     out = capsys.readouterr().out
     for name in ("new", "add", "list", "show", "draft", "save", "versions", "diff", "delete",
                  "restore", "archive", "unarchive", "rename", "set-kind", "set-fields", "kinds",
-                 "gc", "doctor"):  # fmt: skip
+                 "gc", "doctor", "templates", "design-list", "design-show", "design-tick",
+                 "design-add-line", "design-remove-line", "design-baseline"):  # fmt: skip
         assert f"\n    {name} " in out or f"({name})\n" in out, name
 
 
@@ -48,6 +49,29 @@ def test_a_missing_title_is_asked_for_in_a_terminal(cli, monkeypatch):
     assert "title: Asked for" in out
     code, _, err = cli("docs", "new")
     assert code == 2 and "TITLE" in err  # off a terminal it says what is missing
+
+
+def test_a_design_is_worked_on_from_the_command_line_with_json(cli):
+    names = [one["name"] for one in report(cli("docs", "templates", "--json"))["templates"]]
+    assert {"system", "data pipeline", "api", "data model", "decision record"} <= set(names)
+    cli("docs", "new", "Read by SCN", "--kind", "idea")
+    made = ("docs", "new", "Orders", "--template", "data pipeline", "--derived-from", "Read by SCN")
+    id_ = report(cli(*made, "--json"))["id"]
+
+    def on(name, *more):
+        return cli("docs", f"design-{name}", "Orders", *more, "--json")
+
+    assert report(on("tick", "2"))["ticked"] == 1
+    assert report(on("tick", "2", "--off"))["ticked"] == 0
+    assert report(on("add-line", "Ask Ana", "--topic", "Security"))["line"] == 13
+    assert report(on("remove-line", "13"))["lines"] == 12
+    assert report(on("baseline"))["baseline"] == 1
+    assert [report(on("show"))[name] for name in ("id", "baseline")] == [id_, 1]
+    assert report(cli("docs", "design-list", "--json"))["designs"][0]["title"] == "Orders"
+    for name, *more in (("tick", "99"), ("remove-line", "1"), ("baseline", "7")):
+        code, out, err = on(name, *more)
+        [error] = json.loads(out)["errors"]
+        assert code != 0 and error["code"] and error["hint"], (name, out, err)
 
 
 def test_the_last_document_is_at_last_and_its_title_completes(cli):

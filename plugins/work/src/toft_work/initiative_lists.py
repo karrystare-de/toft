@@ -362,10 +362,9 @@ class Counts(WorkRead):
 
 
 class Names(WorkRead):
-    """List the initiatives that are not put away, by name, for completion and pickers: those
-    that go on first.
+    """List the names of the initiatives that are not put away, for completion and pickers.
 
-    From a tenant, personal's too, as personal:NAME."""
+    Those that go on come first. From a tenant, personal's too, as personal:NAME."""
 
     name = "work.initiative_names"
     params_cls = NamesParams

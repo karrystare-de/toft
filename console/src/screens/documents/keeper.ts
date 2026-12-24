@@ -60,6 +60,8 @@ export interface State {
   failure: Failure | null
   /** Whether it is sent again only once it is another text: this one would be refused again. */
   stuck: boolean
+  /** Whether something typed last is in the page alone: the editor broke before it had it. */
+  untaken: boolean
   /** The versions that hold this text and the other one. */
   apart: Aside | null
   /** When the document last took a text from here. */
@@ -90,6 +92,8 @@ export interface Keeper {
   stay: () => void
   /** The writer changed the text. */
   typed: () => void
+  /** The editor holds not all that was typed; or, after that, it does. */
+  missed: (is: boolean) => void
   /** What the document is now: its text is shown if it is a newer one, and nothing here waits.
    * True when it took the place of the one in the editor, and it says more than another title
    * in its links (`State.renames`). */
@@ -102,8 +106,9 @@ export interface Keeper {
   /** Of two texts that were written at once, go on with this one, or the other. */
   takeMine: () => Promise<void>
   takeTheirs: () => Promise<void>
-  /** Go on as the text of a new document, and what is typed while that is made too; its id. */
-  keepAsNew: (title: string, kind: string) => Promise<string>
+  /** Go on as the text of a new document, and what is typed while that is made too; its id.
+   * `besides`: what else it is given, as `docs.new` takes it. */
+  keepAsNew: (title: string, kind: string, besides?: object) => Promise<string>
   /** The page is left: keep a version, and end once all is kept. */
   leave: () => void
   /** Let the text go. */
@@ -169,7 +174,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   let { id } = first
   const writer = crypto.randomUUID()
   const state = shallowReactive<State>({
-    phase: 'kept', failure: null, stuck: false, apart: null, keptAt: null, renames: 0, carries: 0, carriesSince: 0, latest: first.latest, draft: first.draft,
+    phase: 'kept', failure: null, stuck: false, untaken: false, apart: null, keptAt: null, renames: 0, carries: 0, carriesSince: 0, latest: first.latest, draft: first.draft,
   })
   let { title } = first
   let editor: Editing | null = null
@@ -447,6 +452,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       state.stuck = false
       if (!turns) rest()
     },
+    missed(is) { state.untaken = is },
     seen(now) {
       if (now.id !== id) return false // it goes on as a new one
       title = now.title
@@ -490,9 +496,9 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
         return
       }
     }),
-    keepAsNew: (called, kind) => inTurn(async () => {
+    keepAsNew: (called, kind, besides) => inTurn(async () => {
       const [its, no] = taken()
-      const made = await asked<Made>('new', { title: called, kind, text: its }, inLevel(level, 'documents', 'new'))
+      const made = await asked<Made>('new', { title: called, kind, text: its, ...besides }, inLevel(level, 'documents', 'new'))
       ;({ id, title } = made)
       follows({ edit: made.edit, latest: made.version }, its)
       goesOn(no)
@@ -503,6 +509,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       if (left) return
       last = text()
       editor = null
+      state.untaken = false
       left = true
       if (!turns) rest()
     },

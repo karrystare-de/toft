@@ -19,6 +19,7 @@ from .conftest import opens
 UNDONE = "artifacts.undo takes it back"
 MAKES = "it makes something new, and refuses to replace what is there unless a field says so"
 PUT_BACK = "the same operation, or its opposite, puts it back"
+DESIGN_UNDONE = "docs.undo takes it back for an hour, and it changes no text"
 KEPT_IN_GIT = "it changes the project's own files, which git keeps"
 OWN_TASK = "it runs what the project's owner wrote, in the project's folder"
 FINDS = "it reads, and says what it found"  # S0, and not in main or not sure enough: no reads_only
@@ -44,6 +45,10 @@ NEEDS_NO_QUESTION = {
     "docs.archive": PUT_BACK,
     "docs.daily": MAKES,
     "docs.daily_carry": "docs.undo takes the lines out again, and the last log keeps them",
+    "docs.design_add_line": DESIGN_UNDONE,
+    "docs.design_baseline": DESIGN_UNDONE,
+    "docs.design_remove_line": DESIGN_UNDONE,
+    "docs.design_tick": DESIGN_UNDONE,
     "docs.draft": "it replaces the document's draft with its next text, as a page does every few "
     "seconds, and never one its caller has not seen",
     "docs.edit": "it opens your editor, and every version is kept",
@@ -54,7 +59,7 @@ NEEDS_NO_QUESTION = {
     "docs.set_fields": PUT_BACK,
     "docs.set_kind": PUT_BACK,
     "docs.unarchive": PUT_BACK,
-    "docs.undo": "it keeps what you typed since, and docs.daily_carry carries the lines over again",
+    "docs.undo": "it keeps what you typed since, and what it took back can be done again",
     "files.pack": MAKES,
     "files.unpack": MAKES,
     "files.write": MAKES,

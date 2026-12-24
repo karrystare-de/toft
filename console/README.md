@@ -5,7 +5,7 @@ the person using it, are in [src/toft/console/README.md](../src/toft/console/REA
 
 You need Node (22.18 or later) only to change it. The build is committed, in
 `src/toft/console/web/`, with the licence notices of the packages in it (`licences.md`, which the
-build writes).
+build writes, those of the worker that draws diagrams too: `vite.config.ts`).
 
 ```sh
 cd console
@@ -26,12 +26,14 @@ CI builds the page again and fails when it is not what is committed.
 | `src/shell/` | What is around every page: the navigation, the header, Ctrl+K, the tabs, the page beside, Global. |
 | `src/tabs.ts` | The pages that are open, by level: in the page's memory only. The page beside has a router of its own (`shell/SidePane.vue`), so a page asks `useRoute` and `useRouter`, never `window.location`. |
 | `src/levels.ts` | The levels there are. `pageIn(level, 'runs', id)`: every page's address (ESLint refuses one built by hand). |
-| `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `load.ts` does that. `exact.ts`: a text in, and the same one out. `links.ts`: where a `[[link]]` is, and following one; what it names is the server's to say. `sections.ts`: where a section starts. `language`: Markdown (`look.ts`) or SQL (`sql.ts`). |
+| `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `load.ts` does that. `exact.ts`: a text in, and the same one out. `links.ts`: where a `[[link]]` is, and following one; what it names is the server's to say. `sections.ts`: where a section and a code block start. `diagrams.ts`: the drawing under a Mermaid block. `untaken.ts`: says when an exception kept a letter out of the text. `language`: Markdown (`look.ts`) or SQL (`sql.ts`). |
+| `src/diagrams/` | Mermaid diagrams. `render.ts` alone knows Mermaid: a text in, a picture or a fault out. It runs in a worker (`worker.ts`), which `draw.ts` starts with the first diagram, asks for one at a time, and ends when one takes over 4 seconds or the worker does not start in 10. |
 | `src/graph/` | A graph of artifacts, on screen 13 and on an artifact's page: `GraphPicture.vue` is the one part that shows one, `NeighboursGraph.vue` an artifact's own. `draw.ts` alone knows Cytoscape.js, which is loaded with the first graph (`load.ts`), and writes the names. `layout.ts` says where each goes, the same each time, in turns that leave the page free; `places.ts` keeps it while the page is open. `look.ts` has the colours, and the words that say the same. |
 | `src/screens/documents/keeper.ts` | `keepText`: what keeps a document's text as it is typed, also once its page was left. The one place that sends one. |
 | `src/screens/documents/open.ts` | `useDocument`: a document that a page has open, with its keeper, and what the page says when it was changed elsewhere. The document's page and the daily log use it. |
+| `src/screens/designs/` | The design space. A design's page is the document's (`screens/documents/DocumentPage.vue`), with these parts around the text; `design.ts` (`useDesign`) has its baseline and its checklist, asked for apart from the text. The parts come in one file of their own (`pages.ts`), so others import them from `load.ts` there. |
 | `src/screens/documents/fresh.ts` | What a document's page opens with: the cursor in a new one's text, or at a section. In the page's memory, for once: a heading is never in an address. |
-| `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. `SqlEditor`: SQL to read and to edit. `DataGrid`: rows of data by the thousand, with the arrows, of which only what is in sight is drawn (`src/grid.ts`). `DiffTable`: what changed between two texts, by line. `KeysWhile`: the keys of a part of a page, only while it shows. |
+| `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. `SqlEditor`: SQL to read and to edit. `DataGrid`: rows of data by the thousand, with the arrows, of which only what is in sight is drawn (`src/grid.ts`). `DiffTable`: what changed between two texts, by line. `KeysWhile`: the keys of a part of a page, only while it shows. `OwnKeys`: a menu's, before the page's until it goes. |
 | `src/diff.ts` | `diffLines`: the server's diff as lines to show; `changeSaid`: `3 lines added, 1 removed`. |
 | `src/screens/queries/rows.ts` | `useRows`: the rows of a cursor that the console holds, and that it is closed when their reader goes. |
 | `src/screens/lakes/` | `trust.ts`: how far a table's rows can be trusted, of its newest version, the last write and the last check. `facts.ts`: what a list says of each table, asked a part at a time, by marks. `jobs.ts`: `useJob`, a job of a table that its page finds again; what it found is asked of the console each time. |
@@ -53,7 +55,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/title.ts` | `useTitle`: the page's name, once it is known, for the browser's title and its tab. |
 | `src/counts.ts`, `src/time.ts` | What `runs.counts` says, and a filter's choices with how many each leaves; moments and today, in the reader's own time. |
 | `src/days.ts` | A day (`2026-12-24`) without a time: how near it is in words, its week, and the days after it. |
-| `src/changes.ts` | `useChanges`: a page's changes, one at a time, each with an Undo by its run's id. `change` does nothing while one is made, so that a second press is none; `inTurn` waits for it, for what was typed or set down. What the notice says may come from the answer, and `refused` shows a refusal where it belongs, such as on its field. An operation whose report has no `undo` takes `attempt` and `changed` (`src/notices.ts`), and `useOneAtATime`. |
+| `src/changes.ts` | `useChanges`: a page's changes, one at a time, each with an Undo by its run's id. `change` does nothing while one is made, so that a second press is none; `inTurn` waits for it, for what was typed or set down. What the notice says may come from the answer, and `refused` shows a refusal where it belongs, such as on its field. An operation whose report has no `undo` takes `attempt` and `changed` (`src/notices.ts`), and `useOneAtATime` or `useInTurn`: a second press that means something else, such as another stage, is taken after the first, and shows at once. |
 | `src/copy.ts` | `copyText`: put a text on the clipboard, or say why the browser did not. |
 | `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo, and with what the reader may want next (`act`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. |
 | `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
@@ -192,6 +194,20 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   Content-Security-Policy refuses: `draw.ts` keeps it out, and `src/style.css` says the one thing that
   is in it (`.graph-drawn`). Look at that again with another version of it, which `package.json` pins.
   A test has no canvas: `tests/drawing.ts` is a drawing made up, that keeps what it was told to show.
+- **A diagram is a picture, never a part of the page**: an `img` whose address holds all of it
+  (`data:`), so nothing a text says runs, is a link or asks another host. Its text stays above it,
+  which is also what it says to a screen reader, and a fault shows under the last picture there was.
+  A new Mermaid version, which `package.json` pins, is looked at again with `tests/diagrams.test.ts`.
+- **CodeMirror reads a typed letter back from the page**, and 6.44.5 still forgets the line break
+  behind a block (`block: true`) that stands between two lines. So a drawing stands in its fence's
+  last line. The gap above the drawn part of a long text is such a block as well: when several lines
+  come at once (an IME, dictation), all that is drawn is read back, and `exact.ts` puts that break
+  back. What stands in a line has no margin of its own, or a click lands beside its place. Look at
+  this again in a real browser with another version, composing several lines in a scrolled text.
+- **A letter stands in the page before the editor has it.** An exception on the way loses it, and the
+  page would go on saying "Saved". So `untaken.ts` compares what the page shows with the text as an
+  exception comes, and again a moment later: a page that opens an editor has to say what it is told
+  there (`Opening.untaken`).
 - **A text that is being typed is never replaced, nor dropped, without a word**: ask the keeper
   (`flush`) before a change that is about the text, and have it show another one (`seen`). Only
   toft's own changes are made in it: the new title of what it links to (`State.renames`), and the

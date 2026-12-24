@@ -7,6 +7,7 @@ import ArtifactsAcross from './screens/artifacts/ArtifactsAcross.vue'
 import ArtifactsPage from './screens/artifacts/ArtifactsPage.vue'
 import DailyAcross from './screens/daily/DailyAcross.vue'
 import DailyPage from './screens/daily/DailyPage.vue'
+import { DesignsAcross, LastDesign, LibraryPage, NewDesignPage } from './screens/designs/load'
 import DocumentPage from './screens/documents/DocumentPage.vue'
 import KnowledgeAcross from './screens/documents/KnowledgeAcross.vue'
 import KnowledgePage from './screens/documents/KnowledgePage.vue'
@@ -305,9 +306,33 @@ export const GROUPS: Group[] = [
     name: 'Design space',
     open: false,
     screens: [
-      later(16, 'Design library', 'designs', 'Every design, by kind.'),
-      later(17, 'New design', 'designs/new', 'Start a design from a template.'),
-      later(18, 'Design page', 'designs/page', 'Read and edit a design, its diagrams drawn live.'),
+      {
+        number: 16,
+        label: 'Design library',
+        path: 'designs',
+        about: 'Every design, with its stage, its baseline and its review checklist.',
+        pages: [{ path: 'designs', view: LibraryPage, title: 'Design library' }],
+        across: DesignsAcross,
+      },
+      {
+        number: 17,
+        label: 'New design',
+        path: 'designs/new',
+        about: 'Start a design from a template.',
+        pages: [{ path: 'designs/new', view: NewDesignPage, title: 'New design' }],
+        across: DesignsAcross,
+      },
+      {
+        number: 18,
+        label: 'Design page',
+        path: 'design',
+        about: 'Read and edit a design, its diagrams drawn live.',
+        pages: [
+          { path: 'design', view: LastDesign, title: 'Design page' },
+          { path: 'design/:id', view: DocumentPage, title: 'Design' },
+        ],
+        across: DesignsAcross,
+      },
     ],
   },
   {

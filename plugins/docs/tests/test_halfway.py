@@ -163,6 +163,31 @@ def test_making_a_document_that_dies_at_any_step_is_finished_by_the_next(
         assert ok(s.dispatch("docs.doctor"))["found"] == 0
 
 
+def test_making_a_design_that_dies_at_any_step_is_finished_with_its_template_and_lines(s, dies_at):
+    """The checklist comes with the text, or not at all."""
+    line = "- [x] Ask Ana\n"
+    for n in range(200):
+        params = {"title": f"Doc {n}", "template": "api", "checklist": line}
+        dies_at(n)
+        try:
+            ok(s.dispatch("docs.new", **params))
+            finished = True
+        except Died:
+            finished = False
+        dies_at(None)
+        if not finished:
+            again = s.dispatch("docs.new", **params)
+            assert again.ok or again.errors[0].code == "DOCUMENT_EXISTS", (n, again.errors)
+        made = ok(s.dispatch("docs.design_show", doc=f"Doc {n}"))
+        own = [one["text"] for one in made["checklist"] if one["own"]]
+        assert (made["template"], made["ticked"], own) == ("api", 1, ["Ask Ana"]), n
+        assert ok(s.dispatch("docs.doctor"))["found"] == 0, n
+        if finished:
+            assert n > 10  # each line of the checklist is a step
+            return
+    raise AssertionError("the call never ends")
+
+
 def test_a_gc_that_dies_at_any_step_is_finished_by_the_next(s, dies_at, monkeypatch):
     for n in range(100):
         ids = [prepared(s, f"Doc {n} {i}", "trashed") for i in range(2)]

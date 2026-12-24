@@ -2,6 +2,7 @@
 import type { Query } from '../../api'
 import type { Choice } from '../../components/ChoiceRow.vue'
 import { choicesFrom } from '../../counts'
+import { inWords } from '../../text'
 import type { ArtifactCount } from './shapes'
 import type { Filters } from './views'
 
@@ -62,6 +63,6 @@ export function choicesOf(
   return choicesFrom(picked, counted, {
     total: !some ? undefined : picked ? null : countIn(counts, 'total'),
     order: filter === 'stage' ? stages : filter === 'level' ? ['tenant', 'personal'] : [],
-    label: (value) => (filter !== 'level' ? value : value === 'personal' ? 'Personal' : own),
+    label: (value) => (filter === 'stage' ? inWords(value) : filter !== 'level' ? value : value === 'personal' ? 'Personal' : own),
   })
 }

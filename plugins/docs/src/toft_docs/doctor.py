@@ -3,8 +3,9 @@ their artifacts."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from functools import partial
+from typing import Any
 
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
@@ -83,7 +84,7 @@ class Doctor(DocsHandler):
                 "DOCUMENT_UNFINISHED",
                 f"the document {id_} has no text: making it stopped halfway",
                 documents.repair,
-                partial(add_text, documents, id_, kind_of(artifacts[id_]["kind"]).template),
+                partial(finish, documents, id_, artifacts[id_]),
             )
         for id_ in ids:
             if id_ not in artifacts and id_ not in past:  # gc was half done with those
@@ -193,6 +194,12 @@ def go_on(documents: Documents, change: str) -> None:
     make_links(documents, done.changed)
     if done.why is not None:
         raise done.why
+
+
+def finish(documents: Documents, id_: str, its: Mapping[str, Any]) -> None:
+    """Give a document that was made only halfway its kind's template as its text."""
+    kind = kind_of(its["kind"])
+    add_text(documents, id_, NewDocument(title=its["name"], kind=kind, text=kind.template))
 
 
 def recover(documents: Documents, id_: str, *, trashed: bool) -> None:

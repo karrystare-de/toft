@@ -51,19 +51,28 @@ def test_the_licences_of_the_packages_in_it_ship_with_it():
     uses = json.loads((CONSOLE / "package.json").read_text(encoding="utf-8"))["dependencies"]
     editor = {"commands", "language", "search", "state", "view"}
     parts = {f"@codemirror/{part}" for part in editor} | {"@lezer/highlight", "@lezer/markdown"}
-    known = {"cytoscape", "vue", "vue-router"} | parts
+    diagrams = {"flowchart", "sequence", "er", "state"}
+    drawing = {f"@mermaid-js/diagram-{kind}" for kind in diagrams} | {"@mermaid-js/mermaid-base"}
+    known = {"cytoscape", "vue", "vue-router"} | parts | drawing
     assert set(uses) == known, "is the new package's notice there?"
     # vue itself is a list of its parts' names, and what is built holds those parts
-    for name, version in ({**uses, "@vue/runtime-dom": uses["vue"]}).items():
+    mermaid = uses["@mermaid-js/mermaid-base"]  # which comes in parts of its own too
+    within = {"@vue/runtime-dom": uses["vue"], "@mermaid-js/core": mermaid}
+    for name, version in ({**uses, **within, "@mermaid-js/shared": mermaid}).items():
         if name != "vue":
             assert f"## {name} - {version} (MIT)" in notice
-    assert notice.count("## ") == notice.count("Permission is hereby granted, free of charge")
+    for of_one in notice.split("\n## ")[1:]:
+        assert "Permission is hereby granted, free of charge" in of_one, of_one.splitlines()[0]
+    assert "Copyright (c) 2017 Braintree" in notice  # of code that Mermaid took over
     assert "Copyright (c) 2018-present, Yuxi (Evan) You" in notice
     assert "Copyright (c) 2019-present Eduardo San Martin Morote" in notice
 
 
 def test_no_file_of_it_names_another_site():
-    """But for the names of XML's vocabularies, and where Vue's messages point a reader."""
+    """But for the names of XML's vocabularies, where Vue's messages point a reader, and the
+    address that stands for any in Mermaid's message on how a link is written."""
+    known = {b"http://www.w3.org", b"https://vuejs.org"}
     for name, (body, _) in Pages.read().files.items():
         found = set(re.findall(rb"(?:https?:|wss?:|[\"'(])//[\w.-]+", body))
-        assert found <= {b"http://www.w3.org", b"https://vuejs.org"}, name
+        example = {b"https://example.com"} if name.startswith("/assets/worker-") else set()
+        assert found <= known | example, name

@@ -3,6 +3,9 @@
 import { Failure } from '../api'
 import type { Editor, Opening } from './editor'
 
+/** What a page says when the editor holds not all that it shows (`Opening.untaken`). */
+export const UNTAKEN = 'The editor did not take what you typed last: copy it, and reload the page'
+
 /** Null when `opening` has nothing to open by the time the editor is there: its page was left. */
 export async function openWhenLoaded(opening: () => Opening | null): Promise<Editor | null> {
   try {

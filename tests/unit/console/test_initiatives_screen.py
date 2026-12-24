@@ -17,6 +17,7 @@ TASK = "01JF3ZK8Q2N4V6W8Y0A2C4E6G9"
     ("target", "operation", "params"),
     [
         ("initiatives/counts", "work.initiative_counts", {}),
+        ("initiatives/names", "work.initiative_names", {}),
         (f"initiatives/{A}", "work.initiative_show", {"initiative": A}),
         (f"initiatives/personal:{A}", "work.initiative_show", {"initiative": f"personal:{A}"}),
     ],

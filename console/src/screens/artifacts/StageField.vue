@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
 import StagePill from '../../components/StagePill.vue'
 import type { Change } from '../../changes'
+import { inWords } from '../../text'
 import type { Artifact } from './shapes'
 
 const props = defineProps<{ artifact: Artifact; stages: string[]; fixed: string | null; change: Change; making: string | null }>()
@@ -15,7 +16,7 @@ watch(() => props.artifact.stage, (stage) => { picked.value = stage ?? '' }, { i
 const other = computed(() => picked.value !== '' && picked.value !== props.artifact.stage)
 const move = () => props.change(
   ['artifacts', props.artifact.id, 'stage'], { stage: picked.value },
-  `${props.artifact.name} is now ${picked.value} (artifacts.set_stage).`,
+  `${props.artifact.name} is now ${inWords(picked.value)} (artifacts.set_stage).`,
 )
 </script>
 
@@ -30,10 +31,10 @@ const move = () => props.change(
       <span class="muted">Stage</span>
       <select v-model="picked" aria-label="Stage" :disabled="!!fixed">
         <option v-if="!artifact.stage" value="">none yet</option>
-        <option v-for="stage in stages" :key="stage">{{ stage }}</option>
+        <option v-for="stage in stages" :key="stage" :value="stage">{{ inWords(stage) }}</option>
       </select>
     </label>
     <StagePill v-if="artifact.stage" :stage="artifact.stage" />
-    <KeyButton v-if="other" keys="Alt+M" small look="main" :unavailable="making" @press="move">Move to {{ picked }}</KeyButton>
+    <KeyButton v-if="other" keys="Alt+M" small look="main" :unavailable="making" @press="move">Move to {{ inWords(picked) }}</KeyButton>
   </div>
 </template>
