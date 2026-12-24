@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import json
 import shlex
+import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -186,6 +188,17 @@ def test_what_is_wrong_is_said_on_its_field(browser, s):
     assert error["code"] == "INVALID_REQUEST"
 
 
+def test_a_call_of_tier_s2_asks_twice_when_it_is_made_again_too(browser, s):
+    run = ordered(s, "shop.wipe")
+    SEEN.clear()
+    first = begin(browser, f"runs/{run}/rerun")
+    assert first["asks"] == ["Every order is deleted."]
+    second = begin(browser, f"runs/{run}/rerun", "k1", first["asks"])
+    assert second["started"] is None and len(second["asks"]) == 2 and SEEN == []
+    ended(browser, begin(browser, f"runs/{run}/rerun", "k1", second["asks"])["started"])
+    assert [name for name, _ in SEEN] == ["shop.wipe"]
+
+
 def test_what_replaces_something_asks_first_and_the_yes_is_for_what_was_shown(browser, s):
     run = ordered(s, if_exists="overwrite")
     asks = begin(browser, f"runs/{run}/rerun")["asks"]
@@ -217,8 +230,8 @@ def test_a_runs_page_knows_that_the_console_never_makes_its_call_again(
     assert said(ordered(s)) is None
     rows = ordered(s, "shop.rows")
     assert said(rows) == (
-        "The console does not run shop.rows: its answer is rows for code, and no page shows "
-        f"them. In a terminal: toft runs rerun {rows}"
+        "The console does not run shop.rows: its answer is rows for code, which no form "
+        f"shows. In a terminal: toft runs rerun {rows}"
     )
     assert f"toft runs rerun {rows}" in refused(browser.get(f"{ACME}runs/{rows}/rerun"))["hint"]
     typed = ["--tenant", "acme", "runs", "rerun", rows]
@@ -305,6 +318,31 @@ def test_a_dry_run_is_shown_as_one_and_may_be_made_a_real_one(browser, s):
     assert SEEN[-1][1].dry_run is True
     ended(browser, begin(browser, f"runs/{run}/rerun", "k2", dry_run=None)["started"])
     assert SEEN[-1][1].dry_run is False
+
+
+def test_a_kept_value_the_operation_takes_no_longer_is_said_as_its_form_opens(browser, s):
+    first = ordered(s, count=3, if_exists="fail")
+    s.dispatch(
+        "runs.preset_save", name="pens", operation="shop.order", params={"name": "pens"}
+    ).raise_for_error()
+    with closing(sqlite3.connect(toft_home() / "tenants/acme/catalogs/runs.sqlite")) as con:
+        for table in ("runs", "presets"):
+            con.execute(
+                f"UPDATE {table} SET params_json = replace(params_json, '\"fail\"', '\"fial\"')"
+            )
+        con.commit()
+    for path in (f"runs/{first}/rerun", "presets/pens/run"):
+        form = got(browser, path)
+        assert form["values"]["if_exists"] == "fial"
+        (wrong,) = form["wrong"]
+        assert wrong["field"] == "if_exists" and "not one of its choices" in wrong["message"]
+        assert "Did you mean fail?" in wrong["hint"]
+        SEEN.clear()
+        assert begin(browser, path)["problems"][0]["field"] == "if_exists" and SEEN == []
+        begun = begin(browser, path, "k2", if_exists="fail")
+        assert ended(browser, begun["started"])["status"] == "success"
+    (listed,) = got(browser, "presets")["presets"]
+    assert listed["wrong"] == {"if_exists": "fial"}
 
 
 def test_a_preset_saved_again_while_its_form_was_open_is_not_run(browser, s):

@@ -23,7 +23,7 @@ from toft.console.run_script import refuse_checkout, toft_here
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id
-from toft.core.tenant import resolve_tenant, toft_home
+from toft.core.tenant import default_environment, resolve_tenant, toft_home
 from toft.dispatch import OperationInfo, failed_result
 from toft.session import Session, TenantCommands
 
@@ -99,7 +99,8 @@ def _console(args: argparse.Namespace) -> Console:
     home = toft_home()
     refuse_checkout(home)
     selected = _tenant(home, args.tenant) if args.tenant else None
-    environment = args.environment
+    # what each session of it takes: one told by TOFT_ENVIRONMENT is said in a copied command too
+    environment = default_environment() if args.environment is None else args.environment
 
     def open_session(level: str) -> Session:
         return Session(level, environment, opened_by="console")

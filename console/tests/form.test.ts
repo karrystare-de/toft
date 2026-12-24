@@ -32,7 +32,7 @@ describe('a run form', () => {
   it('has a field for each param, with what it is for, its default and its choices', async () => {
     const page = await show('storage.create')
     expect(page.the('h1', '').textContent).toBe('storage.create')
-    expect(page.text).toContain('changes something')
+    expect(page.text).toContain('S1 · changes things')
     await page.press('Alt+O')
     const fields = page.all('.param').map((e) => e.querySelector('.param-name b')?.textContent)
     const params = formOf('storage.create').fields.map((field) => field.name)
@@ -45,7 +45,7 @@ describe('a run form', () => {
   it('says what the operation does, also of an S0 one that stops something', async () => {
     const page = await show('storage.create', { [at('storage.create')]: { ...formOf('storage.create'), tier: 'S0', does: 'loses' } })
     expect(page.text).toContain('may lose something')
-    expect(page.text).not.toContain('only reads')
+    expect(page.text).toContain('S0 · asks first')
   })
   it('sends what was given and nothing else, so that every other param has its default', async () => {
     const page = await show('storage.create')
@@ -55,6 +55,33 @@ describe('a run form', () => {
     expect(page.the('[aria-label=Result]', '').textContent).toContain('succeeded')
     expect(page.link('Open its run').getAttribute('href')).toBe(`/l/acme/runs/${REAL.ended.table.run_id}`)
     expect(page.all('.rows tbody tr')).toHaveLength((REAL.ended.table.report?.scopes as object[]).length)
+  })
+  it('has an answer that came for good, and asks for it no more when it is shown again', async () => {
+    const page = await show('runtimes.explain')
+    await page.press('Ctrl+Enter')
+    const asked = page.of('/started/S1').length
+    page.answers[`${LEVEL}/started/S1`] = refused(404, 'STARTED_NOT_FOUND', 'It is gone.', '') // one that is given once
+    await page.click(page.link('Runs and jobs'))
+    await page.press('Alt+ArrowLeft')
+    await later(1000)
+    expect(page.the('[aria-label=Result]', '').textContent).toContain('succeeded')
+    expect(page.of('/started/S1')).toHaveLength(asked)
+  })
+  it('has the console let go of the answer of a call that still runs as the browser page goes', async () => {
+    const goes = () => window.dispatchEvent(new Event('pagehide'))
+    const left = () => page.of('/left', 'POST').map(({ path }) => path)
+    const page = await show('runtimes.explain', { [`POST ${LEVEL}/started/S1/left`]: {}, [`${LEVEL}/started/S1`]: { ...REAL.ended.table, ended: false } })
+    goes()
+    expect(left()).toEqual([])
+    await page.press('Ctrl+Enter')
+    await page.click(page.link('Runs and jobs')) // the form is gone too, and could be come back to
+    goes()
+    expect(left()).toEqual([`${LEVEL}/started/S1/left`])
+    await page.press('Alt+ArrowLeft')
+    page.answers[`${LEVEL}/started/S1`] = REAL.ended.table
+    await later(5000)
+    goes()
+    expect(left()).toHaveLength(1)
   })
   it('shows a missing or wrong value on its field with its hint, and starts nothing', async () => {
     const page = await show('storage.trash', { [`POST ${at('storage.trash')}/start`]: REAL.begun.wrong })
@@ -297,6 +324,24 @@ describe('a double click', () => {
     expect(second).toBe(first)
     expect(third).not.toBe(first)
   })
+  it('says what a job did so far, while it runs', async () => {
+    const steps = [{ id: 'rates', op: 'file', rows: 2 }, { id: 'kept', op: 'write', rows: 2 }]
+    const running = { operation: 'pipeline.run', ended: false, run_id: 'R1', warnings: [], report: { steps, writes: [] }, cut: {} }
+    const page = await show('storage.create', { [`${LEVEL}/started/S1`]: running })
+    await page.press('Ctrl+Enter')
+    await later(500)
+    const result = page.the('[aria-label=Result]', '')
+    expect(result.textContent).toMatch(/is running.*So far.*steps.*rates.*file.*kept.*write/s)
+    expect(result.textContent).not.toContain('writes')
+    page.answers[`${LEVEL}/started/S1`] = { ...running, report: null }
+    await later(1000)
+    expect(result.textContent).not.toContain('So far')
+    expect(result.textContent).toContain('is running')
+    page.answers[`${LEVEL}/started/S1`] = { ...running, ended: true, status: 'success', errors: [] }
+    await later(2000)
+    expect(result.textContent).toMatch(/succeeded.*steps.*rates/s)
+    expect(result.textContent).not.toContain('So far')
+  })
   it('can’t start another while one runs, and says that it runs', async () => {
     const running = { operation: 'storage.create', ended: false, run_id: null, warnings: [] }
     const page = await show('storage.create', { [`${LEVEL}/started/S1`]: running })
@@ -353,6 +398,29 @@ describe('a call that did not start, or whose answer is gone', () => {
   })
 })
 
+it('that is too large is not sent, and says what to do', async () => {
+  const page = await show('storage.create', { [`POST ${at('storage.create')}/start`]: { problems: [], asks: [], started: 'S1' } })
+  await page.press('Alt+O')
+  await page.fill('scope', 'raw')
+  const large = 'é'.repeat(524_288) // 1 MiB, as the server counts it
+  await page.fill('purpose', large)
+  await page.press('Ctrl+Enter')
+  const said = page.the('.run-form .error', '').textContent
+  expect(said).toContain('FORM_TOO_LARGE')
+  expect(said).toContain('1.0 MiB')
+  expect(said).toContain('s.storage.create(')
+  expect(said).not.toContain('Start it again')
+  expect(page.of('/start', 'POST')).toEqual([])
+  for (const key of ['Alt+G', 'Alt+S']) {
+    await page.press(key)
+    expect(page.the('.notice', '').textContent).toContain('s.storage.create(')
+    await page.press('Escape')
+  }
+  expect(page.of('/command', 'POST')).toEqual([])
+  await page.fill('purpose', large.slice(1000))
+  await page.press('Ctrl+Enter')
+  expect(page.of('/start', 'POST')).toHaveLength(1)
+})
 it('a dry run is asked for as one, and Run then does it', async () => {
   const form = { ...formOf('storage.create'), dry_run: true, fields: [...formOf('storage.create').fields, { ...formOf('storage.create').fields[0], name: 'dry_run', flag: '--dry-run', kind: 'flag', required: false }] }
   const page = await show('storage.create', { [at('storage.create')]: form })

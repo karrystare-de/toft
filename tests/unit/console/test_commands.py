@@ -19,15 +19,15 @@ import pytest
 from toft.cli.flags import flag
 from toft.console import starts
 from toft.console.screens import commands
-from toft.console.screens.fields import error_said
+from toft.console.screens.fields import choices_of, error_said, kind_of
 from toft.console.server import Limits
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import MAX_NESTING, cli_value, describe
+from toft.core.params import MAX_NESTING, cli_value, describe, problems_in
 from toft.core.tenant import toft_home
 from toft.dispatch import OperationInfo
 from toft.session import Session, operations
-from toft.testing import MemorySecrets
+from toft.testing import MemorySecrets, make_tenants
 from toft.vault.configs import VaultConfig
 
 from ..conftest import opens
@@ -93,6 +93,7 @@ def test_a_page_offers_each_operation_a_person_may_run_but_those_that_give_rows(
     assert [o["name"] for o in listed] == sorted(o.name for o in LISTED)
     by_name = {o["name"]: o for o in listed}
     assert by_name["db.download"]["in"] == "runtime"
+    assert by_name["pipeline.run"]["in"] == "either"  # main, or a job: its document says which
     assert "archived" not in by_name["storage.gc"]["help"] and by_name["storage.gc"]["tier"] == "S1"
     for left_out in ("db.fetch_all", "files.fetch_many", "dataset.write", "storage.entries",
                      "docs.edit", "vault.secret", "sessions.open", "tenant.create"):  # fmt: skip
@@ -104,7 +105,8 @@ def test_a_page_offers_each_operation_a_person_may_run_but_those_that_give_rows(
     [
         ("db.fetch_all", "OPERATION_NOT_OFFERED", "s.db.fetch_all(...)"),
         ("db.fetch_many", "OPERATION_NOT_OFFERED", "toft db fetch_many"),
-        ("dataset.write", "OPERATION_NOT_OFFERED", "s.dataset.write(...)"),
+        ("dataset.write", "OPERATION_NOT_OFFERED", "s.dataset.write('sales.orders', value="),
+        ("storage.write_file", "OPERATION_NOT_OFFERED", "toft storage copy_in"),
         ("docs.edit", "OPERATION_NOT_OFFERED", "Run it in a terminal: toft docs edit"),
         ("artifacts.fnd", "UNKNOWN_OPERATION", "artifacts.find"),
         ("vault.secret", "UNKNOWN_OPERATION", "toft --help"),
@@ -276,6 +278,48 @@ def test_a_form_never_speaks_of_flags_or_of_code(start, info: OperationInfo):
         assert problem["message"] and problem["hint"].endswith(".")
 
 
+@pytest.mark.parametrize("info", OFFERED, ids=lambda o: o.name)
+def test_a_field_offers_every_value_its_param_takes(info: OperationInfo):
+    """One to pick from has a param that takes nothing else, and each of its values is one; any
+    other is typed."""
+    for f in describe(info.params_cls):
+
+        def wrong(typed: Any, name: str = f.name) -> bool:
+            problems = problems_in(info.params_cls, {name: typed}, from_cli=True)
+            return any(p.field == name for p in problems)
+
+        kind, choices = kind_of(f), choices_of(f)
+        if kind == "flag":
+            choices = ["yes", "no"]
+        assert not [each for each in choices if wrong(each)], f.name
+        if kind in ("flag", "choice"):
+            assert wrong("some other text"), f"{f.name} takes more than its {kind} offers"
+
+
+@pytest.mark.parametrize(
+    ("typed", "kept"),
+    [
+        ({"data": ["hello"]}, "hello"),
+        ({"data": ["yes"]}, "yes"),
+        ({"data": ["007"]}, "007"),
+        ({"data": ["a", "b"]}, ["a", "b"]),
+        ({"data": ['{"704": "VND"}'], "json_value": "yes"}, {"704": "VND"}),
+        ({"data": ["12"], "json_value": "yes"}, 12),
+    ],
+)
+def test_a_value_of_any_json_is_typed_and_read_as_the_command_line_reads_it(typed, kept):
+    make_tenants("acme")
+    with over_own_sessions() as browser:
+        form = browser.get(f"{ACME}commands/lookups.set").json()
+        (field,) = (f for f in form["fields"] if f["name"] == "data")
+        assert field["kind"] == "list" and field["choices"] == []
+        asks = begin(browser, "lookups.set", name="greeting", **typed).json()["asks"]
+        said = begin(browser, "lookups.set", "k1", asks, name="greeting", **typed).json()
+        assert ended(browser, said["started"])["status"] == "success"
+    with Session("acme") as s:
+        assert s.dispatch("lookups.get", name="greeting").report["value"] == kept
+
+
 def test_a_value_is_read_as_the_command_lines_words(start):
     up = start()
     said = begin(
@@ -357,8 +401,6 @@ def test_a_form_says_what_the_operation_does_not_its_tier(start, operation, does
     ("operation", "params", "says"),
     [
         ("storage.gc", {}, ["deleted for good"]),
-        ("storage.command", {"scope": "p", "args": ["x"]}, ["can't take back"]),
-        ("runtimes.remove", {"name": "etl"}, ["goes to the trash"]),
         ("files.pack", {"scope": "a", "names": ["b"], "to_scope": "c", "if_exists": "overwrite"},
          ["is replaced"]),
         ("artifacts.views", {"action": "delete", "name": "v"}, ["saved view is deleted"]),
@@ -377,8 +419,31 @@ def test_what_deletes_or_replaces_asks_first_with_what_it_does(start, operation,
     # what was confirmed is what this call does: another sentence, or none, is asked again
     assert begin(up.browser, operation, "k1", ["Something else."], **params).json() == first
     assert begin(up.browser, operation, "k1", True, **params).json() == first
-    assert up.calls == []
+    assert {how for how, *_ in up.calls} <= {"read"}  # a profile's environment
     said = begin(up.browser, operation, "k1", first["asks"], **params).json()
+    ended(up.browser, said["started"])
+    assert len(ran(up, operation)) == 1
+
+
+@pytest.mark.parametrize(
+    ("operation", "params", "says"),
+    [
+        ("storage.command", {"scope": "p", "args": ["x"]}, "can't take back"),
+        ("runtimes.remove", {"name": "etl"}, "goes to the trash"),
+    ],
+)
+def test_one_of_tier_s2_asks_twice(start, operation, params, says):
+    up = start()
+    first = begin(up.browser, operation, **params).json()
+    assert len(first["asks"]) == 1 and says in first["asks"][0]
+    second = begin(up.browser, operation, "k1", first["asks"], **params).json()
+    assert second["started"] is None and up.calls == []
+    assert second["asks"][0] == first["asks"][0]  # what it does is still in sight
+    assert len(second["asks"]) == 2 and "asks twice" in second["asks"][1]
+    # a second yes alone is none: the first question comes first
+    alone = begin(up.browser, operation, "k1", second["asks"][1:], **params).json()
+    assert alone == first and up.calls == []
+    said = begin(up.browser, operation, "k1", second["asks"], **params).json()
     ended(up.browser, said["started"])
     assert len(ran(up, operation)) == 1
 
@@ -386,6 +451,7 @@ def test_what_deletes_or_replaces_asks_first_with_what_it_does(start, operation,
 def test_a_dry_run_and_what_can_be_undone_ask_nothing(start):
     up = start()
     assert begin(up.browser, "storage.gc", "a", dry_run="yes").json()["started"]
+    assert begin(up.browser, "runtimes.remove", "c", name="etl", dry_run="yes").json()["started"]
     assert begin(up.browser, "artifacts.tag", "b", id="x", tags=["y"]).json()["started"]
 
 
@@ -449,6 +515,27 @@ def test_a_long_call_holds_up_nothing_else_of_its_level(start, slow):
     go.set()
     assert ended(up.browser, started)["report"] == {"made": "raw"}
     until(lambda: own.closed or None)  # and its session closes
+
+
+def test_a_call_that_ends_while_its_run_is_looked_up_is_said_in_one_state(start, slow):
+    """It said "succeeded" and "is running" at once, as the run is found after a slow read."""
+    runs, go, answer = slow
+    looks = []
+
+    def found(_, /, **params):
+        looks.append(params)
+        go.set()  # the call ends meanwhile
+        until(lambda: up.console.starts.of("acme", started).ended or None)
+        return {"runs": [{"run_id": "R1"}]}
+
+    up = start({"storage.create": answer, "runs.list": found}, limits=Limits(busy_s=5))
+    started = begin(up.browser, "storage.create", scope="raw").json()["started"]
+    assert runs.wait(START_S)
+    said = up.browser.get(f"{ACME}started/{started}").json()
+    assert (said["ended"], said["status"], said["run_id"]) == (True, "success", "R1")
+    # and its run is found once: another look waits for no read of the level's
+    assert up.browser.get(f"{ACME}started/{started}").json() == said
+    assert len(looks) == 1
 
 
 def test_the_console_stops_with_a_call_that_runs(start, slow):

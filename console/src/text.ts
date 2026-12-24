@@ -26,5 +26,11 @@ export function shownValue(value: unknown): string {
   return visible(typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value))
 }
 
+/** What a form's field holds, in a line of a sentence: the start of it, when it is long. */
+export function saidOf(value: unknown): string {
+  const text = value === true ? 'on' : Array.isArray(value) ? value.join(', ') : typeof value === 'string' ? value : JSON.stringify(value)
+  return text.length > 60 ? `${text.slice(0, 60)}…` : text
+}
+
 /** The name of the file at `path`, of any system. */
 export const fileName = (path: string): string => path.split(/[\\/]/).at(-1) || path

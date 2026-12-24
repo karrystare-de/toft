@@ -23,13 +23,22 @@ import json
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import cache
 from typing import Any, Literal, cast
 
 from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.kept import CONFIRM, given_again, left_out, marks, other_types
-from toft.core.params import Params, parse, parse_part, sanitize, secret_values
+from toft.core.kept import CONFIRM, Kept, given_again, left_out, marks, other_types
+from toft.core.params import (
+    Params,
+    Problem,
+    parse,
+    parse_part,
+    problems_in,
+    sanitize,
+    secret_values,
+)
 from toft.core.personal import (
     PERSONAL,
     LevelName,
@@ -61,9 +70,16 @@ from toft.runs.again import (
     source_of,
     told_as_text,
 )
-from toft.runs.catalog import MAX_JSON_BYTES, PresetRow, RunCatalog
+from toft.runs.catalog import (
+    MAX_JSON_BYTES,
+    PresetRow,
+    RunCatalog,
+    RunRow,
+    process_runs,
+    status_of,
+)
 from toft.runs.listing import about
-from toft.runs.reading import Report
+from toft.runs.reading import Report, invalid
 
 ARTIFACT_TYPE = "preset"  # also the `complete` type of a preset's name
 NOT_FOUND = "PRESET_NOT_FOUND"
@@ -153,6 +169,7 @@ class PresetAt:
 
     artifact: NamedArtifact
     row: PresetRow | None
+    last: RunRow | None = None  # its newest run here, in a list
 
     @property
     def params(self) -> Report | None:
@@ -199,8 +216,11 @@ class Presets:
             artifacts, left_out = self.named.every(personal=level.personal)
             warnings.extend(left_out)
             rows = level.catalog.presets() if level.catalog is not None else {}
+            # personal's runs are read at personal
+            own = level.catalog if not level.personal else None
+            last = own.last_of_presets() if own is not None else {}
             for one in sorted(artifacts, key=lambda a: a.name.name):
-                yield PresetAt(artifact=one, row=rows.get(one.id))
+                yield PresetAt(artifact=one, row=rows.get(one.id), last=last.get(one.id))
 
     def at(self, name: LevelName) -> PresetAt:
         """The preset `name`; PRESET_NOT_FOUND, with the closest name, for one there is not and
@@ -345,6 +365,11 @@ LINE = {
     "about": str,
     "description": str,
     "tags": list,
+    "asks_for": list,
+    "wrong": dict,
+    "last_status": str,
+    "last_run_at": str,
+    "last_run": str,
     "saved_at": str,
     "id": str,
 }
@@ -419,7 +444,8 @@ class PresetRun(Again):
     def on_handle(self, request: Request) -> Outcome:
         p: PresetRunParams = request.params
         at = runnable(self.context, p.name, p.saved_at)
-        return self.call(at.source, p, {"preset": at.artifact.name.shown})
+        name, id_ = at.artifact.name.shown, at.artifact.id
+        return self.call(at.source, p, {"preset": name}, preset=id_)
 
 
 def runnable(context: HandlerContext, text: str, saved_at: str | None = None) -> PresetAt:
@@ -465,11 +491,48 @@ class ListPresets(Handler):
     def on_handle(self, request: Request) -> Outcome:
         warnings: list[Issue] = []
         rows = []
+        processes = cache(process_runs)
         for at in Presets(self.context).levels(warnings):
             if at.row is None:
                 warnings.append(unfinished(at.artifact))
-            rows.append(line(at))
+            last = at.last
+            ran = {
+                "last_status": status_of(last, processes) if last is not None else None,
+                "last_run_at": last.started_at if last is not None else None,
+                "last_run": last.id if last is not None else None,
+            }
+            rows.append({**line(at), **self._takes(at), **ran})
         return Outcome(report={"presets": rows}, warnings=tuple(warnings))
+
+    def _takes(self, at: PresetAt) -> Report:
+        """What a run of it has to be given: the params it asks for each time (`asks_for`; None
+        for one that can't run now, whatever it is given: `runs.preset_show` says why), and those
+        whose value the operation takes no longer (`wrong`)."""
+        if at.row is None:
+            return {"asks_for": None, "wrong": {}}
+        try:
+            kept, wrong = call_of(self.context, at)
+        except HandlerError:
+            return {"asks_for": None, "wrong": {}}
+        return {"asks_for": [each["field"] for each in asks_for(kept)], "wrong": _values(wrong)}
+
+
+def call_of(context: HandlerContext, at: PresetAt) -> tuple[Kept, dict[str, tuple[Any, Problem]]]:
+    """The call a preset makes, as its operation takes it now, and each value it takes no longer
+    (`kind: attic`), with what is wrong with it; what refuses the call otherwise."""
+    info = refuse_operation(context, at.source.operation, at.source.what)
+    kept = kept_params(info, at.source)
+    wrong = [p for p in problems_in(info.params_cls, kept.params) if p.field in kept.params]
+    return kept, {p.field: (kept.params[p.field], p) for p in wrong}
+
+
+def _short(value: Any) -> str:
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    return text if len(text) <= 80 else f"{text[:80]}..."
+
+
+def _values(wrong: Mapping[str, tuple[Any, Problem]]) -> Report:
+    return {name: value for name, (value, _) in wrong.items()}
 
 
 def line(at: PresetAt) -> Report:
@@ -502,11 +565,22 @@ class PresetShow(Handler):
         shown = {**line(at), "params": at.params, **dry(at.params or {})}
         shown.pop("about")
         try:
-            info = refuse_operation(self.context, at.source.operation, at.source.what)
-            shown["asks_for"] = asks_for(kept_params(info, at.source))
+            kept, wrong = call_of(self.context, at)
         except HandlerError as exc:  # it can't run now; what it keeps is still worth showing
             return Outcome(report=shown, warnings=(Issue.from_error(exc),))
-        return Outcome(report=shown)
+        shown |= {"asks_for": asks_for(kept), "wrong": _values(wrong)}
+        name = at.artifact.name.shown
+        warnings = tuple(
+            Issue(
+                "PRESET_VALUE_REFUSED",
+                f"{at.source.what} has `{_short(value)}` for `{given}`, which "
+                f"{at.source.operation} takes no longer",
+                f"{problem.fix} Give another for one run: toft runs preset_run {name} "
+                f"--{given.replace('_', '-')} ...; or save the preset again.",
+            )
+            for given, (value, problem) in wrong.items()
+        )
+        return Outcome(report=shown, warnings=warnings)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -517,6 +591,22 @@ class KeptParams(Params):
     name: str | None = field(default=None, metadata={"help": NAME_HELP, "complete": ARTIFACT_TYPE})
     saved_at: str | None = field(
         default=None, metadata={"help": "Refuse a preset that was saved again since then."}
+    )
+    operation: str | None = field(
+        default=None,
+        metadata={
+            "help": "The operation of a call that was not made yet: what would be kept of it.",
+            "complete": "operation",
+        },
+    )
+    params: Mapping[str, Any] = field(
+        default_factory=dict,
+        metadata={
+            "help": "That call's params, as the operation takes them.",
+            "names_only": True,  # they may hold what history drops
+            "params_of": "operation",
+            "for_later": True,
+        },
     )
     to: Literal["run", "save", "copy"] = field(
         default="run",
@@ -529,9 +619,10 @@ class KeptParams(Params):
 
 
 class WhatIsKept(Handler):
-    """What is kept of the call a run or a preset made, for a form or a terminal that asks for
-    the rest before `runs.rerun` or `runs.preset_run` makes it again: refused as they refuse it.
-    A run's report says at which level and in which environment it ran."""
+    """What is kept of the call a run or a preset made, or a form would make, for a form or a
+    terminal that asks for the rest before `runs.rerun` or `runs.preset_run` makes it again:
+    refused as they refuse it. A run's report says at which level and in which environment it
+    ran."""
 
     name = KEPT
     module = "runs"
@@ -543,27 +634,19 @@ class WhatIsKept(Handler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: KeptParams = request.params
-        if p.name is not None:
-            at = runnable(self.context, p.name, p.saved_at)
-            assert at.row is not None
-            source = at.source
-            of = {"name": at.artifact.name.shown, "saved_at": at.row.saved_at}
+        if sum(each is not None for each in (p.run_id, p.name, p.operation)) != 1:
+            raise invalid(
+                "what is kept is asked of one of a run, a preset and an operation",
+                "Pass run_id, name or operation (with params), and no other of them.",
+            )
+        cursor = p.to == "copy" and p.name is None
+        if p.operation is not None:
+            of, source = {}, self._of_call(p.operation, p.params, cursor)
+        elif p.name is not None:
+            of, source = self._of_preset(p.name, p.saved_at)
         else:
-            row = found_run(self.context, p.run_id or "")
-            if p.to == "run":
-                refuse_run(self.context, row)
-            elif p.to == "save":
-                refuse_elsewhere(self.context, row, to_save=True)
-            tenant = cast(TenantContext, self.context.tenant)
-            source = source_of(row)
-            of = {
-                "run_id": row.id,
-                "at": PERSONAL if row.level == PERSONAL else tenant.name,
-                "environment": row.environment,
-            }
-        info = refuse_operation(
-            self.context, source.operation, source.what, cursor=p.to == "copy" and p.name is None
-        )
+            of, source = self._of_run(p.run_id or "", p.to)
+        info = refuse_operation(self.context, source.operation, source.what, cursor=cursor)
         kept = kept_params(info, source)
         report = {
             **of,
@@ -573,6 +656,30 @@ class WhatIsKept(Handler):
             "added": list(kept.added),
         }
         return Outcome(report=report)
+
+    def _of_run(self, run_id: str, to: str) -> tuple[Report, Source]:
+        row = found_run(self.context, run_id)
+        if to == "run":
+            refuse_run(self.context, row)
+        elif to == "save":
+            refuse_elsewhere(self.context, row, to_save=True)
+        tenant = cast(TenantContext, self.context.tenant)
+        at = PERSONAL if row.level == PERSONAL else tenant.name
+        return {"run_id": row.id, "at": at, "environment": row.environment}, source_of(row)
+
+    def _of_preset(self, name: str, saved_at: str | None) -> tuple[Report, Source]:
+        at = runnable(self.context, name, saved_at)
+        assert at.row is not None
+        return {"name": at.artifact.name.shown, "saved_at": at.row.saved_at}, at.source
+
+    def _of_call(self, operation: str, params: Mapping[str, Any], cursor: bool) -> Source:
+        what = "the call"
+        call = call_to_keep(
+            refuse_operation(self.context, operation, what, cursor=cursor), params, what
+        )
+        for value in call.hidden:
+            self.context.mark_secret(value)
+        return Source(operation=operation, record=call.params, what=what, again="")
 
 
 HANDLERS = (PresetSave, PresetRun, ListPresets, PresetShow, WhatIsKept)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch, watchEffect } from 'vue'
+import { computed, nextTick, onUnmounted, provide, ref, useTemplateRef, watch, watchEffect } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import EmptyState from './components/EmptyState.vue'
 import NoticeBar from './components/NoticeBar.vue'
@@ -9,6 +9,7 @@ import { firstLevel, labelOf, loadStart, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
 import { usePoll } from './poll'
 import { FIRST } from './screens'
+import { LEFT } from './screens/search/left'
 import LeftOut from './shell/LeftOut.vue'
 import NotAnswered from './shell/NotAnswered.vue'
 import PageKeys from './shell/PageKeys.vue'
@@ -26,6 +27,7 @@ const route = useRoute()
 const router = useRouter()
 const main = useTemplateRef('main')
 const side = useTemplateRef('side')
+provide(LEFT, new Map())
 const inGlobal = computed(() => route.path.startsWith('/global'))
 /** The level this page is in; null in Global. */
 const level = computed(() => {

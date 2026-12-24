@@ -2,7 +2,7 @@
 // What the page asked and got no answer to, each reason once, and one way to ask it all again;
 // and an error of the page itself. A restore that was started here has its level to itself, so its
 // pages wait: that is no error, and says how far it is.
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { failureOf, once } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
@@ -18,6 +18,15 @@ const level = computed(() => String(route.params.level ?? ''))
 const name = computed(() => visible(labelOf(level.value)))
 const restoring = computed(() => (isRestoring(level.value) ? goingOn(level.value, name.value) : null))
 const reasons = computed(() => once([...failing.values()].flatMap(({ failure }) => wrongIn(level.value, failure) ?? [])))
+/** What it kept from being answered is asked again as it ends, and is no error until then. */
+watch(restoring, (now, was) => {
+  if (now || !was) return
+  for (const [poll, { failure, now: ask }] of [...failing]) {
+    if (failure.code !== 'LEVEL_BUSY') continue
+    failing.delete(poll)
+    void ask()
+  }
+})
 function again(): void {
   for (const { now } of [...failing.values()]) void now()
 }

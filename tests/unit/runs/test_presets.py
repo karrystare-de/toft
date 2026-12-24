@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import warnings
+from contextlib import closing
 from datetime import date
 
 import pytest
@@ -15,6 +17,7 @@ from toft import modules
 from toft.artifacts.changes import Describe
 from toft.contracts import ErrorCategory
 from toft.core.errors import HandlerError
+from toft.dispatch import Dispatcher
 from toft.runs import catalog as runs_catalog
 from toft.runs.catalog import RunCatalog
 from toft.session import TenantCommands
@@ -419,6 +422,84 @@ def test_the_list_says_what_each_does_and_records_no_run(s):
     assert runs(s, all=True) == before
 
 
+def test_the_list_says_what_each_asks_for(home, s):
+    ok(save(s, "whole"))
+    ok(save(s, "login", "shop.sign_in", given={"user": "me"}))
+    ok(save(s, "secret", given={"name": "pens", "token": MARK}))
+    every = {"name": "x", "count": 2, "note": "n", "sizes": [1], "login": {"user": "me"},
+             "file": os.path.abspath("orders.csv"), "dry_run": True}  # fmt: skip
+    ok(save(s, "every", given=every))
+    assert {p["name"]: p["asks_for"] for p in listed(s)} == {
+        "whole": [], "login": ["password"], "secret": ["token"], "every": [],
+    }  # fmt: skip
+    assert not any(p["wrong"] for p in listed(s))
+    # one that can't run now is no reason to list none: preset_show says why
+    edit(home, "UPDATE presets SET operation = 'shop.gone' WHERE operation = 'shop.sign_in'")
+    assert {p["name"]: p["asks_for"] for p in listed(s)}["login"] is None
+
+
+def test_a_long_list_looks_no_longer_for_each_operation_than_a_short_one(s, monkeypatch):
+    """Each preset's operation was found in a list of them all, made anew each time: 500 presets
+    took 2 seconds."""
+    lists = []
+    made = Dispatcher.operations
+    monkeypatch.setattr(Dispatcher, "operations", lambda self: lists.append(1) or made(self))
+    counts = []
+    for many in (1, 12):
+        for at in range(many):
+            ok(save(s, f"p{at}", if_exists="overwrite"))
+        lists.clear()
+        assert len(listed(s)) == many
+        counts.append(len(lists))
+    assert counts[0] == counts[1] <= 1
+
+
+def test_a_value_the_operation_takes_no_longer_is_said_by_the_list_and_by_show(home, s):
+    ok(save(s))
+    ok(save(s, "whole", given={"name": "ink", "if_exists": "overwrite"}))
+    changed = """UPDATE presets SET params_json = replace(params_json, 'overwrite', 'attic')"""
+    edit(home, changed)
+    assert {p["name"]: p["wrong"] for p in listed(s)} == {
+        "pens": {}, "whole": {"if_exists": "attic"},
+    }  # fmt: skip
+    shown = s.dispatch("runs.preset_show", name="whole")
+    assert ok(shown)["wrong"] == {"if_exists": "attic"} and shown.report["asks_for"] == []
+    (warning,) = shown.warnings
+    assert warning.code == "PRESET_VALUE_REFUSED"
+    assert "`if_exists`" in warning.message and "`attic`" in warning.message
+    assert "fail" in warning.hint and "runs preset_run whole --if-exists" in warning.hint
+    # another value for one run is enough, as for any param
+    assert err(run(s, "whole")).code == "INVALID_PARAMS"
+    ok(run(s, "whole", params={"if_exists": "fail"}))
+
+
+def test_the_list_says_when_each_last_ran_and_how_it_went(s):
+    ok(save(s))
+    ok(save(s, "never"))
+    ok(save(s, "broken", "shop.broken"))
+
+    def last() -> dict[str, tuple]:
+        return {p["name"]: (p["last_run"], p["last_status"]) for p in listed(s)}
+
+    assert last() == dict.fromkeys(("pens", "never", "broken"), (None, None))
+    ok(run(s))
+    second = ok(run(s, params={"count": 9}))[
+        "new_run"
+    ]  # with other params it is the preset's run too
+    failed = run(s, "broken")
+    assert err(failed).code == "SHOP_CLOSED"
+    # neither the same call by hand nor a re-run is one of the preset's
+    ok(s.dispatch("shop.order", name="pens"))
+    ok(s.dispatch("runs.rerun", run_id=second))
+    assert last() == {
+        "pens": (second, "success"),
+        "never": (None, None),
+        "broken": (failed.report["new_run"], "failed"),
+    }
+    (at,) = [p["last_run_at"] for p in listed(s) if p["name"] == "pens"]
+    assert at == show(s, second)["started_at"]
+
+
 def test_a_list_with_none_makes_nothing(home, s):
     s.close()
     with TenantCommands() as commands:
@@ -436,6 +517,29 @@ def test_show_gives_the_call_and_what_it_asks_for(s):
     assert shown["params"]["note"] is None and "confirm" not in shown["params"]
     (asked,) = shown["asks_for"]
     assert asked["field"] == "token" and "never keeps" in asked["why"]
+
+
+def test_what_would_be_kept_of_a_call_is_known_before_it_is_made(s):
+    """A form's params, for the command that makes its call."""
+    given = {"name": "pens", "count": 3, "token": MARK, "file": "orders.csv"}
+    kept = ok(s.dispatch("runs.kept", operation="shop.order", params=given, to="copy"))
+    assert kept["operation"] == "shop.order"
+    assert {"name": "pens", "count": 3}.items() <= kept["params"].items()
+    assert [each["field"] for each in kept["asks_for"]] == ["token", "file"]
+    assert MARK not in json.dumps(kept) and SEEN == [] and runs(s, all=True) == []
+    # a secret it needs is one to give, and any other param it needs is refused
+    login = ok(s.dispatch("runs.kept", operation="shop.sign_in", params={"user": "me"}))
+    assert [each["field"] for each in login["asks_for"]] == ["password"]
+    assert err(s.dispatch("runs.kept", operation="shop.order")).code == "INVALID_PARAMS"
+    assert err(s.dispatch("runs.kept", operation="shop.oder")).code == "UNKNOWN_OPERATION"
+
+
+@pytest.mark.parametrize("given", [{}, {"name": "pens", "operation": "shop.look"},
+                                   {"run_id": "@last-run", "name": "pens"}])  # fmt: skip
+def test_what_is_kept_is_asked_of_one_thing(s, given):
+    ok(save(s))
+    e = err(s.dispatch("runs.kept", **given))
+    assert e.code == "INVALID_PARAMS" and "one of" in e.message
 
 
 def test_a_preset_whose_operation_is_gone_is_listed_and_shown_and_refused(home, s):
@@ -492,9 +596,14 @@ def of_personal(home):
 
 def test_a_tenant_lists_personals_and_runs_none_until_it_has_a_copy(of_personal, home):
     made = of_personal()
+    with inline_session("personal", modules=(SHOP,)) as personal:
+        ok(run(personal))
+        assert listed(personal)[0]["last_run"]
+    SEEN.clear()
     with inline_session("acme", modules=(SHOP,)) as s:
         ok(save(s, "mine"))
         assert [p["name"] for p in listed(s)] == ["mine", "personal:pens"]
+        assert listed(s)[1]["last_run"] is None  # it ran, at personal, whose runs stay there
         assert listed(s)[1]["id"] == f"personal:{made['id']}"
         shown = ok(s.dispatch("runs.preset_show", name="personal:pens"))
         assert shown["params"]["name"] == "pens"
@@ -554,3 +663,26 @@ def test_a_preset_keeps_what_last_run_meant_when_it_was_saved(s):
     order(s, name="ink")
     ok(run(s, "that"))
     assert SEEN[-1][1].run == first
+
+
+@pytest.mark.parametrize("version", [5, 6])  # before a history found an operation's runs, and after
+def test_a_history_of_an_older_toft_keeps_its_runs_and_says_when_its_presets_run(home, s, version):
+    ok(save(s))
+    order(s)
+    before = [r["run_id"] for r in runs(s)]
+    s.close()
+    undone = ["DROP INDEX runs_of_preset", "ALTER TABLE runs DROP COLUMN preset"]
+    undone += ["DROP INDEX runs_by_operation"] if version < 6 else []
+    history = home / "tenants" / "acme" / "catalogs" / "runs.sqlite"
+    with closing(sqlite3.connect(history)) as con:
+        con.executescript(f"{'; '.join(undone)}; PRAGMA user_version = {version};")
+
+    with inline_session("acme", modules=(SHOP,)) as again:
+        assert [r["run_id"] for r in runs(again)] == before
+        assert listed(again)[0]["last_run"] is None
+        made = ok(run(again))["new_run"]
+        assert listed(again)[0]["last_run"] == made
+    with closing(sqlite3.connect(history)) as con:
+        assert con.execute("PRAGMA user_version").fetchone() == (7,)
+        indexes = {name for (name,) in con.execute("SELECT name FROM pragma_index_list('runs')")}
+        assert {"runs_by_operation", "runs_of_preset"} <= indexes

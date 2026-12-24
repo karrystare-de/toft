@@ -13,7 +13,7 @@ import CallBox from '../search/CallBox.vue'
 import type { Started, Values } from '../search/form'
 import { make } from '../search/started'
 import BackupPlan from './BackupPlan.vue'
-import { goingOn, holdsOf, underWay, useBackups } from './backups'
+import { goingOn, holdsOf, telling, underWay, useBackups } from './backups'
 import { useLook } from './doctor'
 import { touch, useScopes } from './scopes'
 import StorageHead from './StorageHead.vue'
@@ -41,11 +41,6 @@ function ask(verb: keyof typeof ACTS, title: string, filled: Values = {}, shown:
 
 const going = computed(() => goingOn(props.level, name.value))
 const cannot = computed(() => notActive(props.level) ?? going.value)
-/** How the call goes that `asked` started: the box is gone by then, and maybe the page. */
-function see(now: Started | null): void {
-  if (now && !now.ended) underWay.set(level, { what: now.operation, now })
-  else underWay.delete(level)
-}
 
 const counted = (n: number) => `${n} backup${n === 1 ? '' : 's'}`
 /** What came of a call, in words. */
@@ -67,7 +62,7 @@ function undo({ operation, report }: Started): (() => Promise<unknown>) | null {
     <StorageHead :level="level" :storage="storage" :doctor="doctor" :backups="backups" />
     <CallBox
       v-if="asked" :key="asked.title" :level="level" :operation="asked.operation" :title="asked.title" :act="asked.act" :filled="asked.filled" :shown="asked.shown" fixed :waits="!ready"
-      :then="touch" :said="said(asked.operation)" :undo="undo" :see="see" @done="asked = null"
+      :then="touch" :said="said(asked.operation)" :undo="undo" :see="telling(level, asked.operation)" @done="asked = null"
     >
       <BackupPlan :level="level" :operation="asked.operation" :params="asked.filled" @ready="ready = true" />
     </CallBox>

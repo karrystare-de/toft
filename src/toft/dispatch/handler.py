@@ -426,6 +426,9 @@ class Handler(ABC):
     # sentence: the console asks with it before it runs one. Each S2 operation says it; a
     # field whose one value does so says it for that value (`Params`: asks_first)
     asks_first: ClassVar[str | None] = None
+    # an S0 operation that changes something only when it is asked to: by which params, as the
+    # command line has them (`--repair`). Its tier says that it reads, so a screen says this too
+    changes_with: ClassVar[tuple[str, ...]] = ()
 
     def __init__(self) -> None:
         self.state = HandlerState.CREATED

@@ -42,7 +42,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first. `useSortedList`: one its reader sorts, which asks again for all it shows (`own`: the page shows its failure itself; `now` asks at once). |
 | `src/goto.ts` | The screens by part of their name. |
 | `src/picker.ts`, `src/marks.ts` | One of a list that the arrows pick from a text field; the words that were looked for, marked as text. |
-| `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A list's rows are kept by `useList`. |
+| `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A value that no filter in the address changes is given with `always`, or going back after a change of filters loses it. A list's rows are kept by `useList`. |
 | `src/title.ts` | `useTitle`: the page's name, once it is known, for the browser's title and its tab. |
 | `src/counts.ts`, `src/time.ts` | What `runs.counts` says, and a filter's choices with how many each leaves; moments and today, in the reader's own time. |
 | `src/days.ts` | A day (`2026-12-24`) without a time: how near it is in words, its week, and the days after it. |
@@ -179,6 +179,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 - **A text that is being typed is never replaced, nor dropped, without a word**: ask the keeper
   (`flush`) before a change that is about the text, and have it show another one (`seen`). The one
   change that is made in it is the new title of what it links to (`State.renames`).
+- **The operations are one list** (`screens/tools/tools.ts`), by module (`groups.ts`): a new module needs
+  its few words there, with the path of the screen that shows what it works on. A test says when one
+  has none.
 - **A call's params are typed in a `RunForm`** (`screens/search/`), on an operation's page, a preset's,
   and over the page (`in-box`) for a run again. There is no second one. What a call is made again
   with comes from the server beside the form (`values`, `again`), and only what was changed or given
@@ -190,6 +193,12 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   it (`screens/storage/BackupPlan.vue`). `act` is its button's word, and `undo` its notice's; `see` is
   told how the call goes, also once the page is gone. `make` (`search/started.ts`) makes a call that
   needs no form, such as an undo.
+  What else a page does with what is typed goes in the form's slots `command` and `acts`: `typed()`
+  gives the values, never a hidden one, and `show()` says on the fields what is wrong with them
+  (`screens/tools/SaveForm.vue`).
+- **What was typed in a run form and not run is there for who comes back to it** by any way
+  (`screens/search/left.ts`): by level and form, in the page's memory only, and never what is typed
+  hidden. A run that ended well drops it. A form over the page keeps nothing.
 - **What is typed in a field is not for the browser to remember**: each has
   `autocomplete="one-time-code" form="nowhere"`, and `tests/fields.test.ts` finds one that has not.
   It says why: with `autocomplete="off"`, or without the form (`App.vue`), Edge writes the text to
@@ -206,7 +215,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   its hint; that of a poll, and an error of the page itself, the shell shows. So it does the
   **warnings** of an answer: a level that can't be read leaves its rows out, and the list would
   look complete. Only a dialog, which covers them, shows its own (`own: 'all'`).
-- **A change that can't be undone is asked about first** (`ConfirmBox`: Esc keeps, Enter does). One
+- **A change that can't be undone is asked about first** (`ConfirmBox`: Esc keeps, Enter does). A second
+  question after the first has another key (`act-keys="Alt+Y"`), or two Enters would answer both. One
   that can is not: its notice has Undo (`changed('…', undo)`).
 - **Nothing is fetched from another site**: no CDN, font or image. A new package needs a reason, an
   exact version, and no install script.

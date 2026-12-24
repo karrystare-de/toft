@@ -9,15 +9,14 @@ import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import WarningList from '../../components/WarningList.vue'
-import { copyText } from '../../copy'
 import { notActive, pageIn } from '../../levels'
-import { attempt, changed, tell, tellFailure } from '../../notices'
+import { attempt, changed, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
-import { nameFor, saidSaved, shortId, useRerun } from './again'
+import { copyCommand, nameFor, saidSaved, shortId, useRerun } from './again'
 import { ranIn } from './filters'
 import RerunRun from './RerunRun.vue'
 import RunLog from './RunLog.vue'
@@ -85,18 +84,11 @@ function saved(preset: Saved): void {
 }
 
 const copying = ref(false)
-const COMMAND_SHOWN = 300 // characters of a command in the notice
 async function copy(): Promise<void> {
   if (copying.value) return
   copying.value = true
   try {
-    const { command, lacks, folder } = await get<Command>(inLevel(props.level, 'runs', props.runId, 'command'))
-    await copyText(command, 'the command', `Here it is, to select: ${command}`)
-    const said = command.length > COMMAND_SHOWN ? `${command.slice(0, COMMAND_SHOWN)}…` : command
-    tell(`Copied: ${said}`, { hint: [
-      `Paste it in bash or PowerShell${folder ? ', in the folder you started the console in' : ''}.`,
-      ...(lacks.length ? [`Type what run history never kept in the place of ${lacks.map((name) => `<${name.replace(/_/g, '-')}>`).join(', ')}.`] : []),
-    ].join(' ') })
+    await copyCommand(await get<Command>(inLevel(props.level, 'runs', props.runId, 'command')))
   } catch (error) {
     tellFailure(failureOf(error))
   } finally {
@@ -168,6 +160,10 @@ async function copy(): Promise<void> {
             <template v-if="run.job">The result arrives when the job ends; follow the log below.</template>
             <template v-else>It runs in main: stop it where it was started (Ctrl-C, or the notebook's stop button).</template>
           </p>
+          <template v-if="running && run.progress">
+            <p class="small">So far:</p>
+            <ValueTable :values="run.progress" />
+          </template>
           <ErrorBox v-for="(issue, at) in errors" :key="at" :issue="issue" />
           <ValueTable v-if="Object.keys(report).length" :values="report" />
           <span v-else-if="!running && !errors.length" class="muted">

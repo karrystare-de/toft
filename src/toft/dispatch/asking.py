@@ -16,8 +16,7 @@ if TYPE_CHECKING:
 
 def operation_named(context: HandlerContext, operation: str) -> OperationInfo:
     """What `operation` declares; UNKNOWN_OPERATION, with the closest name, for none."""
-    context.dispatcher.handler_for(operation)  # refuses an unknown one
-    return next(o for o in context.dispatcher.operations() if o.name == operation)
+    return context.dispatcher.operation(operation)
 
 
 def asked_first(operation: OperationInfo, params: Params) -> list[str]:

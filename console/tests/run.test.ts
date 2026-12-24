@@ -181,6 +181,13 @@ describe('a running job', () => {
     await page.press('Enter')
     expect(page.the('[role=status], [role=alert]', 'it ended just now').textContent).toContain('Look at its result.')
   })
+  it('says how far it got, when the job tells', async () => {
+    const steps = [{ id: 'rates', op: 'file', rows: 2 }]
+    const page = await show({ ...RUNNING, progress: { steps, writes: [] } }, log('reading\n', { live: true }))
+    expect(page.the('section.card', 'Result').textContent).toMatch(/Running for.*So far.*steps.*rates/s)
+    close()
+    expect((await show(RUNNING, log('', { live: true }))).the('section.card', 'Result').textContent).not.toContain('So far')
+  })
   it('that is no job has nothing to cancel here', async () => {
     const page = await show({ ...RUNNING, job: false, runs_in: 'main' }, log(null, { note: 'none yet' }))
     expect(page.all('button').some((b) => b.textContent?.includes('Cancel job'))).toBe(false)

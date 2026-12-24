@@ -5,7 +5,8 @@ import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
 import { useKept } from '../../visits'
 import type { Started } from '../search/form'
-import { touched } from './scopes'
+import { follow, shareOf } from '../search/started'
+import { touch, touched } from './scopes'
 import type { Backup, Backups } from './shapes'
 
 /** The level's backups. `quiet`: only their number shows, so the page says nothing of a folder
@@ -24,21 +25,49 @@ export function useBackups(level: string, quiet = false) {
 }
 
 /** How the call goes that was started here, by level: it goes on when its reader leaves the page,
- * and shows when they come back. */
-export const underWay = shallowReactive(new Map<string, { what: string; now: Started }>())
+ * and shows when they come back. `id`: of one that is watched over. */
+export const underWay = shallowReactive(new Map<string, { what: string; id?: string; now: Started }>())
 /** Whether a restore that was started here has the level to itself. */
 export const isRestoring = (level: string): boolean => underWay.get(level)?.what === 'backup.restore'
 /** What went wrong: not that the level is busy with its own restore, which the shell tells of. */
 export const wrongIn = (level: string, failure: Failure | null): Failure | null =>
   (failure?.code === 'LEVEL_BUSY' && isRestoring(level) ? null : failure)
-const VERBS: Record<string, string> = { create: 'Backing up', restore: 'Restoring', prune: 'Pruning the backups of', delete: 'Deleting a backup of' }
+const VERBS: Record<string, string> = {
+  'backup.create': 'Backing up', 'backup.restore': 'Restoring', 'backup.prune': 'Pruning the backups of', 'backup.delete': 'Deleting a backup of',
+}
 /** `Restoring acme: 1.2 GiB of 3.4 GiB (35%)`. */
 export function goingOn(level: string, name: string): string | null {
   const going = underWay.get(level)
   if (!going) return null
   const { progress } = going.now
-  const share = progress && `: ${humanSize(progress.done)} of ${humanSize(progress.total)} (${Math.floor((100 * progress.done) / progress.total)}%)`
-  return `${VERBS[going.what.replace('backup.', '')]} ${name}${share || '…'}`
+  return `${VERBS[going.what]} ${name}${progress ? `: ${shareOf(progress)}` : '…'}`
+}
+/** Tells of the call of `what` in `level` how it goes, until it has ended (null). */
+export const telling = (level: string, what: string) => (now: Started | null): void => {
+  if (now && !now.ended) underWay.set(level, { what, now })
+  else underWay.delete(level)
+}
+/** Tell so of a call that was started from no form of this screen: the operation's own, a preset's,
+ * a run made again. Whoever started it says how it ended. */
+export async function watchOver(level: string, what: string, startedId: string): Promise<void> {
+  if (!VERBS[what]) return
+  underWay.set(level, { what, id: startedId, now: { operation: what, ended: false, run_id: null, warnings: [] } })
+  await follow(level, startedId, ({ ended }) => ended, (now) => heard(level, startedId, now)).catch(() => undefined)
+  if (watched(level, startedId)) underWay.delete(level)
+  touch()
+}
+/** How a call goes that is watched over; undefined once it ended. */
+export const watched = (level: string, startedId: string | null): Started | undefined => {
+  const going = underWay.get(level)
+  return startedId && going?.id === startedId ? going.now : undefined
+}
+/** An answer on how it goes: its watch asks, and so does the page with its result, which show the
+ * same by this. One that comes after its end was heard changes nothing. */
+export function heard(level: string, startedId: string, now: Started): void {
+  const going = underWay.get(level)
+  if (going?.id !== startedId) return
+  if (now.ended) underWay.delete(level)
+  else underWay.set(level, { ...going, now })
 }
 
 const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
