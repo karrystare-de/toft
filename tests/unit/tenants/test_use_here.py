@@ -17,8 +17,11 @@ import pytest
 import toft_query.handlers
 from toft.artifacts import changes
 from toft.contracts import ExecutionResult
+from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
 from toft.core.tenant import toft_home
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.session import Session
 from toft.storage import projects
 from toft.testing import act_before, add_profile, failed, inline_session, ok, tenant_command
@@ -253,7 +256,10 @@ def test_a_name_that_is_taken_is_asked_for_with_a_free_one(s, personal, make, na
     make(s, name)
     make(s, free[:-1] + "2")
     before = names(s)
-    error = failed(use(s, f"personal:{name}"), "USE_NAME_TAKEN")
+    refused = use(s, f"personal:{name}")
+    error = failed(refused, "USE_NAME_TAKEN")
+    children = ok(s.dispatch("runs.show", run_id=refused.run_id)).report["children"]
+    assert not [one for one in children if one["status"] == "failed"]  # it was not even tried
     assert f"{TENANT} has a {before[0][0]} of that name already" in error.message
     ref, to = (f'"personal:{name}"', f'"{free}"') if " " in name else (f"personal:{name}", free)
     assert f"toft use {ref} --to {to}" in error.hint
@@ -399,11 +405,29 @@ def test_a_pipeline_that_does_not_run_any_more_is_copied_as_it_is(s, personal):
     assert used(s, "personal:daily", dry_run=True)["problem"] is None
 
 
-def test_personal_and_a_module_take_no_copy(s, personal):
+def test_personal_takes_no_copy(s, personal):
     query(personal, "orders")
     error = failed(use(personal, "personal:orders"), "USE_IN_TENANT")
     assert "toft --tenant NAME use personal:NAME" in error.hint
     failed(use(s.personal, "orders"), "PERSONAL_READ_ONLY")
+
+
+class Taker(Handler):
+    """Take a copy of what personal has, on nobody's word."""
+
+    name, module, safety_tier = "taker.go", "taker", "S1"
+    params_cls = Params
+
+    def on_handle(self, request: Request) -> Outcome:
+        done = self.context.dispatch("tenant.use_here", check=False, name="personal:orders")
+        return Outcome(report={"code": done.errors[0].code})
+
+
+def test_no_other_module_takes_a_copy(s, personal):
+    query(personal, "orders")
+    with inline_session(TENANT, modules=(ModuleSpec("taker", ModuleConfig, (Taker,)),)) as other:
+        assert ok(other.dispatch("taker.go")).report == {"code": "USE_IS_YOURS"}
+    assert names(s) == []
 
 
 def test_an_archived_tenant_takes_no_copy(s, personal):

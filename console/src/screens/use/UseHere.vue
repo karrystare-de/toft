@@ -1,11 +1,10 @@
 <script setup lang="ts">
 // "Use here" on something of personal's, in a tenant: the button, and the box that takes the
 // tenant's own copy of it. Every page that shows such a thing has this one.
-import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { type Failure, failureOf, inLevel, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
-import { focusIfLost } from '../../focus'
 import { labelOf, notActive } from '../../levels'
 import { changed, tellFailure } from '../../notices'
 import { visible } from '../../text'
@@ -21,7 +20,6 @@ const props = defineProps<{
 /** There is one more in the level, or one less: the copy was made, or taken back. */
 const emit = defineEmits<{ made: [] }>()
 const router = useRouter()
-const button = useTemplateRef('button')
 const cannot = computed(() => notActive(props.level)
   ?? (props.of.status && props.of.status !== 'active' ? `It is ${props.of.status}: only what is active is copied` : null))
 
@@ -32,10 +30,6 @@ onBeforeUnmount(() => { left = true })
 function open(): void {
   opened += 1
   using.value = true
-}
-function close(): void {
-  using.value = false
-  void nextTick(() => focusIfLost(button.value))
 }
 
 /** Take the copy under the name `to`: why there is none, when the box that asked is still there. */
@@ -65,14 +59,14 @@ async function take(to: string): Promise<Failure | null> {
     goes ? undefined : { label: 'Open', run: () => router.push(address) }, copy.warnings,
   )
   emit('made')
-  if (isHere()) close()
+  if (isHere()) using.value = false
   if (goes) await router.push(address)
   return null
 }
 </script>
 
 <template>
-  <KeyButton v-if="many" ref="button" alike small :unavailable="cannot" @press="open">Use here<span class="hidden">: {{ visible(of.name) }}</span></KeyButton>
-  <KeyButton v-else ref="button" keys="Alt+U" look="main" :unavailable="cannot" @press="open">Use here</KeyButton>
-  <UseBox v-if="using" :level="level" :of="of" :take="take" @cancel="close" />
+  <KeyButton v-if="many" alike small :unavailable="cannot" @press="open">Use here<span class="hidden">: {{ visible(of.name) }}</span></KeyButton>
+  <KeyButton v-else keys="Alt+U" look="main" :unavailable="cannot" @press="open">Use here</KeyButton>
+  <UseBox v-if="using" :level="level" :of="of" :take="take" @cancel="using = false" />
 </template>
