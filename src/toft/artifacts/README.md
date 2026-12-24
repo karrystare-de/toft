@@ -287,7 +287,7 @@ it picked beside those that are. That is 0 for one that leads nowhere from the a
 
 A page or a script that asks again and again passes `--unless-state`: empty the first time, and then
 the `state` that the last answer had. While the answer would be the same, `unchanged` is true and it
-has no node and no link: that takes a few milliseconds, also where the whole graph takes a second.
+has no node and no link: that takes less than 0.05 s, also where the whole graph takes a second.
 
 ```sh
 toft --tenant acme artifacts graph                          # the whole level

@@ -7447,7 +7447,8 @@ the unchecked lines of the most recent earlier log are offered for carry-over *(
   the same two are two lines, a link to itself is a loop.
 - **The same picture each time.** toft places the artifacts itself, by their ids and links, with nothing
   by chance and in 200 steps, and Cytoscape.js draws them where they are: its own layout took
-  6.4 s in one go for 500 artifacts, this one takes 0.25 s and never more than 15 ms at once. A place
+  10.5 s in one go for 500 artifacts and 1,300 links on a busy machine, this one 0.35 s there, in
+  turns of at most 20 ms. A place
   is kept while the page is open, so a filter, a new link or Back moves nothing. An artifact that is new
   finds its place among the others, also among those that a filter hides now: whatever the order of
   the filters, no two are nearer to each other than the widest sign. The page remembers the last
@@ -7464,10 +7465,11 @@ the unchecked lines of the most recent earlier log are offered for carry-over *(
   `Shift` and an arrow does that. Nothing in it moves by itself.
 - **It is asked for again** every 15 seconds while it is seen, 5 after it got no answer, and drawn
   again only when it changed. The page says which answer it has (`unless_state`), and gets another
-  only once an artifact or a link has changed: whether one has is read from two indexes, in some
-  milliseconds, where a level of 20,000 artifacts and 100,000 links takes half a second to read.
-  The neighbours of one artifact are read a step at a time, however many they are. A restore has the level to itself: the page says so and waits, asks as
-  soon as it is over, and then shows the level as restored, with nothing of before.
+  only once an artifact or a link has changed: whether one has is read from the catalogs' indexes, in
+  less than 0.05 s, where a level of 20,000 artifacts and 100,000 links takes a second to read.
+  The neighbours of one artifact are read a step at a time, however many they are. A restore has the
+  level to itself: the page says so and waits, asks as soon as it is over, and then shows the level
+  as restored, with nothing of before.
   What is typed to light up a name asks for nothing and is in no address.
 - **The content rules hold as they are:** Cytoscape.js's one `<style>` is kept out of the page, and it
   is loaded with the first graph, in a file of its own.
