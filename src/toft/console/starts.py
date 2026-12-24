@@ -37,7 +37,7 @@ type OpenIn = Callable[[str, str], LevelSession]  # a level, and an environment 
 class Started:
     """A call a page started. `token` is its session's, once that is open: its run in history
     has it, and `run_id` is that run, once a page looked for it. One that is `alone` is in the
-    level's own session, so its run is known once it ended. `result` or `failure` (its session
+    level's own session, so its run is looked for once it ended. `result` or `failure` (its session
     did not open, or a bug) is there once it ended. Its params are kept nowhere here, nor the
     exception: that keeps the frames it went through, and they hold the params."""
 
@@ -129,11 +129,8 @@ class Starts:
                 if exc is not None:
                     said = exc if isinstance(exc, HandlerError) else bug(exc)
                     started.failure = Issue.from_error(said)
-                else:
-                    if own is not None:
-                        started.run_id = future.result().run_id
-                    if not started.gone:  # its value is data for code, which no page shows
-                        started.result = dataclasses.replace(future.result(), value=None)
+                elif not started.gone:  # its value is data for code, which no page shows
+                    started.result = dataclasses.replace(future.result(), value=None)
             if own is None:
                 worker.stop()
 
