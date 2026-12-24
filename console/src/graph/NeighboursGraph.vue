@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // The graph on an artifact's own page: what it links to and what links to it, and the links between
 // those. It asks once the page around it is there, so no page waits for it.
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
+import { followLost } from '../focus'
 import { pageIn, withQuery } from '../levels'
 import { usePoll } from '../poll'
 import { openIn } from '../screens/artifacts/address'
@@ -43,6 +44,8 @@ const types = computed(() => (shown.value?.counts ?? []).flatMap(({ filter, valu
 const picked = ref<string | null>(null)
 const router = useRouter()
 const whole = computed(() => withQuery(pageIn(props.level, 'graph'), { near: props.id }))
+const wholeLink = useTemplateRef<{ $el: HTMLElement }>('wholeLink')
+followLost(shown, () => wholeLink.value?.$el) // the last link was taken away elsewhere, and the picture with it
 </script>
 
 <template>
@@ -65,5 +68,5 @@ const whole = computed(() => withQuery(pageIn(props.level, 'graph'), { near: pro
       <template v-if="near < all">{{ near }} of its {{ all }} neighbours show here. </template>Press one twice to open it; with the keyboard, the arrows go to one and Enter opens it.
     </p>
   </template>
-  <RouterLink class="small" :to="whole">Open in the knowledge graph</RouterLink>
+  <RouterLink ref="wholeLink" class="small" :to="whole">Open in the knowledge graph</RouterLink>
 </template>

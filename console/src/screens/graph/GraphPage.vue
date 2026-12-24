@@ -13,6 +13,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { choicesFrom } from '../../counts'
+import { followLost } from '../../focus'
 import { useFilters } from '../../filters'
 import GraphPicture from '../../graph/GraphPicture.vue'
 import GraphSign from '../../graph/GraphSign.vue'
@@ -190,6 +191,9 @@ function follow(id: string): void {
   graph.value?.go(id)
   void thenGraph()
 }
+/** An artifact that is deleted elsewhere takes its card and its links along: the graph has the
+ * focus then, or what the page says to do when that is gone too. */
+followLost(answer, () => graph.value ?? page.value?.querySelector<HTMLElement>('.empty a, .empty button') ?? textBox.value)
 /** Nothing in the level is its own, whatever Personal has: what to do first is said. */
 const isNew = computed(() => !!answer.value && !near.value && NARROW.every((filter) => filter === 'level' || !filters.value[filter])
   && !countOf(counts.value, 'level', inTenant.value ? 'tenant' : 'personal'))

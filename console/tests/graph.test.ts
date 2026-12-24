@@ -511,6 +511,35 @@ describe('screen 13', () => {
     expect(drawing().picked).toBeNull()
     expect(drawing().shown.at(-1)?.links).toEqual([]) // each led to it
   })
+  it('keeps the focus on the page when what has it goes with an artifact that is deleted elsewhere', async () => {
+    const page = await show(`?picked=${SALES}`)
+    const inCard = (what: string) => [...card(page).querySelectorAll<HTMLElement>('a, button')].find((e) => e.textContent?.includes(what))
+    inCard('Open its page')?.focus()
+    expect(card(page).contains(document.activeElement)).toBe(true)
+    page.answers[`${LEVEL}/graph`] = { ...GRAPH, nodes: GRAPH.nodes.filter(({ id }) => id !== SALES) }
+    await later(16_000)
+    expect(document.activeElement?.className).toBe('graph')
+    // one link of it alone
+    page.answers[`${LEVEL}/graph`] = GRAPH
+    await later(16_000)
+    drawing().opening.pressed(SALES)
+    await settled()
+    inCard('raw')?.focus()
+    page.answers[`${LEVEL}/graph`] = { ...GRAPH, nodes: GRAPH.nodes.filter(({ name }) => name !== 'raw') }
+    await later(16_000)
+    expect(document.activeElement?.className).toBe('graph')
+    // and the graph itself, when nothing is left: what the page says to do then
+    page.answers[`${LEVEL}/graph`] = EMPTY
+    await later(16_000)
+    expect(document.activeElement?.textContent).toContain('Write a document')
+  })
+  it('leaves the focus where it is when it is not lost', async () => {
+    const page = await show(`?picked=${SALES}`)
+    page.the('input[type=search]', 'Light up').focus()
+    page.answers[`${LEVEL}/graph`] = { ...GRAPH, nodes: GRAPH.nodes.filter(({ id }) => id !== SALES) }
+    await later(16_000)
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Light up by name')
+  })
   it('an answer for filters that were left is dropped, and nothing is asked once it is left', async () => {
     let late: (value: unknown) => void = () => undefined
     const page = await show('', { [`${LEVEL}/graph`]: ({ query: q }: Asked) => (q.linked ? new Promise((resolve) => { late = resolve }) : GRAPH) })
@@ -609,6 +638,14 @@ describe('an artifact’s own graph', () => {
     drawing().opening.opened(OLD)
     await settled()
     expect(location.pathname).toBe(`/l/acme/artifacts/${OLD}`)
+  })
+  it('gives the focus to the link under it when its last link goes, and the picture with that', async () => {
+    const page = await artifact()
+    page.the('.graph', '').focus()
+    page.answers[`${LEVEL}/graph`] = { ...REAL.graph.near, nodes: REAL.graph.near.nodes.slice(0, 1), links: [] }
+    await later(16_000)
+    expect(page.text).toContain('No other artifact is linked to it yet')
+    expect(document.activeElement?.textContent).toBe('Open in the knowledge graph')
   })
   it('is asked for after the page is there, whose own failure does not take the page', async () => {
     const page = await artifact({ [`${LEVEL}/graph`]: refused(500, 'BROKEN', 'no graph', 'Look.') })
