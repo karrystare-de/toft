@@ -23,15 +23,17 @@ from toft_docs.checklist import Unticked, unticked
 OFFERED = 200  # lines that a report gives, with how many more there are
 SHOWN = 300  # characters of each
 UNREADABLE_LOG = "DAILY_LOG_UNREADABLE"
-LINE = {"line": int, "text": str, "under": int}
+LINE = {"line": int, "text": str, "under": int, "times": int}
 
 
 @dataclass(frozen=True)
 class Offer:
-    """The lines of `source`, the log of `day`, that can be carried over."""
+    """The lines of `source`, the log of `day`, that can be carried over into the other log, as
+    that was at its edit `into`."""
 
     source: Current
     day: str
+    into: int
     lines: list[Unticked]
     answered: bool
 
@@ -46,14 +48,14 @@ class Offer:
             "day": self.day,
             "of": self.key,
             "answered": self.answered,
-            "lines": [line_of(one) for one in self.lines[:OFFERED]],
+            "lines": [{**line_of(one), "key": one.key} for one in self.lines[:OFFERED]],
             "more": max(len(self.lines) - OFFERED, 0),
         }
 
 
 def line_of(one: Unticked) -> dict[str, Any]:
     text = one.text if len(one.text) <= SHOWN else one.text[: SHOWN - 1] + "\u2026"
-    return {"line": one.line, "text": text, "under": one.under}
+    return {"line": one.line, "text": text, "under": one.under, "times": one.times}
 
 
 def offer_for(catalog: DocsCatalog, log: DayRow) -> Offer | None:
@@ -66,7 +68,8 @@ def offer_for(catalog: DocsCatalog, log: DayRow) -> Offer | None:
     if source is None or into is None:  # deleted for good just now
         return None
     lines = unticked(source.text, but=into.text)
-    return Offer(source, earlier.day, lines, bool(log.answered)) if lines else None
+    answered = bool(log.answered)
+    return Offer(source, earlier.day, into.row.edit, lines, answered) if lines else None
 
 
 def seen_offer(catalog: DocsCatalog, log: DayRow) -> tuple[Offer | None, tuple[Issue, ...]]:

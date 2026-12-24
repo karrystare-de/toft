@@ -23,10 +23,10 @@ from toft.core.params import Params
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange
-from toft_docs.catalog import CarriedRow, DocsCatalog, DocumentRow, VersionRow
-from toft_docs.checklist import Put, picked, put_in, take_out
+from toft_docs.catalog import CarriedRow, Current, DocsCatalog, DocumentRow, VersionRow
+from toft_docs.checklist import Put, Unticked, not_in, picked, put_in
 from toft_docs.daily import no_log_today
-from toft_docs.meanwhile import lines_of
+from toft_docs.meanwhile import put_since, taken_out
 from toft_docs.offers import LINE, Offer, line_of, offer_for, seen_offer
 from toft_docs.params import invalid
 from toft_docs.writing import checked_text, revise
@@ -117,11 +117,16 @@ class Carry(DocsChange):
                 catalog.set_answered(log.document_id, True)
                 return Outcome(report=report, artifacts=(log.document_id,))
             most = self.settings.max_text_bytes
-            version, edit = carry(
-                catalog, log.document_id, picked(offer.source.text, chosen), request.run_id, most
-            )
-        report |= {"version": version.version, "edit": edit}
-        if request.caller is None:
+            done = carry(catalog, log.document_id, offer, chosen, request.run_id, most)
+        report |= {
+            "carried": len(done.lines),
+            "lines": [line_of(one) for one in done.lines],
+            "version": done.version.version,
+            "edit": done.edit,
+        }
+        if there := len(chosen) - len(done.lines):
+            report["note"] = f"{there} of them went into today's log just now, by another call"
+        if done.lines and request.caller is None:
             report["undo"] = request.run_id
         warnings = documents.tell(log.document_id)
         return Outcome(report=report, warnings=warnings, artifacts=(log.document_id,))
@@ -167,15 +172,28 @@ def chosen_of(offer: Offer, lines: tuple[int, ...] | None) -> set[int]:
     return set(lines)
 
 
-def carry(
-    catalog: DocsCatalog, id_: str, chunks: list[str], run_id: str, most: int
-) -> tuple[VersionRow, int]:
-    """Put the lines into the document, and keep where they went; its version and edit then."""
-    put, edit = Put("", 0, ""), 0
+@dataclass(frozen=True)
+class Carried:
+    """What a carry-over did: the lines that went into the document, and what it was then."""
 
-    def change(text: str) -> str:
-        nonlocal put
-        put = put_in(text, chunks)
+    lines: list[Unticked]
+    version: VersionRow
+    edit: int
+
+
+def carry(
+    catalog: DocsCatalog, id_: str, offer: Offer, chosen: set[int], run_id: str, most: int
+) -> Carried:
+    """Put the chosen lines into the document, but for those that came into it since they were
+    offered, and keep where they went."""
+    source, left, put, edit = offer.source.text, sorted(chosen), Put("", 0, ""), 0
+
+    def change(now: Current) -> str:
+        nonlocal left, put
+        left = sorted(chosen)
+        for came in put_since(catalog, id_, offer.into):
+            left = not_in(source, left, came)
+        put = put_in(now.text, picked(source, left))
         return checked_text(put.text, most)
 
     def also(row: DocumentRow, is_new: bool) -> None:
@@ -191,7 +209,9 @@ def carry(
             )  # fmt: skip
         catalog.set_answered(id_, True)
 
-    return revise(catalog, id_, change, also), edit
+    version = revise(catalog, id_, change, also)
+    assert version is not None  # there is a text to write, always
+    return Carried([one for one in offer.lines if one.line in left], version, edit)
 
 
 class Undo(DocsChange):
@@ -218,7 +238,8 @@ class Undo(DocsChange):
             "edit": edit,
         }
         if stay:
-            report["note"] = f"{stay} of the lines stay: they were changed since"
+            many = "1 of the lines stays" if stay == 1 else f"{stay} of the lines stay"
+            report["note"] = f"{many}: changed since, or beside one that says the same"
         warnings = documents.tell(row.document_id)
         return Outcome(report=report, warnings=warnings, artifacts=(row.document_id,))
 
@@ -228,11 +249,12 @@ def take_back(
 ) -> tuple[int, int, VersionRow, int]:
     """Take the lines out of the document again; how many went, how many stay, and its version and
     edit then."""
-    lines, removed, stay, edit = lines_of(catalog, row), 0, 0, 0
+    removed, stay, edit = 0, 0, 0
 
-    def change(text: str) -> str:
+    def change(now: Current) -> str:
         nonlocal removed, stay
-        out, removed, stay = take_out(text, row.at, lines)
+        out = taken_out(catalog, row, now.text)
+        removed, stay = out.gone, out.stay
         if not removed:
             raise HandlerError(
                 ErrorCategory.CONFLICT,
@@ -240,7 +262,7 @@ def take_back(
                 "it can't be undone any more: the lines were changed since, or are gone",
                 f"Change the log as you want it now: toft docs edit {row.document_id}",
             )
-        return out
+        return out.text
 
     def also(now: DocumentRow, is_new: bool) -> None:
         nonlocal edit
@@ -254,6 +276,7 @@ def take_back(
         catalog.set_answered(row.document_id, False)
 
     version = revise(catalog, row.document_id, change, also)
+    assert version is not None
     return removed, stay, version, edit
 
 

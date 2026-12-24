@@ -15,9 +15,10 @@ from datetime import date, time, timedelta
 import pytest
 
 import toft_docs
+from toft.core.catalog import held_catalog
 from toft.core.tenant import toft_home
 from toft.testing import inline_session, tenant_command
-from toft_docs import writing
+from toft_docs import carrying, checklist, writing
 from toft_docs.catalog import DocsCatalog
 
 from .conftest import (
@@ -81,9 +82,10 @@ def test_the_unticked_lines_of_the_last_log_are_offered_and_nothing_is_carried_o
     friday, monday = logs
     offer = days(s)["offer"]
     assert (offer["id"], offer["day"], offer["answered"]) == (friday, "2026-12-11", False)
+    assert len({one.pop("key") for one in offer["lines"]}) == 2
     assert offer["lines"] == [
-        {"line": 4, "text": "Check the replication slot", "under": None},
-        {"line": 6, "text": "Ask Ana for the key", "under": None},
+        {"line": 4, "text": "Check the replication slot", "under": None, "times": 1},
+        {"line": 6, "text": "Ask Ana for the key", "under": None, "times": 1},
     ]
     assert offer["more"] == 0
     again = daily(s)
@@ -101,9 +103,9 @@ def test_days_with_no_log_and_a_log_in_the_trash_are_skipped(s, on):
     on(MONDAY)
     ok(s.dispatch("docs.delete", doc=ids[10]))
     daily(s)
-    assert days(s)["offer"]["lines"] == [{"line": 1, "text": "of the 9th", "under": None}]
+    assert [one["text"] for one in days(s)["offer"]["lines"]] == ["of the 9th"]
     ok(s.dispatch("docs.restore", doc=ids[10]))
-    assert days(s)["offer"]["lines"] == [{"line": 1, "text": "of the 10th", "under": None}]
+    assert [one["text"] for one in days(s)["offer"]["lines"]] == ["of the 10th"]
     # one with nothing left to do hides no older one: what was left there was left
     ok(s.dispatch("docs.save", doc=ids[10], text="- [x] of the 10th\n"))
     assert days(s)["offer"] is None
@@ -204,7 +206,7 @@ def test_the_picked_lines_go_into_todays_plan_as_one_recorded_change(s, logs):
     assert show(s, monday)["text"] == TODAY
     done = carry(s, lines=[6], of=days(s)["offer"]["of"])
     assert (done["carried"], done["left"], done["from"]) == (1, 1, "2026-12-11")
-    assert done["lines"] == [{"line": 6, "text": "Ask Ana for the key", "under": None}]
+    assert done["lines"] == [{"line": 6, "text": "Ask Ana for the key", "under": None, "times": 1}]
     now = show(s, monday)
     assert now["text"] == TODAY.replace("Plan\n", "Plan\n\n- [ ] Ask Ana for the key\n")
     assert (now["latest"], now["draft"], now["edit"]) == (2, False, done["edit"])
@@ -282,10 +284,35 @@ def test_an_undo_keeps_what_was_typed_and_ticked_since(s, logs):
     typed = CARRIED.replace("Log\n", "Log\n\n10:20 Typed\n").replace("[ ] Ask", "[x] Ask")
     draft(s, logs[1], typed, base=done["edit"])
     back = undo(s, done["undo"])
-    assert (back["removed"], back["stay"]) == (1, 1) and "1 of the lines stay" in back["note"]
+    assert (back["removed"], back["stay"]) == (1, 1) and "1 of the lines stays" in back["note"]
     assert show(s, logs[1])["text"] == (
         "## Plan\n\n- [x] Ask Ana for the key\n\n## Log\n\n10:20 Typed\n\n## Open questions\n"
     )
+
+
+def test_an_undo_takes_out_a_line_that_only_a_rename_changed(s, logs):
+    friday, monday = logs
+    doc = new(s, "Orders")
+    ok(s.dispatch("docs.save", doc=friday, text="- [ ] Load [[Orders]]\n- [ ] Ask Ana\n"))
+    done, base = carry(s), show(s, monday)["edit"]
+    ok(s.dispatch("docs.rename", doc=doc, to="Sales"))
+    assert "- [ ] Load [[Sales]]\n" in show(s, monday)["text"]
+    back = undo(s, done["undo"])
+    assert (back["removed"], back["stay"]) == (2, 0) and "note" not in back
+    assert show(s, monday)["text"] == TODAY
+    # and of a text that was typed before both: it has neither the new title nor is it without them
+    typed = TODAY.replace("## Log\n", "- [ ] Load [[Orders]]\n- [ ] Ask Ana\n\n## Log\n\ntyped\n")
+    sent = draft(s, monday, typed, base=base)
+    assert sent["text"] == TODAY.replace("## Log\n", "## Log\n\ntyped\n")
+
+
+def test_an_undo_never_takes_a_line_that_was_typed_or_ticked_by_hand(s, logs):
+    done = carry(s, lines=[6])
+    line = "- [ ] Ask Ana for the key\n"
+    by_hand = CARRIED.replace(TWO, line.replace("[ ]", "[x]") + line)
+    draft(s, logs[1], by_hand, base=done["edit"])
+    refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGED_SINCE")
+    assert show(s, logs[1])["text"] == by_hand
 
 
 def test_an_undo_of_lines_that_are_gone_changes_nothing(s, logs):
@@ -447,6 +474,56 @@ def test_an_archived_tenant_offers_nothing_to_change(s, logs):
         refused(archived.dispatch("docs.daily_carry"), "TENANT_ARCHIVED")
         refused(archived.dispatch("docs.undo", run_id=done["undo"]), "TENANT_ARCHIVED")
         assert days(archived)["read_only"] is True
+
+
+def test_the_second_of_two_carry_overs_at_once_carries_over_what_is_left(s, logs, monkeypatch):
+    """It read the offer before the other wrote."""
+    real, first = carrying.offer_for, []
+
+    def offer_for(catalog, log):
+        offer = real(catalog, log)
+        if not first:
+            first.append(None)
+            with ThreadPoolExecutor(1) as other:
+                first[0] = other.submit(carry, s, lines=lines).result()
+        return offer
+
+    monkeypatch.setattr(carrying, "offer_for", offer_for)
+    lines = [4]
+    second = carry(s)
+    assert (first[0]["carried"], second["carried"]) == (1, 1)
+    assert [one["line"] for one in second["lines"]] == [6] and "just now" in second["note"]
+    text = show(s, logs[1])["text"]
+    assert text.count("- [ ] ") == 2
+    assert undo(s, second["undo"])["removed"] == 1
+    first.clear()
+    lines = [6]
+    nothing = carry(s, lines=[6])
+    assert first[0]["carried"] == 1 and nothing["carried"] == 0 and nothing["lines"] == []
+    assert "undo" not in nothing and "just now" in nothing["note"]
+    assert show(s, logs[1])["text"] == text
+
+
+def test_no_text_is_read_for_its_lines_while_the_catalog_is_locked(s, logs, monkeypatch):
+    """In a long one that takes seconds, in which nobody else could write."""
+    monday, read = logs[1], []
+    real = checklist._Text.__init__
+
+    def init(self, text):
+        read.append(held_catalog() is not None)
+        real(self, text)
+
+    monkeypatch.setattr(checklist._Text, "__init__", init)
+    base = show(s, monday)["edit"]
+    done = carry(s)
+    draft(s, monday, TODAY + "typed\n", base=base, writer="page", number=1)
+    ok(s.dispatch("docs.save", doc=monday, text=TODAY + "typed on\n", base=base,
+                  writer="page", number=2))  # fmt: skip
+    base = show(s, monday)["edit"]
+    undo(s, done["undo"])
+    draft(s, monday, f"{CARRIED}typed on\n", base=base, writer="page", number=3)
+    assert show(s, monday)["text"] == TODAY + "typed on\n"
+    assert len(read) > 8 and not any(read)
 
 
 @pytest.mark.parametrize("times", [1, 3, 6])

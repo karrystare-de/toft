@@ -528,6 +528,10 @@ class DocsCatalog(IndexedCatalog):
             row=CarriedRow,
         )
 
+    def carried_run(self, run_id: str) -> CarriedRow | None:
+        """What a run carried over, also when that was undone."""
+        return self.one("SELECT * FROM carried WHERE run_id = ?", (run_id,), row=CarriedRow)
+
     # -- writes: each a caller's transaction, or one of its own ------------------------------
 
     def add(
