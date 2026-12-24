@@ -254,6 +254,8 @@ conflicts = [
     [{ package = "toft-db", extra = "oracle" }, { package = "toft-files" }],
     [{ extra = "all" }, { extra = "main" }],
     [{ package = "toft-db", group = "dev" }, { package = "toft-db", extra = "postgres" }],
+    [{ package = "Toft_DB", extra = "Sql-Server" }, { package = "toft.open-api" }],
+    [{ package = "toft-mail", extra = "run" }, { package = "toft-lake", extra = "run" }],
     "not a set",
     [7, { package = 7 }],
 ]
@@ -269,6 +271,9 @@ conflicts = [
         (["db", "files"], ()),  # the extra clashes, and its plugin alone does not
         (["toolkit[old]", "toolkit"], ()),
         (["db[postgres]"], ()),
+        # uv reads `_`, `.`, `-` and capitals in a name as one; each is named as it was asked for
+        (["db[sql_server]", "open_api[run]"], ("db[sql_server]", "open_api")),
+        (["mail", "lake[azure]"], ("mail", "lake")),  # `run` comes with a plugin
         ([], ()),
     ],
 )

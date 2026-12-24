@@ -68,7 +68,13 @@ def feature_text(plugin: str, extras: Iterable[str]) -> str:
     return plugin + (f"[{','.join(ordered)}]" if ordered else "")
 
 
-type Clash = list[tuple[str, str]]  # a plugin and one extra of it, "" for the plugin itself
+def normal(name: str) -> str:
+    """A project's or an extra's name in its one comparable form (PEP 503), as uv reads it."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+# a plugin and one extra of it, "" for the plugin itself, by their `normal` names
+type Clash = list[tuple[str, str]]
 
 
 def declared_conflicts(root: Path) -> list[Clash]:
@@ -91,22 +97,25 @@ def _part(one: object) -> tuple[str, str] | None:
     package = one.get("package") if isinstance(one, dict) else None
     if not isinstance(one, dict) or not isinstance(package, str) or "group" in one:
         return None
-    if not package.startswith(DISTRIBUTION):
+    if not (name := normal(package)).startswith(DISTRIBUTION):
         return None
-    return package.removeprefix(DISTRIBUTION), str(one.get("extra", ""))
+    extra = normal(str(one.get("extra", "")))
+    return name.removeprefix(DISTRIBUTION), "" if extra == RUN else extra  # it comes with it
 
 
 def conflicting(declared: Iterable[Clash], features: Iterable[str]) -> tuple[str, ...]:
     """Those of `features` that can't be installed together: the ones that the first set of
-    `declared` has two or more of, each a plugin or a plugin with one extra; () for none."""
-    held: dict[str, set[str]] = {}
+    `declared` has two or more of, each a plugin or a plugin with one extra, spelled as in
+    `features`; () for none."""
+    held: dict[tuple[str, str], str] = {}  # by the names uv compares
     for text in features:
         plugin, extras = split_feature(text)
-        held.setdefault(plugin, set()).update(extras)
+        held[normal(plugin), ""] = plugin
+        held |= {(normal(plugin), normal(x)): feature_text(plugin, [x]) for x in extras}
     for declares in declared:
-        clash = [(p, x) for p, x in declares if p in held and (not x or x in held[p])]
+        clash = [held[part] for part in declares if part in held]
         if len(clash) > 1:
-            return tuple(feature_text(p, [x] if x else []) for p, x in clash)
+            return tuple(clash)
     return ()
 
 
