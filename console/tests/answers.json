@@ -1059,7 +1059,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000026",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "-> supersedes",
@@ -1072,7 +1073,8 @@
           "status": "superseded",
           "link_id": "01K00000000000000000000028",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "-> supports",
@@ -1085,7 +1087,8 @@
           "status": "missing",
           "link_id": "01K00000000000000000000029",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "<- references",
@@ -1098,7 +1101,8 @@
           "status": "superseded",
           "link_id": "01K00000000000000000000027",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "warnings": []
@@ -1142,7 +1146,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000027",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "<- supersedes",
@@ -1155,7 +1160,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000028",
           "written_by": "owner",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "warnings": []
@@ -2877,7 +2883,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000044",
           "written_by": "docs",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "warnings": []
@@ -5846,7 +5853,8 @@
             "status": "active",
             "link_id": "01K00000000000000000000092",
             "written_by": "owner",
-            "created_at": "2026-12-22T14:00:00.000+00:00"
+            "created_at": "2026-12-22T14:00:00.000+00:00",
+            "revision": null
           }
         ],
         "initiatives": [],
@@ -9650,7 +9658,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000164",
           "written_by": "docs",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         },
         {
           "link": "<- mentions",
@@ -9663,7 +9672,8 @@
           "status": "active",
           "link_id": "01K00000000000000000000166",
           "written_by": "docs",
-          "created_at": "2026-12-22T14:00:00.000+00:00"
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "revision": null
         }
       ],
       "warnings": []
@@ -11717,6 +11727,195 @@
         "message": "the console no longer holds that call's answer",
         "hint": "Its run is in Runs and jobs."
       }
+    }
+  },
+  "use": {
+    "look": {
+      "type": "preset",
+      "name": "fetch-rates",
+      "id": null,
+      "original": "personal:fetch-rates",
+      "from": "personal:01K00000000000000000000181",
+      "revision": "2026-12-22T14:00:00.000+00:00",
+      "names": [
+        {
+          "type": "query",
+          "name": "rates",
+          "here": false,
+          "get": "toft use personal:rates"
+        },
+        {
+          "type": "profile",
+          "name": "bank",
+          "here": false,
+          "get": "toft vault add bank --platform PLATFORM"
+        }
+      ],
+      "notes": [],
+      "earlier": [],
+      "dry_run": true,
+      "taken": false,
+      "free": null,
+      "problem": null,
+      "warnings": []
+    },
+    "refused": {
+      "error": {
+        "code": "USE_NOT_PERSONAL",
+        "message": "that names nothing of personal's: its names start with personal:",
+        "hint": "Write toft use personal:NAME. Use here copies a query, a pipeline, a preset or a document of personal's. See them: toft artifacts find --level personal"
+      }
+    },
+    "copy": {
+      "type": "preset",
+      "name": "fetch-rates",
+      "id": "01K00000000000000000000183",
+      "original": "personal:fetch-rates",
+      "from": "personal:01K00000000000000000000181",
+      "revision": "2026-12-22T14:00:00.000+00:00",
+      "names": [
+        {
+          "type": "query",
+          "name": "rates",
+          "here": false,
+          "get": "toft use personal:rates"
+        },
+        {
+          "type": "profile",
+          "name": "bank",
+          "here": false,
+          "get": "toft vault add bank --platform PLATFORM"
+        }
+      ],
+      "notes": [],
+      "earlier": [],
+      "warnings": [
+        {
+          "code": "PRESET_ASKS",
+          "message": "the copy 01K00000000000000000000183 in acme: `binds`: not saved, as run history would not keep it whole; it is asked for each time the preset runs",
+          "hint": "Give it with the run, by its flag or by name; a terminal and the console ask."
+        },
+        {
+          "code": "COPY_NAMES_MISSING",
+          "message": "the copy names what acme doesn't have: the query rates, the profile bank",
+          "hint": null
+        }
+      ]
+    },
+    "again": {
+      "type": "preset",
+      "name": "fetch-rates",
+      "id": null,
+      "original": "personal:fetch-rates",
+      "from": "personal:01K00000000000000000000181",
+      "revision": "2026-12-22T14:00:00.000+00:00",
+      "names": [
+        {
+          "type": "query",
+          "name": "rates",
+          "here": false,
+          "get": "toft use personal:rates"
+        },
+        {
+          "type": "profile",
+          "name": "bank",
+          "here": false,
+          "get": "toft vault add bank --platform PLATFORM"
+        }
+      ],
+      "notes": [],
+      "earlier": [
+        {
+          "id": "01K00000000000000000000183",
+          "name": "fetch-rates",
+          "status": "active",
+          "revision": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
+      "dry_run": true,
+      "taken": true,
+      "free": "fetch-rates-2",
+      "problem": null,
+      "warnings": []
+    },
+    "taken": {
+      "error": {
+        "code": "USE_NAME_TAKEN",
+        "message": "acme has a preset of that name already, the copy of this one that was made before",
+        "hint": "Type another name: fetch-rates-2 is free."
+      }
+    },
+    "query": {
+      "type": "query",
+      "name": "rates",
+      "id": "01K00000000000000000000184",
+      "original": "personal:rates",
+      "from": "personal:01K00000000000000000000180",
+      "revision": "1",
+      "names": [],
+      "notes": [],
+      "earlier": [],
+      "warnings": []
+    },
+    "document": {
+      "type": "document",
+      "name": "House rules",
+      "id": "01K00000000000000000000185",
+      "original": "personal:House rules",
+      "from": "personal:01K00000000000000000000182",
+      "revision": "1",
+      "names": [],
+      "notes": [],
+      "earlier": [],
+      "warnings": []
+    },
+    "of_unchanged": {
+      "original": {
+        "id": "personal:01K00000000000000000000180",
+        "type": "query",
+        "name": "personal:rates",
+        "status": "active",
+        "revision": "1",
+        "newest": "1",
+        "changed": false
+      },
+      "warnings": []
+    },
+    "of_query": {
+      "original": {
+        "id": "personal:01K00000000000000000000180",
+        "type": "query",
+        "name": "personal:rates",
+        "status": "active",
+        "revision": "1",
+        "newest": "2",
+        "changed": true
+      },
+      "warnings": []
+    },
+    "of_document": {
+      "original": {
+        "id": "personal:01K00000000000000000000182",
+        "type": "document",
+        "name": "personal:House rules",
+        "status": "active",
+        "revision": "1",
+        "newest": "2",
+        "changed": true
+      },
+      "warnings": []
+    },
+    "of_preset": {
+      "original": {
+        "id": "personal:01K00000000000000000000181",
+        "type": "preset",
+        "name": "personal:fetch-rates",
+        "status": "active",
+        "revision": "2026-12-22T14:00:00.000+00:00",
+        "newest": "2026-12-22T14:00:00.000+00:00",
+        "changed": false
+      },
+      "warnings": []
     }
   }
 }

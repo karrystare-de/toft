@@ -410,18 +410,10 @@ describe('the presets', () => {
     expect(page.all('.param .problem')).toEqual([])
     expect([...kind.options].map(({ textContent }) => textContent)).not.toContain('attic (taken no longer)')
   })
-  it('of personal are copied into the tenant to run there', async () => {
-    const page = await open('/l/acme/presets/personal%3Afolders', {
-      ...PRESETS, [`${LEVEL}/presets/personal%3Afolders`]: { ...REAL.preset, name: 'personal:folders' },
-      [`POST ${LEVEL}/presets`]: { ...REAL.saved, name: 'folders' }, [`${LEVEL}/presets/folders`]: REAL.preset, [`${LEVEL}/presets/folders/run`]: whole,
-    })
+  it('of personal are not run in a tenant, which is told how to: with Use here (`use.test.ts`)', async () => {
+    const page = await open('/l/acme/presets/personal%3Afolders', { ...PRESETS, [`${LEVEL}/presets/personal%3Afolders`]: { ...REAL.preset, name: 'personal:folders' } })
     expect(page.of('/run')).toEqual([]) // it would only be refused
-    expect(page.text).toContain('copy it, and run the copy')
-    await page.press('Alt+P')
-    expect(page.the('dialog[open]', 'Copy into acme').textContent).toContain('artifacts.describe')
-    await page.press('Enter')
-    expect(page.of('/presets', 'POST').map(({ body }) => body)).toEqual([{ name: 'folders', of: 'personal:folders' }])
-    expect(window.location.pathname).toBe('/l/acme/presets/folders')
+    expect(page.text).toContain('take a copy with Use here, and run that')
   })
   it('that can’t run now still show what they keep', async () => {
     const gone = refused(404, 'UNKNOWN_OPERATION', 'the operation is gone', 'See toft --help.')

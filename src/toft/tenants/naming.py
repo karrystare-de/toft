@@ -11,7 +11,7 @@ from toft.core.personal import PERSONAL, PREFIX, personal_part
 from toft.dispatch import HandlerContext
 from toft.tenants.copies import Copy
 from toft.tenants.links import in_personal
-from toft.tenants.picked import Line, word_for
+from toft.tenants.picked import Line, bare_word_for
 from toft.tenants.written import Named
 
 _LINKS_SHOWN = 10  # in a note
@@ -90,7 +90,7 @@ def _comes(target: str, come: Mapping[str, Collection[str]]) -> bool:
 
 
 def _note_of(named: Named, live: list[Copy], theirs: Theirs) -> str:
-    what, key = word_for(named.type).partition(",")[0], same_name_key(named.name)
+    what, key = bare_word_for(named.type), same_name_key(named.name)
     said = f"It names the {what} {named.name}"
     for one in live:
         if one.kind.type == named.type and same_name_key(one.line["name"]) == key:

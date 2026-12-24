@@ -246,15 +246,15 @@ describe('the presets to run', () => {
     expect(card(page, 'folders').textContent).toContain('Fill in…')
   })
   it('of personal are copied from their card, which gives the focus back', async () => {
-    const saved = { name: 'folders', id: 'P2', operation: 'storage.list', asks_for: [] }
-    const page = await list({ [`${LEVEL}/presets/personal%3Afolders`]: { ...REAL.preset, name: 'personal:folders', description: 'Mine.' }, [`POST ${LEVEL}/presets`]: saved })
+    const page = await list({ [`POST ${LEVEL}/use/look`]: { ...REAL.use.look, name: 'folders' }, [`POST ${LEVEL}/use`]: { ...REAL.use.copy, name: 'mine' } })
     page.button('Use here').focus()
     await page.click(page.button('Use here'))
-    expect(page.all<HTMLInputElement>('dialog input').map(({ value }) => value)).toEqual(['folders', 'Mine.'])
-    await page.fill('Name', 'mine')
+    expect(page.all<HTMLInputElement>('dialog input').map(({ value }) => value)).toEqual(['folders'])
+    await page.fill('Its name here', 'mine')
     const asked = page.of('/presets').length
     await page.press('Enter')
-    expect(page.of('/presets', 'POST').map(({ body }) => body)).toEqual([{ name: 'mine', of: 'personal:folders', description: 'Mine.' }])
+    expect(page.of('/use', 'POST').map(({ body }) => body)).toEqual([{ of: expect.stringMatching(/^personal:/), to: 'mine' }])
+    expect(location.pathname).toBe('/l/acme/tools') // more may be taken from here
     expect(page.of('/presets').length).toBeGreaterThan(asked)
     expect(focused()).toContain('Use here')
   })

@@ -1,23 +1,20 @@
 <script setup lang="ts">
 // One preset to run: what it is for, what it asks for, how it went the last time, and the way to its
-// form. One of personal's is copied first, in a box over the page.
-import { ref } from 'vue'
+// form. Of one of personal's a copy is taken first (`UseHere`).
 import { RouterLink } from 'vue-router'
-import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusDot from '../../components/StatusDot.vue'
-import { notActive, pageIn } from '../../levels'
+import { pageIn } from '../../levels'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import type { PresetLine } from '../runs/shapes'
+import UseHere from '../use/UseHere.vue'
 import { givenEachTime, isPersonals, runsAsItIs } from './presets'
-import UsePreset from './UsePreset.vue'
 
 /** `named`: with the operation it calls, where that is not said around it. */
 defineProps<{ level: string; one: PresetLine; named?: boolean }>()
-/** There is one more: personal's was copied. */
+/** There is one more, a copy of personal's, or that one was taken back. */
 const emit = defineEmits<{ saved: [] }>()
-const using = ref(false)
 </script>
 
 <template>
@@ -31,9 +28,8 @@ const using = ref(false)
     <div class="row apart">
       <span v-if="one.last_run" class="muted small" :title="wholeMoment(one.last_run_at)"><StatusDot :status="one.last_status ?? ''" /> last run {{ startedAt(one.last_run_at) }}</span>
       <span v-else class="muted small">{{ isPersonals(one) ? 'runs once it is copied' : 'never run here' }}</span>
-      <KeyButton v-if="isPersonals(one)" alike small :unavailable="notActive(level)" @press="using = true">Use here<span class="hidden">: {{ visible(one.name) }}</span></KeyButton>
+      <UseHere v-if="isPersonals(one)" :level="level" :of="{ ...one, type: 'preset' }" many @made="emit('saved')" />
       <RouterLink v-else class="button small" :to="pageIn(level, 'presets', one.name)">{{ !one.asks_for ? 'See why' : runsAsItIs(one) ? 'Run…' : 'Fill in…' }}<span class="hidden">: {{ visible(one.name) }}</span></RouterLink>
     </div>
-    <UsePreset v-if="using" :level="level" :name="one.name" @saved="emit('saved')" @done="using = false" />
   </div>
 </template>

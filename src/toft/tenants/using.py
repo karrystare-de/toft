@@ -32,7 +32,7 @@ from toft.core.titles import TITLE_MAX
 from toft.dispatch import HandlerContext, NameSource
 from toft.dispatch.asking import operation_named
 from toft.tenants.making import made, refusal
-from toft.tenants.picked import Line, word_for
+from toft.tenants.picked import Line, bare_word_for
 from toft.tenants.written import KINDS, Call, Kind, Named, NotACopy, Thing, counted, linked_note
 
 USED = tuple(type_ for type_ in KINDS if type_ != "project")
@@ -364,7 +364,7 @@ class Using:
 
     def _say(self, needed: list[Needed], earlier: list[Earlier], *, dry_run: bool) -> None:
         if missing := [one for one in needed if one.here is False]:
-            said = ", ".join(f"the {word_for(m.type)} {m.name}" for m in missing[:_SHOWN])
+            said = ", ".join(f"the {bare_word_for(m.type)} {m.name}" for m in missing[:_SHOWN])
             more = f" and {len(missing) - _SHOWN} more" if len(missing) > _SHOWN else ""
             gets = "; ".join(dict.fromkeys(m.get for m in missing if m.get is not None))
             self.warnings.append(
@@ -442,6 +442,6 @@ def _not_copied(type_: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "USE_NOT_COPIED",
-        f"that is a {word_for(type_)}, which is not copied to a tenant this way",
+        f"that is a {bare_word_for(type_)}, which is not copied to a tenant this way",
         f"{how} {WHAT_IS_USED}",
     )

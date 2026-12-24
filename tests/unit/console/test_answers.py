@@ -302,6 +302,49 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
     }
 
 
+def used_here(browser: Browser) -> dict[str, Any]:
+    """What is said of Use here: a look at a preset that names what the tenant doesn't have, its
+    copy, a second look, and what the copies say once two of the originals have changed."""
+    at = "/api/levels/acme"
+
+    def look(one: str) -> Any:
+        return browser.post(f"{at}/use/look", {"of": f"personal:{one}"}).json()
+
+    def copy(one: str, to: str) -> Any:
+        return browser.post(f"{at}/use", {"of": f"personal:{one}", "to": to}).json()
+
+    def of(made: dict[str, Any]) -> Any:
+        return browser.get(f"{at}/made-from/{made['id']}").json()
+
+    def save(s: Session, sql: str) -> str:
+        saved = s.dispatch("query.save", name="rates", sql=sql, engine="sqlite")
+        return saved.raise_for_error().report["id"]
+
+    call = {"name": "personal:rates", "profile": "bank", "binds": {"day": 1}}
+    with Session("personal", opened_by="script") as s:
+        query = save(s, "SELECT 1")
+        kept = s.dispatch(
+            "runs.preset_save", name="fetch-rates", operation="query.fetch_all", params=call
+        )
+        preset = kept.raise_for_error().report["id"]
+        made = s.dispatch("docs.new", title="House rules", text="# Rules\n")
+        document = made.raise_for_error().report["id"]
+    said = {"look": look(preset), "refused": browser.post(f"{at}/use", {"of": "rates"}).json()}
+    said["copy"] = copy(preset, "fetch-rates")
+    said["again"] = look(preset)
+    said["taken"] = copy(preset, "fetch-rates")
+    said["query"], said["document"] = copy(query, "rates"), copy(document, "House rules")
+    said["of_unchanged"] = of(said["query"])
+    with Session("personal", opened_by="script") as s:
+        save(s, "SELECT 2")
+        s.dispatch("docs.save", doc=document, text="# Other rules\n", base=1).raise_for_error()
+    said["of_query"], said["of_document"] = of(said["query"]), of(said["document"])
+    said["of_preset"] = of(said["copy"])
+    # a preset has no revisions: when it was saved stands for one
+    text = json.dumps(said, ensure_ascii=False)
+    return json.loads(text.replace(said["look"]["revision"], SAME["created_at"]))
+
+
 def promotes(browser: Browser) -> dict[str, Any]:
     """What is said of a promote: a dry run that finds something of every kind in a document, the
     one that finds nothing in the changed copy, its copy in personal, and one that is refused."""
@@ -1060,6 +1103,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
                 "designs": designs_of(browser),
                 "library": library_of(browser, tmp_path / "files"),
                 "pipelines": pipelines_of(),  # the last, so the other ids stay as they were
+                "use": used_here(browser),  # but for this one, from after it
             }
         )
 

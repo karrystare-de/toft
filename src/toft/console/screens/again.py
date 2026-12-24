@@ -238,27 +238,23 @@ def preset(asked: Asked) -> Report:
 
 
 def save(asked: Action) -> Report:
-    """Keep a call as a preset: a run's, the one a form holds (`operation`, `params`), or that of
-    personal's preset as one of the tenant's own (`of`). What history dropped is not here to be
-    saved: the preset asks for it each time. A form with something wrong in it saves nothing, and
-    gets its `problems`. A name that is taken is refused, unless the page `replace`s it."""
-    run_id, of = asked.given.get("run_id"), asked.given.get("of")
-    operation = asked.given.get("operation")
-    if sum(each is not None for each in (run_id, of, operation)) != 1:
-        raise invalid("a preset is saved from a run, a preset or a form", "Reload the page.")
+    """Keep a call as a preset: a run's, or the one a form holds (`operation`, `params`). What
+    history dropped is not here to be saved: the preset asks for it each time. A form with
+    something wrong in it saves nothing, and gets its `problems`. A name that is taken is refused,
+    unless the page `replace`s it."""
+    run_id, operation = asked.given.get("run_id"), asked.given.get("operation")
+    if (run_id is None) == (operation is None):
+        raise invalid("a preset is saved from a run or a form", "Reload the page.")
     if operation is not None:
         info = offered(asked, str(operation))
         params, problems = for_later(info, asked.given.get("params", {}))
         if problems:
             return {"problems": problems}
-    elif run_id is not None:
+    else:
         kept = asked.read("runs.kept", run_id=run_id, to="save")
         record = asked.read("runs.show", run_id=kept["run_id"])["params"]
         again = {each["field"]: record.get(each["field"], REDACTED) for each in kept["asks_for"]}
         operation, params = kept["operation"], {**kept["params"], **again}
-    else:
-        shown = asked.read("runs.preset_show", name=of)
-        operation, params = shown["operation"], shown["params"]
     return asked.do(
         "runs.preset_save",
         from_cli=False,  # a name is what was typed, `none` too
@@ -328,7 +324,7 @@ ROUTES = (
         "POST",
         "presets",
         save,
-        takes=("name", "description", "run_id", "of", "operation", "params", "replace"),
+        takes=("name", "description", "run_id", "operation", "params", "replace"),
     ),
     Route("GET", "presets/{name}", preset),
     Route("GET", "presets/{name}/run", preset_form),

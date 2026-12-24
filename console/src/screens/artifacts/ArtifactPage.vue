@@ -20,6 +20,9 @@ import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { InitiativeField } from '../initiatives/load'
+import MadeFrom from '../use/MadeFrom.vue'
+import { isUsed } from '../use/shapes'
+import UseHere from '../use/UseHere.vue'
 import { hasPage, openIn } from './address'
 import DescriptionCard from './DescriptionCard.vue'
 import LinksCard from './LinksCard.vue'
@@ -104,9 +107,9 @@ const facts = computed(() => {
     <ErrorBox v-else-if="failure" :issue="failure" />
     <template v-if="artifact">
       <div v-if="personal" class="personal-note">
-        <span class="grow"><b>Personal · read-only in {{ name }}.</b> Change it at the Personal level: every tenant then sees it as it is there.</span>
+        <span class="grow"><b>Personal · read-only in {{ name }}.</b> Change it at the Personal level: every tenant then sees it as it is there.<template v-if="isUsed(artifact.type)"> To change or run it here, take a copy: that one is {{ name }}’s own.</template></span>
         <RouterLink class="button" :to="pageIn('personal', 'artifacts', bare)">Open in Personal</RouterLink>
-        <KeyButton keys="Alt+U" unavailable="Not built yet: take a copy of it into this level">Use here</KeyButton>
+        <UseHere v-if="isUsed(artifact.type)" :level="level" :of="artifact" />
       </div>
       <div class="row">
         <div class="row grow">
@@ -122,6 +125,7 @@ const facts = computed(() => {
         <KeyButton keys="E" :unavailable="fixed ?? making" @press="toggleArchive">{{ active ? 'Archive' : artifact.status === 'archived' ? 'Unarchive' : 'Make active' }}</KeyButton>
         <KeyButton keys="Alt+C" @press="copyLink">Copy link</KeyButton>
       </div>
+      <MadeFrom :id="artifact.id" :level="level" />
       <SupersedeForm v-if="superseding" :level="level" :artifact="artifact" @pick="supersede" @cancel="superseding = false" />
       <div class="cards">
         <div class="stack double-card">

@@ -22,6 +22,7 @@ import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/scree
 import type { Counts as TaskCounts, Found as Tasks, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Tool } from '../src/screens/tools/tools'
+import type { Copied, Look as UseLook, Original } from '../src/screens/use/shapes'
 import type { Issue } from '../src/api'
 import type { Start } from '../src/levels'
 import answers from './answers.json'
@@ -30,6 +31,8 @@ type Warned = { warnings: Issue[] }
 /** `T` as JSON's own type has it: one of a few words is any text. */
 type Told<T> = T extends string ? string : T extends readonly (infer One)[] ? Told<One>[] : T extends object ? { [Key in keyof T]: Told<T[Key]> } : T
 interface Real {
+  use: Record<'look' | 'again', UseLook & { from: string }> & Record<'copy' | 'query' | 'document', Copied> & Record<'taken' | 'refused', { error: Issue }>
+    & Record<'of_unchanged' | 'of_query' | 'of_document' | 'of_preset', { original: Original | null }>
   start: Start
   runs: RunPage & Warned
   counts: Counts & Warned
