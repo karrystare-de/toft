@@ -16,6 +16,7 @@ const props = defineProps<{
 const value = defineModel<Value>({ required: true })
 const again = defineModel<string>('again', { default: '' })
 
+const called = computed(() => props.field.label ?? props.field.name)
 const id = useId()
 const box = useTemplateRef('box')
 
@@ -92,7 +93,7 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
 <template>
   <div ref="box" class="param" :class="{ wrong: problem, dropped }" role="group" :aria-labelledby="`${id}-name`">
     <div class="param-name">
-      <label :id="`${id}-name`" :for="`${id}-0`"><b>{{ visible(field.name) }}</b></label>
+      <label :id="`${id}-name`" :for="`${id}-0`"><b>{{ visible(called) }}</b></label>
       <span class="muted small">{{ field.required ? 'required' : field.asked ? 'asked for' : 'optional' }}</span>
       <code class="muted">{{ visible(field.flag) }}</code>
       <span v-if="dropped" class="pill is-dropped">{{ dropped.badge }}</span>
@@ -108,24 +109,24 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
       </label>
       <template v-else>
         <div v-for="(text, at) in texts" :key="at" class="row tight">
-          <HiddenInput v-if="field.secret" :id="`${id}-${at}`" :value="text" :label="field.name" :described-by="describedBy" :invalid="!!problem" :placeholder="dropped && wants" @set="set(at, $event)" />
+          <HiddenInput v-if="field.secret" :id="`${id}-${at}`" :value="text" :label="called" :described-by="describedBy" :invalid="!!problem" :placeholder="dropped && wants" @set="set(at, $event)" />
           <textarea
             v-else-if="long || text.includes('\n')" :id="`${id}-${at}`" :value="text" rows="4" autocomplete="one-time-code" form="nowhere" spellcheck="false" :aria-describedby="describedBy" :aria-invalid="!!problem"
             @input="set(at, ($event.target as HTMLTextAreaElement).value)"
           />
           <input
             v-else :id="`${id}-${at}`" type="text" :value="text" autocomplete="one-time-code" form="nowhere" spellcheck="false" :placeholder="wants" :list="field.names ? `${id}-names` : undefined"
-            :aria-describedby="describedBy" :aria-invalid="!!problem" :aria-label="at ? `${field.name}, value ${at + 1}` : undefined"
+            :aria-describedby="describedBy" :aria-invalid="!!problem" :aria-label="at ? `${called}, value ${at + 1}` : undefined"
             @focus="suggest(text)" @input="typing($event, at)" @paste="pasted($event, at)" @keydown.shift.enter.exact="newLine($event, at)"
           >
-          <KeyButton v-if="isMany(field) && texts.length > 1" alike small :label="`Remove value ${at + 1} of ${field.name}`" @press="drop(at)">×</KeyButton>
+          <KeyButton v-if="isMany(field) && texts.length > 1" alike small :label="`Remove value ${at + 1} of ${called}`" @press="drop(at)">×</KeyButton>
         </div>
         <NameOptions v-if="field.names" :id="`${id}-names`" :names="names" />
         <p v-if="isEmpty" class="muted small">An empty text: two quote marks stand for it.</p>
         <KeyButton v-if="isMany(field)" alike small @press="add">Another {{ field.kind === 'pairs' ? 'KEY=VALUE' : 'value' }}</KeyButton>
         <label v-if="field.confirm" class="row tight">
           <span class="muted">Again</span>
-          <HiddenInput :id="`${id}-again`" :value="again" :label="`${field.name} again`" :described-by="describedBy" :invalid="!!problem" @set="again = $event" />
+          <HiddenInput :id="`${id}-again`" :value="again" :label="`${called} again`" :described-by="describedBy" :invalid="!!problem" @set="again = $event" />
         </label>
       </template>
       <div v-if="problem" :id="`${id}-problem`" class="problem" role="alert">

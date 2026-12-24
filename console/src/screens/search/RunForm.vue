@@ -51,7 +51,7 @@ const props = defineProps<{
   /** For a page whose fields are not the operation's params: what is typed as the call takes it, and
    * what of it is wrong before anything is sent. */
   sends?: (typed: Record<string, unknown>) => Record<string, unknown>
-  checks?: (typed: Record<string, unknown>) => Problem[]
+  wrongIn?: (typed: Record<string, unknown>) => Problem[]
 }>()
 /** `went`: history has the run of a call, or the call ended. */
 const emit = defineEmits<{ started: [id: string]; cancel: []; went: [] }>()
@@ -169,7 +169,7 @@ async function run(dry = false): Promise<void> {
   if (twice.length) {
     return show(twice.map(({ name }) => ({ field: name, message: 'the two are not the same', hint: 'Type it again, twice.' })))
   }
-  const wrong = props.checks?.(typedNow()) ?? []
+  const wrong = props.wrongIn?.(typedNow()) ?? []
   if (wrong.length) return show(wrong)
   await begin({ ...params(), ...(dry ? { [DRY_RUN]: true } : {}) })
 }

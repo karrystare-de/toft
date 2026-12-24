@@ -18,8 +18,9 @@ function named({ variables }: Pipeline): { one: Variable; values: string[] }[] {
   }
   return [...found.values()]
 }
-/** The name of a variable's field: one that is called `rows` is not how many rows are read. */
-const fieldOf = (name: string) => (name === ROWS ? `:${name}` : name)
+/** The name of a variable's field: none of the form's own begins so, nor a param of the call (`name`,
+ * `rev`, `dry_run`), nor what every object has (`__proto__`). The reader sees the variable's name. */
+const fieldOf = (name: string) => `:${name}`
 
 function helpOf(one: Variable, values: string[]): string {
   const what = one.kind === BIND ? 'A bind of its sources. ' : ''
@@ -36,7 +37,7 @@ export function formOf(pipeline: Pipeline, dry: boolean, usage: string): Form {
   const fields = named(pipeline).map(({ one, values }): Field => {
     const bool = !one.is_text && ['true', 'false'].includes(one.value ?? '')
     return {
-      ...base, name: fieldOf(one.name), flag: `--var ${one.name}=`, required: one.required, default: values.length === 1 ? values[0] ?? null : null,
+      ...base, name: fieldOf(one.name), label: dry && one.name === ROWS ? fieldOf(one.name) : one.name, flag: `--var ${one.name}=`, required: one.required, default: values.length === 1 ? values[0] ?? null : null,
       kind: bool ? 'choice' : 'text', choices: bool ? ['true', 'false'] : [], help: helpOf(one, values),
     }
   })

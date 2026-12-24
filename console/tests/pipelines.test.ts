@@ -412,10 +412,34 @@ describe('running it', () => {
     await page.fill(':rows', '7')
     await page.fill('rows', '50')
     await page.press('Ctrl+Enter')
-    await page.press('Alt+R')
-    expect(fieldsOf(page)).toEqual([':rows'])
+    await page.press('Alt+R') // which has no other `rows`
+    expect(fieldsOf(page)).toEqual(['rows'])
     await page.press('Ctrl+Enter')
     expect(starts(page)).toEqual([expect.objectContaining({ vars: ['rows=7'], rows: '50' }), { name: 'by_region', id: REGIONS.id, rev: '2', vars: ['rows=7'] }])
+  })
+  it('has a field of its own for a variable, whatever the variable is called', async () => {
+    const [low] = REGIONS.variables
+    // each param of the call, which the form or the server has something of its own for, and what any object has
+    const CALLED = ['name', 'rev', 'vars', 'dry_run', 'rows', 'document', 'allow_classification', 'id', ':rows', '__proto__', 'constructor', 'toString', 'field']
+    const text = CALLED.map((name) => ({ ...low, name, value: 'x', is_text: true }))
+    const page = await show({ ...REGIONS, variables: text as Pipeline['variables'] }, running({ [START_AT]: { problems: [{ field: 'name', message: 'of the call', hint: null }], asks: [], started: null } }))
+    for (const [keys, own] of [['Alt+R', {}], ['Alt+I', { dry_run: true, rows: '50' }]] as const) {
+      await page.press(keys)
+      const fields = page.all<HTMLInputElement>('dialog .param input')
+      expect(page.all('dialog .param code').map((flag) => flag.textContent)).toEqual([...CALLED.map((name) => `--var ${name}=`), ...('rows' in own ? ['--rows'] : [])])
+      for (const [at, input] of fields.entries()) {
+        input.value = at < CALLED.length ? `of ${CALLED[at] ?? ''}` : '50'
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      await page.press('Ctrl+Enter')
+      const started = starts(page).at(-1)
+      expect(started).toEqual({ name: 'by_region', id: REGIONS.id, rev: '2', ...own, vars: CALLED.map((name) => `${name}="of ${name}"`) })
+      // what the server says of a param of the call is not of the variable that is called the same
+      expect(page.all('dialog .param.wrong')).toEqual([])
+      expect(page.the('dialog .error', 'of the call')).toBeTruthy()
+      expect(page.all<HTMLInputElement>('dialog .param input').map((input) => input.value)[9]).toBe('of __proto__')
+      await page.press('Escape')
+    }
   })
   it('keeps what was typed for the next time, in the page alone, and never in an address', async () => {
     const page = await show(REGIONS, running())
