@@ -206,16 +206,18 @@ def test_every_file_of_the_folders_in_a_folder_is_found_with_one_look_at_it(work
     assert list(scoped(work, "gone").files_in_folders()) == []
 
 
-def test_what_a_link_leads_to_is_none_of_the_files_that_are_looked_at(work, outside, link):
+def test_what_a_link_leads_to_is_none_of_the_files_that_are_looked_at(
+    work, outside, link, link_kind
+):
     (work / "late").mkdir()
     late = scoped(work, "late")
     for name, to in {"in": work / "raw", "out": outside}.items():
-        link(work / name, to)
+        link(work / name, to, link_kind)
     names = ["in/a.csv", "out/secret.txt", "in", "raw/a.csv"]
     assert list(scoped(work).files_at(names)) == ["raw/a.csv"]
     assert [name for name, _ in scoped(work).files_in_folders()] == ["raw/a.csv"]
     (work / "late").rmdir()
-    link(work / "late", outside)
+    link(work / "late", outside, link_kind)
     refused("PATH_OUTSIDE_SCOPE", late.files_at, ["secret.txt"])
     refused("PATH_OUTSIDE_SCOPE", lambda: list(late.files_in_folders()))
 
