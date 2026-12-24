@@ -7,7 +7,14 @@ import pickle
 
 import pytest
 
-from toft.core.errors import ErrorCategory, HandlerError, add_hint, did_you_mean, with_names
+from toft.core.errors import (
+    ErrorCategory,
+    HandlerError,
+    add_hint,
+    close_names,
+    did_you_mean,
+    with_names,
+)
 
 CATEGORIES = [
     "INVALID_INPUT",
@@ -63,6 +70,12 @@ def test_str_repr_pickle_and_copy_keep_every_part():
 def test_did_you_mean_names_the_closest_name():
     assert did_you_mean("tabel", ["table", "tables"]) == "Did you mean `table`?"
     assert did_you_mean("tabel", iter(["tables", "table"])) == "Did you mean `table`?"
+
+
+def test_did_you_mean_looks_past_the_case_of_a_name():
+    assert did_you_mean("N", ["li", "n"]) == "Did you mean `n`?"
+    assert did_you_mean("ids", ["IDS", "late"]) == "Did you mean `IDS`?"
+    assert close_names("LAT", ["Late", "lat", "LATE", "x"]) == ["lat", "Late", "LATE"]
 
 
 def test_did_you_mean_is_empty_when_nothing_is_close():

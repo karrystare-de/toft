@@ -90,15 +90,28 @@ def never(*_given):
 
 @pytest.mark.parametrize(
     ("kind", "way"),
-    [(kind, "select") for kind in OpKind if kind is not OpKind.SQL]
+    [(kind, "select") for kind in OpKind if kind not in (OpKind.SQL, OpKind.SLICE)]
     + [(kind, "check") for kind in OpKind if kind is not OpKind.CHECK]
-    + [(kind, "call") for kind in OpKind if kind not in (OpKind.SOURCE, OpKind.WRITE)],
+    + [(kind, "call") for kind in OpKind if kind not in (OpKind.SOURCE, OpKind.WRITE)]
+    + [(kind, "makes") for kind in OpKind if kind is not OpKind.SLICE],
 )
 def test_an_op_says_how_its_own_kind_runs(kind, way):
     """The runner looks at the kind's own function, so another's would never be called."""
     error = refused(replace(KEEP, kind=kind, expressions=(), **{way: never}))
     assert error.code == "INVALID_OP" and f"`{way}`" in error.message
-    assert all(f"`{name}`" in error.hint for name in ("select", "check", "call"))
+    assert all(f"`{name}`" in error.hint for name in ("select", "check", "call", "makes"))
+
+
+def test_a_slice_says_what_it_keeps_under_which_name():
+    """Its rows are not in the chain, so nothing would read them."""
+    error = refused(replace(KEEP, kind=OpKind.SLICE, expressions=()))
+    assert error.code == "INVALID_OP" and "`makes`" in error.hint
+
+
+@pytest.mark.parametrize("kind", [OpKind.SQL, OpKind.SOURCE])
+def test_only_a_slice_reads_a_lake_table_in_place_of_an_input(kind):
+    error = refused(replace(KEEP, kind=kind, select=None, expressions=(), lake="columns"))
+    assert error.code == "INVALID_OP" and "`lake`" in error.message
 
 
 @pytest.mark.parametrize("name", ["", "Keep", "keep it", "2keep", "keep\n", "k" * 42])

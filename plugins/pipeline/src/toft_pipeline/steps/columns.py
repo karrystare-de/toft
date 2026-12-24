@@ -205,14 +205,14 @@ def _map(args: MapArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableK
     (rows,) = inputs
     parts = Parts(rows, kinds)
     columns = {name: ident(name) for name in args.keep} | _made(parts, args.columns)
-    return parts.compiled(f"SELECT {made(columns)} FROM {rows.view}")
+    return parts.select(made(columns))
 
 
 def _add(args: AddArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]) -> Compiled:
     (rows,) = inputs
     parts = Parts(rows, kinds)
     columns = {name: ident(name) for name in rows.columns} | _made(parts, args.columns)
-    return parts.compiled(f"SELECT {made(columns)} FROM {rows.view}")
+    return parts.select(made(columns))
 
 
 # -- their types ------------------------------------------------------------------------------

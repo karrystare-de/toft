@@ -254,6 +254,39 @@ def test_what_no_source_takes_for_a_bind_is_refused(jobs, local, value):
     assert "the bind `region` takes text" in refused(res, "INVALID_VARIABLE").message
 
 
+def test_a_text_for_a_bind_is_the_number_its_step_has(jobs, local):
+    """A text is above every number to SQLite, so the query found no row and nothing said so."""
+    query = "SELECT id FROM orders WHERE id >= :least"
+    step = source("source", profile=local, query=query, binds={"least": 1})
+    ok(save(jobs, step, write("sales.a")))
+    ok(jobs.dispatch("pipeline.run", name="p", vars={"least": "3.00"}))
+    assert ids(jobs) == [3, 4, 5]
+    for given, why in (
+        ("three", "the bind `least` is a number in the document, and was given text that is none"),
+        ("2.12345678901234567891", "the bind `least` takes text, a number"),  # no float has it
+    ):
+        res = jobs.dispatch("pipeline.run", name="p", vars={"least": given})
+        assert why in refused(res, "INVALID_VARIABLE").message
+
+
+def test_a_number_said_as_text_for_a_bind_is_kept_nowhere(jobs, local):
+    """The source is asked with the number, which is not the text that was given."""
+    good, bad = (f"SELECT id FROM {table} WHERE id < :most" for table in ("orders", "nowhere"))
+    for name, query in (("good", good), ("bad", bad)):
+        step = source("source", profile=local, query=query, binds={"most": 1.5})
+        ok(save(jobs, step, ("filter", {"expr": "id < :top"}), write("sales.a"),
+                vars={"top": 1.5}, name=name))  # fmt: skip
+        for dry_run in (True, False):
+            given = {"most": "87654321.250", "top": "98765432.10"}
+            res = jobs.dispatch("pipeline.run", name=name, vars=given, dry_run=dry_run)
+            assert res.ok is (name == "good")
+            said = res.to_dict()
+            shown = (said["report"] or {}).pop("variable_values", [])
+            assert "7654321" not in json.dumps(said) and "8765432" not in json.dumps(said)
+            assert bool(shown) is dry_run  # to whoever runs it
+    assert everywhere("7654321") == [] and everywhere("8765432") == []
+
+
 def test_a_bind_of_two_steps_is_shown_with_each_value_it_has(jobs, local):
     query = "SELECT id FROM orders WHERE id = :one"
     steps = [
@@ -310,8 +343,17 @@ def test_no_variable_of_the_pipeline_reaches_a_source(jobs, local):
     error = refused(save(jobs, step, write("sales.a"), vars={"Region": "US"}), "INVALID_PIPELINE")
     assert "bind `region` has the name of the variable `Region`" in error.message
     unbound = source("source", profile=local, query=BY_REGION)
-    ok(save(jobs, unbound, write("sales.a"), vars={"region": "US"}))
+    error = refused(
+        save(jobs, unbound, write("sales.a"), vars={"region": "US"}), "INVALID_PIPELINE"
+    )
+    assert "`query` names the variable `region`, and no variable reaches a source" in error.message
+    ok(save(jobs, unbound, write("sales.a"), vars={"area": "US"}))
     refused(jobs.dispatch("pipeline.run", name="p"), "BIND_MISMATCH")
+    text = "SELECT ':region' AS said FROM orders WHERE id = 1 -- not :region"
+    said = source("source", profile=local, query=text)
+    ok(save(jobs, said, write("sales.a"), vars={"region": "US"}))
+    ok(jobs.dispatch("pipeline.run", name="p"))
+    assert rows(jobs) == [{"said": ":region"}]
 
 
 def test_a_value_given_for_a_bind_is_kept_nowhere(jobs, local):
@@ -443,7 +485,8 @@ def test_a_lookup_fills_a_request_and_a_variable_does_not(jobs, api):
     ok(went(jobs, step, write("sales.a")))
     assert ids(jobs) == [1]
     unbound = source("api", profile="crm", path="v1/{{since}}")
-    ok(save(jobs, unbound, write("sales.a"), vars={"since": "HN"}))
+    refused(save(jobs, unbound, write("sales.a"), vars={"since": "HN"}), "INVALID_PIPELINE")
+    ok(save(jobs, unbound, write("sales.a"), vars={"until": "HN"}))
     refused(jobs.dispatch("pipeline.run", name="p"), "BIND_MISMATCH")
     assert api.targets == ["/base/v1/HN"]
 

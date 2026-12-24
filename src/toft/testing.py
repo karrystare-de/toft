@@ -56,7 +56,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatchcase
 from pathlib import Path
-from types import CodeType
+from types import CodeType, ModuleType
 from typing import Any, ClassVar, Literal, Protocol, Self
 from urllib.parse import parse_qsl
 
@@ -66,6 +66,7 @@ from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
+from toft.core.interrupts import UnbrokenEvent, unbroken
 from toft.core.names import validate_tenant_name
 from toft.core.params import Params
 from toft.core.scoped_paths import ScopedPath
@@ -360,8 +361,8 @@ def ctrl_c(
     block must end in KeyboardInterrupt; a press that comes after its end is taken here. When
     `when()` is not true within `for_s` seconds, or fails, the block is stopped all the same and
     the test fails: a block that nothing else ends would hang it."""
-    got, first, over = Stopped(), [], threading.Event()
-    begun, ended, wrong = threading.Event(), threading.Event(), []
+    got, first, over = Stopped(), [], UnbrokenEvent()
+    begun, ended, wrong = threading.Event(), UnbrokenEvent(), []
 
     def press() -> None:
         try:
@@ -387,12 +388,18 @@ def ctrl_c(
     except KeyboardInterrupt:
         stopped, got.after = True, time.monotonic() - first[0]
     finally:
-        ended.set()
-        while not over.is_set():
-            with contextlib.suppress(KeyboardInterrupt):
-                over.wait(0.05)
+        with contextlib.suppress(KeyboardInterrupt):
+            _until_over(ended, over)
     assert not wrong, wrong[0]
     assert stopped, "Ctrl-C did not stop the block"
+
+
+@unbroken
+def _until_over(ended: UnbrokenEvent, over: UnbrokenEvent) -> None:
+    """Say that the block of `ctrl_c` has `ended`, and wait until its presses are `over`."""
+    ended.set()
+    while not over.wait(0.05):
+        pass
 
 
 class Steps:
@@ -405,11 +412,11 @@ class Steps:
 
 
 @contextlib.contextmanager
-def ctrl_c_at(at: Callable[[], bool]) -> Iterator[Steps]:
+def ctrl_c_at(at: Callable[[], bool], *also: ModuleType) -> Iterator[Steps]:
     """Press Ctrl-C at each step of the block for which `at()` is true: it is asked at every
-    one, in order. A step is a place in toft's own code, run on the main thread, where Python
-    answers a signal: as a function begins, as a generator goes on, and after a call of a
-    function in C. So a test tries each such moment, and needs no luck:
+    one, in order. A step is a place in toft's own code, or in that of the modules `also`, run on
+    the main thread, where Python answers a signal: as a function begins, as a generator goes on,
+    and after a call of a function in C. So a test tries each such moment, and needs no luck:
 
         for step in itertools.count():
             left = itertools.count()
@@ -423,10 +430,11 @@ def ctrl_c_at(at: Callable[[], bool]) -> Iterator[Steps]:
     """
     got, on, main = Steps(), sys.monitoring, threading.main_thread()
     events, tool = on.events, next(n for n in (3, 4) if on.get_tool(n) is None)
-    here = str(Path(__file__).parent)
+    here, others = str(Path(__file__).parent), {module.__file__ for module in also}
 
     def of_toft(code: CodeType) -> bool:
-        return code.co_filename.startswith(here) and code.co_filename != __file__
+        name = code.co_filename
+        return name in others or (name.startswith(here) and name != __file__)
 
     def step(code: CodeType, offset: int) -> None:
         if threading.current_thread() is main and at():

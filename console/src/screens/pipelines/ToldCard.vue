@@ -1,0 +1,44 @@
+<script setup lang="ts">
+// How the run that is shown went: in a sentence, with why it failed and how to mend it, and what it
+// wrote before that.
+import { RouterLink } from 'vue-router'
+import ErrorBox from '../../components/ErrorBox.vue'
+import KeyButton from '../../components/KeyButton.vue'
+import StatusPill from '../../components/StatusPill.vue'
+import WarningList from '../../components/WarningList.vue'
+import { pageIn } from '../../levels'
+import { visible } from '../../text'
+import { NEVER, type Told, versionOf } from './words'
+
+defineProps<{
+  level: string
+  told: Told
+  /** Whether it is known which run it is, to open it. */
+  opens: boolean
+  /** Whether a dry run can be made here. */
+  runs: boolean
+}>()
+const emit = defineEmits<{ open: []; more: [] }>()
+</script>
+
+<template>
+  <section class="card run-told" :class="`is-${told.status}`" aria-label="How it went">
+    <div class="row">
+      <span v-if="told.status === NEVER" class="pill is-quiet">not run</span>
+      <StatusPill v-else :status="told.status" />
+      <span class="grow" role="status">
+        <b>{{ visible(told.head) }}</b> {{ visible(told.text) }}
+        <template v-if="told.wrote.length">
+          {{ told.wroteSaid }} <template v-for="(one, at) in told.wrote" :key="at">{{ at ? ', ' : '' }}<RouterLink class="mono" :to="pageIn(level, 'lakes', one.table)">{{ visible(versionOf(one)) }}</RouterLink></template>.
+        </template>
+      </span>
+      <KeyButton v-if="opens" keys="Alt+O" small @press="emit('open')">Open the run</KeyButton>
+    </div>
+    <ErrorBox v-for="(issue, at) in told.errors" :key="at" :issue="issue" />
+    <p v-if="told.rowsLost" class="small">
+      Run history keeps no rows, so those that broke the rule are not here.
+      <KeyButton v-if="runs" keys="Alt+M" small @press="emit('more')">Dry run to see them</KeyButton>
+    </p>
+    <WarningList :warnings="told.warnings" />
+  </section>
+</template>

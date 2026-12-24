@@ -104,6 +104,27 @@ def read_call(
     return OpCall(inputs, {key: _as_json(value) for key, value in args.items()}, name)
 
 
+def rows_first(
+    op: Op, given: Sequence[Any], named: Mapping[str, Any], on: WorksOn
+) -> tuple[Sequence[Any], Mapping[str, Any]]:
+    """The call of an op that may read a lake table in place of rows, as `read_call` takes it: a
+    handle in the arg for that table, `slice("ids", from_=rows)`, is put where rows stand. What a
+    handle's own method is given there is instead of the handle's rows."""
+    if op.lake is None:
+        return given, named
+    first = next((n for n, one in enumerate(given) if not isinstance(one, on.of)), len(given))
+    rows, args = given[on.own : first], [*given[first:]]
+    at = [f.name for f in _args(op)].index(op.lake)
+    source = args[at] if at < len(args) else named.get(op.lake)
+    if source is None:
+        return given, named
+    if not isinstance(source, on.of):
+        return (*rows, *args), named
+    if at < len(args):
+        args[at] = None
+    return (source, *rows, *args), {**named, op.lake: None} if op.lake in named else named
+
+
 def _stands_as_input(
     rest: Sequence[Any],
     names: Sequence[str],

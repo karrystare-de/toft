@@ -15,6 +15,7 @@ from toft_pipeline._common import bad_args
 from toft_pipeline.ops import Columns, Input
 from toft_pipeline.steps.shared import (
     Parts,
+    at_most,
     expression_op,
     free_name,
     named,
@@ -27,11 +28,6 @@ from toft_pipeline.steps.shared import (
 
 _ROW_COUNT = "Give a whole number, 0 or more."
 _HASHES = 2**64  # how many numbers a hash can be
-
-
-def _at_most(n: int) -> int:
-    """`n` as a count DuckDB takes: it counts in a BIGINT, and no file has more rows."""
-    return min(n, 2**63 - 1)
 
 
 def _refuse_count(n: int | None) -> None:
@@ -54,8 +50,7 @@ def _filter(
 ) -> Compiled:
     (rows,) = inputs
     parts = Parts(rows, kinds)
-    where = parts.expression(args.expr, "`expr`")
-    return parts.compiled(f"SELECT * FROM {rows.view} WHERE {where}")
+    return parts.select(named(rows.columns), [parts.expression(args.expr, "`expr`")])
 
 
 # -- order ------------------------------------------------------------------------------------
@@ -118,7 +113,7 @@ class LimitArgs(Params):
 
 
 def _limit(args: LimitArgs, inputs: tuple[Input, ...]) -> Compiled:
-    return Compiled(f"SELECT * FROM {inputs[0].view} LIMIT {_at_most(args.n)}")
+    return Compiled(f"SELECT * FROM {inputs[0].view} LIMIT {at_most(args.n)}")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -160,14 +155,14 @@ def _top_n(args: TopNArgs, inputs: tuple[Input, ...]) -> Compiled:
     highest = ", ".join([*(_ordered(name, True) for name in args.by), ident(row)])
     if not args.per:
         return Compiled(
-            f"SELECT {columns} FROM {source} ORDER BY {highest} LIMIT {_at_most(args.n)}"
+            f"SELECT {columns} FROM {source} ORDER BY {highest} LIMIT {at_most(args.n)}"
         )
     groups = ", ".join(_ordered(name, False) for name in args.per)
     placed = (
         f"SELECT {ident(row)}, row_number() OVER (PARTITION BY {named(args.per)} ORDER BY "
         f"{highest}) AS {ident(place)} FROM {source}"
     )
-    kept = f"SELECT {ident(row)} FROM ({placed}) WHERE {ident(place)} <= {_at_most(args.n)}"
+    kept = f"SELECT {ident(row)} FROM ({placed}) WHERE {ident(place)} <= {at_most(args.n)}"
     return Compiled(
         f"SELECT {columns} FROM {source} WHERE {ident(row)} IN ({kept}) "
         f"ORDER BY {groups}, {highest}"
@@ -213,7 +208,7 @@ def _sample(args: SampleArgs, inputs: tuple[Input, ...]) -> Compiled:
     if args.fraction is not None:
         most = min(int(args.fraction * _HASHES), _HASHES - 1)
         return Compiled(f"{select} WHERE {chance} <= {most}::UBIGINT")
-    picked = f"SELECT {number} FROM {source} ORDER BY {chance}, {number} LIMIT {_at_most(args.n)}"
+    picked = f"SELECT {number} FROM {source} ORDER BY {chance}, {number} LIMIT {at_most(args.n)}"
     return Compiled(f"{select} WHERE {number} IN ({picked}) ORDER BY {number}")
 
 

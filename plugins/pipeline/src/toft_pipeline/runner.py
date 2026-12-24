@@ -4,20 +4,23 @@ Each step's rows are a Parquet file, `<step-id>.parquet`, in the run's temp scop
 only what a later step needs to know of it (`_Output`). A source brings its rows in through its
 own operation, which streams them into the file (`fetch_all`'s `to_parquet`); an SQL step's
 file is written by DuckDB as it reads its inputs' files, and no others; a check tests its input's
-file with a DuckDB like it, and hands the file on; and a write gives it to `dataset.write`. All that
-is another module's are children of the one call that runs the pipeline, so a run in
-main is one dispatch and one recorded run, with what its steps ran recorded under it. Each is a
-call the run's plan named (`toft_pipeline.plan`): the plan and the run make it with the same
-code, and one the plan did not name is refused.
+file with a DuckDB like it, and hands the file on; and a write gives it to `dataset.write`. A slice
+is an SQL step beside the chain, of a lake table that it reads first when its args name one: its
+file is what later steps read as a list variable, or by the name of a temporary table, and one
+value is held in memory, to bind it. All that is another module's are children of the one call that
+runs the pipeline, so a run in main is one dispatch and one recorded run, with what its steps ran
+recorded under it. Each is a call the run's plan named (`toft_pipeline.plan`): the plan and the run
+make it with the same code, and one the plan did not name is refused.
 
 A run ends in a report, failed or not (`run_pipeline`). DuckDB is closed first and the temp
 scope then discarded, so a run leaves nothing but what it wrote to a lake. Writes to several
 tables are not one transaction: those before a failure stay, and the error says which.
 
-No report, warning or error holds a variable's value, a literal of an expression or a source's
-credential. A dry run's sample rows, and the rows a check or a contract found wrong, are in the
-report only, under `samples` and `verdicts`: the operation that gives it keeps those out of run
-history (`history_keys`), and the outcome's level is the strictest of what the report shows.
+No warning or error holds a variable's value, a literal of an expression or a source's credential.
+A dry run's sample rows and the values of its variables, and the rows a check or a contract found
+wrong, are in the report only, under `samples`, `variable_values` and `verdicts`: the operation
+that gives it keeps those out of run history (`history_keys`), and the outcome's level is the
+strictest of what the report shows.
 
 Light: DuckDB is imported by `types/duckdb`, when a run starts."""
 
@@ -31,24 +34,29 @@ from typing import TYPE_CHECKING, Any
 
 from toft.contracts import ExecutionResult, Issue, Status, json_value
 from toft.core.classification import Classification, strictest
+from toft.core.dsl import LIST_COLUMN, VariableKind
 from toft.core.errors import HandlerError
 from toft.core.interrupts import committed, finishes, interruptible, unbroken
 from toft.core.rules import RuleNotRun
-from toft.core.sql import ident
+from toft.core.sql import SQL_ERROR, ident
 from toft.dispatch.calls import own_temp
 from toft.dispatch.dispatcher import unexpected_error
 from toft.dispatch.handler import HandlerContext, Outcome, Request
 from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
-from toft_pipeline.ops import Call, Input, OpKind, StepFile, file_name
-from toft_pipeline.plan import Ready, Runnable
+from toft_pipeline.names import own_sql
+from toft_pipeline.ops import Call, Input, OpKind, StepFile, file_name, lake_file_name
+from toft_pipeline.plan import Ready, Runnable, keep_rows, read_by
+from toft_pipeline.sql_names import unread
 from toft_pipeline.steps.joining import LOOKUP_MISSING
 from toft_pipeline.validation import source_binds
+from toft_pipeline.values import as_variable
 
 if TYPE_CHECKING:
     from toft_pipeline.types.duckdb.engine import StepFiles
 
 SAMPLE_ROWS = 5  # of each step's, in a dry run's report
+SHOWN_VALUES = 20  # of a list variable's
 
 
 # a write's call differs from the one planned in one way only: the level of its rows
@@ -73,9 +81,11 @@ def run_pipeline(
     (`report.StepLine`: each one's id, op, rows, columns with their types, `first_rows`,
     seconds, findings and error), `failed` (the id of the first step that failed), `variables`
     (each one's name and kind, the binds of its sources too), `writes` (`report.Write`: each
-    one's step, table, version and rows), `samples` (in a dry run the first rows of each step, by
-    its id) and `verdicts` (all that a check or a write's contract said, each with its `step` and
-    `first_rows`). Only the last two hold rows."""
+    one's step, table, version and rows), `variable_values` (in a dry run what each variable holds:
+    its name and kind, with its value or the first `SHOWN_VALUES` of a list and how many it has),
+    `samples` (in a dry run the first rows of each step, by its id) and `verdicts` (all that a
+    check or a write's contract said, each with its `step` and `first_rows`). Only the last three
+    hold what is in rows."""
     config: PipelineConfig = context.config
     from toft_pipeline.types.duckdb import engine
 
@@ -126,7 +136,8 @@ class _Run:
         self.context, self.request, self.run, self.db = context, request, run, db
         self.asked, self.step_done, self.values = run.asked, step_done, run.values
         self.cap, self.dry_run = run.asked.cap, run.asked.dry_run
-        self.outputs: dict[str, _Output] = {}  # by the step's id
+        self.outputs: dict[str, _Output] = {}  # by what later steps call them (`Runnable.output`)
+        self.sliced: dict[str, _Output] = {}  # the slices that are variables, by their names
         self.lines: list[report.StepLine] = []
         self.writes: list[report.Write] = []
         self.samples: dict[str, list[dict[str, Any]]] = {}
@@ -138,6 +149,9 @@ class _Run:
         self.levels: list[Classification] = []  # of everything the report may show
 
     def outcome(self) -> Outcome:
+        for name, value in self.asked.values.items():
+            if self.asked.kinds[name] is VariableKind.LIST:
+                self.db.keep_list(name, value)
         for ready in self.run.steps:
             if not self._step(ready):
                 break
@@ -161,6 +175,7 @@ class _Run:
                     ),
                 ],
                 "writes": [write.to_dict() for write in self.writes],
+                "variable_values": self._shown_values() if self.dry_run else [],
                 "samples": self.samples,
                 "verdicts": self.verdicts,
             },
@@ -173,6 +188,19 @@ class _Run:
             classification=strictest(*self.levels) if self.levels else None,
             artifacts=tuple(dict.fromkeys(self.artifacts)),
         )
+
+    def _shown_values(self) -> list[dict[str, Any]]:
+        """The value of each variable that has one by the end of the run, a list by its first
+        values and how many it has."""
+        shown = []
+        for name, kind in sorted(self.asked.kinds.items()):
+            if kind is VariableKind.LIST and self.db.has_list(name):
+                values, count = self.db.first_of(name, SHOWN_VALUES)
+                shown.append({"name": name, "kind": str(kind), "value": values, "count": count})
+            elif kind is VariableKind.SCALAR and name in self.values:
+                value = self.db.shown(self.values[name])
+                shown.append({"name": name, "kind": str(kind), "value": value, "count": None})
+        return shown
 
     @finishes
     def _step(self, ready: Runnable) -> bool:
@@ -194,7 +222,7 @@ class _Run:
         steps after it take the rows it was given. After any other step that fails there are no
         rows to go on with."""
         start = time.perf_counter()
-        inputs = [self.outputs[i] for i in ready.step.inputs]
+        inputs = read_by(ready, self.outputs, self.sliced) if self.run.runs(ready) else []
         # the operation that writes is stopped by itself, and what it answers must not be lost. One
         # that reads (a source's) commits nothing: Ctrl-C ends it where it is, and it closes what it
         # has open
@@ -208,7 +236,7 @@ class _Run:
             ran = _Ran(error=error)
         except BaseException as stop:
             if (made := committed(stop)) is not None:
-                (given,) = inputs
+                given = inputs[0]
                 wrote = report.Write(ready.id, made["table"], made["version"], given.count)
                 late = _Ran(given, given.count, wrote=wrote)
                 self._report(ready, late, round(time.perf_counter() - start, 3))
@@ -221,7 +249,7 @@ class _Run:
         output, error = ran.output, ran.error
         first_rows = None
         if output is not None:
-            self.outputs[ready.id] = output
+            keep_rows(ready, output, self.outputs, self.sliced)
             self.levels.append(output.file.level)
             first_rows = output.first_rows
         self.lines.append(
@@ -250,14 +278,22 @@ class _Run:
     # -- a step --------------------------------------------------------------------------------
 
     def _ran(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
+        if not self.run.runs(ready):
+            return _Ran()
         ran = _RUNNERS[ready.op.kind](self, ready, inputs)
-        if self.dry_run and ran.error is None:
-            self.samples[ready.id] = self.db.sample(ready.id, SAMPLE_ROWS)
+        # a variable's values are shown as such (`_shown_values`)
+        if self.dry_run and ran.error is None and ready.variable is None:
+            self.samples[ready.id] = self.db.sample(ready.output, SAMPLE_ROWS)
         return ran
 
     def _read(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
-        """A source: its rows as they come, into the step's file. A dry run's cap is the rows
-        it is asked for, and no row past them is taken from a source that gives more."""
+        """A source: its rows as they come, into the step's file."""
+        return self._fetched(ready, file_name(ready.id))
+
+    def _fetched(self, ready: Runnable, file: str) -> _Ran:
+        """What a source gives, or the lake table a slice cuts, in the new file `file`, by the
+        step's id. A dry run's cap is the rows it is asked for, and no row past them is taken from
+        a source that gives more."""
         call = ready.call(self.asked)
         res = self._child(ready, call)
         error = report.child_error(res, None)
@@ -271,46 +307,96 @@ class _Run:
         cut = count == call.params["max_rows"] and call != in_full
         if cut:
             self.cut.append(ready.name)
-        rows = ready.rows((), res.classification)
-        columns = self.db.show(ready.id, rows.name)
+        rows = StepFile(file, strictest(res.classification), ready.name)
+        columns = self.db.show(ready.id, file)
         return _Ran(_Output(rows, columns, count, self.cap if cut else None), count)
 
     def _select(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
         """An SQL step: its SELECT over its inputs' files, into its own. Its rows are as strict
-        as the strictest input."""
-        assert ready.op.select is not None
-        views = tuple(
-            Input(ident(name), given.columns)
-            for name, given in zip(ready.step.inputs, inputs, strict=True)
-        )
-        file = file_name(ready.id)
-
-        def make(args: Any) -> int:
-            query = ready.op.select(args, views, self.asked.kinds)
-            return self.db.make(query, self.values, file, ready.step.inputs)
-
+        as the strictest of what it reads."""
+        own = self._own(ready, inputs)
         try:
-            count = make(ready.args)
+            count = self._made(ready, ready.args, own)
         except HandlerError as exc:
             # in a dry run the table to look in may be cut before the key that is missing
-            cut = inputs[1].first_rows if len(inputs) > 1 else None
+            cut = inputs[1].first_rows if len(own) > 1 else None
             if exc.code != LOOKUP_MISSING or cut is None:
                 raise
-            count = make(dataclasses.replace(ready.args, on_missing="null"))
+            count = self._made(ready, dataclasses.replace(ready.args, on_missing="null"), own)
             self.warnings.append(report.of_step(report.not_looked_up(cut), ready.name, None))
-        columns = self.db.show(ready.id, file)
-        if ready.op.name == "join" and count > sum(given.count for given in inputs):
-            multiplied = report.rows_multiplied(count, [given.count for given in inputs])
+        columns = self.db.show(ready.id, file_name(ready.id))
+        counts = [given.count for _, given in own]
+        if ready.op.name == "join" and count > sum(counts):
+            multiplied = report.rows_multiplied(count, counts)
             self.warnings.append(report.of_step(multiplied, ready.name, None))
+        return self._output(ready, inputs, columns, count)
+
+    def _made(self, ready: Runnable, args: Any, inputs: Sequence[tuple[str, _Output]]) -> int:
+        """Write what a step's SELECT gives over `inputs`, each after its name, to the step's file;
+        how many rows it has."""
+        assert ready.op.select is not None
+        views = tuple(Input(ident(name), given.columns) for name, given in inputs)
+        query = ready.op.select(args, views, self.asked.kinds)
+        if ready.variable is not None:
+            query = dataclasses.replace(query, sql=as_variable(query.sql))
+        names = [name for name, _ in inputs]
+        try:
+            return self.db.make(query, self.values, file_name(ready.id), names, ready.tables)
+        except HandlerError as exc:
+            for _, text in own_sql(ready.op, ready.step.args) if exc.code == SQL_ERROR else ():
+                exc.hint = unread(text, self.asked.kinds, exc.message) or exc.hint
+            raise
+
+    @staticmethod
+    def _own(ready: Runnable, read: Sequence[_Output]) -> list[tuple[str, _Output]]:
+        """A step's inputs of all it `read`, each after its name: one it takes twice is there
+        twice."""
+        return list(zip(ready.step.inputs, read, strict=False))
+
+    @staticmethod
+    def _output(
+        ready: Runnable, inputs: Sequence[_Output], columns: Mapping[str, str], count: int
+    ) -> _Ran:
+        """The rows a step made of all it read, which `inputs` holds."""
         first_rows = next((given.first_rows for given in inputs if given.first_rows), None)
         rows = ready.rows([given.file for given in inputs])
         return _Ran(_Output(rows, columns, count, first_rows), count)
+
+    def _slice(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
+        """A slice: a part of its input's rows, or of a lake table's, in a file that the steps after
+        it read by a name: as a table, or as a variable's values."""
+        own = self._own(ready, inputs)
+        if ready.reads_lake:
+            fetched = self._fetched(ready, lake_file_name(ready.id))
+            if fetched.output is None:
+                return fetched
+            own = [(ready.id, fetched.output)]
+            inputs = [fetched.output, *inputs]
+        count = self._made(ready, ready.args, own)
+        columns = self.db.show(ready.output, file_name(ready.id))
+        name = ready.variable
+        if name is None:
+            return self._output(ready, inputs, columns, count)
+        made = self._output(ready, inputs, {name: columns[LIST_COLUMN]}, count)
+        if self.asked.kinds[name] is VariableKind.LIST:
+            self.db.take_list(name, ready.output)
+            return made
+        self.db.keep_type(name, columns[LIST_COLUMN])
+        cut = made.output.first_rows
+        if not count and cut is not None:
+            self.values[name] = None
+            self.warnings.append(report.of_step(report.no_value_yet(name, cut), ready.name, None))
+            return made
+        if count != 1:
+            raise report.not_one_value(name, count)
+        self.values[name] = self.db.value(ready.output, name)
+        return made
 
     def _check(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
         """A check: whether its input's rows keep its rules. They go on as they are, unless a rule
         of level error is broken."""
         assert ready.op.check is not None
-        (given,) = inputs
+        given = inputs[0]
         if ready.op.columns is not None:
             ready.op.columns(ready.args, (frozenset(given.columns),))
         try:
@@ -330,7 +416,7 @@ class _Run:
         steps after it take the rows it took, how many of them it wrote.
 
         One that answers with an error and what it wrote was committed: it failed after that."""
-        (given,) = inputs
+        given = inputs[0]
         output = dataclasses.replace(given, columns=self.db.show(ready.id, given.file.name))
         res = self._child(ready, ready.call(self.asked, given.file), given.first_rows)
         if [error.code for error in res.errors] == [NOT_GRANTED]:
@@ -363,4 +449,5 @@ _RUNNERS: Mapping[OpKind, Callable[[_Run, Runnable, Sequence[_Output]], _Ran]] =
     OpKind.SQL: _Run._select,
     OpKind.CHECK: _Run._check,
     OpKind.WRITE: _Run._write,
+    OpKind.SLICE: _Run._slice,
 }

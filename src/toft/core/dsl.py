@@ -26,7 +26,6 @@ too, as the parameter ``lookup_parameter`` gives.
 from __future__ import annotations
 
 import ast
-import difflib
 import functools
 import hashlib
 import io
@@ -40,7 +39,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import TypeGuard
 
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, close_names
 from toft.core.sql import NUMBER_OVERFLOW, RaisedError, ident, literal
 
 EXPRESSION_INVALID = "EXPRESSION_INVALID"
@@ -336,6 +335,15 @@ class Expression:
 
 LOOKUP = "lookup"
 _LOOKUP_HINT = "Write lookup('vat_rate'), with the lookup's name as a text literal."
+
+
+def variable_sql(name: str, kind: VariableKind) -> str:
+    """The SQL that stands for the variable `name`, in an expression and in a person's own SELECT:
+    the parameter `$name`, or for a list the subquery over the file whose path is bound so."""
+    if kind is VariableKind.SCALAR:
+        return f"${name}"
+    alias = ident(_LIST_ALIAS)
+    return f"(SELECT {alias}.{ident(LIST_COLUMN)} FROM read_parquet(${name}) AS {alias})"
 
 
 def lookup_parameter(name: str) -> str:
@@ -717,7 +725,7 @@ def _called(node: ast.Call) -> str:
         )
     name = node.func.id
     if name not in FUNCTIONS:
-        close = difflib.get_close_matches(name.lower(), FUNCTIONS, n=3)
+        close = close_names(name, FUNCTIONS)
         hint = f"Did you mean {', '.join(close)}? " if close else ""
         raise ExpressionError(
             f"{name!r} is not allowed in the expression",
@@ -837,7 +845,7 @@ class _Compiler:
                 f"Match against it with in: x in :{variable}.",
             )
         self.used.setdefault(variable)
-        return f"${variable}"
+        return variable_sql(variable, VariableKind.SCALAR)
 
     def kind(self, variable: str) -> VariableKind:
         if variable not in self.kinds:
@@ -876,8 +884,7 @@ class _Compiler:
                 f"Compare with it instead: {shown} == :{variable}.",
             )
         self.used.setdefault(variable)
-        alias = ident(_LIST_ALIAS)
-        return f"(SELECT {alias}.{ident(LIST_COLUMN)} FROM read_parquet(${variable}) AS {alias})"
+        return variable_sql(variable, VariableKind.LIST)
 
     def call(self, node: ast.Call) -> str:
         if _is_lookup(node):
@@ -981,7 +988,7 @@ def _is_none(node: ast.AST) -> bool:
 
 
 def _unknown_column(name: str, columns: Collection[str]) -> ExpressionError:
-    close = difflib.get_close_matches(name, columns, n=3)
+    close = close_names(name, columns)
     if close:
         hint = f"Did you mean {', '.join(close)}?"
     elif columns:
@@ -992,7 +999,7 @@ def _unknown_column(name: str, columns: Collection[str]) -> ExpressionError:
 
 
 def _unknown_variable(name: str, kinds: Mapping[str, VariableKind]) -> ExpressionError:
-    close = difflib.get_close_matches(name, kinds, n=3)
+    close = close_names(name, kinds)
     if close:
         hint = f"Did you mean {', '.join(':' + c for c in close)}?"
     elif kinds:

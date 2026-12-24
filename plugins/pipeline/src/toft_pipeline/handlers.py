@@ -34,6 +34,7 @@ from toft_pipeline.catalog import RUNNING, PipelineCatalog, RevisionRow
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import PipelineDocument, digest, read_json
 from toft_pipeline.ops import OPS
+from toft_pipeline.overview import Overview
 from toft_pipeline.own_runtime import made_for, needs_runtime, plan_runtime
 from toft_pipeline.params import (
     DiffParams,
@@ -54,9 +55,10 @@ from toft_pipeline.plan import (
     plan_steps,
     produced_by,
     ready,
+    refused_as,
 )
 from toft_pipeline.runner import run_pipeline
-from toft_pipeline.saved import SavedPipelines, ignored
+from toft_pipeline.saved import SavedPipelines
 
 RECORD_RUN = "pipeline.record_run"
 LINE = {
@@ -70,7 +72,17 @@ LINE = {
     "last_status": str,
     "last_started": str,
 }
-STEP = {"id": str, "op": str, "inputs": list, "args": dict, "sql_sha256": str}
+STEP = {
+    "id": str,
+    "op": str,
+    "inputs": list,
+    "args": dict,
+    "sql_sha256": str,
+    "reads": str,
+    "writes": str,
+    "query": str,
+    "makes": str,
+}
 VARIABLE = {"name": str, "kind": str, "required": bool}
 REVISION = {"rev": int, "saved_at": str, "sha256": str, "description": str, "problem": dict}
 PAST_RUN = {
@@ -117,7 +129,7 @@ class Save(PipelineHandler):
 
 
 class Load(PipelineHandler):
-    """Load a pipeline's document, the latest or another revision, once it is fit to run."""
+    """Load a pipeline's document, the latest or another revision, with why it can't run if so."""
 
     name = "pipeline.load"
     params_cls = LoadParams
@@ -139,7 +151,7 @@ class Load(PipelineHandler):
             "document": loaded.document.to_dict(),
             "ignored": list(loaded.unread),
         }
-        return Outcome(report=kept, warnings=ignored(loaded.name, loaded.rev, loaded.unread))
+        return Outcome(report=kept, warnings=loaded.warnings)
 
 
 class List(PipelineHandler):
@@ -278,7 +290,8 @@ class Run(PipelineHandler):
     planned_in_main = True
     may_be_job = True
     ends_with = RECORD_RUN
-    # never `samples` or `verdicts`, which hold rows; the run index has `steps` and `writes`
+    # never `samples`, `variable_values` or `verdicts`, which hold what is in rows; the run index
+    # has `steps` and `writes`
     history_keys = ("id", "name", "rev", "sha256", "dry_run", "failed")
     result_names = report.NAMES
     tables = report.TABLES
@@ -287,7 +300,11 @@ class Run(PipelineHandler):
     def plan(cls, params: RunParams, planner: Planner) -> None:
         config = planner.config
         assert isinstance(config, PipelineConfig)
-        run = ready(_begun(params, planner, config), planner.ask)
+        what = _begun(params, planner, config)
+        if what.unfit is not None:
+            planner.goes_on(what.unfit)
+        with refused_as(what.unfit):
+            run = ready(what, planner.ask)
         if run.is_job:
             plan_runtime(run.asked, planner)
             if planner.as_job():
@@ -516,6 +533,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     Save,
     Load,
     List,
+    Overview,
     Show,
     Runs,
     Diff,
