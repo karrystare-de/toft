@@ -30,7 +30,8 @@ was built (Task 15a)"). `ensure_runtime` is what the executor calls before it ru
    first, whichever revision runs.
    Each change first waits for the calls using the runtime to end, saying so on stderr.
    A pipeline's own runtime is found by the pipeline it was made for, whatever it is called,
-   so a rename keeps it; a name that another runtime has gets a number (`dedicated`).
+   so a rename keeps it, and the catalog takes no second one for it; a name that another runtime
+   has gets a number (`_dedicated`).
    With `auto_install` off nothing is installed into `default` (a `default` the call makes
    holds toft alone), with `auto_create` off no `default` or `auto-*` runtime is made: the
    call fails with FEATURE_MISSING and the command that would. A pipeline's own runtime is
@@ -54,10 +55,11 @@ from toft.core.packages import fetch_hint, toft_version
 from toft.core.shell import word
 from toft.dispatch import HandlerContext
 from toft.dispatch.ahead import TWO_PIPELINES, clash_of, refuse_conflict
+from toft.runtimes import locks
 from toft.runtimes.catalog import MadeBy, RuntimeCatalog, RuntimeRow
 from toft.runtimes.common import (
+    REMOVING,
     install_command,
-    is_draft,
     not_being_removed,
     not_found,
     progress,
@@ -75,6 +77,8 @@ Kind = Literal["selected", "named", "default", "auto", "dedicated"]
 # what storage refuses a rebuild or a sync with for one of the features it installs, before it
 # changes anything: without that feature it may be done
 WITH_ALL = frozenset({"ENV_CONFLICT", "FEATURE_UNKNOWN", "PACKAGES_UNAVAILABLE"})
+# what the catalog says when the pipeline has a runtime by now: as one is made, or taken over
+TAKEN = frozenset({"RUNTIME_EXISTS", "CATALOG_DUPLICATE"})
 
 
 @dataclass(frozen=True)
@@ -124,13 +128,23 @@ RULES: dict[Kind, _Rules] = {
 
 
 @dataclass(frozen=True)
+class _Asked:
+    """The runtime a plan asks for (`Plan.runtime`; None: any that fits). A pipeline's own is the
+    one `made_for` it, called `name` unless another runtime is, or else the one of `takes_over`,
+    its draft. `exact`: it is to hold what the call needs, and nothing else."""
+
+    name: str | None = None
+    made_for: str | None = None
+    takes_over: str | None = None
+    exact: bool = False
+
+
+@dataclass(frozen=True)
 class _Target:
     name: str
     kind: Kind
-    made_for: str | None = None
     why: str = ""  # what it is made for: "creating it <why>"
-    wanted: str = ""  # a pipeline's own: the name it has unless another runtime has that one
-    exact: bool = False  # it is to hold what the call needs, and nothing else
+    asked: _Asked = _Asked()
 
     @property
     def rules(self) -> _Rules:
@@ -164,16 +178,19 @@ def ensure_runtime(
     *,
     runtime: str | None = None,
     made_for: str | None = None,
+    takes_over: str | None = None,
     exact: bool = False,
     waits: bool = False,
 ) -> Ready:
     """Make a runtime ready for a call that needs `features`, and hold it for the call.
     `runtime` and `made_for` are the plan's own runtime (`Plan.runtime`, `Plan.made_for`):
-    with `made_for` it is made and filled for the plan, and with `exact` (`Plan.exact`) loses
-    what the plan does not need, if nobody else uses it now; with `waits` once nobody does
-    (RUNTIME_BUSY after `busy_wait_s`). Without `made_for` it must have every feature.
-    `context` is the runtimes module's (the executor's): every change is its child run."""
-    return _Ensure(context, features, waits=waits).run(runtime, made_for, exact)
+    with `made_for` it is made and filled for the plan (or taken over from `takes_over`), and
+    with `exact` (`Plan.exact`) loses what the plan does not need, if nobody else uses it now;
+    with `waits` once nobody does (RUNTIME_BUSY after `busy_wait_s`). Without `made_for` it must
+    have every feature. `context` is the runtimes module's (the executor's): every change is its
+    child run."""
+    asked = _Asked(runtime, made_for, takes_over, exact)
+    return _Ensure(context, features, waits=waits).run(asked)
 
 
 def foresee(
@@ -182,13 +199,14 @@ def foresee(
     *,
     runtime: str | None = None,
     made_for: str | None = None,
+    takes_over: str | None = None,
     exact: bool = False,
 ) -> Foreseen:
     """What `ensure_runtime` would do with the same arguments, by the same rules, doing none
     of it: nothing is made (not the catalog either), changed, marked (not an expiry, not a lost
     build) or locked. It reads the catalog, and the chosen runtime's `storage.env_status` when it
     would check it for drift. An archived tenant refuses whatever would be done."""
-    return _Ensure(context, features).foresee(runtime, made_for, exact)
+    return _Ensure(context, features).foresee(_Asked(runtime, made_for, takes_over, exact))
 
 
 @dataclass(frozen=True)
@@ -217,22 +235,23 @@ class _Ensure(RuntimeChanges):
         self.removed: list[str] = []
         self.looked: _Look | None = None
 
-    def run(self, runtime: str | None, made_for: str | None, exact: bool) -> Ready:
+    def run(self, asked: _Asked) -> Ready:
         now = datetime.now(UTC)
         with RuntimeCatalog.for_tenant(self.context.tenant) as cat:  # type: ignore[arg-type]
             for row in cat.all():  # past its expiry: never chosen again until rebuilt
                 if row.status == "ready" and row.expires_at and expired(row, now):
                     cat.mark_expired(row.name, row.expires_at)
-            target = self.first(cat.all(), runtime, made_for, exact, now)
+            target = self.first(cat.all(), asked, now)
             # a chosen runtime that changed meanwhile, then a conflict: twice at most; and a
-            # pipeline's own as often as another process takes the name it is about to have
+            # pipeline's own as often as another process takes the name it is about to have, or
+            # makes the pipeline's own under another
             while True:
                 got = self.attempt(cat, target, now)
                 if isinstance(got, Ready):
                     return got
                 target = got
 
-    def foresee(self, runtime: str | None, made_for: str | None, exact: bool) -> Foreseen:
+    def foresee(self, asked: _Asked) -> Foreseen:
         now = datetime.now(UTC)
         there = RuntimeCatalog.existing(self.context.tenant)  # type: ignore[arg-type]
         rows: list[RuntimeRow] = []
@@ -241,10 +260,10 @@ class _Ensure(RuntimeChanges):
                 rows = cat.all()
         target: _Target | None = None
         try:
-            target = self.first(rows, runtime, made_for, exact, now)
+            target = self.first(rows, asked, now)
             seen = self.foreseen(rows, target, now)
         except HandlerError as exc:
-            name = target.name if target is not None else runtime or self.config.default
+            name = target.name if target is not None else asked.name or self.config.default
             return Foreseen(name, refused=exc)
         return dataclasses.replace(seen, refused=self.refused_in_archived(seen))
 
@@ -308,25 +327,18 @@ class _Ensure(RuntimeChanges):
             target.name,
             first=step,
             install=todo,
-            remove=extra if target.exact or apart else (),
+            remove=extra if target.asked.exact or apart else (),
             apart=apart,
             conflict=conflict if todo else None,
         )
 
-    def first(
-        self,
-        rows: Sequence[RuntimeRow],
-        runtime: str | None,
-        made_for: str | None,
-        exact: bool,
-        now: datetime,
-    ) -> _Target:
-        if runtime is not None:
-            check_name(runtime)
-            if made_for is None:
-                return _Target(runtime, "named")
+    def first(self, rows: Sequence[RuntimeRow], asked: _Asked, now: datetime) -> _Target:
+        if asked.name is not None:
+            check_name(asked.name)
+            if asked.made_for is None:
+                return _Target(asked.name, "named")
             refuse_conflict(self.needed)
-            return _dedicated(rows, runtime, made_for, exact)
+            return _dedicated(rows, asked)
         default = self.config.default
         chosen = select(frozenset(self.needed), rows, default=default, now=now)
         return self.default() if chosen == default else _Target(chosen, "selected")
@@ -343,7 +355,8 @@ class _Ensure(RuntimeChanges):
         """Make `target` ready under its change lock and hold it, or say which runtime to
         try instead: a selected one that changed since it was chosen gives way to
         `default`, `default` that can't take the features (ENV_CONFLICT) to `auto-*`, and a
-        pipeline's own whose name another runtime got meanwhile to the next name.
+        pipeline's own whose name another runtime got meanwhile to the next name, or to the one
+        that another run of the pipeline made meanwhile.
         One a remove left marked (REMOVING) is refused, before the lock and under it: only
         remove (or gc) finishes it."""
         before = cat.get(target.name)
@@ -361,13 +374,13 @@ class _Ensure(RuntimeChanges):
             ):
                 gate.release()
                 return self.default()  # it changed since it was chosen (a remove marked it)
-            if target.made_for is not None:
-                again = _dedicated(cat.all(), target.wanted, target.made_for, target.exact)
+            if target.kind == "dedicated":
+                again = _dedicated(cat.all(), target.asked)
                 if again.name != target.name:
                     gate.release()
                     return again
-                if row is not None and row.made_for != target.made_for:  # its draft's
-                    cat.update(row.name, made_for=target.made_for)
+                if row is not None and row.made_for != target.asked.made_for:  # its draft's
+                    cat.update(row.name, made_for=target.asked.made_for)
                     row = runtime_row(cat, row.name)
             if row is not None:
                 self.usable(target, row)
@@ -377,6 +390,10 @@ class _Ensure(RuntimeChanges):
             gate.release()
             if exc.code == "ENV_CONFLICT" and target.rules.gives_way:
                 return self.auto(target.name)
+            if exc.code in TAKEN and target.kind == "dedicated":  # another run made it meanwhile
+                if cat.get(target.name) is None:
+                    locks.remove(gate.where)  # one that is held stays for gc
+                return _dedicated(cat.all(), target.asked)
             if exc.code == "ENV_CONFLICT" and target.kind == "dedicated":
                 exc.hint = TWO_PIPELINES  # storage's is for a runtime made by hand
             raise
@@ -419,7 +436,7 @@ class _Ensure(RuntimeChanges):
                     target.name,
                     lock=gate,
                     made_by=rules.made_by,
-                    pipeline=target.made_for,
+                    pipeline=target.asked.made_for,
                     features=made_with,
                     days=self.expiry_days(None),
                 )
@@ -497,7 +514,7 @@ class _Ensure(RuntimeChanges):
         a removal that fails is a warning. One that left the runtime broken is mended for this run,
         which is refused only if that can't be done."""
         row = runtime_row(cat, target.name)
-        extra = _beyond(row.features, self.needed) if target.exact else ()
+        extra = _beyond(row.features, self.needed) if target.asked.exact else ()
         if not extra:
             return
         if self.waits:
@@ -654,18 +671,19 @@ class _Ensure(RuntimeChanges):
         return behind(row, self.status(row))
 
 
-def _dedicated(rows: Sequence[RuntimeRow], wanted: str, made_for: str, exact: bool) -> _Target:
+def _dedicated(rows: Sequence[RuntimeRow], asked: _Asked) -> _Target:
     """A pipeline's own runtime: the one made for it, whatever it is called (a pipeline that was
-    renamed keeps it); else, for a saved one, that of its draft, which was tried before it was
-    saved; else a new one, called `wanted`, with a number when another runtime has that name."""
-    names = [row.name for row in rows]
-    own = next((row.name for row in rows if row.made_for == made_for), None)
-    if own is None and not is_draft(made_for):
-        tried = (row.name for row in rows if row.name == wanted and is_draft(row.made_for))
-        own = next(tried, None)
-    name = own or free_name(wanted, names)
-    why = "for its pipeline alone"
-    return _Target(name, "dedicated", made_for, why, wanted=wanted, exact=exact)
+    renamed keeps it); else the one it takes over, in which its draft was tried before it was saved
+    (not one that is being removed: that is finished, and stops no run); else a new one, called as
+    `asked`, with a number when another runtime has that name."""
+    assert asked.name is not None and asked.made_for is not None  # `first` saw to it
+    own = {row.made_for: row for row in rows if row.made_for is not None}
+    row = own.get(asked.made_for)
+    if row is None and asked.takes_over is not None:
+        tried = own.get(asked.takes_over)
+        row = tried if tried is not None and tried.last_error_code != REMOVING else None
+    name = row.name if row is not None else free_name(asked.name, [row.name for row in rows])
+    return _Target(name, "dedicated", why="for its pipeline alone", asked=asked)
 
 
 def _beyond(held: Iterable[str], needed: Iterable[str]) -> tuple[str, ...]:

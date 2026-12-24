@@ -13,7 +13,6 @@ from typing import Any
 
 from toft.core.checkout import checkout, not_a_checkout
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.ids import is_id
 from toft.core.params import Params
 from toft.core.shell import word
 from toft.runtimes.catalog import RuntimeRow
@@ -97,9 +96,8 @@ def of_pipeline(row: RuntimeRow, what: str) -> HandlerError:
 
 def is_draft(made_for: str | None) -> bool:
     """Whether a runtime was made for a pipeline that was never saved, only dry run: `made_for` is
-    `pipeline:NAME` then, and `pipeline:ID` for a saved one. No name has the shape of an id: names
-    are in lower case."""
-    return made_for is not None and not is_id(made_for.partition(":")[2])
+    `draft:NAME` then, and `pipeline:ID` for a saved one."""
+    return made_for is not None and made_for.startswith("draft:")
 
 
 def aware(stamp: str) -> datetime:

@@ -32,7 +32,8 @@ class Ensure(ahead.Ensure):
     def made_ready(
         self, plan: Plan, *, exact: bool, dry_run: bool
     ) -> tuple[Mapping[str, Any], tuple[Issue, ...]]:
-        where: dict[str, Any] = {"runtime": plan.runtime, "made_for": plan.made_for}
+        keys = ("runtime", "made_for", "takes_over")
+        where: dict[str, Any] = {key: getattr(plan, key) for key in keys}
         with self.context.at_home() as home:  # whose runtime the call would use
             if dry_run:
                 seen = foresee(home, plan.features, **where, exact=exact)

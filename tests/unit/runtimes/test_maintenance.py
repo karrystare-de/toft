@@ -145,7 +145,8 @@ def test_default_cannot_be_removed(make_d, storage):
 def test_gc_dry_run_lists_expired_auto_and_orphaned_pipeline_runtimes(make_d, storage):
     d = make_d(runtimes=RuntimesConfig(busy_wait_s=0.2))
     pipelines(d)
-    kept = ok(as_(d, "pipeline", "artifacts.register", type="pipeline", name="kept"))["id"]
+    register = {"operation": "artifacts.register", "type": "pipeline"}
+    kept, due = (ok(as_(d, "pipeline", **register, name=n))["id"] for n in ("kept", "due"))
     for name in ("default", "old", "auto-1a2b", "auto-fresh", "pipeline-sales"):
         ok(d.dispatch("runtimes.create", name=name))
     for name in ("pipeline-kept", "pipeline-due", "dev"):
@@ -157,7 +158,7 @@ def test_gc_dry_run_lists_expired_auto_and_orphaned_pipeline_runtimes(make_d, st
     set_row("auto-fresh", made_by="auto", last_used_at=ago(1))
     set_row("pipeline-sales", made_by="pipeline", made_for=f"pipeline:{new_id()}")
     set_row("pipeline-kept", made_by="pipeline", made_for=f"pipeline:{kept}")
-    set_row("pipeline-due", made_by="pipeline", made_for=f"pipeline:{kept}", expires_at=ago(1))
+    set_row("pipeline-due", made_by="pipeline", made_for=f"pipeline:{due}", expires_at=ago(1))
     storage.sizes = {"runtimes/old": 1000, "runtimes/auto-1a2b": 2000}
     storage.wheels = {
         "requests-2.32.3-py3-none-any.whl": (300, ("runtimes/old",), 40),

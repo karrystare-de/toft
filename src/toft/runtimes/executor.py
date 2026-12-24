@@ -225,6 +225,7 @@ class RuntimeExecutor:
                 plan.features,
                 runtime=plan.runtime,
                 made_for=plan.made_for,
+                takes_over=plan.takes_over,
                 exact=plan.exact,
             )
         outcome = None

@@ -33,6 +33,10 @@ def runtime(s: Any, *, dry_run: bool = False, **params: Any) -> tuple[str | None
     return plan.runtime, plan.made_for, plan.exact
 
 
+def takes_over(s: Any, **params: Any) -> str | None:
+    return plan_of(s, "pipeline.run", {"dry_run": True}, dry_run=True, **params).takes_over
+
+
 # -- which runtime ------------------------------------------------------------------------------
 
 
@@ -72,15 +76,23 @@ def test_a_renamed_pipeline_has_the_runtime_of_its_id(jobs):
 
 def test_one_that_was_never_saved_has_one_of_its_name(jobs):
     draft = chain(FAR, WRITE, name="sales.daily")
-    assert runtime(jobs, document=draft, dry_run=True) == (
-        "pipeline-sales.daily",
-        "pipeline:sales.daily",
-        False,
-    )
-    # an archived pipeline of that name is another
+    own = ("pipeline-sales.daily", "draft:sales.daily", False)
+    assert runtime(jobs, document=draft, dry_run=True) == own
+    assert takes_over(jobs, document=draft) is None
+    # and the pipeline takes that over once it is saved, by the name it was tried under
     kept = save(jobs, FAR, WRITE, name="sales.daily")
+    assert takes_over(jobs, name="sales.daily") == "draft:sales.daily"
+    assert takes_over(jobs, document=draft) == "draft:sales.daily"
+    # an archived pipeline of that name is another
     ok(jobs.dispatch("artifacts.set_status", id=kept["id"], status="archived"))
-    assert runtime(jobs, document=draft, dry_run=True)[1] == "pipeline:sales.daily"
+    assert runtime(jobs, document=draft, dry_run=True) == own
+
+
+def test_a_draft_is_no_other_pipeline_s_whose_name_it_begins(jobs):
+    """artifacts finds a name by its start as well."""
+    save(jobs, FAR, WRITE, name="sales.daily")
+    draft = chain(FAR, WRITE, name="sales")
+    assert runtime(jobs, document=draft, dry_run=True)[1] == "draft:sales"
 
 
 @pytest.mark.parametrize(

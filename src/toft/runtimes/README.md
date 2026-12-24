@@ -127,8 +127,8 @@ lost.
 `catalogs/runtimes.sqlite` holds one row per runtime: `name`, `scope`, `status`, `made_by`
 (`manual`: by hand; `auto`: by a call, `default` and the `auto-*` runtimes; `pipeline`: for
 a pipeline) with
-`made_for` (`pipeline:` and its id, or its name while it was never saved: see "A pipeline's own
-runtime"), `features`, `packages`, `toft_version` (main's, when it last
+`made_for` (`pipeline:` and its id, or `draft:` and its name while it was never saved; no two
+runtimes have the same: see "A pipeline's own runtime"), `features`, `packages`, `toft_version` (main's, when it last
 changed the runtime), `built_at`, `expires_at`, `created_at`, `last_used_at` and
 `last_error_code`. Storage's `runtime.toml` in the runtime's folder is the definition; the
 row is what the module knows of it.
@@ -350,7 +350,9 @@ call ever runs in it, and an `auto-*` runtime is never made for a pipeline.
 
 - **Whose it is.** Its pipeline's id says it, not its name, so a renamed pipeline keeps its
   runtime under the name that has. `list` and `show` give the name the pipeline has now
-  (`made_for`). When another runtime has the name already, a pipeline's is `pipeline-NAME-2`.
+  (`made_for`: `pipeline:NAME`, with `(archived)` behind it for one that is, and `draft:NAME` for
+  one that was dry run and never saved, whose runtime it keeps once it is saved). When another
+  runtime has the name already, a pipeline's is `pipeline-NAME-2`.
 - **What changes it.** Its pipeline alone: a revision that needs more features installs them
   before it runs. `install` and `uninstall` refuse it (`RUNTIME_OF_PIPELINE`); `install NAME
   --expires-after DAYS` still sets when it expires, and `reset` rebuilds it.

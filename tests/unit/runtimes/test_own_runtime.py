@@ -23,6 +23,7 @@ from toft.runtimes import locks
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.ensure import foresee
 from toft.runtimes.explain import would
+from toft_pipeline.own_runtime import runtime_name
 
 from .conftest import acme, ago, err, failure, free, ok, row, rows, set_row
 from .test_maintenance import as_, calling
@@ -33,8 +34,15 @@ SALES, OTHER = new_id(), new_id()
 
 
 def own(name: str = "sales", key: str = SALES, **more: Any) -> dict[str, Any]:
-    """The plan of a run of the pipeline `name`: its runtime, made for `key`."""
-    return {"runtime": f"pipeline-{name}", "made_for": f"pipeline:{key}", **more}
+    """The plan of a run of the saved pipeline `name`, whose id is `key`: its runtime, and the
+    one it takes over when it has none."""
+    whose = {"made_for": f"pipeline:{key}", "takes_over": f"draft:{name}"}
+    return {"runtime": runtime_name(name), **whose, **more}
+
+
+def draft(name: str = "sales", **more: Any) -> dict[str, Any]:
+    """The plan of a dry run of the pipeline `name`, which was never saved."""
+    return {"runtime": runtime_name(name), "made_for": f"draft:{name}", **more}
 
 
 def declare(checkout: Path, *clash: tuple[str, str | None]) -> None:
@@ -104,14 +112,75 @@ def test_a_name_another_runtime_has_gets_a_number(d, storage):
 
 
 def test_a_saved_pipeline_takes_over_the_runtime_its_draft_was_tried_in(d, storage):
-    ensure(d, "db", "echo", **own(key="sales"))
-    assert row("pipeline-sales").made_for == "pipeline:sales"
+    ensure(d, "db", "echo", **draft())
+    assert row("pipeline-sales").made_for == "draft:sales"
     assert foresee(d._context("runtimes"), ["db"], **own()).runtime == "pipeline-sales"
     ready = ensure(d, "db", **own(exact=True))
     assert (ready.row.name, ready.row.made_for) == ("pipeline-sales", f"pipeline:{SALES}")
     assert ready.row.features == ("db",) and len(rows()) == 1
     # the draft of another pipeline of that name has one of its own again
-    assert ensure(d, "db", **own(key="sales")).row.name == "pipeline-sales-2"
+    assert ensure(d, "db", **draft()).row.name == "pipeline-sales-2"
+
+
+def test_the_one_its_draft_was_tried_in_is_found_whatever_it_is_called(d, storage):
+    ok(d.dispatch("runtimes.create", name="pipeline-sales", features=["db"]))
+    assert ensure(d, "db", **draft()).row.name == "pipeline-sales-2"
+    assert foresee(d._context("runtimes"), ["db"], **own()).runtime == "pipeline-sales-2"
+    assert ensure(d, "db", **own()).row.name == "pipeline-sales-2"
+    assert row("pipeline-sales-2").made_for == f"pipeline:{SALES}" and len(rows()) == 2
+
+
+@pytest.mark.parametrize(("tried", "saved"), [("sales.", "sales"), ("a" * 95 + "1", "a" * 95)])
+def test_the_draft_of_another_name_keeps_its_runtime(d, storage, tried, saved):
+    """The two names have one runtime's name between them."""
+    ensure(d, "db", "echo", **draft(tried))
+    ready = ensure(d, "files", **own(saved, exact=True))
+    assert ready.row.name != row(runtime_name(tried)).name and ready.removed == ()
+    assert row(runtime_name(tried)).made_for == f"draft:{tried}"
+    assert row(runtime_name(tried)).features == ("db", "echo")
+
+
+def test_a_draft_s_runtime_left_half_removed_stops_no_saved_pipeline(d, storage):
+    """`runtimes remove` or gc finishes that. The draft itself is refused in it, as any call is."""
+    ensure(d, "db", **draft())
+    set_row("pipeline-sales", status="broken", last_error_code="REMOVING")
+    assert foresee(d._context("runtimes"), ["db"], **own()).runtime == "pipeline-sales-2"
+    assert ensure(d, "db", **own()).row.name == "pipeline-sales-2"
+    assert row("pipeline-sales").last_error_code == "REMOVING"
+    refused(lambda: ensure(d, "db", **draft()), "RUNTIME_BEING_REMOVED")
+
+
+@pytest.mark.parametrize("step", ["storage.create", "storage.env_add"])
+@pytest.mark.parametrize("tried", [False, True])
+def test_a_pipeline_renamed_during_its_first_run_has_one_runtime(make_d, storage, step, tried):
+    """A second run wants another name for it, whose locks the first one does not hold: the one
+    whose runtime is there first has it, and both run in that."""
+    first, second = make_d(), make_d(runtimes=RuntimesConfig(busy_wait_s=0.2))
+    if tried:  # under the name it has now
+        ensure(first, "db", **draft("orders"))
+    got = []
+
+    def meanwhile() -> None:
+        storage.hooks.clear()
+        try:
+            got.append(ensure(second, "db", **own("orders")).row.name)
+        except HandlerError as exc:  # the first one's is still being built
+            got.append(exc.code)
+
+    storage.hooks[step] = meanwhile
+    here = ensure(first, "db", **own()).row.name
+    first_there = step == "storage.env_add"  # its row
+    assert (here, got) == (
+        ("pipeline-sales", ["RUNTIME_BUSY"])
+        if first_there
+        else ("pipeline-orders", ["pipeline-orders"])
+    )
+    assert row(here).made_for == f"pipeline:{SALES}" and row(here).status == "ready"
+    assert ensure(second, "db", **own("orders")).row.name == here
+    left = {here, "pipeline-orders"} if tried else {here}  # the draft's own, for gc
+    assert {r.name for r in rows()} == left == {f.name for f in locks.folders(acme())}
+    runtimes = {scope for scope, kind in storage.scopes.items() if kind == "runtime"}
+    assert runtimes == {f"runtimes/{name}" for name in left}
 
 
 def test_two_first_runs_of_two_pipelines_that_want_one_name_get_two(make_d, storage, on_wait):
@@ -399,7 +468,7 @@ def test_a_document_can_t_name_another_pipeline_s_runtime(d, storage):
 
 def test_nothing_is_installed_in_it_by_hand(d, storage):
     """Its next run would take it away again. Its expiry is the owner's to set."""
-    ensure(d, "db", **own(key="sales"))
+    ensure(d, "db", **own())
     for given in ({"features": ["echo"]}, {"package": ["requests"]}, {"kit": ["fixedwidth"]}):
         error = err(
             d.dispatch("runtimes.install", name="pipeline-sales", **given), "RUNTIME_OF_PIPELINE"
@@ -429,15 +498,17 @@ def test_removing_it_says_that_the_next_run_makes_it_again(d):
     assert ensure(d, "db", **own()).installed == ("db",)
 
 
-def test_a_draft_s_goes_when_nobody_used_it_for_long(d):
-    """Nothing says when a pipeline that was never saved is gone."""
-    ensure(d, "db", **own(key="sales"))
-    set_row("pipeline-sales", expires_at=ago(1))
+@pytest.mark.parametrize("name", ["sales", "0" * 26])
+def test_a_draft_s_goes_when_nobody_used_it_for_long(d, name):
+    """Nothing says when a pipeline that was never saved is gone. One may have a name that looks
+    like an id."""
+    ensure(d, "db", **draft(name))
+    set_row(runtime_name(name), expires_at=ago(1))
     assert ok(d.dispatch("runtimes.gc", dry_run=True))["items"] == []
-    set_row("pipeline-sales", last_used_at=ago(31))
+    set_row(runtime_name(name), last_used_at=ago(31))
     (item,) = ok(d.dispatch("runtimes.gc"))["items"]
     assert (item["name"], item["reason"]) == (
-        "pipeline-sales",
+        runtime_name(name),
         "unused for 31 days (keep_unused_days 30)",
     )
 
@@ -587,7 +658,10 @@ def test_it_is_shown_by_the_name_its_pipeline_has_now(plugin):
     assert shown() == {"pipeline:sales"}
     ok(as_(plugin, "pipeline", "artifacts.rename", id=made, name="orders"))
     assert shown() == {"pipeline:orders"}
+    # another may have its name once it is archived
+    ok(as_(plugin, "pipeline", "artifacts.set_status", id=made, status="archived"))
+    assert shown() == {"pipeline:orders (archived)"}
     ok(as_(plugin, "pipeline", "artifacts.remove", id=made))
     assert shown() == {f"pipeline:{made}"}
-    set_row("pipeline-sales", made_for="pipeline:draft")
-    assert shown() == {"pipeline:draft"}
+    set_row("pipeline-sales", made_for="draft:sales")
+    assert shown() == {"draft:sales"}

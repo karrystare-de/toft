@@ -1753,10 +1753,11 @@ plugin's light part, and goes through the normal gates.
     grants one write (see "Child calls inside a runtime");
   - `planner.stage(path)`, `planner.fetch_targets(params)` and
     `planner.download_targets(params, classification=...)`: see "Shared params and planning";
-  - `planner.use_runtime(name, *, made_for=None, exact=False)`: names the runtime the call must
-    run in (a pipeline's own, or one its document names; see "Each pipeline's own runtime").
-    `made_for` says whose own one it is, and finds it whatever it is called; `exact`: what the
-    call does not need goes from it, when no other call uses it;
+  - `planner.use_runtime(name, *, made_for=None, takes_over=None, exact=False)`: names the
+    runtime the call must run in (a pipeline's own, or one its document names; see "Each
+    pipeline's own runtime"). `made_for` says whose own one it is, and finds it whatever it is
+    called; when there is none yet, the one of `takes_over` (its draft's) becomes it; `exact`:
+    what the call does not need goes from it, when no other call uses it;
   - `planner.features_only`: the plan is made to know what the call's runtime needs, and the call
     does not follow (`pipeline.prepare`, `pipeline.save`). A hook that would refuse the call for
     what only a run gives it (the value of a variable) goes on without that.
@@ -2545,7 +2546,7 @@ Choosing a runtime and making it ready; 15b runs the call.
   end first, and the worker has 5 s to stop after that. Where the system does not say whether a
   worker runs (its process number is another program's now), the message says so and names the
   `toft runs cancel` that frees the runtime *(ticket 92)*.
-- **`ensure_runtime(context, features, *, runtime=None, made_for=None, exact=False) -> Ready`**
+- **`ensure_runtime(context, features, *, runtime=None, made_for=None, takes_over=None, exact=False) -> Ready`**
   (`ensure.py`), which the executor calls with the module's context; `Ready` holds the row,
   the use lock, what was installed and the warnings. Ready rows past their expiry are marked
   `expired` first (only while their expiry is the one read, so a runtime another process
@@ -2907,7 +2908,7 @@ Maintenance operations, list size, recent runs, completion.
   which are rebuilt), `auto-*` runtimes (made by `auto`) whose last use (else build, else
   creation) is `keep_unused_days` or more ago, pipeline runtimes whose `made_for`
   (`pipeline:<id>`) `artifacts.get` no longer finds, those of a pipeline that was never saved
-  (`pipeline:<name>`) as an `auto-*` one, runtimes a remove that stopped left
+  (`draft:<name>`) as an `auto-*` one, runtimes a remove that stopped left
   marked (`REMOVING`, reason "a remove that did not finish"; ruling, fix round 2: someone
   asked to remove them, so gc finishes the job through the same code, whether their folder
   is in the trash already or not; `default` is never marked, as `remove` refuses it before
@@ -6822,14 +6823,18 @@ Each pipeline that runs as a job has its own runtime, named `pipeline-<name>`.
 - **Whose it is, its id says** *(ticket 92)*: the runtime is found by `made_for`
   (`pipeline:<id>`), never by its name.
   - A pipeline renamed keeps its runtime, which keeps its first name; `runtimes list` shows whose
-    each one is. Another pipeline that gets the old name has a runtime of its own.
+    each one is, and which pipeline is archived. Another pipeline that gets the old name has a
+    runtime of its own.
+  - A pipeline has one. The catalog takes no second one with its id, so of two first runs at once,
+    with a rename between them, one makes it and the other runs in that.
   - The name is taken from the pipeline's as the runtime is made. At 100 characters it is cut
     (a pipeline's name may have 100 itself, so what it has beyond 91 goes), and a dot at its end
     goes too: `orders.` has `pipeline-orders`. Where another runtime has the name, one made by
     hand or another pipeline's, the new one is called `pipeline-orders-2`.
   - A pipeline that was never saved has no id. A dry run of it makes `pipeline-<name>` for the
-    name, and the pipeline takes that over at its first run once it is saved. One never saved is
-    cleaned up as an `auto-*` runtime is.
+    name (`draft:<name>`, the whole of it), and the pipeline of that name takes that over at its
+    first run once it is saved, whatever the runtime is called. One never saved is cleaned up as
+    an `auto-*` runtime is. One whose remove stopped half way is not taken over.
   - One deleted and made again under its name is another pipeline: it gets another runtime, and
     `gc` removes the first. After a restore from a backup the first run builds it again, as any
     runtime is.

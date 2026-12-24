@@ -383,7 +383,8 @@ class RuntimeChanges(Configured):
         store if it is missing, its scope, its row (`building`; a pipeline's own runtime
         names its `pipeline`), its artifact, then `env_add` with `features`. Returns the
         change and the warnings about what it took over. When it fails, the row stays,
-        broken."""
+        broken. RUNTIME_EXISTS, with nothing left of it, when `pipeline` has a runtime of another
+        name by then: a second run of a pipeline that was renamed meanwhile makes one too."""
         self.make_store()
         scope = scope_of(name)
         adopted = self.make_scope(scope)
@@ -401,6 +402,8 @@ class RuntimeChanges(Configured):
         except HandlerError as exc:
             if exc.code != "CATALOG_DUPLICATE":
                 raise
+            if cat.get(name) is None and not adopted:  # its pipeline has another
+                self.context.dispatch("storage.trash", scope=scope)
             raise _exists(name) from None  # made meanwhile, by another process
         try:
             # registered first, so a runtime kept broken is still found (and @last works)
@@ -522,13 +525,17 @@ class CatalogHandler(Configured, Handler):
         raise NotImplementedError
 
     def whose(self, row: RuntimeRow) -> str | None:
-        """The pipeline whose own runtime `row` is, by the name it has now: `pipeline:sales`; by
-        its id once it is gone, and None for a runtime that is no pipeline's."""
+        """The pipeline whose own runtime `row` is, by the name it has now: `pipeline:sales`, and
+        `pipeline:sales (archived)` when it is archived, as another may have the name then; by its
+        id once it is gone, and None for a runtime that is no pipeline's."""
         if row.made_for is None or is_draft(row.made_for):
             return row.made_for
         kind, _, pipeline = row.made_for.partition(":")
         got = self.context.dispatch("artifacts.get", check=False, id=pipeline)
-        return f"{kind}:{got.report['name']}" if got.ok else row.made_for
+        if not got.ok:
+            return row.made_for
+        archived = " (archived)" if got.report["status"] == "archived" else ""
+        return f"{kind}:{got.report['name']}{archived}"
 
 
 class RuntimeChange(RuntimeChanges, CatalogHandler):

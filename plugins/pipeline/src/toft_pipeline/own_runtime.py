@@ -6,9 +6,9 @@ or `api` step), or when its document names one. A dry run goes where a run goes.
 **Which runtime** (`plan_runtime`). The one the document names, which must be there with every
 feature; else the pipeline's own, which the runtimes module makes and fills for it alone. Whose one
 that is, its id says and not its name, so a rename keeps it. A pipeline that was never saved has no
-id: a dry run of it has one of its name, which it keeps once it is saved. What the latest revision
-does not need goes from it as that one runs, when no other run uses the runtime then; a dry run and
-an earlier revision take nothing away.
+id: a dry run of it has one of its name, which the pipeline takes over once it is saved. What the
+latest revision does not need goes from it as that one runs, when no other run uses the runtime
+then; a dry run and an earlier revision take nothing away.
 
 Light: no driver."""
 
@@ -48,9 +48,14 @@ def runtime_name(pipeline: str) -> str:
 
 
 def made_for(pipeline: str) -> str:
-    """Whose a pipeline's own runtime is, as the runtimes module keeps it: `pipeline` is its id,
-    or its name while it has none."""
+    """Whose a pipeline's own runtime is, as the runtimes module keeps it: `pipeline` is its id."""
     return f"{ARTIFACT_TYPE}:{pipeline}"
+
+
+def of_draft(name: str) -> str:
+    """Whose it is while the pipeline was never saved: by the whole of its name, which the
+    runtime's own may lack the end of."""
+    return f"draft:{name}"
 
 
 def plan_runtime(run: Asked, planner: Planner) -> None:
@@ -59,9 +64,13 @@ def plan_runtime(run: Asked, planner: Planner) -> None:
     if named is not None:
         planner.use_runtime(named)
         return
-    pipeline = run.id or _saved_as(name, planner) or name
+    pipeline = run.id or _saved_as(name, planner)
+    if pipeline is None:
+        planner.use_runtime(runtime_name(name), made_for=of_draft(name))
+        return
+    own, tried = made_for(pipeline), of_draft(name)
     exact = run.is_latest and not run.dry_run
-    planner.use_runtime(runtime_name(name), made_for=made_for(pipeline), exact=exact)
+    planner.use_runtime(runtime_name(name), made_for=own, takes_over=tried, exact=exact)
 
 
 def _saved_as(name: str, planner: Planner) -> str | None:

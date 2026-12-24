@@ -168,6 +168,7 @@ class Plan:
     refused: tuple[RefusedCall, ...] = ()  # the children whose own plan refused them, and why
     runtime: str | None = None  # the runtime the call must run in; None: the executor picks
     made_for: str | None = None  # what that runtime was made for (`pipeline:ID`)
+    takes_over: str | None = None  # and whose becomes it when there is none (`draft:NAME`)
     exact: bool = False  # that runtime is to hold `features`, and no others in the end
     # a call planned in main that said it is a job: main's own plan of it says no more than what
     # it heard until then, and the executor plans it whole (`Planner.for_job`)
@@ -268,6 +269,7 @@ class _State:
     would_defer: list[DeferredGrant] = field(default_factory=list)  # explain
     runtime: str | None = None
     made_for: str | None = None
+    takes_over: str | None = None
     exact: bool = False
     chain: list[str] = field(default_factory=list)  # operations being planned, outermost first
     in_main: bool = False  # main runs the planned call itself, and each child is a call of its own
@@ -388,6 +390,7 @@ class Planner:
             refused=tuple(s.refused.values()),
             runtime=s.runtime,
             made_for=s.made_for,
+            takes_over=s.takes_over,
             exact=s.exact,
             as_job=s.as_job,
             tenant=tenant.name if tenant else None,
@@ -754,15 +757,23 @@ class Planner:
         planner.call_dry_run = False
         return planner
 
-    def use_runtime(self, name: str, *, made_for: str | None = None, exact: bool = False) -> None:
+    def use_runtime(
+        self,
+        name: str,
+        *,
+        made_for: str | None = None,
+        takes_over: str | None = None,
+        exact: bool = False,
+    ) -> None:
         """The call must run in runtime `name`. Without `made_for` that one must be there and
         have every feature (one a pipeline's document names). With it (`pipeline:ID`, or
-        `pipeline:NAME` for one that was never saved) it is the runtime made for that, which is
-        made, called `name` when no other runtime is, and filled; `exact` also takes away what
-        the plan does not need, as the pipeline's latest revision may, once no other call uses
-        it."""
+        `draft:NAME` for one that was never saved) it is the runtime made for that, which is
+        made, called `name` when no other runtime is, and filled. When there is none yet, the one
+        made for `takes_over` (its draft's) becomes it. `exact` also takes away what the plan does
+        not need, as the pipeline's latest revision may, once no other call uses it."""
         self._state.runtime = name
         self._state.made_for = made_for
+        self._state.takes_over = takes_over
         self._state.exact = exact
 
     # -- files (toft.dispatch.files) -----------------------------------------------------
