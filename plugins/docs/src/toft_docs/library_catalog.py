@@ -87,5 +87,13 @@ class LibraryTable(Catalog):
     def set_library_trashed(self, id_: str, at: str | None) -> None:
         self.execute("UPDATE library_files SET trashed_at = ? WHERE id = ?", (at, id_))
 
+    def set_library_contents(self, id_: str, media: str, size: int, sha256: str) -> None:
+        sql = "UPDATE library_files SET media = ?, bytes = ?, sha256 = ? WHERE id = ?"
+        self.execute(sql, (media, size, sha256, id_))
+
+    def rekey_library_file(self, id_: str, to: str) -> None:
+        """Keep it under another id."""
+        self.execute("UPDATE library_files SET id = ? WHERE id = ?", (to, id_))
+
     def forget_library_file(self, id_: str) -> None:
         self.execute("DELETE FROM library_files WHERE id = ?", (id_,))

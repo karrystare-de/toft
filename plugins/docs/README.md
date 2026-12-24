@@ -31,6 +31,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.library_delete` | main | S1 | Move a library file to the trash; docs library-restore brings it back within 30 days. |
 | `docs.library_list` | main | S0 | List the files of the library, the last changed first: this level's and, from a tenant, |
 | `docs.library_put` | main | S1 | Add the bytes a program has to the library, under the name they are given: a pasted |
+| `docs.library_put_back` | main | S1 | Give a library file its missing file again, from a copy you have of it. |
 | `docs.library_rename` | main | S1 | Give a library file another title, and write it in the documents that show or name it. |
 | `docs.library_restore` | main | S1 | Bring a library file back from the trash, within 30 days. |
 | `docs.library_set_source` | main | S1 | Say where a library file came from. |

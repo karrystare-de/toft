@@ -36,6 +36,23 @@ def _tags() -> Any:
     )
 
 
+def _mode() -> Any:
+    return field(
+        default="copy",
+        metadata={
+            "help": "copy leaves the file as it is; move takes it into the library.",
+            "asks_first": {"move": "The file is no longer where it was afterwards."},
+        },
+    )
+
+
+def _confirm() -> Any:
+    return field(
+        default=False,
+        metadata={"help": "Copy without asking, however large (a terminal asks above 1 GiB)."},
+    )
+
+
 @dataclass(frozen=True, kw_only=True)
 class LibraryParams(Params):
     file: str = field(metadata=FILE)
@@ -73,20 +90,29 @@ class LibraryAddParams(DetailsParams):
             "outside": Outside(write=True),  # a move takes it away, nothing else changes it
         }
     )
-    mode: Literal["copy", "move"] = field(
-        default="copy",
-        metadata={
-            "help": "copy leaves the file as it is; move takes it into the library.",
-            "asks_first": {"move": "The file is no longer where it was afterwards."},
-        },
-    )
-    confirm: bool = field(
-        default=False,
-        metadata={"help": "Copy without asking, however large (a terminal asks above 1 GiB)."},
-    )
+    mode: Literal["copy", "move"] = _mode()
+    confirm: bool = _confirm()
     dry_run: bool = field(
         default=False,
         metadata={"help": "Say what would be added, its size and whether it would ask; add none."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class LibraryPutBackParams(LibraryParams):
+    path: OutsidePath = field(
+        metadata={
+            "help": "The same file, outside toft: a copy, under any name. It stays where it is, "
+            "unless --mode move.",
+            "positional": True,
+            "unrecorded": True,
+            "outside": Outside(write=True),
+        }
+    )
+    mode: Literal["copy", "move"] = _mode()
+    confirm: bool = _confirm()
+    dry_run: bool = field(
+        default=False, metadata={"help": "Only say whether it is the same file; put none back."}
     )
 
 

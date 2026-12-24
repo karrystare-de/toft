@@ -49,6 +49,7 @@ NEEDS_NO_QUESTION = {
     "docs.edit": "it opens your editor, and every version is kept",
     "docs.library_add": "it keeps one more file; with mode=move the file leaves its place only "
     "once the library has it",
+    "docs.library_put_back": "it gives a missing file back, and only the same one",
     "docs.library_rename": PUT_BACK,
     "docs.library_restore": PUT_BACK,
     "docs.library_set_source": PUT_BACK,

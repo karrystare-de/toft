@@ -13,7 +13,7 @@ import hashlib
 import os
 import re
 import unicodedata
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from functools import cached_property
 from typing import Any
@@ -21,7 +21,7 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.descriptions import one_line
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.ids import new_id
+from toft.core.ids import is_id, new_id
 from toft.core.mentions import escaped
 from toft.core.names import MAX_NAME_BYTES
 from toft.core.personal import PREFIX, from_tenant, own_part
@@ -187,6 +187,17 @@ class Shelf:
         except (OSError, HandlerError):
             return None
 
+    def files(self) -> Iterator[tuple[str, ScopedPath]]:
+        """Each stored file, as `new_place` names them: what else is in the folder is not the
+        library's."""
+        key: ScopedPath
+        for key in entries(self.folder):
+            if not is_id(key.name) or key.is_link() or not key.is_dir():
+                continue
+            for file in entries(key):
+                if file.note is None and self.file(f"{key.name}/{file.name}") is not None:
+                    yield f"{key.name}/{file.name}", file
+
     def changed(self, row: LibraryRow) -> bool:
         """Whether the stored file is there and no longer the one that was added: somebody edited
         it in its folder. Its size tells, as nothing here reads a file through to list it."""
@@ -210,6 +221,14 @@ class Shelf:
         with contextlib.suppress(OSError, HandlerError):  # something else is in it: that stays
             folder.rmdir()
         return True
+
+
+def entries(folder: ScopedPath | None) -> list[ScopedPath]:
+    """What is in the folder; nothing when it is gone, or goes just now."""
+    try:
+        return [] if folder is None else list(folder.iterdir())
+    except (FileNotFoundError, NotADirectoryError):
+        return []
 
 
 def new_place(name: str) -> str:
@@ -243,6 +262,11 @@ class Seen:
     type: FileType
     bytes: int
     sha256: str
+
+
+def seen_of(row: LibraryRow) -> Seen:
+    """What it held as it was added."""
+    return Seen(row.type, row.bytes, row.sha256)
 
 
 def look_in(data: bytes) -> Seen:

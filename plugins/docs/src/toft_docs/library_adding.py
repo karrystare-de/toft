@@ -28,17 +28,20 @@ from toft.core.sizes import human_size
 from toft.core.titles import checked_title, of_title
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft_docs import clock
+from toft_docs.documents import Documents
 from toft_docs.library import (
     FILES,
     WORDS,
     LibraryChange,
     LibraryFile,
+    LibraryFiles,
     Seen,
     Shelf,
     checked_source,
     look_at,
     look_in,
     new_place,
+    seen_of,
     title_of,
 )
 from toft_docs.library_catalog import LibraryRow
@@ -46,6 +49,7 @@ from toft_docs.library_params import (
     LIBRARY_FILE,
     DetailsParams,
     LibraryAddParams,
+    LibraryPutBackParams,
     LibraryPutParams,
 )
 from toft_docs.titled import REPAIR
@@ -135,15 +139,22 @@ class Given(Incoming):
 class OnDisk(Incoming):
     """A file outside toft, copied, or moved when the owner says so."""
 
-    def __init__(self, context: HandlerContext, file: OutsidePath, p: LibraryAddParams) -> None:
-        self.context, self.file = context, file
+    def __init__(
+        self,
+        context: HandlerContext,
+        file: OutsidePath,
+        p: LibraryAddParams | LibraryPutBackParams,
+        given: str,
+    ) -> None:
+        """`given`: the name of the param that has the path."""
+        self.context, self.file, self.given = context, file, f"`{given}`"
         self.move, self.confirm = p.mode == "move", p.confirm
         try:
             if file.is_dir():
                 raise HandlerError(
                     ErrorCategory.INVALID_INPUT,
                     "NOT_A_FILE",
-                    "`file` is a folder, and the library takes files",
+                    f"{self.given} is a folder, and the library takes files",
                     "Add its files one by one, or keep the folder in a scope: "
                     "toft storage copy-in SCOPE FOLDER",
                 )
@@ -151,12 +162,12 @@ class OnDisk(Incoming):
                 raise HandlerError(
                     ErrorCategory.NOT_FOUND,
                     "FILE_NOT_FOUND",
-                    "`file` names no file",
+                    f"{self.given} names no file",
                     "Check the path; a relative one is taken from the folder you run toft in.",
                 )
             self.bytes = file.stat().st_size
         except OSError as exc:  # its text names the file, and so the title: its type only
-            raise unread(exc) from None
+            raise self.unread(exc) from None
         self.name = file.name
         self.came_from = home_hidden(file.absolute)
         for secret in (self.name, file.absolute, self.came_from):
@@ -166,14 +177,14 @@ class OnDisk(Incoming):
         try:
             return look_at(self.file)
         except OSError as exc:
-            raise unread(exc) from None
+            raise self.unread(exc) from None
 
     def refuse(self, shelf: Shelf) -> bool:
         if self.move and self.file.is_link():
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "MOVE_SOURCE_HAS_LINKS",
-                "`file` is a link, so moving it would leave the file it leads to",
+                f"{self.given} is a link, so moving it would leave the file it leads to",
                 _HINTS["MOVE_SOURCE_HAS_LINKS"],
             )
         if shelf.folder is not None:
@@ -198,13 +209,7 @@ class OnDisk(Incoming):
         done = self._copied(LIBRARY, f"{FILES}/{stored}", confirm=self.confirm)
         if not self.move:
             if before.moved(self._now()):
-                raise HandlerError(
-                    ErrorCategory.CONFLICT,
-                    "SOURCE_CHANGED",
-                    "`file` changed while it was copied, so the copy was not kept",
-                    "Something wrote to it meanwhile: run this again once it is finished. The "
-                    "file itself is untouched.",
-                )
+                raise changed_meanwhile()
             return Placed(warnings=done.warnings)
         kept = next((e for e in done.errors if e.code == "ORIGINAL_KEPT"), None)
         if kept is not None:
@@ -223,7 +228,7 @@ class OnDisk(Incoming):
         try:
             return seen(self.file.stat, rests_s=0)
         except OSError as exc:
-            raise unread(exc) from None
+            raise self.unread(exc) from None
 
     def _copy(self, scope: str, path: str, *, dry_run: bool, move: bool | None = None) -> Any:
         done = self._copied(scope, path, confirm=self.confirm, dry_run=dry_run, move=move)
@@ -253,13 +258,39 @@ class OnDisk(Incoming):
             raise said(done.errors[0]) from None
         return done
 
+    def unread(self, exc: OSError) -> HandlerError:
+        return HandlerError(
+            ErrorCategory.RESOURCE,
+            "FILE_NOT_READ",
+            f"could not read {self.given} ({type(exc).__name__})",
+            "Check that you can read it: a file another program holds open can refuse it.",
+        )
 
-def unread(exc: OSError) -> HandlerError:
+
+def changed_meanwhile() -> HandlerError:
     return HandlerError(
-        ErrorCategory.RESOURCE,
-        "FILE_NOT_READ",
-        f"could not read `file` ({type(exc).__name__})",
-        "Check that you can read it: a file another program holds open can refuse it.",
+        ErrorCategory.CONFLICT,
+        "SOURCE_CHANGED",
+        "the file changed while it was copied, so the copy was not kept",
+        "Something wrote to it meanwhile: run this again once it is finished. The file itself is "
+        "untouched.",
+    )
+
+
+def other_file(id_: str, row: LibraryRow, looked: Seen) -> HandlerError:
+    """Why a file is not the one that is missing: LIBRARY_FILE_OTHER, with both sizes."""
+    wanted, given = (f"{human_size(n)} ({n:,} B)" for n in (row.bytes, looked.bytes))
+    how = (
+        f"it holds {given}, and the missing one held {wanted}"
+        if looked.bytes != row.bytes
+        else f"both hold {given}, but not the same"
+    )
+    return WORDS.error(
+        ErrorCategory.CONFLICT,
+        "OTHER",
+        f"that is another file than the missing one: {how}",
+        "Give the file that was added. Without it, add the one you have: toft docs library-add "
+        f"FILE, and delete the one that is missing: toft docs library-delete {id_}",
     )
 
 
@@ -270,10 +301,10 @@ def unread(exc: OSError) -> HandlerError:
 class Details:
     """What the owner said of the file, checked. `title` None: the file's name."""
 
-    title: str | None
-    source: str | None
-    tags: list[str] | None
-    description: str | None
+    title: str | None = None
+    source: str | None = None
+    tags: list[str] | None = None
+    description: str | None = None
 
 
 # -- adding ----------------------------------------------------------------------------------
@@ -342,8 +373,9 @@ class Adding(LibraryChange):
             placed = incoming.store(stored)
             file = shelf.to_write(stored)
             looked = look_at(file)
-            id_, title, numbered = self.register(title, looked, details)
-            self.keep(id_, stored, incoming, looked, details)
+            id_, title, numbered = register(self.library, self.documents, title, looked, details)
+            source = details.source if details.source is not None else incoming.came_from
+            keep(self.documents, id_, stored, incoming.name, looked, source)
         report = Report(self.report(id_, title, incoming.name, looked, added=True))
         report.warnings, report.kept = [*placed.warnings, *shared], placed.kept
         if numbered and details.title is not None:
@@ -398,12 +430,9 @@ class Adding(LibraryChange):
         gone = shelf.file(row.stored) is None
         would_ask = incoming.refuse(shelf) if gone else False
         if gone and not dry_run:
-            shelf.make()
-            self.library.unsaid(row.stored.partition("/")[2])
-            with self.undone(shelf, row.stored, incoming):
-                placed = incoming.store(row.stored)
+            placed = self.give_back(shelf, incoming, row)
             shelf = Shelf(self.context)
-        looked = Seen(row.type, row.bytes, row.sha256)
+        looked = seen_of(row)
         report = Report(self.report(twin.id, twin.title, row.name, looked, added=False))
         report.kept = placed.kept
         report.warnings += placed.warnings
@@ -432,6 +461,44 @@ class Adding(LibraryChange):
         )  # fmt: skip
         return report.outcome()
 
+    # -- one whose stored file is gone ---------------------------------------------------------
+
+    def give_back(self, shelf: Shelf, incoming: Incoming, row: LibraryRow) -> Placed:
+        """Store a file where the one of `row` is missing: what is there then holds the same."""
+        shelf.make()
+        self.library.unsaid(row.stored.partition("/")[2])
+        with self.undone(shelf, row.stored, incoming, back=True):
+            placed = incoming.store(row.stored)
+            if look_at(shelf.to_write(row.stored)).sha256 != row.sha256:
+                raise changed_meanwhile()
+        return placed
+
+    def put_back(self, incoming: Incoming, ref: str, *, dry_run: bool = False) -> Outcome:
+        """Give a library file its missing file again. Only the same one: it is known by its
+        checksum, and a document would show another as if it were this one."""
+        found = self.library.to_change(ref, self.name)
+        row, shelf = found.whole, Shelf(self.context)
+        self.library.unsaid(incoming.name)
+        if shelf.file(row.stored) is not None:
+            raise WORDS.error(
+                ErrorCategory.CONFLICT,
+                "NOT_MISSING",
+                "that library file has its file",
+                f"See where: {WORDS.show} {found.id}. A newer one is a file of its own: toft "
+                "docs library-add FILE, then link the two with supersedes.",
+            )
+        looked = incoming.look()
+        if looked.sha256 != row.sha256:
+            raise other_file(found.id, row, looked)
+        would_ask = incoming.refuse(shelf)
+        placed = Placed() if dry_run else self.give_back(shelf, incoming, row)
+        report = Report(self.report(found.id, found.title, row.name, looked, added=False))
+        del report.values["added"]
+        report.warnings, report.kept = [*placed.warnings], placed.kept
+        report.values |= {"path": Shelf(self.context).shown(row.stored), "dry_run": dry_run}
+        report.values |= {"would_prompt": would_ask} if dry_run else {"moved": placed.moved}
+        return report.outcome()
+
     # -- its artifact and its row --------------------------------------------------------------
 
     def own_title(self, name: str) -> str:
@@ -457,62 +524,31 @@ class Adding(LibraryChange):
             return
         raise WORDS.exists(holder, ANOTHER)
 
-    def register(self, title: str, looked: Seen, details: Details) -> tuple[str, str, bool]:
-        """Make its artifact: its id, its title, and whether that is numbered, as another file got
-        the one it was to have since that was looked at."""
-        numbered = False
-        while True:
-            give(self.documents, title)
-            made = self.context.dispatch(
-                "artifacts.register",
-                check=False,
-                type=LIBRARY_FILE,
-                name=title,
-                kind=looked.type.kind,
-                tags=details.tags,
-                description=details.description,
-            )
-            if made.ok:
-                return str(made.report["id"]), title, numbered
-            if made.errors[0].code != "ARTIFACT_EXISTS":
-                error = made.errors[0]
-                raise of_title(HandlerError(error.category, error.code, error.message, error.hint))
-            title, numbered = self.library.free_title(title), True
-            self.library.unsaid(title)
-
-    def keep(
-        self, id_: str, stored: str, incoming: Incoming, looked: Seen, details: Details
-    ) -> None:
-        """Write its row; without one it is no library file, so its artifact goes again."""
-        row = LibraryRow(
-            id=id_,
-            stored=stored,
-            name=incoming.name,
-            media=looked.type.media,
-            bytes=looked.bytes,
-            sha256=looked.sha256,
-            source=details.source if details.source is not None else incoming.came_from,
-            added_at=stamp(clock.now()),
-        )
-        try:
-            with self.documents.to_write() as catalog:
-                catalog.add_library_file(row)
-        except BaseException:
-            self.context.dispatch("artifacts.remove", check=False, id=id_)
-            raise
-
     @contextmanager
-    def undone(self, shelf: Shelf, stored: str, incoming: Incoming) -> Iterator[None]:
+    def undone(
+        self, shelf: Shelf, stored: str, incoming: Incoming, *, back: bool = False
+    ) -> Iterator[None]:
         """What fails in the block leaves no copy in the library. A file that was moved there is
-        the only one there is: it stays, and the error says so."""
+        the only one there is: it stays, and the error says so. `back`: it is the missing one of
+        a library file, not one of its own."""
         try:
             yield
         except BaseException as exc:
-            if not incoming.only_there():
+            if not back and self.is_listed(stored):  # the doctor of another process was here
+                pass
+            elif not incoming.only_there():
                 shelf.remove(stored)
             elif isinstance(exc, HandlerError):
                 exc.hint = f"{exc.hint} The file is in the library, in no list yet: {REPAIR}"
             raise
+
+    def is_listed(self, stored: str) -> bool:
+        """Whether a library file has this stored one."""
+        catalog = self.documents.catalog()
+        if catalog is None:
+            return False
+        with catalog:
+            return bool(catalog.library_files("stored = ? AND trashed_at IS NULL", stored))
 
     @staticmethod
     def report(
@@ -530,6 +566,54 @@ class Adding(LibraryChange):
         }
 
 
+def register(
+    library: LibraryFiles, documents: Documents, title: str, looked: Seen, details: Details
+) -> tuple[str, str, bool]:
+    """Make a stored file's artifact: its id, its title, and whether that is numbered, as another
+    file got the one it was to have since that was looked at."""
+    numbered = False
+    while True:
+        give(documents, title)
+        made = library.context.dispatch(
+            "artifacts.register",
+            check=False,
+            type=LIBRARY_FILE,
+            name=title,
+            kind=looked.type.kind,
+            tags=details.tags,
+            description=details.description,
+        )
+        if made.ok:
+            return str(made.report["id"]), title, numbered
+        if made.errors[0].code != "ARTIFACT_EXISTS":
+            error = made.errors[0]
+            raise of_title(HandlerError(error.category, error.code, error.message, error.hint))
+        title, numbered = library.free_title(title), True
+        library.unsaid(title)
+
+
+def keep(
+    documents: Documents, id_: str, stored: str, name: str, looked: Seen, source: str | None
+) -> None:
+    """Write its row; without one it is no library file, so its artifact goes again."""
+    row = LibraryRow(
+        id=id_,
+        stored=stored,
+        name=name,
+        media=looked.type.media,
+        bytes=looked.bytes,
+        sha256=looked.sha256,
+        source=source,
+        added_at=stamp(clock.now()),
+    )
+    try:
+        with documents.to_write() as catalog:
+            catalog.add_library_file(row)
+    except BaseException:
+        documents.context.dispatch("artifacts.remove", check=False, id=id_)
+        raise
+
+
 class LibraryAdd(Adding):
     """Add a file to the library: a PDF, slides, a picture, any file you collect.
 
@@ -541,7 +625,22 @@ class LibraryAdd(Adding):
 
     def change(self, request: Request[LibraryAddParams]) -> Outcome:
         p = request.params
-        return self.add(OnDisk(self.context, p.file, p), p, dry_run=p.dry_run)
+        return self.add(OnDisk(self.context, p.file, p, "file"), p, dry_run=p.dry_run)
+
+
+class LibraryPutBack(Adding):
+    """Give a library file its missing file again, from a copy you have of it.
+
+    It is the same one when it holds the same, whatever it is called; another is refused.
+    docs doctor lists the library files whose file is missing."""
+
+    name = "docs.library_put_back"
+    params_cls = LibraryPutBackParams
+    history_keys = ("id", "bytes", "moved", "dry_run")
+
+    def change(self, request: Request[LibraryPutBackParams]) -> Outcome:
+        p = request.params
+        return self.put_back(OnDisk(self.context, p.path, p, "path"), p.file, dry_run=p.dry_run)
 
 
 class LibraryPut(Adding):
@@ -565,4 +664,4 @@ class LibraryPut(Adding):
         return self.add(Given(self.context, p.name, bytes(request.value)), p)
 
 
-HANDLERS = (LibraryAdd, LibraryPut)
+HANDLERS = (LibraryAdd, LibraryPutBack, LibraryPut)
