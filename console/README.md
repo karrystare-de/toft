@@ -35,6 +35,8 @@ CI builds the page again and fails when it is not what is committed.
 | `src/diff.ts` | `diffLines`: the server's diff as lines to show; `changeSaid`: `3 lines added, 1 removed`. |
 | `src/screens/queries/rows.ts` | `useRows`: the rows of a cursor that the console holds, and that it is closed when their reader goes. |
 | `src/screens/lakes/` | `trust.ts`: how far a table's rows can be trusted, of its newest version, the last write and the last check. `facts.ts`: what a list says of each table, asked a part at a time, by marks. `jobs.ts`: `useJob`, a job of a table that its page finds again; what it found is asked of the console each time. |
+| `src/lazy.ts` | `lazily`: a page that is loaded when it is first opened, with what stands there until it is, or when it can't be. The pages of the pipelines are (`src/screens/pipelines/load.ts`). |
+| `src/screens/pipelines/` | `layout.ts`: where each step stands in the diagram, and the lines between them. `words.ts`: what a run and each of its steps is said to have done. `given.ts`: the form of a pipeline's variables. `mine.ts`: `useMine`, a run that the page started, and the rows it alone has. |
 | `src/screens/search/CallBox.vue` | An operation's own form over a page. `sent`: what goes with the call and has no field; `waits`: it stays until the call ended, so a refusal shows beside what was typed; `undone`: the page's own Undo brings back what is lost, so nothing is asked first. |
 | `src/unsaved.ts` | `askBeforeLosing`: the browser asks before a reload throws away what is typed and kept only in the page. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `sayLast`: what a page says as it goes. `Failure`: why not, with its hint. |
@@ -130,6 +132,10 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    Global it says how many runs each level had; `across: NotebooksAcross` shows something else there,
    made of `shell/AcrossLevels.vue`: counts, never a name. A page with `global: true` shows itself
    there, at `/global/PATH`, without a `level`: Tenants and settings, which is of no one level.
+
+   The pages of a large screen are loaded with the first of them, so that the console's own file does
+   not grow: `src/screens/<name>/pages.ts` exports the views, `load.ts` wraps each in `lazily`, and
+   `screens.ts` takes them from there. `tests/page.ts` imports `pages.ts`, so a test needs no wait.
 
 3. Test it through the whole page: `await open('/l/acme/notebooks', { '/api/levels/acme/notebooks': … })`
    gives a page to read, `click` and `press` keys on, and what the server was asked. An error the
