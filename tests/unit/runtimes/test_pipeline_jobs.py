@@ -151,6 +151,20 @@ def linked(s: Any, table: str) -> list[str]:
     return [link["id"] for link in links if link["type"] == "produced_by"]
 
 
+def moves(s: Any, run_id: str, *tables: str) -> list[str]:
+    """What an initiative of the pipelines and `tables` says was done by the run `run_id` and all
+    that ran since: it reads that from run history, by what each run names as changed."""
+    listed = ok(s.dispatch("work.initiatives")).report["initiatives"]
+    if not listed:
+        ok(s.dispatch("work.initiative_create", name="Billing", goal="All of it is loaded."))
+    pipelines = [p["id"] for p in ok(s.dispatch("pipeline.list")).report["pipelines"]]
+    of_tables = [ok(s.dispatch("artifacts.get", id=table)).report["id"] for table in tables]
+    ok(s.dispatch("work.initiative_link", initiative="Billing", things=[*pipelines, *of_tables]))
+    shown = ok(s.dispatch("work.initiative_show", initiative="Billing")).report["moves"]
+    since = [move["what"] for move in shown if (move["run_id"] or "") >= run_id]
+    return sorted(what for what in since if what != "Made")  # the initiative itself
+
+
 def half_kept(s: Any, run_id: str) -> None:
     """The first write stands, is linked to the run and is told of; the second never was."""
     run = past(s)
@@ -162,6 +176,8 @@ def half_kept(s: Any, run_id: str) -> None:
     failed(s.dispatch("dataset.show", table="sales.orders"), "TABLE_NOT_FOUND")
     listed = ok(s.dispatch("runs.list", operation=RUN)).report["runs"]
     assert [r["run_id"] for r in listed if r["operation"] == RUN] == [run_id]
+    # its calls never came back, so main says itself what they wrote
+    assert moves(s, run_id, "sales.rates").count("sales.rates was written") == 1
 
 
 def test_its_runtime_is_made_ahead_and_follows_its_revisions(saved):
@@ -314,6 +330,44 @@ def test_a_document_that_does_not_validate_any_more_keeps_its_runtime(saved):
             ok(s.dispatch("runtimes.remove", name=name))
 
 
+def test_an_initiative_moves_by_a_run_there_as_by_one_in_main(saved):
+    """Also when the run made the table: its write had no artifact to name yet."""
+    again = [
+        {"id": "read", "op": "lake", "args": {"table": "sales.rates"}, "inputs": []},
+        {"id": "kept", "op": "write", "args": {"table": "sales.again"}, "inputs": ["read"]},
+    ]
+    with session() as s:
+        for name, its, table, runtime in (
+            ("there", STEPS[:2], "sales.rates", "pipeline-there"),
+            ("here", again, "sales.again", None),
+        ):
+            document = {**DOCUMENT, "name": name, "steps": its}
+            ok(s.dispatch("pipeline.save", document=document))
+            for _ in ("the table is new", "the table is there"):
+                run = ok(s.dispatch(RUN, name=name))
+                assert run.report.get("runtime") == runtime
+                assert moves(s, run.run_id, table) == sorted(
+                    [f"{name} ran", f"{table} was written"]
+                )
+            tried = ok(s.dispatch(RUN, name=name, dry_run=True))
+            assert moves(s, tried.run_id, table) == []
+
+
+def test_an_initiative_moves_by_a_table_that_a_stopped_run_had_written(saved, process_watch):
+    """Its calls never come back, so nothing they name is in run history: main says it itself."""
+    with session() as s:
+        ok(s.dispatch("pipeline.save", document={**DOCUMENT, "name": "first", "steps": STEPS[:2]}))
+        ok(s.dispatch(RUN, name="first"))  # the table is there, and has its artifact
+    kernel = Kernel(process_watch, RUN, **GIVEN)
+    (job,) = until(in_the_api, "the run never got to its API")
+    process_watch(job.pid)
+    with session() as s:
+        ok(s.dispatch("runs.cancel", run_id=job.run_id))
+        until(lambda: kernel.said is not None, "its kernel never ended")
+        # said once, by its kernel or by the cancel: both tell of the end
+        assert moves(s, job.run_id, "sales.rates") == ["sales.rates was written"]
+
+
 def test_a_run_goes_on_when_its_kernel_is_killed_and_the_next_session_finishes_it(
     saved, process_watch
 ):
@@ -336,6 +390,8 @@ def test_a_run_goes_on_when_its_kernel_is_killed_and_the_next_session_finishes_i
         for table in ("sales.rates", "sales.orders"):
             assert linked(s, table) == [f"run:{job.run_id}"]
             assert "artifact_id" in ok(s.dispatch("dataset.show", table=table)).report
+        wrote = ["sales.orders was written", "sales.rates was written"]
+        assert moves(s, job.run_id, "sales.rates", "sales.orders") == ["p ran", *wrote]
     assert left_in_temp() == NOTHING and jobs() == [] and kept_nowhere()
 
 

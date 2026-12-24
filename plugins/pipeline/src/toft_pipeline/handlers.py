@@ -399,19 +399,29 @@ class _Kept:
 
 
 def _linked(
-    context: HandlerContext, table: str, run_id: str, *, job: bool = False
+    context: HandlerContext, table: str, run_id: str, *, job: bool = False, unnamed: bool = False
 ) -> Sequence[Issue]:
     """Link a lake table to the run that wrote it; a warning when that can't be done. A new table of
     a `job` that left no result has no artifact yet, as main registers one from that: it gets one
-    here."""
+    here. `unnamed`: no write in run history names this table as what it changed (`_unnamed`), so
+    that is done here too, for what asks history when a table was written."""
     link = produced_by(table, run_id)
     done = context.dispatch("artifacts.link", check=False, **link)
     if job and any(error.code == "ARTIFACT_NOT_FOUND" for error in done.errors):
         done = context.dispatch("dataset.register", check=False, table=table)
         done = context.dispatch("artifacts.link", check=False, **link) if done.ok else done
+    elif unnamed and done.ok and "note" not in done.report:  # else who made the link named it
+        context.dispatch("dataset.register", check=False, table=table)
     if done.ok:
         return ()
     return (_not_linked(table, ", ".join(dict.fromkeys(error.code for error in done.errors))),)
+
+
+def _unnamed(told: Mapping[str, Any], write: Mapping[str, Any]) -> bool:
+    """Whether run history lacks what a write of a job changed. A job's calls come with its result,
+    so those of one that was stopped never do (what is told then is its progress, which has no
+    revision); and a table that the job made had no artifact yet for its write to name."""
+    return "rev" not in (told.get("report") or {}) or write.get("version") == 0
 
 
 def _not_linked(table: str, why: str) -> Issue:
@@ -471,8 +481,15 @@ class RecordRun(PipelineHandler):
                 # what is kept, not what is told: who told first may have been killed right here
                 writes = (catalog.run(p.run) or run).writes
                 tables = _tables_of(document) if writes else {}
-        wrote = dict.fromkeys((tables or {}).get(str(write.get("step"))) for write in writes)
-        warnings = [w for t in wrote if t for w in _linked(self.context, t, p.run, job=True)]
+        wrote: dict[str, bool] = {}  # each table, and whether no write in history names it
+        for write in writes:
+            if table := (tables or {}).get(str(write.get("step"))):
+                wrote[table] = wrote.get(table, False) or _unnamed(told, write)
+        warnings = [
+            warning
+            for table, unnamed in wrote.items()
+            for warning in _linked(self.context, table, p.run, job=True, unnamed=unnamed)
+        ]
         # a table without its link: a job's end is told again, as long as that is worth a try
         said = {"run": p.run, "recorded": ended, "tell_again": bool(warnings)}
         if tables is None:  # which none is worth

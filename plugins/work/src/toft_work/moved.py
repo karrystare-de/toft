@@ -46,7 +46,7 @@ _NEVER = (
 )  # fmt: skip
 _UPKEEP = (
     "rename", "undo", "undo_*", "doctor", "restore", "restore_*", "archive", "unarchive", "delete",
-    "drop", "trash", "gc", "move", "mark", "register", "sync_artifact", "annotate", "env_*",
+    "drop", "trash", "gc", "move", "mark", "sync_artifact", "annotate", "env_*",
     "initiative_link", "initiative_unlink",  # the links say it
 )  # fmt: skip
 UPKEEP: dict[str, dict[str, Any]] = {
@@ -76,6 +76,7 @@ _CHANGED = ("changed", "changed")
 _SAID = {
     "work.create": ("was added", "were added"),
     "dataset.write": _WRITTEN,
+    "dataset.register": _WRITTEN,  # by a job, whose own write could not name it
     "docs.new": _MADE,
     "docs.add": _MADE,
     "docs.daily": _MADE,

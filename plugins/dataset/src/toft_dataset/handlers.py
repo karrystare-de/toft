@@ -742,7 +742,8 @@ class RegisterTable(DatasetHandler):
     """Register a lake table that is there with no artifact, for the operation that wrote it.
 
     Main registers a job's new table once the job is over, and never does when the job was stopped
-    or its worker died. One that has an artifact keeps it."""
+    or its worker died. One that has an artifact keeps it. Its run names the table as changed, for
+    a write that run history does not have, or that had no artifact to name."""
 
     name = "dataset.register"
     params_cls = TableParams

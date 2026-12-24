@@ -6806,6 +6806,10 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
     link: `dataset.register(table)` (hidden, for a module) gives it one first. It links what the
     run index keeps of the run's writes, so whoever is told of the end next makes the links that a
     main killed right there did not.
+  - **What it wrote is in run history too, as by a run in main** (an initiative moves by it). A
+    job's calls come back with its result, so a stopped one's never do, and the write that makes a
+    table has no artifact to name yet: for those, `pipeline.record_run` runs `dataset.register`,
+    whose own run names the table *(ticket 92)*.
   - **What is lost:** a worker that is killed between a commit and the next line of its progress.
     The table has the version then, and its history the write's own id; the run index does not.
   - **Which runtime:** the pipeline's own, or the one its document names (below; ticket 92).
