@@ -373,11 +373,14 @@ describe('the presets', () => {
   })
   it('with a value that is taken no longer show it, and what is wrong with it, before a run', async () => {
     const wrong = [{ field: 'kind', message: 'This is not one of its choices', hint: 'Pick one: folder, lake.' }]
-    const form = { ...whole, saved_at, values: { ...whole.values, kind: 'attic' }, wrong }
-    const page = await open('/l/acme/presets/say-why', { ...PRESETS, [`${own}/run`]: form })
+    const fields = [...whole.fields].reverse() // `kind` is the last
+    const form = { ...whole, saved_at, fields, values: { ...whole.values, under: 'raw', kind: 'attic' }, wrong }
+    const page = await open('/l/acme/presets', { ...PRESETS, [`${own}/run`]: form })
+    await page.click(page.link('say-why'))
     const kind = page.the('.param', '--kind').querySelector('select') as HTMLSelectElement
     expect(kind.selectedOptions[0]?.textContent).toBe('attic (taken no longer)')
     expect(page.the('.param .problem', '').textContent).toContain('Pick one: folder, lake.')
+    expect(document.activeElement).toBe(kind)
     await page.press('Ctrl+Enter')
     expect(sent(page, '/run').map(({ params }) => params)).toEqual([{}]) // the server refuses it on its field
     await page.fill('kind', 'lake')

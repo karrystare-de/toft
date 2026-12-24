@@ -331,6 +331,10 @@ describe('an operation’s page', () => {
     expect(input(page, 'SCOPE')).toBeTruthy()
     expect(document.activeElement?.textContent).toBe('storage')
   })
+  it('has the focus where the browser puts it, when the browser loaded it', async () => {
+    await show('storage.create')
+    expect(document.activeElement).toBe(document.body)
+  })
   it('has its own presets and its own last runs beside the form', async () => {
     const [folders] = REAL.tools.presets.presets
     const presets = [{ ...folders, operation: 'storage.create' }, { ...folders, id: 'x', name: 'other', operation: 'storage.create_all' }]

@@ -100,9 +100,9 @@ async function show(found: Problem[], later = false): Promise<void> {
 }
 if (props.found?.length) void show(props.found)
 else if (made.value?.wrong?.length && !asLeft.value) void show(made.value.wrong, true)
-onMounted(() => { // a dialog does it by itself
+onMounted(() => { // a dialog that opens with the form takes the focus after this
   const find = (among: string) => box.value?.querySelector<HTMLElement>(`${among} :is(input, textarea, select)`)
-  if (!props.inBox) focusFrom(find('.param.wrong') ?? find('.param'))
+  focusFrom(find('.param.wrong') ?? find('.param'))
 })
 /** A change of the form takes a question back: what is confirmed is what the form shows. */
 function changed(field: Field): void {
@@ -229,8 +229,8 @@ const { failure: lost } = usePoll<Started | null>({
         :model-value="values[field.name] ?? nothing(field)" :again="again[field.name] ?? ''" @update:model-value="set(field, $event)" @update:again="setAgain(field, $event)"
       />
       <template v-if="others.length">
-        <div><KeyButton v-if="first.length" keys="Alt+O" small :on="more" @press="more = !more">Options ({{ others.length }})</KeyButton>
-          <span v-if="held.length && !more && first.length" class="held small"> {{ visible(held.join(' · ')) }}</span></div>
+        <div class="row"><KeyButton v-if="first.length" keys="Alt+O" small :on="more" @press="more = !more">Options ({{ others.length }})</KeyButton>
+          <span v-if="held.length && !more && first.length" class="held small">{{ visible(held.join(' · ')) }}</span></div>
         <template v-if="more || !first.length">
           <FormField
             v-for="field in others" :key="field.name" :level="level" :operation="operation" :field="field" :problem="problemOf(field)" :given="open"

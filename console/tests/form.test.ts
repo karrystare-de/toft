@@ -363,7 +363,11 @@ it('that is too large is not sent, and says what to do', async () => {
   expect(said).toContain('s.storage.create(')
   expect(said).not.toContain('Start it again')
   expect(page.of('/start', 'POST')).toEqual([])
-  for (const key of ['Alt+G', 'Alt+S']) await page.press(key)
+  for (const key of ['Alt+G', 'Alt+S']) {
+    await page.press(key)
+    expect(page.the('.notice', '').textContent).toContain('s.storage.create(')
+    await page.press('Escape')
+  }
   expect(page.of('/command', 'POST')).toEqual([])
   await page.fill('purpose', large.slice(1000))
   await page.press('Ctrl+Enter')

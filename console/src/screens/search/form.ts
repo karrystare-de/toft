@@ -125,11 +125,10 @@ export function changes(form: Made, values: Values): Record<string, unknown> {
 const MOST = 1024 * 1024
 /** Send what a form of `operation` holds; FORM_TOO_LARGE, before it is sent, for more than the server takes. */
 export async function postForm<T>(operation: string, path: string, body: object): Promise<T> {
-  const size = new TextEncoder().encode(JSON.stringify(body)).length
-  if (size <= MOST) return post<T>(path, body)
+  if (new TextEncoder().encode(JSON.stringify(body)).length <= MOST) return post<T>(path, body)
   throw new Failure({
-    code: 'FORM_TOO_LARGE', message: `the form holds ${humanSize(size)}, and a page may send ${humanSize(MOST)} at most: nothing was sent`,
-    hint: `Make the call in a notebook or a script, which take any size: s.${operation}(...). Or put the data in a file, if the operation reads one.`,
+    code: 'FORM_TOO_LARGE', message: `the form holds more than the ${humanSize(MOST)} that a page may send, so nothing was sent`,
+    hint: `Make the call in a notebook or a script: s.${operation}(...). Or put the data in a file, if the operation reads one.`,
   })
 }
 
