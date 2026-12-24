@@ -2,11 +2,13 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type { Router } from 'vue-router'
 import { failureOf, inLevel, post } from '../../api'
+import { copyText } from '../../copy'
 import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
 import type { Started } from '../search/form'
 import { follow } from '../search/started'
-import type { Saved } from './shapes'
+import { watchOver } from '../storage/backups'
+import type { Command, Saved } from './shapes'
 
 /** `01K0ABCDEF…`: the start of a run's id, which stands for it. */
 export const shortId = (id: string): string => (id.length > 10 ? `${id.slice(0, 10)}…` : id)
@@ -42,6 +44,7 @@ export const wasStarted = (level: string, runId: string): boolean => asking.dele
 /** Say which run a call that was started became, as soon as history has it, or why it became
  * none. Nobody waits for it: it goes on when the reader leaves the page. */
 export async function sayRun(level: string, startedId: string, operation: string, router: Router, dry: boolean): Promise<void> {
+  if (!dry) void watchOver(level, operation, startedId)
   let now: Started
   try {
     now = await follow(level, startedId, ({ ended, run_id: run }) => ended || run)
@@ -52,7 +55,8 @@ export async function sayRun(level: string, startedId: string, operation: string
   const act = run ? { label: 'Open', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
   const [error] = now.errors ?? []
   if (now.ended && error) return tellFailure({ ...error, message: `The re-run of ${operation} failed: ${error.message}` }, act)
-  if (run) return tell(`Re-run of ${operation} started as run ${shortId(run)} (runs.rerun).`, { act, hint: besides(now, dry) })
+  const went = now.ended ? 'ended' : 'started' // the run of a restore is known only then
+  if (run) return tell(`Re-run of ${operation} ${went} as run ${shortId(run)} (runs.rerun).`, { act, hint: besides(now, dry) })
   tell(`Re-run of ${operation} ended (runs.rerun).`, { hint: besides(now, dry) })
 }
 const TOLD = ['PARAMS_ADDED', 'PARAM_AS_TEXT']
@@ -63,8 +67,10 @@ const besides = ({ warnings }: Started, dry: boolean): string | null => [
   ...warnings.filter(({ code }) => TOLD.includes(code)).map(({ message }) => message),
 ].join(' ') || null
 
-/** Say that a preset was saved, with an Undo that archives it. */
-export function saidSaved(level: string, { name, id }: Saved, then: () => unknown = () => undefined): void {
+/** Say that a preset was saved, with an Undo that archives it: not of one that took the place of
+ * another call, which would be back no more. */
+export function saidSaved(level: string, { name, id, replaced }: Saved, then: () => unknown = () => undefined): void {
+  if (replaced) return changed(`Replaced the preset ${name} (runs.preset_save).`)
   changed(`Saved the preset ${name} (runs.preset_save).`,
     () => post(inLevel(level, 'artifacts', id, 'status'), { status: 'archived' }).finally(then))
 }
@@ -74,4 +80,15 @@ export function nameFor(operation: string, about: string | null): string {
   const on = about && /^[\w.:/-]{1,40}$/.test(about) ? `_${about}` : ''
   const plain = `${operation}${on}`.toLowerCase().replace(/[^a-z0-9]+/g, '_')
   return plain.replace(/^_+|_+$/g, '').slice(0, 60)
+}
+
+const COMMAND_SHOWN = 300 // characters of a command in the notice
+/** Put a call's command on the clipboard, and say what is left to type in it. */
+export async function copyCommand({ command, lacks, folder }: Command): Promise<void> {
+  await copyText(command, 'the command', `Here it is, to select: ${command}`)
+  const said = command.length > COMMAND_SHOWN ? `${command.slice(0, COMMAND_SHOWN)}…` : command
+  tell(`Copied: ${said}`, { hint: [
+    `Paste it in bash or PowerShell${folder ? ', in the folder you started the console in' : ''}.`,
+    ...(lacks.length ? [`Type what run history never kept in the place of ${lacks.map((name) => `<${name.replace(/_/g, '-')}>`).join(', ')}.`] : []),
+  ].join(' ') })
 }

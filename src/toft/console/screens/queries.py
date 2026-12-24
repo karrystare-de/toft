@@ -16,6 +16,7 @@ from toft.console.levels import problem_shown
 from toft.console.screens.base import MOST, Action, Asked, Report, Route, limit_of
 from toft.console.screens.commands import ONCE_MAX, begun
 from toft.console.screens.fields import invalid
+from toft.console.screens.production import PRODUCTION, weighed
 from toft.core.personal import PREFIX
 
 REVISIONS = 200  # revisions a query's page lists
@@ -23,7 +24,6 @@ SQL_MAX = 1_000_000  # bytes of UTF-8 a query holds (`QueriesConfig`)
 # JSON writes a control character, one byte of the text, in six; and there is more than the text
 BODY = 6 * SQL_MAX + 256 * 1024
 SIZES = (50, 200, 500)  # rows at a time
-PRODUCTION = "prod"  # the environment whose profiles are asked about first
 FETCHES = ("query.fetch_many", "query.fetch_one", "query.fetch_all")
 
 
@@ -160,11 +160,6 @@ def rows(asked: Action) -> Report:
     values, problems = _values(given.get("binds"))
     if problems:
         return begun(problems=problems)
-    environment = _environment(asked, profile)
-    if environment == PRODUCTION:
-        asks = [f"This reads production: `{profile}` is a profile of {PRODUCTION}."]
-        if given.get("confirmed") != asks:
-            return begun(asks=asks)
     params: Report = {"profile": profile, "binds": values, "size": size}
     if "sql" in given:
         operation = "db.fetch_many"
@@ -172,14 +167,11 @@ def rows(asked: Action) -> Report:
     else:
         operation = "query.fetch_many"
         params |= {"name": name, "rev": given.get("rev")}
-    return begun(started=asked.open(operation, params, once, environment))
-
-
-def _environment(asked: Asked, profile: str) -> str | None:
-    """The environment `profile` is for, whose session it is used in; None for one that any
-    session may use, and for one that is gone, which the call itself refuses."""
-    listed = asked.read("vault.list")["profiles"]
-    return next((row["environment"] for row in listed if row["name"] == profile), None)
+    info = next(info for info in asked.operations() if info.name == operation)
+    call = weighed(asked, info, params, "reads")
+    if (asks := call.asks([])) and given.get("confirmed") != asks:
+        return begun(asks=asks)
+    return begun(started=asked.open(operation, call.params, once, call.environment))
 
 
 def _values(given: Any) -> tuple[dict[str, Any], list[Report]]:

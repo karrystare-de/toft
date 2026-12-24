@@ -23,6 +23,7 @@ const form = shallowRef<Made | null>(null)
 const found = shallowRef<Problem[]>([])
 const inForm = shallowRef(false)
 const asks = shallowRef<string[] | null>(null)
+const more = shallowRef(false) // it was said yes to once, and is asked again
 
 onMounted(async () => {
   try {
@@ -41,7 +42,10 @@ async function start(confirmed?: string[]): Promise<void> {
     found.value = begun.problems
     if (begun.problems.length) inForm.value = true
     else if (begun.started) started(begun.started)
-    else asks.value = begun.asks
+    else {
+      more.value = !!confirmed
+      asks.value = begun.asks
+    }
   } catch (error) {
     refused(error)
   }
@@ -59,7 +63,7 @@ function started(id: string): void {
 </script>
 
 <template>
-  <ConfirmBox v-if="form && asks" over danger :title="`Run ${visible(form.name)} again?`" keep="Don’t run it" act="Run it" @keep="emit('done')" @act="start(asks)">
+  <ConfirmBox v-if="form && asks" over danger :title="`Run ${visible(form.name)} again?`" keep="Don’t run it" :act="more ? 'Yes, run it' : 'Run it'" :act-keys="more ? 'Alt+Y' : 'Enter'" @keep="emit('done')" @act="start(asks)">
     <span v-for="sentence in asks" :key="sentence">{{ visible(sentence) }}</span>
     <ValueTable v-if="Object.keys(form.values).length" :values="form.values" />
   </ConfirmBox>

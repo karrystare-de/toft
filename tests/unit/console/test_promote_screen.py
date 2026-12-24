@@ -151,6 +151,30 @@ def test_a_page_that_goes_takes_the_answer_with_it(browser, wrote):
         assert "Order rules" not in held(browser)
 
 
+def test_one_that_a_form_started_leaves_no_text_here_either(browser, wrote):
+    """Tools lists the same operation: its answer is given once, or goes as the browser's page
+    does."""
+    params = {"items": [wrote["Order rules"]], "texts": "yes"}
+    by = time.monotonic() + START_S
+    for left in (False, True):
+        body = {"params": params, "once": f"form {left}"}
+        begun = said(browser.post(f"{ACME}/commands/tenant.promote/start", body))
+        at = f"{ACME}/started/{begun['started']}"
+        if left:
+            said(browser.post(f"{at}/left", {}))
+        else:
+            while not (call := said(browser.get(at)))["ended"]:
+                assert time.monotonic() < by
+                time.sleep(0.02)
+            assert "How they are kept" in str(call["report"]["copies"])
+            assert call["run_id"] and call["status"] == "success"
+        refused(browser.get(at), 404, "STARTED_NOT_FOUND")
+        while len([one for one in runs("acme") if one["finished_at"] and scanned(one)]) <= left:
+            assert time.monotonic() < by
+            time.sleep(0.02)
+        assert "Order rules" not in held(browser)
+
+
 def scanned(run: dict[str, Any]) -> bool:
     return run["operation"] == "tenant.promote"
 

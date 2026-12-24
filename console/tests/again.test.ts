@@ -39,6 +39,24 @@ describe('a run again', () => {
     expect(page.the('section.card', 'Summary').textContent).toContain('re-run of')
     expect(page.link(`${REAL.reran.rerun_of?.slice(0, 10)}…`).getAttribute('href')).toBe(`/l/acme/runs/${REAL.reran.rerun_of}`)
   })
+  it('of a restore is what the pages of its level wait for, until it has ended', async () => {
+    let now: object = { run_id: null, progress: { done: 1024, total: 4096 } }
+    const page = await show({ [`${AT}/rerun`]: { ...whole, name: 'backup.restore' }, [`${LEVEL}/started/S1`]: () => ({ ...STARTED, ...now }) })
+    await page.press('Alt+R')
+    await later(500)
+    expect(page.the('.note', '').textContent).toMatch(/Restoring acme: 1\.0 KiB of 4\.0 KiB \(25%\).*The pages of acme wait/)
+    now = { ended: true, status: 'success', errors: [] }
+    await later(2000)
+    expect(page.all('.note')).toEqual([])
+    expect(notice(page)).toMatch(/Re-run of backup\.restore ended as run .* \(runs\.rerun\)\./)
+  })
+  it('of a restore is waited for no longer once the console does not know it any more', async () => {
+    const page = await show({ [`${AT}/rerun`]: { ...whole, name: 'backup.restore' }, [`${LEVEL}/started/S1`]: refused(404, 'STARTED_NOT_FOUND', 'it is gone', 'Look in Runs.') })
+    await page.press('Alt+R')
+    await later(500)
+    expect(page.all('.note')).toEqual([])
+    expect(notice(page)).toContain('it is gone')
+  })
   it('is one call for two quick clicks, and for a second press while it starts', async () => {
     const page = await show()
     const button = page.button('Re-run')
@@ -106,6 +124,26 @@ describe('a run again', () => {
     await page.press('Enter')
     expect(sent(page).map(({ confirmed }) => confirmed)).toEqual([undefined, undefined, ['It is deleted.']])
     expect(sent(page)[1]?.once).toBe(sent(page)[2]?.once)
+  })
+  it('asks twice where the server does, and two Enters answer one question only', async () => {
+    const once = ['It is deleted.']
+    const twice = [...once, 'toft asks twice before this one.']
+    const page = await show({
+      [`POST ${AT}/rerun`]: ({ body }: Asked) => {
+        const said = (body as Sent).confirmed?.length ?? 0
+        return said === 2 ? BEGUN : { ...BEGUN, asks: said ? twice : once, started: null }
+      },
+    })
+    await page.press('Alt+R')
+    await later(600)
+    await page.press('Enter')
+    await later(600)
+    await page.press('Enter')
+    expect(sent(page).map(({ confirmed }) => confirmed)).toEqual([undefined, once])
+    expect(page.the('dialog[open]', 'toft asks twice').textContent).toContain('Yes, run it')
+    await page.press('Alt+Y')
+    expect(sent(page).at(-1)?.confirmed).toEqual(twice)
+    expect(inBox(page)).toEqual([])
   })
   it('takes a yes back when a value is changed after it was asked', async () => {
     const answer = ({ body }: Asked) => ((body as Sent).confirmed ? BEGUN : { ...BEGUN, asks: ['It is deleted.'], started: null })
@@ -248,7 +286,7 @@ describe('a preset of a run', () => {
   it('is saved under a name that is there already, and undone', async () => {
     const page = await show({ [`POST ${LEVEL}/presets`]: SAVED, [`POST ${LEVEL}/artifacts/P1/status`]: {} })
     await page.press('Alt+P')
-    const name = page.the('dialog input', '') as HTMLInputElement
+    const [name] = page.all<HTMLInputElement>('dialog input') as [HTMLInputElement]
     expect(document.activeElement).toBe(name)
     expect(name.value).toMatch(/^storage_create_[a-z0-9_]+$/)
     expect(page.the('dialog', 'Save as preset').textContent).toContain('storage.create')
@@ -340,16 +378,37 @@ describe('the presets', () => {
   it('of a dry run say so, and can be made a real run', async () => {
     const dry = { name: 'dry_run', kind: 'flag', asked: false, secret: false, required: false, default: null, help: 'Only say it.', choices: null }
     const field = { ...whole.fields[0], ...dry }
-    const form = { ...whole, saved_at, dry_run: true, fields: [...whole.fields.filter(({ name }) => name !== 'dry_run'), field], values: { ...whole.values, dry_run: 'yes' } }
+    const form = { ...whole, name: 'backup.restore', saved_at, dry_run: true, fields: [...whole.fields.filter(({ name }) => name !== 'dry_run'), field], values: { ...whole.values, dry_run: 'yes' } }
     const page = await open('/l/acme/presets/say-why', { ...PRESETS, [`${own}/run`]: form })
     expect(page.text).toContain('Kept as a dry run')
     expect(page.all('.run-form button').map(({ textContent }) => textContent)).not.toContain('Dry runAlt+I')
+    page.answers[`${LEVEL}/started/S1`] = { ...STARTED, run_id: null }
     await page.press('Ctrl+Enter')
+    expect(page.all('.note')).toEqual([]) // it restores nothing
+    page.answers[`${LEVEL}/started/S1`] = REAL.ended.table
     await later(1500)
     await page.click(page.the('.param', 'dry_run').querySelector('input') as HTMLElement)
     expect(page.text).not.toContain('Kept as a dry run')
+    page.answers[`${LEVEL}/started/S1`] = { ...STARTED, run_id: null }
     await page.press('Ctrl+Enter')
     expect(sent(page, '/run').map(({ params }) => params)).toEqual([{}, { dry_run: null }])
+    expect(page.the('.note', '').textContent).toContain('Restoring acme')
+  })
+  it('with a value that is taken no longer show it, and what is wrong with it, before a run', async () => {
+    const wrong = [{ field: 'kind', message: 'This is not one of its choices', hint: 'Pick one: folder, lake.' }]
+    const fields = [...whole.fields].reverse() // `kind` is the last
+    const form = { ...whole, saved_at, fields, values: { ...whole.values, under: 'raw', kind: 'attic' }, wrong }
+    const page = await open('/l/acme/presets', { ...PRESETS, [`${own}/run`]: form })
+    await page.click(page.link('say-why'))
+    const kind = page.the('.param', '--kind').querySelector('select') as HTMLSelectElement
+    expect(kind.selectedOptions[0]?.textContent).toBe('attic (taken no longer)')
+    expect(page.the('.param .problem', '').textContent).toContain('Pick one: folder, lake.')
+    expect(document.activeElement).toBe(kind)
+    await page.press('Ctrl+Enter')
+    expect(sent(page, '/run').map(({ params }) => params)).toEqual([{}]) // the server refuses it on its field
+    await page.fill('kind', 'lake')
+    expect(page.all('.param .problem')).toEqual([])
+    expect([...kind.options].map(({ textContent }) => textContent)).not.toContain('attic (taken no longer)')
   })
   it('of personal are copied into the tenant to run there', async () => {
     const page = await open('/l/acme/presets/personal%3Afolders', {

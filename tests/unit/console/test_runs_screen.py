@@ -214,6 +214,15 @@ def test_no_answer_holds_a_secret(acme, real):
     assert secret not in real.post(f"{ACME}sessions/{secret}/finish").text
 
 
+def test_the_runs_of_one_operation_are_not_those_of_a_name_that_begins_so(acme, real):
+    acme.dispatch("storage.list").raise_for_error()
+    found = {
+        asked: real.get(f"{ACME}runs?operation={asked}&all=true").json()["runs"]
+        for asked in ("storage.li", "storage.li&exact=true", "storage.list&exact=true")
+    }
+    assert [len(runs) for runs in found.values()] == [1, 0, 1]
+
+
 def test_one_level_never_shows_anothers_run(acme, real):
     acme.dispatch("artifacts.find", text="acme only").raise_for_error()
     (run_id,) = run_ids(acme)[:1]

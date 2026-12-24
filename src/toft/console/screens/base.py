@@ -9,7 +9,7 @@ request does not wait for."""
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -24,6 +24,7 @@ from toft.console.starts import Started, Starts
 from toft.contracts import ExecutionResult, Issue
 from toft.core.params import FieldInfo
 from toft.dispatch import OperationInfo
+from toft.session import resolve_shortcuts, shortcuts_of
 
 type Report = dict[str, Any]
 
@@ -68,6 +69,11 @@ class Asked:
         """The report of a read, recorded as no run; its error raised, with its hint, for the
         page to show. Text is read as the CLI reads it."""
         return self._report(self._session.read(operation, from_cli=True, **params))
+
+    def meant(self, info: OperationInfo, params: Mapping[str, Any]) -> dict[str, Any]:
+        """The params of a call of `info`, each shortcut word (`@last`) as the name it stands for
+        now, as the session itself would find it."""
+        return resolve_shortcuts(info, params, self._session.read, shortcuts_of(modules.MODULES))
 
     def personal(self, operation: str, /, **params: Any) -> Report:
         """The report of a read of personal, as the level reaches it."""
@@ -160,17 +166,24 @@ class Action(Asked):
         return self._report(result)
 
     def start(
-        self, operation: str, params: Mapping[str, Any], once: str, *, alone: bool = False
+        self,
+        operation: str,
+        params: Mapping[str, Any],
+        once: str,
+        environment: str | None = None,
+        *,
+        alone: bool = False,
     ) -> Started:
-        """Start a recorded run and wait for nothing: `started` says how it went. The same
-        `once` again starts nothing more. `alone`: it must have the level to itself
-        (`OperationInfo.needs_level_alone`), so nothing of the console's stays in its way."""
-        own = None
-        if alone:
-            own = self._place.worker()
-            self._place.sizes.give_way(self.level)
-        held = self._place.held if alone else nullcontext
-        return self._place.starts.start(self.level, operation, params, once, own, held)
+        """Start a recorded run, in `environment` when it needs one, and wait for nothing:
+        `started` says how it went. The same `once` again starts nothing more. `alone`: it must
+        have the level to itself (`OperationInfo.needs_level_alone`), so nothing of the console's
+        stays in its way, and it is made in the level's own session."""
+        starts = self._place.starts
+        if not alone:
+            return starts.start(self.level, operation, params, once, environment)
+        own = self._place.worker()
+        self._place.sizes.give_way(self.level)
+        return starts.start(self.level, operation, params, once, own=own, held=self._place.held)
 
     def open(
         self, operation: str, params: Mapping[str, Any], once: str, environment: str | None

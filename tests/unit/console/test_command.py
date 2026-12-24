@@ -185,6 +185,18 @@ def test_the_tenant_and_the_environment_named_are_the_ones_it_opens_at(visit):
     assert visit("--tenant", "beta", "--environment", "dev", ask=ask).got == [("beta", "dev")]
 
 
+def test_an_environment_told_by_the_variable_is_in_a_copied_command_too(visit, monkeypatch):
+    """A command is pasted in another terminal, which may have no TOFT_ENVIRONMENT."""
+    monkeypatch.setenv("TOFT_ENVIRONMENT", "prod")
+
+    def ask(browser: Browser) -> object:
+        path = "/api/levels/acme/commands/storage.list/command"
+        return browser.post(path, {"params": {}}).json()["command"]
+
+    (command,) = visit(ask=ask).got
+    assert "--environment prod" in str(command)
+
+
 def test_a_tenant_that_is_not_there_is_refused_before_anything_starts(monkeypatch, capsys):
     monkeypatch.setattr(webbrowser, "open", pytest.fail)
     assert main(["--tenant", "acne", "console"]) != 0

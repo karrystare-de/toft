@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from toft.contracts import Status
+from toft.core import ids
 from toft.core.paths import home_hidden
 from toft.storage import copying
 
@@ -293,6 +294,7 @@ def test_an_original_is_read_again_only_when_its_time_can_t_tell(
     old. One at rest is read once."""
     real, clock, read = copying.sha256_of, time.time_ns, []
     if os.name != "nt":  # there, when a file changed last can't be set: so the clock is
+        monkeypatch.setattr(ids, "_last", ids._last)  # the next test's ids are of the real time
         monkeypatch.setattr(time, "time_ns", lambda: clock() + age_s * 1_000_000_000)
     else:
         then = clock() - age_s * 1_000_000_000

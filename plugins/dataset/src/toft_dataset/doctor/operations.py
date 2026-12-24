@@ -38,6 +38,7 @@ class Doctor(DatasetHandler):
 
     name = "dataset.doctor"
     params_cls = DoctorParams
+    changes_with = ("--repair",)
     # no history_keys: the report names lakes and tables; history keeps the params, the
     # findings (warnings) and the counts (metrics)
     tables = {

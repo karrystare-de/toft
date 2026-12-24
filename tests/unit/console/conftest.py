@@ -63,13 +63,14 @@ def failed(operation: str, code: str, category: ErrorCategory, message="no", hin
     return result(operation, status=Status.FAILED, errors=(error,))
 
 
-# what a level with no runs and no other session answers
+# what a level with no runs, no profile and no other session answers
 NOTHING: Mapping[str, Answer] = {
     "runs.list": {"runs": []},
     "runs.counts": {"counts": [{"filter": "total", "value": None, "runs": 0}]},
     "sessions.list": {"sessions": []},
     "storage.list": {"scopes": []},
     "storage.trash_list": {"trash": []},
+    "vault.list": {"profiles": []},
 }
 
 

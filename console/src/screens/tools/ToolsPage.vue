@@ -1,0 +1,163 @@
+<script setup lang="ts">
+// Screen 26: everything toft can do, the presets to run, and what ran lately. A module, a subject
+// or a word opens a table of what is found; an operation's form is a page of its own.
+import { computed, shallowRef, useTemplateRef, watch } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
+import ChoiceRow, { type Choice } from '../../components/ChoiceRow.vue'
+import EmptyState from '../../components/EmptyState.vue'
+import KeyButton from '../../components/KeyButton.vue'
+import KeyHint from '../../components/KeyHint.vue'
+import MarkedText from '../../components/MarkedText.vue'
+import ShapeIcon from '../../components/ShapeIcon.vue'
+import { useFilters } from '../../filters'
+import { followLost } from '../../focus'
+import { useKey } from '../../keys'
+import { labelOf, notActive, pageIn, withQuery } from '../../levels'
+import { marked, wordsOf } from '../../marks'
+import { visible } from '../../text'
+import { useKept } from '../../visits'
+import { PLACES, safetyOf } from '../search/form'
+import SafetyPill from '../search/SafetyPill.vue'
+import { ABOUT, ALONE, grouped, groupOf, labelOfGroup, screenFor } from './groups'
+import PresetCards from './PresetCards.vue'
+import { DOES_IT, isAlone, isKit, matching, shortOf, type Tool, useTools } from './tools'
+import UsedLately from './UsedLately.vue'
+
+const props = defineProps<{ level: string }>()
+const router = useRouter()
+const name = computed(() => visible(labelOf(props.level)))
+const { tools, failure } = useTools(() => props.level)
+
+const { filters, pick, one, typing } = useFilters(['of', 'about', 'does'], ['text'])
+const [about, does] = [one('about'), one('does')]
+const text = typing('text')
+const textBox = useTemplateRef('textBox')
+useKey(() => 'Alt+Q', () => textBox.value?.focus())
+const words = computed(() => wordsOf(text.value))
+const front = computed(() => !words.value.length && !filters.value.of && !filters.value.about)
+function clear(): void {
+  text.value = ''
+  void pick({ of: '', about: '', text: '' })
+  textBox.value?.focus({ preventScroll: true }) // the button that did it is gone
+}
+
+const all = computed(() => tools.value ?? [])
+const kits = computed(() => all.value.filter(isKit).length)
+const allowed = computed(() => all.value.filter(DOES_IT[filters.value.does] ?? (() => true)))
+const SAFETY = computed((): Choice[] => [
+  { value: '', label: 'All', count: all.value.length },
+  { value: 'reads', label: 'Keep your data', count: all.value.filter((tool) => DOES_IT.reads?.(tool)).length },
+  { value: 'changes', label: 'Change things', count: all.value.filter((tool) => DOES_IT.changes?.(tool)).length },
+])
+const FEW = 36 // kits without a form that the list names; the rest are a press away
+const groups = computed(() => grouped(allowed.value).map((group) => ({ ...group, named: group.id === ALONE ? group.tools.slice(0, FEW) : group.tools })))
+
+const hits = computed(() => matching(allowed.value.filter((tool) => !filters.value.of || groupOf(tool) === filters.value.of), words.value))
+const isAbout = (tool: Tool, subject: string) => !!tool.kit?.tags.includes(subject)
+const rows = computed(() => (filters.value.about ? hits.value.filter((tool) => isAbout(tool, filters.value.about)) : hits.value))
+const SUBJECTS = 14
+const subjects = computed((): Choice[] => {
+  const by = new Map<string, number>()
+  for (const { kit } of hits.value) for (const tag of kit?.tags ?? []) by.set(tag, (by.get(tag) ?? 0) + 1)
+  const most = [...by].filter(([tag]) => tag !== 'utility').sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, SUBJECTS)
+  const picked = filters.value.about
+  if (picked && !most.some(([tag]) => tag === picked)) most.push([picked, by.get(picked) ?? 0])
+  return most.length ? [{ value: '', label: 'All', count: hits.value.length }, ...most.map(([value, count]) => ({ value, label: value, count }))] : []
+})
+const PAGE = 60
+const most = shallowRef(PAGE)
+useKept('most', most)
+watch([text, filters], () => { most.value = PAGE })
+const table = useTemplateRef('table')
+followLost(most, () => table.value?.querySelectorAll<HTMLElement>('tbody a')[most.value - PAGE]) // the button goes with the last rows
+const title = computed(() => {
+  if (words.value.length) return `${rows.value.length} ${rows.value.length === 1 ? 'match' : 'matches'}`
+  return filters.value.of ? visible(labelOfGroup(filters.value.of)) : 'All kits'
+})
+const said = computed(() => {
+  const within = filters.value.of ? ` in ${visible(labelOfGroup(filters.value.of))}` : ''
+  if (words.value.length) return `for “${visible(text.value.trim())}”${within}${rows.value.length ? '. Enter opens the first.' : '.'}`
+  return [rows.value.length, ABOUT[filters.value.of]?.about].filter((part) => part !== undefined).join(' · ')
+})
+const screen = computed(() => screenFor(filters.value.of))
+const to = (tool: Tool) => pageIn(props.level, 'commands', tool.name)
+async function openFirst(): Promise<void> {
+  const [first] = rows.value
+  if (!words.value.length || !first) return
+  await pick({ text: text.value.trim() }, filters.value.text ? 'replace' : 'push') // for Back, however soon Enter came
+  await router.push(to(first))
+}
+const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: id, ...(filters.value.does ? { does: filters.value.does } : {}) })
+</script>
+
+<template>
+  <section class="page">
+    <div>
+      <h1>Tools</h1>
+      <div v-if="tools" class="muted">{{ all.length - kits }} operations and {{ kits }} kits. Each run is recorded in {{ name }}.</div>
+    </div>
+    <p v-if="notActive(level)" class="none">{{ notActive(level) }}. What only reads runs all the same.</p>
+    <div class="row">
+      <label class="field tool-search">
+        <ShapeIcon shape="search" />
+        <input
+          ref="textBox" v-model="text" type="search" aria-label="Find an operation or a kit" maxlength="200" autocomplete="one-time-code" form="nowhere" spellcheck="false" placeholder="Find: csv, duplicates, kafka…"
+          @keydown.enter="openFirst"
+        >
+        <KeyHint keys="Alt+Q" />
+      </label>
+      <ChoiceRow v-if="tools" v-model="does" name="Safety" keys="Alt+W" :choices="SAFETY" chips />
+    </div>
+    <template v-if="front">
+      <PresetCards :level="level" />
+      <UsedLately v-if="tools" :level="level" :tools="tools" />
+      <template v-if="tools">
+        <div class="row">
+          <h2>Everything toft can do</h2>
+          <span class="muted small"><span class="safety changes" /> changes things, <span class="safety twice" /> asks twice, no dot: keeps your data as it is</span>
+        </div>
+        <div class="card tool-groups">
+          <section v-for="group in groups" :key="group.id" :aria-label="visible(group.label)">
+            <div>
+              <RouterLink class="strong" :to="moduleAt(group.id)">{{ visible(group.label) }} <span class="count">{{ group.tools.length }}</span></RouterLink>
+              <div class="muted small">{{ group.about }}</div>
+            </div>
+            <ul>
+              <li v-for="tool in group.named" :key="tool.name">
+                <RouterLink class="mono" :to="to(tool)" :title="visible(tool.help)">{{ visible(shortOf(tool)) }}</RouterLink>
+                <span v-if="!isAlone(tool) && safetyOf(tool).mark" class="safety" :class="safetyOf(tool).mark" :title="safetyOf(tool).said"><span class="hidden">{{ safetyOf(tool).said }}</span></span>
+              </li>
+              <li v-if="group.tools.length > group.named.length"><RouterLink :to="moduleAt(group.id)">and {{ group.tools.length - group.named.length }} more</RouterLink></li>
+            </ul>
+          </section>
+        </div>
+      </template>
+    </template>
+    <template v-else-if="tools">
+      <div class="row">
+        <KeyButton keys="Alt+X" small @press="clear">All modules</KeyButton>
+        <span role="status"><b>{{ title }}</b> <span class="muted">{{ said }}</span></span>
+        <RouterLink v-if="screen && !words.length" :to="pageIn(level, ...screen.path)">Open {{ screen.label }}</RouterLink>
+      </div>
+      <ChoiceRow v-if="subjects.length" v-model="about" name="Subject" keys="Alt+S" :choices="subjects" chips named />
+      <div v-if="rows.length" class="scroll">
+        <table ref="table" class="tools">
+          <thead><tr><th scope="col">Name</th><th scope="col">What it does</th><th scope="col">Safety</th><th scope="col">Runs in</th></tr></thead>
+          <tbody>
+            <tr v-for="tool in rows.slice(0, most)" :key="tool.name">
+              <td><RouterLink class="mono strong" :to="to(tool)"><MarkedText :pieces="marked(tool.name, words)" /></RouterLink></td>
+              <td><MarkedText :pieces="marked(tool.help, words)" /></td>
+              <td><span v-if="isAlone(tool)" class="pill is-quiet">no form yet</span><SafetyPill v-else :of="tool" /></td>
+              <td>{{ isAlone(tool) ? 'uv, by hand' : PLACES[tool.in].in }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div v-if="rows.length > most"><KeyButton keys="Alt+L" @press="most += PAGE">Show {{ Math.min(PAGE, rows.length - most) }} more</KeyButton></div>
+      <EmptyState v-if="!rows.length" :title="words.length ? `Nothing toft has does “${visible(text.trim())}”${filters.of || filters.does || filters.about ? ' with these filters' : ''}` : 'Nothing here with these filters'">
+        <span>Try the name of a file type or a system, or look through all modules.</span>
+      </EmptyState>
+    </template>
+    <p v-if="!tools && !failure" class="muted">Asking for the operations of {{ name }}…</p>
+  </section>
+</template>

@@ -135,6 +135,7 @@ class Doctor(ArtifactsHandler):
     name = "artifacts.doctor"
     params_cls = DoctorParams
     safety_tier = "S0"  # a plain run reads; --repair is refused where a change is refused
+    changes_with = ("--repair",)
     history_keys = ("found",)
     touches = False
 

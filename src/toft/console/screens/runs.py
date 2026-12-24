@@ -8,7 +8,7 @@ from toft.console.screens.base import Action, Asked, Report, Route
 
 PAGE = 50  # runs on a page
 FILTERS = (
-    "operation", "level", "status", "since", "all", "where", "find", "module",
+    "operation", "exact", "level", "status", "since", "all", "where", "find", "module",
     "in_environment", "runtime", "opened_by", "artifact",
 )  # fmt: skip
 LOG_PART = 128 * 1024  # bytes of a log in one answer

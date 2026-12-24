@@ -1666,12 +1666,14 @@ after it.
   value). `runs.preset_run(name, **overrides)` runs it; the console's form runs it only as it showed it
   (`saved_at`), not one that was saved again meanwhile. A preset keeps no level and no
   environment, so a run made in another one is not saved from its page. Presets are artifacts
-  (`preset`).
+  (`preset`). A run keeps which preset made it, so the list has when each last ran at the level and
+  how that went, and the params each asks for *(call, ticket 101)*.
   Personal's are listed in a tenant and run there only as the tenant's own copy (see "Personal,
   tenant and global") *(ticket 68)*.
 - **Copy as command.** The console gives a run's call as a `toft` command that bash and
   PowerShell read alike, with a placeholder for what the record dropped. A value some shell
-  would change is written with escapes, behind `toft --escaped` *(ticket 68)*.
+  would change is written with escapes, behind `toft --escaped` *(ticket 68)*. It gives the call a
+  form holds in the same way, before anything ran *(ticket 101)*.
 - **Operations:** `runs.list`, `runs.counts` (how many runs each filter of the list would
   leave), `runs.show`, `runs.recent`, `runs.log`, `runs.cancel`, `runs.rerun`,
   `runs.preset_save`, `runs.preset_run`, `runs.presets` and `runs.preset_show`. `runs.list --where KEY=VALUE` filters on a key run
@@ -6051,7 +6053,20 @@ storage, runs the process, and storage puts the repaired file in `clean`.
 - **The tool catalog *(owner)*.** The console's Tools screen lists every operation
   (`Dispatcher.operations`) and every kit, each with a run form built from its typed params
   (`params.describe`), and the presets saved for it (see "Runs"). Only kits that fit a
-  flow run through toft; the rest stay in the toolkit and are run by hand.
+  flow run through toft; the rest stay in the toolkit and are run by hand. *(Calls, ticket 101:)*
+  - The list is what a call at that level may name: not the operations toft hides, nor a tenant's
+    own (`tenant.create`), which run at no level. An operation no form can call (rows for code, the
+    owner's editor) is listed all the same, and its page says where it starts. A kit that is not
+    ready has its standalone command there.
+  - The list says of each whether it only reads, keeps the owner's data as it is, changes things, asks
+    first, or asks twice: one rule of the server's, which every page uses. An operation that
+    changes nothing toft keeps but loses something (`notebook.stop`) is marked with those that change,
+    and so is an S0 one that changes something when a param asks it to (`Handler.changes_with`),
+    which says so: "reads; --repair changes".
+  - Loading the screen reads, and records no run. What a form holds becomes a preset or a command
+    without a run too, and both ask for what history never keeps, such as a secret.
+  - A preset runs from its own page, filled in, and not from the operation's form: that page runs it only
+    as it showed it.
 
 ## Projects
 
@@ -7083,8 +7098,8 @@ whatever ends it.
 
 - **The tab** lists the level's backups, and makes, restores, prunes and deletes them. Each
   button makes a dry run, shows what it says in two lists, and only then the operation's own
-  form below it: the passphrase, and the question an S2 operation asks. What the dry run was
-  about can't be changed in that form. A dry run that fails, or that finds nothing to do, has
+  form below it: the passphrase, and the two questions an S2 operation asks (ticket 101). What
+  the dry run was about can't be changed in that form. A dry run that fails, or that finds nothing to do, has
   no form.
 - **Against the mockup** *(call)*: the restore's text said that what was made since is lost; it
   is kept as a replaced level, so it says that, the table marks such a level, and it can be
@@ -7097,7 +7112,9 @@ whatever ends it.
   counted there are dropped, and what else is asked of the level is `LEVEL_BUSY` after two
   seconds, not thirty: a browser has six connections to a site, and the other levels need them.
   How the restore goes is answered without the session: the page that started it says so on every
-  page of the level, and there its own wait is no error.
+  page of the level, and there its own wait is no error. So does one that is started from the
+  operation's form in Tools, from a preset or by making its run again (ticket 101): each is made
+  in the level's own session too, and what a page could not ask meanwhile it asks again at the end.
 - **An open cursor of the Queries screen** *(call, with ticket 100)* has a session of its own, so
   it would be in the way. A: the restore is refused until the owner has closed each. B: the
   restore closes them all, a batch on its way too. C: it closes those that wait for their page,
@@ -7187,7 +7204,15 @@ CLI stays for small lookups, record changes and triggers.
   into a field that shows nothing, not even how long it is *(owner, ticket 93)*.
 - **Production asks first.** Testing, changing or archiving a production profile asks, and a test
   runs in a session of its own opened in production: the rest of the console stays where it is
-  *(owner, ticket 93)*.
+  *(owner, ticket 93)*. It is so wherever a page uses one, a saved query, a run form or a preset:
+  the call runs in a session of its profile's environment, and one of `prod` asks first, each time
+  *(call, ticket 101)*. A run is made again only in its own environment, as in a terminal, and asks
+  in the same way. A word that stands for a name (`@last`) is looked up before the question, which
+  says what it is; the call gets that name, and is asked about again when the word names another by
+  the time of the yes.
+  A pipeline's profiles are in its document, so the console reads it for the question, and runs the
+  pipeline in the environment of the first one that has any *(call, ticket 101)*. One that mixes two
+  is refused by the vault, as in a terminal.
 - **Copy without showing.** The vault's copy button asks main to put the secret on the
   clipboard. Main marks it to stay out of clipboard history and cloud sync (Windows' clipboard
   exclusion formats; the closest each other OS offers), clears it after 30 seconds unless it
@@ -7233,6 +7258,9 @@ criteria come from this text and its mockup.
   is not offered *(call, ticket 47)*: a notebook runs it.
 - **A card is moved without a mouse** *(owner, ticket 56)*: Space picks it up, the arrows move it,
   Space sets it down, Esc puts it back. Nothing changes until it is set down.
+- **What is typed in a run form and not run** is there for who comes back to the form, by level and
+  form, in the page's memory only *(call, ticket 101)*. A run that ended well drops it. What is typed
+  hidden is never kept.
 - **What is typed into a field of a page is kept** when the field is left, or the page *(call, ticket
   57)*: a due date, what a task waits for. A value that is refused stays in its field, with why.
 - **Quick capture** is Ctrl+Shift+Space anywhere in the console *(owner)*.
@@ -7245,7 +7273,9 @@ criteria come from this text and its mockup.
   again and a preset use that form too, filled in *(ticket 68)*. A
   call that deletes, stops or replaces something says so and asks first (the operation's
   `asks_first`), and each call runs in a session of its own, so a long one holds up nothing
-  *(call, ticket 47)*. An operation of tier S2 asks twice *(owner, ticket 67)*.
+  *(call, ticket 47)*. An operation of tier S2 asks twice *(owner, ticket 67)*, wherever the console
+  starts it: from its form, a preset or a run. The second yes is on another key than the first
+  *(call, ticket 101)*.
 
 ### The Queries screen's cursor *(ticket 100)*
 
@@ -7533,8 +7563,8 @@ starts that time again *(owner, ticket 56)*.
 Each catalog answers one question.
 
 - **Tools: what can I run?** Every operation and every kit, each with a run form built from
-  its typed params, and saved presets (see "Runs"). Kits appear once the toolkit plugin gives
-  them their interface.
+  its typed params, and saved presets (see "Runs"). A kit gets its form once the toolkit plugin
+  gives it its interface; until then the screen shows how to run it by hand.
 - **Lakes: what data do I hold?** As built (see "Dataset").
 - **Queries:** saved queries with revisions (see "query").
 - **Knowledge base, library and designs:** see above.

@@ -31,13 +31,16 @@ export function followVisits(router: Router, resumed: () => Visit | undefined): 
 }
 
 /** Keep what `value` holds for the reader who comes back to this visit. `name` is the value's
- * own on its page. It is kept in the page's memory only: a secret is never given to it. */
-export function useKept<T>(name: string, value: ShallowRef<T>): void {
+ * own on its page. It is kept in the page's memory only: a secret is never given to it.
+ * `always`: it is the same whatever the page's address says (its filters), so that the page has it
+ * at another address too. */
+export function useKept<T>(name: string, value: ShallowRef<T>, always = false): void {
   const at = inject(VISIT, present)
   let visit = at.value
   const back = () => {
     visit = at.value
     if (visit.has(name)) value.value = visit.get(name) as T
+    else if (always) visit.set(name, value.value)
   }
   back()
   watch(at, back) // the same page with another address, such as other filters
