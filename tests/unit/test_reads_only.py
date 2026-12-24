@@ -79,9 +79,11 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runs.log": {"run_id": "{job}"},
     "runs.preset_show": {"name": "raw"},
     "runs.makers": {"runs": ["{run}"]},
+    "runs.named": {"ids": ["{run}"]},
     "runs.presets": {},
     "runs.recent": {},
     "runs.show": {"run_id": "{run}"},
+    "runs.touching": {"artifacts": {"one": ["{artifact}"]}},
     "runtimes.explain": {
         "operation": "db.fetch_one",
         "params": {"profile": "app", "sql": "SELECT 1"},

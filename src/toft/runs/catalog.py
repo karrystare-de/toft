@@ -48,6 +48,16 @@ def _sql_in(values: tuple[str, ...]) -> str:
 MAX_JSON_BYTES = 64 * 1024  # stored params larger than this keep a marker only
 MIB = 1024 * 1024
 
+
+def _touched(name: str, when: str) -> str:
+    """The trigger that keeps `touched` when a run's artifacts are written."""
+    return f"""CREATE TRIGGER {name} AFTER {when} ON runs
+        WHEN new.safety_tier != 'S0' AND new.artifacts_json != '[]' BEGIN
+        INSERT OR IGNORE INTO touched SELECT value, new.id FROM json_each(new.artifacts_json)
+            WHERE type = 'text';
+        END"""
+
+
 MIGRATIONS = (
     f"""
     CREATE TABLE runs (
@@ -127,6 +137,21 @@ MIGRATIONS = (
     """
     ALTER TABLE runs ADD COLUMN preset TEXT;
     CREATE INDEX runs_of_preset ON runs (preset, id) WHERE preset IS NOT NULL
+    """,
+    # the runs of each artifact that one changed, in their order (`runs.touching`): the triggers
+    # keep it, whichever way a run's artifacts are written
+    f"""
+    CREATE TABLE touched (
+        artifact TEXT NOT NULL,
+        run_id TEXT NOT NULL,
+        PRIMARY KEY (artifact, run_id)
+    ) STRICT, WITHOUT ROWID;
+    INSERT OR IGNORE INTO touched
+        SELECT each.value, runs.id FROM runs, json_each(
+            CASE WHEN json_valid(artifacts_json) THEN artifacts_json ELSE '[]' END) each
+        WHERE safety_tier != 'S0' AND each.type = 'text';
+    {_touched("runs_touched_new", "INSERT")};
+    {_touched("runs_touched_ended", "UPDATE OF artifacts_json")}
     """,
 )
 
