@@ -23,13 +23,14 @@ import zlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from typing import IO, Any
 
 from toft.contracts import Issue
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import same_name_key
-from toft.core.paths import path_too_long
+from toft.core.paths import path_too_long, seen
 from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft.core.shell import word
 from toft.dispatch import Handler, Outcome, Request
@@ -501,7 +502,9 @@ def _add(archive: zipfile.ZipFile, item: Packed, label: str) -> bool:
     """`item` added to `archive`: exactly the `size` bytes the walk measured (and held to
     unpack's rules), FILE_CHANGED when it holds more or fewer by then, or was written to
     while it was open (its size and modified time, from the open file, before and after:
-    half of an old file and half of a new one are no file anyone wrote). False when what is
+    half of an old file and half of a new one are no file anyone wrote). One saved just before
+    may be written to again within a tick of the disk's clock, which its time doesn't show: it is
+    read once more, and is FILE_CHANGED too when that gives other bytes. False when what is
     there now is not the regular file the walk saw: a link swapped in for it or for a folder
     on its way (its scoped path refuses one that leads out), or another file. Its entry's
     time and mode come from the open file's own stat, never from its path."""
@@ -509,7 +512,8 @@ def _add(archive: zipfile.ZipFile, item: Packed, label: str) -> bool:
     if source is None:
         return False
     with source:
-        found = os.fstat(source.fileno())
+        look = partial(os.fstat, source.fileno())
+        before, found = seen(look), look()
         if _identity(found) != item.key:
             return False
         info = zipfile.ZipInfo(item.name, _stamp(found.st_mtime))
@@ -519,8 +523,10 @@ def _add(archive: zipfile.ZipFile, item: Packed, label: str) -> bool:
         _rewind(source, label)
         with archive.open(info, "w", force_zip64=item.size > zipfile.ZIP64_LIMIT) as out:
             _copy(source, out, item.size, label)
-        after = os.fstat(source.fileno())
-        if (after.st_size, after.st_mtime_ns) != (found.st_size, found.st_mtime_ns):
+        after = seen(look)
+        if before.moved(after):
+            raise _changed(label)
+        if not before.surely(after) and _crc(source, label) != info.CRC:
             raise _changed(label)
     return True
 
@@ -588,6 +594,15 @@ def _method(source: IO[bytes], size: int, label: str) -> int:
             return zipfile.ZIP_DEFLATED
     packed += len(squeeze.flush())
     return zipfile.ZIP_STORED if read > RATIO * packed else zipfile.ZIP_DEFLATED
+
+
+def _crc(source: IO[bytes], label: str) -> int:
+    """The CRC-32 of the file as it is now, as a zip keeps of a member."""
+    _rewind(source, label)
+    crc = 0
+    while chunk := _read(source, label):
+        crc = zlib.crc32(chunk, crc)
+    return crc
 
 
 def _rewind(source: IO[bytes], label: str) -> None:

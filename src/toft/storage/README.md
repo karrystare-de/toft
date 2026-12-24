@@ -286,7 +286,9 @@ once a second, then `copied 3.4 GiB`; never in a report or a log.
 - across disks it copies, reading every file again to compare its SHA-256
   (`MOVE_VERIFY_FAILED`) and the source's size and change time and the folder's listing
   (`SOURCE_CHANGED`) before the original goes. Either leaves the original untouched and
-  nothing in the scope. A file moved this way reports its `sha256`;
+  nothing in the scope. An original saved in the last ten minutes is read once more right before
+  it goes, as its time alone can't tell a second save right after. One that `--if-exists skip`
+  did not put in the scope stays. A file moved this way reports its `sha256`;
 - an original that can't go (in use, read-only) makes the call PARTIAL with `ORIGINAL_KEPT`,
   naming where it still is (home as `~`): the copy in the scope is complete and verified.
 

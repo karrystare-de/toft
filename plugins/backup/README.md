@@ -66,7 +66,9 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   lake (`toft.locks`). So a file that lies in the trash is in no backup.
 - **While you work.** A backup can be made while sessions are open and jobs run. toft goes over
   the files again until nothing in them moved, three times at most, so a file you save, rename or
-  take out of the trash meanwhile is in it, where it went. A lake's table is copied at one version,
+  take out of the trash meanwhile is in it, where it went. A file you saved in the last seconds is
+  read again, as its time alone can't tell a second save right after. A program that writes
+  through a memory map may not move the time until it is done: close it first. A lake's table is copied at one version,
   whoever writes to it. What can't be copied (another program locks it, it is a link, it moves
   all the time) is a `BACKUP_LEFT_OUT` warning that names it, the call is `partial`, and `list`
   shows the backup as not whole. `--dry-run` opens every file, so it says the same beforehand. A
