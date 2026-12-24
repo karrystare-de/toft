@@ -160,6 +160,7 @@ export function toldOf(run: Run | null, { steps, rev, level }: { steps: readonly
   const at = steps[cutOffAt(run)]
   const wroteNone = (): string => {
     if (dry) return ' Nothing was written.'
+    if (dry === null) return ' Whether it was a dry run, which writes nothing, is not known here.'
     if (!run.writes) return ' What it wrote is not known here.'
     // one that is made as the process goes away is in the history of its table alone
     if (at?.writes && !run.writes.some(({ step }) => step === at.id)) return ` Whether ${run.status === 'failed' ? 'that step' : `step ${at.id}`} wrote ${at.writes} is not known here: the table’s own history says it.`
@@ -198,7 +199,8 @@ export function resultOf(run: Run): { text: string; failed: boolean } {
   if (isRunning(run)) return { text: 'not known yet', failed: false }
   const failed = run.steps?.find((one) => one.error)?.id
   const versions = (run.writes ?? []).map(versionOf)
-  const wrote = run.dry_run || run.writes ? (versions.length ? `wrote ${listed(versions)}` : '') : 'what it wrote is not known here'
+  const wrote = run.dry_run || run.writes ? (versions.length ? `wrote ${listed(versions)}` : '')
+    : run.dry_run === null ? 'whether it was a dry run is not known here' : 'what it wrote is not known here'
   if (run.status !== 'failed') return { text: wrote || 'nothing written', failed: false }
   const last = run.steps?.at(-1)?.id
   const where = run.refused ? 'refused before it began' : failed ? `failed in ${failed}` : !run.steps ? 'failed' : last ? `failed after ${last}` : 'failed before its first step ended'

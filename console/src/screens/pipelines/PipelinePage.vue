@@ -84,20 +84,20 @@ const runs = computed((): Run[] => {
 })
 /** The run whose steps show: the one that was picked, else the last of the revision that was, else
  * the last there is something to show of: history has no step of a dry run. */
-const run = computed((): Run | null => {
+const picked = computed((): Run | null => {
   const { run: id, rev } = filters.value
   if (id) return runs.value.find((each) => each.run_id === id) ?? null
   if (rev) return runs.value.find((each) => String(each.rev) === rev) ?? null
   return runs.value.find((each) => each.steps) ?? runs.value[0] ?? null
 })
 /** The address names a run that is none of the pipeline's, or one from before those it can ask for. */
-const noSuchRun = computed(() => !!filters.value.run && !!listed.value && !run.value && (!listed.value.more || limit.value >= MOST))
-const isMine = computed(() => !!run.value && run.value === mineRun.value)
+const noSuchRun = computed(() => !!filters.value.run && !!listed.value && !picked.value && (!listed.value.more || limit.value >= MOST))
+const isMine = computed(() => !!picked.value && picked.value === mineRun.value)
 const answer = computed(() => (isMine.value && mine.value?.answer?.ended ? mine.value.answer : null))
 
 // what run history has of a run that the run index has not: of a dry one, say
 const history = shallowRef<InHistory | null>(null)
-const lacks = computed(() => (run.value?.run_id && !run.value.steps && !answer.value && !isRunning(run.value) ? run.value.run_id : null))
+const lacks = computed(() => (picked.value?.run_id && !picked.value.steps && !answer.value && !isRunning(picked.value) ? picked.value.run_id : null))
 usePoll<InHistory | null>({
   ask: async (signal) => (lacks.value ? get<InHistory>(inLevel(runsIn.value, 'runs', lacks.value), {}, signal) : null),
   got: (said) => { history.value = said },
@@ -106,6 +106,11 @@ usePoll<InHistory | null>({
 })
 const inHistory = computed(() => (lacks.value && history.value?.run_id === lacks.value ? history.value : null))
 const reported = computed(() => inHistory.value?.result?.report ?? {})
+/** The run whose steps show, with what its own history says of it where the list could not. */
+const run = computed((): Run | null => {
+  const dry = reported.value.dry_run ?? inHistory.value?.params?.dry_run
+  return picked.value?.dry_run === null && typeof dry === 'boolean' ? { ...picked.value, dry_run: dry } : picked.value
+})
 const revInHistory = computed(() => (typeof reported.value.rev === 'number' ? reported.value.rev : null))
 const failedInHistory = computed(() => (typeof reported.value.failed === 'string' ? reported.value.failed : null))
 

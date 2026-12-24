@@ -98,7 +98,8 @@ export interface Run {
   steps: Went[] | null
   writes: Wrote[] | null
   error: Issue | null
-  dry_run: boolean
+  /** Null when that is not known here: it is older than the dry runs that were asked for. */
+  dry_run: boolean | null
   /** It ended before it was known which pipeline it is of: no step began. */
   refused?: boolean
 }

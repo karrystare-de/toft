@@ -156,6 +156,11 @@ it('what rules of level warn found is said of a run whose warnings nobody kept',
   ])
   expect(warningsOf(run({ steps: null }))).toEqual([])
 })
+it('of a run that may have been a dry one nobody says that it was real', () => {
+  const old = run({ status: 'failed', steps: null, writes: null, dry_run: null })
+  expect(toldOf(old, doc, nothing).text).toBe('Started 4 Mar 2025, took 1 min 20 s. Whether it was a dry run, which writes nothing, is not known here.')
+  expect(resultOf(old).text).toBe('failed; whether it was a dry run is not known here')
+})
 it('the list of runs says what came of each', () => {
   const wrote = ['a', 'b', 'c'].map((name) => ({ step: name, table: `sales.${name}`, version: 1, rows: 1 }))
   const failed = [went('sane', { error: { code: 'X' } })]

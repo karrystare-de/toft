@@ -166,6 +166,26 @@ def test_a_dry_run_is_among_the_runs_and_one_the_index_lacks_is_no_dry_run(start
     assert [run["run_id"] for run in two["runs"]] == ["R5", "R4"] and two["more"] is True
 
 
+def test_a_run_from_before_the_dry_runs_that_are_read_is_not_said_to_be_real(start, monkeypatch):
+    """History tells of the last dry runs of every pipeline: of an older run than those, which the
+    index has none of, nobody said whether it was one."""
+    monkeypatch.setattr(pipelines, "MOST", 2)
+    dry = [ran("R9"), ran("R6")]
+
+    def history(session: Any, where: str, limit: int, **params: Any) -> dict[str, Any]:
+        mine = ["R8", "R6", "R5", "R4"]
+        return {"runs": dry if where == "dry_run=true" else [ran(id_) for id_ in mine]}
+
+    index = {"id": "ID", "name": "daily", "runs": [kept_run("R4")]}
+    get = start({"pipeline.runs": index, "runs.list": history}).browser.get
+    asked = f"{DAILY}/runs?limit=9"
+    known = {run["run_id"]: run["dry_run"] for run in get(asked).json()["runs"]}
+    assert known == {"R8": False, "R6": True, "R5": None, "R4": False}
+    dry.pop()  # those are all of them
+    known = {run["run_id"]: run["dry_run"] for run in get(asked).json()["runs"]}
+    assert known == {"R8": False, "R6": False, "R5": False, "R4": False}
+
+
 def test_the_level_has_no_history_of_personals_runs(start):
     wrote = [{"step": "s1", "table": "mine.year", "version": 0, "rows": 3}]
     index = {"id": "personal:ID", "name": "personal:year", "runs": [kept_run("R1", writes=wrote)]}

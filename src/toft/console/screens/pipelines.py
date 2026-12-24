@@ -188,7 +188,9 @@ def _side(said: str | None) -> str | None:
 def runs(asked: Asked) -> Report:
     """The pipeline's runs, the newest first, up to `limit`: the real ones with what each step
     did, from the pipeline's own run index, and the dry ones, which wrote nothing, from the level's
-    run history. A real run that the index lacks (an older toft made it) has no `steps`."""
+    run history. A real run that the index lacks (an older toft made it) has no `steps`. `dry_run`
+    is None of such a one when it is older than the dry runs that were read, which are the last of
+    every pipeline: its own page in run history says which it was."""
     limit = limit_of(asked)
     name = asked.path["name"]
     said = asked.read("pipeline.runs", name=name, limit=limit + 1)
@@ -200,6 +202,7 @@ def runs(asked: Asked) -> Report:
         dry = _history(asked, "dry_run=true", MOST, since=since) if since else {}
     else:
         made, dry = {}, {}
+    since = min(dry) if len(dry) >= MOST else ""  # an id has its time in front
     found = []
     for run_id in sorted({*kept, *made}, reverse=True)[:limit]:
         run, of = kept.get(run_id), made.get(run_id, {})
@@ -207,7 +210,8 @@ def runs(asked: Asked) -> Report:
         if run is None:
             run = {"run_id": run_id, "rev": None, "steps": None, "writes": None, "error": None}
         writes = run["writes"] and [{**w, "table": prefix + w["table"]} for w in run["writes"]]
-        found.append({**line, **run, "writes": writes, "dry_run": run_id in dry})
+        unsaid = run_id not in kept and run_id < since
+        found.append({**line, **run, "writes": writes, "dry_run": None if unsaid else run_id in dry})
     return {"runs": found, "more": len({*kept, *made}) > limit}
 
 

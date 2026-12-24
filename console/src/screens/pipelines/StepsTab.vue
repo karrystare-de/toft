@@ -40,9 +40,10 @@ const props = defineProps<{
 const emit = defineEmits<{ show: [run: string]; pick: [step: string | null]; open: []; dry: [] }>()
 
 const CHIPS = 5
+const isShown = ({ run_id: id }: Run): boolean => id === props.run?.run_id
 const chips = computed(() => {
   const last = props.runs.slice(0, CHIPS)
-  return props.run && !last.includes(props.run) ? [...last, props.run] : last
+  return props.run && !last.some(isShown) ? [...last, props.run] : last
 })
 const saidOf = ({ dry_run: dry, status }: Run) => (dry ? (status === 'success' ? 'dry run' : `dry run, ${statusLabel(status)}`) : statusLabel(status))
 const shown = computed(() => stepsOf(props.pipeline.steps, props.run, props.failed))
@@ -61,7 +62,7 @@ const took = (id: string) => { const of = went(id)?.seconds; return of == null ?
 <template>
   <div class="stack">
     <div v-if="chips.length" class="row tight" role="group" aria-label="Which run to show">
-      <KeyButton v-for="each in chips" :key="each.run_id" alike look="chip" :current="each === run" @press="emit('show', each.run_id)">
+      <KeyButton v-for="each in chips" :key="each.run_id" alike look="chip" :current="isShown(each)" @press="emit('show', each.run_id)">
         <StatusDot :status="each.dry_run && each.status === 'success' ? 'dry_run' : each.status" /><span :title="wholeMoment(each.started_at)">{{ startedAt(each.started_at) }}</span><span class="count">{{ visible(saidOf(each)) }}</span>
       </KeyButton>
       <RouterLink v-if="older || runs.length > chips.length" class="small" :to="toRuns">Older runs</RouterLink>

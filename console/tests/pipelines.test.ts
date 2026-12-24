@@ -272,6 +272,19 @@ describe('the page of a pipeline', () => {
     expect(toldOf(lost)).toContain('failed It failed. Dry run of TIME')
     expect(lost.text).toContain('LOST') // the shell says why, and asks again by a key
   })
+  it('of a run from long ago says whether it was a dry one once history does', async () => {
+    const id = idOf('nightly')
+    const old = runsOf('nightly').runs.map((each) => ({ ...each, dry_run: null }))
+    const HISTORY = `${AT}/runs/${id}`
+    const more = { [pathOf('nightly', 'runs')]: { runs: old, more: false } }
+    const lost = await show(NIGHTLY, { ...more, [HISTORY]: refused(500, 'LOST', 'no answer', '') }, `?run=${id}`)
+    expect(toldOf(lost)).toContain('It failed. Started TIME')
+    expect(toldOf(lost)).toContain('Whether it was a dry run, which writes nothing, is not known here.')
+    close()
+    const page = await show(NIGHTLY, { ...more, [HISTORY]: { ...REAL.run.failed, run_id: id, params: { dry_run: true }, result: null } }, `?run=${id}`)
+    expect(toldOf(page)).toMatch(/It failed\. Dry run of TIME.* Nothing was written\./)
+    expect(page.all('.chip').map((chip) => chip.hasAttribute('aria-current'))).toEqual(old.map((_, at) => at === 0))
+  })
   it('that never ran draws what its document says, and how to begin', async () => {
     const page = await show(NEW)
     expect(toldOf(page)).toContain('It has never run in acme. Start with a dry run')
@@ -360,6 +373,19 @@ describe('the page of a pipeline', () => {
     const page = await show(REGIONS, { '/api/start': archived })
     expect(tipOf(page.button('Dry run'))).toContain('archived')
   })
+})
+
+it('an artifact that is a pipeline leads to its page by its name, for as long as something has it', async () => {
+  const one = REAL.artifact.linked
+  const linkOf = async (more: object) => {
+    const page = await open('/l/acme/artifacts/P', { [`${AT}/artifacts/P`]: { ...one, artifact: { ...one.artifact, id: 'P', type: 'pipeline', name: 'nightly', ...more } } })
+    const [link] = page.all('a').filter((each) => textOf(each) === 'Open the pipeline')
+    close()
+    return link?.getAttribute('href')
+  }
+  expect(await linkOf({ status: 'active' })).toBe('/l/acme/pipelines/nightly')
+  // its page would say that it is not here: another may have the name by now
+  for (const status of ['superseded', 'archived']) expect(await linkOf({ status })).toBeUndefined()
 })
 
 // -- its runs and its revisions ------------------------------------------------------------------
