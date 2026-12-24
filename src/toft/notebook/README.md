@@ -16,13 +16,14 @@ toft --tenant acme notebook start              # in the background, on a free po
 toft --tenant acme notebook start --port 8890  # on this port (1-65535), or fail if it is taken
 toft --tenant acme notebook start --wait       # in the foreground, with a browser, until Ctrl-C
 toft --tenant acme notebook open q3/orders.ipynb  # the notebook in the browser, logged in
-toft --tenant acme notebook list               # the running server: pid, port, URL
+toft --tenant acme notebook list               # the running server: pid, port, URL, since when
 toft --tenant acme notebook stop
 ```
 
 `start` runs JupyterLab rooted at the tenant's notebooks folder, so its file browser shows
 only that folder; reach other scopes through toft calls. One server runs per tenant: a second
-`start` reports the running one and how to restart it (`stop`, then `start`). In the
+`start` reports the running one and how to restart it (`stop`, then `start`), and one that
+comes while another start goes on waits for it. `stop` ends once the server is gone. In the
 background its output goes to `temp/notebook/server.log` in the tenant, which `start`
 reports; Ctrl-C on `--wait` stops the server and its kernels.
 
@@ -31,6 +32,9 @@ folder with none, in JupyterLab in your browser. It uses the running server, or 
 `start` does. The browser gets a page in the tenant's private `temp/notebook/` that logs it
 in, so the token is on no command line. A notebook that is not in the folder is
 `NOTEBOOK_NOT_FOUND`, with the closest names.
+
+**In the console**, the screen Notebooks shows the same server inside its page, and starts it
+when none runs (the console's README, "JupyterLab in the page").
 
 **The URL that logs in** holds JupyterLab's token. It goes only to a terminal: `start`
 prints it to stderr when stderr is one. Reports, `--json`, run history and the run's log
@@ -147,8 +151,9 @@ reports nothing. VS Code's missing `code` command is a note
 | Operation | Tier | What it does |
 |---|---|---|
 | `notebook.start` | S1 | Start JupyterLab for the tenant (`--port`, `--wait`), or report the running one. |
-| `notebook.list` | S0 | The running servers: pid, port, URL without its token, folder. |
-| `notebook.stop` | S0 | Stop the tenant's servers; says so when none runs. |
+| `notebook.list` | S0 | The running servers: pid, port, URL without its token, folder, since when. |
+| `notebook.reach` | S0 | How the console's server reaches the running one: its token is in the value, which no result shows and no run keeps. No command. |
+| `notebook.stop` | S0 | Stop the tenant's servers, and wait until they are gone; says so when none runs. |
 | `notebook.open` | S1 | Open a notebook, or the folder, in JupyterLab in the browser; `--vscode`: the folder in VS Code on main's Python. |
 | `notebook.doctor` | S0 | Main's packages against the lock, and servers of archived tenants; needs no tenant. |
 
@@ -162,7 +167,7 @@ stops it: stopping changes no data, so it is never refused.
 |---|---|---|
 | `NOT_INSTALLED` | JupyterLab, or ipykernel (VS Code's kernel), is not in main; or VS Code's `code` is not on PATH. | `uv sync --extra main --extra notebook`; or install VS Code and its `code` command. |
 | `NOTEBOOK_FAILED` | JupyterLab stopped while starting (a port taken with `--port`, say). | The hint has the end of its log, the token redacted. |
-| `NOTEBOOK_SLOW` | JupyterLab did not answer within 120 s. | It may still start: `toft notebook list`. |
+| `NOTEBOOK_SLOW` | JupyterLab did not answer within 120 s, or another start goes on for so long. | It may still start: `toft notebook list`. |
 | `NOTEBOOK_NOT_FOUND` | `open` names a notebook that is not in the folder. | The hint has the closest names and the folder's notebooks. |
 | `INVALID_PARAMS` | `start --port` outside 1-65535; `open --vscode` with a notebook. | Leave the port out for a free one; open the notebook from VS Code's explorer. |
 | `EDITOR_FAILED` | VS Code's `code` command ended with an error. | Run `code .` in the folder to see why. |

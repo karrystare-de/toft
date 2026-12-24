@@ -243,6 +243,7 @@ def test_a_temporary_folder_a_stopping_server_still_holds_is_refused(d, lab, mon
         raise exc
 
     monkeypatch.setattr(jupyter.shutil, "rmtree", held)
+    monkeypatch.setattr(jupyter, "LET_GO", 0.0)
     e = err(d.dispatch("notebook.start"), "NOTEBOOK_FAILED")
     assert "still holds its temporary folder" in e.message
     assert "toft --tenant acme notebook list" in e.hint and lab.starts == []

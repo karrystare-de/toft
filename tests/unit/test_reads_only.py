@@ -73,6 +73,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.show": {"doc": "{document}"},
     "docs.templates": {},
     "docs.versions": {"doc": "{document}"},
+    "notebook.list": {},
+    "notebook.reach": {},
     "pipeline.diff": {"name": "daily", "a": 1, "b": 2},
     "pipeline.list": {},
     "pipeline.load": {"name": "daily"},

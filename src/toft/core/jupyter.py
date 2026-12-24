@@ -47,13 +47,22 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.paths import TEMP, held_open, locate, make_private_folder, write_atomic
+from toft.core.locks import try_lock, unlock, wait_for
+from toft.core.paths import (
+    TEMP,
+    held_open,
+    locate,
+    make_private_folder,
+    while_held,
+    write_atomic,
+)
 from toft.core.tenant import (
     ENVIRONMENT_VARIABLE,
     HOME_VARIABLE,
@@ -65,10 +74,12 @@ from toft.core.tenant import (
 CONFIG = "toft-server.json"
 OPEN_PAGE = "toft-open.html"  # opens a server's page in the browser, logged in
 LOG = "server.log"  # a server's output, when it runs in the background
+STARTING = "start.lock"  # held while a server is looked for and started
 INFO = "jpserver-*.json"  # what a running server writes about itself
 LOOPBACK = "127.0.0.1"
 START_TIMEOUT = 120.0  # seconds: a first start builds JupyterLab's caches
-STOP_TIMEOUT = 30.0  # seconds a foreground server has to end once its shutdown is asked
+STOP_TIMEOUT = 30.0  # seconds a server has to end once its shutdown is asked
+LET_GO = 5.0  # seconds one that answers no more has to let go of its temporary folder
 POLL = 0.25
 TOKEN = re.compile(r"(token=)[^\s&]+")
 TEMP_VARIABLES = ("TEMP", "TMP", "TMPDIR")
@@ -113,22 +124,23 @@ class Process(Protocol):
 class Server:
     """One running JupyterLab, as its runtime file tells: its process, port, base URL
     (`http://127.0.0.1:8888/`), its root folder and its token, which only `full_url`
-    shows."""
+    shows; `since`: when it wrote that file, as it began to answer."""
 
     pid: int
     port: int
     url: str
     folder: str
     token: str = field(repr=False)
+    since: str | None = None
 
     @classmethod
-    def read(cls, info: Mapping[str, Any]) -> Server | None:
+    def read(cls, info: Mapping[str, Any], since: str | None = None) -> Server | None:
         """The server a runtime file describes; None for a file that is not one."""
         keys = ("pid", "port", "url", "root_dir", "token")
         types = (int, int, str, str, str)
         if not all(isinstance(info.get(k), t) for k, t in zip(keys, types, strict=True)):
             return None
-        return cls(info["pid"], info["port"], info["url"], info["root_dir"], info["token"])
+        return cls(info["pid"], info["port"], info["url"], info["root_dir"], info["token"], since)
 
     @property
     def lab_url(self) -> str:
@@ -151,7 +163,13 @@ class Server:
 
     def public(self) -> dict[str, Any]:
         """What a report may show of it: everything but the token."""
-        return {"pid": self.pid, "port": self.port, "url": self.lab_url, "folder": self.folder}
+        return {
+            "pid": self.pid,
+            "port": self.port,
+            "url": self.lab_url,
+            "folder": self.folder,
+            "since": self.since,
+        }
 
 
 @dataclass(frozen=True)
@@ -224,12 +242,13 @@ def _call(server: Server, path: str, method: str = "GET") -> None:
 
 
 def alive(server: Server) -> bool:
-    """Whether the server answers at all: an HTTP error (403, 5xx) is still a live server;
-    only a failed connection means it is gone."""
+    """Whether the server answers: an HTTP error (5xx) is still a live server, a failed
+    connection means it is gone, and so does an answer that refuses its token. That one is
+    another server's, on the port of one that was killed and left its runtime file."""
     try:
         _call(server, "/api/status")
-    except urllib.error.HTTPError:
-        return True
+    except urllib.error.HTTPError as exc:
+        return exc.code not in (401, 403)
     except OSError:
         return False
     return True
@@ -415,6 +434,25 @@ class Servers:
                 file.unlink(missing_ok=True)
         return found
 
+    @contextlib.contextmanager
+    def one_at_a_time(self) -> Iterator[None]:
+        """No other start of the tenant's looks for a server, or starts one, in this block: two
+        at once (two pages of the console, or one and a terminal) would each find none. It waits
+        for one that goes on; the code of a slow start when that takes too long."""
+        path = self._made() / STARTING
+        lock = wait_for(lambda: try_lock(path), wait_s=START_TIMEOUT, every_s=POLL)
+        if lock is None:
+            raise HandlerError(
+                ErrorCategory.EXTERNAL,
+                self._names.slow,
+                f"another start of JupyterLab goes on for {START_TIMEOUT:g}s already",
+                f"It may still be starting: list the running servers: {self._names.list_command}",
+            )
+        try:
+            yield
+        finally:
+            unlock(lock)
+
     def start(
         self, root: Path, *, port: int | None, foreground: bool, terminal: bool = False
     ) -> Launched:
@@ -467,6 +505,17 @@ class Servers:
             return False
         return True
 
+    def ended(self, server: Server) -> bool:
+        """Wait until `server`, asked to stop, answers no more: it shuts its kernels down first,
+        and a start that finds it meanwhile would take it for one that runs. False when it still
+        answers after `STOP_TIMEOUT` seconds."""
+        deadline = time.monotonic() + STOP_TIMEOUT
+        while self._processes.alive(server):
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(POLL)
+        return True
+
     def redirect(self, server: Server, path: str = "") -> Path:
         """A private page in the runtime folder that opens `server`'s page of `path` logged
         in, for the browser: the token goes in no command line and no report."""
@@ -490,10 +539,10 @@ class Servers:
     def _emptied(self, folder: Path) -> None:
         """Remove `folder`, a server's temporary folder, with what is in it, before a start:
         links in it are removed, never followed, and a link in its place is refused
-        (shutil.rmtree's rules, junctions included). A server still stopping can hold it on
-        Windows."""
+        (shutil.rmtree's rules, junctions included). On Windows a server that just stopped can
+        hold it for a moment more: it is tried again for `LET_GO` seconds."""
         try:
-            shutil.rmtree(folder)
+            while_held(lambda: shutil.rmtree(folder), for_s=LET_GO)
         except FileNotFoundError:
             return  # none yet
         except PermissionError as exc:
@@ -560,9 +609,11 @@ class Servers:
 def _read(file: Path) -> Server | None:
     try:
         info = json.loads(file.read_text(encoding="utf-8"))
+        written = datetime.fromtimestamp(file.stat().st_mtime, UTC)
     except (OSError, ValueError):
         return None  # still being written, or no server's
-    return Server.read(info) if isinstance(info, dict) else None
+    since = written.isoformat(timespec="seconds")
+    return Server.read(info, since) if isinstance(info, dict) else None
 
 
 def _log_hint(log: Path | None) -> str:

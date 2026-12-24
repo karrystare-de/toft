@@ -1,0 +1,183 @@
+"""What the console asks of a tenant's JupyterLab: since when it runs, where it is and the token
+that lets the console's server in (`notebook.reach`: in the value, never in the report); and that
+two starts at once make one server, a stop is over once the server is gone, and a server that
+refuses the token is another one, on the port of one that is gone."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+
+from toft.artifacts import MODULE as ARTIFACTS
+from toft.core import jupyter, locks
+from toft.core.tenant import TenantContext
+from toft.dispatch import Dispatcher, NullRunStore
+from toft.modules import MODULES
+from toft.notebook import MODULE as NOTEBOOK
+from toft.session import operations
+from toft.storage import MODULE as STORAGE
+
+from .conftest import err, ok
+
+
+@pytest.fixture
+def runtime(home) -> Path:
+    """Where acme's servers keep their runtime files."""
+    return home / "tenants/acme/temp/notebook"
+
+
+def test_a_running_server_says_since_when_it_runs(d, lab, runtime):
+    ok(d.dispatch("notebook.start"))
+    os.utime(runtime / "jpserver-77.json", (1_800_000_000, 1_800_000_000))
+    (server,) = ok(d.dispatch("notebook.list"))["servers"]
+    assert server["since"] == "2027-01-15T08:00:00+00:00"
+
+
+def test_reach_gives_the_token_in_its_value_and_nowhere_else(d, lab):
+    ok(d.dispatch("notebook.start", port=8890))
+    token = lab.starts[0]["config"]["IdentityProvider"]["token"]
+    reached = d.read("notebook.reach")
+    assert ok(reached)["server"] == ok(d.dispatch("notebook.list"))["servers"][0]
+    assert (reached.value.port, reached.value.token) == (8890, token)
+    assert token not in json.dumps(reached.to_dict(), default=str) and token not in repr(reached)
+
+
+def test_reach_says_that_none_runs(d, lab):
+    reached = d.read("notebook.reach")
+    assert ok(reached) == {"server": None} and reached.value is None
+
+
+def test_reach_says_what_to_install_when_none_can_run(d, lab, notebook_machine):
+    notebook_machine.missing.add("jupyterlab")
+    e = err(d.read("notebook.reach"), "NOT_INSTALLED")
+    assert e.hint == "Run: uv sync --extra main --extra notebook"
+
+
+def test_reach_is_no_command_and_in_no_facade():
+    (reach,) = [h for m in MODULES for h in m.handlers if h.name == "notebook.reach"]
+    assert reach.hidden and reach.reads_only
+    assert [o.hidden for o in operations() if o.name == "notebook.reach"] in ([], [True])
+
+
+def test_two_starts_at_once_make_one_server(home, lab, monkeypatch):
+    """Two tabs of the console, or the console and a terminal: the second waits for the first,
+    and reports its server."""
+    begun, go = threading.Event(), threading.Event()
+    popen = lab.popen
+
+    def slow(*args, **kwargs):
+        begun.set()
+        assert go.wait(30)
+        return popen(*args, **kwargs)
+
+    monkeypatch.setattr(lab, "popen", slow)
+    reports = []
+
+    def start() -> None:
+        with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as d:
+            for spec in (STORAGE, ARTIFACTS, NOTEBOOK):
+                d.register(spec)
+            reports.append(ok(d.dispatch("notebook.start")))
+
+    threads = [threading.Thread(target=start) for _ in range(2)]
+    threads[0].start()
+    assert begun.wait(30)
+    threads[1].start()
+    threads[1].join(0.5)
+    assert threads[1].is_alive() and reports == []  # it waits
+    go.set()
+    for thread in threads:
+        thread.join(30)
+    assert len(lab.starts) == 1 and [r["pid"] for r in reports] == [77, 77]
+    assert "already running" in reports[1]["note"]
+
+
+def test_a_start_that_waits_too_long_for_another_says_so(d, lab, runtime, monkeypatch):
+    monkeypatch.setattr(jupyter, "START_TIMEOUT", 0.0)
+    runtime.mkdir(parents=True)
+    lock = locks.try_lock(runtime / "start.lock")
+    assert lock is not None
+    try:
+        e = err(d.dispatch("notebook.start"), "NOTEBOOK_SLOW")
+    finally:
+        locks.unlock(lock)
+    assert "another start" in e.message and "toft --tenant acme notebook list" in e.hint
+    assert lab.starts == []
+
+
+def test_a_stop_is_over_once_the_server_answers_no_more(d, lab, monkeypatch):
+    """It shuts its kernels down first, and answers meanwhile: a start right after the stop would
+    report it as running."""
+    ok(d.dispatch("notebook.start"))
+    left = [True, True, False]
+    alive = lab.alive
+    monkeypatch.setattr(jupyter, "POLL", 0.0)
+    monkeypatch.setattr(lab, "alive", lambda s: left.pop(0) if lab.stopped else alive(s))
+    report = ok(d.dispatch("notebook.stop"))
+    assert left == [] and report["stopped"][0]["pid"] == 77 and "note" not in report
+
+
+def test_a_stop_that_takes_too_long_says_that_it_still_ends(d, lab, monkeypatch):
+    ok(d.dispatch("notebook.start"))
+    monkeypatch.setattr(jupyter, "STOP_TIMEOUT", 0.0)
+    monkeypatch.setattr(lab, "alive", lambda server: True)
+    report = ok(d.dispatch("notebook.stop"))
+    assert report["stopped"][0]["pid"] == 77 and "still ending" in report["note"]
+
+
+def test_a_start_waits_for_a_stopping_server_to_let_go_of_its_folder(d, lab, monkeypatch):
+    refusals = [32, 32]
+    rmtree = jupyter.shutil.rmtree
+
+    def held(path, *args, **kwargs):
+        if refusals:
+            exc = PermissionError(13, "The process cannot access the file", str(path))
+            exc.winerror = refusals.pop()  # a sharing violation
+            raise exc
+        return rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(jupyter.shutil, "rmtree", held)
+    assert ok(d.dispatch("notebook.start"))["pid"] == 77 and refusals == []
+
+
+# -- who answers on the port -----------------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def answering(status: int) -> Iterator[jupyter.Server]:
+    """A server on this machine that answers every request with `status`."""
+
+    class Answers(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(status)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Answers)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        yield jupyter.Server(1, port, f"http://127.0.0.1:{port}/", "folder", "token")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(30)
+
+
+@pytest.mark.parametrize(("status", "runs"), [(200, True), (500, True), (401, False), (403, False)])
+def test_a_server_that_refuses_the_token_is_another_one(status, runs):
+    """One that was killed leaves its runtime file, and another tenant's JupyterLab may get its
+    port: that one answers, and it is not this tenant's."""
+    with answering(status) as server:
+        assert jupyter.alive(server) is runs

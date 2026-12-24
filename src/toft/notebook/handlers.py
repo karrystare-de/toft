@@ -167,15 +167,16 @@ class Start(_Notebook):
         self.need_jupyterlab()
         root = self.folder()
         servers = self.servers()
-        running = servers.running(prune=True)
-        if running:  # one server per tenant
-            server = running[0]
-            report = {**self.shown(server), "note": self.restart_note(server, p)}
-            return self.synced(root, report)
-        if not p.wait:
-            return self.started(servers, root, p.port)[1]
-        outcome = self.synced(root, {})  # before the server holds the call
-        launched = servers.start(root.os_path_to_write(), port=p.port, foreground=True)
+        with servers.one_at_a_time():
+            running = servers.running(prune=True)
+            if running:  # one server per tenant
+                server = running[0]
+                report = {**self.shown(server), "note": self.restart_note(server, p)}
+                return self.synced(root, report)
+            if not p.wait:
+                return self.started(servers, root, p.port)[1]
+            outcome = self.synced(root, {})  # before the server holds the call
+            launched = servers.start(root.os_path_to_write(), port=p.port, foreground=True)
         report = {**self.shown(launched.server), **outcome.report}
         report["exit_code"] = servers.wait(launched)
         return dataclasses.replace(outcome, report=report)
@@ -203,8 +204,15 @@ class Stop(_Notebook):
     def on_handle(self, request: Request) -> Outcome:
         servers = self.servers()
         running = servers.running(prune=True)
-        report: Report = {"stopped": [s.public() for s in running if servers.stop(s)]}
+        stopped = [s for s in running if servers.stop(s)]
+        report: Report = {"stopped": [s.public() for s in stopped]}
         notes = [] if running else [f"no JupyterLab runs for {self.context.tenant.name}"]
+        notes += [
+            f"JupyterLab (process {s.pid}) was asked to stop and is still ending; "
+            f"{self.command('list')} shows it until it is gone"
+            for s in stopped
+            if not servers.ended(s)
+        ]
         tenant = self.context.tenant
         folder = None
         if tenant.archived or tenant.read_only:
@@ -224,9 +232,31 @@ class List(_Notebook):
 
     name = "notebook.list"
     safety_tier = "S0"
+    reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
         return Outcome(report={"servers": [s.public() for s in self.servers().running()]})
+
+
+class Reach(_Notebook):
+    """Say how the console's server reaches this tenant's JupyterLab, its token included.
+
+    The token is in the value, which no result shows and no run keeps; the report has what
+    `notebook.list` says of it, or None when none runs. NOT_INSTALLED when none could."""
+
+    name = "notebook.reach"
+    safety_tier = "S0"
+    reads_only = True
+    hidden = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        running = self.servers().running()
+        if not running:
+            self.need_jupyterlab()
+            return Outcome(report={"server": None})
+        server = running[0]
+        self.context.mark_secret(server.token)
+        return Outcome(report={"server": server.public()}, value=server)
 
 
 class Open(_Notebook):
@@ -259,12 +289,13 @@ class Open(_Notebook):
         folder = self.folder()
         path = self.notebook(folder, notebook) if notebook else ""
         servers = self.servers()
-        running = servers.running(prune=True)
-        if running:
-            server = running[0]
-            outcome = self.synced(folder, self.shown(server))
-        else:
-            server, outcome = self.started(servers, folder, None)
+        with servers.one_at_a_time():
+            running = servers.running(prune=True)
+            if running:
+                server = running[0]
+                outcome = self.synced(folder, self.shown(server))
+            else:
+                server, outcome = self.started(servers, folder, None)
         self.machine.open_browser(servers.redirect(server, path))
         report = {
             **outcome.report,
@@ -412,4 +443,4 @@ class Doctor(_OnMachine):
         return found
 
 
-HANDLERS = (Start, Stop, List, Open, Doctor)
+HANDLERS = (Start, Stop, List, Reach, Open, Doctor)
