@@ -52,6 +52,7 @@ EDITORS = {
     "adds a word": "f.write_bytes(f.read_bytes() + b'typed')",
     "links": "f.write_bytes(b'see [[Orders]]')",
     "links, then fails": "f.write_bytes(b'see [[Orders]]'); wait_kept(); sys.exit(3)",
+    "links, and fails at once": "f.write_bytes(b'see [[Orders]]'); sys.exit(3)",
     "saves twice": "f.write_bytes(b'one'); wait_kept(); f.write_bytes(b'two')",
 }
 PROGRAM = """
@@ -74,6 +75,8 @@ def wait_kept():
         if f.read_bytes().decode() in kept:
             return
         time.sleep(0.05)
+    with log.open("a", encoding="utf-8") as out:
+        out.write("NO DRAFT WAS KEPT\\n")  # the `editor` fixture fails the test
     sys.exit("no draft was kept")
 
 
@@ -93,7 +96,9 @@ def editor(monkeypatch, tmp_path, terminal):
 
     monkeypatch.delenv("VISUAL", raising=False)
     monkeypatch.setattr(toft.core.editor, "EVERY_S", 0.05)
-    return set_
+    yield set_
+    log = tmp_path / "log"
+    assert not log.exists() or "NO DRAFT WAS KEPT" not in log.read_text(encoding="utf-8")
 
 
 @pytest.fixture
@@ -438,8 +443,16 @@ def test_a_document_changed_meanwhile_keeps_both_texts_and_says_so(s, editor, me
     assert texts == [TEXT, "another writer's", TEXT + "Đà Nẵng 😀\r\nno end"]
 
 
-@pytest.mark.parametrize("changed_meanwhile", [False, True])
-@pytest.mark.parametrize("what", ["links", "links, then fails"])
+@pytest.mark.parametrize(
+    ("what", "changed_meanwhile"),
+    # no draft is kept when another writer saved meanwhile: nothing to wait for before it fails
+    [
+        ("links", False),
+        ("links", True),
+        ("links, then fails", False),
+        ("links, and fails at once", True),
+    ],
+)
 def test_what_was_written_in_the_editor_is_linked(s, editor, meanwhile, what, changed_meanwhile):
     orders, stock = new(s, "Orders"), new(s, "Stock")
     id_ = new(s, "A", "text")
