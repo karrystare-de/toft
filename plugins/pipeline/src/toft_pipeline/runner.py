@@ -381,6 +381,7 @@ class _Run:
         if self.asked.kinds[name] is VariableKind.LIST:
             self.db.take_list(name, ready.output)
             return made
+        self.db.keep_type(name, columns[LIST_COLUMN])
         cut = made.output.first_rows
         if not count and cut is not None:
             self.values[name] = None

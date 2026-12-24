@@ -573,7 +573,9 @@ skip     list    [3]          1
   `l[1:n]`, `l[:n]`, `{'k' :n}`, `total :n`. Write `l[1:(:n)]` for the variable there, and
   `interval (:n) day`.
 - **A list with no value** is a list: `in` keeps no row then, and `not in` every one. **One value** is
-  exactly that: a slice with `scalar` that has no row, or two, is `NOT_ONE_VALUE`. In a dry run
+  exactly that: a slice with `scalar` that has no row, or two, is `NOT_ONE_VALUE`. It has the type of
+  the column it was cut from, whatever it is that day: the highest of a `DECIMAL(10,2)` is one too,
+  so a new column of it goes on fitting its table. In a dry run
   that read only a part of the source, no row is a null and a `NO_VALUE_YET` warning. A list, a
   struct, or a time to the nanosecond is no such value (`VALUE_NOT_READ`): cast it first.
 - **`in` compares values as they are:** a list of texts and a column of dates is `SQL_ERROR`, and the

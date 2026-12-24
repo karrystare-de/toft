@@ -1,10 +1,15 @@
-"""How a step's SQL tests a value against a list variable: `x in :ids` finds the values that are
-`x`, and none that is only close to it.
+"""How a step's SQL reads the pipeline's variables: each value as what it was cut from.
 
-DuckDB's `IN` over a subquery takes one type for both sides first, and what doesn't fit it is
-rounded without a word: a DECIMAL(12,4) beside a DECIMAL(38,2) loses two places, a BIGINT beside a
-DOUBLE its last digits. So the list is read as the type of what stands before `in`, and of its
-values only the ones that are the same number there: no other could be `x`, which is never cast.
+**One value** is a parameter, and DuckDB gives that the type of the value alone: 19.99 is a
+DECIMAL(4,2), and 7 an INTEGER. What a slice cut has its column's type (`typed`), or a new column of
+it would be of another width each day, which its table refuses.
+
+**A list** is read by `x in :ids`, which finds the values that are `x`, and none that is only close
+to it (`exactly`). DuckDB's `IN` over a subquery takes one type for both sides first, and what
+doesn't fit it is rounded without a word: a DECIMAL(12,4) beside a DECIMAL(38,2) loses two places, a
+BIGINT beside a DOUBLE its last digits. So the list is read as the type of what stands before `in`,
+and of its values only the ones that are the same number there: no other could be `x`, which is
+never cast.
 
 That type only DuckDB knows, for an expression and for a person's own SQL alike. It says so when it
 refuses to compare `x` with a type that nothing goes with. So each use of a list reads a column of
@@ -39,6 +44,21 @@ _AT_THE_END = {
     "FLOAT": "-1e-45", "DOUBLE": "-4.9406564584124654e-324",
     "HUGEINT": str(-(2**127)), "UHUGEINT": str(2**128 - 1),
 }  # fmt: skip
+
+
+def typed(sql: str, types: Mapping[str, str]) -> str:
+    """`sql` with each parameter that has one of `types`, by its name, read as that type."""
+    parts, at, mark = [], 0, None
+    try:
+        for token in sql_tokens(sql, DUCKDB) if types else ():
+            name = sql[token.start : token.end]
+            if mark == token.start and token.kind == "word" and name in types:
+                parts += [sql[at : mark - 1], f"CAST(${name} AS {types[name]})"]
+                at = token.end
+            mark = token.end if name == "$" else None
+    except UnendedSql:  # no SELECT: DuckDB says why
+        return sql
+    return "".join([*parts, sql[at:]])
 
 
 def exactly(

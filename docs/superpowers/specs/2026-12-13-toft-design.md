@@ -6550,6 +6550,12 @@ the args and an example.
   with a warning (`NO_VALUE_YET`), as the row may be past its cap. A scalar goes through Python to
   be bound, so a value that would not come back as it is (a nanosecond, a list) is
   `VALUE_NOT_READ`; a list's values never leave DuckDB.
+- **A scalar has its column's type.** A parameter alone has the type of its value: 19.99 a
+  DECIMAL(4,2), 7 an INTEGER, so `max(amount)` as a new column was of another width each day and its
+  table refused it. So what a slice cut is read as `CAST($top AS DECIMAL(10,2))`, a null of a dry run
+  too. DuckDB compares two DECIMALs of any width as they are. A text is not cast, as DuckDB compares a
+  text parameter with a date, and a text column not. A value of the document, a `var` or a run has no
+  column: it has the type DuckDB gives it by itself, also where it stands in for a slice.
 - **A list holds values of one type,** as a file's column does: a mixed one is refused in the
   document and as it is given. A list of texts and a column of dates can't be compared, and the hint
   says what to cast.
@@ -6558,7 +6564,7 @@ the args and an example.
   sums with 1.24. So the list is read as the type of `x`, and of its values only those that are the
   same number there; `x` is never cast. Of an expression and a `sql` step alike, only DuckDB knows
   the type of `x`, and it says so as it refuses to compare `x` with a type that nothing goes with:
-  each use of a list is bound beside that type first (`types/duckdb/lists.py`). A whole DOUBLE is
+  each use of a list is bound beside that type first (`types/duckdb/variables.py`). A whole DOUBLE is
   the number it is, and a fraction the one it is written as (`19.99` is the DECIMAL 19.99, which to
   Python it is not). It costs some 0.1 s for a million values beside two million rows.
   *Rejected:* `EXISTS` with `v = x`, which needs the text of `x`, and a `sql` step has none to

@@ -41,7 +41,7 @@ from toft.core.sql import (
 )
 from toft_pipeline._common import views
 from toft_pipeline.ops import Check
-from toft_pipeline.types.duckdb.lists import exactly
+from toft_pipeline.types.duckdb.variables import exactly, typed
 from toft_pipeline.values import list_column
 
 if TYPE_CHECKING:
@@ -124,6 +124,7 @@ class StepFiles:
         self._folder = folder
         self._files: dict[str, str] = {}  # by the step's id
         self._lists: dict[str, Path] = {}  # by the variable's name
+        self._types: dict[str, str] = {}  # of one value, by the variable's name
 
     def make(
         self,
@@ -142,6 +143,8 @@ class StepFiles:
         target = (self._folder / file).os_path_to_write()
         lists = {name: self._lists[name] for name in query.lists}
         bound = {name: values[name] for name in query.values}
+        types = {name: self._types[name] for name in query.scalars if name in self._types}
+        query = dataclasses.replace(query, sql=typed(query.sql, types))
 
         def copied(con: Stoppable[Any]) -> int:
             made = with_lists(con, query, lists, bound)
@@ -209,6 +212,12 @@ class StepFiles:
         _, ((count,),) = ran(self._con, f"SELECT count(*) FROM {rows}")
         return [self.shown(value) for (value,) in held], int(count)
 
+    def keep_type(self, name: str, type_: str) -> None:
+        """Read the one value of the variable `name` as `type_`, its column's. A text stays the
+        parameter it is, which DuckDB compares with a date as it does a text in the SQL."""
+        if type_ != "VARCHAR":
+            self._types[name] = type_
+
     def value(self, step: str, name: str) -> Any:
         """The one value of `step`, for the variable `name`. A step's SQL is bound to a value of
         Python's, so one that it can't hold as it is (a time to the nanosecond, a list) is
@@ -263,7 +272,7 @@ def with_lists(
     con: Stoppable[Any], query: Compiled, files: Mapping[str, Path], bound: Mapping[str, Any]
 ) -> Compiled:
     """`query`, run with the values `bound`, reading each list variable it names from its file in
-    `files`, as `lists` says."""
+    `files` (`variables`)."""
     import duckdb
 
     if not files:

@@ -181,6 +181,86 @@ def test_a_scalar_holds_a_value_of_any_plain_type(lakes, value):
     assert kept(lakes, rows, *steps).column("id").to_pylist() == [1]
 
 
+SMALL = {
+    "i8": pa.array([5], pa.int8()),
+    "i32": pa.array([5], pa.int32()),
+    "i64": pa.array([5], pa.int64()),
+    "u64": pa.array([5], pa.uint64()),
+    "f32": pa.array([1.5], pa.float32()),
+    "f64": pa.array([1.5], pa.float64()),
+    "price": pa.array([Decimal("19.99")], pa.decimal128(10, 2)),
+    "total": pa.array([Decimal("1.00")], pa.decimal128(38, 2)),
+    "text": pa.array(["a"]),
+    "bytes": pa.array([b"a"]),
+    "flag": pa.array([True]),
+    "day": pa.array([dt.date(2026, 3, 1)]),
+    "at": pa.array([dt.datetime(2026, 3, 1)], pa.timestamp("ms")),
+    "at_z": pa.array([dt.datetime(2026, 3, 1, tzinfo=dt.UTC)], pa.timestamp("us", "UTC")),
+    "time": pa.array([dt.time(8, 30)]),
+}
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_one_value_has_the_type_of_the_column_it_was_cut_from(lakes, found):
+    """Whatever it is that day, so a new column of it goes on fitting its table: 19.99 of a
+    DECIMAL(10,2) is no DECIMAL(4,2), and 5 of a BIGINT no INTEGER. So is a null that stands for a
+    value past a dry run's first rows."""
+    rows = pa.table(SMALL)
+    Numbers.held = (pa.concat_tables([rows, rows.slice(0, 0) if found else rows]),)
+    where = None if found else "i32 == 6"
+    cuts = [
+        {
+            **cut(f"v_{name}", columns=[name], where=where, scalar=True, inputs=["far"]),
+            "id": f"c_{name}",
+        }
+        for name in SMALL
+    ]
+    query = f"select {', '.join(f':v_{name} as {name}' for name in SMALL)} from far"
+    columns = {name: f":v_{name}" for name in SMALL}
+    far = {"id": "far", "op": "numbers", "args": {"n": 1}, "inputs": []}
+    last = (after("map", {"columns": columns}, "far"), after("sql", {"query": query}, "far"))
+    res = run(lakes, far, *cuts, *last, dry_run=True, rows=1)
+    assert res.ok, res.errors
+    source, *_, mapped, asked = (line["columns"] for line in res.report["steps"])
+    if not found:  # a text has no type of its own, so that DuckDB compares one with a date
+        source["text"] = '"NULL"'
+    assert mapped == asked == source
+
+
+def test_a_text_is_compared_with_a_date_as_one_in_the_expression_is(lakes):
+    rows = pa.table({
+        "id": [1, 2, 3], "said": ["2026-03-02"] * 3,
+        "day": [dt.date(2026, 3, 1), dt.date(2026, 3, 2), dt.date(2026, 3, 3)],
+    })  # fmt: skip
+    since = cut("since", columns=["said"], where="id == 1", scalar=True)
+    steps = (since, after("filter", {"expr": "day >= :since"}, "far"))
+    assert kept(lakes, rows, *steps).column("id").to_pylist() == [2, 3]
+
+
+def test_a_value_of_another_width_is_compared_as_it_is(lakes):
+    """A sum is a DECIMAL(38,2), and a price beside it keeps its four places."""
+    prices = ["1.2350", "1.2400", "1.2449", "6.9999", "7.0000"]
+    rows = pa.table({
+        "id": range(5),
+        "price": pa.array(map(Decimal, prices), pa.decimal128(12, 4)),
+        "part": pa.array([Decimal("0.62"), Decimal("0.62"), None, None, None], pa.decimal128(9, 2)),
+    })  # fmt: skip
+    top = (
+        after("sql", {"query": "select sum(part) as top from far"}, "far"),
+        cut("top", columns=["top"], scalar=True, inputs=["s2"]),
+    )
+    tests = {
+        "price == :top": [1],
+        "price < :top": [0],
+        "price in (:top, 7)": [1, 4],
+        "price not in (:top, 7)": [0, 2, 3],
+        "price >= :top and price <= :top + 0.0049": [1, 2],
+    }
+    for expr, ids in tests.items():
+        rows_kept = kept(lakes, rows, *top, after("filter", {"expr": expr}, "far"))
+        assert rows_kept.column("id").to_pylist() == ids, expr
+
+
 @pytest.mark.parametrize(
     "values",
     [
