@@ -41,7 +41,7 @@ def rows_call(text: object, place: str, names: Collection[str] | None = None) ->
     """The call that `text`, the entry at `place`, is: of one of `names`, or of any function there
     is. The expression in it is not read here."""
     with expression_at(place):
-        call = outer_call(text)  # type: ignore[arg-type]  # which refuses what is no text
+        call = outer_call(text)
         _refuse_name(call.name, _WRITTEN if names is None else names)
         return _read(call.name, call.args)
 

@@ -127,6 +127,15 @@ def refuse_names(arg: str, names: Iterable[str], *, keys: bool = True) -> None:
             )
 
 
+def refuse_ways(arg: str, by: Sequence[str], descending: bool | Sequence[bool]) -> None:
+    """Refuse a `descending` that says more or fewer ways than the arg `arg` has columns, `by`."""
+    if not isinstance(descending, bool) and len(descending) != len(by):
+        raise bad_args(
+            f"`descending` says {len(descending)} and `{arg}` names {len(by)}",
+            f"Give one true or false for all, or one for each column of `{arg}`.",
+        )
+
+
 def refuse_odd_number(where: str, value: object) -> None:
     """Refuse a number that a column of numbers has no type for."""
     if isinstance(value, float) and not math.isfinite(value):
@@ -188,6 +197,17 @@ def numbered(rows: Input, row: str) -> str:
     file's order through a scan, a projection and this window, and through no join, group or sort
     of rows that tie: a step that does one of those puts its rows in order by `row` again."""
     return f"(SELECT *, row_number() OVER () AS {ident(row)} FROM {rows.view})"
+
+
+def ways(by: Sequence[str], descending: bool | Sequence[bool]) -> list[tuple[str, bool]]:
+    """Each column of `by`, and whether its highest value comes first."""
+    down = [descending] * len(by) if isinstance(descending, bool) else descending
+    return [*zip(by, down, strict=True)]
+
+
+def ordered(column: str, descending: bool) -> str:
+    """The SQL of a column to put rows in order by: a null comes last either way."""
+    return f"{column} {'DESC' if descending else 'ASC'} NULLS LAST"
 
 
 def at_most(n: int) -> int:

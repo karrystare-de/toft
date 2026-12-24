@@ -399,16 +399,18 @@ def _unpivoted(args: UnpivotArgs, inputs: tuple[Columns, ...]) -> Columns:
 def _unpivot(args: UnpivotArgs, inputs: tuple[Input, ...]) -> Compiled:
     (rows,) = inputs
     parts, types = Parts(rows), [rows.columns[name] for name in args.columns]
-    for n, type_ in enumerate(types, 1):
-        if not alike(types[:n]):
+    kinds = [*dict.fromkeys(types)]  # each type once, as there may be thousands of columns
+    for n, type_ in enumerate(kinds, 1):
+        if not alike(kinds[:n]):
             raise bad_args(
-                f"column {n} of `columns` holds {said(type_)}, and one before it another kind of "
-                "value",
+                f"column {types.index(type_) + 1} of `columns` holds {said(type_)}, and one before "
+                "it another kind of value",
                 "Make all of them one type in a `cast` step before this one.",
             )
     hint = "Make them one type in a `cast` step before this one."
     values = parts.in_one_type([*map(ident, args.columns)], types, "all of `columns`", hint)
-    others = {name: ident(name) for name in rows.columns if name not in args.columns}
+    turned = {*args.columns}
+    others = {name: ident(name) for name in rows.columns if name not in turned}
     names = f"unnest([{', '.join(map(literal, args.columns))}])"
     made = {args.name: names, args.value: f"unnest([{', '.join(values)}])"}
     return parts.compiled(_several(rows, others | made, str(len(args.columns))))

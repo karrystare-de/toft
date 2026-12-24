@@ -404,3 +404,13 @@ def test_a_column_may_be_called_as_a_function_or_as_a_step_s_own(lakes):
     got = same(lakes, table, "window", order_by=["_row"], outputs=outputs)
     assert got["_p1"].to_pylist() == [3, 7] and got["_v2"].to_pylist() == [None, 2]
     assert got["_all"].to_pylist() == [1, 2]
+
+
+def test_a_pivot_of_hundreds_of_values_and_back(lakes):
+    many = [f"v{n}" for n in range(400)]
+    table = pa.table({"k": [n % 3 for n in range(1200)], "on": many * 3, "x": range(1200)})
+    wide = lakes.pipeline.pivot(table, on="on", values=many, agg="sum(x)")
+    assert wide.column_names == ["k", *many] and wide.num_rows == 3
+    back = lakes.pipeline.unpivot(wide, columns=many, name="on", value="x")
+    found = {(row["k"], row["on"]): row["x"] for row in back.to_pylist() if row["x"] is not None}
+    assert found == {(n % 3, f"v{n % 400}"): n for n in range(1200)}

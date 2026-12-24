@@ -10,7 +10,7 @@ Light: no driver."""
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from toft.core.dsl import AGGREGATES, WINDOW_FUNCTIONS, Compiled, VariableKind
@@ -24,11 +24,14 @@ from toft_pipeline.steps.shared import (
     SAME_CASE,
     expression_op,
     is_column_name,
+    ordered,
     refuse_clash,
     refuse_list,
     refuse_names,
     refuse_unknown,
+    refuse_ways,
     sql_op,
+    ways,
 )
 
 _PER = (
@@ -59,13 +62,11 @@ class _Groups:
     """The windows of a step: the rows of a row's group (`per`), in the step's order."""
 
     def __init__(
-        self, work: OverRows, per: tuple[str, ...] | None, order: tuple[tuple[str, bool], ...] = ()
+        self, work: OverRows, per: Sequence[str] | None, order: Iterable[tuple[str, bool]] = ()
     ) -> None:
         keys = ", ".join(work.key(name) for name in per or ())
         self._per = f"PARTITION BY {keys} " if keys else ""
-        self._by = ", ".join(
-            f"{work.key(name)} {'DESC' if down else 'ASC'} NULLS LAST" for name, down in order
-        )
+        self._by = ", ".join(ordered(work.key(name), down) for name, down in order)
 
     @property
     def by_value(self) -> str:
@@ -134,24 +135,12 @@ class WindowArgs(Params):
 
     def __post_init__(self) -> None:
         refuse_list("order_by", self.order_by, 'order_by=["day"]')
-        if not isinstance(self.descending, bool) and len(self.descending) != len(self.order_by):
-            raise bad_args(
-                f"`descending` says {len(self.descending)} and `order_by` names "
-                f"{len(self.order_by)}",
-                "Give one true or false for all, or one for each column of `order_by`.",
-            )
+        refuse_ways("order_by", self.order_by, self.descending)
         refuse_list("outputs", self.outputs, 'outputs={"n": "row_number()"}')
         refuse_names("outputs", self.outputs)
         for n, (name, text) in enumerate(self.outputs.items(), 1):
             rows_call(text, place_of("outputs", n, name), (*WINDOW_FUNCTIONS, *AGGREGATES))
         _refuse_per(self.per)
-
-    @property
-    def order(self) -> tuple[tuple[str, bool], ...]:
-        """Each column of `order_by`, and whether its highest value comes first."""
-        down = self.descending
-        ways = (down,) * len(self.order_by) if isinstance(down, bool) else down
-        return tuple(zip(self.order_by, ways, strict=True))
 
 
 def _windowed(args: WindowArgs, inputs: tuple[Columns, ...]) -> Columns:
@@ -165,7 +154,7 @@ def _window(
     args: WindowArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
 ) -> Compiled:
     work = OverRows(inputs[0], kinds)
-    groups, new = _Groups(work, args.per, args.order), {}
+    groups, new = _Groups(work, args.per, ways(args.order_by, args.descending)), {}
     for n, (name, text) in enumerate(args.outputs.items(), 1):
         where = place_of("outputs", n, name)
         new[name] = _output(work, groups, rows_call(text, where), where)
@@ -289,7 +278,7 @@ def _changing(args: PctChangeArgs, inputs: tuple[Columns, ...]) -> Columns:
 def _pct_change(args: PctChangeArgs, inputs: tuple[Input, ...]) -> Compiled:
     work = OverRows(inputs[0])
     x = work.number(work.column(args.column), "`column`", "it")
-    groups = _Groups(work, args.per, tuple((name, False) for name in args.order_by))
+    groups = _Groups(work, args.per, ways(args.order_by, False))
     value = work.value(x.sql)
     before = work.piece(f"lag({value}) OVER ({groups.in_order})")
     if x.type == "DOUBLE":

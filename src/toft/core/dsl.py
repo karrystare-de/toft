@@ -517,7 +517,7 @@ _BLANK = frozenset(
 )
 
 
-def outer_call(expr: str) -> OuterCall:
+def outer_call(expr: object) -> OuterCall:
     """`expr` as the one call it is, for a caller that has functions of its own: whether there is
     one of that name, and what it takes, is the caller's to say. An argument is read by none
     here."""
@@ -851,8 +851,8 @@ def _called(node: ast.Call) -> str:
         step, arg = ("window", "outputs") if name in WINDOW_FUNCTIONS else ("group_by", "agg")
         raise ExpressionError(
             f"{name} takes the values of many rows, and this reads one row at a time",
-            f"Write it as a call of its own in the `{arg}` of a `{step}` step, and calculate with "
-            "what it gives in a step after that one.",
+            f"In a pipeline, write it as a call of its own in the `{arg}` of a `{step}` step, and "
+            "calculate with what it gives in a step after that one.",
         )
     if name not in FUNCTIONS:
         close = close_names(name, FUNCTIONS)

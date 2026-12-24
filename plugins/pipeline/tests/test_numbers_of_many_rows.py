@@ -142,6 +142,31 @@ def test_the_aggregates_of_a_group_are_python_s(pl, name):
             assert agree(row[f], work(values), name, values), (f, values, row[f], work(values))
 
 
+@pytest.mark.parametrize(
+    ("digits", "after", "places"),
+    [(1, 0, 10), (1, 1, 11), (4, 4, 14), (18, 0, 10), (18, 18, 28), (28, 18, 28), (38, 0, 10)]
+    + [(38, 2, 12), (38, 18, 20), (38, 25, 25), (38, 30, 30), (38, 37, 37), (38, 38, 38)],
+)
+def test_a_mean_is_right_in_a_decimal_of_any_size(pl, digits, after, places):
+    """Up to the largest whose mean has room for the places it gets."""
+    rng = random.Random(f"{digits} {after}")
+    most = min(10 ** (digits - 1), 10 ** (38 - places + after - 1)) - (digits > 1)
+    tables = [
+        [Decimal(rng.randint(-most, most)).scaleb(-after) for _ in range(rng.randint(1, 9))]
+        for _ in range(TABLES)
+    ]
+    x = pa.array([v for values in tables for v in values], pa.decimal128(digits, after))
+    t = [n for n, values in enumerate(tables) for _ in values]
+    agg = {"a": "avg(x)", "m": "median(x)", "s": "sum(x)"}
+    got = pl.group_by(pa.table({"t": t, "x": x}), keys=["t"], agg=agg)
+    assert got.schema.field("a").type == pa.decimal128(38, places) and got.num_rows == TABLES
+    for row in got.to_pylist():
+        values = tables[row["t"]]
+        assert row["s"] == sum(map(exact, values))
+        assert row["a"] == mean("", values, places), values
+        assert row["m"] == rounded(exact(middle("", values)), min(after + 1, 38)), values
+
+
 @pytest.mark.parametrize("name", TYPES)
 def test_products_and_geometric_means_are_python_s_but_for_their_last_digits(pl, name):
     table, tables = some_tables(name, 2)
