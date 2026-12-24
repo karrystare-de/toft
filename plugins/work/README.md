@@ -135,14 +135,15 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   the link was made: `toft artifacts link THING_ID part_of INITIATIVE_ID` does the same. A run, and
   one of personal's in a tenant's initiative, can make no link of the level: there the initiative is
   `related_to` it. Nothing else belongs: not a subtask of its task, not a document that its document
-  mentions. The next one of a repeating task does, as it takes the links along. A thing may belong
+  mentions. Work on a subtask is work on its task, though, so it moves the initiative. The next one of a repeating task does, as it takes the links along. A thing may belong
   to several, and counts in each; `--instead` takes it out of the others. What was waiting in the
   inbox is sorted by it. What is in the trash belongs to none until it is back.
 - **When it moved last** is read from run history and from the links, so it is right whichever
   program did the work: a task done, a document changed, a table written, a pipeline that ran,
   something linked. Upkeep is no work and moves nothing: a new name, tags, archiving, a restore, a
-  repair, a dry run, a change that was undone. An active initiative that has not moved for 7 of your
-  days is marked quiet; a paused one is not, as nothing is expected of it.
+  repair, a dry run, a change that was undone, one that changed nothing. An active initiative that has not moved for 7 of your
+  days is marked quiet; a paused one is not, as nothing is expected of it. When a level's run
+  history can't be read, a warning says how to mend it, and the links alone say what moved.
 - **An initiative's status** is `active`, `paused`, `done` or `dropped`. Setting `done` or `dropped`
   with tasks open is allowed, and says how many (`TASKS_OPEN`). A done one stays in the list until
   you archive it (`toft artifacts set-status ID archived`): then it takes no change

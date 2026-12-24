@@ -5,7 +5,8 @@ one read. `runs.named` says what some runs are, by their ids.
 A run changed an artifact when it says it touched it and isn't one that only reads (S0). Left out
 are those that were called with `dry_run`, those that were undone since (a `MODULE.undo` that names
 the run), and those the caller leaves out: by operation (`*.rename`), and by what their report says
-under a key (`{"*": {"changed": 0}}`: nothing changed). A child run tells what it changed, and its
+under a key (`{"*": {"changed": 0}}`: nothing changed). `asked_for` are those of them that count all
+the same when a person called them, not another run. A child run tells what it changed, and its
 parent the rest.
 
 A run counts at its end, and while it runs at its start: that is the order of the `touched` table
@@ -15,14 +16,23 @@ history is, and the newest alone is the newest of many."""
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from fnmatch import fnmatchcase
-from functools import cache
+from functools import cache, partial
 from typing import Any
 
+from toft.contracts import Issue
+from toft.core.errors import HandlerError
 from toft.core.params import Params
-from toft.core.personal import PERSONAL, PREFIX, from_tenant, level_catalog, own_part, personal_part
+from toft.core.personal import (
+    PERSONAL,
+    PREFIX,
+    from_tenant,
+    level_catalog,
+    own_part,
+    personal_part,
+)
 from toft.core.search import check_limit
 from toft.core.tenant import TenantContext
 from toft.dispatch import Outcome, Request
@@ -47,6 +57,13 @@ class TouchingParams(Params):
             "or those whose report has this value under this key."
         },
     )
+    asked_for: list[str] = field(
+        default_factory=list,
+        metadata={
+            "help": "Operations among those left out that do count when they were asked for: "
+            "when no other run made theirs."
+        },
+    )
     tell: list[str] = field(
         default_factory=list,
         metadata={"help": "Keys of a run's report to give with it, as history keeps them."},
@@ -54,22 +71,52 @@ class TouchingParams(Params):
     limit: int = field(default=1, metadata={"help": "At most this many runs of each group."})
 
 
-class _Levels(Read):
-    """A read that also reads personal's history, for what a tenant names with `personal:`."""
+class Histories:
+    """The run histories one call reads: its level's own and, from a tenant, personal's, for what
+    it names with `personal:`. One that can't be read is left out, and a warning says so: who asks
+    has other things to show, and its links say as much of them as they can."""
 
-    def catalog(self, personal: bool) -> RunCatalog | None:
-        tenant = self.context.tenant
-        assert isinstance(tenant, TenantContext)  # run history is a level's
-        return level_catalog(RunCatalog, tenant, UPGRADE, personal=personal)
+    def __init__(self, tenant: TenantContext | None) -> None:
+        assert tenant is not None  # run history is a level's
+        self.tenant = tenant
+        self.left_out: dict[bool, Issue] = {}  # by whether it is personal's
+
+    @property
+    def warnings(self) -> tuple[Issue, ...]:
+        return tuple(self.left_out.values())
+
+    def read[T](self, personal: bool, read: Callable[[RunCatalog], T]) -> T | None:
+        """What `read` gives of a level's history; None when it has none yet, or can't be read."""
+        if personal in self.left_out:
+            return None
+        try:
+            catalog = level_catalog(RunCatalog, self.tenant, UPGRADE, personal=personal)
+            if catalog is None:
+                return None
+            with catalog:
+                return read(catalog)
+        except HandlerError as exc:
+            whose = PERSONAL if personal else self.tenant.name
+            message = f"{whose}'s run history is left out: {exc.message}"
+            self.left_out[personal] = Issue(exc.code, message, exc.hint, exc.category)
+            return None
 
     def by_level(self, ids: Iterable[str]) -> dict[bool, dict[str, str]]:
         """Each of `ids` as its level names it, and as it was given; under whether it is one of
         personal's, read from a tenant."""
         found: dict[bool, dict[str, str]] = {}
-        away = from_tenant(self.context.tenant) if self.context.tenant is not None else False
+        away = from_tenant(self.tenant)
         for ref in ids:
             personal = personal_part(ref) is not None and away
             found.setdefault(personal, {})[own_part(ref)] = ref
+        return found
+
+    def rows(self, ids: Iterable[str]) -> dict[str, RunRow]:
+        """The runs of `ids` that there are, by those."""
+        found = {}
+        for personal, keys in self.by_level(ids).items():
+            rows = self.read(personal, partial(rows_of, ids=keys)) or {}
+            found |= {keys[id_]: row for id_, row in rows.items()}
         return found
 
 
@@ -82,7 +129,7 @@ class Changed:
     artifacts: tuple[str, ...]
 
 
-class Touching(_Levels):
+class Touching(Read):
     """The last runs that changed an artifact of each group, the newest first (modules only)."""
 
     name = "runs.touching"
@@ -98,45 +145,33 @@ class Touching(_Levels):
                 "`tell` or `leave_out` has no key run history keeps",
                 "Pass a report's keys: changed.",
             )
-        runs_of: dict[str, list[Changed]] = {}
-        for personal, keys_ in self.by_level(
-            a for ids in p.artifacts.values() for a in ids
-        ).items():
-            catalog = self.catalog(personal)
-            if catalog is None:
-                continue
-            with catalog:
-                for id_, run_id, at in newest(catalog, keys_, p.leave_out, p.limit):
-                    one = Changed((PREFIX if personal else "") + run_id, at, (keys_[id_],))
-                    runs_of.setdefault(keys_[id_], []).append(one)
+        histories, runs_of = Histories(self.context.tenant), dict[str, list[Changed]]()
+        every = histories.by_level(a for ids in p.artifacts.values() for a in ids)
+        for personal, keys_ in every.items():
+            its = histories.read(personal, partial(newest, ids=keys_, p=p))
+            for id_, run_id, at in its or ():
+                one = Changed((PREFIX if personal else "") + run_id, at, (keys_[id_],))
+                runs_of.setdefault(keys_[id_], []).append(one)
         groups = {key: told(ids, runs_of)[: p.limit] for key, ids in p.artifacts.items()}
         wanted = {run.run_id for runs in groups.values() for run in runs}
-        rows = {ref: row for ref, row in self.rows(wanted)}
+        rows = histories.rows(wanted)
         report = {
             "groups": [
                 {
                     "key": key,
-                    "runs": [said(rows[run.run_id], run, p.tell) for run in runs],
+                    "runs": [
+                        said(rows[run.run_id], run, p.tell) for run in runs if run.run_id in rows
+                    ],
                 }
                 for key, runs in groups.items()
             ]
         }
-        return Outcome(report=report)
-
-    def rows(self, ids: Collection[str]) -> Iterable[tuple[str, RunRow]]:
-        for personal, keys in self.by_level(ids).items():
-            catalog = self.catalog(personal)
-            if catalog is not None:
-                with catalog:
-                    for id_, row in rows_of(catalog, keys).items():
-                        yield keys[id_], row
+        return Outcome(report=report, warnings=histories.warnings)
 
 
-def newest(
-    cat: RunCatalog, ids: Collection[str], leave_out: Mapping[str, Mapping[str, Any]], limit: int
-) -> list[tuple[str, str, str]]:
-    """The last `limit` runs that changed each of the artifacts `ids`, but for what a child of
-    them tells: the artifact, the run, and when it counts."""
+def newest(cat: RunCatalog, ids: Collection[str], p: TouchingParams) -> list[tuple[str, str, str]]:
+    """The last runs (`p.limit`) that changed each of the artifacts `ids`, but for what a child
+    of them tells: the artifact, the run, and when it counts."""
     # what history has of them, which is few: one step in the index for each
     operations = [
         row["operation"]
@@ -148,8 +183,8 @@ def newest(
         )
     ]
     back = undone(cat, operations)
-    counts, values = counted("r", operations, back, leave_out)
-    child_counts, more = counted("c", operations, back, leave_out)
+    counts, values = counted("r", operations, back, p)
+    child_counts, more = counted("c", operations, back, p)
     rows = cat.query(
         f"SELECT a.value AS artifact, up.id AS run_id, {at_of('up')} AS at FROM json_each(?) a "
         "JOIN runs up ON up.id IN (SELECT t.run_id FROM touched t JOIN runs r ON r.id = t.run_id "
@@ -157,16 +192,13 @@ def newest(
         "JOIN touched its ON its.artifact = t.artifact AND its.run_id = c.id "
         f"AND its.at = {at_of('c')} WHERE c.parent_run_id = r.id AND {child_counts}) "
         "ORDER BY t.at DESC, t.run_id DESC LIMIT ?)",
-        (json.dumps(list(ids)), *values, *more, limit),
+        (json.dumps(list(ids)), *values, *more, p.limit),
     )
     return [(row["artifact"], row["run_id"], row["at"]) for row in rows]
 
 
 def counted(
-    run: str,
-    operations: Collection[str],
-    back: Collection[str],
-    leave_out: Mapping[str, Mapping[str, Any]],
+    run: str, operations: Collection[str], back: Collection[str], p: TouchingParams
 ) -> tuple[str, list[Any]]:
     """The condition that `run`, a row of `runs` in a statement, counts, and its values."""
     where = [f"json_extract({run}.params_json, '$.dry_run') IS NOT 1"]
@@ -177,10 +209,13 @@ def counted(
         return f"{run}.{column} IN ({', '.join('?' * len(names))})"
 
     where.append(f"NOT {one_of('id', back)}")
-    for pattern, report in leave_out.items():
+    for pattern, report in p.leave_out.items():
         named = [name for name in operations if fnmatchcase(name, pattern)]
         if not report:
-            where.append(f"NOT {one_of('operation', named)}")
+            where.append(
+                f"NOT ({one_of('operation', named)} AND NOT ({run}.parent_run_id IS NULL "
+                f"AND {one_of('operation', p.asked_for)}))"
+            )
         for key, value in report.items():
             where.append(
                 f"NOT ({one_of('operation', named)} AND json_extract({run}.result_json, ?) IS ?)"
@@ -240,7 +275,7 @@ class NamedParams(Params):
     )
 
 
-class NamedRuns(_Levels):
+class NamedRuns(Read):
     """What each of some runs is: its operation, what it was about, its status and when
     (modules only)."""
 
@@ -249,23 +284,24 @@ class NamedRuns(_Levels):
     hidden = True
 
     def on_handle(self, request: Request[NamedParams]) -> Outcome:
-        ids = request.params.ids
-        found: dict[str, Report] = {}
-        runs = cache(process_runs)
-        for personal, keys in self.by_level(ids).items():
-            catalog = self.catalog(personal)
-            if catalog is None:
-                continue
-            with catalog:
-                for id_, row in rows_of(catalog, keys).items():
-                    found[keys[id_]] = {
-                        "run_id": keys[id_],
-                        "operation": row.operation,
-                        "about": about(json.loads(row.params_json)),
-                        "status": status_of(row, runs),
-                        "started_at": row.started_at,
-                        "finished_at": row.finished_at,
-                    }
-        gone = dict.fromkeys(("operation", "about", "started_at", "finished_at"))
-        lost = {"status": "missing", **gone}
-        return Outcome(report={"runs": [found.get(id_, {"run_id": id_, **lost}) for id_ in ids]})
+        ids, histories = request.params.ids, Histories(self.context.tenant)
+        rows, runs = histories.rows(ids), cache(process_runs)
+        unread = {
+            id_
+            for personal, keys in histories.by_level(ids).items()
+            if personal in histories.left_out
+            for id_ in keys.values()
+        }
+        lines = []
+        for id_ in ids:
+            row = rows.get(id_)
+            line = {
+                "run_id": id_,
+                "operation": row and row.operation,
+                "about": row and about(json.loads(row.params_json)),
+                "status": "unread" if id_ in unread else "missing",
+                "started_at": row and row.started_at,
+                "finished_at": row and row.finished_at,
+            }
+            lines.append(line if row is None else line | {"status": status_of(row, runs)})
+        return Outcome(report={"runs": lines}, warnings=histories.warnings)

@@ -8,7 +8,7 @@ import json
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,7 +20,7 @@ import toft_work
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.tenant import toft_home
 from toft.session import Session
-from toft.testing import TenantCli, inline_session, tenant_cli
+from toft.testing import TenantCli, inline_commands, inline_session, run_cli, tenant_cli
 
 OSLO = timezone(timedelta(hours=1))
 
@@ -65,6 +65,18 @@ def personal(s) -> Iterator[Session]:
 def cli(capsys, monkeypatch) -> TenantCli:
     """`cli(*argv, tty=False)` runs a command in tenant acme."""
     return tenant_cli(capsys, monkeypatch, toft_work.MODULE)
+
+
+@pytest.fixture
+def typed(capsys, monkeypatch) -> Callable[..., None]:
+    """`typed(*argv)`: a command as a person types it after `toft`, which succeeds."""
+    inline_commands(monkeypatch, toft_work.MODULE)
+
+    def type_(*argv: str) -> None:
+        code, out, err = run_cli(argv, capsys, monkeypatch)
+        assert code == 0, out + err
+
+    return type_
 
 
 def ok(result: ExecutionResult) -> dict[str, Any]:

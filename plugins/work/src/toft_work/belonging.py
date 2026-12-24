@@ -6,11 +6,12 @@ repeating task's next one belongs to it as the done one does, for it takes its l
 can't make a link of the level belongs when the initiative is `related_to` it: a run, and one of
 personal's, in a tenant's initiative.
 
-Nothing else belongs, however near it is: a subtask of a task that does (it counts through its
-task), a document that such a document mentions, what is linked to the initiative by another type,
-or another initiative: there is one level of them. The initiative's page says how many such links
-there are, and its artifact's page shows them. A thing may belong to several initiatives, and
-counts in each. What is in the trash or gone belongs to none until it is back."""
+Nothing else belongs, however near it is: a subtask of a task that does (what is done to it moves
+the initiative all the same: `toft_work.moved`), a document that such a document mentions, what is
+linked to the initiative by another type, or another initiative: there is one level of them. The
+initiative's page says how many such links there are, and its artifact's page shows them. A thing
+may belong to several initiatives, and counts in each. What is in the trash or gone belongs to none
+until it is back."""
 
 from __future__ import annotations
 

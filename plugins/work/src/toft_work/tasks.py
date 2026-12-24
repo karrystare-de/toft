@@ -87,19 +87,49 @@ class Tasks(Titled[TaskRow]):
                 continue
             try:
                 catalog = self.catalog(personal=personal)
+                if catalog is None:
+                    continue
+                with catalog:
+                    away = self.put_away(personal=personal)
+                    listed = catalog.listed(Wanted(subtasks=True, among=ids, but=away), EVERY)
             except HandlerError as exc:
                 if not personal:
                     raise
                 message = f"personal's tasks are left out: {exc.message}"
                 warnings.append(Issue(exc.code, message, exc.hint, exc.category))
                 continue
-            if catalog is None:
-                continue
-            with catalog:
-                away = self.put_away(personal=personal)
-                listed = catalog.listed(Wanted(subtasks=True, among=ids, but=away), EVERY)
             found |= {before + one.row.id: one for one in listed}
         return found, tuple(warnings)
+
+    def parts(self, refs: Collection[str]) -> dict[str, list[str]]:
+        """The subtasks of `refs`, ids as the call's level names them: they go one level deep.
+        Those of personal's are left out when it can't be read: who reads its tasks says so."""
+        found: dict[str, list[str]] = {}
+        for personal, before in ((False, ""), (True, PREFIX)):
+            ids = [own_part(ref) for ref in refs if self.is_personal(ref) == personal]
+            if not ids:
+                continue
+            try:
+                catalog = self.catalog(personal=personal)
+                if catalog is None:
+                    continue
+                with catalog:
+                    parts = catalog.parts(ids)
+            except HandlerError:
+                if not personal:
+                    raise
+                continue
+            for parent, id_ in parts:
+                found.setdefault(before + parent, []).append(before + id_)
+        return found
+
+    def titles(self, refs: Collection[str]) -> dict[str, str]:
+        """The titles of `refs`, by them; without those whose artifact was lost."""
+        found = {}
+        for personal in (False, True):
+            ids = [own_part(ref) for ref in refs if self.is_personal(ref) == personal]
+            found |= {one["id"]: one["name"] for one in self.about(ids, personal=personal).values()}
+        return found
 
     def named(self, task: str) -> Task:
         """The task `task` names."""

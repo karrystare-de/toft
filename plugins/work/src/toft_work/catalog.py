@@ -329,6 +329,15 @@ class WorkCatalog(Catalog):
         sql = f"SELECT {_OF} FROM tasks t WHERE t.parent_id = ? ORDER BY t.id"
         return self.query(sql, (parent,), row=TaskRow)
 
+    def parts(self, parents: Collection[str]) -> list[tuple[str, str]]:
+        """The subtasks of several tasks: each task's id and its subtask's."""
+        rows = self.query(
+            "SELECT parent_id, id FROM tasks WHERE parent_id IN (SELECT value FROM json_each(?)) "
+            "ORDER BY id",
+            (json.dumps(list(parents)),),
+        )
+        return [(row["parent_id"], row["id"]) for row in rows]
+
     def made_by(self, id_: str) -> TaskRow | None:
         """The task that made this one when it was done."""
         sql = f"SELECT {_OF} FROM tasks t WHERE t.next_id = ? ORDER BY t.id DESC LIMIT 1"

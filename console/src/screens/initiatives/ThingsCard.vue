@@ -78,7 +78,7 @@ const openThing = (thing: Thing) => openIn(props.level, thing)
           <thead><tr><th scope="col">Status</th><th scope="col">Operation</th><th scope="col">Started</th><th scope="col"><span class="hidden">Take out</span></th></tr></thead>
           <tbody>
             <tr v-for="run in one.runs" :key="run.run_id">
-              <td><StatusPill v-if="run.operation" :status="run.status" /><span v-else class="muted">not in history</span></td>
+              <td><StatusPill v-if="run.operation" :status="run.status" /><span v-else class="muted">{{ run.status === 'unread' ? 'history can’t be read' : 'not in history' }}</span></td>
               <td>
                 <RouterLink v-if="run.operation" class="mono" :to="runAt(run.run_id)">{{ visible(run.operation) }}</RouterLink>
                 <span v-else class="mono">{{ run.run_id }}</span>{{ ' ' }}<span class="muted">{{ visible(run.about ?? '') }}</span>

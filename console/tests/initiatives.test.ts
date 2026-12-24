@@ -389,6 +389,15 @@ describe('the page of one', () => {
     expect(page.text).toContain('1 other link of it says something else.')
     expect(page.link('See them in Artifacts').getAttribute('href')).toBe(`/l/acme/artifacts/${billing.id}`)
   })
+  it('says of a run whose history can’t be read just that, and on top how to mend it', async () => {
+    const [run] = billing.runs
+    const left = { code: 'CATALOG_OUTDATED', message: 'personal\'s run history is left out: it is older', hint: 'Bring it up to date: toft --tenant personal runs list', field: null }
+    const lost = { ...run, run_id: `personal:${RUN}`, operation: null, about: null, started_at: null, status: 'unread' } as Whole['runs'][number]
+    const page = await show({ ...billing, runs: [lost], warnings: [left] } as Whole)
+    expect(page.the('.linked-runs', '').textContent).toMatch(/history can’t be read(?!.*not in history)/)
+    expect(page.text).toContain('personal\'s run history is left out')
+    expect(page.text).toContain('toft --tenant personal runs list')
+  })
   it('that is gone leads to the list, and what is none to what it is', async () => {
     const at = `${AT}/${billing.id}`
     const page = await show(billing, { [at]: refused(404, 'INITIATIVE_NOT_FOUND', 'no initiative has that name or id', 'List them.') })

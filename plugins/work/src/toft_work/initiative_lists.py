@@ -169,10 +169,10 @@ class List(WorkRead):
         """Each as a list shows it: by status, and in each the one that moved last first."""
         its = self.initiatives
         gathered, warnings = gather(self.context, [one.ref for one in found])
-        last = moves(self.context, gathered)
+        last, unread = moves(self.context, self.tasks, gathered)
         its_tasks = {task.id for each in gathered.values() for task in each.tasks}
         tasks, more = self.tasks.each(its_tasks)
-        warnings += more
+        warnings += (*unread, *more)
         lines = [self.line(its, one, gathered[one.ref], last[one.ref], tasks) for one in found]
         lines.sort(key=lambda line: line["moved_at"], reverse=True)
         lines.sort(key=lambda line: INITIATIVE_STATUSES.index(line["status"]))  # stable
@@ -258,7 +258,9 @@ class Show(WorkRead):
         row = found.whole
         gathered, warnings = gather(self.context, [found.ref])
         mine = gathered[found.ref]
-        last = moves(self.context, gathered, MOVES)[found.ref]
+        moved, unread = moves(self.context, self.tasks, gathered, MOVES)
+        last = moved[found.ref]
+        runs, unread_too = self.run_lines(mine.of("run"))
         tasks, more = self.task_lines(mine)
         left = [task for task in tasks if task["closed_at"] is None]
         one = Listed(row, found.about, found.personal)
@@ -295,10 +297,11 @@ class Show(WorkRead):
                 for thing in mine.things
                 if thing.type not in (TASK, "run")
             ],
-            "runs": self.run_lines(mine.of("run")),
+            "runs": runs,
             "moves": [{"at": move.at, "what": move.what, "run_id": move.run_id} for move in last],
         }
-        return Outcome(report=report, warnings=(*warnings, *more))
+        both = dict.fromkeys((*unread, *unread_too))  # one history, asked twice
+        return Outcome(report=report, warnings=(*warnings, *both, *more))
 
     def task_lines(self, gathered: Gathered) -> tuple[list[Line], tuple[Issue, ...]]:
         """Its tasks: those to do, what comes next first, then the others, the last closed first."""
@@ -324,12 +327,12 @@ class Show(WorkRead):
             for id_ in (*soonest(by_id, named), *ended)
         ], warnings
 
-    def run_lines(self, runs: Sequence[Thing]) -> list[Line]:
+    def run_lines(self, runs: Sequence[Thing]) -> tuple[list[Line], tuple[Issue, ...]]:
         """The runs that are linked to it, the last first."""
         if not runs:
-            return []
+            return [], ()
         links = {run.id.replace(RUN, "", 1): run.link_id for run in runs}
-        said = self.context.dispatch("runs.named", ids=list(links)).report["runs"]
+        said = self.context.dispatch("runs.named", ids=list(links))
         lines = [
             {
                 "operation": one["operation"],
@@ -339,9 +342,10 @@ class Show(WorkRead):
                 "link_id": links[one["run_id"]],
                 "run_id": one["run_id"],
             }
-            for one in said
+            for one in said.report["runs"]
         ]
-        return sorted(lines, key=lambda line: own_part(line["run_id"]), reverse=True)
+        lines.sort(key=lambda line: own_part(line["run_id"]), reverse=True)
+        return lines, said.warnings
 
 
 class Counts(WorkRead):

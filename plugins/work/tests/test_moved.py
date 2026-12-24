@@ -24,6 +24,7 @@ from .conftest import (
     rows,
     set_status,
     start,
+    titles,
     unlink,
 )
 
@@ -50,10 +51,10 @@ def moved(s, ref: str) -> str:
 
 
 def a_run(operation: str, *changed: str, status: str = "success", at: str | None = None,
-          **report) -> str:  # fmt: skip
+          status_: str | None = None, **report) -> str:  # fmt: skip
     """A run of another module's, as run history keeps it."""
     id_, at = new_id(), at or stamp(datetime.now(OSLO))
-    said = json.dumps({"report": {"changed": 1, **report}})
+    said = json.dumps({"report": {"changed": 1, "status": status_, **report}})
     rows(
         "INSERT INTO runs (id, operation, module, safety_tier, level, status, started_at, "
         "finished_at, params_json, result_json, artifacts_json) VALUES (?, ?, ?, 'S1', 'tenant', "
@@ -102,6 +103,69 @@ def test_a_task_that_repeats_is_done_once(s, billing):
     new(s, "Weekly", due="today", repeat="weekly", initiative=billing)
     done(s, "Weekly")
     assert moved(s, billing) == "“Weekly” is done"
+
+
+def test_a_subtask_s_work_moves_the_initiative_of_its_task(s, billing):
+    """As the mockup has it: "Run 11 to 20 November is done", a subtask of Backfill."""
+    task = new(s, "Backfill", initiative=billing)
+    sub = new(s, "Run 11 to 20 November", parent=task)
+    assert moved(s, billing) == "“Run 11 to 20 November” was added"
+    done(s, sub)
+    assert moved(s, billing) == "“Run 11 to 20 November” is done"
+    ok(s.dispatch("work.update", task=sub, due="fri"))
+    assert moved(s, billing) == "“Run 11 to 20 November” changed"
+    page = initiative(s, billing)
+    assert [one["title"] for one in page["tasks"]] == ["Backfill"] and page["tasks_open"] == 1
+    (line,) = initiatives(s)
+    assert (line["tasks_open"], line["things"]) == (1, 1)  # it is no task of the initiative
+    assert titles(s, initiative=billing) == ["Backfill"]
+    was = page["moves"]
+    ok(s.dispatch("work.update", task=sub, title="Run 21 to 30 November"))  # upkeep, as a task's
+    after = initiative(s, billing)["moves"]
+    assert [one["run_id"] for one in after] == [one["run_id"] for one in was]
+    assert after[0]["what"] == "“Run 21 to 30 November” changed"  # by the title it has
+
+
+def test_a_quiet_initiative_is_quiet_no_more_when_a_subtask_is_done(s, billing, clock):
+    sub = new(s, "Part", parent=new(s, "Backfill", initiative=billing))
+    clock.on("2027-01-10")
+    assert initiatives(s)[0]["quiet"]
+    a_run("work.set_status", sub, at="2027-01-10T08:00:00.000Z", status_="done")
+    (line,) = initiatives(s)
+    assert (line["moved"], line["quiet"], line["quiet_days"]) == ("“Part” is done", False, 0)
+
+
+def test_a_subtask_that_belongs_itself_moves_it_once(s, billing):
+    task = new(s, "Backfill", initiative=billing)
+    sub, other = new(s, "One", parent=task), new(s, "Two", parent=task)
+    link(s, billing, sub)
+    ok(s.dispatch("work.set_status", status="done", tasks=[sub, task]))
+    assert moved(s, billing) == "“Backfill” and 1 more are done"
+    done(s, other, sub)
+    moves = [one["what"] for one in initiative(s, billing)["moves"]]
+    assert moves[:2] == ["“Two” is done", "“Backfill” and 1 more are done"]
+
+
+def test_a_subtask_counts_where_it_is_now(s, billing):
+    other = start(s, "Payroll")
+    here, there = new(s, "Backfill", initiative=billing), new(s, "Pay", initiative=other)
+    sub = new(s, "Part", parent=here)
+    done(s, sub)
+    assert (moved(s, billing), moved(s, other)) == ("“Part” is done", "“Pay” was added")
+    ok(s.dispatch("work.update", task=sub, parent=there))
+    assert (moved(s, billing), moved(s, other)) == ("“Backfill” was added", "“Part” changed")
+    ok(s.dispatch("work.set_status", status="open", tasks=[sub]))
+    assert moved(s, billing) == "“Backfill” was added"
+    ok(s.dispatch("work.update", task=sub, parent="none"))
+    assert moved(s, other) == "“Pay” was added"
+
+
+def test_a_subtask_of_personal_s_moves_a_tenant_s_initiative(s, personal, billing):
+    task = new(personal, "Read the book")
+    link(s, billing, f"personal:{task}")
+    sub = new(personal, "Chapter 9", parent=task)
+    done(personal, sub)
+    assert moved(s, billing) == "“Chapter 9” is done"
 
 
 def test_upkeep_moves_nothing(s, billing):
@@ -254,25 +318,29 @@ def test_the_names_complete_those_that_go_on_first(s, personal):
 
 
 def filled(s, initiatives_: int, things: int) -> list[str]:
-    """That many initiatives with as many tasks each, and three runs for every task."""
+    """That many initiatives with as many tasks each, ten subtasks in every tenth of those, and
+    three runs for every task and subtask."""
     owned = [start(s, f"Initiative {n}") for n in range(initiatives_)]
     tasks, made = [], stamp(datetime.now(OSLO) - timedelta(days=30))
     now = stamp(datetime.now(OSLO) + timedelta(seconds=1))  # after they were made
     for ref in owned:
         tasks += [(new_id(), ref, n) for n in range(things)]
+    parts = [(new_id(), id_) for id_, _, n in tasks if n % 10 == 0 for _ in range(10)]
+    every = [id_ for id_, *_ in (*tasks, *parts)]
     many("artifacts",
          "INSERT INTO artifacts (id, type, module, name, name_key, created_at, updated_at) "
          "VALUES (?, 'task', 'work', ?, ?, ?, ?)",
-         [(id_, f"Task {id_}", f"task {id_}", made, made) for id_, _, n in tasks])  # fmt: skip
+         [(id_, f"Task {id_}", f"task {id_}", made, made) for id_ in every])  # fmt: skip
     many("artifacts",
          "INSERT INTO links VALUES (?, ?, 'part_of', ?, ?, 'owner')",
          [(new_id(), id_, ref, made) for id_, ref, _ in tasks])  # fmt: skip
     many("work", "INSERT INTO tasks (id, due) VALUES (?, '2026-12-24')", [(t[0],) for t in tasks])
+    many("work", "INSERT INTO tasks (id, parent_id) VALUES (?, ?)", parts)
     many("runs",
          "INSERT INTO runs (id, operation, module, safety_tier, level, status, started_at, "
          "finished_at, params_json, result_json, artifacts_json) VALUES (?, 'work.update', 'work', "
          "'S1', 'tenant', 'success', ?, ?, '{}', '{\"report\": {\"changed\": true}}', ?)",
-         [(new_id(), made, now, json.dumps([id_])) for id_, _, _ in tasks * 3])  # fmt: skip
+         [(new_id(), made, now, json.dumps([id_])) for id_ in every * 3])  # fmt: skip
     return owned
 
 

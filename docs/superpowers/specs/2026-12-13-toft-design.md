@@ -7748,8 +7748,11 @@ starts that time again *(owner, ticket 56)*.
     which a tenant can't change, belong when the initiative is `related_to` them. One module knows
     the rule (`toft_work.belonging`), and `work.initiative_link` writes the right one. No other
     type of link counts, whoever made it: the page says how many there are of those.
-  - **Only what is linked itself.** A subtask of a task that belongs, or a document that such a
-    document mentions, does not: link it too. An initiative does not belong to another one.
+  - **Only what is linked itself**, but that work on a subtask is work on its task: it moves the
+    initiative of the task it is part of, under its own title ("Run 11 to 20 November is done" of
+    Backfill). It is not counted among the initiative's tasks and not listed as one, unless it is
+    linked itself. A document that a linked document mentions does not belong: link it too. An
+    initiative does not belong to another one.
   - **A thing may belong to several**, and counts in each. `--instead` takes it out of the others
     in the same change, which is what a picker on the thing's own page does.
   - **A name is one initiative's** among those of a level that are not archived, whatever their
@@ -7759,6 +7762,14 @@ starts that time again *(owner, ticket 56)*.
     when a task is done, and it can't be wrong after a restore or a repair. Upkeep moves nothing: a
     new name, tags, an archive, a `doctor`, a restore, a dry run, what changed nothing or was
     undone since. A run that failed does. One that history has no longer moved when it was made.
+  - **What changed nothing says so:** the report of an operation that may be asked for what is so
+    already has `changed` (a query or a pipeline saved as it is, a field set to its value, a table
+    given the contract it has or no rows), and `work.set_status` names only the tasks it changed.
+    An earlier text of a query made the latest again is a change. A connection, a runtime and a
+    notebook's registration are what the work is done with, so nothing done to one moves it.
+  - **A run history that can't be read takes no list down**: personal's that is older than this
+    toft, or one that is damaged, too new or busy. A warning names the level and the command that
+    mends it, and what is left to tell when things moved are the days they were linked.
   - **A run counts at its end, and one that still runs at its start**, on the list and on the page:
     both read one order (the table `touched` of run history). A run names what it changed when it
     ends, so what it works on moves then. One that was stopped before its first step (its document
