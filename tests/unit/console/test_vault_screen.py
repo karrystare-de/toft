@@ -206,7 +206,7 @@ def test_a_form_is_told_as_a_command_and_never_its_secret(page):
     assert told == "add --platform echo --settings host=a b --settings port=5 --tag prod b"
     assert command(has_secret=True) == "add --secret=- --platform <platform> <name>"
     changed = command(name="erp", edits=True, settings={"port": None}, classification="public")
-    assert changed == "edit --classification public --settings port=null erp"
+    assert changed == "edit --settings port=null --classification public erp"
     assert runs(page) == before
     wrong = page.post(f"{VAULT}/command", {"settings": {"password": SECRET}})
     refused(wrong, 400, "SECRET_IN_SETTINGS")

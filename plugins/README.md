@@ -139,11 +139,20 @@ duties, so the vault can keep profiles on it (see [the vault README](../src/toft
   may leave out; connection details (host, service, user) are its settings, and its
   credentials are its secret. `Dispatcher.register` refuses a field without one
   (`CONNECTOR_FIELD_WITHOUT_DEFAULT`).
+- **Say what a form asks for**, with the config's `profile_form()`: each setting its profiles take
+  with a help text and an example, those that are required first, whether a profile may keep more,
+  and what its secret is in words (`the password`; None for a platform that needs none). The
+  console's add and edit forms are made of it (screen 30). Left out, a form asks for what
+  `profile_settings()` names, and for a secret.
 - **Offer a `<module>.probe`** for `toft vault test`: a `runs_in="runtime"` operation whose
   params take the profile (`profile`, `complete: "profile"`), which connects with it and
   reports `ok` (true or false) and what it learned, never the secret. Without `ok`,
   `vault test` is `PROBE_REPORT_INVALID`; without a probe, `PROBE_MISSING`. `echo.probe` is
   the example.
+
+**Keeping a profile's name.** A plugin that saves something which names a profile (a pipeline's
+steps, say) tells the vault so: it lists a subclass of `toft.dispatch.profiles.NamesProfile` as
+`<module>.names_profile`. A profile's page says what would fail without it, before it is archived.
 
 **Using a profile.** `plan()` calls `planner.profile(params.profile)`: main resolves the
 profile, puts its secret in the ticket and adds the engine feature. The job asks the same two

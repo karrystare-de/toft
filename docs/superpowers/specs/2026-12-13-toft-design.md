@@ -3720,7 +3720,9 @@ and the end-to-end secret path are Task 17b.
   the platform's owner, found by `toft.dispatch.platform_owner`, the one lookup the
   planner uses too. **A platform has one owner** *(ticket 74)*: a second module that
   names it is refused when it registers (`PLATFORM_EXISTS`), for a profile has one plugin's
-  settings, feature and probe. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the
+  settings, feature and probe. `connector_schema` also gives the platform's `form`
+  (`ConnectorConfig.profile_form()`): the settings its profiles take, each with a help text and an
+  example, and its secret in words, so that no page has a table of platforms *(ticket 97)*. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the
   close name and the platforms there are. The internal `echo` plugin owns platform `echo`
   (`EchoConnector`), for tests.
 - **Connector fields are tuning knobs, so each has a default.** A profile may leave every
@@ -3904,6 +3906,21 @@ person using it.
 showing it (see "The console", "Security"). It is the console's copy button and works
 from the CLI too. The value never appears in a result, a run or a log; the run records the
 profile name and the field.
+
+#### Settled when it was built (ticket 97)
+
+- **Another process holds it.** A clipboard's text outlives a command, so a small program of its
+  own (`vault/types/clipboard/holder.py`, the standard library alone) gets the secret through its
+  stdin, puts it there, and takes it off after 30 seconds if it is still toft's. It knows that by a
+  random number beside the text (Windows), the clipboard's change count (macOS) or by owning the
+  selection (Linux): it never reads what somebody else copied.
+- **What each system is asked.** Windows: `ExcludeClipboardContentFromMonitorProcessing`,
+  `CanIncludeInClipboardHistory` 0 and `CanUploadToCloudClipboard` 0. macOS: the
+  `org.nspasteboard.ConcealedType` and `TransientType` marks, which clipboard managers follow; the system has no
+  history of its own. Linux: `x-kde-passwordManagerHint` = `secret`, over X11 or XWayland.
+- **A page asks no keyring.** What the vault's screen shows of a secret is a word: `set`, or that
+  the profile's last test found it gone. What names a profile is told by each module that keeps
+  such names (`<module>.names_profile`).
 
 ## Dataset (`toft-dataset`)
 

@@ -57,6 +57,19 @@ personal has it, and the hint has the two ways to one here: add it, or bring in 
 `platforms` is hidden too: it lists the registered platforms, for `--platform`'s completion. So is
 `copied`, which tells the console what became of the last secret this process copied at this level:
 `on` the clipboard, with the seconds left, `cleared`, `changed` or `unknown`.
+
+Four more hidden reads are what the console's screen 30 is made of. Each changes nothing, leaves no
+run and asks the keyring nothing:
+
+- `overview`: every profile, the archived ones too, with its settings, how its last test went and
+  whether that was before its last change, and its secret as one word: `set`, `not_set`,
+  `needs_none` (its platform has none), `gone` (its last test found none in the keyring) or
+  `deleted` (with an archived profile).
+- `named_by NAME`: the pipelines, presets and projects that name it, and would fail without it.
+  Each module tells its own (`<module>.names_profile`); one that can't is a `NAMES_NOT_TOLD`
+  warning, never "nothing". A saved query names a platform and no profile, so none is there.
+- `forms`: what a form asks for on each platform, in the platform's own words.
+- `check_settings`: whether settings that are typed may be kept, by the rule below.
 Every profile is an artifact of type `profile`, so a name argument takes `@last` (the profile
 added or changed last) and Tab completes the names. Names are compared without case, as
 artifacts compare theirs: with `erp` active, `vault add Erp` is `PROFILE_EXISTS` naming
@@ -298,6 +311,7 @@ says how the store is, also when no profile has a secret and that is no finding.
 ## Files
 
 - `handlers.py`: the profile operations, `test`, `platforms` and the child-only answers.
+- `overview.py`: `overview`, `named_by`, `forms` and `check_settings`, for a page.
 - `exports.py`: `export` and `import`; `portable.py`: the envelope and the document.
 - `restoring.py`: `restore_secrets`, a step of `toft backup restore`.
 - `doctor.py`: `vault.doctor`.
