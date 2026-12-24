@@ -17,6 +17,7 @@ from toft.core.sql_text import (
     SQL_UNREADABLE,
     SQLITE,
     bind_names,
+    certain_binds,
     sql_tokens,
 )
 
@@ -56,6 +57,23 @@ MARKER = "hunter2_Marker"
 )
 def test_the_binds_a_text_declares(platform, sql, names):
     assert bind_names(sql, platform) == names
+
+
+@pytest.mark.parametrize(
+    ("sql", "names"),
+    [
+        ("SELECT id FROM t WHERE region = :region AND day>:Since -- :no", {"region", "Since"}),
+        ("SELECT ':no', \":no\", a::no FROM t /* :no */ WHERE x = :yes", {"yes"}),
+        ("SELECT a[1:no], a[:no], a[1 :no] FROM t", set()),  # PostgreSQL's slices
+        ("SELECT $$ :no $$, $a$ :no $a$, E'it\\'s :no' FROM t", set()),  # its texts
+        ("SELECT q'[it's :no]' FROM t WHERE x = :yes", set()),  # SQLite finds no end of it
+        ("SELECT JSON_OBJECT('id' :no), a[1:no] FROM t", set()),  # one is Oracle's, one SQLite's
+        ("SELECT @no, $no, %(no)s FROM t", set()),  # a bind on one platform
+        ("SELECT id FROM t WHERE id = ? AND x = :no", set()),  # a text that one can't read
+    ],
+)
+def test_the_binds_that_a_colon_makes_whatever_the_platform(sql, names):
+    assert certain_binds(sql) == names
 
 
 @pytest.mark.parametrize(

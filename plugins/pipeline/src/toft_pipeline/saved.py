@@ -99,9 +99,10 @@ class SavedRevision:
 
 @dataclass(frozen=True, kw_only=True)
 class LoadedPipeline:
-    """A saved revision, validated: its document, under the name the pipeline has now. `sha256`
-    is of the text as it was saved, so it is the revision's, not always the document's: that
-    one may have another name, and lacks the fields this toft does not know (`unread`)."""
+    """A saved revision: its document, under the name the pipeline has now. `sha256` is of the
+    text as it was saved, so it is the revision's, not always the document's: that one may have
+    another name, and lacks the fields this toft does not know (`unread`). `warnings` tell of
+    those, and why a document that does not validate any more can be read, and not run."""
 
     id: str
     name: str
@@ -110,6 +111,7 @@ class LoadedPipeline:
     saved_at: str
     document: PipelineDocument
     unread: tuple[str, ...] = ()
+    warnings: tuple[Issue, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -351,16 +353,21 @@ class SavedPipelines:
             )
 
     def load(self, name: str, rev: int | None = None) -> LoadedPipeline:
-        """The pipeline's latest revision, or revision `rev`, fit to run. A stored text that is
-        not the one saved is PIPELINE_CORRUPT, and a document that doesn't validate (any
-        more) INVALID_PIPELINE."""
+        """The pipeline's latest revision, or revision `rev`. A stored text that is not the one
+        saved is PIPELINE_CORRUPT. A document that doesn't validate (any more) is given with a
+        warning: no rule that came later takes what was saved from whoever saved it."""
         pipeline = self._found(self._name(name))
         shown = pipeline.name.shown
         with self._catalog(pipeline) as catalog:
             row = self._revision(catalog, pipeline, rev)
             data, document = _read(catalog, row, pipeline)
-        with _about(row, pipeline):
-            document.validate()
+        unread = tuple(str(field) for field in unknown_fields(data))
+        warnings = ignored(shown, row.rev, unread)
+        try:
+            with about(shown, row.rev):
+                document.validate()
+        except HandlerError as exc:
+            warnings += (Issue(exc.code, exc.message, exc.hint),)
         return LoadedPipeline(
             id=pipeline.shown_id,
             name=shown,
@@ -368,7 +375,8 @@ class SavedPipelines:
             sha256=row.sha256,
             saved_at=row.saved_at,
             document=_under(document, shown),
-            unread=tuple(str(field) for field in unknown_fields(data)),
+            unread=unread,
+            warnings=warnings,
         )
 
     def listing(self) -> Listing:
@@ -638,7 +646,7 @@ def _read(
             f"that name then loads it, as revision {row.rev} if only its text was changed and "
             f"the pipeline was not renamed since, else as a new one. Or {load}or {_RESTORE}.",
         )
-    with _about(row, pipeline):
+    with about(pipeline.name.shown, row.rev):
         data = read_json(text)
         return data, PipelineDocument.from_dict(data)
 
@@ -657,12 +665,12 @@ def _text(stored: bytes) -> str | None:
 
 
 @contextmanager
-def _about(row: RevisionRow, pipeline: _Pipeline) -> Iterator[None]:
+def about(name: str, rev: int) -> Iterator[None]:
     """Say which revision a refusal of its document is about."""
     try:
         yield
     except HandlerError as exc:
-        message = f"{_which(row, pipeline)}: {exc.message}"
+        message = f"{_revision_of(name, rev)}: {exc.message}"
         raise HandlerError(exc.category, exc.code, message, exc.hint) from None
 
 
@@ -719,7 +727,7 @@ def _line(
 def _refuse_by_columns(row: RevisionRow, pipeline: _Pipeline) -> None:
     """Refuse a revision this toft can't load, as far as its columns tell: one of another
     schema version, or with an op this toft does not have."""
-    with _about(row, pipeline):
+    with about(pipeline.name.shown, row.rev):
         version = {"schema_version": row.schema_version}
         refuse_other_version(version, PIPELINE_SCHEMA_VERSION, WHERE)
         unknown = [op for op in row.ops if op not in OPS]
@@ -737,7 +745,7 @@ def _revision_line(catalog: PipelineCatalog, row: RevisionRow, pipeline: _Pipeli
     try:
         document = _read(catalog, row, pipeline)[1]
         steps = tuple(_step_line(step) for step in document.steps)
-        with _about(row, pipeline):
+        with about(pipeline.name.shown, row.rev):
             document.validate()
     except HandlerError as exc:
         problem = Issue.from_error(exc)

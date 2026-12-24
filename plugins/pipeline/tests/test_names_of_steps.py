@@ -212,14 +212,17 @@ def sources() -> list[tuple[str, dict[str, Any]]]:
     query = "select * from t where a = :a"
     return [
         ("source", {"profile": "erp", "query": query, "binds": {"a": ":x"}}),
-        ("source", {"profile": "erp", "query": query, "binds": {"a": "from :X on"}}),
-        ("source", {"profile": "erp", "query": "select * from t where a > :x"}),
+        ("source", {"profile": "erp", "query": query, "binds": {"a": "{{X}}"}}),
+        ("source", {"profile": "erp", "query": "select ':y' from t where a > :x -- it's"}),
+        ("source", {"profile": "erp", "query": "select a::text from t where a>:X and b = 1"}),
         ("source", {"profile": "erp", "saved_query": "late", "binds": {"a": ":x"}}),
         ("api", {"profile": "crm", "path": "/orders/:x"}),
         ("api", {"profile": "crm", "path": "/orders", "params": {"since": ":x"}}),
         ("api", {"profile": "crm", "path": "/orders", "params": {":x": "a"}}),
         ("api", {"profile": "crm", "path": "/orders/{{ x }}"}),
+        ("api", {"profile": "crm", "path": "/orders", "params": {"since": "from {{x}} on"}}),
         ("file", {"scope": "inputs", "path": "day/:x.csv"}),
+        ("file", {"scope": "inputs", "path": "day_{{x}}.csv"}),
         ("lake", {"table": "sales.orders@:x"}),
         ("slice", {"name": "cut", "from_": "sales.:x", "columns": ["id"]}),
     ]
@@ -237,17 +240,32 @@ def test_a_source_that_names_a_variable_is_refused(op, args, made):
         steps.append({"id": "v", "op": "var", "args": {"name": "x", "value": 1}, "inputs": []})
     else:
         steps.append({**IDS, "args": {**IDS["args"], "name": "x"}, "inputs": ["orders"]})
-    message = said(*steps, **vars)
-    assert message.startswith(f"step `far` ({op}): ")
-    assert "the variable `x`, and no variable reaches a source" in message
+    error = refusal(document(*steps, **vars).validate)
+    assert error.message.startswith(f"step `far` ({op}): ")
+    assert "the variable `x`, and no variable reaches a source" in error.message
+    assert ("binds=" in error.hint) == (op in ("source", "api"))  # no other op has them
 
 
-def test_text_that_names_no_variable_is_sent_as_it_is():
-    params = {"at": "10:30", "to": ":late", "f": "{x}", "g": "a:x", "h": "::x", "i": ":xy"}
-    args = {"profile": "crm", "path": "/orders", "params": params}
-    made = document({"id": "far", "op": "api", "args": args, "inputs": []}, x=1)
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"query": "select ':x' as a, \":x\" as b from t -- not :x\n /* nor :x */"},
+        {"query": "select a::x, b[1:x], [:x] as c, 'b' :x from t"},
+        {"query": "select $$ :x $$, E'it\\' :x' from t"},  # PostgreSQL's texts
+        {"query": "select q'[it's :x]' from t"},  # Oracle's
+        {"query": "select 'never ended :x"},  # what it is, the source says
+        {"query": "select a from t where a = :a", "binds": {"a": "from :x on"}},
+        {"path": "/orders", "params": {"at": "10:30", "to": ":late", "f": "{x}", "g": "a:x"}},
+        {"path": "/orders", "params": {"h": "::x", "i": ":xy", "j": "at 10 :x"}},
+    ],
+)
+def test_text_that_names_no_variable_is_sent_as_it_is(args):
+    """Of a query, what is a bind on no platform, or not on each: the run knows which it is."""
+    op = "source" if "query" in args else "api"
+    given = {"profile": "erp", **args}
+    made = document({"id": "far", "op": op, "args": given, "inputs": []}, x=1)
     made.validate()
-    assert made.steps[0].to_dict()["args"]["params"] == params
+    assert made.steps[0].to_dict()["args"] == given
 
 
 # -- a slice that is wrong itself ------------------------------------------------------------------

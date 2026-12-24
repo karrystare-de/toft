@@ -51,7 +51,7 @@ from toft_pipeline.ops import (
     file_name,
 )
 from toft_pipeline.params import RunParams
-from toft_pipeline.saved import ignored
+from toft_pipeline.saved import about, ignored
 from toft_pipeline.validation import source_binds
 from toft_pipeline.values import OF_ONE_TYPE, ONE_VALUE, list_column
 
@@ -216,6 +216,8 @@ def asked(p: RunParams, ask: Ask, config: PipelineConfig) -> Asked:
         if p.id is not None and p.id != saved["id"]:
             raise _renamed(saved["name"])
         document = PipelineDocument.from_dict(saved["document"])
+        with about(saved["name"], saved["rev"]):
+            document.validate()
     kinds = document.names.kinds
     values, binds, warnings = _values(document, p.vars, p.dry_run)
     unread = saved.get("ignored")

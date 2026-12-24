@@ -826,6 +826,27 @@ def test_a_failed_save_or_run_is_the_operation_s_own_error(pl):
 # -- loaded -----------------------------------------------------------------------------------
 
 
+def test_a_loaded_pipeline_that_no_longer_passes_is_there_to_read_and_to_mend(lakes, pl):
+    """As when a later toft refuses what an older one saved. Here one of its ops is gone."""
+    register(Op("fake_later", OpKind.SQL, OPS["limit"].args))
+    p = pl.Pipeline("old")
+    p.lake("sales.orders").limit(2)
+    document = p.document.to_dict()
+    document["steps"][1]["op"] = "fake_later"
+    ok(lakes.dispatch("pipeline.save", document=document))
+    del OPS["fake_later"]
+    old = pl.load("old")
+    assert old.document.to_dict() == document and "s2: fake_later <- s1" in repr(old)
+    for call in (old.run, old.dry_run, old.save):
+        with pytest.raises(OperationError) as e:
+            call()
+        assert "`fake_later` is no op" in e.value.message
+    old["s1"].limit(2)  # what is added now is looked at by itself
+    fixed = {**document, "steps": [document["steps"][0], {**document["steps"][1], "op": "limit"}]}
+    ok(lakes.dispatch("pipeline.save", document=fixed))
+    pl.load("old").dry_run()
+
+
 def test_a_loaded_pipeline_runs_and_goes_on(lakes, pl):
     small(pl).save()
     p = pl.load("big")

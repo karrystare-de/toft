@@ -369,7 +369,7 @@ def test_a_colon_that_is_duckdb_s_own_stays_so(lakes):
     con.register("input", FAR)
     got = each_asked(lakes, COLONS, FAR, n=2, y=2, id=9, total=9, input=9)
     for query, rows in zip(COLONS, got, strict=True):
-        assert rows == con.execute(query).to_arrow_table().to_pydict(), query
+        assert rows == con.sql(query).to_arrow_table().to_pydict(), query
 
 
 VALUES = [

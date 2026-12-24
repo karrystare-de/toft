@@ -6348,9 +6348,11 @@ recorded run.
   "op", "inputs": [ids], "args": {...}}]}`. Step ids are generated (`s1`, `s2`, ...) unless
   the user names them. It may name the runtime it runs in (see "Each pipeline's own
   runtime").
-- The document is validated when saved and when loaded. It must be acyclic, every input must
+- The document is validated when saved and when run. It must be acyclic, every input must
   exist, every op must be known, and every expression must compile, against its input's
-  columns when they are known before the run.
+  columns when they are known before the run. Loading or showing one that does not pass gives it
+  with a warning that says why *(ticket 89)*: a rule that came later never makes a stored document
+  unreadable.
 - **Settled when it was built *(ticket 81)*.**
   - **Bytes.** Its canonical JSON has sorted keys and no spaces, in UTF-8, and nothing is
     normalized: `1` and `1.0`, or `é` written two ways, are two documents. What would not
@@ -6573,9 +6575,16 @@ the args and an example.
   `?` are refused.
 - **A step that reads a list puts its rows in order again:** DuckDB makes a join of `in` with a
   subquery, and gave even six rows in another order.
-- **No source names a variable.** `:x`, or `{{x}}`, in any arg of a source step, in a key too, or in
-  a slice's lake table, is refused when `x` is a variable in any case. What only looks like one
-  (`10:30`, `{x}`, `:late` with no such variable) is text, and is sent as it is.
+- **No source names a variable.** One is refused as the pipeline is saved when it names `x`, a
+  variable in any case, and only then:
+  - **In a source's SQL** where `:x` is a bind whatever the platform: on Oracle, on SQLite, and in no
+    text of PostgreSQL's (`toft.core.sql_text.certain_binds`). A save doesn't know the profile's
+    platform, and `':x'` in a text or a comment ran before there were variables here. A bind on one
+    platform alone is told by the run, as it knows which (`BIND_MISMATCH`), before the database is
+    asked.
+  - **In any other arg,** a key too, and a slice's lake table: `{{x}}`, or `:x` as a whole part of it
+    (`:x`, `/orders/:x`, `day/:x.csv`). `at 10 :x`, `10:30`, `{x}` and `:late` with no such variable are
+    text, and are sent as they are.
 - **A value given for a slice** stands in for it: the slice is not run and its lake table not read.
   It has no classification, as whoever gives it holds it already. A temporary table can't be given.
 - **How strict:** what a slice makes is as strict as its rows, and a step as the strictest of its

@@ -316,6 +316,11 @@ def test_no_variable_of_the_pipeline_reaches_a_source(jobs, local):
     assert "`query` names the variable `region`, and no variable reaches a source" in error.message
     ok(save(jobs, unbound, write("sales.a"), vars={"area": "US"}))
     refused(jobs.dispatch("pipeline.run", name="p"), "BIND_MISMATCH")
+    text = "SELECT ':region' AS said FROM orders WHERE id = 1 -- not :region"
+    said = source("source", profile=local, query=text)
+    ok(save(jobs, said, write("sales.a"), vars={"region": "US"}))
+    ok(jobs.dispatch("pipeline.run", name="p"))
+    assert rows(jobs) == [{"said": ":region"}]
 
 
 def test_a_value_given_for_a_bind_is_kept_nowhere(jobs, local):

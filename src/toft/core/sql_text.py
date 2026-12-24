@@ -170,7 +170,10 @@ def bind_names(sql: str, platform: str) -> tuple[str, ...]:
     """The binds `sql` declares on `platform`, each once, in the order it first uses them (see
     the module for what a bind is, and for SQL_UNREADABLE)."""
     try:
-        names = _psycopg_names(sql) if platform == POSTGRES else _marked_names(sql, platform)
+        if platform == POSTGRES:
+            names = _psycopg_names(sql)
+        else:
+            names = [*_marked_binds(sql, platform).values()]
     except UnendedSql as exc:
         raise _unreadable(
             f"the SQL holds {exc.what} that never ends",
@@ -180,6 +183,18 @@ def bind_names(sql: str, platform: str) -> tuple[str, ...]:
     for name in names:
         first.setdefault(bind_key(name, platform), name)
     return tuple(first.values())
+
+
+def certain_binds(sql: str) -> frozenset[str]:
+    """The names that `:name` declares in `sql`, for a caller who does not know its platform: each
+    is a bind on Oracle and on SQLite, and stands in none of PostgreSQL's texts, where such a colon
+    is an error. A text that one of them can't read has none."""
+    try:
+        oracle, sqlite = _marked_binds(sql, ORACLE), _marked_binds(sql, SQLITE)
+        colons = [t.start for t in sql_tokens(sql, POSTGRES) if t.kind == "other"]
+    except (HandlerError, UnendedSql):
+        return frozenset()
+    return frozenset(oracle[place] for place in colons if place in oracle and place in sqlite)
 
 
 def bind_key(name: str, platform: str) -> str:
@@ -257,11 +272,12 @@ def refuse_other_platform(query: str, engine: str, profile: str, platform: str) 
         )
 
 
-def _marked_names(sql: str, platform: str) -> list[str]:
-    """Oracle's and SQLite's binds: a mark, then the name right after it."""
+def _marked_binds(sql: str, platform: str) -> dict[int, str]:
+    """Oracle's and SQLite's binds: a mark, then the name right after it. Each name, by the place
+    of its mark."""
     dialect = _DIALECTS.get(platform, _SQLITE)
     assert dialect.bind is not None
-    names: list[str] = []
+    names: dict[int, str] = {}
     past = 0  # where the last bind ended: its name is a token too
     after_string = False  # the part before this one is a string, comments left out
     colon_ends = -1  # where a colon that is no JSON one ended: a second one there is a cast
@@ -285,7 +301,7 @@ def _marked_names(sql: str, platform: str) -> list[str]:
                     "call can give it a value",
                     "Name each bind with a letter, then letters, digits and _: :region.",
                 )
-            names.append(name)
+            names[token.start] = name
             past = found.end()
     return names
 

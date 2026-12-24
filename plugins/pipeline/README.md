@@ -16,7 +16,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 |---|---|---|---|
 | `pipeline.diff` | main | S0 | Compare two revisions of a pipeline: what changed in its document from A to B. |
 | `pipeline.list` | main | S0 | List the pipelines by name, each with its latest revision and its last run. |
-| `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, once it is fit to run. |
+| `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, with why it can't run if so. |
 | `pipeline.record_run` | main | S0 | Write in the run index that a run began, or how it ended, once. |
 | `pipeline.rename` | main | S1 | Give a pipeline another name; its revisions, runs, tags and links stay with it. |
 | `pipeline.run` | main | S1 | Run a saved pipeline: each step in order, as one recorded run. |
@@ -143,8 +143,9 @@ run of a pipeline with one of them ("A run as a job", below).
   from the file's name. A path that leaves its scope (`../x.csv`) is `PATH_OUTSIDE_SCOPE`, before a
   step runs.
 - **A value that changes is a bind,** and none of the pipeline's variables reaches a source: not its
-  value, and not by its name. `:since`, or `{{since}}` in an API's request, is refused in any arg of
-  a source when `since` is a variable. `binds` holds a value for each bind, text, a number, true, false or
+  value, and not by its name. When `since` is a variable, a source that asks for `:since` in its SQL,
+  or for `{{since}}` or `/orders/:since` in another arg, is refused. In a text or a comment of the
+  SQL it is just text. `binds` holds a value for each bind, text, a number, true, false or
   null, and a run may give another by the bind's name: `p.run(since="2026-03-01")`, or
   `--var since=2026-03-01`. One that is null in the pipeline is given by each run
   (`VARIABLE_NOT_GIVEN`). A date is text, which the query converts. A bind that several steps
@@ -673,10 +674,12 @@ artifact of type `pipeline`, with no folder and no file.
   `PIPELINE_CORRUPT`. Save its document again, under the name the pipeline has now, and that
   name loads it: the same revision is put back when only its text was changed, and it is a
   new one when its sha256 was, or when the pipeline was renamed since. One of personal's is
-  saved again in a personal session. A document that does not validate any more is
-  `INVALID_PIPELINE`, and one from a toft with another schema version
-  `UNSUPPORTED_SCHEMA_VERSION`. None of them runs. Fields a newer toft added are left out
-  with a `PIPELINE_FIELDS_IGNORED` warning: saving that document from here would lose them.
+  saved again in a personal session. One from a toft with another schema version is
+  `UNSUPPORTED_SCHEMA_VERSION`. Fields a newer toft added are left out with a
+  `PIPELINE_FIELDS_IGNORED` warning: saving that document from here would lose them.
+- **A document that does not validate any more,** as a later toft knows a rule more, is still yours to
+  read: `pipeline.load` and `pipeline.show` give it, and say what is wrong. Only running and
+  saving it are refused, with `INVALID_PIPELINE`.
 - **What the hash can't tell.** It finds a changed text or a changed sha256, not both changed
   to match, which reads as another document and only has to validate. Nor does it cover the
   rest of a row: a revision whose number was changed is found by the new number, and the

@@ -21,12 +21,13 @@ from __future__ import annotations
 import dataclasses
 import html
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
 from itertools import islice, takewhile
 from typing import Any, Protocol, Self
 
-from toft.core.errors import did_you_mean, with_names
+from toft.core.errors import HandlerError, did_you_mean, with_names
 from toft_pipeline._common import bad_args, is_name, refused
 from toft_pipeline.calls import (
     Holds,
@@ -138,6 +139,7 @@ class Pipeline:
                 ),
                 operations,
             )
+            variable_kinds(self._document.vars)
             for place, step in enumerate(_listed(steps), 1):
                 if not isinstance(step, Step):
                     raise bad_args(
@@ -152,17 +154,18 @@ class Pipeline:
     def _start(self, document: PipelineDocument, operations: Operations) -> None:
         self._operations = operations
         self._document = document
-        variable_kinds(document.vars)
         self._columns: dict[str, Columns] = {}  # of each step's output (`validate_steps`)
         self._saved: _Saved | None = None
 
     @classmethod
     def of_revision(cls, loaded: Report, operations: Operations) -> Self:
-        """The saved revision that `pipeline.load` gave, to run it as it is or to go on from."""
+        """The saved revision that `pipeline.load` gave, to run it as it is or to go on from. One
+        that does not validate any more, which loading it warned of, is there to read."""
         document = PipelineDocument.from_dict(loaded["document"])
         made = cls.__new__(cls)
         made._start(document, operations)
-        made._columns = validate_steps(document)
+        with suppress(HandlerError):
+            made._columns = validate_steps(document)
         made._saved = _Saved(loaded["id"], loaded["rev"], document.sha256())
         return made
 
@@ -302,7 +305,7 @@ class Pipeline:
         if op is not None and op.makes is not None:  # a step before it may have its name
             columns = validate_steps(document)
         else:
-            inputs = [self._columns[i] for i in added.inputs]
+            inputs = [self._columns.get(i) for i in added.inputs]
             made = validate_step(added, document.names, inputs)
             columns = {**self._columns, added.id: made}  # a copy of the pipeline has its own
         self._document, self._columns = document, columns

@@ -27,7 +27,7 @@ from toft.core.errors import HandlerError, did_you_mean
 from toft.core.names import SEGMENT_HINT, is_segment
 from toft.core.params import Params, is_option_block
 from toft.core.redact import holds_unmistakable_credential
-from toft.core.sql_text import bind_label
+from toft.core.sql_text import bind_label, certain_binds
 from toft_pipeline._common import (
     MAX_DOCUMENT_BYTES,
     VARIABLE_RULE,
@@ -47,10 +47,17 @@ from toft_pipeline.values import OF_ONE_TYPE, list_column
 if TYPE_CHECKING:
     from toft_pipeline.document import PipelineDocument, Step
 
-# How a source's text would name a variable: `:since`, or `{{since}}` in an API's request
+# How an arg that is no SQL would name a variable: `:since` as a whole part of it, as in
+# `/orders/:since`, or `{{since}}`, which an API's request has its binds as
 _AS_VARIABLE = re.compile(
-    rf"(?<![\w:]):({VARIABLE_NAME.pattern})(?!\w)|\{{\{{\s*({VARIABLE_NAME.pattern})\s*\}}\}}"
+    rf"(?:^|(?<=[/.@])):({VARIABLE_NAME.pattern})(?=$|[/.@])"
+    rf"|\{{\{{\s*({VARIABLE_NAME.pattern})\s*\}}\}}"
 )
+_OWN_BIND = (
+    "Give what the source is asked a bind of its own, binds={'day': None}, and its value as the "
+    "pipeline runs: p.run(day=...)."
+)
+_AS_IT_IS = "Write the name itself, as toft takes it as it is."
 # A name that says its text is a credential. `account_key`, `secretary` and `token_type` say
 # something else, as a column or a variable may.
 _SECRET_WORD = re.compile(
@@ -351,7 +358,8 @@ class _StepValidator:
 
     def _refuse_variable_of_source(self) -> None:
         """Refuse a variable's name in what a source is asked, wherever in its args it stands: no
-        variable reaches one, and as text it would ask for something nobody meant."""
+        variable reaches one, and as text it would ask for something nobody meant. In SQL it is
+        one where every platform reads a bind, as only the run knows which it is for."""
         if self.op.kind is OpKind.SOURCE:
             asked = self.step.args
         elif (table := self.op.lake_table(self.step.args)) is not None:
@@ -360,17 +368,17 @@ class _StepValidator:
             return
         variables = {name.lower(): name for name in self.kinds}
         for arg, value in asked.items():
-            texts = (text for pair in inside([value]) for text in pair if isinstance(text, str))
-            for found in (found for text in texts for found in _AS_VARIABLE.finditer(text)):
-                name = variables.get((found[1] or found[2]).lower())
-                if name is not None:
-                    raise self._refused(
-                        f"`{arg}` names the variable `{name}`, and no variable reaches a source",
-                        "Give a source's query a bind of its own, binds={'day': None}, and its "
-                        "value as the pipeline runs: p.run(day=...). Or read the rows, and "
-                        "`filter` them with the variable. Text that only looks like one needs a "
-                        "variable of another name.",
-                    )
+            if arg == self.op.sql:
+                named = certain_binds(value) if isinstance(value, str) else ()
+            else:
+                texts = (text for pair in inside([value]) for text in pair if isinstance(text, str))
+                named = (found[1] or found[2] for t in texts for found in _AS_VARIABLE.finditer(t))
+            for name in (variables[n.lower()] for n in named if n.lower() in variables):
+                raise self._refused(
+                    f"`{arg}` names the variable `{name}`, and no variable reaches a source",
+                    f"{_OWN_BIND if self.op.binds else _AS_IT_IS} Or read the rows, and `filter` "
+                    "them with the variable.",
+                )
 
     def _refuse_expressions(self, columns: Columns) -> None:
         for place, text in expressions(self.op, self.step.args):
