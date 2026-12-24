@@ -75,9 +75,9 @@ class Promote:
         live = [one for one in going if not one.changes.out]
         theirs = names_of(self.picked.artifacts(name=PREFIX, status="active"))
         look_at_names(live, theirs)
-        unreached = self._ask(live)
         for one in live:
             note_named(self.context, one, live, theirs)
+        unreached = self._ask(live)
         note_links(self.context, live)
         self._say_what_is_not_looked_for()
         errors: tuple[Issue, ...] = ()

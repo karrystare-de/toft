@@ -902,6 +902,11 @@ Promote copies something the owner wrote from a tenant to personal.
   and keeps nothing. Promote asks them, in its dry run and again before it makes the first copy, so
   what personal refuses is told with the findings; no rule of theirs is written again in promote.
   Neither history has the asking.
+- **A pipeline goes after the queries it runs** *(call, ticket 95)*. A save pins a saved query at the
+  revision it is at, so the copy leaves out the tenant's `rev` and `sha256`, and personal writes its
+  own. A query that comes along is copied first. Personal doesn't have it yet when it is asked, so it
+  is asked about a query of no consequence in that step; a query that stays is refused by personal,
+  unless it has one of that name.
 - **One by one** *(call, ticket 95)*. Every copy is looked at before the first is made; then each
   is made by itself, as no transaction spans the modules, all in one session of personal's. The
   first that fails stops the rest, and the call says which were made. As a name that personal has is

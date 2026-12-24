@@ -10,11 +10,12 @@ from collections.abc import Iterator
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import HandlerError
 from toft.core.ids import new_id
+from toft.core.names import same_name_key
 from toft.core.personal import PERSONAL
 from toft.dispatch import HandlerContext
 from toft.dispatch.handler import AtLevel
 from toft.tenants.copies import Copy
-from toft.tenants.written import counted
+from toft.tenants.written import Names, counted
 
 _SENTENCE = re.compile(r"(?<=\.)\s+")
 _COMMAND = re.compile(r"\btoft |--\w|\(child run ")
@@ -26,20 +27,22 @@ def ask(context: HandlerContext, live: list[Copy]) -> None:
     asked = [one for one in live if one.problem is None and not one.holds_credential]
     if not asked:
         return
+    come = {(one.kind.type, same_name_key(one.name)) for one in live}
     with context.at_level(PERSONAL, dry_run=True) as personal:
         for one in asked:
-            named = _refusal(personal, one, one.name) if one.name_problem is None else None
+            named = _refusal(personal, one, one.name, come) if one.name_problem is None else None
             if one.name_problem is None and named is None:
                 continue
             # what it says under a name that nothing has is about the rest of the copy
-            if (rest := _refusal(personal, one, f"copy-{new_id().lower()}")) is not None:
+            free = f"copy-{new_id().lower()}"
+            if (rest := _refusal(personal, one, free, come)) is not None:
                 one.problem = f"Personal won't take it: {rest}"
             elif named is not None:
                 one.name_problem = f"Personal won't take this name: {named}"
 
 
-def _refusal(personal: AtLevel, one: Copy, name: str) -> str | None:
-    first = one.calls(name)[0]
+def _refusal(personal: AtLevel, one: Copy, name: str, come: Names) -> str | None:
+    first = one.asked(name, come)
     done = personal.dispatch(first.operation, first.value, check=False, **first.params)
     if done.ok:
         return None
@@ -50,9 +53,10 @@ def _refusal(personal: AtLevel, one: Copy, name: str) -> str | None:
 
 
 def make(context: HandlerContext, live: list[Copy], warnings: list[Issue]) -> tuple[Issue, ...]:
-    """Make the copies. The first that fails stops the rest: why, and how many are made."""
+    """Make the copies, those that others look for first. The first that fails stops the rest: why,
+    and how many are made."""
     with context.at_level(PERSONAL) as personal:
-        for one in live:
+        for one in sorted(live, key=lambda one: one.kind.last):
             try:
                 warnings += _made(personal, one)
             except HandlerError as exc:

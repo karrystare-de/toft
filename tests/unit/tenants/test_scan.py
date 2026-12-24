@@ -4,6 +4,7 @@ the addresses and the credentials here are made up."""
 from __future__ import annotations
 
 import base64
+import json
 import random
 import string
 import time
@@ -181,6 +182,30 @@ def test_a_name_of_two_letters_is_looked_for_as_a_word_alone_and_it_says_so() ->
 )
 def test_an_address_is_found_with_its_line(text: str, expected: str) -> None:
     assert " ".join(found(text)) == expected
+
+
+@pytest.mark.parametrize("before", ["\n", "\r\n", "\t"])
+@pytest.mark.parametrize(
+    ("text", "matched"),
+    [
+        ("ops@halde.internal", ["ops@halde.internal"]),
+        ("10.20.30.9 is it", ["10.20.30.9"]),
+        ("fd12::7 is it", ["fd12::7"]),
+        ("db7.orders.internal", ["db7.orders.internal"]),
+        ("reports.corp.internal:1521", ["reports.corp.internal"]),
+        ("host=db7", ["db7"]),
+        ("oradb:1521", ["oradb"]),
+        (r"\\filer\reports", ["filer"]),
+        (r"\\nas01.corp.internal\x", ["nas01.corp.internal"]),
+        ("example.com, tim@example.com", []),
+    ],
+)
+def test_an_address_is_found_behind_a_line_break_that_a_string_writes(
+    text: str, matched: list[str], before: str
+) -> None:
+    """An SQL text in a pipeline's document, or in a preset's params: `\\n10.20.30.9`."""
+    for given in (f"ask{before}{text}", json.dumps(f"ask{before}{text}")):
+        assert [f.matched for f in scan(given).findings] == matched, given
 
 
 @pytest.mark.parametrize(
@@ -432,6 +457,18 @@ def test_a_credential_that_stands_elsewhere_too_is_covered_there() -> None:
     assert third.text.startswith(
         "password: ‹password, covered›\nask the ‹password, covered› about hunters,"
     )
+
+
+def test_a_password_that_is_a_word_of_every_page_is_covered_only_where_it_is_the_password() -> None:
+    known = "db_password: 'summer'\n"
+    for times, more in ((19, 19), (20, 0)):  # with the password itself, 20 or 21 times
+        got = scan(known + "In summer it is warm.\n" * times)
+        assert got.count == 1 + more
+        assert got.text.startswith("db_password: '‹password, covered›'\n")
+
+
+def test_a_very_short_word_is_looked_for_as_it_is_written() -> None:
+    assert found("ask him: hm, h m, h-m, H&M", "H&M") == ["word:1:H&M"]
 
 
 def test_a_key_of_many_lines_is_covered_and_the_lines_keep_their_numbers() -> None:

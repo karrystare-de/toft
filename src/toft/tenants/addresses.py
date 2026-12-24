@@ -144,9 +144,10 @@ _BESIDE = (
         rf"(?P<set>{_NAME})(?![\w.(\[-])"
     ),
     re.compile(rf"@(?<=[\w›.+-]@)(?P<at>{_NAME})(?![\w.@(\[=-])"),
-    re.compile(rf"\\\\(?<![\\\w]\\\\)(?P<unc>{_NAME})\\(?!\\)"),
     re.compile(rf"\\\\\\\\(?<![\\\w]\\\\\\\\)(?P<escaped>{_NAME})\\\\(?!\\)"),
 )
+# the host of a share; its backslash and the letter behind it are no line break: `\\files01\new`
+_SHARE = re.compile(rf"\\\\(?<![\\\w]\\\\)(?P<unc>{_NAME})\\(?!\\)")
 _PORT = re.compile(r":(?P<port>\d{2,5})(?![\w.])")
 _PORTED = re.compile(rf"(?<![\w.:@/-]){_NAME}\Z")
 # what stands for any host or for none, and words that begin a text: `HOST = "the server"`
@@ -164,12 +165,21 @@ _TAG = re.compile(
 _SCHEMES_OF_NONE = re.compile(r"\b(?:file|sqlite|memory|data)://\Z", re.IGNORECASE)
 
 
+# a line break or a tab as a string writes it. `\\nas01` is none: its backslashes are a pair
+_BREAK = re.compile(r"(?<!\\)((?:\\\\)*)\\[nrt]")
+
+
 def addresses(text: str, *, code: bool = False) -> Iterator[Found]:
     """Every address in `text`: the email addresses first, then IP addresses, then hosts. A host
     inside an email address is given again as a host."""
-    yield from _emails(text)
-    yield from _ips(text)
-    yield from _hosts(text, code)
+    # `\n10.20.30.9` in a string: its `n` is no letter of what stands behind it
+    plain = _BREAK.sub(r"\1  ", text) if "\\" in text else text
+    yield from _emails(plain)
+    yield from _ips(plain)
+    yield from _hosts(plain, code)
+    for m in _SHARE.finditer(text):
+        if not _stands_for_any(m["unc"]):
+            yield Address.HOST, *m.span("unc")
 
 
 def _emails(text: str) -> Iterator[Found]:

@@ -553,6 +553,116 @@ def test_asking_personal_is_in_neither_history(s, personal):
     assert "query.save" not in before + [r["operation"] for r in runs(personal)]
 
 
+# -- a pipeline that reads from outside the lakes -----------------------------------------------
+
+
+def reads(s: Session, *steps: tuple[str, dict[str, Any]], name: str = "daily") -> str:
+    """A pipeline with a step for each of `steps`: its op and its args."""
+    document = {
+        "schema_version": 1,
+        "name": name,
+        "steps": [{"op": op, "args": args} for op, args in steps],
+    }
+    return ok(s.dispatch("pipeline.save", document=document)).report["id"]
+
+
+SAVED = ("source", {"profile": "erp", "saved_query": "orders"})
+
+
+def test_what_a_pipeline_s_sources_name_is_told(s, personal):
+    query(personal)
+    project(s)
+    reads(
+        s,
+        ("file", {"scope": "work/fx", "path": "2026/rates_*.csv"}),
+        ("source", {"profile": "erp", "query": "SELECT 1"}),
+        (
+            "api",
+            {
+                "profile": "shop",
+                "path": "v1/{{lookup:branch}}",
+                "params": {"a": "{{ lookup:day }}"},
+            },
+        ),
+    )
+    notes = one_copy(s, "pipeline:daily")["notes"]
+    assert [note for note in notes if "work/fx, which stays. Personal has none" in note]
+    for profile in ("erp", "shop"):
+        assert [n for n in notes if f"profile {profile}. Profiles never go along" in n]
+    for lookup in ("branch", "day"):
+        assert [n for n in notes if f"lookup {lookup}, which stays" in n]
+    assert len(notes) == 5
+
+
+def test_a_pipeline_s_sources_are_scanned_like_any_text(s):
+    reads(
+        s,
+        ("source", {"profile": "erp",
+                    "query": "SELECT *\nWHERE shop = 'Halden Mills'\n-- ask\nops@halde.internal"}),
+        ("source", {"profile": "erp", "query": "SELECT :who", "binds": {"who": "halden mills"}}),
+        ("api", {"profile": "shop", "path": "v1/x", "params": {"to": "db7.orders.internal"}}),
+        ("file", {"scope": f"raw/{TENANT}", "path": "a.csv"}),
+    )  # fmt: skip
+    said = [(kind, matched) for _, _, kind, matched in found(looked(s, "pipeline:daily"))]
+    assert said == [
+        ("word", "Halden Mills"), ("email", "ops@halde.internal"), ("word", "halden mills"),
+        ("host", "db7.orders.internal"), ("tenant", TENANT),
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize("first", ["query:orders", "pipeline:daily"])
+def test_a_pipeline_comes_along_with_the_query_it_runs(s, personal, first):
+    query(s, sql="SELECT 1")
+    query(s, sql="SELECT :day")
+    args = {**SAVED[1], "binds": {"day": "2026-12-01"}}
+    reads(s, ("source", args))
+    items = sorted(["query:orders", "pipeline:daily"], key=lambda item: item != first)
+    copies = {c["type"]: c for c in looked(s, *items)["copies"].values()}
+    assert copies["pipeline"]["problem"] is None
+    assert "query orders, which comes along" in " ".join(copies["pipeline"]["notes"])
+    # which revision it runs is for personal to say, of its own
+    assert '"rev"' not in copies["pipeline"]["parts"]["steps"]
+    assert "sha256" not in copies["pipeline"]["parts"]["steps"]
+    done = ok(promote(s, *items, confirm=True))
+    assert done.report["copied"] == 2 and done.warnings == ()
+    (step,) = ok(personal.dispatch("pipeline.load", name="daily")).report["document"]["steps"]
+    kept = ok(personal.dispatch("query.show", name="orders")).report
+    assert step["args"] == {**args, "rev": 1, "sha256": kept["sha256"]}
+    assert kept["sql"] == "SELECT :day"
+
+
+def test_a_pipeline_whose_query_stays_needs_one_of_personal_s(s, personal):
+    query(s)
+    reads(s, SAVED)
+    problem = one_copy(s, "pipeline:daily")["problem"]
+    assert "Personal won't take it" in problem and "no query `orders`" in problem
+    renamed = looked(s, "pipeline:daily", "query:orders", rename={"query:orders": "orders_2"})
+    pipe = next(c for c in renamed["copies"].values() if c["type"] == "pipeline")
+    assert "no query `orders`" in pipe["problem"]
+    assert "comes along as orders_2: change the name in this copy too" in " ".join(pipe["notes"])
+    steps = pipe["parts"]["steps"].replace('"orders"', '"orders_2"')
+    changed = {"pipeline:daily": {"parts": {"steps": steps}}, "query:orders": {"name": "orders_2"}}
+    ok(promote(s, "pipeline:daily", "query:orders", copies=changed, confirm=True))
+    query(personal, sql="SELECT 7")
+    query(s, "customers")
+    reads(s, SAVED, name="weekly")
+    copy = one_copy(s, "pipeline:weekly")
+    assert copy["problem"] is None
+    assert "Personal has one of that name, and the copy will use it" in " ".join(copy["notes"])
+
+
+def test_asking_of_a_pipeline_with_a_saved_query_is_in_neither_history(s, personal):
+    query(s)
+    query(personal)
+    reads(s, SAVED)
+    before = [[r["operation"] for r in runs(level)] for level in (s, personal)]
+    ok(promote(s, "pipeline:daily"))
+    mine, theirs = ([r["operation"] for r in runs(level)] for level in (s, personal))
+    for asked in ("pipeline.save", "query.show"):
+        assert mine.count(asked) == before[0].count(asked)
+        assert theirs.count(asked) == before[1].count(asked)
+
+
 # -- what stays behind --------------------------------------------------------------------------
 
 
@@ -679,6 +789,28 @@ def test_a_project_goes_without_its_history_its_data_and_its_notebooks_outputs(s
     cell = json.loads((made / "notebooks/a.ipynb").read_text("utf-8"))["cells"][0]
     assert (cell["outputs"], cell["execution_count"], cell["source"]) == ([], None, ["1 + 1"])
     assert not (made / "later.py").exists() and not (made / "inputs/orders.csv").exists()
+
+
+def test_a_project_s_code_is_read_as_code_and_its_other_files_are_not(s):
+    # each in a project of its own: what is a credential in one text is one in the others too
+    names = "connect(user=user, password=secret_of(user))\n"
+    project(s, "work/code", **{"src/db.py": names})
+    project(s, "work/text", **{"notes.md": names})
+    assert found(looked(s, "project:work/code")) == []
+    assert found(looked(s, "project:work/text")) == [
+        ("notes.md", 1, "credential", "‹connection string, covered›")
+    ]
+
+
+def test_a_document_s_fields_go_along_only_when_one_was_changed(s, personal):
+    note(s, "Kafka naming", kind="decision")
+    note(s, "Orders", kind="decision")
+    ok(s.dispatch("docs.set_fields", doc="Orders", fields={"status": "accepted"}))
+    ok(promote(s, "document:Kafka naming", "document:Orders", confirm=True))
+    assert [r["operation"] for r in runs(personal)].count("docs.set_fields") == 1
+    assert ok(personal.dispatch("docs.show", doc="Orders")).report["fields"] == {
+        "status": "accepted"
+    }
 
 
 def test_a_project_says_which_profiles_it_asks_for_and_what_was_a_program(s):

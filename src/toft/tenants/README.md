@@ -247,9 +247,12 @@ scan looks for the tenant's name alone, and says so (`NO_PROMOTE_WORDS`).
 - **Tasks stay.** They are the plan of the work there, so none is promoted, and a document goes without
   the tasks that are linked with it. The dry run says how many there are of those, and of anything
   else it is linked with.
-- **What it names is not copied with it**: the query a preset runs, a pipeline's lake tables, a
-  profile (also one in a project's `[tool.toft.secrets]`). The dry run has a note for each, and says
-  whether personal has one of that name.
+- **What it names is not copied with it**: the query a preset runs, a pipeline's lake tables, the
+  scope of a file it reads, a lookup, a profile (also one in a project's `[tool.toft.secrets]`). The
+  dry run has a note for each, and says whether personal has one of that name.
+- **A pipeline that runs a saved query** needs one of that name in personal, or it is refused there:
+  take the query along in the same call, and it is copied first. The copy runs the revision that
+  personal's query is at.
 - **A project** goes as its committed text files, into a new project with one commit. Its git
   history, `inputs/`, `outputs/` and links stay behind. A notebook goes without its outputs. What can't be
   looked through stays too, each with a note: a file that is not text or is over 5 MB, a `.env`, a

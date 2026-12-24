@@ -20,7 +20,7 @@ import json
 import re
 import tomllib
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
@@ -83,6 +83,7 @@ class Thing:
 
 
 type Texts = Mapping[str, str]  # a copy's texts, by part
+type Names = Collection[tuple[str, str]]  # of the copies: each one's type, and `same_name_key`
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -103,6 +104,7 @@ class Kind:
     type: ClassVar[str]
     many: ClassVar[str]
     makes: ClassVar[str]
+    last: ClassVar[bool] = False  # copied after the others, as `makes` looks for what it names
 
     def read(self, context: HandlerContext, line: Mapping[str, Any]) -> Thing:
         """The thing that `line` of `artifacts.find` tells of."""
@@ -123,6 +125,11 @@ class Kind:
     def calls(self, thing: Thing, name: str, texts: Texts) -> list[Call]:
         """What makes the copy, called `name`: `makes` first."""
         raise NotImplementedError
+
+    def asked(self, thing: Thing, name: str, texts: Texts, come: Names) -> Call:
+        """What personal is asked of the copy before there is any: the call that makes it, but for
+        what it names of the other copies (`come`), which personal doesn't have yet."""
+        return self.calls(thing, name, texts)[0]
 
 
 class Document(Kind):
@@ -210,10 +217,15 @@ class Query(Kind):
 
 class Pipeline(Kind):
     type, many, makes = "pipeline", "pipelines", "pipeline.save"
+    last = True
 
     def read(self, context: HandlerContext, line: Mapping[str, Any]) -> Thing:
         document = dict(context.dispatch("pipeline.load", name=line["name"]).report["document"])
         del document["name"]  # the copy's own
+        for args in _step_args(document):
+            if SAVED_QUERY in args:  # which revision it runs is personal's to say, of its own query
+                for pin in _PINS:
+                    args.pop(pin, None)
         return Thing(
             id=line["id"],
             type=self.type,
@@ -228,7 +240,23 @@ class Pipeline(Kind):
             raise NotACopy("Its name is not one of the steps' fields: give it as the copy's name.")
 
     def names(self, context: HandlerContext, thing: Thing, texts: Texts) -> Iterable[Named]:
-        return _tables(_json_object(texts["steps"], "steps"))
+        document = _json_object(texts["steps"], "steps")
+        named = (
+            Named(type_, args[arg])
+            for arg, type_ in _STEP_NAMES.items()
+            for args in _step_args(document)
+            if isinstance(args.get(arg), str) and args[arg]
+        )
+        return dict.fromkeys((*named, *_lookups(texts["steps"])))
+
+    def asked(self, thing: Thing, name: str, texts: Texts, come: Names) -> Call:
+        call = super().asked(thing, name, texts, come)
+        for args in _step_args(call.params["document"]):
+            query = args.get(SAVED_QUERY)
+            if isinstance(query, str) and ("query", same_name_key(query)) in come:
+                del args[SAVED_QUERY]
+                args["query"] = "SELECT 1"
+        return call
 
     def calls(self, thing: Thing, name: str, texts: Texts) -> list[Call]:
         tags, said = _about(texts.get(ABOUT, ""))
@@ -260,7 +288,8 @@ class Preset(Kind):
         _json_object(texts["params"], "params")
 
     def names(self, context: HandlerContext, thing: Thing, texts: Texts) -> Iterable[Named]:
-        return _named_by(context, thing.held["operation"], _json_object(texts["params"], "params"))
+        params = _json_object(texts["params"], "params")
+        return [*_named_by(context, thing.held["operation"], params), *_lookups(texts["params"])]
 
     def calls(self, thing: Thing, name: str, texts: Texts) -> list[Call]:
         tags, said = _about(texts.get(ABOUT, ""))
@@ -426,16 +455,29 @@ def _param_names(text: str) -> Iterator[Place]:
             yield m.span("name")
 
 
-def _tables(document: Mapping[str, Any]) -> Iterator[Named]:
-    """The lake tables a pipeline's steps read and write."""
-    seen: dict[str, None] = {}
+SAVED_QUERY = "saved_query"
+_PINS = ("rev", "sha256")  # what a save writes beside it
+# the args of a pipeline's step that name something, whatever its op
+_STEP_NAMES = {
+    "table": "lake_table",
+    "scope": "scope",
+    "profile": "profile",
+    SAVED_QUERY: "query",
+}
+_LOOKUP = re.compile(r"\{\{\s*lookup:\s*([^{}]*?)\s*\}\}")  # in what an API is asked
+
+
+def _step_args(document: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
+    """The args of each step of a pipeline's document, to read or to change."""
     steps = document.get("steps")
     for step in steps if isinstance(steps, list) else ():
         args = step.get("args") if isinstance(step, dict) else None
-        table = args.get("table") if isinstance(args, dict) else None
-        if isinstance(table, str) and table:
-            seen.setdefault(table)
-    return (Named("lake_table", name) for name in seen)
+        if isinstance(args, dict):
+            yield args
+
+
+def _lookups(text: str) -> Iterator[Named]:
+    return (Named("lookup", m[1]) for m in _LOOKUP.finditer(text) if m[1])
 
 
 # what a param completes, of those that name something a copy does not bring along
@@ -446,7 +488,7 @@ _COMPLETES = frozenset(
 
 
 def _named_by(context: HandlerContext, operation: str, params: Mapping[str, Any]) -> list[Named]:
-    """What a call names: its profile, its query, a scope it writes to."""
+    """What a call's params name: its profile, its query, a scope it writes to."""
     try:
         info = operation_named(context, operation)
     except HandlerError:  # a plugin's that is gone: preset_show warned of it

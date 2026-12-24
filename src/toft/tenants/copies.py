@@ -18,7 +18,7 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import HandlerContext
 from toft.tenants.scan import STAND_IN, Finding, FindingKind, Scanned, Scanner, Text, cover
-from toft.tenants.written import Call, Kind, NotACopy, Part, Thing, linked_note
+from toft.tenants.written import Call, Kind, Names, NotACopy, Part, Thing, linked_note
 
 MOST_TEXT = 30_000_000  # characters of one call: a minute or two of scanning
 # how each kind of finding is counted: (one, several)
@@ -99,6 +99,12 @@ class Copy:
         """What makes the copy in personal, called `name`."""
         assert self.thing is not None  # else it has a problem, and is not made
         return self.kind.calls(self.thing, name, self.texts)
+
+    def asked(self, name: str, come: Names) -> Call:
+        """What personal is asked of the copy, called `name`, before anything is made; `come` names
+        the copies that would be there by then."""
+        assert self.thing is not None
+        return self.kind.asked(self.thing, name, self.texts, come)
 
 
 def read(context: HandlerContext, one: Copy) -> None:
