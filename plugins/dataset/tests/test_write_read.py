@@ -397,6 +397,7 @@ def test_show_reports_the_table_the_lake_level_and_the_artifact(s):
     assert report.pop("bytes") > 0 and report.pop("mark") and report.pop("version_id")
     assert report == {
         "table": "sales.orders",
+        "table_id": f"{lake_id(s)}/orders",
         "lake": "sales",
         "scope": "work/sales",
         "version": 0,

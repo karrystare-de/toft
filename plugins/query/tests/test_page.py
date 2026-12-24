@@ -161,4 +161,5 @@ def test_a_fetch_says_the_id_of_the_query_it_ran_which_a_rename_leaves(s, local)
     assert ok(s.dispatch("runs.latest", operations=["query.fetch_one"], key="id"))["latest"] == [
         {"value": made["id"], "run_id": result.run_id, "operation": "query.fetch_one"}
         | {"status": "success", "started_at": ANY, "opened_by": ANY, "parent_operation": None}
+        | {"finished_at": ANY, "codes": [], "report": {}}
     ]

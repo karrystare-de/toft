@@ -11,8 +11,11 @@ import deltalake
 import pyarrow as pa
 import pytest
 
+from toft.core.rules import RuleLevel, Verdict
+from toft.dispatch import HISTORY_TEXT_MAX
 from toft.testing import ok
 from toft_dataset import facts as facts_module
+from toft_dataset.rulesets import UNABLE, broken
 
 from .conftest import (
     UNIQUE,
@@ -276,7 +279,7 @@ NO_COLUMN = [{"type": "not_null", "column": "gone", "level": "warn"}]
                 lambda s: write(s, "sales.orders", orders(2), mode="overwrite"),
             ],
             True,
-            "2:1 3:-",
+            "3:- 2:1",
         ),
     ],
     ids=[
@@ -300,6 +303,18 @@ def test_whether_a_write_tested_the_rows_by_the_contract_is_said_only_where_it_i
         assert done is None or done.ok, done.errors
     said = promised(t)
     assert (said["tested"], said["broken"]) == (tested, broken)
+
+
+def test_how_rules_went_fits_in_run_history_and_says_first_which_could_not_run():
+    def verdict(violations: int, detail: str | None = None) -> Verdict:
+        passed = not violations and detail is None
+        return Verdict("x", "sql", "SECRET", RuleLevel.WARN, passed, violations, [], detail)
+
+    assert broken([]) is None is broken([verdict(0)])
+    assert broken([verdict(0), verdict(6), verdict(0, UNABLE)]) == "3:- 2:6"
+    said = broken([*[verdict(10**9)] * 40, verdict(0, UNABLE)])
+    assert said.startswith("41:- 1:1000000000 ") and said.endswith(" +")
+    assert 180 < len(said) <= HISTORY_TEXT_MAX
 
 
 def test_a_check_is_of_one_version_though_its_number_comes_again(t):

@@ -17,7 +17,14 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Handler, Outcome, Request
 from toft_dataset import refs
-from toft_dataset.catalog import NO_ENTRY, DatasetCatalog, Entry, key_of, mark_of
+from toft_dataset.catalog import (
+    NO_ENTRY,
+    DatasetCatalog,
+    Entry,
+    key_of,
+    mark_of,
+    table_id,
+)
 from toft_dataset.handlers import DatasetHandler, Reading, delta_engine
 from toft_dataset.params import FactsParams
 
@@ -89,7 +96,7 @@ def _told(lakes: _Lakes, catalog: DatasetCatalog | None, table: str, mark: str) 
             return {"table": table, "mark": mark, "same": True}
         refs.refuse_link(found.path, ref.name)
         facts = delta_engine().describe(found)
-        said = _facts(facts, entry or NO_ENTRY)
+        said = {"table_id": table_id(found), **_facts(facts, entry or NO_ENTRY)}
         return {"table": table, "mark": now, **said, "problem": None}
     except HandlerError as exc:
         error = exc

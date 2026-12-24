@@ -11,7 +11,7 @@ import { useKey } from '../../keys'
 import { visible } from '../../text'
 import { startedAt } from '../../time'
 import JobCard from './JobCard.vue'
-import { type OneJob, isAnother } from './jobs'
+import type { OneJob } from './jobs'
 import type { Summary, Table } from './shapes'
 import { many, number } from './words'
 
@@ -21,7 +21,7 @@ const WIDE = 20 // columns: more of them have a filter, and are a list of names 
 const MOST = 500 // shown at once
 
 const summary = computed(() => (now.value?.status === 'success' || now.value?.status === 'partial' ? now.value.columns : null))
-const older = computed(() => summary.value && (now.value?.version !== props.table.version || isAnother(kept.value, props.table.at)))
+const older = computed(() => summary.value && now.value?.version_id !== props.table.version_id)
 interface Line { name: string; type: string; found: Summary | null }
 const all = computed((): Line[] => {
   const types = new Map(props.table.columns.map(({ name, type }) => [name, type]))
@@ -48,7 +48,6 @@ function nulls({ nulls: some, rows }: Summary): string {
   const share = (100 * some) / rows
   return `${number(some)} (${share < 0.1 ? '<0.1' : share.toFixed(1)}%)`
 }
-const press = () => start(String(props.table.version), props.table.at)
 const button = useTemplateRef('button')
 followLost(running, () => button.value)
 </script>
@@ -70,7 +69,7 @@ followLost(running, () => button.value)
         <template v-else-if="running">A summary of each column is on its way.</template>
         <template v-else>A summary adds nulls, distinct values, smallest and largest. A job reads the whole table for it.</template>
       </span>
-      <KeyButton ref="button" keys="Alt+S" :unavailable="running ? 'A job reads the table for it now' : cannot && visible(cannot)" @press="press">{{ summary ? 'Summarize again' : 'Summarize columns' }}</KeyButton>
+      <KeyButton ref="button" keys="Alt+S" :unavailable="running ? 'A job reads the table for it now' : cannot && visible(cannot)" @press="start">{{ summary ? 'Summarize again' : 'Summarize columns' }}</KeyButton>
     </div>
     <JobCard :level="level" :job="job" :does="`reads version ${table.version}`" />
     <EmptyState v-if="!fit.length && text" :title="`No column has “${visible(text)}” in its name or type`">

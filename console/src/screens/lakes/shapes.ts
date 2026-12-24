@@ -16,17 +16,24 @@ export interface Lake {
 export interface Lakes { lakes: Lake[]; more: number }
 
 /** What is told of a table's contract: `checked_as` is what a check of it, at the table's version,
- * keeps in run history; `tested`, that the write which made the version tested its rows by it. */
+ * keeps in run history; `tested`, that the write which made the version tested its rows by it, and
+ * `broken` the warn rules that they broke (`trust.ts` reads it). What a test says holds for a while
+ * only when a rule asks for rows no older than `fresh_for_s`, or looks into `others`' rows. */
 export interface Promised {
   count?: number
   id?: string
   checked_as?: string
   tested?: boolean
+  broken?: string | null
+  fresh_for_s?: number | null
+  others?: string[]
   unreadable?: boolean
 }
-/** A table's newest version, and who made it: `outside` when no run of toft's did. */
+/** A table's newest version, and who made it: `outside` when no run of toft's did. `version_id` is
+ * no other version's, though its number may come again. */
 export interface Written {
   version: number
+  version_id: string
   at: string | null
   operation: string | null
   run_id: string | null
@@ -38,6 +45,8 @@ export interface Written {
 /** What a list shows of a table; its columns by name, the first of them. */
 export interface Fact extends Written {
   table: string
+  /** Its own whatever its lake's alias is: run history keeps it. */
+  table_id: string
   /** Another once the table, its note or its contract is. */
   mark: string
   columns: string[]
@@ -56,13 +65,18 @@ export interface Ran {
   operation: string
   status: string
   started_at: string
+  /** None while it runs, and for one that was interrupted. */
+  finished_at: string | null
   opened_by: string | null
   parent_operation: string | null
 }
-/** A write that the contract refused is told from one that failed another way. */
-export interface Write extends Ran { refused: boolean }
-/** The last write of each table that was meant, and the last check of each contract at a version. */
-export interface Last { writes: Record<string, Write>; checks: Record<string, Ran> }
+/** `broken`: the rules that did not hold, as run history keeps them. */
+export interface Check extends Ran { broken: string | null }
+/** A write that the contract `contract_id` refused is told from one that failed another way. */
+export interface Write extends Check { refused: boolean; contract_id: string | null }
+/** The last write of each table that was meant, by the table's id, or `named` by the name it was
+ * asked with when it kept no id; and the last check of each contract at a version. */
+export interface Last { writes: Record<string, Write>; named: Record<string, Write>; checks: Record<string, Check> }
 
 export interface Column { name: string; type: string }
 export interface Rule {
@@ -75,6 +89,7 @@ export interface Rule {
 }
 export interface Table extends Written {
   table: string
+  table_id: string
   scope: string
   level: string
   classification: string
@@ -119,6 +134,9 @@ export interface Answer {
   errors?: Issue[]
   warnings: Issue[]
   version: number | null
+  /** Which version a summary read, and which contract at which version a check was of. */
+  version_id: string | null
+  checked_as: string | null
   columns: Summary[] | null
   verdicts: Verdict[] | null
 }

@@ -792,6 +792,7 @@ class Show(DatasetHandler):
         return Outcome(
             report={
                 "table": found.ref.name,
+                "table_id": table_id(found),
                 "lake": found.ref.alias,
                 "scope": found.scope,
                 **facts,

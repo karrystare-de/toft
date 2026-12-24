@@ -139,38 +139,52 @@ def test_a_question_about_tables_that_is_none_is_refused(start, asked):
     assert error["code"] == "INVALID_REQUEST" and error["hint"]
 
 
-def ran(value: str, run_id: str, status: str = "success") -> dict[str, Any]:
-    return {"value": value, "run_id": run_id, "operation": "dataset.write", "status": status,
-            "started_at": "2026-12-22T09:00:00+00:00", "opened_by": "console",
-            "parent_operation": None}  # fmt: skip
+def ran(value: str, run_id: str, *codes: str, status: str = "", **kept: Any) -> dict[str, Any]:
+    return {"value": value, "run_id": run_id, "operation": "dataset.write",
+            "status": status or ("failed" if codes else "success"),
+            "started_at": "2026-12-22T09:00:00+00:00", "finished_at": "2026-12-22T09:00:01+00:00",
+            "opened_by": "console", "parent_operation": None, "codes": list(codes),
+            "report": kept}  # fmt: skip
 
 
-def test_a_write_that_the_contract_refused_is_told_from_one_that_failed(start):
-    """A refused write keeps its table in history, as its rows were tested; one that failed before
-    has only its param, as one that still runs."""
+def test_the_last_write_of_a_table_is_told_by_the_tables_id_and_else_by_its_name(start):
+    """One that was tested, or written, kept the table's id: its lake may have another alias
+    since. One that failed before, or runs still, has the name it was asked with alone. Which of
+    the two is the last, and what it says of the rows, is the page's `trust.ts` to say."""
 
     def latest(session: Any, operations: list[str], **params: Any) -> dict[str, Any]:
         if operations == ["dataset.check"]:
-            assert params == {"key": "checked_as"}
-            return {"latest": [ran("C1@4", "R9", "failed")], "by_param": [], "since": None}
-        assert params == {"key": "table", "param": "table", "dry_runs": False}
+            assert params == {"key": "checked_as", "tell": ["broken"]}
+            checked = ran("C1@4.a", "R9", "RULE_FAILED", broken="2:6")
+            return {"latest": [checked], "by_param": [], "since": None}
+        assert params == {"key": "table_id", "param": "table", "dry_runs": False,
+                          "tell": ["contract_id", "broken"]}  # fmt: skip
         return {
-            "latest": [ran("s.a", "R1"), ran("s.b", "R2", "failed"), ran("s.c", "R3")],
-            "by_param": [ran("s.c", "R4", "running"), ran("s.a", "R0", "failed"),
-                         ran("s.d", "R5", "failed")],
+            "latest": [
+                ran("L/a", "R1", contract_id=None, broken=None),
+                ran("L/b", "R2", "CONTRACT_FAILED", contract_id="C2", broken="1:3"),
+                # its rows are there: the catalog was busy as it was registered
+                ran("L/c", "R3", "CATALOG_BUSY", contract_id="C3", broken=None),
+            ],
+            "by_param": [ran("s.d", "R4", status="running", contract_id=None, broken=None)],
             "since": None,
-        }  # fmt: skip
+        }
 
     said = start({"runs.latest": latest}).browser.get(ACME + "lakes/last").json()
-    writes = {name: (one["run_id"], one["status"], one["refused"])
-              for name, one in said["writes"].items()}  # fmt: skip
-    assert writes == {
-        "s.a": ("R1", "success", False),
-        "s.b": ("R2", "failed", True),
-        "s.c": ("R4", "running", False),
-        "s.d": ("R5", "failed", False),
+    told = {of: {key: (one["run_id"], one["status"], one["refused"], one["contract_id"],
+                       one["broken"]) for key, one in said[of].items()}
+            for of in ("writes", "named")}  # fmt: skip
+    assert told == {
+        "writes": {
+            "L/a": ("R1", "success", False, None, None),
+            "L/b": ("R2", "failed", True, "C2", "1:3"),
+            "L/c": ("R3", "failed", False, "C3", None),
+        },
+        "named": {"s.d": ("R4", "running", False, None, None)},
     }
-    assert said["checks"]["C1@4"]["status"] == "failed"
+    (check,) = said["checks"].values()
+    assert (check["status"], check["broken"]) == ("failed", "2:6")
+    assert {"started_at", "finished_at", "operation", "opened_by"} < set(check)
 
 
 # -- over toft's own sessions ----------------------------------------------------------------------
@@ -234,9 +248,9 @@ def test_a_table_shows_what_it_holds_and_looking_is_no_run(page):
     versions = page.get(f"{ORDERS}/history").json()
     assert [v["run_id"] for v in versions["versions"]] == [said["run_id"]]
     assert page.get(f"{ORDERS}/links?artifact={said['artifact_id']}").json()["links"] == []
-    assert (
-        page.get(ACME + "lakes/last").json()["writes"]["sales.orders"]["run_id"] == said["run_id"]
-    )
+    writes = page.get(ACME + "lakes/last").json()["writes"]
+    assert writes[said["table_id"]]["run_id"] == said["run_id"]
+    assert [row["table_id"] for row in told["tables"]][0] == said["table_id"]
     assert page.get(ACME + "lakes/count").json()["tables"] == 1
     assert len(runs()) == before
     assert str(toft_home()) not in json.dumps([listed, told, said, versions])
@@ -403,6 +417,7 @@ def test_a_summary_is_a_job_whose_values_are_in_its_answer_alone(page):
     assert do(page, "summary") == begun  # a second press is the same job
     said = ended(page, begun)
     assert (said["status"], said["version"]) == ("success", 0)
+    assert said["version_id"] == shown(page)["version_id"] and said["checked_as"] is None
     by_name = {column["name"]: column for column in said["columns"]}
     assert by_name["name"]["min"] == "name 0" and by_name["name"]["max"] == "name 2"
     assert (by_name["id"]["nulls"], by_name["id"]["distinct"], by_name["id"]["rows"]) == (0, 3, 3)
@@ -470,8 +485,20 @@ def test_a_check_says_how_each_rule_went_with_the_rows_that_break_it(page):
     assert broken["columns"] == ["id", "name"] and ["1", "name 1"] in broken["rows"]
     # and the list finds it, by the contract and the version it was of
     now = shown(page)["contract"]["checked_as"]
-    checks = page.get(ACME + "lakes/last").json()["checks"]
-    assert checks[now]["run_id"] == said["run_id"]
+    check = page.get(ACME + "lakes/last").json()["checks"][now]
+    assert (check["run_id"], check["broken"]) == (said["run_id"], "3:2")
+    assert said["checked_as"] == now and said["version_id"] is None
+
+
+def test_a_refused_write_is_known_though_the_lake_has_another_alias_since(page):
+    put(page, rules=json.dumps(UNIQUE))
+    with inline_session("acme") as s:
+        assert not s.dispatch("dataset.write", rows(), table="sales.orders").ok
+        ok(s.dispatch("storage.mark", scope="work/sales", alias="shop"))
+    said = shown(page, "shop.orders")
+    write = page.get(ACME + "lakes/last").json()["writes"][said["table_id"]]
+    assert (write["refused"], write["broken"]) == (True, "1:3")
+    assert write["contract_id"] == said["contract"]["id"]
 
 
 def test_the_answer_of_a_job_that_the_console_let_go_of_says_where_its_run_is(page):

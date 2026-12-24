@@ -19,7 +19,7 @@ import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { useFacts, useLast } from './facts'
 import type { Fact, Lake, Lakes } from './shapes'
-import { type Group, groupOf, type Trust, trustIn } from './trust'
+import { type Group, type Judged, trustIn } from './trust'
 import TrustPill from './TrustPill.vue'
 import { bare, firstOf, many, number, writer } from './words'
 
@@ -36,7 +36,7 @@ const { failure } = usePoll<Lakes>({
 })
 const lakes = computed(() => found.value?.lakes ?? [])
 const { facts, left } = useFacts(props.level, () => lakes.value.flatMap(({ tables }) => tables.map(({ table }) => table)))
-const { last } = useLast(() => props.level)
+const { last } = useLast(props.level)
 
 const { filters, filtered, pick, clear, typing } = useFilters(['show'], ['text'])
 const SHOWS: [Group | '', string][] = [['', 'All'], ['look', 'Need a look'], ['kept', 'Contract kept'], ['none', 'No contract']]
@@ -44,11 +44,11 @@ const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useKey(() => 'Alt+Q', () => textBox.value?.focus())
 
-interface Line { table: string; artifact: string | null; fact: Fact | undefined; trust: Trust | null; group: Group | null; at: string[] }
+interface Line { table: string; artifact: string | null; fact: Fact | undefined; judged: Judged | null; group: Group | null; at: string[] }
 const lines = computed(() => new Map(lakes.value.map((lake) => [lake.alias, lake.tables.map(({ table, artifact_id: artifact }): Line => {
   const fact = facts.value.get(table)
-  const trust = fact ? trustIn(fact, last.value) : null
-  return { table, artifact, fact, trust, group: trust && groupOf(trust, fact?.contract.count), at: [] }
+  const judged = fact ? trustIn(fact, last.value, Date.now(), lake.personal) : null
+  return { table, artifact, fact, judged, group: judged?.group ?? null, at: [] }
 })])))
 const all = computed(() => [...lines.value.values()].flat())
 const count = (group: Group | '') => (group ? all.value.filter((line) => line.group === group).length : all.value.length)
@@ -92,7 +92,12 @@ function under({ fact, at }: Line): string {
   }
   return fact.problem ? visible(fact.problem.message) : fact.note ? visible(firstOf(fact.note)) : 'No note yet.'
 }
-const writeOf = (line: Line) => last.value?.writes[line.table]
+/** `4 rules · checked 14:30:05`: what its contract is, and what the word beside it goes by. */
+function goesBy({ fact, judged }: Line): string {
+  const rules = many(fact?.contract.count ?? 0, 'rule')
+  if (!judged?.tested) return rules
+  return `${rules} · ${judged.tested.by === 'check' ? `checked ${startedAt(judged.tested.at)}` : 'tested as written'}`
+}
 </script>
 
 <template>
@@ -137,13 +142,13 @@ const writeOf = (line: Line) => last.value?.writes[line.table]
                   <div class="muted small clamped">{{ under(line) }}</div>
                 </td>
                 <td>
-                  <TrustPill v-if="line.trust" :trust="line.trust" /><span v-else class="muted">…</span>
-                  <div v-if="line.fact?.contract.count" class="muted small">{{ many(line.fact.contract.count, 'rule') }}</div>
+                  <TrustPill v-if="line.judged" :trust="line.judged.trust" /><span v-else class="muted">…</span>
+                  <div v-if="line.fact?.contract.count" class="muted small" :title="line.judged?.tested ? wholeMoment(line.judged.tested.at) : undefined">{{ goesBy(line) }}</div>
                 </td>
                 <td>
                   <template v-if="line.fact && !line.fact.problem">
                     <span :title="wholeMoment(line.fact.at)">{{ startedAt(line.fact.at) }}</span>
-                    <div class="muted small">{{ writer(line.fact, writeOf(line)) }}</div>
+                    <div class="muted small">{{ writer(line.fact, line.judged?.lastWrite) }}</div>
                   </template>
                   <span v-else class="muted">–</span>
                 </td>

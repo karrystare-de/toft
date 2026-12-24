@@ -6,7 +6,6 @@ import { forgetFacts } from '../src/screens/lakes/facts'
 import { forgetJobs } from '../src/screens/lakes/jobs'
 import { forgetNotes } from '../src/screens/lakes/notes'
 import type { Fact, Lake, Last, Summary, Table, Write } from '../src/screens/lakes/shapes'
-import { groupOf, trustOf } from '../src/screens/lakes/trust'
 import type { Form } from '../src/screens/search/form'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, focused, later, open, refused, settled, type ShownPage, START } from './page'
@@ -50,10 +49,13 @@ const pageOf = (table: Table, more: Answers = {}): Answers => ({
 const show = (table: Table, more: Answers = {}, query = '') => open(addressOf(table.table) + query, pageOf(table, more))
 const textOf = (element: Element | undefined | null) => (element?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const rowsOf = (page: ShownPage, table: string) => page.all(`table[aria-label="${table}"] tbody tr`).map(textOf)
+/** A write that the contract refused, after every version that the answers have. */
 const write = (more: Partial<Write> = {}): Write => ({
-  run_id: 'W', operation: 'dataset.write', status: 'failed', started_at: '2026-12-22T14:30:00.000+00:00', opened_by: 'notebook', parent_operation: null, refused: true, ...more,
+  run_id: 'W', operation: 'dataset.write', status: 'failed', started_at: '2030-12-22T14:30:00.000+00:00', finished_at: '2030-12-22T14:30:09.000+00:00',
+  opened_by: 'notebook', parent_operation: null, refused: true, contract_id: null, broken: '1:2', ...more,
 })
-const lastOf = (table: string, one: Write): Last => ({ writes: { [table]: one }, checks: {} })
+const lastOf = ({ table_id: id }: Table, one: Write): Last => ({ writes: { [id]: one }, named: {}, checks: {} })
+const NEVER: Last = { writes: {}, named: {}, checks: {} }
 const archived = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
 const changes = (page: ShownPage) => page.asked.filter(({ method, path }) => method !== 'GET' && !path.endsWith('/lakes/facts'))
 
@@ -84,7 +86,9 @@ describe('the list', () => {
   it('puts first what needs a look, and says how many do', async () => {
     const page = await open('/l/acme/lakes', LIST)
     const rows = rowsOf(page, 'Tables of sales')
-    expect(rows[0]).toMatch(/^sales\.customers.*not checked yet/)
+    expect(rows[0]).toMatch(/^sales\.checked.*kept, with warnings3 rules · checked /)
+    expect(rows.find((row) => row.startsWith('sales.customers'))).toMatch(/not checked yet1 rule[^ ]/)
+    expect(rows.find((row) => row.startsWith('sales.orders'))).toContain('contract kept1 rule · tested as written')
     expect(rows.findIndex((row) => row.startsWith('sales.odd'))).toBeLessThan(rows.findIndex((row) => row.startsWith('sales.loose')))
     expect(rows.find((row) => row.startsWith('sales.odd'))).toContain('written outside toft')
     expect(page.text).toContain('need a look before you use them.')
@@ -97,7 +101,36 @@ describe('the list', () => {
     expect((first?.body as { marks: string[] }).marks).toEqual(all.map(() => ''))
     expect(others.length).toBeGreaterThan(2)
     for (const { body } of others) expect((body as { marks: string[] }).marks).toEqual(all.map(({ mark }) => mark))
-    expect(rowsOf(page, 'Tables of sales')[0]).toContain('sales.customers')
+    expect(rowsOf(page, 'Tables of sales')[0]).toContain('sales.checked')
+  })
+  it.each([
+    ['is still asked for', () => new Promise(() => undefined), 'looking…'],
+    ['can’t be had', refused(503, 'LEVEL_BUSY', 'the level is busy', 'Wait.'), 'can’t be told now'],
+  ])('says of no table that its contract is kept while run history %s', async (_, answer, word) => {
+    const page = await open('/l/acme/lakes', { ...LIST, [`${AT}/lakes/last`]: answer })
+    const rows = rowsOf(page, 'Tables of sales')
+    expect(rows).toHaveLength(6)
+    for (const row of rows) expect(row).toContain(word)
+    expect(rows.join()).not.toMatch(/contract kept|no contract|not checked/)
+    for (const kind of ['Contract kept', 'Need a look']) expect(textOf(page.button(kind).querySelector('.count'))).toBe('0')
+  })
+  it('keeps the words while one answer is missing, and takes them back after a minute without', async () => {
+    let busy = false
+    const page = await open('/l/acme/lakes', { ...LIST, [`${AT}/lakes/last`]: () => (busy ? refused(503, 'LEVEL_BUSY', 'the level is busy', 'Wait.') : said.last) })
+    const orders = () => rowsOf(page, 'Tables of sales').find((row) => row.startsWith('sales.orders'))
+    busy = true
+    await later(20_000)
+    expect(orders()).toContain('contract kept')
+    await later(60_000)
+    expect(orders()).toContain('can’t be told now')
+    busy = false
+    await later(20_000)
+    expect(orders()).toContain('contract kept')
+  })
+  it('says of personal’s table with a contract that Personal knows how it is', async () => {
+    const mine = { ...(all.find(({ table }) => table === BUDGET.table) as Fact), contract: ORDERS.contract }
+    const page = await open('/l/acme/lakes', { ...LIST, [`POST ${AT}/lakes/facts`]: factsOf([...all.filter(({ table }) => table !== mine.table), mine]) })
+    expect(rowsOf(page, `Tables of ${MINE.alias}`)[0]).toContain('told in Personal1 rule')
   })
   it('stops asking when its reader leaves', async () => {
     const page = await open('/l/acme/lakes', LIST)
@@ -197,33 +230,6 @@ describe('the list', () => {
   })
 })
 
-describe('trust', () => {
-  const table = { at: '2026-12-22T14:00:00.000+00:00', outside: false }
-  const contract = { count: 2, id: 'C', checked_as: 'C@3', tested: false }
-  const checks = (status: string) => ({ 'C@3': { ...write(), status } })
-  it.each([
-    ['writing', { ...table, contract }, write({ status: 'running' }), {}],
-    ['refused', { ...table, contract }, write(), {}],
-    ['failed', { ...table, contract }, write({ refused: false }), {}],
-    ['failed', { ...table, contract }, write({ refused: false, status: 'interrupted' }), {}],
-    ['unchecked', { ...table, contract }, write({ started_at: '2026-12-22T13:00:00.000+00:00' }), {}], // it was written since
-    ['unchecked', { ...table, contract }, undefined, {}],
-    ['unchecked', { ...table, contract }, undefined, { 'C@2': { ...write(), status: 'success' } }], // of an earlier version
-    ['outside', { ...table, outside: true, contract }, undefined, {}],
-    ['outside', { ...table, outside: true, contract: { count: 0 } }, undefined, {}],
-    ['none', { ...table, contract: { count: 0 } }, undefined, {}],
-    ['kept', { ...table, contract: { ...contract, tested: true } }, undefined, {}],
-    ['kept', { ...table, outside: true, contract }, undefined, checks('success')],
-    ['broken', { ...table, contract: { ...contract, tested: true } }, undefined, checks('failed')],
-    ['unreadable', { ...table, contract: { unreadable: true } }, undefined, {}],
-  ])('is %s', (trust, known, last, seen) => {
-    expect(trustOf(known, last, seen)).toBe(trust)
-  })
-  it('groups each table once, one that is written now by its contract', () => {
-    expect([groupOf('writing', 2), groupOf('writing', 0), groupOf('kept', 1), groupOf('none', 0), groupOf('unread', undefined)]).toEqual(['kept', 'none', 'kept', 'none', 'look'])
-  })
-})
-
 // -- a table's page --------------------------------------------------------------------------------
 
 describe('a table', () => {
@@ -252,18 +258,18 @@ describe('a table', () => {
     expect(textOf(page.all('.tile')[0])).toContain('4')
   })
   it('shows a new version as soon as the write that was running ends', async () => {
-    let [now, last] = [ORDERS as Table, lastOf(ORDERS.table, write({ status: 'running' }))]
+    let [now, last] = [ORDERS as Table, lastOf(ORDERS, write({ status: 'running', finished_at: null }))]
     const page = await show(ORDERS, { [pathOf(ORDERS.table)]: () => now, [`${AT}/lakes/last`]: () => last })
     expect(textOf(page.the('section', 'Trust'))).toContain('It is being written now. A write began ')
     expect(textOf(page.the('section', 'Trust'))).toContain('Until it ends you read version 1.')
     now = { ...ORDERS, version: 2, rows: 9, mark: 'new' }
-    last = lastOf(ORDERS.table, write({ status: 'success', refused: false }))
+    last = lastOf(ORDERS, write({ status: 'success', refused: false }))
     await later(3100)
     expect(textOf(page.all('.tile')[0])).toBe('Rows9at version 2')
   })
   it('says that the last write was refused, with the error of its run, and that the table is as it was', async () => {
     const error = { code: 'CONTRACT_FAILED', message: 'rule 1 (unique): 2 rows', hint: 'Mend the rows.' }
-    const page = await show(ORDERS, { [`${AT}/lakes/last`]: lastOf(ORDERS.table, write()), [`${AT}/runs/W`]: { result: { errors: [error] } } })
+    const page = await show(ORDERS, { [`${AT}/lakes/last`]: lastOf(ORDERS, write()), [`${AT}/runs/W`]: { result: { errors: [error] } } })
     const trust = textOf(page.the('section', 'Trust'))
     for (const part of ['last write refused', 'The last write was refused', 'The table is as it was before: version 1', error.message, error.hint]) expect(trust).toContain(part)
     expect(page.link('Open the run').getAttribute('href')).toBe('/l/acme/runs/W')
@@ -488,22 +494,19 @@ describe('the columns', () => {
     expect(page.text).toContain('a-value-of-it')
   })
   it('say that a summary is of an earlier version once there is a newer one', async () => {
-    const { more, end } = jobs(ORDERS.table, 'summary', { ...said.summary, version: 0 })
+    const { more, end } = jobs(ORDERS.table, 'summary', { ...said.summary, version: 0, version_id: 'before' })
     const page = await show(ORDERS, more)
     await page.press('Alt+S')
     await end()
     expect(page.text).toContain('from version 0. The table is at version 1 now.')
   })
-  it.each([
-    ['written since', () => new Date().toISOString()],
-    ['of a backup, and so written before', () => '2026-01-01T00:00:00+00:00'],
-  ])('say that a summary is of other rows than a version of the same number that is %s', async (_, at) => {
+  it('say that a summary is of other rows than another version of the same number', async () => {
     const { more, end } = jobs(ORDERS.table, 'summary', said.summary)
     const page = await show(ORDERS, more)
     await page.press('Alt+S')
     await end()
     expect(page.text).toContain('from version 1. Shown here only')
-    page.answers[pathOf(ORDERS.table)] = { ...ORDERS, mark: 'another', at: at() }
+    page.answers[pathOf(ORDERS.table)] = { ...ORDERS, mark: 'another', version_id: 'another' }
     await later(10_000)
     expect(page.text).toContain('from version 1. The table has other rows now.')
   })
@@ -581,9 +584,9 @@ describe('the contract', () => {
   const starts = ({ body }: Asked) => ((body as { confirmed?: string[] }).confirmed ? { problems: [], asks: [], started: 'S2' } : { problems: [], asks: ['They are lost.'], started: null })
   it('shows each rule in words with its level, and the last check beside it', async () => {
     const { more, end } = jobs(CHECKED.table, 'check', { ...said.checked, version: 0 })
-    const page = await show(CHECKED, more, '?tab=contract')
-    expect(rowsOf(page, 'Rules')[0]).toBe('1uniqueone row an orderid: no value twiceerror–')
-    expect(rowsOf(page, 'Rules')[2]).toBe('3row_countat most 2 rowswarn–')
+    const page = await show(CHECKED, { ...more, [`${AT}/lakes/last`]: NEVER }, '?tab=contract')
+    expect(rowsOf(page, 'Rules')[0]).toBe('1uniqueone row an orderid: no value twiceerrornot checked yet')
+    expect(rowsOf(page, 'Rules')[2]).toBe('3row_countat most 2 rowswarnnot checked yet')
     await page.press('Alt+K')
     await end()
     expect(rowsOf(page, 'Rules')[0]).toContain('kept')
@@ -591,30 +594,49 @@ describe('the contract', () => {
     expect(page.the('section[aria-label^=Rows]', 'rule 3').querySelector('[role=grid]')).toBeTruthy()
     expect(page.text).toContain('run history keeps the counts, never the rows')
   })
-  it('no longer shows how its rules went once they are others', async () => {
-    const { more, end } = jobs(CHECKED.table, 'check', { ...said.checked, version: 0 })
-    const page = await show(CHECKED, more, '?tab=contract')
-    await page.press('Alt+K')
-    await end()
-    expect(rowsOf(page, 'Rules')[2]).toContain('1 violation')
-    page.answers[pathOf(CHECKED.table)] = { ...CHECKED, mark: 'another', contract: { ...CHECKED.contract, id: 'NEW', checked_as: 'NEW@0' } }
-    await later(10_000)
-    expect(rowsOf(page, 'Rules')[2]).toBe('3row_countat most 2 rowswarn–')
-    expect(page.text).toContain('was of an earlier version or of other rules')
-  })
   it.each([
-    ['written again', () => new Date().toISOString()],
-    ['a backup’s', () => '2026-01-01T00:00:00+00:00'],
-  ])('nor once its version is %s, as after a restore of the level', async (_, at) => {
-    const { more, end } = jobs(CHECKED.table, 'check', { ...said.checked, version: 0 })
+    ['its rules are others', { id: 'NEW', checked_as: `NEW@0.${CHECKED.version_id}` }],
+    ['its version is another of the same number', { checked_as: `${CHECKED.contract.id}@0.another` }],
+  ])('no longer shows how its rules went once %s', async (_, other) => {
+    const { more, end } = jobs(CHECKED.table, 'check', said.checked)
     const page = await show(CHECKED, more, '?tab=contract')
     await page.press('Alt+K')
     await end()
     expect(rowsOf(page, 'Rules')[2]).toContain('1 violation')
-    page.answers[pathOf(CHECKED.table)] = { ...CHECKED, mark: 'another', at: at() }
+    page.answers[pathOf(CHECKED.table)] = { ...CHECKED, mark: 'another', contract: { ...CHECKED.contract, ...other } }
     await later(10_000)
-    expect(rowsOf(page, 'Rules')[2]).toBe('3row_countat most 2 rowswarn–')
-    expect(page.text).toContain('was of an earlier version or of other rules')
+    expect(rowsOf(page, 'Rules')[2]).toBe('3row_countat most 2 rowswarnnot checked yet')
+    expect(page.text).toContain('was of another version or of other rules')
+    expect(textOf(page.the('section', 'Trust'))).toContain('not checked yet')
+  })
+  it('shows how each rule went the last time also after a reload, from what history keeps', async () => {
+    const page = await show(CHECKED, {}, '?tab=contract')
+    expect(rowsOf(page, 'Rules')[0]).toMatch(/errorkept$/)
+    expect(rowsOf(page, 'Rules')[2]).toMatch(/warn1 violation$/)
+    expect(page.all('table[aria-label=Rules] th').map(textOf).at(-1)).toBe('Last check')
+    expect(textOf(page.the('section', 'Trust'))).toContain('kept, with warningsIts contract is kept, with warnings. Its rows break rule 3 (row_count): 1 violation.')
+    expect(page.link('Open the run').getAttribute('href')).toBe(`/l/acme/runs/${said.checked.run_id}`)
+  })
+  it('shows what a refused write broke, and what the write of the rows did, and which it is', async () => {
+    const last = (contract_id: string | null) => ({ [`${AT}/lakes/last`]: lastOf(ORDERS, write({ contract_id, broken: '1:7' })), [`${AT}/runs/W`]: { result: { errors: [] } } })
+    let page = await show(ORDERS, last(ORDERS.contract.id ?? ''), '?tab=contract')
+    expect([page.all('table[aria-label=Rules] th').map(textOf).at(-1), rowsOf(page, 'Rules')[0]]).toEqual(['The refused write', expect.stringMatching(/error7 violations$/)])
+    close()
+    page = await show(ORDERS, last('of other rules'), '?tab=contract')
+    expect([page.all('table[aria-label=Rules] th').map(textOf).at(-1), rowsOf(page, 'Rules')[0]]).toEqual(['The last write', expect.stringMatching(/errorkept$/)])
+    close()
+    page = await show({ ...ORDERS, contract: { ...ORDERS.contract, broken: '1:-' } }, {}, '?tab=contract')
+    expect(rowsOf(page, 'Rules')[0]).toMatch(/errorcould not run$/)
+    expect(textOf(page.the('section', 'Trust'))).toContain('not checkedNot every rule of its contract was tested. It could not run on the table: rule 1 (unique).')
+  })
+  it('says as of when it is kept, when its rules look into another table or at the time', async () => {
+    const now = new Date().toISOString()
+    let page = await show({ ...ORDERS, at: now, contract: { ...ORDERS.contract, others: ['sales.customers'], fresh_for_s: 3600 } }, { [`${AT}/lakes/last`]: NEVER })
+    expect(textOf(page.the('section', 'Trust'))).toMatch(/That is as of [^:]+:\d\d(:\d\d)?: it looks into sales\.customers, which may have changed since, and it says how old the newest rows may be\./)
+    close()
+    page = await show({ ...ORDERS, at: '2026-12-01T00:00:00+00:00', contract: { ...ORDERS.contract, fresh_for_s: 3600 } }, { [`${AT}/lakes/last`]: NEVER })
+    expect(textOf(page.the('section', 'Trust'))).toContain('not checked yetIts rows may be too old for its contract.')
+    expect(page.button('Check now')).toBeTruthy()
   })
   it('a check that finds a broken rule is what it found, and no error of the job', async () => {
     const failed = { ...said.checked, status: 'failed', errors: [{ code: 'RULE_FAILED', message: 'one failed', hint: 'Look.' }] }
@@ -629,7 +651,7 @@ describe('the contract', () => {
   it('is checked from the trust card too, which takes its reader to the rules', async () => {
     const { more } = jobs(CHECKED.table, 'check', said.checked)
     const page = await show(own('sales.returns'), { ...jobs('sales.returns', 'check', said.checked).more, ...more })
-    expect(textOf(page.the('section', 'Trust'))).toContain('not checked yetIts contract is newer than its rows.')
+    expect(textOf(page.the('section', 'Trust'))).toContain('not checked yetNobody has tested its rows by its contract.')
     await page.press('Alt+K')
     expect(page.of('/job/check', 'POST')).toHaveLength(1)
     expect(window.location.search).toBe('?tab=contract')

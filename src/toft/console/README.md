@@ -575,7 +575,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/queries/ready` | `runtimes.explain`: whether an archived tenant has the runtime that a run with this profile needs |
 | `GET …/lakes`, `…/lakes/count` | `storage.list`, `dataset.tables`: the lakes with their tables' names, and personal's; how many, for Global |
 | `POST …/lakes/facts` | `dataset.facts`: what the list says of up to 500 tables, only of those that changed since their `marks`. It reads, and is no run |
-| `GET …/lakes/last` | `runs.latest`: the last write of each table, and the last check of each contract |
+| `GET …/lakes/last` | `runs.latest`: the last write of each table by the table's id (`writes`), or by the name it was given when it kept no id (`named`), and the last check of each contract at a version (`checks`), each with how the rules went |
 | `GET …/lakes/table/TABLE` | `dataset.show`; with its `mark`, nothing while the table is as it was. Personal's is `personal:TABLE` |
 | `GET …/lakes/table/TABLE/history`, `…/links` | `dataset.history`; `artifacts.graph` |
 | `POST …/lakes/table/TABLE/note`, `…/contract` | `dataset.annotate`, in the place of the note that was read (`was`); `dataset.contract`, of the contract that was (`replaces`) |

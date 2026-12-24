@@ -54,10 +54,10 @@ const gone = computed(() => !!failure.value && !PASSES.includes(failure.value.co
 const table = computed(() => (gone.value ? null : page.value))
 useTitle(() => props.name)
 
-const { last, now: askLast } = useLast(() => props.level, () => (trust.value === 'writing' ? 3000 : 15_000))
-const trust = computed(() => (table.value ? trustOf(table.value, last.value?.writes[table.value.table], last.value?.checks ?? {}) : 'none'))
+const { last, now: askLast } = useLast(props.level, () => (judged.value?.trust === 'writing' ? 3000 : 15_000))
+const judged = computed(() => table.value && trustOf(table.value, last.value, Date.now(), theirs.value))
 // a write that ended made a version, or none
-watch(() => last.value?.writes[props.name]?.status, (is, was) => { if (was === 'running' && is) void now() })
+watch(() => judged.value?.lastWrite?.status, (is, was) => { if (was === 'running' && is) void now() })
 
 const summary = useJob(() => props.level, () => props.name, 'summary')
 const check = useJob(() => props.level, () => props.name, 'check')
@@ -89,9 +89,11 @@ watch(tab, () => {
   if (box.value?.contains(document.activeElement)) void nextTick(() => bar.value?.querySelector<HTMLElement>('[aria-current]')?.focus())
 })
 
+/** Whether a check would say more than is known now. */
+const canCheck = computed(() => !!table.value?.contract.count && ['unchecked', 'outside', 'stale', 'untested'].includes(judged.value?.trust ?? ''))
 /** Check the contract where the job, its log and what it finds show. */
 function checkNow(): void {
-  void check.start(table.value?.contract.checked_as ?? '', table.value?.at ?? null)
+  void check.start()
   void pick({ tab: 'contract' })
 }
 
@@ -101,7 +103,7 @@ const tiles = computed((): [string, string, string, string?][] => {
   const refuses = of.contract.rules?.filter(({ level }) => level === 'error').length ?? 0
   return [
     ['Rows', of.rows === null ? '–' : number(of.rows), of.rows === null ? 'the log does not say' : `at version ${of.version}`],
-    ['Last written', startedAt(of.at), writer(of, last.value?.writes[of.table]) || `as version ${of.version}`, wholeMoment(of.at)],
+    ['Last written', startedAt(of.at), writer(of, judged.value?.lastWrite) || `as version ${of.version}`, wholeMoment(of.at)],
     ['Size', humanSize(of.bytes), many(of.files, 'file')],
     ['Contract', of.contract.unreadable ? 'can’t be read' : of.contract.count ? many(of.contract.count, 'rule') : 'none',
       of.contract.unreadable ? 'set it again' : of.contract.count ? `${number(refuses)} refuse${refuses === 1 ? 's' : ''} a write` : 'nothing is promised'],
@@ -130,7 +132,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
         <KeyButton v-if="typed" keys="Alt+U" @press="copyNote">Copy the note you typed</KeyButton>
       </div>
     </div>
-    <template v-if="table">
+    <template v-if="table && judged">
       <div v-if="theirs" class="personal-note">
         <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> You can read its rows here. Its note, its contract and its rows change only in Personal, where a job can also summarize or check them.</span>
         <RouterLink class="button" :to="pageIn('personal', 'lakes', bare(name))">Open in Personal</RouterLink>
@@ -147,9 +149,9 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
         </div>
         <KeyButton keys="Alt+U" @press="copyName">Copy name</KeyButton>
       </div>
-      <TrustCard :level="level" :table="table" :trust="trust" :last="last">
+      <TrustCard :level="level" :table="table" :judged="judged">
         <KeyButton
-          v-if="trust === 'unchecked' && tab !== 'contract'" keys="Alt+K" small look="main"
+          v-if="canCheck && tab !== 'contract'" keys="Alt+K" small look="main"
           :unavailable="checking ? 'A job checks it now' : cannotCheck && visible(cannotCheck)" @press="checkNow"
         >Check now</KeyButton>
       </TrustCard>
@@ -164,7 +166,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
       <div v-if="tab !== 'rows'" class="cards">
         <div class="stack double-card">
           <ColumnsTab v-if="tab === 'columns'" :level="level" :table="table" :job="summary" />
-          <ContractTab v-else-if="tab === 'contract'" :level="level" :table="table" :job="check" :fixed="fixed" @changed="changedNow" />
+          <ContractTab v-else-if="tab === 'contract'" :level="level" :table="table" :judged="judged" :job="check" :fixed="fixed" @changed="changedNow" />
           <HistoryTab v-else-if="tab === 'history'" :level="level" :table="table" />
         </div>
         <TableSide :level="level" :table="table" />

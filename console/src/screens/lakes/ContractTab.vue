@@ -17,12 +17,13 @@ import CallBox from '../search/CallBox.vue'
 import type { Started } from '../search/form'
 import { setContract } from './contract'
 import JobCard from './JobCard.vue'
-import { type OneJob, isAnother } from './jobs'
+import type { OneJob } from './jobs'
 import type { Table, Verdict } from './shapes'
+import { type Judged, type Went, wentOf } from './trust'
 import { bare, many, number } from './words'
 
 const props = defineProps<{
-  level: string; table: Table; job: OneJob
+  level: string; table: Table; judged: Judged; job: OneJob
   /** Why it can't be changed here. */
   fixed: string | null
 }>()
@@ -82,12 +83,21 @@ const why = computed(() => props.fixed ?? making.value)
 
 // -- the check of it ---------------------------------------------------------------------------
 
-/** What the last check found, when it was of these rules at this version. */
-const isOfThis = computed(() => kept.value?.of === contract.value.checked_as && !isAnother(kept.value, props.table.at))
-const verdicts = computed(() => (now.value?.ended && isOfThis.value ? now.value.verdicts : null))
+/** What the last check that this page started found, when it was of these rules at this version. */
+const verdicts = computed(() => (now.value?.ended && now.value.checked_as === contract.value.checked_as ? now.value.verdicts : null))
 const older = computed(() => !!now.value?.verdicts && !verdicts.value)
 const verdictOf = (place: number): Verdict | undefined => verdicts.value?.find((one) => one.place === place)
-const broke = (verdict: Verdict) => (verdict.violations === null ? 'broken' : many(verdict.violations, 'violation'))
+/** How each rule went the last time that is known of: that check, the write that was refused, or
+ * what run history and the version's commit keep of the last test of these rows: counts alone. */
+const went = computed((): { by: string; broken: Went[] } | null => {
+  // one that failed on no row could not run
+  if (verdicts.value) return { by: 'Last check', broken: verdicts.value.filter(({ passed }) => !passed).map(({ place, violations }) => ({ place, violations: violations || null })) }
+  const { trust, lastWrite, tested } = props.judged
+  if (trust === 'refused' && lastWrite && lastWrite.contract_id === contract.value.id) return { by: 'The refused write', broken: wentOf(lastWrite.broken) }
+  return tested ? { by: tested.by === 'check' ? 'Last check' : 'The last write', broken: tested.broken } : null
+})
+const howWent = (place: number) => went.value?.broken.find((one) => one.place === place)
+const broke = ({ violations }: Went) => (violations === null ? 'could not run' : many(violations, 'violation'))
 const samples = computed(() => (verdicts.value ?? []).filter(({ passed, sample }) => !passed && sample.rows.length))
 const cannotCheck = computed(() => {
   if (running.value) return 'A job checks it now'
@@ -96,7 +106,6 @@ const cannotCheck = computed(() => {
 })
 const checkButton = useTemplateRef('checkButton')
 followLost(running, () => checkButton.value)
-const check = () => start(contract.value.checked_as ?? '', props.table.at)
 const whole = (sample: Verdict['sample']) => async (row: number, column: number): Promise<string> => {
   const cell = sample.rows[row]?.[column]
   if (cell == null) throw new Failure({ code: 'NO_CELL', message: 'the page has no such cell' } satisfies Issue)
@@ -105,7 +114,9 @@ const whole = (sample: Verdict['sample']) => async (row: number, column: number)
 const columnsOf = (sample: Verdict['sample']) => sample.columns.map((name) => ({ name, type: '', kind: 'text' }))
 const said = computed(() => {
   if (verdicts.value) return `Checked ${startedAt(kept.value?.at)} at version ${now.value?.version}.`
-  if (older.value) return `The last check, ${startedAt(kept.value?.at)}, was of an earlier version or of other rules.`
+  if (older.value) return `The last check, ${startedAt(kept.value?.at)}, was of another version or of other rules.`
+  const { trust, tested } = props.judged
+  if (trust !== 'refused' && tested?.by === 'check') return `Checked ${startedAt(tested.at)} at version ${props.table.version}. The rows that break a rule show here only right after a check.`
   return 'Every write through toft tests its rows by it. A check tests the rows that are there now, in a job.'
 })
 </script>
@@ -117,14 +128,14 @@ const said = computed(() => {
       <div class="row">
         <KeyButton ref="setButton" keys="Alt+R" :unavailable="why" @press="set">Set other rules…</KeyButton>
         <KeyButton keys="Alt+X" look="danger" :unavailable="why" @press="clear">Clear it</KeyButton>
-        <KeyButton ref="checkButton" keys="Alt+K" :unavailable="cannotCheck" @press="check">{{ now?.ended ? 'Check again' : 'Check now' }}</KeyButton>
+        <KeyButton ref="checkButton" keys="Alt+K" :unavailable="cannotCheck" @press="start">{{ now?.ended ? 'Check again' : 'Check now' }}</KeyButton>
       </div>
       <ErrorBox v-if="refused" :issue="refused" />
       <JobCard :level="level" :job="job" :does="`checks version ${table.version}`" :finds="['RULE_FAILED', 'RULE_WARNING']" />
       <p v-if="contract.unreadable" class="problem">What is kept of its rules can’t be read, so every write to the table is refused. Set the rules again, or clear them.</p>
       <div v-else class="scroll">
         <table class="rules" aria-label="Rules">
-          <thead><tr><th scope="col">Rule</th><th scope="col">Type</th><th scope="col">What must hold</th><th scope="col">Level</th><th scope="col">Last check</th></tr></thead>
+          <thead><tr><th scope="col">Rule</th><th scope="col">Type</th><th scope="col">What must hold</th><th scope="col">Level</th><th scope="col">{{ went?.by ?? 'Last check' }}</th></tr></thead>
           <tbody>
             <tr v-for="rule in rules" :key="rule.place">
               <td class="muted">{{ rule.place }}</td>
@@ -132,12 +143,10 @@ const said = computed(() => {
               <td>{{ visible(rule.holds) }}</td>
               <td><span class="pill" :class="rule.level === 'error' ? 'is-failed' : 'is-partial'">{{ rule.level }}</span></td>
               <td>
-                <template v-if="verdictOf(rule.place)">
-                  <span v-if="verdictOf(rule.place)?.passed" class="held">kept</span>
-                  <b v-else class="broke">{{ broke(verdictOf(rule.place)!) }}</b>
-                  <div v-if="verdictOf(rule.place)?.detail" class="muted under">{{ visible(verdictOf(rule.place)?.detail ?? '') }}</div>
-                </template>
-                <span v-else class="muted">–</span>
+                <span v-if="!went" class="muted">not checked yet</span>
+                <b v-else-if="howWent(rule.place)" class="broke">{{ broke(howWent(rule.place)!) }}</b>
+                <span v-else class="held">kept</span>
+                <div v-if="verdictOf(rule.place)?.detail" class="muted under">{{ visible(verdictOf(rule.place)?.detail ?? '') }}</div>
               </td>
             </tr>
           </tbody>

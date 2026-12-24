@@ -3925,7 +3925,7 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
   set; one that an older toft stored has none, and goes by a digest of its text, which a note's
   edit doesn't change. Whether a write tested a version's rows by the contract is said by that
   version's own commit, and by nothing else: it holds the contract's id (`toft.contract`) and which
-  warn-level rules the rows broke (`toft.broken`: each one's place and count, `2:6 4:-`, where `-`
+  warn-level rules the rows broke (`toft.broken`: each one's place and count, `4:- 2:6`, where `-`
   could not run; never a name or a value). So `contract.tested` is true only where toft knows it. A
   comparison of times or of version numbers was tried first and was wrong three ways: a contract
   set in the second of the write, a table that another program made anew (version 0 again), and
@@ -7413,21 +7413,37 @@ once the owner has turned to something else.
 - **What is cut says so.** The list has 5,000 tables at most, 50 of a lake at first; a page 5,000
   columns, 500 of them shown at once, and a filter finds the others; the history 1,000 versions,
   then the command that lists more.
-- **How far the rows can be trusted** is said in one word on the list and in a sentence on the page.
-  The first of these that is true *(call)*:
+- **How far the rows can be trusted** is said in one word on the list and in a sentence on the page,
+  by one rule in one place (`console/src/screens/lakes/trust.ts`; every case is in
+  `console/tests/trust.test.ts`). "Contract kept" stands only where toft knows it. The first of these
+  that is true *(call)*:
   1. a write goes on now;
-  2. the last write that was meant came after the newest version, and the contract refused it, or it
-     failed;
+  2. the last write that was meant ended after the newest version was made, and the contract refused
+     it ("last write refused"), or it failed. A write that made that very version did not fail;
   3. the contract can't be read;
   4. there is no contract: then whether a run of toft's made the newest version, or a program outside
      it;
-  5. the last check of this contract at this version found rows that break it;
-  6. the write that made the version tested its rows by this contract, or a check of it passed: kept;
-  7. a program outside toft wrote the version, or the contract is newer than it: nobody knows yet.
+  5. nobody tested these rows by this contract (see "Which contract was checked"): "written outside
+     toft", or "not checked yet";
+  6. the last check of this contract at this version found an error-level rule broken: "check failed";
+  7. a rule could not run in the last test, such as one whose column is gone: "not checked", and which;
+  8. a freshness rule's time has passed since the version was made: "not checked yet", as rows that
+     were there then can't be fresh now. A later check that passed says so for as long again;
+  9. a warn-level rule was broken in the last test: "kept, with warnings", with which rule and how
+     many rows. It needs a look, as the others from 2 on do;
+  10. else "contract kept".
 
-  A dry run is no write that was meant. Only the newest 3,000 runs of each operation are looked at
-  (`runs.latest`). A tenant does not read personal's history, so of personal's tables it does not
-  say 1 and 2.
+  A test is the write that made the version, or a later check of it. The word has the time of it
+  beside it, and where a rule looks into another table or at the time, the sentence says as of when it
+  is. Until run history answers, the word is "looking…", and once it has not answered for a minute,
+  "can't be told now": never one that history could take back. The write that is meant is the one that
+  ended last, by the table's id, so one that waited for another and was refused after it counts, and so
+  does one from before the lake had another alias. One that failed before its rows were tested, or an
+  older toft's, is known by the name it was given alone. A dry run is no write that was meant. Only the
+  newest 3,000 runs of each operation are looked at (`runs.latest`).
+
+  A tenant does not read personal's history. So of personal's table that has a contract it says "told
+  in Personal", and the page why: what a write or a check there found isn't known here.
 - **Editing.** The note and the contract are each changed only in the place of the one that the page
   showed (`was`, `replaces`). When it is another by then, nothing changes, what was typed stays, and
   the page says so. Undo is a second change, made the same way: it brings back what was there only
@@ -7445,10 +7461,11 @@ once the owner has turned to something else.
   rule, are in the answer of the job. The console's process holds it, in its memory only, with the
   last 50 calls that ended; the page asks for it by the job's id, which it keeps in its own memory by
   table. So it is there when the owner comes back to the table, and gone after a reload, after 50 more
-  calls, or when the console stops. The page says when a result is of other rows: of another
-  version, or of the same number made at another time, as a restore of the level brings numbers
-  again. Run history, which goes back with the level, keeps which table and version a summary read
-  (`history_keys`), and of a check how many rows broke each rule. No value is in an address, in the
+  calls, or when the console stops. The page says when a result is of other rows, by the
+  `version_id` that the job read: a restore of the level brings numbers again. Run history, which
+  goes back with the level, keeps which table and version a summary read (`history_keys`), and of a
+  check and a write how many rows broke each rule (`broken`), so how each rule went the last time
+  shows after a reload too. No value is in an address, in the
   browser's storage or in a log. The rows of the table come from a cursor, as a query's do, and only
   when the owner asks for them: a fetch is a run, and opening the page is none.
 - **A table that is gone** (dropped, renamed, its lake in the trash) shows the error with its hint in

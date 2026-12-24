@@ -309,14 +309,14 @@ def _set_contract(table: str) -> str:
 
 def broken(verdicts: Sequence[core_rules.Verdict]) -> str | None:
     """The rules that did not hold, as run history and a version's commit keep them: each one's
-    place and how many rows broke it, or `-` when it could not run (`2:6 4:-`); None when each
-    held. It ends in `+` when there are more than history keeps of a text. A rule's name and
-    bounds may hold a value, so they are left out."""
+    place and how many rows broke it, or `-` when it could not run (`4:- 2:6`); None when each
+    held. It ends in `+` when there are more than history keeps of a text; those that could not
+    run come first, as they say most. A rule's name and bounds may hold a value, so they are left
+    out."""
     said = ""
-    for place, verdict in enumerate(verdicts, 1):
-        if verdict.passed:
-            continue
-        one = f"{place}:{'-' if verdict.detail == UNABLE else verdict.violations}"
+    went = [(v.detail != UNABLE, place, v) for place, v in enumerate(verdicts, 1) if not v.passed]
+    for ran, place, verdict in sorted(went, key=lambda one: one[:2]):
+        one = f"{place}:{verdict.violations if ran else '-'}"
         if len(said) + len(one) + 3 > HISTORY_TEXT_MAX:
             return f"{said} +"
         said = f"{said} {one}".lstrip()

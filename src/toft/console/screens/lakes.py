@@ -126,26 +126,32 @@ def facts(asked: Action) -> Report:
 
 
 def last(asked: Asked) -> Report:
-    """How the last write that was meant went, by table, and the last check of each contract at
-    a version of its table (`checked_as`). Both are of the level's own history: personal's
-    writes are in personal's, which a tenant does not read."""
+    """How the last write that was meant went, by the table's id, and the last check of each
+    contract at a version of its table (`checked_as`). A write that kept no id is `named` by the
+    table it was asked for: it runs still, it failed before its rows were tested, or an older
+    toft made it. All are of the level's own history: personal's writes are in personal's, which
+    a tenant does not read."""
     wrote = asked.read(
-        "runs.latest", operations=["dataset.write"], key="table", param="table", dry_runs=False
+        "runs.latest", operations=["dataset.write"], key="table_id", param="table",
+        dry_runs=False, tell=["contract_id", "broken"],
+    )  # fmt: skip
+    checked = asked.read(
+        "runs.latest", operations=["dataset.check"], key="checked_as", tell=["broken"]
     )
-    writes: dict[str, Report] = {}
-    for kept, row in [(True, r) for r in wrote["latest"]] + [(False, r) for r in wrote["by_param"]]:
-        before = writes.get(row["value"])
-        if before is None or before["run_id"] < row["run_id"]:
-            # one that failed and kept its table tested the rows: the contract refused them
-            refused = kept and row["status"] == "failed"
-            writes[row["value"]] = {**_run(row), "refused": refused}
-    checked = asked.read("runs.latest", operations=["dataset.check"], key="checked_as")
-    checks = {row["value"]: _run(row) for row in checked["latest"]}
-    return {"writes": writes, "checks": checks}
+    return {
+        "writes": {row["value"]: _write(row) for row in wrote["latest"]},
+        "named": {row["value"]: _write(row) for row in wrote["by_param"]},
+        "checks": {row["value"]: _run(row) for row in checked["latest"]},
+    }
+
+
+def _write(row: Report) -> Report:
+    return {**_run(row), "refused": "CONTRACT_FAILED" in row["codes"]}
 
 
 def _run(row: Report) -> Report:
-    return {key: value for key, value in row.items() if key != "value"}
+    kept = {key: value for key, value in row.items() if key not in ("value", "codes", "report")}
+    return {**kept, **row["report"]}
 
 
 def _is_personals(asked: Asked, name: str) -> bool:
@@ -340,7 +346,9 @@ def answer(asked: Asked) -> Report:
     said = {key: value for key, value in said.items() if key not in ("report", "cut")}
     result = asked.started(asked.path["started_id"]).result
     report = {} if result is None else result.own_report()
-    found: Report = {"version": report.get("version"), "columns": None, "verdicts": None}
+    # which version it read, and by which contract: a number alone may be another version's too
+    of = {key: report.get(key) for key in ("version", "version_id", "checked_as")}
+    found: Report = {**of, "columns": None, "verdicts": None}
     if "columns" in report:
         found["columns"] = [_summary(row) for row in report["columns"][:COLUMNS]]
     if "verdicts" in report:
