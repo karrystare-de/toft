@@ -14,6 +14,7 @@ which reads a step's columns and first rows, runs on one more, which may open th
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import os
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -40,6 +41,7 @@ from toft.core.sql import (
 )
 from toft_pipeline._common import views
 from toft_pipeline.ops import Check
+from toft_pipeline.types.duckdb.lists import exactly
 from toft_pipeline.values import list_column
 
 if TYPE_CHECKING:
@@ -138,14 +140,14 @@ class StepFiles:
         lists' files (`keep_list`) it may open the ones it names. Its SQL is read as exactly one
         SELECT first, so no text a step takes from its owner ends the COPY round it."""
         target = (self._folder / file).os_path_to_write()
-        # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
-        copy = f"COPY (\n{query.sql}\n) TO {literal(str(target))} {_AS_PARQUET}"
         lists = {name: self._lists[name] for name in query.lists}
         bound = {name: values[name] for name in query.values}
-        bound |= {name: str(file) for name, file in lists.items()}
 
         def copied(con: Stoppable[Any]) -> int:
-            columns_of(con, query, bound)
+            made = with_lists(con, query, lists, bound)
+            columns_of(con, made, bound)
+            # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
+            copy = f"COPY (\n{made.sql}\n) TO {literal(str(target))} {_AS_PARQUET}"
             _, rows = ran(con, copy, bound, query.raises)
             return int(rows[0][0])
 
@@ -255,6 +257,28 @@ class StepFiles:
 
 def _read(file: Path) -> str:
     return f"read_parquet({literal(str(file))})"
+
+
+def with_lists(
+    con: Stoppable[Any], query: Compiled, files: Mapping[str, Path], bound: Mapping[str, Any]
+) -> Compiled:
+    """`query`, run with the values `bound`, reading each list variable it names from its file in
+    `files`, as `lists` says."""
+    import duckdb
+
+    if not files:
+        return query
+    single_select(con, query.sql)  # before a part of it is bound
+
+    def refusal(sql: str) -> str | None:
+        try:
+            con.execute(f"DESCRIBE (\n{sql}\n)", dict(bound)).fetchall()
+        except duckdb.Error as exc:
+            return str(exc)
+        return None
+
+    sql = exactly(query, files, lambda statement: ran(con, statement)[1], refusal)
+    return dataclasses.replace(query, sql=sql, lists=())
 
 
 def columns_of(

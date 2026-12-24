@@ -6549,8 +6549,18 @@ the args and an example.
   be bound, so a value that would not come back as it is (a nanosecond, a list) is
   `VALUE_NOT_READ`; a list's values never leave DuckDB.
 - **A list holds values of one type,** as a file's column does: a mixed one is refused in the
-  document and as it is given. `in` compares as DuckDB does, with no cast: a list of texts and a
-  column of dates fail, and the hint says what to cast.
+  document and as it is given. A list of texts and a column of dates can't be compared, and the hint
+  says what to cast.
+- **`x in :list` finds the same number, never a close one.** DuckDB's `IN` over a subquery takes
+  one type for both sides and rounds what doesn't fit it, without a word: 1.2350 was in a list of
+  sums with 1.24. So the list is read as the type of `x`, and of its values only those that are the
+  same number there; `x` is never cast. Of an expression and a `sql` step alike, only DuckDB knows
+  the type of `x`, and it says so as it refuses to compare `x` with a type that nothing goes with:
+  each use of a list is bound beside that type first (`types/duckdb/lists.py`). A whole DOUBLE is
+  the number it is, and a fraction the one it is written as (`19.99` is the DECIMAL 19.99, which to
+  Python it is not). It costs some 0.1 s for a million values beside two million rows.
+  *Rejected:* `EXISTS` with `v = x`, which needs the text of `x`, and a `sql` step has none to
+  give; and refusing the pairs of types that no DECIMAL holds together, as each `sum` makes one.
 - **`:name` in a `sql` step** is a variable where DuckDB would read a word, and not in a text, a
   comment or a quoted name, nor right after a word (`l[1:n]`, `a::int`). DuckDB's own `$1` and `?`
   are refused.
@@ -6594,8 +6604,8 @@ the args and an example.
     than one Arrow table.
   - **List variables are Parquet files too.** They are used as a subquery, their values never
     bound: `customer_id in :ids` compiles to
-    `IN (SELECT "_list"."v" FROM read_parquet($ids) AS "_list")`, the file's path bound as
-    `$ids`.
+    `IN (SELECT "_list"."v" FROM read_parquet($ids) AS "_list")`, and the step's DuckDB reads a
+    view of that file there, with the values as the type of `customer_id` *(ticket 89)*.
     Only scalars (constants, `p.run` overrides, one-value slices) are bound as parameters.
   - **A failed run keeps nothing *(owner)*.** The step files go with the temp scope when the
     run ends, failed or not. The report names the failed step, its error and the rows each

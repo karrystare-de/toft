@@ -572,7 +572,9 @@ skip     list    [3]          1
   that read only a part of the source, no row is a null and a `NO_VALUE_YET` warning. A list, a
   struct, or a time to the nanosecond is no such value (`VALUE_NOT_READ`): cast it first.
 - **`in` compares values as they are:** a list of texts and a column of dates is `SQL_ERROR`, and the
-  hint says to cast one of them. `==` converts the one value.
+  hint says to cast one of them. `==` converts the one value. Numbers are the same number or not,
+  whatever their types: 1.2350 is not in a list with 1.24, also when that is a `DECIMAL(38,2)`, as
+  a sum is. A fraction in a DOUBLE is the one it is written as, `19.99`.
 - **One name, one thing.** `vars`, `var` and `slice` can't make the same name twice, in any case: `a`
   and `A` are one to DuckDB. A temporary table can't have the name of a step, nor `input` or
   `input_2`. A variable may be called like a step or a lookup.
