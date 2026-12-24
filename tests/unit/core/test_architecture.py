@@ -881,6 +881,7 @@ LISTED = [
     ("docs", "AddParams", "file"),
     ("docs", "SaveParams", "file"),
     ("docs", "LibraryAddParams", "file"),
+    ("docs", "LibraryLookParams", "path"),
     ("docs", "LibraryPutBackParams", "path"),
     ("toolkit", "Given", "outside"),
     ("toolkit", "VerifyParams", "zip"),

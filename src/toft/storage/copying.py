@@ -1038,4 +1038,29 @@ def in_scope(dest: Target, entry: Entry) -> str:
     return (dest.path / entry.rel).relative
 
 
-HANDLERS = (CopyIn,)
+@dataclass(frozen=True, kw_only=True)
+class CopyLimitsParams(Params):
+    bytes: int = field(default=0, metadata={"help": "Refuse a file of this size, if it is over."})
+
+
+class CopyLimits(StorageHandler):
+    """Say how much a copy may hold, and above what a person is asked first (modules only): for a
+    file that comes some other way than from a path, and is written by the module that takes it."""
+
+    name = "storage.copy_limits"
+    params_cls = CopyLimitsParams
+    safety_tier = "S0"
+    reads_only = True
+    recorded = False
+    hidden = True
+    child_only = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        config: StorageConfig = self.context.config  # type: ignore[assignment]
+        most, asked = config.max_copy_bytes, config.copy_warn_bytes
+        if request.params.bytes > most:
+            raise too_large("the file", request.params.bytes, most, folder=False)
+        return Outcome(report={"most": most, "asks_above": asked})
+
+
+HANDLERS = (CopyIn, CopyLimits)

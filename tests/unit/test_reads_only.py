@@ -58,6 +58,10 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.kinds": {},
     "docs.library_list": {"status": "all"},
     "docs.library_show": {"file": "{library_file}"},
+    "docs.library_look": {"path": "{file}"},
+    "docs.library_open": {"file": "{library_file}"},
+    "docs.library_plan": {"files": [{"name": "paper.txt", "bytes": 5}]},
+    "docs.library_text": {"file": "{library_file}"},
     "docs.library_uses": {"files": ["{library_file}"], "sentences": True},
     "docs.list": {"status": "all", "tags": ["star"]},
     "docs.search": {"text": "two", "part": True},
@@ -95,6 +99,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "storage.browse": {"scope": "raw"},
     "storage.env_status": "a child of runtimes.explain, which another test runs",
     "storage.list": {},
+    "storage.copy_limits": "a child of docs.library_plan",
     "storage.read_path": "a child of query.show and query.diff",
     "storage.show": {"scope": "raw", "size": True},
     "storage.trash_list": {},
@@ -155,7 +160,7 @@ def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()
         job = start_job(s)
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
-        ids["library_file"] = added.artifacts[0]
+        ids |= {"library_file": added.artifacts[0], "file": str(tmp_path / "paper.txt")}
         yield ids | {"run": made.run_id, "job": job.run_id}
 
 

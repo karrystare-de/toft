@@ -142,6 +142,7 @@ OUTSIDE_FIELDS: dict[str, dict[str, frozenset[str]]] = {
         "AddParams": frozenset({"file"}),
         "SaveParams": frozenset({"file"}),
         "LibraryAddParams": frozenset({"file"}),
+        "LibraryLookParams": frozenset({"path"}),
         "LibraryPutBackParams": frozenset({"path"}),
     },
     "toolkit": {"Given": frozenset({"outside"}), "VerifyParams": frozenset({"zip"})},

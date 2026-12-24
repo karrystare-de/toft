@@ -30,12 +30,17 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.library_add` | main | S1 | Add a file to the library: a PDF, slides, a picture, any file you collect. |
 | `docs.library_delete` | main | S1 | Move a library file to the trash; docs library-restore brings it back within 30 days. |
 | `docs.library_list` | main | S0 | List the files of the library, the last changed first: this level's and, from a tenant, |
-| `docs.library_put` | main | S1 | Add the bytes a program has to the library, under the name they are given: a pasted |
+| `docs.library_look` | main | S0 | Look at a file outside toft that is to be added: its name and its size, and what it is known |
+| `docs.library_open` | main | S0 | Give a library file's own file, to read, with what its first bytes say it is. |
+| `docs.library_plan` | main | S0 | Say what adding these files would do, one by one, and add none. |
+| `docs.library_put` | main | S1 | Add a file that a program has or a page sends to the library, under the name it is given: a |
 | `docs.library_put_back` | main | S1 | Give a library file its missing file again, from a copy you have of it. |
 | `docs.library_rename` | main | S1 | Give a library file another title, and write it in the documents that show or name it. |
 | `docs.library_restore` | main | S1 | Bring a library file back from the trash, within 30 days. |
 | `docs.library_set_source` | main | S1 | Say where a library file came from. |
 | `docs.library_show` | main | S0 | Show what the library keeps of a file: its type and size, its source, and where it is. |
+| `docs.library_text` | main | S0 | Give the start of a library file that is a text, line by line. |
+| `docs.library_uses` | main | S0 | Say which documents show or name each of these library files, for a page. |
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |
 | `docs.new` | main | S1 | Write a new document: a note from its template, or any other kind, or your own text. |
 | `docs.rename` | main | S1 | Give a document another title, and write it in the other documents that name this one. |

@@ -124,6 +124,37 @@ class LibraryPutParams(DetailsParams):
             "unrecorded": True,
         }
     )
+    bytes: int | None = field(
+        default=None, metadata={"help": "How many there are, when the value is read as it comes."}
+    )
+    confirm: bool = field(
+        default=False, metadata={"help": "The owner was asked about a file of this size."}
+    )
+    file: str | None = field(
+        default=None,
+        metadata={
+            "help": "The library file these are the missing file of. Default: a new one.",
+            "unrecorded": True,
+        },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class LibraryLookParams(Params):
+    path: OutsidePath = field(
+        metadata={"help": "A file outside toft.", "unrecorded": True, "outside": Outside()}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class LibraryPlanParams(Params):
+    files: list[dict[str, Any]] = field(
+        metadata={
+            "help": "The files that are to be added: each its `name` and `bytes`, and, if known, "
+            "its `sha256` and the `title` it is to have.",
+            "unrecorded": True,
+        }
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

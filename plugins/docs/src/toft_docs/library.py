@@ -13,10 +13,10 @@ import hashlib
 import os
 import re
 import unicodedata
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Any
+from typing import IO, Any
 
 from toft.contracts import Issue
 from toft.core.descriptions import one_line
@@ -30,8 +30,10 @@ from toft.core.sizes import Progress
 from toft.core.titles import TITLE_MAX
 from toft.dispatch import HandlerContext
 from toft.dispatch.files import safe_name
+from toft_docs import clock
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.catalog import DocsCatalog
+from toft_docs.documents import restore_by
 from toft_docs.library_catalog import LibraryRow
 from toft_docs.library_params import LIBRARY_FILE, SOURCE_MAX
 from toft_docs.library_types import HEAD, FileType, ending_of, type_of
@@ -103,18 +105,43 @@ class LibraryFiles(Titled[LibraryFile]):
         with catalog:
             return catalog.library_file(id_)
 
-    def free_title(self, title: str) -> str:
-        """`title`, or `a (2).pdf` of it: with the first number that leaves it free."""
+    def of_size(self, size: int) -> list[LibraryFile]:
+        """The library files of this size, those in use first. One in the trash only while it can
+        come back, and has its file."""
+        catalog = self.catalog()
+        if catalog is None:
+            return []
+        with catalog:
+            rows = catalog.library_files("bytes = ?", size)
+        shelf, found = Shelf(self.context), []
+        for row in sorted(rows, key=lambda row: row.trashed_at or ""):
+            if (gone := row.trashed_at) is not None and (
+                clock.now() > restore_by(gone) or shelf.file(row.stored) is None
+            ):
+                continue
+            try:
+                one = self.by_id(row.id)
+            except HandlerError as exc:  # it lost its artifact: the doctor finds that
+                if exc.code != "LIBRARY_FILE_UNREGISTERED":
+                    raise
+                one = None
+            if one is not None:
+                found.append(one)
+        return found
+
+    def free_title(self, title: str, beside: Collection[str] = ()) -> str:
+        """`title`, or `a (2).pdf` of it: with the first number that leaves it free, also of the
+        titles `beside` it (casefolded)."""
         ending = ending_of(title)
         stem = title.removesuffix(ending)
-        if self.active_with(title) is None:
+        if title.casefold() not in beside and self.active_with(title) is None:
             return title
         self.unsaid(stem[:100])
         found = self.context.dispatch(
             "artifacts.find", type=LIBRARY_FILE, name=stem[:100], status="active", limit=EVERY,
             level="tenant" if from_tenant(self.tenant) else "personal",
         )  # fmt: skip
-        taken = {str(r["name"]).casefold() for r in found.report["artifacts"]}
+        taken = {str(r["name"]).casefold() for r in found.report["artifacts"]} | {*beside}
         self.unsaid(*taken)
         number, free = 1, title
         while free.casefold() in taken:
@@ -269,27 +296,35 @@ def seen_of(row: LibraryRow) -> Seen:
     return Seen(row.type, row.bytes, row.sha256)
 
 
-def look_in(data: bytes) -> Seen:
-    return Seen(type_of(data[:HEAD]), len(data), hashlib.sha256(data).hexdigest())
+def read_through(parts: Iterable[bytes], sink: IO[bytes] | None = None) -> Seen:
+    """What the file that comes in these parts holds, each written to `sink` as it comes."""
+    digest, size, head = hashlib.sha256(), 0, b""
+    for part in parts:
+        if len(head) < HEAD:
+            head += part[: HEAD - len(head)]
+        digest.update(part)
+        size += len(part)
+        if sink is not None:
+            sink.write(part)
+    return Seen(type_of(head), size, digest.hexdigest())
 
 
 def look_at(file: ScopedPath | OutsidePath) -> Seen:
     """Read the file through."""
-    digest, size = hashlib.sha256(), 0
     with file.open("rb", shared=True) as opened:
-        head = opened.read(HEAD)
         total = os.fstat(opened.fileno()).st_size
         progress = Progress(total, verbs=("reading", "read")) if total > _LARGE else None
-        chunk = head
-        while chunk:
-            digest.update(chunk)
-            size += len(chunk)
-            if progress is not None:
-                progress.add(len(chunk))
-            chunk = opened.read(CHUNK)
+
+        def parts() -> Iterator[bytes]:
+            while part := opened.read(CHUNK):
+                if progress is not None:
+                    progress.add(len(part))
+                yield part
+
+        seen = read_through(parts())
         if progress is not None:
             progress.finish()
-    return Seen(type_of(head), size, digest.hexdigest())
+    return seen
 
 
 def title_of(name: str) -> str:

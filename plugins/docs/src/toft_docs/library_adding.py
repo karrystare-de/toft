@@ -11,12 +11,13 @@ answer is the one that is there. When that one's stored file is gone, this one t
 
 from __future__ import annotations
 
+import io
 import os
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Protocol
 
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.ages import stamp
@@ -27,9 +28,11 @@ from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.sizes import human_size
 from toft.core.titles import checked_title, of_title
 from toft.dispatch import HandlerContext, Outcome, Request
+from toft.dispatch.files import onto_disk
 from toft_docs import clock
 from toft_docs.documents import Documents
 from toft_docs.library import (
+    CHUNK,
     FILES,
     WORDS,
     LibraryChange,
@@ -39,8 +42,8 @@ from toft_docs.library import (
     Shelf,
     checked_source,
     look_at,
-    look_in,
     new_place,
+    read_through,
     seen_of,
     title_of,
 )
@@ -88,6 +91,7 @@ class Placed:
     moved: bool = False
     kept: Issue | None = None
     warnings: tuple[Issue, ...] = ()
+    looked: Seen | None = None  # what the stored file holds, when that is known already
 
 
 class Incoming(ABC):
@@ -114,26 +118,70 @@ class Incoming(ABC):
         return False
 
 
-class Given(Incoming):
-    """Bytes that a program has: a pasted picture, a file dropped on a page."""
+class Source(Protocol):
+    """Where a file's bytes are read from as they come, `b""` at their end."""
+
+    def read(self, size: int, /) -> bytes: ...
+
+
+class Sent(Incoming):
+    """A file that a program has, or a page sends: a pasted picture, one dropped on a page. It
+    comes into a temp scope, a part at a time, and moves into the library once it is whole and
+    nothing refuses it; so one that stops on its way leaves nothing."""
 
     came_from = None
 
-    def __init__(self, context: HandlerContext, name: str, data: bytes) -> None:
-        self.context, self.name, self.data = context, name, data
-        self.bytes = len(data)
+    def __init__(self, context: HandlerContext, name: str, source: Source, size: int) -> None:
+        self.context, self.name, self.source, self.bytes = context, name, source, size
+        self._came: tuple[ScopedPath, Seen] | None = None
+
+    @contextmanager
+    def received(self) -> Iterator[None]:
+        """Take the file in; what the block did not store is deleted as it ends."""
+        session = self.context.dispatcher.session_id
+        made = self.context.dispatch("storage.temp_create", purpose="library", session=session)
+        try:
+            staged: ScopedPath = made.value / "file"
+            with onto_disk(staged, "the file") as sink:
+                looked = read_through(self._parts(), sink)
+            if looked.bytes != self.bytes:
+                raise HandlerError(
+                    ErrorCategory.RESOURCE,
+                    "FILE_NOT_WHOLE",
+                    f"the file did not come whole: {looked.bytes:,} of {self.bytes:,} bytes",
+                    "Nothing was added. Send it again.",
+                )
+            self._came = staged, looked
+            yield
+        finally:
+            self.context.dispatch("storage.temp_discard", check=False, scope=made.report["scope"])
+
+    def _parts(self) -> Iterator[bytes]:
+        left = self.bytes + 1  # one more would be another file than was said
+        while left > 0 and (part := self.source.read(min(left, CHUNK))):
+            left -= len(part)
+            yield part
+
+    @property
+    def _whole(self) -> tuple[ScopedPath, Seen]:
+        assert self._came is not None, "the file is looked at once it was received"
+        return self._came
 
     def look(self) -> Seen:
-        return look_in(self.data)
+        return self._whole[1]
 
     def refuse(self, shelf: Shelf) -> bool:
-        return False
+        return False  # its size was asked about before it came
 
     def store(self, stored: str) -> Placed:
+        staged, looked = self._whole
         self.context.dispatch(
-            "storage.write_file", value=self.data, scope=LIBRARY, path=f"{FILES}/{stored}"
+            "storage.write_file",
+            scope=LIBRARY,
+            path=f"{FILES}/{stored}",
+            staged=str(staged.os_path_to_read()),
         )
-        return Placed()
+        return Placed(looked=looked)
 
 
 class OnDisk(Incoming):
@@ -143,12 +191,14 @@ class OnDisk(Incoming):
         self,
         context: HandlerContext,
         file: OutsidePath,
-        p: LibraryAddParams | LibraryPutBackParams,
         given: str,
+        *,
+        move: bool = False,
+        confirm: bool = False,
     ) -> None:
         """`given`: the name of the param that has the path."""
         self.context, self.file, self.given = context, file, f"`{given}`"
-        self.move, self.confirm = p.mode == "move", p.confirm
+        self.move, self.confirm = move, confirm
         try:
             if file.is_dir():
                 raise HandlerError(
@@ -348,7 +398,7 @@ class Adding(LibraryChange):
         details = self.details(p)
         self.library.unsaid(incoming.name)
         looked = None
-        for twin in self.twins(incoming.bytes):
+        for twin in self.library.of_size(incoming.bytes):
             looked = looked or incoming.look()
             if twin.whole.sha256 == looked.sha256 and not shelf.changed(twin.whole):
                 return self.there_already(shelf, incoming, twin, details, dry_run=dry_run)
@@ -356,7 +406,7 @@ class Adding(LibraryChange):
         if title is not None:
             self.refuse_taken(title)
         else:
-            title = self.library.free_title(self.own_title(incoming.name))
+            title = self.library.free_title(own_title(incoming.name))
         self.library.unsaid(title)
         shared = self.shared(title)
         shelf.refuse_owners()
@@ -371,8 +421,7 @@ class Adding(LibraryChange):
         self.library.unsaid(stored.partition("/")[2])
         with self.undone(shelf, stored, incoming):
             placed = incoming.store(stored)
-            file = shelf.to_write(stored)
-            looked = look_at(file)
+            looked = placed.looked or look_at(shelf.to_write(stored))
             id_, title, numbered = register(self.library, self.documents, title, looked, details)
             source = details.source if details.source is not None else incoming.came_from
             keep(self.documents, id_, stored, incoming.name, looked, source)
@@ -397,24 +446,6 @@ class Adding(LibraryChange):
 
     # -- the same file, there already ----------------------------------------------------------
 
-    def twins(self, size: int) -> list[LibraryFile]:
-        """The library files of this size that are not in the trash."""
-        catalog = self.library.catalog()
-        if catalog is None:
-            return []
-        with catalog:
-            rows = catalog.library_files("bytes = ? AND trashed_at IS NULL", size)
-        return [one for row in rows if (one := self.listed(row.id)) is not None]
-
-    def listed(self, id_: str) -> LibraryFile | None:
-        """The library file, or None for one that lost its artifact: the doctor finds that."""
-        try:
-            return self.library.by_id(id_)
-        except HandlerError as exc:
-            if exc.code != "LIBRARY_FILE_UNREGISTERED":
-                raise
-            return None
-
     def there_already(
         self,
         shelf: Shelf,
@@ -424,8 +455,8 @@ class Adding(LibraryChange):
         *,
         dry_run: bool,
     ) -> Outcome:
-        """The same file is in the library: nothing is added, and the one it is stays as it is.
-        One whose stored file is gone gets this one."""
+        """The same file is in the library, or in its trash: nothing is added, and the one it is
+        stays as it is. One whose stored file is gone gets this one."""
         row, placed = twin.whole, Placed()
         gone = shelf.file(row.stored) is None
         would_ask = incoming.refuse(shelf) if gone else False
@@ -440,6 +471,7 @@ class Adding(LibraryChange):
             "moved": placed.moved,
             "path": shelf.shown(row.stored),
             "embed": self.library.embed(twin.id, twin.title),
+            "status": "trashed" if twin.trashed else twin.about["status"],
             "dry_run": dry_run,
         }
         if dry_run:
@@ -449,6 +481,8 @@ class Adding(LibraryChange):
             f"the same file is in the library already, and its stored file was gone: it {would} "
             "back"
             if gone
+            else "the same file is in the library's trash, so it was not added again"
+            if twin.trashed
             else "the same file is in the library already, so it was not added again"
         )
         archived = " It is archived." if twin.about["status"] == "archived" else ""
@@ -456,9 +490,15 @@ class Adding(LibraryChange):
         if ignored:
             what += f". What you gave with it ({', '.join(ignored)}) changed nothing"
         report.warnings.append(
-            Issue("LIBRARY_FILE_THERE", what + "." + archived, f"See it: {WORDS.show} {twin.id}",
-                  ErrorCategory.CONFLICT)
-        )  # fmt: skip
+            Issue(
+                "LIBRARY_FILE_THERE",
+                what + "." + archived,
+                f"Bring it back: {WORDS.restore} {twin.id}"
+                if twin.trashed
+                else f"See it: {WORDS.show} {twin.id}",
+                ErrorCategory.CONFLICT,
+            )
+        )
         return report.outcome()
 
     # -- one whose stored file is gone ---------------------------------------------------------
@@ -476,17 +516,9 @@ class Adding(LibraryChange):
     def put_back(self, incoming: Incoming, ref: str, *, dry_run: bool = False) -> Outcome:
         """Give a library file its missing file again. Only the same one: it is known by its
         checksum, and a document would show another as if it were this one."""
-        found = self.library.to_change(ref, self.name)
-        row, shelf = found.whole, Shelf(self.context)
+        found, shelf = self.missing(ref)
+        row = found.whole
         self.library.unsaid(incoming.name)
-        if shelf.file(row.stored) is not None:
-            raise WORDS.error(
-                ErrorCategory.CONFLICT,
-                "NOT_MISSING",
-                "that library file has its file",
-                f"See where: {WORDS.show} {found.id}. A newer one is a file of its own: toft "
-                "docs library-add FILE, then link the two with supersedes.",
-            )
         looked = incoming.look()
         if looked.sha256 != row.sha256:
             raise other_file(found.id, row, looked)
@@ -499,18 +531,21 @@ class Adding(LibraryChange):
         report.values |= {"would_prompt": would_ask} if dry_run else {"moved": placed.moved}
         return report.outcome()
 
-    # -- its artifact and its row --------------------------------------------------------------
+    def missing(self, ref: str) -> tuple[LibraryFile, Shelf]:
+        """The library file `ref` names, whose file is gone; LIBRARY_FILE_NOT_MISSING when it is
+        there."""
+        found, shelf = self.library.to_change(ref, self.name), Shelf(self.context)
+        if shelf.file(found.whole.stored) is not None:
+            raise WORDS.error(
+                ErrorCategory.CONFLICT,
+                "NOT_MISSING",
+                "that library file has its file",
+                f"See where: {WORDS.show} {found.id}. A newer one is a file of its own: toft "
+                "docs library-add FILE, then link the two with supersedes.",
+            )
+        return found, shelf
 
-    def own_title(self, name: str) -> str:
-        """The title a file gets of its name. One that looks like a secret can't be a title."""
-        title = title_of(name)
-        try:
-            refuse_secret(title, "title")
-            return checked_title(title, "title", WORDS.example)
-        except HandlerError as exc:
-            hint = "Give the file a title: --title 'Kafka slides'"
-            message = exc.message.replace("`title`", "the file's name, which is its title,", 1)
-            raise HandlerError(exc.category, exc.code, message, hint) from None
+    # -- its artifact and its row --------------------------------------------------------------
 
     def refuse_taken(self, title: str) -> None:
         """LIBRARY_FILE_EXISTS when another active one has the title. One whose delete stopped
@@ -564,6 +599,18 @@ class Adding(LibraryChange):
             "size": human_size(looked.bytes),
             "added": added,
         }
+
+
+def own_title(name: str) -> str:
+    """The title a file gets of its name. One that looks like a secret can't be a title."""
+    title = title_of(name)
+    try:
+        refuse_secret(title, "title")
+        return checked_title(title, "title", WORDS.example)
+    except HandlerError as exc:
+        hint = "Give the file a title: --title 'Kafka slides'"
+        message = exc.message.replace("`title`", "the file's name, which is its title,", 1)
+        raise HandlerError(exc.category, exc.code, message, hint) from None
 
 
 def register(
@@ -625,7 +672,8 @@ class LibraryAdd(Adding):
 
     def change(self, request: Request[LibraryAddParams]) -> Outcome:
         p = request.params
-        return self.add(OnDisk(self.context, p.file, p, "file"), p, dry_run=p.dry_run)
+        file = OnDisk(self.context, p.file, "file", move=p.mode == "move", confirm=p.confirm)
+        return self.add(file, p, dry_run=p.dry_run)
 
 
 class LibraryPutBack(Adding):
@@ -640,28 +688,60 @@ class LibraryPutBack(Adding):
 
     def change(self, request: Request[LibraryPutBackParams]) -> Outcome:
         p = request.params
-        return self.put_back(OnDisk(self.context, p.path, p, "path"), p.file, dry_run=p.dry_run)
+        file = OnDisk(self.context, p.path, "path", move=p.mode == "move", confirm=p.confirm)
+        return self.put_back(file, p.file, dry_run=p.dry_run)
 
 
 class LibraryPut(Adding):
-    """Add the bytes a program has to the library, under the name they are given: a pasted
-    picture, a file dropped on a page."""
+    """Add a file that a program has or a page sends to the library, under the name it is given: a
+    pasted picture, one dropped on a page. Or give a library file its missing file again."""
 
     name = "docs.library_put"
     params_cls = LibraryPutParams
     hidden = True
-    value_required = "Pass the file's bytes as the value: value=b'...'."
+    value_required = (
+        "Pass the file's bytes as the value: value=b'...'. Or what they are read from "
+        "(read(size), b'' at the end), with `bytes`, how many there are."
+    )
 
     def change(self, request: Request[LibraryPutParams]) -> Outcome:
-        p = request.params
-        if not isinstance(request.value, bytes | bytearray | memoryview):
+        p, given = request.params, request.value
+        if isinstance(given, bytes | bytearray | memoryview):
+            given, size = io.BytesIO(given), len(given)
+        elif p.bytes is None or p.bytes < 0 or not callable(getattr(given, "read", None)):
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "INVALID_PARAMS",
-                "the value is no bytes",
-                self.value_required or "",
+                "the value is no bytes, nor anything they are read from",
+                self.value_required,
             )
-        return self.add(Given(self.context, p.name, bytes(request.value)), p)
+        else:
+            size = p.bytes
+        self.library.unsaid(p.name)
+        self.refuse_size(size, confirm=p.confirm)
+        incoming = Sent(self.context, p.name, given, size)
+        if p.file is not None:
+            self.missing(p.file)
+            with incoming.received():
+                return self.put_back(incoming, p.file)
+        if (title := self.details(p).title) is not None:
+            self.refuse_taken(title)
+        with incoming.received():
+            return self.add(incoming, p)
+
+    def refuse_size(self, size: int, *, confirm: bool) -> None:
+        """What storage refuses of a copy this large, before a byte of it comes."""
+        limits = self.context.dispatch("storage.copy_limits", check=False, bytes=size)
+        if not limits.ok:
+            raise said(limits.errors[0])
+        if size > (asked := limits.report["asks_above"]) and not confirm:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "COPY_NOT_CONFIRMED",
+                f"the file holds {human_size(size)}, more than the {human_size(asked)} that are "
+                "copied without a question",
+                "Nothing was added. Ask the owner, then send it with `confirm`.",
+            )
 
 
 HANDLERS = (LibraryAdd, LibraryPutBack, LibraryPut)

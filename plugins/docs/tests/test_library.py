@@ -228,11 +228,10 @@ def test_a_deleted_file_comes_back_as_it_was(s):
     refused(s.dispatch("docs.library_restore", file=paper), "LIBRARY_FILE_NOT_TRASHED")
 
 
-def test_the_same_file_as_one_in_the_trash_is_added_anew(s):
+def test_a_title_taken_since_is_said_as_the_file_comes_back(s):
     old = put(s, "paper.pdf", PDF)["id"]
     ok(s.dispatch("docs.library_delete", file=old))
-    again = put(s, "paper.pdf", PDF)
-    assert again["added"] is True and again["id"] != old and again["title"] == "paper.pdf"
+    put(s, "paper.pdf", PNG)
     e = refused(s.dispatch("docs.library_restore", file=old), "LIBRARY_FILE_EXISTS")
     assert f"toft docs library-restore {old} --as" in e.hint
     assert ok(s.dispatch("docs.library_restore", file=old, as_="Old.pdf"))["title"] == "Old.pdf"
