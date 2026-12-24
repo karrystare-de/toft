@@ -30,20 +30,23 @@ from toft.core.sizes import watched
 AT_ONCE = 20  # sessions open at once: each call holds one, and a thread, until it is closed
 ENDED_KEPT = 50  # calls that ended whose answer is kept for the page to ask
 
+type OpenIn = Callable[[str, str], LevelSession]  # a level, and an environment of it
+
 
 @dataclass(eq=False)
 class Started:
     """A call a page started. `token` is its session's, once that is open: its run in history
-    has it; one that is `alone` is in the level's own session, and its `result` names its run.
-    `result` or `failure` (its session did not open, or a bug) is there once it ended. Its
-    params are kept nowhere here, nor the exception: that keeps the frames it went through, and
-    they hold the params."""
+    has it, and `run_id` is that run, once a page looked for it. One that is `alone` is in the
+    level's own session, so its run is known once it ended. `result` or `failure` (its session
+    did not open, or a bug) is there once it ended. Its params are kept nowhere here, nor the
+    exception: that keeps the frames it went through, and they hold the params."""
 
     level: str
     operation: str
     alone: bool = False  # it has the level to itself
     id: str = dataclasses.field(default_factory=new_id)
     token: str | None = None
+    run_id: str | None = None
     progress: tuple[int, int] | None = None  # bytes copied, and of how many, while it copies
     result: ExecutionResult | None = None
     failure: Issue | None = None
@@ -57,8 +60,9 @@ class Started:
 class Starts:
     """Every call the console's pages started, by the level it was started in."""
 
-    def __init__(self, open_session: OpenSession) -> None:
+    def __init__(self, open_session: OpenSession, open_in: OpenIn) -> None:
         self._open_session = open_session
+        self._open_in = open_in
         self._lock = threading.Lock()
         self._started: dict[tuple[str, str], Started] = {}  # by its level and `once`, in order
         self._workers: list[Worker[LevelSession]] = []  # those whose session may be open
@@ -70,11 +74,14 @@ class Starts:
         operation: str,
         params: Mapping[str, Any],
         once: str,
+        environment: str | None = None,
+        *,
         own: Worker[LevelSession] | None = None,
         held: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> Started:
-        """Start a call, or find the one this `once` started. `own`: the level's worker, for a
-        call that must have the level to itself, and is made in the block `held` gives."""
+        """Start a call, or find the one this `once` started; in `environment`, or in the
+        console's own. `own`: the level's worker, for a call that must have the level to itself,
+        and is made in the block `held` gives."""
         with self._lock:
             if self._closed:
                 raise stopping()
@@ -90,7 +97,7 @@ class Starts:
                 )
             self._forget()
             started = self._started[level, once] = Started(level, operation, alone=own is not None)
-            worker = own or Worker(f"{level}-started", lambda: self._open_session(level))
+            worker = own or Worker(f"{level}-started", lambda: self._session(level, environment))
             if own is None:
                 self._workers.append(worker)
 
@@ -109,14 +116,20 @@ class Starts:
                 if exc is not None:
                     said = exc if isinstance(exc, HandlerError) else bug(exc)
                     started.failure = Issue.from_error(said)
-                elif not started.gone:  # its value is data for code, which no page shows
-                    started.result = dataclasses.replace(future.result(), value=None)
+                else:
+                    if own is not None:
+                        started.run_id = future.result().run_id
+                    if not started.gone:  # its value is data for code, which no page shows
+                        started.result = dataclasses.replace(future.result(), value=None)
             if own is None:
                 worker.stop()
 
         made = worker.ask(call) if own is None else worker.ask_alone(operation, call)
         made.add_done_callback(ended)
         return started
+
+    def _session(self, level: str, environment: str | None) -> LevelSession:
+        return self._open_in(level, environment) if environment else self._open_session(level)
 
     def of(self, level: str, started_id: str) -> Started:
         """The call of `level` with this id."""
@@ -151,10 +164,11 @@ class Starts:
         )
 
     def alone(self, level: str, started_id: str) -> Started | None:
-        """The call of `level` with this id while it has the level to itself, or waits to."""
+        """The call of `level` with this id while it has the level to itself, or waits to; None once
+        nobody asks for it."""
         with self._lock:
             found = [s for s in self._started.values() if (s.level, s.id) == (level, started_id)]
-        return next((s for s in found if s.alone and not s.ended), None)
+        return next((s for s in found if s.alone and not (s.ended or s.gone)), None)
 
     def _forget(self) -> None:
         """Let go of the oldest ended calls, but for `ENDED_KEPT`."""

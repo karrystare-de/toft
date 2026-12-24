@@ -55,6 +55,7 @@ SAME = {
     "updated_at": "2026-12-22T14:00:00.000+00:00",
     "closed_at": "2026-12-22T14:00:00.000+00:00",
     "saved_at": "2026-12-22T14:00:00.000+00:00",
+    "last_run_at": "2026-12-22T14:00:00.000+00:00",
     "made_at": "2026-12-22T14:00:00.000+00:00",
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "changed_at": "2026-12-22T14:00:00.000+00:00",
@@ -69,6 +70,9 @@ SAME = {
 ON_WINDOWS = str.maketrans("<>=", "()-")  # which allows no such name
 DOCTORED = "storage.doctor"
 CATALOG = re.compile(r"\S+storage\.sqlite")  # its path, in the fix of a temp scope
+CHECKOUT = Path(__file__).parents[3].as_posix()
+# a path in the command of a kit, which Windows gets in quotes and other systems without
+OF_A_KIT = re.compile(rf'(?:\\")?{re.escape(CHECKOUT)}(/[\w/.-]+)(?:\\")?')
 BACKUP = re.compile(r"personal-\d{4}-\d\d-\d\dT\d{4}")  # its name has when it was made
 FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
 OF_BACKUPS = ("backup.create", "backup.restore", "backup.prune")
@@ -86,7 +90,7 @@ def settled(value: Any) -> Any:
         return SAME[key] if isinstance(value, type(SAME.get(key, ...))) else value
 
     text = json.dumps(same(value), indent=2, ensure_ascii=False)
-    text = CATALOG.sub("/home/me/toft/storage.sqlite", text)
+    text = OF_A_KIT.sub(r"/src/toft\1", CATALOG.sub("/home/me/toft/storage.sqlite", text))
     text = BACKUP.sub("personal-2026-12-22T1400", text)
     ids = {found: f"01K{at:023d}" for at, found in enumerate(sorted(set(ID.findall(text))), 1)}
     return json.loads(ID.sub(lambda m: ids[m[0]], text))
@@ -174,6 +178,42 @@ def made_again(browser: Browser) -> dict[str, Any]:
         "presets": get("presets"),
         "preset": get("presets/say-why"),
         "saved": saved,
+    }
+
+
+# of the list of tools, besides the first operation of each module: one of every tier, one that
+# asks first, one that starts in each other place, and kits with a form and without
+TOOLS = (
+    "dataset.write", "docs.edit", "lookups.remove", "notebook.stop", "runs.rerun",
+    "runtimes.remove", "storage.create", "storage.list", "storage.trash",
+    "toolkit.list", "toolkit.csvdoctor", "toolkit.jsonflatten", "toolkit.xmltable",
+    "toolkit.avrodecode", "toolkit.kafka", "toolkit.duckdb",
+)  # fmt: skip
+
+
+def tools_of(browser: Browser) -> dict[str, Any]:
+    """What the list of tools has, and what becomes of a form's params: a preset that has run, one
+    whose name is taken, a command, and what is wrong with them."""
+    at = "/api/levels/acme"
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"{at}/{path}", body).json()
+
+    listed = browser.get(f"{at}/tools").json()
+    firsts = {one["name"].split(".")[0]: one["name"] for one in reversed(listed["operations"])}
+    shown = {*firsts.values(), *TOOLS}
+    form = {"operation": "storage.list", "params": {"kind": "folder"}}
+    saved = post("presets", name="folders", description="Where files land.", **form)
+    kept = browser.get(f"{at}/presets/folders/run").json()
+    again = {"params": {}, "once": "p1", "saved_at": kept["saved_at"]}
+    ended(browser, post("presets/folders/run", **again)["started"])
+    return {
+        "list": listed | {"operations": [t for t in listed["operations"] if t["name"] in shown]},
+        "saved": saved,
+        "taken": post("presets", name="folders", **form),
+        "presets": browser.get(f"{at}/presets").json(),
+        "command": post("commands/storage.list/command", params=form["params"]),
+        "wrong": post("commands/storage.trash/command", params={}),
     }
 
 
@@ -610,6 +650,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
                 **artifacts_of(browser, s),
                 **made_again(browser),
                 "documents": documents(browser),
+                "tools": tools_of(browser),
                 "storage": storage_of(browser),
                 "queries": queries_of(tmp_path),
                 "tasks": tasks_of(browser),

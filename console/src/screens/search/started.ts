@@ -1,10 +1,20 @@
 // A call that was started, followed by a page that does not wait for it.
-import { Failure, failureOf, get, inLevel, post } from '../../api'
+import { Failure, failureOf, get, inLevel, post, sayLast } from '../../api'
+import { humanSize } from '../../size'
 import type { Begun, Started } from './form'
 
 const [AGAIN, SLOWER, SLOWEST] = [300, 1.3, 5000] // ms: a call may wait long before it runs
 
 const PASSING = new Set(['CONSOLE_STOPPED', 'LEVEL_BUSY'])
+
+/** `1.0 KiB of 4.0 KiB (25%)`: how much of what it copies is copied. */
+export const shareOf = ({ done, total }: NonNullable<Started['progress']>): string =>
+  `${humanSize(done)} of ${humanSize(total)} (${Math.floor((100 * done) / total)}%)`
+
+/** The calls of forms whose answer has not come, by their address. When the browser's page goes,
+ * nobody else knows them: the console need not keep what they will say. */
+export const awaited = new Set<string>()
+window.addEventListener('pagehide', () => { for (const call of awaited) sayLast(`${call}/left`, {}) })
 
 /** How a started call goes, asked again until `enough` is known of it; `see` is told of each answer.
  * It goes on when the reader leaves the page. */
@@ -38,7 +48,7 @@ export async function make(level: string, operation: string, params: Record<stri
   const at = inLevel(level, 'commands', operation, 'start')
   const begin = (confirmed?: string[]) => post<Begun>(at, { params, once: crypto.randomUUID(), confirmed })
   let begun = await begin()
-  if (begun.asks.length) begun = await begin(begun.asks)
+  for (let asked = 0; begun.asks.length && asked < 2; asked += 1) begun = await begin(begun.asks) // twice, of tier S2
   const [problem] = begun.problems
   if (problem) throw new Failure({ code: 'INVALID_PARAMS', message: `${problem.field}: ${problem.message}`, hint: problem.hint })
   const now = await follow(level, begun.started ?? '', over)

@@ -58,6 +58,10 @@ class RunFilters(Params):
             "positional": True,
         },
     )
+    exact: bool = field(
+        default=False,
+        metadata={"help": "Only runs of OPERATION itself, not of others whose names begin so."},
+    )
     level: Level | None = field(
         default=None,
         metadata={"help": "Only runs at this level: personal (through s.personal) or tenant."},
@@ -168,7 +172,14 @@ def scope(p: RunFilters) -> list[Clause]:
     """The filters that say which runs are looked at, but for `all`; a bad `since` or `where`
     refused."""
     found: list[Clause] = []
-    if p.operation:
+    if p.exact:
+        if not p.operation:
+            raise invalid(
+                "`exact` is for one operation, and none is named",
+                "Name it: toft runs list db.fetch --exact.",
+            )
+        found.append(Clause("operation = ?", (p.operation,)))  # an index answers it
+    elif p.operation:
         found.append(Clause("substr(operation, 1, ?) = ?", (len(p.operation), p.operation)))
     if p.level:
         found.append(Clause("level = ?", (p.level,)))

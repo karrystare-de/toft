@@ -8,12 +8,13 @@ import type { Carried, Day, Started as LogStarted } from '../src/screens/daily/s
 import type { Aside, Diff, Document, Drafted, Found as Documents, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Call, Listed, Past } from '../src/screens/promote/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
-import type { Begun, Form, Made, Started } from '../src/screens/search/form'
+import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
 import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told as RowsTold } from '../src/screens/queries/shapes'
 import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Counts as TaskCounts, Found as Tasks, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
+import type { Tool } from '../src/screens/tools/tools'
 import type { Issue } from '../src/api'
 import type { Start } from '../src/levels'
 import answers from './answers.json'
@@ -39,10 +40,10 @@ interface Real {
   matches: { artifacts: number; more: boolean } & Warned
   views: Saved & Warned
   operations: Operation[]
-  forms: Record<keyof typeof answers.forms, Omit<Form, 'fields'> & { fields: object[] }>
+  forms: Record<keyof typeof answers.forms, Told<Omit<Form, 'fields'>> & { fields: object[] }>
   begun: Record<keyof typeof answers.begun, Begun & Warned>
   ended: Record<keyof typeof answers.ended, Started>
-  again: Record<keyof typeof answers.again, Omit<Made, 'fields' | 'values'> & { fields: object[]; values: object }>
+  again: Record<keyof typeof answers.again, Told<Omit<Made, 'fields' | 'values'>> & { fields: object[]; values: object }>
   reran: Run
   command: Command & Warned
   presets: { presets: PresetLine[] } & Warned
@@ -106,6 +107,14 @@ interface Real {
     log: Document & Warned
   }
   due: Told<{ tasks: Task[]; total: number }> & Warned
+  tools: {
+    list: { operations: Told<Tool>[] } & Warned
+    saved: Saved_ & Warned
+    taken: { error: Issue }
+    presets: { presets: PresetLine[] } & Warned
+    command: Command & Warned
+    wrong: { problems: Problem[] } & Warned
+  }
   storage: {
     scopes: Scopes & Warned
     scope: Record<keyof typeof answers.storage.scope, OneScope & Warned>

@@ -25,8 +25,17 @@ from toft.cli import spell
 from toft.cli.escaped import BATCH
 from toft.console.run_script import RUN_SCRIPT, as_typed, toft_here
 from toft.console.screens.base import Action, Asked, Report, Route
-from toft.console.screens.commands import begun, filled_in, form_of, offered, why_not
+from toft.console.screens.commands import (
+    begun,
+    filled_in,
+    for_later,
+    form_of,
+    offered,
+    still_asked,
+    why_not,
+)
 from toft.console.screens.fields import choices_of, invalid, kind_of, problem_said
+from toft.console.screens.production import weighed
 from toft.core.errors import HandlerError
 from toft.core.kept import Why, marks
 from toft.core.params import FieldInfo, Wrong, describe, parse, parse_part, problems_in
@@ -99,7 +108,8 @@ def preset_form(asked: Asked) -> Report:
 def _form(info: OperationInfo, kept: Report) -> Report:
     """The operation's form; `values`: each param that is kept and not its default, as the form
     types it; `again`: those to give again, why, and what is left of each; `added`: those the
-    operation has gained since; `saved_at`: when the preset it shows was saved."""
+    operation has gained since; `wrong`: what is wrong with a value it takes no longer;
+    `saved_at`: when the preset it shows was saved."""
     given = [f for f in describe(info.params_cls) if spell.said(f, kept["params"])]
     values = {f.name: typed(f, kept["params"][f.name]) for f in given}
     again = [_again(each) for each in kept["asks_for"]]
@@ -109,7 +119,13 @@ def _form(info: OperationInfo, kept: Report) -> Report:
     hidden = {one["field"] for one in again if one["why"] == Why.SECRET}
     for field in form["fields"]:  # a block with a secret in it is typed hidden as a whole
         field["secret"] = field["secret"] or field["name"] in hidden
-    made = {"values": values, "again": again, "added": kept["added"]}
+    given = {f.name: f for f in given}
+    wrong = [  # what the operation takes may have changed since the call was kept
+        problem_said(p, given[p.field], kept["params"][p.field])
+        for p in problems_in(info.params_cls, kept["params"])
+        if p.field in given
+    ]
+    made = {"values": values, "again": again, "added": kept["added"], "wrong": wrong}
     return {**form, **made, "saved_at": kept.get("saved_at")}
 
 
@@ -186,12 +202,16 @@ def _start(asked: Action, kept: Report, operation: str, of: Report) -> Report:
     # what the operation takes may have changed since the call was kept
     if wrong := problems_in(cls, whole):
         return begun(problems=[problem_said(p, fields[p.field], None) for p in wrong])
-    asks = asked_first(info, parse(cls, whole))
-    if asks and asked.given.get("confirmed") != asks:
-        return begun(asks=asks)
+    made = weighed(asked, info, whole)
+    asks = asked_first(info, parse(cls, made.params))
+    if left := still_asked(info, made.asks(asks), asked.given.get("confirmed")):
+        return begun(asks=left)
+    # a run is made again only where it was made, which is here
+    environment = None if operation == "runs.rerun" else made.environment
+    changed |= {name: value for name, value in made.params.items() if value != whole[name]}
     call = {**of, "params": changed, "confirm": bool(asks)}
     alone = info.needs_level_alone
-    return begun(started=asked.start(operation, call, once, alone=alone).id)
+    return begun(started=asked.start(operation, call, once, environment, alone=alone).id)
 
 
 def _unfilled(each: Mapping[str, Any]) -> Report:
@@ -218,12 +238,20 @@ def preset(asked: Asked) -> Report:
 
 
 def save(asked: Action) -> Report:
-    """Keep a run's call as a preset, or personal's preset as one of the tenant's own (`of`).
-    What history dropped is not here to be saved: the preset asks for it each time."""
+    """Keep a call as a preset: a run's, the one a form holds (`operation`, `params`), or that of
+    personal's preset as one of the tenant's own (`of`). What history dropped is not here to be
+    saved: the preset asks for it each time. A form with something wrong in it saves nothing, and
+    gets its `problems`. A name that is taken is refused, unless the page `replace`s it."""
     run_id, of = asked.given.get("run_id"), asked.given.get("of")
-    if (run_id is None) == (of is None):
-        raise invalid("a preset is saved from a run or from another preset", "Reload the page.")
-    if run_id is not None:
+    operation = asked.given.get("operation")
+    if sum(each is not None for each in (run_id, of, operation)) != 1:
+        raise invalid("a preset is saved from a run, a preset or a form", "Reload the page.")
+    if operation is not None:
+        info = offered(asked, str(operation))
+        params, problems = for_later(info, asked.given.get("params", {}))
+        if problems:
+            return {"problems": problems}
+    elif run_id is not None:
         kept = asked.read("runs.kept", run_id=run_id, to="save")
         record = asked.read("runs.show", run_id=kept["run_id"])["params"]
         again = {each["field"]: record.get(each["field"], REDACTED) for each in kept["asks_for"]}
@@ -232,11 +260,17 @@ def save(asked: Action) -> Report:
         shown = asked.read("runs.preset_show", name=of)
         operation, params = shown["operation"], shown["params"]
     return asked.do(
-        "runs.preset_save", name=asked.given.get("name"), operation=operation, params=params
+        "runs.preset_save",
+        from_cli=False,  # a name is what was typed, `none` too
+        name=asked.given.get("name"),
+        operation=operation,
+        params=params,
+        description=asked.given.get("description"),
+        if_exists="overwrite" if asked.given.get("replace") is True else "fail",
     )
 
 
-# -- a run's call as a command ---------------------------------------------------------------------
+# -- a call as a command ---------------------------------------------------------------------------
 
 
 def started_by() -> tuple[str, str]:
@@ -261,11 +295,26 @@ def command(asked: Asked) -> Report:
     started in, as the script that started it does."""
     kept = asked.read("runs.kept", run_id=asked.path["run_id"], to="copy")
     info = next(info for info in asked.operations() if info.name == kept["operation"])
+    return _command(info, kept, kept["at"], kept["environment"])
+
+
+def form_command(asked: Asked) -> Report:
+    """The command that makes the call a form holds, as `command` gives a run's; or what is
+    wrong in the form (`problems`). It is asked for by a POST, so that nothing that was typed is
+    in an address, and makes no run."""
+    info = offered(asked, asked.path["operation"])
+    params, problems = for_later(info, asked.given.get("params", {}))
+    if problems:
+        return {"problems": problems}
+    kept = asked.read("runs.kept", operation=info.name, params=params, to="copy")
+    environment = weighed(asked, info, params).environment or asked.environment
+    return _command(info, kept, asked.level, environment)
+
+
+def _command(info: OperationInfo, kept: Report, at: str, environment: str | None) -> Report:
     lacks = [each["field"] for each in kept["asks_for"]]
     start, hard = started_by()
-    line = spell.command(
-        info, kept["params"], lacks, tenant=kept["at"], environment=kept["environment"], hard=hard
-    )
+    line = spell.command(info, kept["params"], lacks, tenant=at, environment=environment, hard=hard)
     return {"command": f"{start} {line}", "lacks": lacks, "folder": start != "toft"}
 
 
@@ -273,8 +322,14 @@ ROUTES = (
     Route("GET", "runs/{run_id}/rerun", rerun_form),
     Route("POST", "runs/{run_id}/rerun", rerun, takes=("params", "once", "confirmed")),
     Route("GET", "runs/{run_id}/command", command),
+    Route("POST", "commands/{operation}/command", form_command, takes=("params",)),
     Route("GET", "presets", presets),
-    Route("POST", "presets", save, takes=("name", "run_id", "of")),
+    Route(
+        "POST",
+        "presets",
+        save,
+        takes=("name", "description", "run_id", "of", "operation", "params", "replace"),
+    ),
     Route("GET", "presets/{name}", preset),
     Route("GET", "presets/{name}/run", preset_form),
     Route(

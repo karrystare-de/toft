@@ -203,7 +203,8 @@ MODULE = ModuleSpec("notebook", NotebookConfig, (Doctor, ...))  # found by its n
 `dispatcher.modules()` gives the registered specs, in the order they were registered. That is
 how storage reads `owns_scope` and the vault finds `connector_configs`.
 
-`dispatcher.operations()` gives one `OperationInfo` per registered operation, in name order:
+`dispatcher.operation(NAME)` gives the `OperationInfo` of one operation, and
+`dispatcher.operations()` one per registered operation, in name order:
 its name, module, safety tier, one-line help (the docstring's first line), `params_cls`,
 `needs_tenant`, `hidden`, `child_only`, `runs_in`, `dry_run` (whether its params take
 one), and `returns`: a `Returns`, what the call gives beside its report (`REPORT`, the
@@ -327,6 +328,10 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   whose values does so says it for that value (`asks_first` in its metadata). Every
   operation but a `reads_only` one says it, S0 too, or is listed in
   `tests/unit/test_asks_first.py` with why it needn't.
+- **`changes_with`** names the params that make an S0 operation change something, as the command
+  line has them (`("--repair",)`): its tier says that it reads, so a screen says this too. A test
+  (`tests/unit/console/test_tools_screen.py`) finds one that repairs, writes or asks first by a
+  param and does not say so.
 - **Session calls.** `session_call(operation, **params)` runs a `child_only` operation for
   the session itself (the `sessions` module's bookkeeping), with the caller `session`.
   Anything else is `NOT_CHILD_ONLY`; a child-only operation whose handler does not set

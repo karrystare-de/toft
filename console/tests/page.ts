@@ -8,6 +8,7 @@ import { hide } from '../src/notices'
 import { start } from '../src/levels'
 import { newRouter } from '../src/router'
 import { forgetPromotes } from '../src/screens/promote/store'
+import { awaited } from '../src/screens/search/started'
 import { foundIn } from '../src/shell/findings'
 
 export interface Asked {
@@ -45,6 +46,7 @@ const NOTHING: Record<string, object> = {
   '/views': { views: [], pins: [], recent: [] },
   '/commands': { operations: [] },
   '/presets': { presets: [] },
+  '/tools': { operations: [] },
   '/storage/scopes': { scopes: [], personal: [], trash: { entries: 0, bytes: 0, oldest: null }, left: 0 },
   '/storage/doctor': { look: null },
   '/storage/backups': { backups: [], dir: '/home/me/.toft-backups', keep_last: 10 },
@@ -239,6 +241,7 @@ export function close(): void {
   start.value = null
   foundIn.clear()
   forgetPromotes()
+  awaited.clear()
   hide()
   document.body.replaceChildren()
   vi.useRealTimers()

@@ -354,6 +354,7 @@ class Doctor(LookupHandler):
 
     name = "lookups.doctor"
     params_cls = DoctorParams
+    changes_with = ("--repair",)
     history_keys = ("found",)
 
     def on_handle(self, request: Request) -> Outcome:

@@ -6,10 +6,10 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import typing
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from toft.core.config import union_members
 from toft.core.params import GLOBAL_FLAG_NAMES, FieldInfo, is_option_block
 from toft.dispatch import OperationInfo
 
@@ -73,7 +73,8 @@ def globals_of(ops: Iterable[OperationInfo]) -> list[GlobalFlag]:
 
 
 def is_bool(f: FieldInfo) -> bool:
-    return f.type is bool or bool in typing.get_args(f.type)
+    """Whether it is yes or no, and nothing else: a param of any JSON takes a bool too."""
+    return set(union_members(f.type)) - {type(None)} == {bool}
 
 
 def flag(f: FieldInfo) -> str:

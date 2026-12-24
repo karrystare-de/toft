@@ -92,6 +92,7 @@ class Views(ArtifactsHandler):
     name = "artifacts.views"
     params_cls = ViewsParams
     safety_tier = "S0"
+    changes_with = ("ACTION other than list",)
     history_keys = ("action",)
     touches = False
 

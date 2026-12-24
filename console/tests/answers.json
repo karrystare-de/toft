@@ -1349,6 +1349,7 @@
       "about": "A project gets the connected project template and a first git commit.",
       "tier": "S1",
       "does": "changes",
+      "changes_with": [],
       "in": "main",
       "dry_run": true,
       "fields": [
@@ -1479,6 +1480,7 @@
       "about": "",
       "tier": "S1",
       "does": "loses",
+      "changes_with": [],
       "in": "main",
       "dry_run": true,
       "fields": [
@@ -1540,6 +1542,7 @@
       "about": "",
       "tier": "S1",
       "does": "changes",
+      "changes_with": [],
       "in": "main",
       "dry_run": false,
       "fields": [
@@ -1583,6 +1586,7 @@
       "about": "Names the features, the runtime it would use, what it would install, and the profiles,\nscopes and operations it would be granted. Never values; nothing is made or fetched.",
       "tier": "S0",
       "does": "reads",
+      "changes_with": [],
       "in": "main",
       "dry_run": false,
       "fields": [
@@ -1626,6 +1630,7 @@
       "about": "Its settings (the promote word list) are in it too. What toft or a project's own tools make\nagain is skipped: runtimes (but for their runtime.toml), the package store, temp scopes,\n.venv, node_modules and __pycache__. What is in the trash is left out too.",
       "tier": "S1",
       "does": "changes",
+      "changes_with": [],
       "in": "main",
       "dry_run": true,
       "fields": [
@@ -1669,6 +1674,7 @@
       "about": "The level as it is now is kept: toft backup list shows it as `replaced`, and restoring that\none undoes this. Runtimes are built again from their runtime.toml when they are next used.\nNobody else may have the level open: another session, a job, JupyterLab.",
       "tier": "S2",
       "does": "loses",
+      "changes_with": [],
       "in": "main",
       "dry_run": true,
       "fields": [
@@ -1742,6 +1748,7 @@
       "about": "When none of those is whole, the newest whole one is kept too. The levels that restores\nreplaced are never pruned, nor are backups made in another TOFT_HOME or on another\nmachine: toft backup delete NAME deletes one. One that a restore still needs, one that is\nbeing made, and one dated in the future (the clock was wrong) are spared, and named.",
       "tier": "S2",
       "does": "loses",
+      "changes_with": [],
       "in": "main",
       "dry_run": true,
       "fields": [
@@ -1876,6 +1883,7 @@
       "about": "",
       "tier": "S0",
       "does": "reads",
+      "changes_with": [],
       "in": "main",
       "dry_run": false,
       "fields": [
@@ -1941,6 +1949,7 @@
       },
       "again": [],
       "added": [],
+      "wrong": [],
       "saved_at": null,
       "warnings": []
     },
@@ -1951,6 +1960,7 @@
       "about": "",
       "tier": "S1",
       "does": "changes",
+      "changes_with": [],
       "in": "main",
       "dry_run": false,
       "fields": [
@@ -1998,6 +2008,7 @@
         }
       ],
       "added": [],
+      "wrong": [],
       "saved_at": null,
       "warnings": []
     }
@@ -2064,7 +2075,14 @@
         "description": null,
         "tags": [],
         "saved_at": "2026-12-22T14:00:00.000+00:00",
-        "id": "01K00000000000000000000037"
+        "id": "01K00000000000000000000037",
+        "asks_for": [
+          "text"
+        ],
+        "wrong": {},
+        "last_status": null,
+        "last_run_at": null,
+        "last_run": null
       },
       {
         "name": "personal:folders",
@@ -2073,7 +2091,12 @@
         "description": null,
         "tags": [],
         "saved_at": "2026-12-22T14:00:00.000+00:00",
-        "id": "personal:01K00000000000000000000036"
+        "id": "personal:01K00000000000000000000036",
+        "asks_for": [],
+        "wrong": {},
+        "last_status": null,
+        "last_run_at": null,
+        "last_run": null
       }
     ],
     "warnings": []
@@ -2096,6 +2119,7 @@
         "kept": null
       }
     ],
+    "wrong": {},
     "warnings": []
   },
   "saved": {
@@ -2628,11 +2652,557 @@
       "warnings": []
     }
   },
+  "tools": {
+    "list": {
+      "operations": [
+        {
+          "name": "artifacts.counts",
+          "help": "Count the artifacts each filter of artifacts find would leave, by its values.",
+          "tier": "S0",
+          "does": "reads",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "backup.create",
+          "help": "Back up the level: its catalogs, its files and its secrets, encrypted with a passphrase.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "dataset.annotate",
+          "help": "Keep a note with a lake table, which dataset show says; an empty note clears it.",
+          "tier": "S1",
+          "does": "loses",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "dataset.write",
+          "help": "Write rows to a lake table: append, overwrite or merge by key; the first write makes it.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": {
+            "why": "it takes rows, which only code can give it",
+            "where": "python",
+            "how": "s.dataset.write(...)"
+          }
+        },
+        {
+          "name": "db.download",
+          "help": "Write the rows of a query, or the DDL of objects, as files into a scope.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "runtime",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "docs.add",
+          "help": "Make a document of a text file from outside toft: a copy of it, or the file moved in.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "docs.edit",
+          "help": "Open a document in your own editor ($VISUAL, else $EDITOR); what you save is a version.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": {
+            "why": "it opens a program in your terminal, and a page has none",
+            "where": "terminal",
+            "how": "docs edit"
+          }
+        },
+        {
+          "name": "files.fetch_all",
+          "help": "Fetch every row as one table, up to `max_rows`.",
+          "tier": "S0",
+          "does": "changes",
+          "changes_with": [
+            "--to"
+          ],
+          "in": "runtime",
+          "kit": null,
+          "no_form": {
+            "why": "its answer is rows for code, which no form shows",
+            "where": "python",
+            "how": "s.files.fetch_all(...)"
+          }
+        },
+        {
+          "name": "httpapi.download",
+          "help": "Write the file an API answers with into a scope.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "runtime",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "lookups.copy",
+          "help": "Copy one of personal's lookups into this tenant, for its runs and jobs to use.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "lookups.remove",
+          "help": "Remove a lookup; its report is what it held.",
+          "tier": "S1",
+          "does": "loses",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "mail.download",
+          "help": "Download messages' attachments into a scope.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "runtime",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "notebook.list",
+          "help": "List this tenant's running JupyterLab servers (pid, port, URL without its token).",
+          "tier": "S0",
+          "does": "keeps",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "notebook.stop",
+          "help": "Stop this tenant's JupyterLab.",
+          "tier": "S0",
+          "does": "loses",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "pipeline.diff",
+          "help": "Compare two revisions of a pipeline: what changed in its document from A to B.",
+          "tier": "S0",
+          "does": "reads",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "query.diff",
+          "help": "Compare two revisions of a query: what changed in its SQL from revision A to B.",
+          "tier": "S0",
+          "does": "reads",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "runs.cancel",
+          "help": "Cancel a running job: runtime calls outlive their kernel, so closing it stops none.",
+          "tier": "S1",
+          "does": "loses",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "runs.rerun",
+          "help": "Make a run's call again, as a new run: the params history kept, and yours for the rest.",
+          "tier": "S0",
+          "does": "keeps",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": {
+            "why": "it makes a run's or a preset's call again, in the form of that call",
+            "where": "runs",
+            "how": null
+          }
+        },
+        {
+          "name": "runtimes.create",
+          "help": "Make a runtime by hand, with the features it should run.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "runtimes.remove",
+          "help": "Remove a runtime into the tenant's trash, from where toft storage gc deletes it.",
+          "tier": "S2",
+          "does": "loses",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "sessions.doctor",
+          "help": "Finish every expired session whose process is gone, and list each one.",
+          "tier": "S0",
+          "does": "keeps",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "storage.add",
+          "help": "Add packages from the index to the project (uv add), then sync its venv.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "storage.create",
+          "help": "Create a scope: a folder (the default), a project or a lake, under the tenant's files.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "storage.list",
+          "help": "List the scopes, by kind, status or group, with when each last changed.",
+          "tier": "S0",
+          "does": "reads",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "storage.trash",
+          "help": "Move a scope, or a file or folder in one, to the trash.",
+          "tier": "S1",
+          "does": "loses",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "tenant.promote",
+          "help": "Copy what you wrote here to personal, once nothing in it gives this tenant away.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "toolkit.activemq",
+          "help": "STOMP login (TLS optional) to ActiveMQ Classic, Artemis or Amazon MQ, broker facts. Optional send and receive test.",
+          "tier": "S0",
+          "does": "keeps",
+          "changes_with": [],
+          "in": "runtime",
+          "kit": {
+            "title": "ActiveMQ connection probe",
+            "tags": [
+              "messaging",
+              "connection",
+              "activemq",
+              "artemis",
+              "stomp"
+            ]
+          },
+          "no_form": {
+            "why": "toft has no form for this kit yet, and runs it for nobody: it is run by hand",
+            "where": "alone",
+            "how": "uv run --project /src/toft/toolkit/tools/activemq /src/toft/toolkit/tools/activemq/activemq.py --help"
+          }
+        },
+        {
+          "name": "toolkit.avrodecode",
+          "help": "Decode Confluent-framed Avro or Protobuf bytes, or an Avro container file, to JSON with a schema file or the registry.",
+          "tier": "S0",
+          "does": "keeps",
+          "changes_with": [],
+          "in": "runtime",
+          "kit": {
+            "title": "Avro decode",
+            "tags": [
+              "utility",
+              "messaging",
+              "kafka",
+              "avro"
+            ]
+          },
+          "no_form": {
+            "why": "toft has no form for this kit yet, and runs it for nobody: it is run by hand",
+            "where": "alone",
+            "how": "uv run --project /src/toft/toolkit/utils/avrodecode /src/toft/toolkit/utils/avrodecode/avrodecode.py --help"
+          }
+        },
+        {
+          "name": "toolkit.csvdoctor",
+          "help": "Detect a CSV's encoding, BOM, delimiter and quoting, list broken rows, and write a repaired UTF-8 copy.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "main",
+          "kit": {
+            "title": "CSV doctor",
+            "tags": [
+              "utility",
+              "data",
+              "files",
+              "csv"
+            ]
+          },
+          "no_form": null
+        },
+        {
+          "name": "toolkit.duckdb",
+          "help": "Open a DuckDB file read-only (or MotherDuck), select 1, print database facts.",
+          "tier": "S0",
+          "does": "keeps",
+          "changes_with": [],
+          "in": "main",
+          "kit": {
+            "title": "DuckDB / MotherDuck check",
+            "tags": [
+              "database",
+              "file",
+              "duckdb",
+              "motherduck"
+            ]
+          },
+          "no_form": {
+            "why": "toft has no form for this kit yet, and runs it for nobody: it is run by hand",
+            "where": "alone",
+            "how": "uv run --project /src/toft/toolkit/tools/duckdb /src/toft/toolkit/tools/duckdb/duckdb.py --help"
+          }
+        },
+        {
+          "name": "toolkit.jsonflatten",
+          "help": "Flatten nested JSON or JSON Lines into a CSV table, with arrays exploded into rows.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "main",
+          "kit": {
+            "title": "JSON flatten",
+            "tags": [
+              "utility",
+              "data",
+              "json"
+            ]
+          },
+          "no_form": null
+        },
+        {
+          "name": "toolkit.kafka",
+          "help": "Plain, TLS or SASL (PLAIN, SCRAM, OAuth, Kerberos) login, metadata, reachability of every advertised broker, topic offsets, allowed operations and ACLs. Optional write test.",
+          "tier": "S0",
+          "does": "keeps",
+          "changes_with": [],
+          "in": "runtime",
+          "kit": {
+            "title": "Kafka connection probe",
+            "tags": [
+              "messaging",
+              "connection",
+              "kafka",
+              "event-hubs",
+              "redpanda"
+            ]
+          },
+          "no_form": {
+            "why": "toft has no form for this kit yet, and runs it for nobody: it is run by hand",
+            "where": "alone",
+            "how": "uv run --project /src/toft/toolkit/tools/kafka /src/toft/toolkit/tools/kafka/kafka.py --help"
+          }
+        },
+        {
+          "name": "toolkit.list",
+          "help": "List the kits: what each does, where it runs, and whether toft can run it yet.",
+          "tier": "S0",
+          "does": "reads",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "toolkit.xmltable",
+          "help": "Turn repeating XML elements into CSV rows with simple path rules, streaming so large files fit.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "main",
+          "kit": {
+            "title": "XML table",
+            "tags": [
+              "utility",
+              "data",
+              "xml"
+            ]
+          },
+          "no_form": null
+        },
+        {
+          "name": "transfer.download",
+          "help": "Download the files `name` is or matches into a scope.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "runtime",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "vault.add",
+          "help": "Add a profile: its platform, settings, connector values and secret.",
+          "tier": "S1",
+          "does": "changes",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "work.counts",
+          "help": "Count the level's tasks by status, and those late or due today.",
+          "tier": "S0",
+          "does": "reads",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        }
+      ],
+      "warnings": []
+    },
+    "saved": {
+      "name": "folders",
+      "id": "01K00000000000000000000045",
+      "operation": "storage.list",
+      "asks_for": [],
+      "warnings": []
+    },
+    "taken": {
+      "error": {
+        "code": "PRESET_EXISTS",
+        "message": "there is a preset `folders` here already",
+        "hint": "Pick another name, or replace the call it makes (toft runs preset_save --if-exists overwrite folders storage.list ...). See it: toft runs preset_show folders"
+      }
+    },
+    "presets": {
+      "presets": [
+        {
+          "name": "folders",
+          "operation": "storage.list",
+          "about": "folder",
+          "description": "Where files land.",
+          "tags": [],
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "id": "01K00000000000000000000045",
+          "asks_for": [],
+          "wrong": {},
+          "last_status": "success",
+          "last_run_at": "2026-12-22T14:00:00.000+00:00",
+          "last_run": "01K00000000000000000000046"
+        },
+        {
+          "name": "say-why",
+          "operation": "artifacts.describe",
+          "about": "01K00000000000000000000035",
+          "description": null,
+          "tags": [],
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "id": "01K00000000000000000000037",
+          "asks_for": [
+            "text"
+          ],
+          "wrong": {},
+          "last_status": null,
+          "last_run_at": null,
+          "last_run": null
+        },
+        {
+          "name": "personal:folders",
+          "operation": "storage.list",
+          "about": "folder",
+          "description": null,
+          "tags": [],
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "id": "personal:01K00000000000000000000036",
+          "asks_for": [],
+          "wrong": {},
+          "last_status": null,
+          "last_run_at": null,
+          "last_run": null
+        }
+      ],
+      "warnings": []
+    },
+    "command": {
+      "command": "toft --tenant acme storage list --kind folder",
+      "lacks": [],
+      "folder": false,
+      "warnings": []
+    },
+    "wrong": {
+      "problems": [
+        {
+          "field": "scope",
+          "message": "This is required",
+          "hint": "Type it here."
+        }
+      ],
+      "warnings": []
+    }
+  },
   "storage": {
     "scopes": {
       "scopes": [
         {
-          "id": "01K00000000000000000000045",
+          "id": "01K00000000000000000000047",
           "name": "erp",
           "kind": "lake",
           "status": "open",
@@ -2711,7 +3281,7 @@
           "size_problem": null
         },
         {
-          "id": "01K00000000000000000000046",
+          "id": "01K00000000000000000000048",
           "name": "../outside",
           "kind": "temp",
           "status": "open",
@@ -2727,7 +3297,7 @@
           "size_problem": null
         },
         {
-          "id": "01K00000000000000000000047",
+          "id": "01K00000000000000000000049",
           "name": "copy-01k",
           "kind": "temp",
           "status": "open",
@@ -2792,7 +3362,7 @@
       },
       "erp": {
         "scope": {
-          "id": "01K00000000000000000000045",
+          "id": "01K00000000000000000000047",
           "name": "erp",
           "kind": "lake",
           "status": "open",
@@ -2834,7 +3404,7 @@
       },
       "../outside": {
         "scope": {
-          "id": "01K00000000000000000000046",
+          "id": "01K00000000000000000000048",
           "name": "../outside",
           "kind": "temp",
           "status": "open",
@@ -2849,7 +3419,7 @@
           "discard_failed": "2026-12-22T14:00:00.000+00:00",
           "discard_problem": "TEMP_BAD_NAME",
           "scoped_path": "../outside:",
-          "fix": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000046', from the scopes table of /home/me/toft/storage.sqlite.",
+          "fix": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000048', from the scopes table of /home/me/toft/storage.sqlite.",
           "bytes": 0,
           "sized_at": "2026-12-22T14:00:00.000+00:00",
           "size_problem": null
@@ -2992,14 +3562,14 @@
                 "kind": "warning",
                 "code": "TEMP_BAD_NAME",
                 "message": "temp scope '../outside' was kept: its row names it the way toft never names one, so nothing was deleted for it",
-                "hint": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000046', from the scopes table of /home/me/toft/storage.sqlite.",
+                "hint": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000048', from the scopes table of /home/me/toft/storage.sqlite.",
                 "fixes": []
               },
               {
                 "kind": "warning",
                 "code": "TEMP_BAD_NAME",
                 "message": "temp scope 'copy-01k' was kept: its row names it the way toft never names one, so nothing was deleted for it",
-                "hint": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000047', from the scopes table of /home/me/toft/storage.sqlite.",
+                "hint": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000049', from the scopes table of /home/me/toft/storage.sqlite.",
                 "fixes": []
               },
               {
@@ -3060,7 +3630,7 @@
       "create": {
         "operation": "backup.create",
         "ended": true,
-        "run_id": "01K00000000000000000000048",
+        "run_id": "01K00000000000000000000050",
         "progress": null,
         "status": "success",
         "report": {
@@ -3102,7 +3672,7 @@
       "restore": {
         "operation": "backup.restore",
         "ended": true,
-        "run_id": "01K00000000000000000000050",
+        "run_id": "01K00000000000000000000052",
         "progress": null,
         "status": "success",
         "report": {
@@ -3144,7 +3714,7 @@
       "prune": {
         "operation": "backup.prune",
         "ended": true,
-        "run_id": "01K00000000000000000000051",
+        "run_id": "01K00000000000000000000053",
         "progress": null,
         "status": "success",
         "report": {
@@ -3167,7 +3737,7 @@
       "made": {
         "operation": "backup.create",
         "ended": true,
-        "run_id": "01K00000000000000000000049",
+        "run_id": "01K00000000000000000000051",
         "progress": null,
         "status": "success",
         "report": {
@@ -3222,7 +3792,7 @@
             "sales"
           ],
           "updated": "2026-12-22 14:00:00",
-          "id": "01K00000000000000000000053",
+          "id": "01K00000000000000000000055",
           "added": 1,
           "removed": 1,
           "changed": "SELECT id, region, note, amount"
@@ -3234,7 +3804,7 @@
           "description": null,
           "tags": [],
           "updated": "2026-12-22 14:00:00",
-          "id": "01K00000000000000000000054",
+          "id": "01K00000000000000000000056",
           "added": null,
           "removed": null,
           "changed": null
@@ -3246,7 +3816,7 @@
           "description": null,
           "tags": [],
           "updated": "2026-12-22 14:00:00",
-          "id": "personal:01K00000000000000000000052",
+          "id": "personal:01K00000000000000000000054",
           "added": null,
           "removed": null,
           "changed": null
@@ -3279,7 +3849,7 @@
             "sales"
           ],
           "updated": "2026-12-22 14:00:00",
-          "id": "01K00000000000000000000053",
+          "id": "01K00000000000000000000055",
           "added": 1,
           "removed": 1,
           "changed": "SELECT id, region, note, amount",
@@ -3303,8 +3873,8 @@
     },
     "last": {
       "last": {
-        "01K00000000000000000000053": {
-          "run_id": "01K00000000000000000000055",
+        "01K00000000000000000000055": {
+          "run_id": "01K00000000000000000000057",
           "operation": "query.fetch_many",
           "status": "success",
           "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -3319,7 +3889,7 @@
       "orders": {
         "query": {
           "name": "orders",
-          "id": "01K00000000000000000000053",
+          "id": "01K00000000000000000000055",
           "engine": "sqlite",
           "rev": 2,
           "latest": 2,
@@ -3379,7 +3949,7 @@
       "other": {
         "query": {
           "name": "other",
-          "id": "01K00000000000000000000054",
+          "id": "01K00000000000000000000056",
           "engine": "postgres",
           "rev": 1,
           "latest": 1,
@@ -3410,7 +3980,7 @@
       "personal:days": {
         "query": {
           "name": "personal:days",
-          "id": "personal:01K00000000000000000000052",
+          "id": "personal:01K00000000000000000000054",
           "engine": "sqlite",
           "rev": 1,
           "latest": 1,
@@ -3442,7 +4012,7 @@
     "earlier": {
       "query": {
         "name": "orders",
-        "id": "01K00000000000000000000053",
+        "id": "01K00000000000000000000055",
         "engine": "sqlite",
         "rev": 1,
         "latest": 2,
@@ -3501,7 +4071,7 @@
     },
     "diff": {
       "name": "orders",
-      "id": "01K00000000000000000000053",
+      "id": "01K00000000000000000000055",
       "engine": "sqlite",
       "a": 1,
       "b": 2,
@@ -3523,7 +4093,7 @@
     },
     "saved": {
       "name": "orders",
-      "id": "01K00000000000000000000053",
+      "id": "01K00000000000000000000055",
       "engine": "sqlite",
       "rev": 2,
       "latest": 2,
@@ -3576,7 +4146,7 @@
         "how": null,
         "idle_s": 480.0,
         "error": null,
-        "run_id": "01K00000000000000000000056",
+        "run_id": "01K00000000000000000000058",
         "batches": 1,
         "rows": 50,
         "batch": {
@@ -3634,7 +4204,7 @@
         "how": "done",
         "idle_s": 480.0,
         "error": null,
-        "run_id": "01K00000000000000000000056",
+        "run_id": "01K00000000000000000000058",
         "batches": 2,
         "rows": 60,
         "batch": {
@@ -3693,7 +4263,7 @@
           "message": "the SQL starts with DELETE: only a query (SELECT or WITH or VALUES ...) may run",
           "hint": "A fetch or a download runs one query, read-only: SELECT ... or WITH ... SELECT ..., with no PL/SQL, no sequence's NEXTVAL, and nothing that changes, sets or calls anything. Change data with the database's own tools."
         },
-        "run_id": "01K00000000000000000000057",
+        "run_id": "01K00000000000000000000059",
         "batches": 0,
         "rows": 0,
         "batch": null,
@@ -3722,7 +4292,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000058",
+          "id": "01K00000000000000000000060",
           "level": "tenant",
           "read_only": false
         },
@@ -3740,7 +4310,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000066",
+          "id": "01K00000000000000000000068",
           "level": "tenant",
           "read_only": false
         },
@@ -3758,7 +4328,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000061",
+          "id": "01K00000000000000000000063",
           "level": "tenant",
           "read_only": false
         },
@@ -3776,7 +4346,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000067",
+          "id": "personal:01K00000000000000000000069",
           "level": "personal",
           "read_only": true
         },
@@ -3791,10 +4361,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "Compare the engines",
-          "parent_id": "01K00000000000000000000061",
+          "parent_id": "01K00000000000000000000063",
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000063",
+          "id": "01K00000000000000000000065",
           "level": "tenant",
           "read_only": false
         },
@@ -3809,10 +4379,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "personal:Buy a gift",
-          "parent_id": "personal:01K00000000000000000000067",
+          "parent_id": "personal:01K00000000000000000000069",
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000068",
+          "id": "personal:01K00000000000000000000070",
           "level": "personal",
           "read_only": true
         },
@@ -3830,7 +4400,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "01K00000000000000000000060",
+          "id": "01K00000000000000000000062",
           "level": "tenant",
           "read_only": false
         },
@@ -3845,10 +4415,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "Compare the engines",
-          "parent_id": "01K00000000000000000000061",
+          "parent_id": "01K00000000000000000000063",
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "01K00000000000000000000062",
+          "id": "01K00000000000000000000064",
           "level": "tenant",
           "read_only": false
         }
@@ -3888,7 +4458,7 @@
     },
     "page": {
       "waiting": {
-        "id": "01K00000000000000000000058",
+        "id": "01K00000000000000000000060",
         "title": "Reply about <b>retention</b>",
         "status": "waiting",
         "due": "2026-12-01",
@@ -3914,7 +4484,7 @@
         "warnings": []
       },
       "repeats_and_is_done": {
-        "id": "01K00000000000000000000060",
+        "id": "01K00000000000000000000062",
         "title": "Patch the runtimes",
         "status": "done",
         "due": "2031-01-06",
@@ -3932,7 +4502,7 @@
         "subtasks": [],
         "previous": null,
         "next": {
-          "id": "01K00000000000000000000066",
+          "id": "01K00000000000000000000068",
           "title": "Patch the runtimes",
           "due": "2031-01-13",
           "status": "open"
@@ -3949,7 +4519,7 @@
         "warnings": []
       },
       "with_subtasks": {
-        "id": "01K00000000000000000000061",
+        "id": "01K00000000000000000000063",
         "title": "Compare the engines",
         "status": "open",
         "due": "2031-02-03",
@@ -3962,7 +4532,7 @@
         "part_of": null,
         "subtasks": [
           {
-            "id": "01K00000000000000000000062",
+            "id": "01K00000000000000000000064",
             "title": "Write the queries",
             "due": "2031-01-20",
             "status": "done",
@@ -3970,7 +4540,7 @@
             "repeats": null
           },
           {
-            "id": "01K00000000000000000000063",
+            "id": "01K00000000000000000000065",
             "title": "Run them",
             "due": null,
             "status": "open",
@@ -3990,7 +4560,7 @@
             "kind": null,
             "name": "sales",
             "status": "active",
-            "link_id": "01K00000000000000000000064",
+            "link_id": "01K00000000000000000000066",
             "written_by": "owner",
             "created_at": "2026-12-22T14:00:00.000+00:00"
           }
@@ -4006,7 +4576,7 @@
         "warnings": []
       },
       "subtask": {
-        "id": "01K00000000000000000000062",
+        "id": "01K00000000000000000000064",
         "title": "Write the queries",
         "status": "done",
         "due": "2031-01-20",
@@ -4017,7 +4587,7 @@
         "coming": [],
         "waiting_for": null,
         "part_of": {
-          "id": "01K00000000000000000000061",
+          "id": "01K00000000000000000000063",
           "title": "Compare the engines"
         },
         "subtasks": [],
@@ -4035,7 +4605,7 @@
         "warnings": []
       },
       "personal": {
-        "id": "personal:01K00000000000000000000067",
+        "id": "personal:01K00000000000000000000069",
         "title": "personal:Buy a gift",
         "status": "open",
         "due": "2031-12-20",
@@ -4048,7 +4618,7 @@
         "part_of": null,
         "subtasks": [
           {
-            "id": "personal:01K00000000000000000000068",
+            "id": "personal:01K00000000000000000000070",
             "title": "personal:Wrap it",
             "due": null,
             "status": "open",
@@ -4070,7 +4640,7 @@
         "warnings": []
       },
       "personal_subtask": {
-        "id": "personal:01K00000000000000000000068",
+        "id": "personal:01K00000000000000000000070",
         "title": "personal:Wrap it",
         "status": "open",
         "due": null,
@@ -4081,7 +4651,7 @@
         "coming": [],
         "waiting_for": null,
         "part_of": {
-          "id": "personal:01K00000000000000000000067",
+          "id": "personal:01K00000000000000000000069",
           "title": "personal:Buy a gift"
         },
         "subtasks": [],
@@ -4107,7 +4677,7 @@
       "dry_run": false,
       "tasks": [
         {
-          "id": "01K00000000000000000000058",
+          "id": "01K00000000000000000000060",
           "title": "Reply about <b>retention</b>",
           "was": "open",
           "status": "waiting",
@@ -4117,7 +4687,7 @@
           "subtasks_open": 0
         }
       ],
-      "undo": "01K00000000000000000000059",
+      "undo": "01K00000000000000000000061",
       "warnings": []
     },
     "dry": {
@@ -4128,7 +4698,7 @@
       "dry_run": true,
       "tasks": [
         {
-          "id": "01K00000000000000000000060",
+          "id": "01K00000000000000000000062",
           "title": "Patch the runtimes",
           "was": "open",
           "status": "done",
@@ -4138,7 +4708,7 @@
           "subtasks_open": 0
         },
         {
-          "id": "01K00000000000000000000062",
+          "id": "01K00000000000000000000064",
           "title": "Write the queries",
           "was": "done",
           "status": "done",
@@ -4158,21 +4728,21 @@
       "dry_run": false,
       "tasks": [
         {
-          "id": "01K00000000000000000000060",
+          "id": "01K00000000000000000000062",
           "title": "Patch the runtimes",
           "was": "open",
           "status": "done",
           "changes": true,
-          "next_id": "01K00000000000000000000066",
+          "next_id": "01K00000000000000000000068",
           "next_due": "2031-01-13",
           "subtasks_open": 0
         }
       ],
-      "undo": "01K00000000000000000000065",
+      "undo": "01K00000000000000000000067",
       "warnings": []
     },
     "renamed": {
-      "id": "01K00000000000000000000061",
+      "id": "01K00000000000000000000063",
       "title": "Compare both engines",
       "status": "open",
       "due": "2031-02-03",
@@ -4180,7 +4750,7 @@
       "repeats": null,
       "waiting_for": null,
       "changed": true,
-      "undo": "01K00000000000000000000069",
+      "undo": "01K00000000000000000000071",
       "warnings": []
     },
     "refused": {
@@ -4268,7 +4838,7 @@
         },
         {
           "day": "2026-12-11",
-          "id": "01K00000000000000000000070"
+          "id": "01K00000000000000000000072"
         },
         {
           "day": "2026-12-12",
@@ -4287,7 +4857,7 @@
       "warnings": []
     },
     "started": {
-      "id": "01K00000000000000000000071",
+      "id": "01K00000000000000000000073",
       "title": "Daily log 2026-12-14",
       "kind": "daily log",
       "version": 1,
@@ -4302,7 +4872,7 @@
     "offered": {
       "today": "2026-12-14",
       "day": "2026-12-14",
-      "id": "01K00000000000000000000071",
+      "id": "01K00000000000000000000073",
       "title": "Daily log 2026-12-14",
       "status": "active",
       "restore_by": null,
@@ -4328,7 +4898,7 @@
         },
         {
           "day": "2026-12-11",
-          "id": "01K00000000000000000000070"
+          "id": "01K00000000000000000000072"
         },
         {
           "day": "2026-12-12",
@@ -4340,13 +4910,13 @@
         },
         {
           "day": "2026-12-14",
-          "id": "01K00000000000000000000071"
+          "id": "01K00000000000000000000073"
         }
       ],
       "offer": {
-        "id": "01K00000000000000000000070",
+        "id": "01K00000000000000000000072",
         "day": "2026-12-11",
-        "of": "01K00000000000000000000070:2",
+        "of": "01K00000000000000000000072:2",
         "answered": false,
         "lines": [
           {
@@ -4376,7 +4946,7 @@
       "warnings": []
     },
     "carried": {
-      "id": "01K00000000000000000000071",
+      "id": "01K00000000000000000000073",
       "day": "2026-12-14",
       "from": "2026-12-11",
       "carried": 2,
@@ -4398,13 +4968,13 @@
       "dry_run": false,
       "version": 2,
       "edit": 2,
-      "undo": "01K00000000000000000000072",
+      "undo": "01K00000000000000000000074",
       "warnings": []
     },
     "answered": {
       "today": "2026-12-14",
       "day": "2026-12-14",
-      "id": "01K00000000000000000000071",
+      "id": "01K00000000000000000000073",
       "title": "Daily log 2026-12-14",
       "status": "active",
       "restore_by": null,
@@ -4430,7 +5000,7 @@
         },
         {
           "day": "2026-12-11",
-          "id": "01K00000000000000000000070"
+          "id": "01K00000000000000000000072"
         },
         {
           "day": "2026-12-12",
@@ -4442,13 +5012,13 @@
         },
         {
           "day": "2026-12-14",
-          "id": "01K00000000000000000000071"
+          "id": "01K00000000000000000000073"
         }
       ],
       "offer": {
-        "id": "01K00000000000000000000070",
+        "id": "01K00000000000000000000072",
         "day": "2026-12-11",
-        "of": "01K00000000000000000000070:2",
+        "of": "01K00000000000000000000072:2",
         "answered": true,
         "lines": [
           {
@@ -4464,7 +5034,7 @@
       "warnings": []
     },
     "merged": {
-      "id": "01K00000000000000000000071",
+      "id": "01K00000000000000000000073",
       "kept": true,
       "edit": 3,
       "draft": true,
@@ -4477,7 +5047,7 @@
     "earlier": {
       "today": "2026-12-14",
       "day": "2026-12-11",
-      "id": "01K00000000000000000000070",
+      "id": "01K00000000000000000000072",
       "title": "Daily log 2026-12-11",
       "status": "active",
       "restore_by": null,
@@ -4503,7 +5073,7 @@
         },
         {
           "day": "2026-12-11",
-          "id": "01K00000000000000000000070"
+          "id": "01K00000000000000000000072"
         },
         {
           "day": "2026-12-12",
@@ -4515,14 +5085,14 @@
         },
         {
           "day": "2026-12-14",
-          "id": "01K00000000000000000000071"
+          "id": "01K00000000000000000000073"
         }
       ],
       "offer": null,
       "warnings": []
     },
     "left": {
-      "id": "01K00000000000000000000071",
+      "id": "01K00000000000000000000073",
       "day": "2026-12-14",
       "from": "2026-12-11",
       "carried": 0,
@@ -4533,8 +5103,8 @@
     },
     "undone": {
       "undone": "docs.daily_carry",
-      "run_id": "01K00000000000000000000072",
-      "id": "01K00000000000000000000071",
+      "run_id": "01K00000000000000000000074",
+      "id": "01K00000000000000000000073",
       "removed": 1,
       "stay": 0,
       "version": 3,
@@ -4549,7 +5119,7 @@
       }
     },
     "log": {
-      "id": "01K00000000000000000000071",
+      "id": "01K00000000000000000000073",
       "title": "Daily log 2026-12-14",
       "kind": "daily log",
       "fields": {},
@@ -4588,7 +5158,7 @@
         "parent_id": null,
         "tags": [],
         "closed_at": null,
-        "id": "01K00000000000000000000058",
+        "id": "01K00000000000000000000060",
         "level": "tenant",
         "read_only": false
       }
@@ -4672,7 +5242,7 @@
       "word_count": 3,
       "changed_at": "2026-12-22T14:00:00.000+00:00",
       "edit": 1,
-      "undo": "01K00000000000000000000073",
+      "undo": "01K00000000000000000000075",
       "warnings": []
     },
     "personal": {
@@ -4698,7 +5268,7 @@
     "changed": true,
     "dry_run": false,
     "edit": 1,
-    "undo": "01K00000000000000000000073",
+    "undo": "01K00000000000000000000075",
     "warnings": [
       {
         "code": "WORD_SHORT",
@@ -4718,9 +5288,9 @@
       "x1"
     ],
     "setting": "promote_words",
-    "undone": "01K00000000000000000000073",
+    "undone": "01K00000000000000000000075",
     "edit": 2,
-    "undo": "01K00000000000000000000078",
+    "undo": "01K00000000000000000000080",
     "warnings": []
   },
   "words_refused": {
@@ -4745,7 +5315,7 @@
     "archived_at": null,
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000074",
+    "run_id": "01K00000000000000000000076",
     "warnings": []
   },
   "tenant_refused": {
@@ -4763,7 +5333,7 @@
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000077",
+    "run_id": "01K00000000000000000000079",
     "warnings": []
   },
   "archived_tasks": {
@@ -4783,7 +5353,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000075",
+          "id": "01K00000000000000000000077",
           "level": "tenant",
           "read_only": true
         },
@@ -4801,7 +5371,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000067",
+          "id": "personal:01K00000000000000000000069",
           "level": "personal",
           "read_only": true
         },
@@ -4816,10 +5386,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "Hand over the ledger",
-          "parent_id": "01K00000000000000000000075",
+          "parent_id": "01K00000000000000000000077",
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000076",
+          "id": "01K00000000000000000000078",
           "level": "tenant",
           "read_only": true
         },
@@ -4834,10 +5404,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "personal:Buy a gift",
-          "parent_id": "personal:01K00000000000000000000067",
+          "parent_id": "personal:01K00000000000000000000069",
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000068",
+          "id": "personal:01K00000000000000000000070",
           "level": "personal",
           "read_only": true
         }
@@ -4866,7 +5436,7 @@
       "warnings": []
     },
     "page": {
-      "id": "01K00000000000000000000075",
+      "id": "01K00000000000000000000077",
       "title": "Hand over the ledger",
       "status": "open",
       "due": "2026-12-01",
@@ -4883,7 +5453,7 @@
       "part_of": null,
       "subtasks": [
         {
-          "id": "01K00000000000000000000076",
+          "id": "01K00000000000000000000078",
           "title": "Write the letter",
           "due": null,
           "status": "open",
@@ -4914,7 +5484,7 @@
     "list": {
       "things": [
         {
-          "id": "01K00000000000000000000080",
+          "id": "01K00000000000000000000082",
           "type": "query",
           "kind": null,
           "name": "refunds",
@@ -4922,7 +5492,7 @@
           "updated_at": "2026-12-22T14:00:00.000+00:00"
         },
         {
-          "id": "01K00000000000000000000079",
+          "id": "01K00000000000000000000081",
           "type": "document",
           "kind": "design",
           "name": "Refunds at Contoso",
@@ -4961,12 +5531,12 @@
       "warnings": []
     },
     "count": {
-      "things": 7,
+      "things": 8,
       "warnings": []
     },
     "found": {
       "ended": true,
-      "run_id": "01K00000000000000000000081",
+      "run_id": "01K00000000000000000000083",
       "copied": 0,
       "made": [],
       "copies": [
@@ -5045,7 +5615,7 @@
               "findings": 6
             }
           ],
-          "id": "01K00000000000000000000079"
+          "id": "01K00000000000000000000081"
         }
       ],
       "errors": [],
@@ -5053,7 +5623,7 @@
     },
     "refused": {
       "ended": true,
-      "run_id": "01K00000000000000000000082",
+      "run_id": "01K00000000000000000000084",
       "copied": 0,
       "made": [],
       "copies": [],
@@ -5068,7 +5638,7 @@
     },
     "clean": {
       "ended": true,
-      "run_id": "01K00000000000000000000083",
+      "run_id": "01K00000000000000000000085",
       "copied": 0,
       "made": [],
       "copies": [
@@ -5092,7 +5662,7 @@
               "findings": 0
             }
           ],
-          "id": "01K00000000000000000000079"
+          "id": "01K00000000000000000000081"
         }
       ],
       "errors": [],
@@ -5100,12 +5670,12 @@
     },
     "copied": {
       "ended": true,
-      "run_id": "01K00000000000000000000084",
+      "run_id": "01K00000000000000000000086",
       "copied": 1,
       "made": [
         {
-          "id": "01K00000000000000000000079",
-          "copy": "personal:01K00000000000000000000085",
+          "id": "01K00000000000000000000081",
+          "copy": "personal:01K00000000000000000000087",
           "name": "Refunds"
         }
       ],
@@ -5116,11 +5686,11 @@
     "before": {
       "copies": [
         {
-          "id": "personal:01K00000000000000000000085",
+          "id": "personal:01K00000000000000000000087",
           "type": "document",
           "name": "personal:Refunds",
           "made_at": "2026-12-22T14:00:00.000+00:00",
-          "run_id": "01K00000000000000000000084"
+          "run_id": "01K00000000000000000000086"
         }
       ],
       "more": false,

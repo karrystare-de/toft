@@ -2,6 +2,7 @@
 // dry run says first, and is made in its operation's form.
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Started } from '../src/screens/search/form'
+import { heard, underWay, watched } from '../src/screens/storage/backups'
 import type { Backup } from '../src/screens/storage/shapes'
 import { formOf, REAL } from './answers'
 import { type Answers, close, focused, later, open, refused, type ShownPage, START } from './page'
@@ -87,7 +88,10 @@ describe('making a backup', () => {
   it('shows a dry run first, then takes the passphrase twice, and can be undone', async () => {
     const page = await open(AT, {
       ...listed(), ...call('backup.create', PLANS.create, PLANS.made),
-      [`POST ${LEVEL}/commands/backup.delete/start`]: ({ body }) => ((body as { confirmed?: string[] }).confirmed ? { problems: [], asks: [], started: 'X' } : { problems: [], asks: ['Gone for good.'], started: null }),
+      [`POST ${LEVEL}/commands/backup.delete/start`]: ({ body }) => {
+        const { confirmed = [] } = body as { confirmed?: string[] } // one of tier S2 asks twice
+        return confirmed.length === 2 ? { problems: [], asks: [], started: 'X' } : { problems: [], asks: ['Gone for good.', 'It asks twice.'].slice(0, confirmed.length + 1), started: null }
+      },
       [`${LEVEL}/started/X`]: { operation: 'backup.delete', ended: true, run_id: 'X', warnings: [], errors: [], status: 'success', report: {} },
     })
     await page.press('Alt+B')
@@ -109,7 +113,7 @@ describe('making a backup', () => {
     expect(page.shown + new XMLSerializer().serializeToString(document.body) + JSON.stringify([{ ...localStorage }, { ...sessionStorage }]) + location.href).not.toContain(PASSPHRASE)
     await page.press('Alt+Z')
     await later(1000)
-    expect(asked(page, 'backup.delete').at(-1)).toMatchObject({ params: { name: 'personal-2026-12-22T1400' }, confirmed: ['Gone for good.'] })
+    expect(asked(page, 'backup.delete').at(-1)).toMatchObject({ params: { name: 'personal-2026-12-22T1400' }, confirmed: ['Gone for good.', 'It asks twice.'] })
     expect(notice(page)).toContain('Undone.')
   })
   it('holds the form back until the dry run has said something, and shows why one failed', async () => {
@@ -285,5 +289,18 @@ describe('pruning', () => {
     await later(500)
     expect(page.the('.plan', '').textContent).toMatch(/It deletesnothing/)
     expect(page.all('.form-box .run-form')).toHaveLength(0)
+  })
+})
+
+describe('what is heard of a call that is watched over', () => {
+  const now = (ended: boolean) => ({ operation: 'backup.restore', ended, run_id: null, warnings: [] })
+  it('is of that call alone, and nothing once it ended', () => {
+    underWay.set('acme', { what: 'backup.restore', id: 'S2', now: now(false) })
+    heard('acme', 'S1', now(true)) // an earlier one's, late
+    expect(watched('acme', 'S2')).toEqual(now(false))
+    expect(watched('acme', 'S1')).toBeUndefined()
+    heard('acme', 'S2', now(true))
+    heard('acme', 'S2', now(false)) // asked before its end, and answered after it
+    expect(underWay.size).toBe(0)
   })
 })
