@@ -23,11 +23,13 @@ from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.shell import quoted
 from toft.core.sizes import human_size
+from toft.core.tenant import TenantContext
 from toft.dispatch import Outcome
 from toft.runtimes import locks
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
 from toft.runtimes.common import REMOVING
 from toft.runtimes.ensure import behind
+from toft.runtimes.handlers import CatalogLook
 from toft.runtimes.maintenance import GcRules, RuntimeUse
 from toft.runtimes.names import ARTIFACT_TYPE, STORE
 from toft.runtimes.select import expired
@@ -66,40 +68,18 @@ class Finding:
         return Issue(self.code, f"runtime {self.runtime}: {self.why}", self.fix)
 
 
-class Doctor(GcRules, RuntimeUse):
-    """Look over the runtimes and the package store, each problem with the command that fixes it.
+class Findings(GcRules):
+    """What is wrong with a runtime, as a call of it, a gc or a page meets it."""
 
-    Half-removed, expired, unused, broken or stale runtimes, packages no lock pins, and the
-    store's size; it changes nothing. With NAME, run the worker's doctor in that runtime."""
+    tenant: TenantContext
 
-    name = "runtimes.doctor"
-    params_cls = DoctorParams
-    safety_tier = "S0"
-    history_keys = ("name", "ok", "runtimes", "found")
-    tables = {"findings": {"runtime": str, "code": str, "why": str, "fix": str}}
-
-    def run(self, cat: RuntimeCatalog, p: DoctorParams) -> Outcome:
-        if p.name is not None:
-            return self.doctor_in(cat, p.name)
-        now = datetime.now(UTC)
-        found: list[Finding] = []
-        every = cat.all()
-        for row in every:
-            try:
-                found += self.findings(cat, row, now)
-            except HandlerError as exc:  # storage or artifacts could not say: kept, unjudged
-                why = f"could not be looked at: {exc.message}"
-                found.append(Finding(row.name, exc.code, why, exc.hint or ""))
-        size, store = self.store()
-        found += store
-        report: dict[str, Any] = {
-            "runtimes": len(every),
-            "findings": [asdict(f) for f in found],
-            "found": len(found),
-            "store_bytes": size,
-            "store_size": None if size is None else human_size(size),
-        }
-        return Outcome(report=report, warnings=tuple(f.issue() for f in found))
+    def looked_at(self, cat: RuntimeCatalog, row: RuntimeRow, now: datetime) -> list[Finding]:
+        """`findings`, and one that says why when it can't be told."""
+        try:
+            return self.findings(cat, row, now)
+        except HandlerError as exc:  # storage or artifacts could not say: kept, unjudged
+            why = f"could not be looked at: {exc.message}"
+            return [Finding(row.name, exc.code, why, exc.hint or "")]
 
     def findings(self, cat: RuntimeCatalog, row: RuntimeRow, now: datetime) -> list[Finding]:
         """What is wrong with runtime `row`: its first problem, as a call or gc meets it."""
@@ -153,6 +133,36 @@ class Doctor(GcRules, RuntimeUse):
             out.append(Finding(name, "RUNTIME_UNPINNED", *_unpinned(name, loose, status)))
         return out
 
+
+class Doctor(Findings, RuntimeUse):
+    """Look over the runtimes and the package store, each problem with the command that fixes it.
+
+    Half-removed, expired, unused, broken or stale runtimes, packages no lock pins, and the
+    store's size; it changes nothing. With NAME, run the worker's doctor in that runtime."""
+
+    name = "runtimes.doctor"
+    params_cls = DoctorParams
+    safety_tier = "S0"
+    history_keys = ("name", "ok", "runtimes", "found")
+    tables = {"findings": {"runtime": str, "code": str, "why": str, "fix": str}}
+
+    def run(self, cat: RuntimeCatalog, p: DoctorParams) -> Outcome:
+        if p.name is not None:
+            return self.doctor_in(cat, p.name)
+        now = datetime.now(UTC)
+        every = cat.all()
+        found = [finding for row in every for finding in self.looked_at(cat, row, now)]
+        size, store = self.store()
+        found += store
+        report: dict[str, Any] = {
+            "runtimes": len(every),
+            "findings": [asdict(f) for f in found],
+            "found": len(found),
+            "store_bytes": size,
+            "store_size": None if size is None else human_size(size),
+        }
+        return Outcome(report=report, warnings=tuple(f.issue() for f in found))
+
     def store(self) -> tuple[int | None, list[Finding]]:
         """The package store's size (None: no runtime was ever made), and a finding when it
         is past STORE_LARGE_BYTES."""
@@ -187,4 +197,29 @@ def _unpinned(name: str, loose: list[str], status: Mapping[str, Any]) -> tuple[s
     return why, f"Pin {it} at the version installed now: {install} {said}"
 
 
-HANDLERS = (Doctor,)
+class Overview(Findings, CatalogLook):
+    """Every runtime with what is wrong with it, for the console's list: what `runtimes.list` and
+    `runtimes.doctor` say, but for the sizes, which are slow to count."""
+
+    name = "runtimes.overview"
+    hidden = True
+    recorded = False
+
+    def run(self, cat: RuntimeCatalog | None, p: Params) -> dict[str, Any]:
+        now = datetime.now(UTC)
+        every = [] if cat is None else cat.all()
+        return {
+            "runtimes": [
+                {
+                    **row.to_dict(),
+                    "owner": self.owner(row),
+                    "is_default": row.name == self.config.default,
+                    "findings": [asdict(f) for f in self.looked_at(cat, row, now)],
+                }
+                for row in every
+                if cat is not None
+            ]
+        }
+
+
+HANDLERS = (Doctor, Overview)

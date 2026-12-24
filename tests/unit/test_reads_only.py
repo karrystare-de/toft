@@ -102,6 +102,8 @@ CASES: dict[str, dict[str, Any] | str] = {
         "operation": "db.fetch_one",
         "params": {"profile": "app", "sql": "SELECT 1"},
     },
+    "runtimes.overview": {},
+    "runtimes.show": "one there is, and none, in tests/unit/runtimes/test_overview.py",
     "sessions.list": {},
     "sessions.waiting_jobs": {},
     "sessions.running_job": "a child of runs.show and runs.log",

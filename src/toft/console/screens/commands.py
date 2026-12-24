@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from toft import modules
+from toft.console.levels import CANCELLED
 from toft.console.screens.base import Action, Asked, Place, Report, Route
 from toft.console.screens.fields import (
     error_said,
@@ -321,7 +322,7 @@ def started(asked: Asked) -> Report:
     said["run_id"] = call.run_id
     if call.failure is not None:
         said |= {
-            "status": Status.FAILED,
+            "status": "cancelled" if call.failure.code == CANCELLED else Status.FAILED,
             "report": {},
             "cut": {},
             "errors": [error_said(call.failure, ())],

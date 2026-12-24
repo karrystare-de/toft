@@ -20,6 +20,9 @@ run").
   dropped the front, the first `Scrubber.reach` characters held (and the rest of any
   replacement they fall in) are dropped as well: a secret the drop cut through can't be
   recognised there, and so no part of one is kept.
+- **Followed while it runs** (`followed`, `running`): another session of the same process, as each
+  of the console's pages has one, reads what was written so far (`Capture.live`), as it reads a
+  running job's.
 - **Code that is not toft's** (a kit of the toolkit, run in main) writes what it likes, also to
   `sys.stdout`, where the caller's `--json` document goes. While `scrubbed` runs it, all it
   writes goes to stderr alone, and so to the call's log, scrubbed of its secrets before it
@@ -71,6 +74,8 @@ class Capture:
         self._held = 0  # characters in _parts
         self._written = 0  # bytes written in all
         self._trimmed = False  # memory dropped the front of the log
+        self._dropped = 0  # characters of it
+        self._live: _Live | None = None  # for who follows the log while the call runs
         self._margin = MARGIN  # beyond `limit`, what memory holds: at least `Scrubber.reach`
         # a finalizer the collector runs inside `write` may write to stderr itself
         self._lock = threading.RLock()
@@ -118,7 +123,9 @@ class Capture:
         """Keep the last `limit` and margin characters. The parts are taken out first: a
         finalizer writing meanwhile appends to a list no join is reading."""
         parts, self._parts = self._parts, []
-        keep = "".join(parts)[-(self.limit + self._margin) :]
+        whole = "".join(parts)
+        keep = whole[-(self.limit + self._margin) :]
+        self._dropped += len(whole) - len(keep)
         self._parts = [keep, *self._parts]
         self._held = sum(map(len, self._parts))
         self._trimmed = True
@@ -145,6 +152,73 @@ class Capture:
         kept = data.decode("utf-8", "ignore")
         cut = max(written - len(_encoded(kept)), 0) if trimmed else 0
         return RunLog(kept, written, cut)
+
+    def live(self) -> tuple[int, bytes]:
+        """The end of what the call wrote so far, for one that follows it while it runs, and where
+        that begins: scrubbed as a job's log is (`StreamScrubber`), so what was given stays as it
+        is. A line shows once it has its end."""
+        with self._lock:
+            text = "".join(self._parts)
+            if self._live is None:
+                self._live = _Live(lambda: self._secrets)
+            return self._live.after(text, self._dropped, self.limit)
+
+
+class _Live:
+    """What was scrubbed of a call's log for those that follow it: at most twice the limit."""
+
+    def __init__(self, secrets: Callable[[], Iterable[str]]) -> None:
+        self._secrets = secrets
+        self._stream = StreamScrubber(secrets)
+        self._fed = 0  # characters of the log that the stream had
+        self._start = 0
+        self._data = b""
+
+    def after(self, text: str, dropped: int, limit: int) -> tuple[int, bytes]:
+        """The same once it had `text` too: what memory holds of the log, whose first `dropped`
+        characters it no longer does."""
+        if self._fed < dropped:  # more was written since than memory holds: begin again there
+            at = _clean_start(text, Scrubber(self._secrets()))
+            self._start += len(self._data) + max(1, dropped + at - self._fed)
+            self._data, self._stream = b"", StreamScrubber(self._secrets)
+            self._fed = dropped + at
+        new, self._fed = text[self._fed - dropped :], dropped + len(text)
+        self._data += _encoded(self._stream.feed(new) + self._stream.idle())
+        if len(self._data) > 2 * limit:
+            at = self._data.find(b"\n", len(self._data) - limit) + 1 or len(self._data) - limit
+            self._start, self._data = self._start + at, self._data[at:]
+        return self._start, self._data
+
+
+def _clean_start(text: str, scrubber: Scrubber) -> int:
+    """Where to go on in a text whose front was cut off: at a line's start, past what could hold a
+    piece of a secret, and in none."""
+    line = text.find("\n", scrubber.reach) + 1
+    at = line or min(scrubber.reach, len(text))
+    return next((end for start, end in scrubber.spans(text) if start < at < end), at)
+
+
+# -- the logs of now -----------------------------------------------------------------------------
+
+_LOGS: dict[str, Capture] = {}  # by the run that keeps it, while this process runs its call
+
+
+@contextmanager
+def followed(run_id: str, capture: Capture) -> Iterator[None]:
+    """While the block runs run `run_id`, any session of this process may follow its log."""
+    if not capture.keeps_log:
+        yield
+        return
+    _LOGS[run_id] = capture
+    try:
+        yield
+    finally:
+        del _LOGS[run_id]
+
+
+def running(run_id: str) -> Capture | None:
+    """The log of a run whose call this process makes now; None for any other."""
+    return _LOGS.get(run_id)
 
 
 def _encoded(text: str) -> bytes:

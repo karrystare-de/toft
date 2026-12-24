@@ -41,6 +41,7 @@ from toft.dispatch import OperationInfo
 from toft.session import Session
 
 STOPPING = "CONSOLE_STOPPING"
+CANCELLED = "CALL_CANCELLED"
 APART = 6  # readers at once, of all levels: each is a thread, and reads as fast as it can
 APART_OF_ONE = 4  # of one level: the others have a turn left
 
@@ -51,6 +52,15 @@ def stopping() -> HandlerError:
         STOPPING,
         "the console is stopping, so this was not done",
         "Start it again with toft console (or run.bat, run.sh), then do it again.",
+    )
+
+
+def cancelled() -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        CANCELLED,
+        "the call was cancelled while it ran",
+        "Start it again if it is still needed. What it had written stays in its run's log.",
     )
 
 
@@ -185,6 +195,8 @@ class Worker[S: Calls]:
                 if self._stopping:
                     raise stopping()
                 answer = work(self._opened())
+            except KeyboardInterrupt:  # `runs.cancel` stopped the program it waited for
+                future.set_exception(cancelled())
             except Exception as exc:  # a boundary: the request that asked gets it
                 future.set_exception(exc)
             else:

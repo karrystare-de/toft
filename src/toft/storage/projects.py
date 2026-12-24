@@ -25,7 +25,7 @@ import subprocess
 import sys
 import tomllib
 from collections import deque
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any
@@ -75,6 +75,7 @@ FIRST_COMMIT_SETTINGS = (
 )  # fmt: skip
 FIRST_COMMIT = "New project from toft's template"
 FIRST_OF_SOURCE = "First commit"  # of a project made of given files: nothing says whose
+STOPS_WITHIN_S = 5  # a program that was asked to end, before it is made to
 GIT_TIMEOUT = 60
 COMMAND_MAX = 20_000  # characters of names in one command line: Windows takes 32,767 in all
 # what `storage.git` adds to the clean variables, so push and pull use the owner's own SSH
@@ -417,6 +418,9 @@ def spawn(
     hide: Sequence[str] = (),
     tail: deque[str] | None = None,
     stdout: IO[bytes] | None = None,
+    waits_for: Callable[
+        [Callable[[], None]], contextlib.AbstractContextManager[None]
+    ] = contextlib.nullcontext,
 ) -> int:
     """Run `argv` (a list, never a shell string) in `cwd` with exactly `env`, and give its
     exit code. Its output, stdout and stderr together, is copied to toft's stderr line by
@@ -425,7 +429,8 @@ def spawn(
     through core's `Scrubber` first: every text in `hide` (in its encoded forms too) and
     whatever looks like a secret is replaced. `tail` keeps the last lines shown, for an
     error to quote; with `stdout` (a file), the program's stdout goes there instead, as data
-    for toft to read, and only its stderr is shown."""
+    for toft to read, and only its stderr is shown. `waits_for`: told how to end the program
+    while it runs (`HandlerContext.waits_for`)."""
     try:
         process = subprocess.Popen(
             list(argv),
@@ -442,7 +447,7 @@ def spawn(
         hint = "Check that it is still installed, then retry."
         raise not_installed(Path(argv[0]).stem, hint) from None
     scrubber = Scrubber(hide)
-    with process:
+    with waits_for(lambda: _ended(process)), process:
         shown = process.stdout if stdout is None else process.stderr
         assert shown is not None
         try:
@@ -455,6 +460,16 @@ def spawn(
             process.kill()
             raise
         return process.wait()
+
+
+def _ended(process: subprocess.Popen[str]) -> None:
+    """End a program that still runs: asked first, as uv passes that on to the command it runs
+    (Windows has no asking: there the command ends with uv)."""
+    process.terminate()
+    try:
+        process.wait(STOPS_WITHIN_S)
+    except subprocess.TimeoutExpired:
+        process.kill()
 
 
 def spawn_hiding(
@@ -473,7 +488,9 @@ def spawn_hiding(
     hide = (*uv.network_secrets(env), *secrets)
     for text in hide:
         context.mark_secret(text)
-    return spawn(argv, cwd=cwd, env=env, hide=hide, tail=tail, stdout=stdout)
+    return spawn(
+        argv, cwd=cwd, env=env, hide=hide, tail=tail, stdout=stdout, waits_for=context.waits_for
+    )
 
 
 def git_variables(tenant: TenantContext, row: ScopeRow, root: Path) -> dict[str, str]:

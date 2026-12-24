@@ -54,6 +54,7 @@ const summary = computed(() => {
 })
 
 const asking = ref(false)
+const cancelling = computed(() => (run.value?.job ? 'Cancel job' : 'Cancel run'))
 async function cancel(): Promise<void> {
   asking.value = false
   const operation = run.value?.operation
@@ -113,7 +114,7 @@ async function copy(): Promise<void> {
           <span v-if="run.about" class="muted">{{ visible(run.about) }}</span>
           <StatusPill :status="run.status" />
         </div>
-        <KeyButton v-if="running && run.job" keys="Alt+C" look="danger" @press="asking = true">Cancel job</KeyButton>
+        <KeyButton v-if="running && run.can_cancel" keys="Alt+C" look="danger" @press="asking = true">{{ cancelling }}</KeyButton>
         <KeyButton keys="Alt+R" look="main" :unavailable="cannotRerun" @press="rerun(runId)">Re-run</KeyButton>
         <KeyButton keys="Alt+P" :unavailable="never ?? archived" @press="saving = true">Save as preset</KeyButton>
         <KeyButton keys="Alt+G" :unavailable="never ?? (copying ? 'It is being copied' : null)" @press="copy">Copy as command</KeyButton>
@@ -124,10 +125,10 @@ async function copy(): Promise<void> {
         @saved="saved" @cancel="saving = false"
       />
       <ConfirmBox
-        v-if="asking && running" danger :title="`Cancel ${visible(run.operation)}?`" keep="Keep running" act="Cancel job"
+        v-if="asking && running" danger :title="`Cancel ${visible(run.operation)}?`" keep="Keep running" :act="cancelling"
         @keep="asking = false" @act="cancel"
       >
-        <span>Its worker is told to stop, then ended, and the run is recorded as cancelled. What it wrote before stays.</span>
+        <span>{{ run.job ? 'Its worker' : 'The program it waits for' }} is told to stop, then ended, and the run is recorded as cancelled. What it wrote before stays.</span>
       </ConfirmBox>
       <div class="cards">
         <section class="card" aria-label="Summary">
@@ -158,6 +159,7 @@ async function copy(): Promise<void> {
           <p v-if="running">
             Running for {{ visible(run.duration ?? '') }}.
             <template v-if="run.job">The result arrives when the job ends; follow the log below.</template>
+            <template v-else-if="run.can_cancel">It waits for a program: follow the log below.</template>
             <template v-else>It runs in main: stop it where it was started (Ctrl-C, or the notebook's stop button).</template>
           </p>
           <template v-if="running && run.progress">

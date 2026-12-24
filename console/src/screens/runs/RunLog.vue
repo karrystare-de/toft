@@ -22,6 +22,8 @@ const last = shallowRef<Log | null>(null) // the newest answer, for all but its 
 const follow = ref(true)
 const size = computed(() => last.value?.size ?? 0)
 const live = computed(() => !!last.value?.live)
+/** Where what can still be read begins: a call in main keeps the end of a long log only. */
+const first = computed(() => last.value?.first ?? 0)
 /** Whether the page holds the log's end; it does not once a reader went far back. */
 const atEnd = computed(() => endsAt(held.value) >= size.value)
 
@@ -81,7 +83,7 @@ watch(held, () => { copied.value = false })
 
 const said = computed(() => {
   if (!last.value) return ''
-  if (live.value) return follow.value ? 'live: new lines show as the job writes them' : 'paused: the job goes on'
+  if (live.value) return follow.value ? 'live: new lines show as they are written' : 'paused: the run goes on'
   return held.value.length ? visible(last.value.note ?? '') : '' // without a log, it shows below
 })
 </script>
@@ -94,7 +96,7 @@ const said = computed(() => {
       <KeyButton v-if="running" keys="F" small :on="follow" @press="follow = !follow">
         <span class="dot" :class="{ on: follow }" />{{ follow ? 'Following' : 'Follow' }}
       </KeyButton>
-      <KeyButton v-if="startsAt(held) > 0" keys="Alt+E" small @press="goBack">Earlier</KeyButton>
+      <KeyButton v-if="startsAt(held) > first" keys="Alt+E" small @press="goBack">Earlier</KeyButton>
       <KeyButton v-if="!atEnd && !follow" keys="Alt+N" small @press="newest">Newest</KeyButton>
       <KeyButton keys="Alt+Y" small :unavailable="held.length ? null : 'There is nothing to copy'" @press="copy">
         {{ copied ? 'Copied' : 'Copy' }}
@@ -102,7 +104,8 @@ const said = computed(() => {
     </div>
     <ErrorBox v-if="earlierFailed" :issue="earlierFailed" />
     <div ref="box" class="log" role="log" aria-live="off" aria-label="Run log" tabindex="0">
-      <div v-if="startsAt(held) > 0" class="log-note">There is more before this.</div>
+      <div v-if="startsAt(held) > first" class="log-note">There is more before this.</div>
+      <div v-else-if="startsAt(held) > 0" class="log-note">What it wrote before this is no longer held.</div>
       <pre v-for="part in held" :key="part.start" v-memo="[part.text]">{{ visible(part.text) }}</pre>
       <div v-if="last && !held.length" class="log-note">
         {{ visible(last.note ?? 'It wrote nothing yet.') }}

@@ -24,6 +24,7 @@ from toft.dispatch import (
     Handler,
     Outcome,
     Request,
+    programs,
     refuse_unless_caller,
     refuse_unless_sessions_module,
 )
@@ -125,6 +126,8 @@ class Show(Read):
             "opened_by": row.opened_by,
             "notebook": row.notebook,
             "job": job is not None,  # a running job: runs.cancel stops it, runs.log follows it
+            # so is a call of this process that waits for a program
+            "can_cancel": job is not None or programs.waiting(row.id),
             "started_at": row.started_at,
             "finished_at": row.finished_at,
             "duration": duration(row, status),
@@ -259,8 +262,9 @@ class Cancel(_TellsEnds):
 
     From any session or a terminal. Its worker is told to stop, so the call is interrupted;
     after 5 s it is ended with what it started, and the run is recorded cancelled. Nothing it
-    would have written is applied. A run that is no running job (it ended, or is a cursor)
-    is NOT_A_RUNNING_JOB."""
+    would have written is applied. The console's call that waits for a program in main (a
+    project's tests, a debug run) is cancelled from any of its pages: the program is ended. A run
+    that is no running job (it ended, or is a cursor) is NOT_A_RUNNING_JOB."""
 
     name = "runs.cancel"
     asks_first = (
@@ -281,6 +285,16 @@ class Cancel(_TellsEnds):
             raise find(None, p.run_id)  # RUN_NOT_FOUND
         with cat:
             row = find(cat, p.run_id)
+        if programs.cancel(row.id):  # its own thread records its end
+            return Outcome(
+                report={
+                    "run_id": row.id,
+                    "operation": row.operation,
+                    "status": "cancelled",
+                    "ticket_id": None,
+                    "stopped": True,
+                }
+            )
         stopped = self.context.dispatch("sessions.cancel_job", check=False, run_id=row.id)
         if not stopped.ok:
             raise _not_cancelled(row, stopped.errors[0])

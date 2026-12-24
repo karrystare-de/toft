@@ -108,6 +108,7 @@ from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.redact import Scrubber, redact
 from toft.core.scoped_paths import OutsidePlacement, ScopedPath
 from toft.core.tenant import tenant_required, toft_home
+from toft.dispatch import programs
 from toft.dispatch.calls import own_temp
 from toft.dispatch.channel import doctor_hint
 from toft.dispatch.connectors import (
@@ -153,7 +154,7 @@ from toft.dispatch.handler import (
 from toft.dispatch.handoff import HandedBy, HandOff, handed_on, refuse_hand_off, refuse_target
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
 from toft.dispatch.planner import Ending, Planner, call_of
-from toft.dispatch.runlog import Capture, RunLog, capturing
+from toft.dispatch.runlog import Capture, RunLog, capturing, followed
 from toft.dispatch.scrubbing import scrubbed_json, scrubbed_params, scrubbed_result
 from toft.dispatch.values import answered_path
 from toft.dispatch.wire import to_json
@@ -797,8 +798,9 @@ class Dispatcher:
             handed_by=handed_by.run_id if handed_by is not None else None,
         )
         note = self._record("started", lambda: self._store.started(start))
+        shown = followed(run_id, call) if frame.owns_log else contextlib.nullcontext()
         try:
-            with self._in(cls.module, frame), _caught(frame):
+            with shown, self._in(cls.module, frame), _caught(frame):
                 result = self._outcome(cls, request, handed_by, at_once)
             if handed_by is not None and handed_by.capture is not None:
                 handed_by.capture.add_secrets(call.secrets)
@@ -950,6 +952,18 @@ class Dispatcher:
         for call in self._calls_of(context.module) if frame is None else (frame,):
             if call.capture is not None and value:
                 call.capture.add_secrets((value,))
+
+    def waits_for(
+        self, context: HandlerContext, stop: Callable[[], None]
+    ) -> AbstractContextManager[None]:
+        """What `HandlerContext.waits_for` calls: the call's outermost recorded run is the one
+        that can be cancelled. A call that is not recorded has none to name."""
+        if not self._gave(context):
+            raise _not_a_handler_context(context.module)
+        frame = self._frame.get()
+        if frame is None or not frame.recorded:
+            return contextlib.nullcontext()
+        return programs.waits_for(frame.recorded[0], stop)
 
     def mark_open(self, context: HandlerContext, values: Iterable[Any]) -> None:
         """What `HandlerContext.mark_open` calls, for the call `context` acts in; nothing on a

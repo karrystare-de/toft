@@ -114,6 +114,16 @@ def _merged(features: list[str], more: tuple[str, ...]) -> list[str]:
     return [feature_text(p, x) for p, x in sorted(held.items())]
 
 
+@dataclass(frozen=True)
+class _Definition:
+    """Stands in for the path of a runtime's runtime.toml."""
+
+    text: str
+
+    def read_text(self) -> str:
+        return self.text
+
+
 def fake_storage(state: FakeStorage) -> ModuleSpec:
     """A `storage` module with the operations the runtimes module calls, taking the real
     params classes, so a call that real storage would refuse is refused here too."""
@@ -145,6 +155,15 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
                 raise no_scope(p.scope)
             size = {"bytes": state.sizes.get(p.scope, 0)} if p.size else {}
             return {"name": p.scope, "kind": state.scopes[p.scope], **size}
+
+    class ReadPath(_Fake):
+        name = "storage.read_path"
+        params_cls = real.ReadPathParams
+        safety_tier = "S0"
+
+        def run(self, p):
+            state.runtime(p.scope)
+            return Outcome(value=_Definition(f'toft_version = "0.1.0"  # {p.scope}/{p.relative}\n'))
 
     class Create(_Fake):
         name = "storage.create"
@@ -369,7 +388,17 @@ def fake_storage(state: FakeStorage) -> ModuleSpec:
                 del state.wheels[item["wheel"]]
             return {**report, "removed": len(gone)}
 
-    handlers = (Show, Create, EnvAdd, EnvRemove, EnvStatus, EnvSync, EnvReset, EnvDownload)
+    handlers = (
+        Show,
+        ReadPath,
+        Create,
+        EnvAdd,
+        EnvRemove,
+        EnvStatus,
+        EnvSync,
+        EnvReset,
+        EnvDownload,
+    )
     handlers += (EnvDoctor, EnvTest, Trash, EnvGcStore)
     return ModuleSpec("storage", StorageConfig, handlers)
 
