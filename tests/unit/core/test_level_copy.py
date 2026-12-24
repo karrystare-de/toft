@@ -19,7 +19,7 @@ from urllib.parse import unquote
 
 import pytest
 
-from toft.core import level_copy
+from toft.core import catalog, level_copy
 from toft.core.catalog import Catalog
 from toft.core.errors import HandlerError
 from toft.core.level_copy import (
@@ -619,7 +619,8 @@ def test_a_listing_that_is_none_is_refused(line):
 # -- catalogs ------------------------------------------------------------------------------------
 
 
-def test_a_catalog_is_copied_while_it_is_open_and_written(tmp_path):
+def test_a_catalog_is_copied_while_it_is_open_and_written(tmp_path, monkeypatch):
+    monkeypatch.setattr(catalog, "BUSY_TIMEOUT_MS", 200)  # its writer never lets go: not 5 s
     (tmp_path / "copy").mkdir()
     with Notes(tmp_path / "catalogs/notes.sqlite") as notes:
         notes.execute("INSERT INTO notes (text) VALUES (?)", ("kept",))

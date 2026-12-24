@@ -13,7 +13,7 @@ from contextlib import closing
 import pytest
 
 from toft.contracts import Status
-from toft.core import level_backup, level_copy, locks
+from toft.core import catalog, level_backup, level_copy, locks
 from toft.core.tenant import toft_home
 from toft.runs.catalog import RunCatalog
 from toft.testing import add_profile
@@ -109,8 +109,9 @@ def test_what_is_made_again_is_skipped_and_each_runtime_toml_kept(filled):
     assert not [name for name, data in held.items() if data in skipped]
 
 
-def test_a_catalog_is_copied_while_another_connection_writes_it(filled):
+def test_a_catalog_is_copied_while_another_connection_writes_it(filled, monkeypatch):
     """What is in its -wal file only is in the copy; a write that is not committed is not."""
+    monkeypatch.setattr(catalog, "BUSY_TIMEOUT_MS", 200)  # its writer never lets go: not 5 s
     with closing(sqlite3.connect(level() / "catalogs/lookups.sqlite")) as con:
         con.execute("UPDATE lookups SET description = 'committed'")
         con.commit()
