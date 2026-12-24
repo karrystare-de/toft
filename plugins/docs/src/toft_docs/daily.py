@@ -10,7 +10,8 @@ owner's to change, as any document's are. What each does to its day:
   deleted one, restored after that, is a document like any other;
 - deleted for good, here or by another program: its day has no log, and can have one again.
 
-A copy of it at another level is a document there and no day's log: each level keeps its own.
+A copy of it at another level is a document there: each level keeps its own logs. Only a copy of
+today's, under its title, is taken as today's there, as one made by hand is (below).
 
 **Only today's log is made, and only when it is asked for** (`docs.daily`): looking at a day
 (`docs.daily_show`, `docs.daily_days`) makes nothing. A log whose making stopped halfway, or a
