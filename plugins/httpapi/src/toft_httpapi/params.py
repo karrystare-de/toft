@@ -9,7 +9,7 @@ from typing import Any, Literal
 from toft.core.params import Params
 from toft.dispatch.downloads import DownloadInto
 from toft.dispatch.files import FileFormat, JsonOptions, ReadOptions
-from toft_httpapi.configs import Paginate
+from toft.dispatch.paging import Paginate
 
 PROFILE = {
     "help": "The profile: one on the http platform.",

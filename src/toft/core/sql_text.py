@@ -17,6 +17,9 @@ comment that never ends; a bind with no plain name (`?`, `:1`, `:"Region"`, `%s`
 other `%` (`has_stray_percent`), since psycopg then reads each one as a bind's start, in strings
 and comments too.
 
+`match_binds` holds a call's binds against the ones its SQL declares, and `refuse_other_platform`
+a saved query's platform against its profile's: before a server is asked anything.
+
 Light: no driver. A message never holds the text's own words.
 """
 
@@ -24,9 +27,9 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import redact
@@ -37,6 +40,7 @@ SQLITE = "sqlite"
 SQL_UNREADABLE = "SQL_UNREADABLE"
 
 BIND_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+_NAMED = 10  # binds a message names at most, of those missing and of those it does not know
 # psycopg reads each % of a query with binds: %% is one %, %(name)s (or b, t) a bind (a name
 # longer than a bind's is none, so a text of many "%(" is not searched to its end each time),
 # %s one with no name, and any other an error
@@ -177,6 +181,69 @@ def bind_label(name: object, place: int) -> str:
     may have typed a value in."""
     plain = isinstance(name, str) and BIND_NAME.fullmatch(name) and redact(name) == name
     return f"bind `{name}`" if plain else f"bind {place}"
+
+
+def match_binds(
+    declared: Iterable[str], given: Mapping[str, Any], *, platform: str, of: str
+) -> dict[str, Any]:
+    """The given values under the names the SQL of `of` declares them by (Oracle takes a name in
+    any case). BIND_MISMATCH when they are not exactly the declared ones: it names binds, never a
+    value, and a given name that is no bind's, which may be a value typed in its place, by its
+    place."""
+    names = {bind_key(name, platform): name for name in declared}
+    values: dict[str, Any] = {}
+    wrong: list[str] = []
+    for place, (given_name, value) in enumerate(given.items(), start=1):
+        name = names.get(bind_key(given_name, platform)) if isinstance(given_name, str) else None
+        if name is None:
+            wrong.append(f"{bind_label(given_name, place)} is not in its SQL")
+        elif name in values:
+            wrong.append(f"{bind_label(given_name, place)} is given twice")
+        else:
+            values[name] = value
+    missing = [f"`{name}`" for name in names.values() if name not in values]
+    if not missing and not wrong:
+        return values
+    what = [*_first(wrong)]
+    if missing:
+        what.append(f"no value is given for {', '.join(_first(missing))}")
+    raise HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "BIND_MISMATCH",
+        f"the binds of {of} do not match its SQL: {'; '.join(what)}",
+        _match_hint(list(names.values()), platform, unknown=bool(wrong)),
+    )
+
+
+def _first(texts: list[str]) -> list[str]:
+    more = len(texts) - _NAMED
+    return texts if more <= 0 else [*texts[:_NAMED], f"and {more} more"]
+
+
+def _match_hint(names: list[str], platform: str, *, unknown: bool) -> str:
+    if names:
+        listed = ", ".join(_first([f"`{name}`" for name in names]))
+        case = ", in any case" if platform == ORACLE else ""
+        hint = f"Give a value for each bind and no other: its SQL declares {listed}{case}."
+    else:
+        hint = "Leave binds out: its SQL declares none."
+    if unknown and platform == POSTGRES:
+        hint += " On PostgreSQL a bind is written %(name)s: `:name` is none."
+    return hint
+
+
+def refuse_other_platform(query: str, engine: str, profile: str, platform: str) -> None:
+    """ENGINE_MISMATCH: SQL written for one platform, sent to another, gives its driver's errors
+    at best."""
+    if platform != engine:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "ENGINE_MISMATCH",
+            f"the query `{query}` is written for {engine}, and the profile `{profile}` is on "
+            f"{platform}",
+            f"Run it with a profile on {engine} (toft vault list), or save its text for "
+            f"{platform} under another name.",
+        )
 
 
 def _marked_names(sql: str, platform: str) -> list[str]:

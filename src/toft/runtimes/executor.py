@@ -17,8 +17,10 @@ One call, in order:
    is followed to main's `sys.stderr` (in a notebook, the cell's output) and kept as the
    call's run log: the worker process, seen from main, is `toft.runtimes.process.Worker`;
 5. the job's end, taken once (`sessions.job_ended`), then the effects the worker asked for,
-   applied in main (`apply_result`); an end another took (`toft runs cancel`) applies
-   nothing (JOB_CANCELLED);
+   applied in main (`apply_result`), each kept as it is; an end another took (`toft runs
+   cancel`) applies nothing (JOB_CANCELLED). Once the Dispatcher has told of the call's end
+   (`RuntimeCall.after_end`), the job is done with and its temp scope goes: until then a main
+   that is killed leaves both to the next session (`jobs.py`);
 6. the call's value, read from its file in the temp scope (memory-mapped): the value holds
    the scope until it is released (`TempScopes`).
 
@@ -99,12 +101,13 @@ import logging
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, cast
 
-from toft.contracts import BatchRequest, Issue, RuntimeResult, Status, Ticket
+from toft.contracts import BatchRequest, ExecutionResult, Issue, RuntimeResult, Status, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import unbroken
 from toft.dispatch import (
     HISTORY_TEXT_MAX,
     HandlerContext,
@@ -116,10 +119,19 @@ from toft.dispatch import (
     cursor_not_found,
 )
 from toft.dispatch import channel as worker_channel
-from toft.dispatch.calls import Temp, TempScopes, logged, plan_call, ticket_for, with_issue
+from toft.dispatch.apply import Progress
+from toft.dispatch.calls import (
+    Temp,
+    TempScopes,
+    keep_progress,
+    logged,
+    plan_call,
+    ticket_for,
+    with_issue,
+)
 from toft.dispatch.channel import doctor_hint
 from toft.dispatch.dispatcher import unexpected_error
-from toft.dispatch.jobs import grants_for, open_log
+from toft.dispatch.jobs import STOP_WAIT_S, ask_to_stop, grants_for, open_log
 from toft.runtimes import jobs, process
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.ensure import Ready, ensure_runtime
@@ -171,13 +183,18 @@ class RuntimeExecutor:
         self._temps.drain()
         temp = self._temps.make(call)
         try:
-            outcome = self._run(call, temp)
-        except HandlerError as exc:  # failed: still report a temp scope left behind
-            outcome = Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
+            try:
+                outcome = self._run(call, temp)
+            except HandlerError as exc:  # failed: still report a temp scope left behind
+                outcome = Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
+            keep_progress(call, temp)
         except BaseException:  # Ctrl-C or a bug: a temp scope left behind is logged
-            logged(self._temps.let_go(temp))
+            keep_progress(call, temp)
+            if not call.after_end:
+                logged(self._temps.let_go(temp))
             raise
-        if outcome.cursor is not None:  # an open cursor keeps its temp scope
+        # an open cursor keeps its temp scope, and a job until its end was told
+        if outcome.cursor is not None or call.after_end:
             return outcome
         return with_issue(outcome, self._temps.let_go(temp))
 
@@ -232,10 +249,11 @@ class RuntimeExecutor:
         """Run the ticket as a job, in a worker in the runtime, its grant record written
         before the worker gets the ticket; then take the job's end once and apply its result
         here. A job cancelled meanwhile (`toft runs cancel`) is JOB_CANCELLED, nothing of it
-        applied; Ctrl-C cancels it (the worker is stopped) and goes on. A worker that ends
+        applied; Ctrl-C cancels it (the worker is stopped, and told to first when something
+        is told how the call ended) and goes on. A worker that ends
         with main anyway (main's job object lets nothing break away) is said at once, on
         stderr and in `said`, the run's warnings."""
-        granted = grants_for(self.context, ticket, call.request.params)
+        granted = grants_for(self.context, ticket, call)
         tied = granted.ends_with_main  # a deferred write holds a secret: it ends with main
         worker, spawned = self._spawn(ready, temp, outlives_main=not tied)
         if spawned["ends_with_main"] and not tied:
@@ -251,13 +269,18 @@ class RuntimeExecutor:
             result = worker.run(ticket)
         except HandlerError as exc:  # the worker crashed, or was ended by a cancel
             worker.stop()
-            if not jobs.take_end(self.context, ticket.ticket_id, "lost"):
-                raise _cancelled(ticket) from None
+            if not self._take_end(call, ticket.ticket_id, temp, "lost"):
+                raise _cancelled(ticket, call) from None
             raise exc from None
         except BaseException:  # Ctrl-C: the job is cancelled with the call
-            worker.stop()
             try:
-                jobs.take_end(self.context, ticket.ticket_id, "cancelled")
+                # so that what it commits as the stop comes is told of, too
+                if call.tells_its_end and ask_to_stop(str(temp.path)):
+                    worker.wait_for_its_end(STOP_WAIT_S)
+            finally:
+                worker.stop()
+            try:
+                self._take_end(call, ticket.ticket_id, temp, "cancelled")
             except HandlerError as exc:  # Ctrl-C goes on; what kept its end is said
                 print(
                     f"toft: warning: {exc.code}: the job's end was not recorded: {exc}",
@@ -265,10 +288,33 @@ class RuntimeExecutor:
                 )
             raise
         worker.stop()
-        if not jobs.take_end(self.context, ticket.ticket_id, "done"):
-            raise _cancelled(ticket)
-        outcome = _applied(self.context, ticket, result, worker)
+        if not self._take_end(call, ticket.ticket_id, temp, "done"):
+            raise _cancelled(ticket, call)
+        # a later session applies nothing of a job that ends with main
+        keep = None if granted.ends_with_main else jobs.keep_effect(self.context, ticket.ticket_id)
+        outcome = _applied(self.context, ticket, result, worker, keep)
         return self._temps.value_of(outcome, temp, result.value_file)
+
+    def _take_end(self, call: RuntimeCall, ticket_id: str, temp: Temp, status: str) -> bool:
+        """Take the job's end once (`jobs.take_end`). When it is this call's, the job and its temp
+        scope are kept until all of its end was told."""
+
+        def taken() -> bool:
+            claimed = jobs.take_end(self.context, ticket_id, status)
+            if claimed:
+                call.after_end.append(functools.partial(self._after_end, ticket_id, temp))
+            return claimed
+
+        return unbroken(taken)()
+
+    def _after_end(self, ticket_id: str, temp: Temp, whole: bool) -> Issue | None:
+        """The job's end was told, all of it when it is `whole`: its temp scope goes. Else the job
+        and its scope are left, for this session's next call or the session after it."""
+        if whole and jobs.all_told(self.context, ticket_id):
+            return self._temps.let_go(temp)
+        self._temps.leave(temp)
+        jobs.let_go(self.context, ticket_id)
+        return None
 
     def _spawn(
         self, ready: Ready, temp: Temp, *, outlives_main: bool = False
@@ -562,10 +608,16 @@ def _taken(lock: threading.Lock, limit: float | None = None) -> Iterator[bool]:
 
 
 def _applied(
-    context: HandlerContext, ticket: Ticket, result: RuntimeResult, worker: Worker
+    context: HandlerContext,
+    ticket: Ticket,
+    result: RuntimeResult,
+    worker: Worker,
+    keep: Callable[[int, ExecutionResult], None] | None = None,
 ) -> Outcome:
-    """The worker's result applied here, with what went wrong around it on the channel."""
-    outcome = apply_result(context, ticket, result)
+    """The worker's result applied here, with what went wrong around it on the channel; `keep`
+    keeps what each effect gave, as main may be killed before the job's end was told."""
+    progress = None if keep is None else Progress({}, keep)
+    outcome = apply_result(context, ticket, result, progress)
     return dataclasses.replace(outcome, warnings=(*outcome.warnings, *worker.channel.warnings))
 
 
@@ -592,13 +644,15 @@ def _ends_with_main(ticket: Ticket) -> Issue:
     )
 
 
-def _cancelled(ticket: Ticket) -> HandlerError:
+def _cancelled(ticket: Ticket, call: RuntimeCall) -> HandlerError:
+    if call.ending is not None:
+        call.ending.cancelled = True
     return HandlerError(
         ErrorCategory.CONFLICT,
         "JOB_CANCELLED",
         f"the job {ticket.operation} was cancelled while it ran (toft runs cancel)",
-        f"Nothing it would have written was done. Its log: toft runs log {ticket.run_id}. Run "
-        "the call again if it is still needed.",
+        "Main wrote nothing for it; a lake table it had written itself keeps those rows. Its "
+        f"log: toft runs log {ticket.run_id}. Run the call again if it is still needed.",
     )
 
 

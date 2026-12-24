@@ -41,8 +41,11 @@ def working(operation: str) -> str:
 
 def finished(row: Mapping[str, Any]) -> str:
     """The line for a job that was finished (a row of `runtimes.collect`'s `collected`): a
-    warning when it did not end whole."""
+    warning when it did not end whole. `late`: the session's own call, whose end the owner saw,
+    but which could not be written everywhere then."""
     operation, status = row["operation"], row["status"]
+    if row.get("late"):
+        return f"toft: how {operation} ended ({status}) is written now: a catalog was not free then"
     files = _files(row.get("files", ()))
     if status == "success":
         return f"toft: finished {operation}, {LEFT}: {files or 'success'}"

@@ -23,6 +23,7 @@ import pytest
 from toft.contracts import Call, DeferredGrant, Effect, Issue, RuntimeResult, Ticket
 from toft.core import processes
 from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.params import Params
 from toft.core.processes import ProcessIdentity
@@ -33,6 +34,7 @@ from toft.dispatch.jobs import LOG_FILE, RESULT_FILE, mark_unsent, open_log, wri
 from toft.dispatch.values import temp_scope
 from toft.runs.catalog import RunHistory, RunsConfig
 from toft.runs.handlers import JobUnbegun
+from toft.runtimes.jobs import MAX_TRIES
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
 
 from ..conftest import job_grants_text, job_record
@@ -510,15 +512,36 @@ def test_what_the_end_of_a_job_that_never_began_warns_of_is_said_by_the_collect(
 
 def test_a_job_that_ended_with_main_is_recorded_so_and_applies_nothing(make_d, d, gone, tmp_path):
     """A job that ends with main (a deferred write it asks for holds a secret) and whose
-    main died: its run is recorded failed with its own code, whose hint says to run the call
-    again, never NOT_GRANTED."""
+    main died: its run is recorded failed with its own code, never NOT_GRANTED. The hint has you
+    look at the run first: a table it had written itself keeps those rows."""
     job = orphan(d, gone, tmp_path / "job", kept=False, ends_with_main=True)
     assert collect(make_d()) == [row_of(job, "failed")]
     (error,) = shown(d, job.run_id)["result"]["errors"]
     assert error["code"] == "JOB_ENDED_WITH_MAIN"
-    assert "Run the call again" in error["hint"] and f"toft runs show {job.run_id}" in error["hint"]
+    assert "look at the run before you call it again" in error["hint"]
+    assert f"toft runs show {job.run_id}" in error["hint"]
     assert a_job(job.ticket_id).status is JobStatus.LOST
     assert found(d) == []
+
+
+def test_an_end_that_can_t_be_written_is_tried_a_few_times_and_then_let_be(
+    make_d, d, gone, tmp_path, monkeypatch
+):
+    """Never for ever: each session would wait for it. What it wrote is written once."""
+    job = orphan(d, gone, tmp_path / "job")
+
+    def full(*_args: Any, **_kw: Any) -> None:
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "busy", "Try again.")
+
+    with monkeypatch.context() as m:
+        m.setattr(RunHistory, "finished", full)
+        for _ in range(MAX_TRIES):
+            res = make_d().session_call("runtimes.collect")
+            assert ok(res)["collected"] == []
+            assert [w.code for w in res.warnings] == ["JOB_END_UNTOLD"]
+        assert collect(make_d()) == [row_of(job, "success")]
+        assert collect(make_d()) == []
+    assert found(d) == ["kept"]
 
 
 def test_a_job_whose_worker_still_runs_is_left_to_run(make_d, d, gone, tmp_path):

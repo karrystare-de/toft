@@ -36,6 +36,7 @@ import zlib
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager
+from dataclasses import replace
 from typing import IO
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -227,6 +228,7 @@ def opened(item: Input, members: int) -> Iterator[Archive]:
     is ARCHIVE_UNREADABLE with the readers' hints; one that is not the archive its name says
     ARCHIVE_CORRUPT."""
     label = item.label
+    item = replace(item, may_change=True)
     with reading.opened(item, "ARCHIVE_UNREADABLE") as raw, ExitStack() as stack:
         size = os.fstat(raw.fileno()).st_size
         try:

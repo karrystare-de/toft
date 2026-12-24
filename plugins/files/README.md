@@ -195,6 +195,11 @@ In Python: `s.files.fetch_all(scope="landing", dir="2026/12", name="orders.csv")
   on Windows) is a RESOURCE error whose hint says to close it; one you may not read is a
   PERMISSION error; for a broken file the hint says to check it is complete and in the
   format its name says.
+- A file that something writes to, cuts or replaces while it is read is `SOURCE_CHANGED`: its
+  size and time are not what they were as it was opened, or its bytes end elsewhere than at that
+  size. What was read may be a part of it, so nothing of it is written. Read it again once it is
+  finished; for a file that never is (a log), read a copy of it (`--max-rows N`
+  still reads its first rows, and `files show` shows them).
 
 ### Patterns
 

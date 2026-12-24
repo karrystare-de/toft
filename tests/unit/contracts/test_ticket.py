@@ -15,7 +15,9 @@ from toft.contracts import (
     AnsweredPath,
     Call,
     DeferredGrant,
+    Issue,
     PlannedOutside,
+    RefusedCall,
     Ticket,
 )
 from toft.core.errors import ErrorCategory
@@ -24,6 +26,7 @@ SECRET = "SECRET-MARKER"
 TICKET_ID = "01JFZ8Q4V6W7X8Y9Z0TICKET00"
 RUN_ID = "01JFZ8Q4V6W7X8Y9Z0ABCDEFGH"
 ARTIFACT_ID = "01JFZ8Q4V6W7X8Y9Z0ARTIFACT"
+REFUSED = {"code": "NO_ECHO", "message": "it says no", "category": "NOT_FOUND"}
 NEW_YORK_WINTER = timezone(timedelta(hours=-5))
 # 23:59:59 on main's clock, already 04:59:59 the next day in UTC
 PLANNED = datetime(2020, 1, 1, 23, 59, 59, tzinfo=NEW_YORK_WINTER)
@@ -54,6 +57,7 @@ def a_ticket() -> Ticket:
             ),
         ),
         outside=(PlannedOutside("in.csv", "/data/in.csv", "/mnt/data/in.csv", 41, 7, 2),),
+        refused=(RefusedCall(Call("echo", "echo.say", {"text": "no"}), Issue(**REFUSED)),),
         temp="tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000",
         value_in="tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000/in.arrow",
         planned_at=PLANNED,
@@ -89,6 +93,7 @@ def test_a_ticket_holds_what_the_runtime_needs_and_no_path_to_a_tenants_catalogs
         "children",
         "deferred",
         "outside",
+        "refused",
         "temp",
         "value_in",
         "planned_at",
@@ -146,6 +151,12 @@ def test_a_ticket_turns_into_compact_json_bytes():
                 "home_device": 2,
             }
         ],
+        "refused": [
+            {
+                "call": {"module": "echo", "operation": "echo.say", "params": {"text": "no"}},
+                "error": REFUSED,
+            }
+        ],
         "temp": "tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000",
         "value_in": "tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000/in.arrow",
         "planned_at": "2020-01-01T23:59:59-05:00",
@@ -163,6 +174,7 @@ def test_a_ticket_comes_back_unchanged_from_its_bytes():
     assert again.deferred[0].ids == {"artifact_id": ARTIFACT_ID}
     assert again.deferred[0].path_under == "files/out"
     assert again.outside[0].placement().inode == 7
+    assert again.refused[0].error.code == "NO_ECHO"
 
 
 def test_a_ticket_with_only_what_it_must_have_takes_the_defaults():
@@ -193,7 +205,7 @@ def test_a_ticket_with_only_what_it_must_have_takes_the_defaults():
     assert (ticket.environment, ticket.runtime, ticket.caller, ticket.value_in) == (None,) * 4
     assert (dict(ticket.plugin_versions), dict(ticket.configs)) == ({}, {})
     assert (ticket.features, ticket.answers, ticket.children, ticket.deferred) == ((),) * 4
-    assert ticket.outside == ()
+    assert ticket.outside == ticket.refused == ()
     assert read(ticket.to_dict()) == ticket
 
 
@@ -366,6 +378,15 @@ def test_another_schema_version_is_ticket_version_with_a_hint_naming_a_real_comm
             "ticket.children[0]: `module` has the wrong type",
         ),
         ({"deferred": [SECRET]}, "ticket.deferred[0]: expected an object"),
+        ({"refused": [{"error": {}}]}, "ticket.refused[0]: missing `call`"),
+        (
+            {
+                "refused": [
+                    {"call": {"module": "m", "operation": "m.o", "params": {}}, "error": SECRET}
+                ]
+            },
+            "ticket.refused[0].error: expected an object",
+        ),
         ({"deferred": [{"path_under": "x"}]}, "ticket.deferred[0]: missing `call`"),
         (
             {"deferred": [{"call": {"module": "m", "operation": "m.o", "params": [SECRET]}}]},

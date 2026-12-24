@@ -8,8 +8,9 @@ operation listed in the ticket's `children` runs in the runtime, and so does a m
 marked `child_in_runtime` (dataset's lake reads and writes, ADR 0004); a main-side read listed in
 `answers` gets the stored report; a main-side write listed in `deferred` becomes an effect
 main applies after the call. Anything else is NOT_GRANTED. Matching is exact on
-`Call.key()`, except that a deferred `storage.write_file` may be granted for a folder
-(`path_under`), and that params a defer allocated (`allocate=`) are main's: they take the
+`Call.key()`, but a child whose own plan was refused is answered with that refusal
+(`Ticket.refused`). The exceptions: a deferred `storage.write_file` may be granted for a folder
+(`path_under`), and params a defer allocated (`allocate=`) are main's: they take the
 allocated ids, whatever the runtime passes.
 
 Deferred grants are single use: each allows one effect, and a folder grant one per file.
@@ -29,13 +30,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from toft.contracts import Answer, Call, DeferredGrant, Ticket
+from toft.contracts import Answer, Call, DeferredGrant, Effect, Issue, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.paths import same_name_key
 from toft.core.scoped_paths import OutsidePlacement, relative_parts
 from toft.dispatch.handler import Handler, Planned
 from toft.dispatch.planner import FOLDER_WRITE, Plan, call_of
+from toft.dispatch.scrubbing import is_scrubbed
 
 GrantKind = Literal["child", "answer", "deferred"]
 # the params a folder grant matches by its own rule (the file, its source), or not at all
@@ -45,8 +47,15 @@ _LOOSE = ("path", "from_file", "staged", "source_name")
 
 def runs_here(handler: type[Handler]) -> bool:
     """Whether a runtime runs `handler` itself, as a planned child: a runtime operation, or a
-    main one marked `child_in_runtime`. Any other main operation is a stand-in there."""
+    main one marked `child_in_runtime`. Any other main operation is a stand-in there, but for
+    the ticket's own call (`runs_as_job`)."""
     return handler.runs_in == "runtime" or handler.child_in_runtime
+
+
+def runs_as_job(handler: type[Handler]) -> bool:
+    """Whether a ticket's own call may be one of `handler`: a runtime operation, or one of main's
+    whose plan may say that a call of it is a job."""
+    return handler.runs_in == "runtime" or handler.may_be_job
 
 
 def not_granted(module: str, operation: str) -> HandlerError:
@@ -124,7 +133,7 @@ class CallRules(Protocol):
         runtime to bind it from; None in main, which binds one against TOFT_HOME."""
         ...
 
-    def take_ticket_call(self, operation: str, runs_in: str) -> None: ...
+    def take_ticket_call(self, handler: type[Handler]) -> None: ...
 
     def allow(
         self, handler: type[Handler], caller: str, operation: str, params: Params | None
@@ -146,7 +155,7 @@ class _InMain:
     planned: Planned | None = None
     outside: Mapping[str, OutsidePlacement] | None = None
 
-    def take_ticket_call(self, operation: str, runs_in: str) -> None:
+    def take_ticket_call(self, handler: type[Handler]) -> None:
         pass  # main has no ticket: never asked, since ticket_call is None
 
     def allow(
@@ -175,6 +184,7 @@ class Grants:
     caller: str | None = None  # who called the operation in main: the top-level call's caller
     planned: Planned | None = None  # the ticket's run id and planned_at: every request's
     children: Mapping[str, Call] = field(default_factory=dict)
+    refused: Mapping[str, Issue] = field(default_factory=dict)  # those its plan refused, and why
     answers: Mapping[str, Answer] = field(default_factory=dict)
     deferred: tuple[DeferredGrant, ...] = ()  # in plan order: exact and `path_under` grants
     named: frozenset[tuple[str, str]] = frozenset()  # (module, operation) of every grant
@@ -187,16 +197,24 @@ class Grants:
 
     @classmethod
     def from_ticket(cls, ticket: Ticket) -> Grants:
-        return cls._of(ticket, ticket.operation, ticket.caller, ticket.temp)
+        refused = {r.call.key(): r.error for r in ticket.refused}
+        return cls._of(ticket, ticket.operation, ticket.caller, ticket.temp, refused)
 
     @classmethod
     def from_plan(cls, plan: Plan, operation: str, caller: str | None, temp: str) -> Grants:
         """What `plan`, main's own of a call it runs itself, allows its handler, which works in
-        the folder `temp`."""
-        return cls._of(plan, operation, caller, temp)
+        the folder `temp`. A child the plan refused is refused as main plans it again."""
+        return cls._of(plan, operation, caller, temp, {})
 
     @classmethod
-    def _of(cls, made: Ticket | Plan, operation: str, caller: str | None, temp: str) -> Grants:
+    def _of(
+        cls,
+        made: Ticket | Plan,
+        operation: str,
+        caller: str | None,
+        temp: str,
+        refused: Mapping[str, Issue],
+    ) -> Grants:
         calls = [
             *made.children,
             *(a.call for a in made.answers),
@@ -209,6 +227,7 @@ class Grants:
             caller=caller,
             planned=Planned(made.run_id, made.planned_at, temp),
             children={c.key(): c for c in made.children},
+            refused=refused,
             answers={a.call.key(): a for a in made.answers},
             deferred=tuple(made.deferred),
             named=frozenset((c.module, c.operation) for c in calls),
@@ -240,20 +259,27 @@ class Grants:
     ) -> None:
         """Refuse a child call the ticket does not allow (NOT_GRANTED): a handler that runs
         here (a runtime operation, or a main one marked `child_in_runtime`) only as a granted
-        `child`, and a main-side stand-in only as a granted answer or deferred write. Without
-        params (before they are parsed), by its name only."""
+        `child`, and a main-side stand-in only as a granted answer or deferred write. A child
+        that main's plan of it refused is refused as it was there. Without params (before they are
+        parsed), by its name only."""
         if params is None:
             if not self.plans_operation(caller, operation):
                 raise not_granted(caller, operation)
             return
-        kind = self.match(call_of(caller, operation, params))
-        if (kind == "child") != runs_here(handler):
+        call = call_of(caller, operation, params)
+        if (self.match(call) == "child") != runs_here(handler):
             raise not_granted(caller, operation)
+        if (error := self.refused.get(call.key())) is not None:
+            raise HandlerError(
+                error.category or ErrorCategory.INTERNAL, error.code, error.message, error.hint
+            )
 
-    def take_ticket_call(self, operation: str, runs_in: str) -> None:
-        """Allow the one top-level call a runtime runs: the ticket's own runtime operation,
-        once. Anything else is NOT_GRANTED, a second run of it too: a ticket is single use."""
-        if operation != self.operation or runs_in != "runtime":
+    def take_ticket_call(self, handler: type[Handler]) -> None:
+        """Allow the one top-level call a runtime runs: the ticket's own operation, one of a
+        runtime's or one that `may_be_job`, once. Anything else is NOT_GRANTED, a second run of it
+        too: a ticket is single use."""
+        operation = handler.name
+        if operation != self.operation or not runs_as_job(handler):
             raise not_granted(self.module, operation)
         with self._taking:
             if self._ticket_taken:
@@ -287,10 +313,33 @@ class Grants:
         """Take the deferred grant that allows this write, so it allows no second one. The
         effect is `{**call.params, **grant.ids}`: allocated params take main's ids. Raises
         NOT_GRANTED."""
+        return self.take(call)[1]
+
+    def take(self, call: Call) -> tuple[int, DeferredGrant]:
+        """`use`, with the grant's place in the ticket (`Effect.grant`)."""
         with self._taking:  # from the look to the mark: no other thread takes it between
             slot = self._free(call)
             self._used.add(slot.mark)
-        return slot.grant
+        return slot.mark[0], slot.grant
+
+    def as_planned(self, effect: Effect) -> Call:
+        """The call `effect` asks for, with each param that is what main planned of its grant, but
+        scrubbed, as it was planned: a runtime scrubs all it sends, and a table `sales.a` holds the
+        letters of a value `sales`. Any other param stays as it was sent, for `use` to match: the
+        file of a folder grant is the job's own word, and what the plan never said is refused."""
+        call, place = effect.call, effect.grant
+        if place is None or not 0 <= place < len(self.deferred):
+            return call
+        grant = self.deferred[place]
+        if (grant.call.module, grant.call.operation) != (call.module, call.operation):
+            return call
+        own = () if grant.path_under is None else _LOOSE
+        planned = {
+            name: value
+            for name, value in grant.call.params.items()
+            if name not in own and name in call.params and is_scrubbed(call.params[name], value)
+        }
+        return Call(call.module, call.operation, {**call.params, **planned})
 
     def _free(self, call: Call) -> _Slot:
         slots = self._slots(call)

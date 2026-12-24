@@ -52,10 +52,13 @@ the run's temp scope.
   - **`PipelineDocument.order()` knows only inputs.** It doesn't put a slice before a filter
     that reads its variable, as the two are not joined by an input. This ticket adds that
     too, with the cycles it makes possible (a slice of a step that waits for its variable).
-  - **Whether a source's binds may name a variable** is not settled: ticket 103 says they are
-    "saved constants or scalar `p.run` overrides only", this ticket that a `source` step
-    whose args refer to a variable is refused. An override needs a name in `vars` to
-    override. Settle it here.
+  - **Whether a source's binds may name a variable** was settled in ticket 103: no, they may
+    not. `p.run(since=...)` and `--var since=...` give the bind `since` of each source step a value
+    by the bind's own name, as they give a variable one; the document's value is its default, and
+    null has to be given. A bind and a variable of one name are refused (`INVALID_PIPELINE`). So
+    no other form is needed here: a bind whose value is `:x` is what this ticket refuses. The
+    names a `var` or a `slice` step makes join the variables in that rule. See the design,
+    "What a source takes".
 - 2026-12-23, from ticket 83's review: a run's report gives each variable's name and kind, never
   its value. The design's edit there leaves open whether a dry run may show one, and where, while
   the criterion here asks for it ("A dry run shows each variable's value"). Settle it here, in

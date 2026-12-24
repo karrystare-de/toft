@@ -681,7 +681,7 @@ toft code a module or plugin may import.
 - **Result contracts:** `ExecutionResult`, `Issue`, `Status`, `ErrorCategory`.
 - **Runtime contracts:** `Ticket` and `RuntimeResult`, schema version 1 (see "Planning a call"
   and "Results, effects and run history"); the effect record (`module`, `operation`, `params`,
-  `value_file`); the cursor's messages: the next-batch request (`size`, or `close`) and the
+  `value_file`, `grant`); the cursor's messages: the next-batch request (`size`, or `close`) and the
   batch message (`rows`, `value_file`, `done`).
 - **Versioning.** Every contract has a schema version, except a cursor's two messages: they
   pass only between main and the worker that already read the ticket, after its version
@@ -1035,8 +1035,20 @@ to one tenant, an environment, and the jobs it started.
     Windows in a job object only main holds, on POSIX ending itself once stdin hangs up
     (`--ends-with-main`). Its grant record keeps none of its deferred writes and its worker
     keeps no result file. If main dies, a later session records the run failed,
-    `JOB_ENDED_WITH_MAIN`, whose hint says to run the call again. Every other job still
-    outlives its kernel.
+    `JOB_ENDED_WITH_MAIN`, whose hint says to look at the run before it is called again, as a
+    lake table the job had written itself keeps those rows. Every other job still outlives its
+    kernel.
+  - **A job's end is taken, then told *(call, ticket 103)*.** Between the two its effects are
+    applied and four things are written: run history, the operation that keeps how its runs end
+    (a pipeline's index), new tables' artifacts and links. A main killed there left a run
+    `interrupted` with every table written, and its hint said to run it again. So the job's record
+    has `told`: until all of it was told, its temp scope with the worker's answer stays, what each
+    effect gave is kept, and the next session goes on. Each can be told twice with one outcome: the
+    first end a run gets stays, and a cancel stands over it. A main that lives and could not tell
+    all of it (a locked catalog) lets go of the job, and its next call tells the rest. After 5
+    tries it is let be. *Rejected:* one transaction for all of it, as these are catalogs of
+    different modules; and ending the job only once all is told, as then a cancel could still win
+    while its effects are applied.
   - **What is told of a worker *(call, ticket 30)*:** running, gone, or unknown (its start
     time can't be read: access denied, `ps` too slow). Unknown is never gone: such a job is
     reported, never collected or ended. A job's worker that main's Windows job object keeps
@@ -1573,7 +1585,9 @@ after it.
 - The Dispatcher writes through the `RunStore` protocol that `runs` implements, injected when
   the session is built.
 - **Params are sanitized** before storing: secret fields and every bind value are dropped,
-  and an `unrecorded` field (a batch's names) is kept as how many it holds.
+  and an `unrecorded` field (a batch's names) is kept as how many it holds. A bind that is a
+  constant of a saved document is no secret: a handler says so (`mark_open`), and only the
+  param itself stays dropped *(call, ticket 103 review)*.
 - **History keys.** A handler names report keys that run history keeps (`history_keys`). A
   runtime call also keeps `runtime`, `installed` and `ticket_id`, never the ticket.
 - **A log per run *(owner)*.** What a call writes to stderr (progress, warnings, a worker's
@@ -1704,7 +1718,35 @@ plugin's light part, and goes through the normal gates.
   each child is planned again as it runs. `planner.at_end(**params)` has the operation it
   `ends_with` run at once, to write that the call began, and once as the call ends, whatever
   ended it; one whose process was killed is told of when its session is finished, or as its job
-  is, when it is one that never began.
+  is.
+- **Such a call may turn out to be a job *(ticket 103)*.** An operation that says `may_be_job`
+  asks `planner.as_job()` in its plan hook, as soon as its params (or what they name) say that a
+  call of it needs a runtime. True means: say no more, and return. Main then hands the call to the
+  executor as it hands any runtime call, and the hook runs once more as a job's: with what the
+  first plan heard, so a document saved in between is not read; with the secrets and the staged
+  files a job gets; and with `child` for what a runtime runs, and no more. It is the same dispatch
+  and the same run. False means: go on, as a job's plan already, or as the plan of a call that
+  runs in main. A call that asks for no job costs what it did. In the runtime the ticket's own
+  call may then be such an operation, and nothing else that runs in main may.
+  - **What it did so far is kept as it goes.** A job of an operation that `ends_with` another
+    writes its progress into its temp scope (`toft.dispatch.progress.write_progress`), and any session
+    reads it while the job runs, as `runs.log` reads its log: `runs.show` has it as `progress`.
+    It holds names, counts and codes, never a value or an error's message. As the call ends,
+    the operation it ends with gets the call's result. Where there is none to tell (its worker
+    crashed, it was cancelled, or a Ctrl-C came while main gave the job's temp scope back) it gets
+    the last progress in the result's `report`, so what was done is known however the job ended.
+  - **Its end is told once, by whoever ends it:** main, when it lives; the session that finishes
+    the job when main is gone (`Dispatcher.finish_job`; the grant record keeps what `at_end` said,
+    or nothing of it when it holds a secret, and a dry run is told of nowhere); and `runs.cancel`.
+    Ctrl-C waits until it is told, and for the calls that makes. A job that was cancelled is told of
+    as `cancelled`, whoever is first. The second to tell adds only the progress, when the first had
+    none (a main that lives removes the job's folder once it has read it).
+  - **Ctrl-C asks such a job to stop** before it ends the worker, as `runs cancel` does (5 s at
+    most, and a second press ends it at once), so a write committed as the stop came is in its
+    progress.
+  - **`planner.reading()`** gives the planner for a child that a dry run runs all the same: one
+    that only reads. Its profile is planned as a real call's is, with its secret and its driver; a
+    dry run that reads nothing still asks for neither.
 - **Planner errors.** Each one has a hint that says how to fix it:
   - `NOT_EXECUTOR`: a module other than the executor's called `dispatch_for`;
   - `EXECUTOR_EXISTS`: a second module tried to provide the executor;
@@ -1773,7 +1815,11 @@ plugin's light part, and goes through the normal gates.
     and whether the report is a secret (`secret`: a profile's, from `vault.secret`). The
     runtime marks each text of a secret answer when the job reads it, so the child runs, the
     errors, the warnings and the outcome are scrubbed before the envelope is built: no part of
-    the envelope holds it, and main scrubs again *(ticket 18 review)*;
+    the envelope holds it, and main scrubs again *(ticket 18 review)*. The names a run goes by
+    are never scrubbed, whatever letters they hold: a result's own fields, what an operation
+    says are names in its result (`result_names`), and the names of an operation's own params.
+    What stands in an effect's params is scrubbed, and main takes those it planned from its own
+    ticket, by the grant the effect names *(call, ticket 103 review)*;
   - `children`: the runtime operations allowed, with their params;
   - `deferred`: the main-side writes allowed, with their params and allocated ids;
   - `temp`: the path of the call's temp scope, which storage created for this ticket;
@@ -4101,13 +4147,14 @@ docs.
     and a Parquet file takes 32,767 groups.
   - *(Ticket 83)* **After the commit nothing fails the write.** When the artifact can't be
     registered the outcome is `partial`: the report has `table`, `version` and `rows` as ever,
-    and the error's hint says not to write them again. `ARTIFACT_EXISTS` then is another first
-    write's, and its artifact is taken. In a job main registers after the job is over, so
-    there the later of two first writes still ends `partial`.
+    and the error's hint says not to write them again. An artifact another first write
+    registered meanwhile is taken (`artifacts.ensure`, which registers, or gives the module's
+    active one of the name): in a job too, where main registers after the job is over, so a
+    pipeline may write one new table twice *(ticket 103)*.
   - A new table is one with no active `lake_table` artifact of exactly its name, in plan and
     runtime alike: `artifacts.find(type="lake_table", name=table, exact=True)`, because a
     plain `find` matches a part of a name and keeps the newest 100. Its artifact is a
-    deferred `artifacts.register(type="lake_table", name=table)` without an id.
+    deferred `artifacts.ensure(type="lake_table", name=table)` without an id.
   - The value's level is its producer's: the internal `classification` param a calling
     operation sets (Task 18b), else `internal` for a top-level value. `check_classification`
     compares it with the lake's level in `plan()` (PR 6a review: `CLASSIFICATION_BLOCKED`
@@ -6257,8 +6304,9 @@ recorded run.
   the new revision.
   - **A pinned revision that is gone** (the query was renamed or removed) fails the plan with
     `QUERY_NOT_FOUND`, new to this design (the old query module's code, which `query.text`
-    gives). The hint names the pipeline, the step and the revision, and says to save the
-    pipeline again to pin the current one.
+    gives). The hint names the pipeline, the step and the revision. Saving the pipeline again
+    is its way out only when a query has the name now, which it says first: that one is run then.
+    With none, a save is refused too, so it says how to bring the query back *(ticket 103)*.
   - **A draft is not pinned yet,** so its dry run reads each saved query's current revision.
 
 ### Expressions
@@ -6486,7 +6534,7 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
 | `write(table, mode)` | `child dataset.write`, without a write answer when `dry_run` |
 | step files | the call's temp scope (a run in main gets one of its own) |
 | lookups in expressions | `ask lookups.get` |
-| bookkeeping | `at_end(pipeline, rev)` for `pipeline.record_run`, `defer artifacts.link(type=produced_by, ...)` for each lake table |
+| bookkeeping | `at_end(pipeline, rev)` for `pipeline.record_run`; `defer artifacts.link(type=produced_by, ...)` for each lake table, when the run is in main |
 
 - **Every read and write goes through the `dataset.*` and `storage.*` gates,** as the planned
   children, answers and deferred writes above.
@@ -6495,6 +6543,84 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
   profile, table or file that isn't in its document.
 - **A dry run writes nothing by construction:** it is planned without write answers or
   deferred writes.
+- **How a run becomes a job *(call, ticket 103)*.** One operation runs in two places, and the
+  document says where: a step of `source`, `api` or `file` makes the run a job. No param can say it
+  before main has read the document. Compared:
+
+  | | A. The plan says it (`planner.as_job()`) | B. `pipeline.run` in main calls a hidden `pipeline.run_job` | C. `pipeline.run` always runs in a runtime |
+  |---|---|---|---|
+  | One call, one recorded run | yes: the same dispatch goes to the executor | no: two runs; the job is the child's, so `runs cancel`, `runs log` and `@last-run` name another run than the caller has | yes |
+  | A kernel that dies | the job is the run, and is finished as any job is | the parent is `interrupted` while its child goes on, and nothing ends it later | as A |
+  | A pipeline without such a step | in main, as before | in main, as before | a worker's start and an install for each run, against the owner's word |
+  | What dispatch must learn | a plan that is made twice, and a runtime that runs an operation of main's | nothing | nothing |
+
+  **A is chosen,** as B breaks "one dispatch and one recorded run" where it matters most, when
+  something stops, and C is what the owner refused. What the first plan heard goes into the second,
+  so both are of one document.
+  - **The run index is main's alone.** Main writes the row as the document is known, before a
+    runtime is chosen or a worker started. Meanwhile the steps are in the job's progress:
+    `pipeline.runs` reads it for a run that goes, whether the kernel that started it lives or not.
+    They are written into the row as the run ends. *Rejected:* a deferred write for each step,
+    which main applies only when the job is over.
+  - **The links.** `pipeline.record_run` makes each lake table's `produced_by` link as it is told
+    of the job's end, from its result or, when it left none, from its progress. It takes the tables
+    from the write steps of the saved revision, never from what a job says it wrote. *Rejected:* a
+    deferred write for each, as a link that can't be made would end the run `partial`, where in main
+    it is a `RUN_NOT_LINKED` warning, and a job without a result would need this way too. Main
+    never applied such a job's deferred registers either, so a new table it made has no artifact to
+    link: `dataset.register(table)` (hidden, for a module) gives it one first. It links what the
+    run index keeps of the run's writes, so whoever is told of the end next makes the links that a
+    main killed right there did not.
+  - **What is lost:** a worker that is killed between a commit and the next line of its progress.
+    The table has the version then, and its history the write's own id; the run index does not.
+  - **Which runtime:** the usual selection, until each pipeline has its own (below; ticket 92).
+  - **A value given for a run** travels in the ticket, which is never stored, and in the calls the
+    job makes, whose binds run history never keeps. A date, a time or a decimal reaches the job as
+    what it is. The job's answer has `<redacted>` for it in each text, a dry run's samples too, as
+    any job's answer has for a secret param; its rows are whole.
+- **What a source takes *(call, ticket 103)*.**
+  - **A bind is given a value by its own name:** `p.run(since="2026-12-01")` or `--var
+    since=2026-12-01` gives the bind `since` of each source step that has one, as it gives a
+    variable. The document's value is its default, and one that is null has to be given, as a
+    variable's is (`VARIABLE_NOT_GIVEN`). A bind and a variable of one name are refused
+    (`INVALID_PIPELINE`), so a name given never means both, and no variable of the pipeline
+    reaches a query: not its value, not a slice, and not by its name. *Rejected:* `binds={"since":
+    var("since")}`, which is a variable that reaches a query; and `s1.since`, which no keyword of
+    Python's can be and which names a step the caller may not know.
+  - **The document's `rev` of a saved query is what the last save pinned.** Saving pins the current
+    revision again, whatever the document says, and says so when that moves one
+    (`QUERY_PIN_MOVED`): a document loaded and saved unchanged is a new revision when a query of its
+    has changed. The `sha256` decides whether it moved, not the revision's number, and the warning says
+    whether it is another revision or another query of that name. A query of another engine than the
+    profile's is `ENGINE_MISMATCH`, before the run.
+  - **A database's own options are tested by db as the pipeline is saved** (`oracle={...}`, through its
+    `db.connector_schema`, which needs no driver), whatever the profile's platform is, as a run
+    refuses them too. The pipeline knows none of their names.
+  - **The step keeps the pinned SQL's `sha256` too.** A query's name is free once it is renamed or
+    archived, and another query of that name has revisions of the same numbers. Its SQL would run
+    without a word; it is `QUERY_NOT_FOUND`, as a revision that is gone. *Rejected:* keeping the SQL
+    itself in the document, which then has two texts to believe, and pinning the query's id, which
+    says nothing to who reads the document.
+  - **A bind takes what the source's operation takes:** text, a number, true, false or null. A date or
+    a decimal given for one is `INVALID_VARIABLE`, with the conversion to write in the query, though a
+    variable takes both.
+  - **Binds are held to the SQL before the run** (`match_binds` in `toft.core.sql_text`, which the
+    query plugin has too), a saved query's as the pipeline is saved.
+  - **A `file`'s `path` is relative,** with `/` between its folders, and its last part may be a
+    pattern (`2026/*.csv`). One that is rooted or names a drive is refused, not read as if it were
+    inside the scope. The scope is asked as the run is planned (`PATH_OUTSIDE_SCOPE`).
+  - **An option block is validated as the pipeline is saved** (`csv={"delimeter": ";"}` is refused,
+    naming `delimiter`), and so is everything else that needs no profile: one of `query` and
+    `saved_query`, a page rule of the wrong kind (`Paginate`, in `toft.dispatch.paging`, beside the
+    files' blocks: a plugin can't import another's).
+  - **Two downloads of one run** (`api` with `format`) each have a name of their own in its temp
+    scope: a call that shares its rows as `s1.parquet` keeps its file as `s1.response.csv`.
+  - **`SOURCE_TRUNCATED`** is for a source whose operation says it gave not all it had (`TRUNCATED`,
+    or `partial`), in a real run, when its step has no `max_rows`. The three sources of today write
+    every row into the step's file or fail, so it guards against one that would not.
+  - **One run, one environment.** Each profile is resolved in the session's, as every call's is, so
+    two sources can't be of two environments: the run is refused before its first step, with the
+    vault's `PROFILE_WRONG_ENVIRONMENT`.
 - **Settled when it was built *(ticket 85)*.**
   - **A run in main is held to its plan as a job is** (`planned_in_main`, see "Planning a call").
     The run goes by the answers its plan heard: the document, the names and the lookups as they
@@ -6502,7 +6628,10 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
   - **What main can know refuses a real run before its first step:** a table or a lake that is
     not there (or the version of one, `sales.orders@99`), and rows too strict for their lake. So a
     step can't read a table that an earlier step of the same run makes, and takes that step's rows
-    instead. A dry run is for finding all that is wrong, so there it is that step's finding.
+    instead. A dry run is for finding all that is wrong, so there it is that step's finding. As
+    a job it can't find it again, as what the step's operation would ask was never planned past the
+    refusal: the ticket carries it (`refused`), and the step's call is answered with it *(ticket
+    103)*.
   - **A write is planned with the level of its rows,** which each source's plan says
     (`FetchHandler.planned_classification`). Rows that turn out at another level are not written
     (`LEVEL_NOT_PLANNED`).
@@ -6521,7 +6650,9 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
   - **Each lake table's `produced_by` link is made as the table is written,** so it stands when a
     later step fails.
   - **A tenant runs only its own pipelines:** one of personal's is `PERSONAL_NOT_COPIED`, and the
-    hint says how to take a copy.
+    hint says how to take a copy. So is every `personal:` name in a plan *(owner, 2026-12-24)*: a
+    profile's, a lake's, a scope's, a query's and a lookup's. The form of the name alone refuses it,
+    so the refusal says nothing of what personal has.
 
 ### Each pipeline's own runtime *(owner)*
 

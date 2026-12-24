@@ -3,8 +3,9 @@ module `probe`, whose operations see what a step's child call sees.
 
 `raw` is an SQL step with any text of the test's, as the `sql` step will take the owner's;
 `stack` puts its inputs under one another. `numbers` is a source that can't be told to stop
-early, `look` a write that keeps what it finds in the run's temp scope, and `half` one that
-writes half of its rows, and may fail once they are committed."""
+early, `far` the same one in a runtime (module `distant`), which makes a run a job, `look` a write
+that keeps what it finds in the run's temp scope, and `half` one that writes half of its rows, and
+may fail once they are committed."""
 
 from __future__ import annotations
 
@@ -53,7 +54,7 @@ def chain(*steps: Any, vars: Mapping[str, Any] | None = None, name: str = "p") -
         step = dict(given) if isinstance(given, Mapping) else {"op": given[0], "args": given[1]}
         step.setdefault("id", f"s{n}")
         if "inputs" not in step:
-            starts = step["op"] in ("lake", "numbers")
+            starts = step["op"] in ("lake", "numbers", "far")
             step["inputs"] = [] if starts or not made else [made[-1]["id"]]
         made.append(step)
     return {"schema_version": 1, "name": name, "vars": dict(vars or {}), "steps": made}
@@ -127,6 +128,7 @@ class Numbers(FetchHandler):
     module = "probe"
     source_cls = NumberParams
     runs_in = "main"
+    child_in_runtime = True
     given: ClassVar[list[int]] = []  # the rows of each batch
     closed: ClassVar[list[bool]] = []
     held: ClassVar[tuple[pa.Table, ...]] = ()
@@ -159,6 +161,14 @@ class Numbers(FetchHandler):
         return params.level
 
 
+class Far(Numbers):
+    """`Numbers`, which only a runtime reads."""
+
+    module = "distant"
+    runs_in = "runtime"
+    child_in_runtime = False
+
+
 @dataclass(frozen=True, kw_only=True)
 class LookParams(Params):
     dry_run: bool = False
@@ -188,6 +198,7 @@ class Look(Handler):
     module = "probe"
     safety_tier = "S1"
     params_cls = LookParams
+    child_in_runtime = True
     seen: ClassVar[list[Seen]] = []
     act: ClassVar[Callable[[Path], None] | None] = None  # done there before it returns
 
@@ -219,6 +230,7 @@ class Half(Handler):
     module = "probe"
     safety_tier = "S1"
     params_cls = HalfParams
+    child_in_runtime = True
 
     def on_handle(self, request: Request) -> Outcome:
         p: HalfParams = request.params
@@ -234,6 +246,7 @@ class Half(Handler):
 
 
 PROBE = ModuleSpec("probe", FetchConfig, (Look, Half, *Numbers.verbs()))
+DISTANT = ModuleSpec("distant", FetchConfig, Far.verbs())
 
 
 def forget_probes() -> None:
@@ -287,17 +300,22 @@ def _stacked(args: NoArgs, inputs: tuple[Input, ...], kinds: Any) -> Compiled:
     return Compiled(" UNION ALL ".join(f"SELECT * FROM {given.view}" for given in inputs))
 
 
-def _numbers(args: NumbersArgs) -> Call:
+def _numbers(args: NumbersArgs, module: str = "probe") -> Call:
     given = {"n": args.n, "level": args.level, "fault": args.fault}
     if args.max_rows is not None:  # an op may give a source's own cap
         given["max_rows"] = args.max_rows
-    return Call("probe.fetch_all", given)
+    return Call(f"{module}.fetch_all", given)
+
+
+def _far(args: NumbersArgs) -> Call:
+    return _numbers(args, "distant")
 
 
 RUNNABLE = (
     Op("raw", OpKind.SQL, RawArgs, min_inputs=0, max_inputs=None, select=_raw),
     Op("stack", OpKind.SQL, NoArgs, max_inputs=None, select=_stacked),
     Op("numbers", OpKind.SOURCE, NumbersArgs, min_inputs=0, max_inputs=0, call=_numbers),
+    Op("far", OpKind.SOURCE, NumbersArgs, min_inputs=0, max_inputs=0, call=_far, in_runtime=True),
     Op("look", OpKind.WRITE, NoArgs, call=lambda args: Call("probe.look", {})),
     Op("half", OpKind.WRITE, HalfArgs, call=lambda args: Call("probe.half", vars(args))),
     Op("later", OpKind.PYTHON, NoArgs),  # an op this toft can save and not run
