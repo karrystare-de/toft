@@ -269,6 +269,24 @@ def test_a_text_for_a_bind_is_the_number_its_step_has(jobs, local):
         assert why in refused(res, "INVALID_VARIABLE").message
 
 
+def test_a_number_said_as_text_for_a_bind_is_kept_nowhere(jobs, local):
+    """The source is asked with the number, which is not the text that was given."""
+    good, bad = (f"SELECT id FROM {table} WHERE id < :most" for table in ("orders", "nowhere"))
+    for name, query in (("good", good), ("bad", bad)):
+        step = source("source", profile=local, query=query, binds={"most": 1.5})
+        ok(save(jobs, step, ("filter", {"expr": "id < :top"}), write("sales.a"),
+                vars={"top": 1.5}, name=name))  # fmt: skip
+        for dry_run in (True, False):
+            given = {"most": "87654321.250", "top": "98765432.10"}
+            res = jobs.dispatch("pipeline.run", name=name, vars=given, dry_run=dry_run)
+            assert res.ok is (name == "good")
+            said = res.to_dict()
+            shown = (said["report"] or {}).pop("variable_values", [])
+            assert "7654321" not in json.dumps(said) and "8765432" not in json.dumps(said)
+            assert bool(shown) is dry_run  # to whoever runs it
+    assert everywhere("7654321") == [] and everywhere("8765432") == []
+
+
 def test_a_bind_of_two_steps_is_shown_with_each_value_it_has(jobs, local):
     query = "SELECT id FROM orders WHERE id = :one"
     steps = [
