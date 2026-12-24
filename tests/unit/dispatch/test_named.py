@@ -419,12 +419,12 @@ FORGET = {
 def test_a_lost_revision_s_number_never_comes_to_mean_another_text(tmp_path, kind, left, number):
     """Whatever alone still tells of `a`'s revision 3 (`left`), the next one is no revision 3.
     `b` has had more, and that says nothing of `a`."""
-    catalog, save = {
+    catalog, keep = {
         "pipeline": (PipelineCatalog, saved_pipelines),
         "query": (QueryCatalog, saved_queries),
     }[kind]
     path = tmp_path / "catalog.sqlite"
-    save(path, "a", 3), save(path, "b", 5)
+    keep(path, "a", 3), keep(path, "b", 5)
     with closing(sqlite3.connect(path)) as con, con:  # by hand, as something outside toft would
         for told, forget in FORGET[kind].items():
             if told != left:
