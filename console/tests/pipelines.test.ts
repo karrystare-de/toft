@@ -803,6 +803,26 @@ describe('running it', () => {
     expect(page.the('.page .error', 'LOST')).toBeTruthy()
     expect(stepsOf(page)).toHaveLength(4)
   })
+  it('takes for the run it started last no answer that comes late from the one before', async () => {
+    for (const late of [said.dry.failed, refused(404, 'STARTED_NOT_FOUND', 'forgotten', '')]) {
+      let tell: (answer: object) => void = () => undefined
+      const page = await show(NIGHTLY, running({ [ANSWER]: () => new Promise((ok) => { tell = ok }), [`${AT}/pipelines/answer/S2`]: { ...going, run_id: 'SECOND' } }))
+      await page.press('Alt+I')
+      await page.press('Ctrl+Enter')
+      page.answers[START_AT] = { ...begun, started: 'S2' }
+      await page.press('Alt+I')
+      await page.press('Ctrl+Enter')
+      expect(location.search).toBe('?run=SECOND')
+      tell(late)
+      await settled()
+      expect(toldOf(page)).toContain('running')
+      expect(toldOf(page)).not.toContain('sane')
+      const asked = page.of('/answer/S2').length
+      await later(800)
+      expect(page.of('/answer/S2').length).toBeGreaterThan(asked) // it is followed still
+      close()
+    }
+  })
   it('of a call the console has forgotten shows what the lists have', async () => {
     const page = await show(NIGHTLY, running({ [ANSWER]: refused(404, 'STARTED_NOT_FOUND', said.forgotten.error.message, '') }))
     await page.press('Alt+I')
