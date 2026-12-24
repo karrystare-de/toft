@@ -316,6 +316,15 @@ def _restore_scope(
     if old.is_sealed:
         refuse_out_of_shape(old.kind, new)
     refuse_placement(cat, files, new, who, kind=old.kind)
+    if (same := cat.scope_with_id(old.id)) is not None:
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "RESTORE_CONFLICT",
+            f"scope {same.name!r} is this very scope, as a backup had it: a restore of the level "
+            "brought it back",
+            f"Trash that one first, then take this one out: toft storage trash {same.name}; toft "
+            f"storage restore {item.id}",
+        )
     if taken(cat, files, new):
         free = free_places(cat, files, new, who, kind=old.kind)
         raise _conflict(item.id, f"scope {new!r}", [f.rpartition("/")[2] for f in free])

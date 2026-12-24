@@ -137,7 +137,7 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
       <div class="row">
         <KeyButton keys="Alt+X" small @press="clear">All modules</KeyButton>
         <span role="status"><b>{{ title }}</b> <span class="muted">{{ said }}</span></span>
-        <RouterLink v-if="screen && !words.length" :to="pageIn(level, screen.path)">Open {{ screen.label }}</RouterLink>
+        <RouterLink v-if="screen && !words.length" :to="pageIn(level, ...screen.path)">Open {{ screen.label }}</RouterLink>
       </div>
       <ChoiceRow v-if="subjects.length" v-model="about" name="Subject" keys="Alt+S" :choices="subjects" chips named />
       <div v-if="rows.length" class="scroll">

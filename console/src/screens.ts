@@ -19,6 +19,7 @@ import RunsPage from './screens/runs/RunsPage.vue'
 import SessionsPage from './screens/runs/SessionsPage.vue'
 import SearchAcross from './screens/search/SearchAcross.vue'
 import SearchPage from './screens/search/SearchPage.vue'
+import BackupsPage from './screens/storage/BackupsPage.vue'
 import DoctorPage from './screens/storage/DoctorPage.vue'
 import ScopePage from './screens/storage/ScopePage.vue'
 import ScopesPage from './screens/storage/ScopesPage.vue'
@@ -171,13 +172,14 @@ const DOCUMENTS: Screen = {
 
 export const STORAGE: Screen = {
   number: 33,
-  label: 'Storage and Doctor',
+  label: 'Storage, Doctor and backups',
   path: 'storage',
-  about: 'Scopes and their files, what they take, and what Doctor finds.',
+  about: 'Scopes and their files, what they take, what Doctor finds, and backups.',
   pages: [
     { path: 'storage', view: ScopesPage, title: 'Scopes' },
     { path: 'storage/usage', view: UsagePage, title: 'Storage usage' },
     { path: 'storage/doctor', view: DoctorPage, title: 'Doctor' },
+    { path: 'storage/backups', view: BackupsPage, title: 'Backups' },
     { path: 'storage/scopes/:scope', view: ScopePage, title: 'Scope' },
   ],
   across: StorageAcross,

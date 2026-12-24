@@ -210,7 +210,8 @@ def _start(asked: Action, kept: Report, operation: str, of: Report) -> Report:
     environment = None if operation == "runs.rerun" else made.environment
     changed |= {name: value for name, value in made.params.items() if value != whole[name]}
     call = {**of, "params": changed, "confirm": bool(asks)}
-    return begun(started=asked.start(operation, call, once, environment).id)
+    alone = info.needs_level_alone
+    return begun(started=asked.start(operation, call, once, environment, alone=alone).id)
 
 
 def _unfilled(each: Mapping[str, Any]) -> Report:

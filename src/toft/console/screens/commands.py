@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from toft import modules
-from toft.console.screens.base import Action, Asked, Report, Route
+from toft.console.screens.base import Action, Asked, Place, Report, Route
 from toft.console.screens.fields import (
     error_said,
     field_of,
@@ -23,6 +23,7 @@ from toft.console.screens.fields import (
     usage,
 )
 from toft.console.screens.production import weighed
+from toft.console.starts import Started
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.kept import given_again
@@ -213,7 +214,9 @@ def start(asked: Action) -> Report:
     asks = call.asks(asked_first(info, parse(info.params_cls, call.params, from_cli=True)))
     if asks := still_asked(info, asks, asked.given.get("confirmed")):
         return begun(asks=asks)
-    return begun(started=asked.start(info.name, call.params, once, call.environment).id)
+    alone = info.needs_level_alone
+    made = asked.start(info.name, call.params, once, call.environment, alone=alone)
+    return begun(started=made.id)
 
 
 def still_asked(info: OperationInfo, asks: list[str], confirmed: Any) -> list[str]:
@@ -269,6 +272,24 @@ def begun(
     return {"problems": list(problems), "asks": list(asks), "started": started}
 
 
+def going(place: Place, path: Mapping[str, str]) -> Report | None:
+    """How a call goes that has the level to itself, until it has ended: the level's session
+    answers nothing meanwhile."""
+    call = place.starts.alone(place.level, path["started_id"])
+    return None if call is None else _said(call)
+
+
+def _said(call: Started) -> Report:
+    ended = call.ended  # asked once, as it may end meanwhile
+    done, total = call.progress or (0, 0)
+    return {
+        "operation": call.operation,
+        "ended": ended,
+        "run_id": call.run_id,
+        "progress": {"done": done, "total": total} if total and not ended else None,
+    }
+
+
 def started(asked: Asked) -> Report:
     """How a started call goes: its run, as soon as history has it, and its answer, once it
     ended."""
@@ -281,7 +302,7 @@ def started(asked: Asked) -> Report:
             asked.warnings.append(Issue.from_error(exc))
         call.run_id = found[0]["run_id"] if found else None
     # looked at after that read, which the call may have ended in
-    said: Report = {"operation": call.operation, "ended": call.ended, "run_id": call.run_id}
+    said = _said(call)
     if not said["ended"]:
         return said
     if call.failure is not None:
@@ -334,5 +355,5 @@ ROUTES = (
     Route("GET", "commands/{operation}", form),
     Route("GET", "commands/{operation}/names", names, takes=("field", "typed", "given")),
     Route("POST", "commands/{operation}/start", start, takes=("params", "once", "confirmed")),
-    Route("GET", "started/{started_id}", started),
+    Route("GET", "started/{started_id}", started, meanwhile=going),
 )

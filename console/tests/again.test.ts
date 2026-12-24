@@ -39,6 +39,24 @@ describe('a run again', () => {
     expect(page.the('section.card', 'Summary').textContent).toContain('re-run of')
     expect(page.link(`${REAL.reran.rerun_of?.slice(0, 10)}…`).getAttribute('href')).toBe(`/l/acme/runs/${REAL.reran.rerun_of}`)
   })
+  it('of a restore is what the pages of its level wait for, until it has ended', async () => {
+    let now: object = { run_id: null, progress: { done: 1024, total: 4096 } }
+    const page = await show({ [`${AT}/rerun`]: { ...whole, name: 'backup.restore' }, [`${LEVEL}/started/S1`]: () => ({ ...STARTED, ...now }) })
+    await page.press('Alt+R')
+    await later(500)
+    expect(page.the('.note', '').textContent).toMatch(/Restoring acme: 1\.0 KiB of 4\.0 KiB \(25%\).*The pages of acme wait/)
+    now = { ended: true, status: 'success', errors: [] }
+    await later(2000)
+    expect(page.all('.note')).toEqual([])
+    expect(notice(page)).toContain('Re-run of backup.restore started as run')
+  })
+  it('of a restore is waited for no longer once the console does not know it any more', async () => {
+    const page = await show({ [`${AT}/rerun`]: { ...whole, name: 'backup.restore' }, [`${LEVEL}/started/S1`]: refused(404, 'STARTED_NOT_FOUND', 'it is gone', 'Look in Runs.') })
+    await page.press('Alt+R')
+    await later(500)
+    expect(page.all('.note')).toEqual([])
+    expect(notice(page)).toContain('it is gone')
+  })
   it('is one call for two quick clicks, and for a second press while it starts', async () => {
     const page = await show()
     const button = page.button('Re-run')
@@ -360,16 +378,21 @@ describe('the presets', () => {
   it('of a dry run say so, and can be made a real run', async () => {
     const dry = { name: 'dry_run', kind: 'flag', asked: false, secret: false, required: false, default: null, help: 'Only say it.', choices: null }
     const field = { ...whole.fields[0], ...dry }
-    const form = { ...whole, saved_at, dry_run: true, fields: [...whole.fields.filter(({ name }) => name !== 'dry_run'), field], values: { ...whole.values, dry_run: 'yes' } }
+    const form = { ...whole, name: 'backup.restore', saved_at, dry_run: true, fields: [...whole.fields.filter(({ name }) => name !== 'dry_run'), field], values: { ...whole.values, dry_run: 'yes' } }
     const page = await open('/l/acme/presets/say-why', { ...PRESETS, [`${own}/run`]: form })
     expect(page.text).toContain('Kept as a dry run')
     expect(page.all('.run-form button').map(({ textContent }) => textContent)).not.toContain('Dry runAlt+I')
+    page.answers[`${LEVEL}/started/S1`] = { ...STARTED, run_id: null }
     await page.press('Ctrl+Enter')
+    expect(page.all('.note')).toEqual([]) // it restores nothing
+    page.answers[`${LEVEL}/started/S1`] = REAL.ended.table
     await later(1500)
     await page.click(page.the('.param', 'dry_run').querySelector('input') as HTMLElement)
     expect(page.text).not.toContain('Kept as a dry run')
+    page.answers[`${LEVEL}/started/S1`] = { ...STARTED, run_id: null }
     await page.press('Ctrl+Enter')
     expect(sent(page, '/run').map(({ params }) => params)).toEqual([{}, { dry_run: null }])
+    expect(page.the('.note', '').textContent).toContain('Restoring acme')
   })
   it('with a value that is taken no longer show it, and what is wrong with it, before a run', async () => {
     const wrong = [{ field: 'kind', message: 'This is not one of its choices', hint: 'Pick one: folder, lake.' }]

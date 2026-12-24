@@ -50,7 +50,7 @@ async function copy(): Promise<void> {
       <span class="grow"><b>{{ where === 'alone' ? 'Run it standalone' : where === 'python' ? 'In a notebook or a script' : 'In a terminal' }}:</b> <code>{{ visible(typed) }}</code><template v-if="inFolder"> in the folder you started the console in</template></span>
       <KeyButton keys="Alt+C" small @press="copy">Copy</KeyButton>
     </div>
-    <p v-if="queries">In the console, <RouterLink :to="pageIn(level, queries.path)">{{ queries.label }}</RouterLink> shows the rows of a saved query.</p>
+    <p v-if="queries">In the console, <RouterLink :to="pageIn(level, ...queries.path)">{{ queries.label }}</RouterLink> shows the rows of a saved query.</p>
     <p v-if="where === 'runs'">Open <RouterLink :to="pageIn(level, 'runs')">a run</RouterLink> and press Re-run, or open <RouterLink :to="pageIn(level, 'presets')">a preset</RouterLink>: its form is there.</p>
     <template v-if="where === 'alone'">
       <p class="muted">Run that way it reads its settings from its own .env, and toft records nothing.<template v-if="like.length"> These kits on the same subject have a form:</template></p>

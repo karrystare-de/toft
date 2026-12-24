@@ -180,6 +180,35 @@ class Catalog:
             self._con.close()
             self._con = None
 
+    # -- a restore --------------------------------------------------------------------------
+
+    def carry_over(self, today: Self | None) -> None:
+        """What a restore does to a backup's copy of this catalog, before it takes the place of
+        `today`, the level's own (None: it has none that can be read). A restore leaves the
+        tenant's `temp/` and whatever runs as they are, so a catalog with rows about those
+        takes them from `today`, and settles what a backup can't know. Nothing, by default."""
+
+    def take_rows(
+        self,
+        today: Self,
+        table: str,
+        where: str = "1",
+        args: Sequence[Any] = (),
+        *,
+        over: bool = True,
+    ) -> int:
+        """Copy the rows of `today`'s `table` that `where` picks into this catalog; how many it
+        picks. A row with the key of one that is here takes its place, or, not `over`, is left
+        out."""
+        how = "REPLACE" if over else "IGNORE"
+        rows = [dict(row) for row in today.query(f"SELECT * FROM {table} WHERE {where}", args)]
+        for row in rows:
+            columns, marks = ", ".join(row.keys()), ", ".join("?" * len(row.keys()))
+            self.execute(
+                f"INSERT OR {how} INTO {table} ({columns}) VALUES ({marks})", tuple(row.values())
+            )
+        return len(rows)
+
     # -- refusals: one place decides which code an error gets ---------------------------------
 
     def _attempt[T](self, work: Callable[[], T], failed: Refusal) -> T:
@@ -226,7 +255,7 @@ class Catalog:
             f"{self.path.name} is damaged: SQLite cannot read it ({name})",
             f"Move {self.path} aside, and with it {self.path.name}-wal and {self.path.name}-shm "
             "where they are there: SQLite would read them into a backup put in its place. Then "
-            "restore it from a backup (toft backup restore NAME).",
+            "restore the level (toft backup restore NAME; toft backup list shows the backups).",
         )
 
     def _unavailable(self, code: int, name: str) -> HandlerError:

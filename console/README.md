@@ -182,9 +182,14 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   again goes back. A screen that offers an operation of its own uses a `CallBox`: the form over the
   page, `filled` with what the page knows, and `then` once the call has ended (the Storage screen's
   Mark, Trash and fixes). `shown` names the optional params that show at once, and `said` is what the
-  notice says of the answer (a new task). What else a page does with what is typed goes in its slots
-  `command` and `acts`: `typed()` gives the values, never a hidden one, and `show()` says on the
-  fields what is wrong with them (`screens/tools/SaveForm.vue`).
+  notice says of the answer (a new task). One that shows first what the call would do puts that in the
+  box's slot, `waits` until it is there, and is `fixed`: what the slot is about can't be changed below
+  it (`screens/storage/BackupPlan.vue`). `act` is its button's word, and `undo` its notice's; `see` is
+  told how the call goes, also once the page is gone. `make` (`search/started.ts`) makes a call that
+  needs no form, such as an undo.
+  What else a page does with what is typed goes in the form's slots `command` and `acts`: `typed()`
+  gives the values, never a hidden one, and `show()` says on the fields what is wrong with them
+  (`screens/tools/SaveForm.vue`).
 - **What was typed in a run form and not run is there for who comes back to it** by any way
   (`screens/search/left.ts`): by level and form, in the page's memory only, and never what is typed
   hidden. A run that ended well drops it. A form over the page keeps nothing.

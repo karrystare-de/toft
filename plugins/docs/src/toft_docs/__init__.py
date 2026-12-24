@@ -4,6 +4,7 @@ in the docs catalog with every version of it, written, compared, archived and de
 from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
+from toft_docs.catalog import DocsCatalog
 from toft_docs.configs import DocsConfig
 from toft_docs.doctor import Doctor
 from toft_docs.editing import Edit
@@ -20,6 +21,7 @@ MODULE = ModuleSpec(
     owns_scope=True,
     scope=LIBRARY,
     artifact_types=(DOCUMENT,),
+    catalog=DocsCatalog,
     names={
         # the titles: the tenant's, then personal:TITLE
         DOCUMENT: NameSource("artifacts.names", key="artifacts", where={"type": DOCUMENT}),

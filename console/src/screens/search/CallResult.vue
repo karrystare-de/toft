@@ -11,6 +11,7 @@ import WarningList from '../../components/WarningList.vue'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
 import type { Started } from './form'
+import { shareOf } from './started'
 
 const props = defineProps<{ level: string; operation: string; started: Started | null; lost: Issue | null }>()
 type Row = Record<string, unknown>
@@ -31,7 +32,7 @@ const values = computed(() => Object.fromEntries(report.value.filter(([, value])
     </div>
     <ErrorBox v-if="lost" :issue="lost" />
     <p v-else-if="!started?.ended" class="muted">
-      {{ visible(operation) }} is running. It goes on when you leave this page: Runs and jobs has it, with its log.
+      {{ visible(operation) }} is running{{ started?.progress ? `: ${shareOf(started.progress)}` : '' }}. It goes on when you leave this page: Runs and jobs has it, with its log.
     </p>
     <template v-else>
       <ErrorBox v-for="(issue, at) in started.errors" :key="at" :issue="issue" />

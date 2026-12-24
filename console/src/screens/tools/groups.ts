@@ -26,6 +26,7 @@ export const ABOUT: Record<string, About> = {
   mail: { about: 'Mailboxes', words: 'exchange outlook email message' },
   lookups: { about: 'Small named values' },
   storage: { about: 'Scopes, projects, their files', screen: 'storage' },
+  backup: { about: 'Copies of a level, and putting one back', words: 'restore prune copy', screen: 'storage/backups' },
   artifacts: { about: 'Everything with a name, and its links', screen: 'artifacts' },
   docs: { about: 'Documents and their versions', words: 'markdown note knowledge', screen: 'knowledge' },
   work: { about: 'Tasks', words: 'task todo due', screen: 'tasks' },
@@ -56,9 +57,10 @@ export function grouped(tools: readonly Tool[]): Group[] {
     .sort((a, b) => place(a.id) - place(b.id) || a.id.localeCompare(b.id))
 }
 
-/** The screen that shows what a module works on, once it is built. */
-export function screenFor(id: string): { label: string; path: string } | null {
+/** The screen that shows what a module works on, once it is built, and the parts of its address. */
+export function screenFor(id: string): { label: string; path: string[] } | null {
   const path = ABOUT[id]?.screen
   const pages = GROUPS.flatMap(({ screens }) => screens).flatMap(({ label, pages }) => (pages ?? []).map((page) => ({ label, path: page.path })))
-  return pages.find((page) => page.path === path) ?? null
+  const found = pages.find((page) => page.path === path)
+  return found ? { label: found.label, path: found.path.split('/') } : null
 }

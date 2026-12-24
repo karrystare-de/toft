@@ -1,6 +1,7 @@
 // The Tools screen (26): everything toft can do in one list, the presets to run, an operation's
 // page, and what a form's params may be kept as.
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Started } from '../src/screens/search/form'
 import { ABOUT, grouped, groupOf } from '../src/screens/tools/groups'
 import { matching, type Tool } from '../src/screens/tools/tools'
 import { formOf, REAL } from './answers'
@@ -167,12 +168,18 @@ describe('finding one', () => {
     await page.click(page.the('.tool-groups a', 'storage '))
     expect(location.search).toBe('?of=storage')
     expect(shown(page)).toEqual(TOOLS.filter(({ name }) => name.startsWith('storage.')).map(({ name }) => name))
-    expect(page.link('Open Storage and Doctor').getAttribute('href')).toBe('/l/acme/storage')
+    expect(page.link('Open Storage, Doctor and backups').getAttribute('href')).toBe('/l/acme/storage')
     expect(page.the('tbody tr', 'storage.trash').textContent).toContain('S1 · asks first')
     await page.press('Alt+X')
     expect(location.search).toBe('')
     expect(page.all('.tool-groups')).toHaveLength(1)
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Find an operation or a kit')
+  })
+  it('leads from the backups to their own page', async () => {
+    const page = await list({}, '/l/acme/tools?of=backup')
+    await page.click(page.link('Open Storage, Doctor and backups'))
+    expect(location.pathname).toBe('/l/acme/storage/backups')
+    expect(page.text).toContain('No backups of acme yet')
   })
   it('narrows the kits by subject', async () => {
     const page = await list({}, '/l/acme/tools?of=alone')
@@ -288,6 +295,69 @@ const show = (operation: 'storage.create' | 'storage.trash' | 'vault.export', mo
 })
 const input = (page: Page, name: string) => page.the('.param', name).querySelector('input') as HTMLInputElement
 const sent = (page: Page) => page.of('/start', 'POST').map(({ body }) => body as { params: object; confirmed?: string[] })
+
+describe('a restore from its form', () => {
+  const [ONE, TWO] = ['It takes the place of the level.', 'toft asks twice before this one.']
+  const RESTORE = 'backup.restore'
+  const restoring = (now: () => Partial<Started>, held: () => boolean): Answers => ({
+    ...ALL, [at(RESTORE)]: formOf(RESTORE),
+    [`POST ${at(RESTORE)}/start`]: ({ body }) => {
+      const { params, confirmed } = body as { params: { dry_run?: true }; confirmed?: string[] }
+      if (params.dry_run) return { ...BEGUN, started: 'R1' }
+      return confirmed?.length === 2 ? { ...BEGUN, started: 'R1' } : { problems: [], asks: confirmed ? [ONE, TWO] : [ONE], started: null }
+    },
+    [`${LEVEL}/started/R1`]: () => ({ operation: RESTORE, ended: false, run_id: null, warnings: [], ...now() }),
+    [`${LEVEL}/tools`]: () => (held() ? refused(503, 'LEVEL_BUSY', 'backup.restore has this level to itself', 'Wait.') : REAL.tools.list),
+    [`${LEVEL}/presets`]: () => (held() ? refused(503, 'LEVEL_BUSY', 'backup.restore has this level to itself', 'Wait.') : REAL.tools.presets),
+  })
+  const PASSPHRASE = 'correct horse'
+  const note = (page: Page) => page.all('.note').map(({ textContent }) => textContent).join()
+  it('asks twice, says on each page of the level what they wait for, and leaves the passphrase nowhere', async () => {
+    let [now, held]: [Partial<Started>, boolean] = [{}, false]
+    const page = await open(`/l/acme/commands/${RESTORE}`, restoring(() => now, () => held))
+    await page.fill('name', 'acme-1')
+    await page.fill('passphrase', PASSPHRASE)
+    await page.press('Ctrl+Enter')
+    expect(page.the('.confirm', '').textContent).toContain(ONE)
+    await later(700)
+    await page.press('Enter')
+    await page.press('Enter') // the second of two is no yes to what was not read
+    expect(note(page)).toBe('')
+    expect(page.the('.confirm', '').textContent).toContain(TWO)
+    await later(700)
+    held = true
+    await page.press('Alt+Y')
+    expect(note(page)).toMatch(/Restoring acme….*The pages of acme wait/)
+    now = { progress: { done: 1024, total: 4096 } }
+    await later(4000)
+    expect(note(page)).toContain('Restoring acme: 1.0 KiB of 4.0 KiB (25%)')
+    expect(page.the('[aria-label=Result]', '').textContent).toContain('1.0 KiB of 4.0 KiB (25%)')
+    await page.click(page.the('.crumbs a', 'Tools'))
+    await later(6000)
+    expect(page.all('[role=alert]')).toEqual([]) // it waits for the reader's own restore: no error
+    expect(note(page)).toContain('Restoring acme')
+    held = false
+    let answer: () => void = () => undefined
+    page.answers[`${LEVEL}/tools`] = () => new Promise((ok) => { answer = () => ok(REAL.tools.list) }) // the level opens again
+    now = { ended: true, status: 'success', errors: [], report: { name: 'acme-1' }, run_id: 'R' }
+    for (let tries = 0; tries < 60 && note(page); tries += 1) await later(100)
+    expect(note(page)).toBe('')
+    expect(page.all('[role=alert]')).toEqual([]) // nor is what was not answered meanwhile one now
+    answer()
+    await later(100)
+    expect(shown(page).length + page.all('.tool-groups li').length).toBeGreaterThan(5) // and shows what there is now
+    expect(sent(page).at(-1)).toMatchObject({ params: { name: 'acme-1', passphrase: PASSPHRASE }, confirmed: [ONE, TWO] })
+    expect(page.shown + new XMLSerializer().serializeToString(document.body) + JSON.stringify([{ ...localStorage }, { ...sessionStorage }, history.state]) + location.href).not.toContain(PASSPHRASE)
+  })
+  it('is no restore when it is a dry run', async () => {
+    const page = await open(`/l/acme/commands/${RESTORE}`, restoring(() => ({}), () => false))
+    await page.fill('name', 'acme-1')
+    await page.press('Alt+I')
+    await later(1000)
+    expect(page.the('[aria-label=Result]', '').textContent).toContain('running')
+    expect(note(page)).toBe('')
+  })
+})
 
 describe('an operation’s page', () => {
   it('has the form, the result under it with the way to its run, and its place in the list', async () => {

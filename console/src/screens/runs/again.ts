@@ -7,6 +7,7 @@ import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
 import type { Started } from '../search/form'
 import { follow } from '../search/started'
+import { watchOver } from '../storage/backups'
 import type { Command, Saved } from './shapes'
 
 /** `01K0ABCDEF…`: the start of a run's id, which stands for it. */
@@ -43,6 +44,7 @@ export const wasStarted = (level: string, runId: string): boolean => asking.dele
 /** Say which run a call that was started became, as soon as history has it, or why it became
  * none. Nobody waits for it: it goes on when the reader leaves the page. */
 export async function sayRun(level: string, startedId: string, operation: string, router: Router, dry: boolean): Promise<void> {
+  if (!dry) void watchOver(level, operation, startedId)
   let now: Started
   try {
     now = await follow(level, startedId, ({ ended, run_id: run }) => ended || run)

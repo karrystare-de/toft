@@ -14,13 +14,14 @@ import pytest
 from toft.console.screens.commands import why_not
 from toft.console.screens.fields import choices_of
 from toft.console.screens.production import TELLS
+from toft.console.starts import Starts
 from toft.core.params import describe
 from toft.session import operations
 from toft.testing import add_profile, inline_session, make_tenants
 
 from ..conftest import opens
 from .conftest import Browser, over_own_sessions
-from .test_commands import begin, ended
+from .test_commands import LISTED, begin, ended
 
 ACME = "/api/levels/acme/"
 PROD = "This uses production: `shop-prod` is a profile of prod."
@@ -109,6 +110,11 @@ def test_every_operation_that_takes_a_profile_asks_by_each_way_of_naming_it(page
             assert any("is a profile of prod" in one for one in said["asks"]), (operation, word)
 
 
+def test_none_that_takes_a_profile_needs_the_level_to_itself():
+    """Such a call is made in the level's own session, which is in no profile's environment."""
+    assert [o.name for o in LISTED if o.needs_level_alone and o.name in taking_a_profile()] == []
+
+
 @pytest.mark.parametrize("way", ["id", "artifact_id", "first", "personal", "missing"])
 def test_what_names_no_profile_to_the_console_names_none_to_the_vault(page, way):
     """Were it taken by an operation, `used_by` would have to know it too."""
@@ -136,6 +142,29 @@ def test_the_call_gets_the_profile_that_was_confirmed_and_not_a_later_one(page):
     assert third["asks"][1:] == ["`@last` is `local`."]
     begun = begin(page, "vault.archive", "k1", third["asks"], name="@last").json()
     assert ended(page, begun["started"])["report"]["name"] == "local"
+
+
+@pytest.mark.parametrize("by", ["form", "preset"])
+def test_a_call_that_is_on_its_way_keeps_the_profile_that_was_confirmed(page, monkeypatch, by):
+    touch("shop-dev")
+    path = f"{ACME}commands/vault.archive/start"
+    body: dict[str, Any] = {"params": {"name": "@last"}, "once": "1"}
+    if by == "preset":
+        given = {"operation": "vault.archive", "params": {"name": "local"}, "name": "tidy"}
+        assert page.post(f"{ACME}presets", given).status == 200
+        path = f"{ACME}presets/tidy/run"
+        body["saved_at"] = page.get(path).json()["saved_at"]
+    asks = page.post(path, body).json()["asks"]
+    assert asks[1:] == ["`@last` is `shop-dev`."]
+    start = Starts.start
+
+    def later(*args: Any, **more: Any) -> Any:  # another window uses one before the call runs
+        touch("shop-prod")
+        return start(*args, **more)
+
+    monkeypatch.setattr(Starts, "start", later)
+    begun = page.post(path, {**body, "confirmed": asks}).json()
+    assert ended(page, begun["started"])["report"]["name"] == "shop-dev"
 
 
 def test_a_profile_that_turned_production_since_the_question_is_asked_about_again(page):

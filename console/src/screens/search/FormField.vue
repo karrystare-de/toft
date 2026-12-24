@@ -93,7 +93,7 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
   <div ref="box" class="param" :class="{ wrong: problem, dropped }" role="group" :aria-labelledby="`${id}-name`">
     <div class="param-name">
       <label :id="`${id}-name`" :for="`${id}-0`"><b>{{ visible(field.name) }}</b></label>
-      <span class="muted small">{{ field.required ? 'required' : 'optional' }}</span>
+      <span class="muted small">{{ field.required ? 'required' : field.asked ? 'asked for' : 'optional' }}</span>
       <code class="muted">{{ visible(field.flag) }}</code>
       <span v-if="dropped" class="pill is-dropped">{{ dropped.badge }}</span>
     </div>

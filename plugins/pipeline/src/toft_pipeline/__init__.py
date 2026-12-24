@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
 from toft_pipeline import steps as _steps  # noqa: F401 (registers the ops)
+from toft_pipeline.catalog import PipelineCatalog
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.facade import PipelineFacade
 from toft_pipeline.handlers import HANDLERS
@@ -22,6 +23,7 @@ MODULE = ModuleSpec(
     PipelineConfig,
     HANDLERS,
     artifact_types=(ARTIFACT_TYPE,),
+    catalog=PipelineCatalog,
     names={
         # the names `list` gives: the tenant's, then personal:NAME
         PIPELINE: NameSource("pipeline.list", key="pipelines"),
