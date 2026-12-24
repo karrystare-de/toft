@@ -5,21 +5,44 @@ production asks first, each time.
 A word that stands for a name (`@last`) stands for another one a moment later. So it is resolved
 once, by the session's own rule (`Asked.meant`), before anything is asked: the question says which
 name it is, and the call gets that name. The vault itself takes a profile's name alone, in any
-case: no id, no first part of one, none of personal's."""
+case: no id, no first part of one, none of personal's.
+
+A pipeline's profiles are in its document (`NAMED_IN`), which is read as it is now, for each
+question and once more as the call starts. Nothing is held for the call: a document that is saved in
+between with a profile of another environment is refused by the vault, as the call is in the one
+that was asked about."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from toft.console.screens.base import Asked
-from toft.core.params import describe
+from toft.core.params import Params, describe, parse
 from toft.dispatch import OperationInfo
 
 PRODUCTION = "prod"  # the environment whose profiles are asked about first
 PROFILE = "profile"  # the `complete` of a field that takes one
 TELLS = ("vault.show",)  # says what the vault holds of a profile, and uses none
+
+
+def _of_pipeline(asked: Asked, run: Any) -> Iterator[str]:
+    """The profile of each source of the pipeline that a run is of: a saved one's, or those of the
+    document it is given. What is no document is the run's own to refuse."""
+    document = run.document
+    if document is None and run.name:
+        document = asked.read("pipeline.load", name=run.name, rev=run.rev)["document"]
+    steps = document.get("steps") if isinstance(document, Mapping) else None
+    for step in steps if isinstance(steps, list | tuple) else ():
+        args = step.get("args") if isinstance(step, Mapping) else None
+        name = args.get("profile") if isinstance(args, Mapping) else None
+        if isinstance(name, str):
+            yield name
+
+
+# the operations whose profiles are in what they are given, and not in a field of their own
+NAMED_IN: Mapping[str, Callable[[Asked, Params], Iterator[str]]] = {"pipeline.run": _of_pipeline}
 
 
 @dataclass(frozen=True)
@@ -52,6 +75,8 @@ def weighed(
     ]
     taken = [f.name for f in describe(info.params_cls) if f.complete == PROFILE]
     used = [] if info.name in TELLS else [p for f in taken for p in _each(meant.get(f))]
+    if (named_in := NAMED_IN.get(info.name)) is not None:
+        used += named_in(asked, parse(info.params_cls, meant, from_cli=True))
     of = _environments(asked) if used else {}
     environments = {name: of.get(str(name).casefold()) for name in used}  # found in any case
     production = [

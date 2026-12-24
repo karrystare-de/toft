@@ -294,6 +294,20 @@ describe('a double click', () => {
     expect(second).toBe(first)
     expect(third).not.toBe(first)
   })
+  it('says what a job did so far, while it runs', async () => {
+    const steps = [{ id: 'rates', op: 'file', rows: 2 }, { id: 'kept', op: 'write', rows: 2 }]
+    const running = { operation: 'pipeline.run', ended: false, run_id: 'R1', warnings: [], report: { steps, writes: [] }, cut: {} }
+    const page = await show('storage.create', { [`${LEVEL}/started/S1`]: running })
+    await page.press('Ctrl+Enter')
+    await later(500)
+    const result = page.the('[aria-label=Result]', '')
+    expect(result.textContent).toMatch(/is running.*So far.*steps.*rates.*file.*kept.*write/s)
+    expect(result.textContent).not.toContain('writes')
+    page.answers[`${LEVEL}/started/S1`] = { ...running, report: null }
+    await later(1000)
+    expect(result.textContent).not.toContain('So far')
+    expect(result.textContent).toContain('is running')
+  })
   it('can’t start another while one runs, and says that it runs', async () => {
     const running = { operation: 'storage.create', ended: false, run_id: null, warnings: [] }
     const page = await show('storage.create', { [`${LEVEL}/started/S1`]: running })

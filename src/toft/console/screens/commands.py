@@ -104,7 +104,7 @@ def commands(asked: Asked) -> Report:
     """Every operation a page runs, with its help."""
     return {
         "operations": [
-            {"name": info.name, "help": info.help, "tier": info.safety_tier, "in": info.runs_in}
+            {"name": info.name, "help": info.help, "tier": info.safety_tier, "in": runs_in(info)}
             for info in sorted(asked.operations(), key=lambda info: info.name)
             if why_not(info) is None
         ]
@@ -126,7 +126,7 @@ def form_of(info: OperationInfo) -> Report:
         "help": info.help,
         "about": _about(info.name),
         **does(info),
-        "in": info.runs_in,
+        "in": runs_in(info),
         "dry_run": info.dry_run,
         "fields": [field_of(f) for f in fields],
     }
@@ -151,6 +151,11 @@ def does(info: OperationInfo) -> Report:
         what = "reads" if info.handler.reads_only else "keeps"
     said = {"tier": info.safety_tier, "does": what}
     return {**said, "changes_with": list(info.handler.changes_with)}
+
+
+def runs_in(info: OperationInfo) -> str:
+    """Where a call runs: `main`, a `runtime`, or `either`, which only the call itself says."""
+    return "either" if info.handler.may_be_job else info.runs_in
 
 
 def _about(operation: str) -> str:
@@ -292,7 +297,7 @@ def _said(call: Started) -> Report:
 
 def started(asked: Asked) -> Report:
     """How a started call goes: its run, as soon as history has it, and its answer, once it
-    ended."""
+    ended. Until then, of a job that says how far it got: its report so far."""
     call = asked.started(asked.path["started_id"])
     if call.run_id is None and call.token is not None:  # none if history leaves it out
         try:
@@ -304,7 +309,7 @@ def started(asked: Asked) -> Report:
     # looked at after that read, which the call may have ended in
     said = _said(call)
     if not said["ended"]:
-        return said
+        return said | _so_far(asked, call)
     if call.failure is not None:
         said |= {
             "status": Status.FAILED,
@@ -317,6 +322,18 @@ def started(asked: Asked) -> Report:
         fields = next(i.params_cls for i in asked.operations() if i.name == call.operation)
         said |= answer(call.result, describe(fields))
     return said
+
+
+def _so_far(asked: Asked, call: Started) -> Report:
+    info = next((i for i in asked.operations() if i.name == call.operation), None)
+    if call.run_id is None or info is None or not info.handler.may_be_job:
+        return {}
+    try:
+        report, cut = report_shown(asked.read("runs.show", run_id=call.run_id).get("progress", {}))
+    except HandlerError as exc:  # it goes on all the same
+        asked.warnings.append(Issue.from_error(exc))
+        return {}
+    return {"report": report, "cut": cut}
 
 
 def answer(result: ExecutionResult, fields: Sequence[FieldInfo]) -> Report:

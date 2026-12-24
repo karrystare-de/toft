@@ -16,7 +16,7 @@ import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { marked, wordsOf } from '../../marks'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
-import { safetyOf } from '../search/form'
+import { PLACES, safetyOf } from '../search/form'
 import SafetyPill from '../search/SafetyPill.vue'
 import { ABOUT, ALONE, grouped, groupOf, labelOfGroup, screenFor } from './groups'
 import PresetCards from './PresetCards.vue'
@@ -148,7 +148,7 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
               <td><RouterLink class="mono strong" :to="to(tool)"><MarkedText :pieces="marked(tool.name, words)" /></RouterLink></td>
               <td><MarkedText :pieces="marked(tool.help, words)" /></td>
               <td><span v-if="isAlone(tool)" class="pill is-quiet">no form yet</span><SafetyPill v-else :of="tool" /></td>
-              <td>{{ isAlone(tool) ? 'uv, by hand' : tool.in === 'main' ? 'main' : 'a runtime' }}</td>
+              <td>{{ isAlone(tool) ? 'uv, by hand' : PLACES[tool.in].in }}</td>
             </tr>
           </tbody>
         </table>

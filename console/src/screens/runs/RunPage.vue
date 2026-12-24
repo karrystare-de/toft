@@ -160,6 +160,10 @@ async function copy(): Promise<void> {
             <template v-if="run.job">The result arrives when the job ends; follow the log below.</template>
             <template v-else>It runs in main: stop it where it was started (Ctrl-C, or the notebook's stop button).</template>
           </p>
+          <template v-if="running && run.progress">
+            <p class="small">So far:</p>
+            <ValueTable :values="run.progress" />
+          </template>
           <ErrorBox v-for="(issue, at) in errors" :key="at" :issue="issue" />
           <ValueTable v-if="Object.keys(report).length" :values="report" />
           <span v-else-if="!running && !errors.length" class="muted">

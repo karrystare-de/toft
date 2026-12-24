@@ -31,20 +31,25 @@ const values = computed(() => Object.fromEntries(report.value.filter(([, value])
       <RouterLink v-if="started?.run_id" :to="pageIn(level, 'runs', started.run_id)">Open its run</RouterLink>
     </div>
     <ErrorBox v-if="lost" :issue="lost" />
-    <p v-else-if="!started?.ended" class="muted">
-      {{ visible(operation) }} is running{{ started?.progress ? `: ${shareOf(started.progress)}` : '' }}. It goes on when you leave this page: Runs and jobs has it, with its log.
-    </p>
     <template v-else>
-      <ErrorBox v-for="(issue, at) in started.errors" :key="at" :issue="issue" />
-      <WarningList :warnings="started.warnings" />
-      <ValueTable v-if="Object.keys(values).length" :values="values" />
+      <p v-if="!started?.ended" class="muted">
+        {{ visible(operation) }} is running{{ started?.progress ? `: ${shareOf(started.progress)}` : '' }}. It goes on when you leave this page: Runs and jobs has it, with its log.
+      </p>
+      <template v-else>
+        <ErrorBox v-for="(issue, at) in started.errors" :key="at" :issue="issue" />
+        <WarningList :warnings="started.warnings" />
+        <ValueTable v-if="Object.keys(values).length" :values="values" />
+      </template>
+      <p v-if="!started?.ended && tables.length" class="small">So far:</p>
       <div v-for="[name, rows] in tables" :key="name" class="stack">
-        <b class="small">{{ visible(name) }} <span class="count">{{ started.cut?.[name] ?? rows.length }}</span></b>
+        <b class="small">{{ visible(name) }} <span class="count">{{ started?.cut?.[name] ?? rows.length }}</span></b>
         <RowTable :rows="rows" />
-        <span v-if="started.cut?.[name]" class="muted small">The first {{ rows.length }} of {{ started.cut[name] }}: the command line shows them all.</span>
+        <span v-if="started?.cut?.[name]" class="muted small">The first {{ rows.length }} of {{ started.cut[name] }}: the command line shows them all.</span>
       </div>
-      <p v-if="started.report === null" class="muted">The answer is too large to show here. The command line shows it all.</p>
-      <p v-else-if="!report.length && !started.errors?.length" class="muted">It reported nothing.</p>
+      <template v-if="started?.ended">
+        <p v-if="started.report === null" class="muted">The answer is too large to show here. The command line shows it all.</p>
+        <p v-else-if="!report.length && !started.errors?.length" class="muted">It reported nothing.</p>
+      </template>
     </template>
   </section>
 </template>

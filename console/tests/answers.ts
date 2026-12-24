@@ -38,10 +38,10 @@ interface Real {
   matches: { artifacts: number; more: boolean } & Warned
   views: Saved & Warned
   operations: Operation[]
-  forms: Record<keyof typeof answers.forms, Omit<Form, 'fields'> & { fields: object[] }>
+  forms: Record<keyof typeof answers.forms, Told<Omit<Form, 'fields'>> & { fields: object[] }>
   begun: Record<keyof typeof answers.begun, Begun & Warned>
   ended: Record<keyof typeof answers.ended, Started>
-  again: Record<keyof typeof answers.again, Omit<Made, 'fields' | 'values'> & { fields: object[]; values: object }>
+  again: Record<keyof typeof answers.again, Told<Omit<Made, 'fields' | 'values'>> & { fields: object[]; values: object }>
   reran: Run
   command: Command & Warned
   presets: { presets: PresetLine[] } & Warned
@@ -82,7 +82,7 @@ interface Real {
     reworded: Drafted & Warned
   }
   tools: {
-    list: { operations: Tool[] } & Warned
+    list: { operations: Told<Tool>[] } & Warned
     saved: Saved_ & Warned
     taken: { error: Issue }
     presets: { presets: PresetLine[] } & Warned

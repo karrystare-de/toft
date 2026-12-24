@@ -69,6 +69,9 @@ as open until they expire, or until **Finish now**.
   form takes the question back. One of tier S2 (`runtimes remove`, `storage command`) asks twice, and
   the second yes has a key of its own (`Alt`+`Y`), so that `Enter` pressed twice is one yes. A call
   with a profile of an environment runs in that environment, and one of `prod` asks first, each time.
+  So does a pipeline with such a profile in one of its steps, a dry run too. Whether a pipeline is a
+  job its document says: its form says "runs in main, or as a job in a runtime". While such a job
+  runs, the page shows the steps it has done so far, and its run's page cancels it.
   A question also says what `@last` is, and the call gets just that, whatever was touched since.
   **Dry run** (`Alt`+`I`) says what it would do. The call goes on when you leave the page: its run, or its job, is in Runs and jobs. What an operation itself refuses is said in
   its own words, which may name a flag: the flag is beside its field. An answer shows up to 200
@@ -435,7 +438,8 @@ A `GET` can only `read`, recorded as no run: an operation whose handler says `re
 that it changes nothing ([dispatch](../dispatch/README.md) says when it may). Any other is
 `NOT_A_READ`. A `POST` can `do` (a recorded run), or `start` one that the page does not wait for.
 One that uses a profile asks `screens/production.py` first (`weighed`): its params with what each
-`@last` stands for, in which environment, and what to ask.
+`@last` stands for, in which environment, and what to ask. An operation whose profiles are in what it
+is given, as a pipeline's are in its document, has a line in `NAMED_IN` there.
 `start(..., alone=True)` makes it in the level's own session, for an operation that needs the
 level to itself; what a page must still be told meanwhile is its route's `beside`, answered
 without that session.
@@ -499,7 +503,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/commands/OPERATION/names` | what the command line completes a field with |
 | `POST …/commands/OPERATION/command` | `runs.kept`: the call a form holds as a command, or its `problems`. No run |
 | `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed |
-| `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), and its answer |
+| `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), what a job says it did so far (`report`), and its answer |
 | `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal |
 | `GET …/tasks/counts` | `work.counts`, for Global |
 | `GET …/tasks/ID` | `work.show`. Personal's is `personal:ID` |

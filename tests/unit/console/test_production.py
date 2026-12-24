@@ -3,6 +3,7 @@ a session of the profile's environment, so the console itself stays where it is.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
@@ -13,11 +14,12 @@ import pytest
 
 from toft.console.screens.commands import why_not
 from toft.console.screens.fields import choices_of
-from toft.console.screens.production import TELLS
+from toft.console.screens.production import NAMED_IN, TELLS
 from toft.console.starts import Starts
 from toft.core.params import describe
 from toft.session import operations
 from toft.testing import add_profile, inline_session, make_tenants
+from toft_pipeline.ops import OPS
 
 from ..conftest import opens
 from .conftest import Browser, over_own_sessions
@@ -277,3 +279,102 @@ def test_the_command_a_form_copies_names_the_profiles_environment(page):
 
     assert "--environment prod" in line("shop-prod")
     assert "--environment" not in line("local")
+
+
+# -- a pipeline, whose document names its profiles ---------------------------------------------
+
+
+def reading(op: str, profile: str, **args: Any) -> dict[str, Any]:
+    """A pipeline whose second source is on `profile`."""
+    first = {"id": "here", "op": "source", "args": {"profile": "local", "query": ORDERS}}
+    second = {"id": "there", "op": op, "args": {"profile": profile, **args}}
+    steps = [{**step, "inputs": []} for step in (first, second)]
+    return {"schema_version": 1, "name": "daily", "vars": {}, "steps": steps}
+
+
+ORDERS = "SELECT id FROM orders"
+SHOP = reading("source", "SHOP-PROD", query=ORDERS)
+PIPELINE_ASKS = "This uses production: `SHOP-PROD` is a profile of prod."
+
+
+@pytest.fixture
+def daily(page) -> Browser:
+    with session("acme") as s:
+        s.dispatch("pipeline.save", document=SHOP).raise_for_error()
+    return page
+
+
+@pytest.mark.parametrize("dry", [{"dry_run": True}, {}], ids=["dry run", "real run"])
+def test_a_pipeline_with_a_source_in_production_asks_and_runs_there(daily, dry):
+    asks = begin(daily, "pipeline.run", name="daily", **dry).json()
+    assert (asks["started"], asks["asks"]) == (None, [PIPELINE_ASKS])
+    assert environments("pipeline.run") == []
+    begun = begin(daily, "pipeline.run", "k1", asks["asks"], name="daily", **dry).json()
+    done = ended(daily, begun["started"])
+    assert done["status"] == "success", done["errors"]
+    assert [step["id"] for step in done["report"]["steps"]] == ["here", "there"]
+    assert environments("pipeline.run") == ["prod"]
+
+
+def test_the_revision_that_runs_is_the_one_that_is_asked_about(daily):
+    with session("acme") as s:
+        s.dispatch(
+            "pipeline.save", document=reading("source", "shop-dev", query=ORDERS)
+        ).raise_for_error()
+    begun = begin(daily, "pipeline.run", name="daily").json()
+    assert begun["asks"] == [] and ended(daily, begun["started"])["status"] == "success"
+    assert environments("pipeline.run") == ["dev"]
+    assert begin(daily, "pipeline.run", "k2", name="daily", rev="1").json()["asks"]
+
+
+@pytest.mark.parametrize("op", ["source", "api"])
+def test_a_document_that_was_never_saved_asks_too(page, op):
+    args = {"query": ORDERS} if op == "source" else {"path": "v1/orders"}
+    document = json.dumps(reading(op, "shop-prod", **args))
+    said = begin(page, "pipeline.run", document=document, dry_run=True).json()
+    assert (said["started"], said["asks"]) == (None, [PROD])
+
+
+def test_a_pipeline_asks_from_a_preset_and_as_its_run_is_made_again(daily):
+    given = {"operation": "pipeline.run", "params": {"name": "daily"}, "name": "each-day"}
+    assert daily.post(f"{ACME}presets", given).status == 200
+    path = f"{ACME}presets/each-day/run"
+    body = {"params": {}, "once": "1", "saved_at": daily.get(path).json()["saved_at"]}
+    assert daily.post(path, body).json()["asks"] == [PIPELINE_ASKS]
+    with session("acme") as s:
+        made = s.dispatch("pipeline.run", name="daily").run_id  # refused: in no environment
+    assert again(daily, made)["asks"] == [PIPELINE_ASKS]
+
+
+def test_the_command_a_pipeline_s_form_copies_names_the_environment(daily):
+    body = {"params": {"name": "daily"}}
+    line = daily.post(f"{ACME}commands/pipeline.run/command", body).json()["command"]
+    assert "--environment prod" in line
+
+
+@pytest.mark.parametrize("given", [{"name": "daily"}, {"name": "daily", "rev": "7"}])
+def test_a_pipeline_that_is_not_there_is_refused_before_anything_is_asked(page, given):
+    if "rev" in given:
+        with session("acme") as s:
+            s.dispatch("pipeline.save", document=SHOP).raise_for_error()
+    refused = begin(page, "pipeline.run", **given)
+    assert refused.status == 404 and "NOT_FOUND" in refused.json()["error"]["code"]
+
+
+@pytest.mark.parametrize("steps", [None, 7, ["x"], [{"args": 7}], [{"args": {"profile": 7}}]])
+def test_a_document_of_another_shape_is_the_run_s_to_refuse(page, steps):
+    document = json.dumps({"schema_version": 1, "name": "daily", "steps": steps})
+    begun = begin(page, "pipeline.run", document=document, dry_run=True).json()
+    assert begun["asks"] == []
+    assert ended(page, begun["started"])["status"] == "failed"
+
+
+def test_every_step_names_its_profile_where_the_console_looks(page):
+    """Were a step to name one elsewhere, or another operation in a document, none would ask."""
+    named_so = {op.name for op in OPS.values() if "profile" in {f.name for f in describe(op.args)}}
+    assert named_so == {"source", "api"}
+    for op in OPS.values():
+        wide = {f.name for f in describe(op.args) if "profile" in f.name}
+        assert wide <= {"profile"}, op.name
+    may = {o.name for o in operations() if o.handler.may_be_job}
+    assert may == NAMED_IN.keys()

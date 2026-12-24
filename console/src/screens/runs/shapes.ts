@@ -51,6 +51,8 @@ export interface Run extends RunLine {
   started_at: string
   finished_at: string | null
   params: Record<string, unknown> | null
+  /** How far a running job got, when it says so itself: a pipeline's steps. */
+  progress?: Record<string, unknown>
   result: { report?: Record<string, unknown>; errors?: Issue[]; warnings?: Issue[] } | null
   children: RunLine[]
   artifacts: NamedArtifact[]

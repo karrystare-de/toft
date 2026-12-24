@@ -9,7 +9,7 @@ import { type Answers, type Asked, close, focused, later, open, refused, row, se
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
-const TOOLS = REAL.tools.list.operations
+const TOOLS = REAL.tools.list.operations as Tool[]
 const SECRET = 'hunter2-is-secret'
 const BEGUN = { problems: [], asks: [], started: 'S1' }
 type Page = Awaited<ReturnType<typeof open>>
@@ -371,6 +371,14 @@ describe('an operation’s page', () => {
     const result = page.the('[aria-label=Result]', 'succeeded')
     expect(page.the('.run-form', '').compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(page.link('Open its run').getAttribute('href')).toBe(`/l/acme/runs/${REAL.ended.table.run_id}`)
+  })
+  it('that may turn out to be a job says so, here and in the list', async () => {
+    const either = only(tool('storage.create', { in: 'either' }))
+    const page = await show('storage.create', { ...either, [at('storage.create')]: { ...formOf('storage.create'), in: 'either' } })
+    expect(page.all('.pill').map((pill) => pill.textContent)).toContain('runs in main, or as a job in a runtime')
+    close()
+    const listed = await list(either, '/l/acme/tools?of=storage')
+    expect(listed.all('table.tools tbody td').map((cell) => cell.textContent)).toContain('main or a runtime')
   })
   it('shows a result soon after it is there, also when the level answered late before', async () => {
     let answer: object = { operation: 'storage.create', ended: false, run_id: null, warnings: [] }

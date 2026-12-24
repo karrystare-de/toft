@@ -7142,6 +7142,9 @@ CLI stays for small lookups, record changes and triggers.
   in the same way. A word that stands for a name (`@last`) is looked up before the question, which
   says what it is; the call gets that name, and is asked about again when the word names another by
   the time of the yes.
+  A pipeline's profiles are in its document, so the console reads it for the question, and runs the
+  pipeline in the environment of the first one that has any *(call, ticket 101)*. One that mixes two
+  is refused by the vault, as in a terminal.
 - **Copy without showing.** The vault's copy button asks main to put the secret on the
   clipboard. Main marks it to stay out of clipboard history and cloud sync (Windows' clipboard
   exclusion formats; the closest each other OS offers), clears it after 30 seconds unless it

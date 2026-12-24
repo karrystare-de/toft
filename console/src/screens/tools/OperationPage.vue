@@ -9,7 +9,7 @@ import { labelOf, pageIn, withQuery } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useTitle } from '../../title'
-import type { Form } from '../search/form'
+import { type Form, PLACES } from '../search/form'
 import RunForm from '../search/RunForm.vue'
 import SafetyPill from '../search/SafetyPill.vue'
 import FormCommand from './FormCommand.vue'
@@ -52,7 +52,7 @@ useTitle(() => props.operation)
       <template v-if="about">
         <span class="pill is-quiet">{{ tool && isKit(tool) ? 'kit' : 'operation' }}</span>
         <SafetyPill v-if="!tool || !isAlone(tool)" :of="about" />
-        <span class="pill is-quiet">{{ tool && isAlone(tool) ? 'runs with uv' : about.in === 'main' ? 'runs in main' : 'a job in a runtime' }}</span>
+        <span class="pill is-quiet">{{ tool && isAlone(tool) ? 'runs with uv' : PLACES[about.in].said }}</span>
       </template>
     </div>
     <ErrorBox v-if="refused" :issue="refused" />

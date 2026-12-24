@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from toft.console.screens.base import Asked, Report, Route
-from toft.console.screens.commands import MADE_AGAIN, does, why_not
+from toft.console.screens.commands import MADE_AGAIN, does, runs_in, why_not
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.dispatch import OperationInfo
@@ -41,7 +41,7 @@ def _line(info: OperationInfo, kit: Mapping[str, Any] | None) -> Report:
         "name": info.name,
         "help": info.help,
         **does(info),
-        "in": info.runs_in,
+        "in": runs_in(info),
         "kit": None if kit is None else {"title": kit["title"], "tags": kit["tags"]},
         "no_form": _no_form(info, kit),
     }

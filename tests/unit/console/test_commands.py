@@ -93,6 +93,7 @@ def test_a_page_offers_each_operation_a_person_may_run_but_those_that_give_rows(
     assert [o["name"] for o in listed] == sorted(o.name for o in LISTED)
     by_name = {o["name"]: o for o in listed}
     assert by_name["db.download"]["in"] == "runtime"
+    assert by_name["pipeline.run"]["in"] == "either"  # main, or a job: its document says which
     assert "archived" not in by_name["storage.gc"]["help"] and by_name["storage.gc"]["tier"] == "S1"
     for left_out in ("db.fetch_all", "files.fetch_many", "dataset.write", "storage.entries",
                      "docs.edit", "vault.secret", "sessions.open", "tenant.create"):  # fmt: skip

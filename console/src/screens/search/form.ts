@@ -40,13 +40,20 @@ export function safetyOf({ tier, does, changes_with: asked }: Does): { mark: '' 
   if (does === 'changes') return { mark: 'changes', said: asked.length ? `reads; ${asked.join(', ')} changes` : 'changes things' }
   return { mark: '', said: does === 'reads' ? 'reads' : 'keeps your data' }
 }
+/** Where a call runs, in a list and in a sentence: `either` when only the call itself says. */
+export type Place = 'main' | 'runtime' | 'either'
+export const PLACES: Record<Place, { in: string; said: string }> = {
+  main: { in: 'main', said: 'runs in main' },
+  runtime: { in: 'a runtime', said: 'a job in a runtime' },
+  either: { in: 'main or a runtime', said: 'runs in main, or as a job in a runtime' },
+}
 export interface Form extends Does {
   name: string
   /** The command it is: `toft storage show SCOPE`. */
   usage: string
   help: string
   about: string
-  in: string
+  in: Place
   dry_run: boolean
   fields: Field[]
 }
@@ -75,6 +82,7 @@ export interface Started {
   /** Bytes copied, and of how many, while it copies something large. */
   progress?: { done: number; total: number } | null
   status?: string
+  /** What it answered; of a job that says how far it got, before it ended, its report so far. */
   report?: Record<string, unknown> | null
   /** How many rows a table of the report has, for one that was cut. */
   cut?: Record<string, number>

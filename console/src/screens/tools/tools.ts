@@ -4,7 +4,7 @@ import { shallowRef } from 'vue'
 import { get, inLevel } from '../../api'
 import { usePoll } from '../../poll'
 import { useKept } from '../../visits'
-import { type Does, safetyOf } from '../search/form'
+import { type Does, type Place, safetyOf } from '../search/form'
 import { ALONE, groupOf, KITS, wordsFor } from './groups'
 
 /** Why an operation has no form here, where it starts instead (`alone`: by hand, without toft; in
@@ -13,8 +13,7 @@ export interface NoForm { why: string; where: string; how: string | null }
 export interface Tool extends Does {
   name: string
   help: string
-  /** Where it runs: `main`, or `runtime` for a job. */
-  in: string
+  in: Place
   /** What a kit is about; null for an operation of toft's own. */
   kit: { title: string; tags: string[] } | null
   no_form: NoForm | null
