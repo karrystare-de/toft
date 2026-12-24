@@ -238,7 +238,16 @@ def test_a_request_that_is_not_the_pages_is_refused_before_its_file(
 def test_a_body_that_says_nothing_of_a_file_is_refused(real, body):
     refused = real.ask("POST", ACME + "library/send", body, content_type=SENT)
     assert refused.status == 400, refused.text
+    # what this address refuses is never what the hint says to send
+    assert "application/json" not in refused.error["hint"] and refused.error["hint"]
     assert on_disk() == []
+
+
+@pytest.mark.parametrize("body", [b"no line of JSON", b'{"name": "a.pdf"}', b"[]\nabc", b"{\nabc"])
+def test_a_file_without_its_line_of_json_says_what_to_send(real, body):
+    why = real.ask("POST", ACME + "library/send", body, content_type=SENT).error
+    assert why["code"] == "INVALID_REQUEST" and "first line" in why["message"]
+    assert SENT in why["hint"] and "line end" in why["hint"]
 
 
 def test_a_link_into_the_console_is_not_kept_with_a_file(real):

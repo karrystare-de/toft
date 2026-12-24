@@ -402,6 +402,12 @@ NOT_JSON = _error(
     "the request's body is not a JSON object",
     "Send application/json with an object.",
 )
+NO_LINE = _error(
+    ErrorCategory.INVALID_INPUT,
+    "INVALID_REQUEST",
+    "the request's first line is not a JSON object that says what the file is",
+    f"Send {SENT}: a JSON object, a line end, then the file's bytes.",
+)
 HOLDS_LINK = _error(
     ErrorCategory.INVALID_INPUT,
     "INVALID_REQUEST",
@@ -562,8 +568,8 @@ class _Handler(RequestHandler):
     async def _stored(self) -> dict[str, Any]:
         """What the call says that took the file, now that it is all here."""
         self._listen(False)
-        if self._file is None or self._storing is None:  # it said nothing of a file
-            raise NOT_JSON
+        if self._file is None or self._storing is None:  # its line had no end
+            raise NO_LINE
         self._file.end()
         return await self._storing
 
@@ -786,19 +792,21 @@ class _Handler(RequestHandler):
         return dict(pairs)
 
     def _fields(self) -> dict[str, Any]:
-        """The JSON object of a POST. A form of another site can send text, never JSON."""
+        """The JSON object of a POST, or the one before a file that it sends. A form of another
+        site can send text, never JSON."""
+        none = NO_LINE if self._file is not None else NOT_JSON
         kind = self.request.headers.get("Content-Type", "").partition(";")[0].strip().lower()
         if kind != (SENT if self._file is not None else "application/json"):
-            raise NOT_JSON
+            raise none
         try:
             found = json.loads(bytes(self._body) or b"{}")
             read = json.dumps(found)  # as it was read: a letter may be sent as its number
         except (ValueError, RecursionError):
-            raise NOT_JSON from None
+            raise none from None
         finally:
             self._body = bytearray()
         if not isinstance(found, dict):
-            raise NOT_JSON
+            raise none
         if self.console.guard.holds_token(read):
             raise HOLDS_LINK  # it would be kept with the run, or in a document
         return found
