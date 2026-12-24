@@ -2538,7 +2538,10 @@ Choosing a runtime and making it ready; 15b runs the call.
   waiting for another command changing it (up to 60 s)`). A folder that can't be written is
   `RUNTIME_LOCK_FAILED`, naming it; one whose path is too long is `PATH_TOO_LONG`
   (`toft.core.paths.path_too_long`, shared with storage). The retry loop is
-  `toft.core.locks.wait_for`, which storage's session and store locks use too.
+  `toft.core.locks.wait_for`, which storage's session and store locks use too. A job goes on when
+  its kernel is killed, and the kernel's use lock went with it: so a change waits for the jobs that
+  run in the runtime without their main too (`sessions.jobs_left`), and its `RUNTIME_BUSY` names
+  their runs *(ticket 92)*.
 - **`ensure_runtime(context, features, *, runtime=None, made_for=None, exact=False) -> Ready`**
   (`ensure.py`), which the executor calls with the module's context; `Ready` holds the row,
   the use lock, what was installed and the warnings. Ready rows past their expiry are marked
@@ -6813,7 +6816,8 @@ Each pipeline that runs as a job has its own runtime, named `pipeline-<name>`.
     name, and the pipeline takes that over at its first run once it is saved. One never saved is
     cleaned up as an `auto-*` runtime is.
   - One deleted and made again under its name is another pipeline: it gets another runtime, and
-    `gc` removes the first. A backup has no runtimes; the first run after a restore makes one.
+    `gc` removes the first. After a restore from a backup the first run builds it again, as any
+    runtime is.
   - A revision that no longer needs a runtime runs in main, and leaves the runtime for the next
     that does. `prepare` names it with the command that removes it.
 - **Nothing else uses it.** Selection skips pipeline runtimes, and a pipeline never uses

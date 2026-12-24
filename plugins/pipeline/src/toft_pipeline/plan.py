@@ -449,7 +449,7 @@ def plan_steps(run: Ready, planner: Planner) -> None:
     A dry run is for finding all that is wrong, so it takes no such refusal for its answer: the
     call is named all the same, and its step says what is wrong when it comes. It reads each
     source as a real run does, so what that needs is planned too. A plan for the features alone
-    (`Planner.features_only`) takes no refusal either, and has what a real write needs."""
+    (`Planner.features_only`) takes no refusal either."""
     reading = planner.reading()
     made: dict[str, StepFile] = {}  # by the step's id
     tables: dict[str, Runnable] = {}  # each lake table written so far, with its step
@@ -460,8 +460,7 @@ def plan_steps(run: Ready, planner: Planner) -> None:
             rows = inputs[0] if step.op.kind is OpKind.WRITE else None
             call = step.call(run.asked, rows)
             try:
-                asks = reading if rows is None or planner.features_only else planner
-                level = asks.child(call.operation, **call.params)
+                level = (planner if rows else reading).child(call.operation, **call.params)
             except HandlerError as exc:
                 if not (run.asked.dry_run or planner.features_only):
                     raise _step_refused(step, exc, rows, call, tables) from None

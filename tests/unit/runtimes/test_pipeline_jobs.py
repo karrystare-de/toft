@@ -22,6 +22,7 @@ from toft.core.tenant import toft_home
 from toft.dispatch.jobs import STOP_WAIT_S
 from toft.dispatch.progress import read_progress
 from toft.runs.handlers import Cancel
+from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.process import Worker
 from toft.sessions.catalog import SessionsCatalog
 from toft.testing import add_profile, ctrl_c, failed, finish_dead_sessions, ok
@@ -236,6 +237,27 @@ def test_a_run_goes_on_when_its_kernel_is_killed_and_the_next_session_finishes_i
             assert linked(s, table) == [f"run:{job.run_id}"]
             assert "artifact_id" in ok(s.dispatch("dataset.show", table=table)).report
     assert left_in_temp() == NOTHING and jobs() == [] and kept_nowhere()
+
+
+def test_its_runtime_is_not_changed_under_a_run_whose_kernel_is_gone(saved, process_watch):
+    """The next revision needs less: what the run that goes on imports is not taken from it."""
+    kernel = Kernel(process_watch, RUN, **GIVEN)
+    (job,) = until(in_the_api, "the run never got to its API")
+    process_watch(job.pid)
+    impatient = {"runtimes": RuntimesConfig(busy_wait_s=0.2)}
+    with session(configs=impatient) as s:
+        ok(s.dispatch("pipeline.save", document=DOCUMENT | {"steps": STEPS[:2]}))
+        failed(s.dispatch(RUN, name="p"), "RUNTIME_BUSY")  # its kernel holds it
+        kernel.kill()
+        busy = failed(s.dispatch(RUN, name="p"), "RUNTIME_BUSY")
+        assert job.run_id in busy.message and f"toft runs cancel {job.run_id}" in busy.hint
+        (own,) = ok(s.dispatch("runtimes.list")).report["runtimes"]
+        assert "httpapi[http]" in own["features"]
+        saved.go.set()
+        assert run_of(s, job)["status"] == "success"
+        ok(s.dispatch(RUN, name="p"))
+        (own,) = ok(s.dispatch("runtimes.list")).report["runtimes"]
+        assert "httpapi[http]" not in own["features"]
 
 
 WRITES = [("sales.rates", 2), ("sales.orders", 2)]

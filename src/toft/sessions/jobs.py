@@ -5,7 +5,8 @@ once, what the sweeps keep, and the cancel.
 These are hidden steps of other modules' work, never runs of their own, each for the module
 that takes it: `job_started`, `job_ended`, `job_effect_applied`, `job_told` and `jobs_to_collect`
 for the runtimes module (its executor, and the collect a session runs, which also takes
-`job_finishing`: what a session that dies meanwhile leaves the next one to go on from), `job_told`
+`job_finishing`: what a session that dies meanwhile leaves the next one to go on from) and
+`jobs_left` for its changes, which wait for the jobs that go on in a runtime, `job_told`
 for the runs module's cancel too, `job_temps` for storage's sweeps (and
 `jobs_to_collect`, for the temp scopes a session may take over), `running_job` and
 `cancel_job` for the runs module (`runs.show` and `runs.log`, `runs.cancel`). A job's worker is
@@ -284,6 +285,34 @@ class JobTemps(_JobStep):
         return Outcome(report={"scopes": scopes})
 
 
+@dataclass(frozen=True, kw_only=True)
+class JobsLeftParams(Params):
+    runtime: str = field(metadata={"help": "The runtime they run in."})
+
+
+class JobsLeft(_JobStep):
+    """The runs of the jobs that go on in a runtime though their main is gone. A main that lives
+    holds the runtime for its job (`toft.runtimes.locks`); its lock went with one that is gone. A
+    worker that can't be told of may still run, so it counts."""
+
+    name = "sessions.jobs_left"
+    params_cls = JobsLeftParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: JobsLeftParams = request.params
+        catalog = self.existing(request)
+        if catalog is None:
+            return Outcome(report={"runs": []})
+        with catalog:
+            jobs = [j for j in catalog.running_jobs() if j.runtime == p.runtime]
+        left = []
+        for job in jobs:
+            worker, main = job.lives
+            if worker is not Liveness.GONE and main is not Liveness.RUNNING:
+                left.append(job.run_id)
+        return Outcome(report={"runs": left})
+
+
 class RunningJob(_JobStep):
     """The running job of a run, or none: where a log viewer reads what it writes."""
 
@@ -420,6 +449,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     JobTold,
     JobFinishing,
     JobEffectApplied,
+    JobsLeft,
     JobsToCollect,
     JobTemps,
     RunningJob,

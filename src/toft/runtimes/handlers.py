@@ -61,6 +61,7 @@ REFUSED_FIRST = frozenset(
     }
 )
 FEATURE = {"help": FEATURES_HELP, "complete": "feature"}
+JOBS_LEFT = "sessions.jobs_left"  # the jobs that go on in a runtime without their main
 NOT_RUN = "a dry run: nothing was changed; run it again without --dry-run to do it"
 
 
@@ -229,10 +230,14 @@ class RuntimeChanges(Configured):
     def change_lock(self, name: str) -> locks.ChangeLock:
         """Runtime `name`'s change lock: no other change and no new call until it is
         released. Waits up to `busy_wait_s` for another change to end, and later (`drain`)
-        for the calls using it (RUNTIME_BUSY), saying on stderr when a wait starts."""
+        for the calls using it, and the jobs a session that is gone left running in it
+        (RUNTIME_BUSY), saying on stderr when a wait starts."""
         where = locks.folder(cast(TenantContext, self.context.tenant), name)
         return locks.for_change(
-            where, wait_s=self.config.busy_wait_s, say=lambda what: progress(name, what)
+            where,
+            wait_s=self.config.busy_wait_s,
+            say=lambda what: progress(name, what),
+            left=lambda: self.context.dispatch(JOBS_LEFT, runtime=name).report["runs"],
         )
 
     def change(

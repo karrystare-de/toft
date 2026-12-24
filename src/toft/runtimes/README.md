@@ -388,7 +388,8 @@ folder in the tenant's temp folder, `temp/runtimes/NAME/`: a change holds its ga
 (`change.lock`), and each call or open cursor holds a use lock (`use-<id>.lock`) of its own.
 Calls share a runtime; a change (`install`, `uninstall`, `reset`, or a call that installs or
 rebuilds) takes the gate, waits for the uses to end and says so on stderr, and after
-`busy_wait_s` fails with `RUNTIME_BUSY`, naming what holds it. Two first calls at once build
+`busy_wait_s` fails with `RUNTIME_BUSY`, naming what holds it. It waits for a job whose notebook is
+gone as well, by its run (`toft runs cancel` stops one). Two first calls at once build
 `default` once: the second waits, then finds it ready. A lock folder that can't be written is
 `RUNTIME_LOCK_FAILED`.
 

@@ -11,6 +11,9 @@ methods touch its files: the module never does):
   change that holds the gate waits until no `use-*` file is locked by anyone (`drain`), and
   removes the files nobody holds (their process ended).
 
+A job goes on when its main is killed, and the main's lock went with it: `left`, when a change is
+given it, gives the runs of such jobs in the runtime, and `drain` waits for them too.
+
 Both wait up to `busy_wait_s`, then raise RUNTIME_BUSY; `say` is told once when a wait
 starts. The locks hold between threads of one process as well as between processes: two
 handles on one file conflict on Windows and POSIX alike. The folder is the module's own, in
@@ -21,7 +24,7 @@ from __future__ import annotations
 
 import time
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import IO, Self
 
@@ -34,6 +37,7 @@ from toft.runtimes.names import check_name, usable
 FOLDER = "runtimes"  # tenants/<t>/temp/runtimes/<name>/
 
 Say = Callable[[str], None]  # told what a wait waits for, when it starts
+Left = Callable[[], Sequence[str]]  # the runs of the jobs that go on there without their main
 
 
 def folder(tenant: TenantContext, name: str) -> LockFolder:
@@ -94,13 +98,20 @@ class ChangeLock:
     runtime ready, without letting a change in between."""
 
     def __init__(
-        self, where: LockFolder, fh: IO[bytes], deadline: float, wait_s: float, say: Say | None
+        self,
+        where: LockFolder,
+        fh: IO[bytes],
+        deadline: float,
+        wait_s: float,
+        say: Say | None,
+        left: Left | None = None,
     ) -> None:
         self.name = where.name
         self.where = where
         self._deadline = deadline
         self._wait_s = wait_s
         self._say = say
+        self._left = left
         self._drained = False
         self._said = False  # the wait line is said once per wait, not once per look
         self._release = weakref.finalize(self, unlock, fh)
@@ -110,22 +121,28 @@ class ChangeLock:
         return self._release.alive
 
     def drain(self) -> None:
-        """Wait until no call or cursor uses the runtime (RUNTIME_BUSY when the change's wait
-        runs out). Use files nobody holds are removed on the way."""
+        """Wait until no call or cursor uses the runtime, nor a job whose main is gone
+        (RUNTIME_BUSY when the change's wait runs out). Use files nobody holds are removed on
+        the way."""
         while not self._drained:
             held = _locked(self.where, self.where.held_uses)
-            if not held:
+            # looked at after the locks: a main that is killed meanwhile leaves its job here
+            left = self._left() if self._left is not None and not held else ()
+            if not held and not left:
                 self._drained = True
                 continue
             # said before the deadline is looked at: the change's own setup may have used the
             # whole wait up, and the person still learns what held them up
             if not self._said and self._say is not None:
-                self._say(
-                    f"waiting for {_holders(held)} using it to end (up to {self._wait_s:g} s)"
-                )
+                using = _jobs(left) if left else _holders(held)
+                self._say(f"waiting for {using} using it to end (up to {self._wait_s:g} s)")
             self._said = True
             if time.monotonic() >= self._deadline:
-                raise _in_use(self.name, held, self._wait_s)
+                raise (
+                    _in_use_by_jobs(self.name, left, self._wait_s)
+                    if left
+                    else _in_use(self.name, held, self._wait_s)
+                )
             time.sleep(POLL_S)
 
     def downgrade(self) -> UseLock:
@@ -148,7 +165,9 @@ class ChangeLock:
         return f"ChangeLock({self.name!r}, held={self.held})"
 
 
-def for_change(where: LockFolder, *, wait_s: float, say: Say | None = None) -> ChangeLock:
+def for_change(
+    where: LockFolder, *, wait_s: float, say: Say | None = None, left: Left | None = None
+) -> ChangeLock:
     """The gate of the runtime whose lock folder is `where`, waiting up to `wait_s` seconds
     for another change to end (RUNTIME_BUSY then)."""
     deadline = time.monotonic() + wait_s
@@ -160,7 +179,7 @@ def for_change(where: LockFolder, *, wait_s: float, say: Say | None = None) -> C
     fh = wait_for(lambda: _locked(where, where.take_gate), wait_s=wait_s, waiting=waiting)
     if fh is None:
         raise _being_changed(where.name, wait_s)
-    return ChangeLock(where, fh, deadline, wait_s, say)
+    return ChangeLock(where, fh, deadline, wait_s, say, left)
 
 
 def for_use(where: LockFolder, *, wait_s: float, say: Say | None = None) -> UseLock:
@@ -191,6 +210,13 @@ def _holders(count: int) -> str:
     return "1 call or open cursor" if count == 1 else f"{count} calls or open cursors"
 
 
+def _jobs(runs: Sequence[str]) -> str:
+    """The jobs of `runs`, whose sessions are gone."""
+    if len(runs) == 1:
+        return f"the job of run {runs[0]}, whose session is gone,"
+    return f"{len(runs)} jobs whose sessions are gone"
+
+
 def _being_changed(name: str, wait_s: float) -> HandlerError:
     return HandlerError(
         ErrorCategory.RESOURCE,
@@ -210,6 +236,21 @@ def _in_use(name: str, holders: int, wait_s: float) -> HandlerError:
         f"It is held by a notebook or another toft command using runtime {name}: close its "
         "open cursors (or the notebook), or wait for its calls to end, then run this again. To "
         "wait longer, raise the runtimes busy_wait_s config.",
+    )
+
+
+def _in_use_by_jobs(name: str, runs: Sequence[str], wait_s: float) -> HandlerError:
+    several = len(runs) > 1
+    stop = "; ".join(f"toft runs cancel {run}" for run in runs[:3])
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "RUNTIME_BUSY",
+        f"runtime {name} is in use by {_jobs(runs).rstrip(',')}, so it can't be changed "
+        f"(waited {wait_s:g} s)",
+        f"{'They go' if several else 'It goes'} on by {'themselves' if several else 'itself'}: "
+        f"wait for {'them' if several else 'it'} to end (toft runs list --status running), then "
+        f"run this again. To stop {'them' if several else 'it'}: {stop}. To wait longer, raise "
+        "the runtimes busy_wait_s config.",
     )
 
 

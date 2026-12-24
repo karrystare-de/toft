@@ -84,6 +84,24 @@ def test_a_change_waits_for_a_call_on_another_thread_to_end(tmp_path):
     worker.join(WAIT_S)
 
 
+def test_a_change_waits_for_a_job_whose_main_is_gone(tmp_path):
+    """Its main's lock went with the main, so only the jobs table knows of it."""
+    where, left, said = where_in(tmp_path), ["R1", "R2"], []
+
+    def say(what: str) -> None:
+        said.append(what)
+        left.clear()  # they ended
+
+    with locks.for_change(where, wait_s=WAIT_S, say=say, left=lambda: left) as gate:
+        gate.drain()
+    assert said == [
+        f"waiting for 2 jobs whose sessions are gone using it to end (up to {WAIT_S:g} s)"
+    ]
+    with locks.for_change(where, wait_s=0.1, left=lambda: ["R3"]) as gate:
+        error = busy(gate.drain)
+    assert "run R3" in error.message and "toft runs cancel R3" in error.hint
+
+
 def test_a_change_is_exclusive_across_threads(tmp_path):
     where = where_in(tmp_path)
     got = []
