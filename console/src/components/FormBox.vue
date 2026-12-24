@@ -2,13 +2,13 @@
 // Something to fill in, over the page: it takes the keyboard, Esc leaves things as they are, and
 // what opened it gets the focus back. Its buttons are its content's own.
 import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
-import { useOwnKeys } from '../keys'
+import { openedBy, useOwnKeys } from '../keys'
 
 defineProps<{ title: string }>()
 const emit = defineEmits<{ cancel: [] }>()
 useOwnKeys(true)
 const box = useTemplateRef('box')
-const before = document.activeElement
+const before = openedBy()
 onMounted(() => {
   box.value?.showModal()
   const find = (what: string) => box.value?.querySelector<HTMLElement>(what)
@@ -16,7 +16,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   box.value?.close()
-  if (before instanceof HTMLElement && before.isConnected) before.focus()
+  if (before?.isConnected) before.focus()
 })
 </script>
 

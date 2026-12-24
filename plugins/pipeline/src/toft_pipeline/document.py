@@ -206,6 +206,14 @@ class PipelineDocument(_AsJson):
             raise self._cycle(places, waiting)
         return tuple(ordered)
 
+    def shown_order(self) -> tuple[Step, ...]:
+        """The steps in their `order`, for who looks at them; as the document has them when they
+        have none, which a save refuses and a hand may write."""
+        try:
+            return self.order()
+        except HandlerError:
+            return self.steps
+
     def _places(self) -> dict[str, int]:
         """Each step's id and its index, once every id and input is a step's."""
         places: dict[str, int] = {}
@@ -245,11 +253,11 @@ class PipelineDocument(_AsJson):
     # -- shown -------------------------------------------------------------------------------
 
     def graph(self) -> list[str]:
-        """Each step in a line, with the steps whose rows it takes. No arg is in it: it may
-        hold a value."""
+        """Each step in a line, as they run, with the steps whose rows it takes. No arg is in it:
+        it may hold a value."""
         return [
             f"{step.id}: {step.op}{f' <- {", ".join(step.inputs)}' if step.inputs else ''}"
-            for step in self.steps
+            for step in self.shown_order()
         ]
 
     # -- whether it may be saved or run ------------------------------------------------------

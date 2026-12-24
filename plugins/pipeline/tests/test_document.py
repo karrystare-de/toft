@@ -790,6 +790,14 @@ def test_a_cycle_has_no_order():
     refusal(doc(keep("a > 1", "b", id="a"), keep("a > 1", "a", id="b")).order)
 
 
+def test_what_shows_the_steps_has_them_as_they_run_and_as_they_are_when_they_can_t():
+    mixed = doc(keep("x > 1", "a", id="b"), read("a"))
+    assert [s.id for s in mixed.shown_order()] == ["a", "b"]
+    assert mixed.graph() == ["a: fake_read", "b: fake_keep <- a"]
+    cycle = doc(keep("a > 1", "b", id="a"), keep("a > 1", "a", id="b"))
+    assert cycle.graph() == ["a: fake_keep <- b", "b: fake_keep <- a"]
+
+
 # -- hostile sizes --------------------------------------------------------------------------
 
 MANY = 5_000  # past Python's 1,000 frames, so anything that recursed per step would fail
