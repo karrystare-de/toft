@@ -7,7 +7,7 @@ the same notebooks in VS Code with one button.
 
 **Blocked by:** 15 Notebooks, 46 The console, with Runs and jobs
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Notebooks", "Sessions", "The console", "Security", "Screens"
 
