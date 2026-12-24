@@ -5,3 +5,4 @@ import { lazily } from '../../lazy'
 const pages = () => import('./pages')
 export const LibraryPage = lazily(async () => (await pages()).LibraryPage)
 export const FilePage = lazily(async () => (await pages()).FilePage)
+export const LibraryAcross = lazily(async () => (await pages()).LibraryAcross)

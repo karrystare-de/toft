@@ -76,6 +76,8 @@ VALUES = [
 @pytest.mark.parametrize("value", [*VALUES, VALUES], ids=lambda v: type(v).__name__)
 def test_a_bound_value_crosses_as_what_it_is(value):
     sent = json.loads(json.dumps(fields_to_json(Given(vars={"a": value})), allow_nan=False))
+    if isinstance(value, list):
+        sent["vars"]["a"] = tuple(sent["vars"]["a"])  # as a ticket that was read holds it
     back = parse(Given, fields_from_json(Given, sent)).vars["a"]
     assert repr(back) == repr(value)  # NaN is not itself, and True is 1
 

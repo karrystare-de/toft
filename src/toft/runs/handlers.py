@@ -62,6 +62,7 @@ from toft.runs.reading import (
     running_job,
     runtime_operations,
 )
+from toft.runs.touching import NamedRuns, Touching
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -467,6 +468,6 @@ def _not_cancelled(row: RunRow, refused: Issue) -> HandlerError:
 
 
 HANDLERS: tuple[type[Handler], ...] = (
-    ListRuns, CountRuns, LatestRuns, RunMakers, Show, Recent, Log, Cancel, Rerun, *presets.HANDLERS,
-    SessionFinished, JobRunning, JobUnbegun, JobCancelled,
+    ListRuns, CountRuns, LatestRuns, RunMakers, Touching, NamedRuns, Show, Recent, Log, Cancel,
+    Rerun, *presets.HANDLERS, SessionFinished, JobRunning, JobUnbegun, JobCancelled,
 )  # fmt: skip

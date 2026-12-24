@@ -25,6 +25,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
+from toft.core.interrupts import start_thread
 from toft_transfer.credentials import Credential, Password, PrivateKey
 from toft_transfer.errors import driver_missing
 from toft_transfer.server import Entry, HostKey, Kind, ServerFailed, Trouble
@@ -79,7 +80,7 @@ class _Steps:
         self.timeout_s, self._ended = timeout_s, False
         self._sock: socket.socket | None = None
         self._work: queue.SimpleQueue[Any] = queue.SimpleQueue()
-        threading.Thread(target=self._run, name="toft-sftp", daemon=True).start()
+        start_thread(threading.Thread(target=self._run, name="toft-sftp", daemon=True))
 
     def take[T](
         self,

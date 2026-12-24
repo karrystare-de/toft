@@ -39,8 +39,8 @@ def test_the_readme_s_examples_make_documents_and_a_library_file(s, monkeypatch,
 
 
 def commands(block: int, more_than: int) -> list[str]:
-    """The lines of one of the README's three blocks of commands: documents, the daily log and the
-    library."""
+    """The lines of one of the README's blocks of commands: documents, the daily log, designs and
+    the library."""
     blocks = re.findall(r"(?s)```sh\n(.*?)```", README.read_text(encoding="utf-8"))
     assert len(blocks) == 3
     lines = [line.strip() for line in blocks[block].strip().splitlines()]
@@ -90,13 +90,22 @@ def test_each_command_the_readme_shows_of_the_daily_log_runs(cli, on, editor):
     assert run_id
 
 
+def test_each_command_the_readme_shows_of_the_designs_runs(cli):
+    assert cli("docs", "new", "An idea of mine", "--kind", "idea")[0] == 0
+    for line in commands(2, 9):
+        code, out, err = cli(*shlex.split(line, comments=True)[1:])
+        assert code == 0, (line, out, err)
+        if "docs new" in line:
+            assert cli("docs", "save", shlex.split(line)[3], "--text", "Another text.")[0] == 0
+
+
 def test_each_command_the_readme_shows_of_the_library_runs(cli, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     for name, data in {"slides.pdf": PDF, "copies/slides.pdf": PDF, "scans/map.png": PNG}.items():
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / name).write_bytes(data)
     assert cli("docs", "new", "Kafka naming")[0] == 0
-    for line in commands(2, 8):
+    for line in commands(3, 8):
         if "put-back" in line:  # what it is for: its stored file is gone
             next(folder("acme").rglob("slides.pdf")).unlink()
         for one in [line, *(part for part in line.split("#")[1:] if "toft " in part)]:

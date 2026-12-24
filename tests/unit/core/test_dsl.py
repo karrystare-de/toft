@@ -19,6 +19,7 @@ from toft.core.dsl import (
     lookup_parameter,
     parse,
     to_sql,
+    variable_sql,
 )
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -491,6 +492,12 @@ def test_variables_mix_with_literals_and_calls():
         '(upper("CODE") IN (SELECT "_list"."v" FROM read_parquet($ids) AS "_list")))'
     )
     assert (got.scalars, got.lists) == (("fallback", "a"), ("ids",))
+
+
+def test_a_variable_in_sql_of_somebody_s_own_is_read_as_one_in_an_expression():
+    assert variable_sql("since", VariableKind.SCALAR) == "$since"
+    listed = to_sql("CODE in :ids", COLUMNS, variables={"ids": "list"})
+    assert listed.sql == f'("CODE" IN {variable_sql("ids", VariableKind.LIST)})'
 
 
 def test_an_expression_without_variables_binds_nothing():

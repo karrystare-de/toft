@@ -7,17 +7,19 @@ import ArtifactsAcross from './screens/artifacts/ArtifactsAcross.vue'
 import ArtifactsPage from './screens/artifacts/ArtifactsPage.vue'
 import DailyAcross from './screens/daily/DailyAcross.vue'
 import DailyPage from './screens/daily/DailyPage.vue'
+import { DesignsAcross, LastDesign, LibraryPage, NewDesignPage } from './screens/designs/load'
 import DocumentPage from './screens/documents/DocumentPage.vue'
 import KnowledgeAcross from './screens/documents/KnowledgeAcross.vue'
 import KnowledgePage from './screens/documents/KnowledgePage.vue'
 import LastDocument from './screens/documents/LastDocument.vue'
 import GraphAcross from './screens/graph/GraphAcross.vue'
 import GraphPage from './screens/graph/GraphPage.vue'
+import { InitiativePage, InitiativesAcross, InitiativesPage } from './screens/initiatives/load'
 import LakesAcross from './screens/lakes/LakesAcross.vue'
 import LakesPage from './screens/lakes/LakesPage.vue'
 import TablePage from './screens/lakes/TablePage.vue'
-import LibraryAcross from './screens/library/LibraryAcross.vue'
-import { FilePage, LibraryPage } from './screens/library/load'
+import { FilePage, LibraryAcross, LibraryPage as FilesPage } from './screens/library/load'
+import { PipelinePage, PipelinesAcross, PipelinesPage } from './screens/pipelines/load'
 import PromoteAcross from './screens/promote/PromoteAcross.vue'
 import PromotePage from './screens/promote/PromotePage.vue'
 import QueriesAcross from './screens/queries/QueriesAcross.vue'
@@ -125,13 +127,25 @@ const TASKS: Screen = {
   across: TasksAcross,
 }
 
+const INITIATIVES: Screen = {
+  number: 8,
+  label: 'Initiatives',
+  path: 'initiatives',
+  about: 'Longer work with a goal, and all that belongs to it.',
+  pages: [
+    { path: 'initiatives', view: InitiativesPage, title: 'Initiatives' },
+    { path: 'initiatives/:id', view: InitiativePage, title: 'Initiative' },
+  ],
+  across: InitiativesAcross,
+}
+
 const LIBRARY: Screen = {
   number: 12,
   label: 'Library',
   path: 'library',
   about: 'Papers, pictures and exports that were kept, and the documents that show them.',
   pages: [
-    { path: 'library', view: LibraryPage, title: 'Library' },
+    { path: 'library', view: FilesPage, title: 'Library' },
     { path: 'library/:id', view: FilePage, title: 'Library file' },
   ],
   across: LibraryAcross,
@@ -171,6 +185,18 @@ const LAKES: Screen = {
     { path: 'lakes/:name', view: TablePage, title: 'Table' },
   ],
   across: LakesAcross,
+}
+
+const PIPELINES: Screen = {
+  number: 22,
+  label: 'Pipelines',
+  path: 'pipelines',
+  about: 'Pipelines, their steps, and the runs of each step.',
+  pages: [
+    { path: 'pipelines', view: PipelinesPage, title: 'Pipelines' },
+    { path: 'pipelines/:name', view: PipelinePage, title: 'Pipeline' },
+  ],
+  across: PipelinesAcross,
 }
 
 const TENANTS: Screen = {
@@ -273,7 +299,7 @@ export const GROUPS: Group[] = [
     screens: [
       TASKS,
       later(7, 'Schedule', 'schedule', 'The week and the month, and their entries.'),
-      later(8, 'Initiatives', 'initiatives', 'Longer work, with its tasks and documents.'),
+      INITIATIVES,
     ],
   },
   {
@@ -293,9 +319,33 @@ export const GROUPS: Group[] = [
     name: 'Design space',
     open: false,
     screens: [
-      later(16, 'Design library', 'designs', 'Every design, by kind.'),
-      later(17, 'New design', 'designs/new', 'Start a design from a template.'),
-      later(18, 'Design page', 'designs/page', 'Read and edit a design, its diagrams drawn live.'),
+      {
+        number: 16,
+        label: 'Design library',
+        path: 'designs',
+        about: 'Every design, with its stage, its baseline and its review checklist.',
+        pages: [{ path: 'designs', view: LibraryPage, title: 'Design library' }],
+        across: DesignsAcross,
+      },
+      {
+        number: 17,
+        label: 'New design',
+        path: 'designs/new',
+        about: 'Start a design from a template.',
+        pages: [{ path: 'designs/new', view: NewDesignPage, title: 'New design' }],
+        across: DesignsAcross,
+      },
+      {
+        number: 18,
+        label: 'Design page',
+        path: 'design',
+        about: 'Read and edit a design, its diagrams drawn live.',
+        pages: [
+          { path: 'design', view: LastDesign, title: 'Design page' },
+          { path: 'design/:id', view: DocumentPage, title: 'Design' },
+        ],
+        across: DesignsAcross,
+      },
     ],
   },
   {
@@ -305,7 +355,7 @@ export const GROUPS: Group[] = [
       LAKES,
       later(20, 'Sources', 'sources', 'Where data comes from.'),
       QUERIES,
-      later(22, 'Pipelines', 'pipelines', 'Pipelines, their steps, and the runs of each step.'),
+      PIPELINES,
       later(23, 'Dictionaries', 'dictionaries', 'What tables and columns mean.'),
     ],
   },

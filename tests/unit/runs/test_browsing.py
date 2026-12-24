@@ -354,7 +354,10 @@ def test_history_kept_before_toft_said_where_a_run_ran_is_read_from_its_result(h
         later = ("runs_told_apart", "runs_by_status", "runs_handed_by", "runs_by_operation")
         for index in (*later, "runs_of_preset"):
             con.execute(f"DROP INDEX {index}")
+        for trigger in ("runs_touched_new", "runs_touched_ended"):
+            con.execute(f"DROP TRIGGER {trigger}")
         con.execute("DROP TABLE presets")
+        con.execute("DROP TABLE touched")
         for column in ("opened_by", "notebook", "runtime", "handed_by", *LATER_COLUMNS):
             con.execute(f"ALTER TABLE runs DROP COLUMN {column}")
         report = json.dumps({"report": {"runtime": "other"}})

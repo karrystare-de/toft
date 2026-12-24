@@ -236,7 +236,8 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     each changed: both came with the console's Queries screen. Nor do its runs name their preset,
     which came later, with the Tools screen. Its documents have no search index and no links by
     name, and its artifacts no former names: those came with ticket 52. Nor has it daily logs,
-    which came with ticket 55, nor a library, which came with ticket 53."""
+    which came with ticket 55, nor what is kept of a design beside its text (ticket 62), nor a
+    library, which came with ticket 53."""
     orders = new(filled, "Orders")
     a = new(filled, "A", "alpha, see [[Orders]]")
     query = {"name": "orders", "engine": "sqlite"}
@@ -245,6 +246,9 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     ok(filled.dispatch("query.save", sql="SELECT 2", **query))
     older = {
         "runs": [
+            "DROP TRIGGER runs_touched_new",
+            "DROP TRIGGER runs_touched_ended",
+            "DROP TABLE touched",
             "DROP INDEX runs_of_preset",
             "ALTER TABLE runs DROP COLUMN preset",
             "DROP INDEX runs_by_operation",
@@ -260,10 +264,14 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             "DROP TABLE daily_logs",
             "DROP TABLE carried",
             "DROP TABLE library_files",
+            "DROP TABLE design_changes",
+            "DROP TABLE design_numbers",
+            "DROP TABLE design_lines",
+            "DROP TABLE designs",
         ],
         "artifacts": ["DROP TABLE former_names", "DELETE FROM links WHERE type = 'mentions'"],
     }
-    migrations = {"runs": 2, "docs": 3}  # how many the steps take back, where it is not one
+    migrations = {"runs": 3, "docs": 4}  # how many the steps take back, where it is not one
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:

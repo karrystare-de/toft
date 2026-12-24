@@ -145,11 +145,12 @@ class Stored:
 class Change:
     """What a change found: whether the table had a contract, and the trash id of a dropped
     table's entry it replaced (restoring that table then brings back neither); and the id of the
-    contract it set."""
+    contract it set, and whether the one before said anything else (`changed`)."""
 
     had_rules: bool
     replaced_dropped: str | None
     contract_id: str | None = None
+    changed: bool = True
 
 
 class DatasetCatalog(Catalog):
@@ -206,15 +207,19 @@ class DatasetCatalog(Catalog):
         contract it is to replace ("" for none); None is returned, and nothing done, when the
         table has another."""
         contract_id = new_id()
-        contract = {"id": contract_id, "lakes": dict(lakes or {})}
-        kept = None if rules is None else json.dumps({**contract, "rules": rules})
+        contract = {"lakes": dict(lakes or {}), "rules": rules}
+        kept = None if rules is None else json.dumps({"id": contract_id, **contract})
         with self.transaction():
             row = self._live(key)
             if replaces is not None and replaces != ((row and _read(row).contract_id) or ""):
                 return None
             note = None if row is None else row["note"]
             change = self._put(key, row, note, kept, now)
-        return change if rules is None else replace(change, contract_id=contract_id)
+        if rules is None:
+            return replace(change, changed=change.had_rules)
+        was = _stored(row["rules_json"]) if row is not None and row["rules_json"] else {}
+        same = {name: was.get(name) for name in contract} == json.loads(json.dumps(contract))
+        return replace(change, contract_id=contract_id, changed=not same)
 
     def mark(self, key: Key, trash_id: str) -> None:
         """Hide the dropped table's entry, tied to its trash item."""
@@ -257,6 +262,15 @@ class DatasetCatalog(Catalog):
             (*key, note, rules_json, now),
         )
         return Change(had, None if dropped is None else str(dropped["trash_id"]))
+
+
+def _stored(rules_json: str) -> dict[str, Any]:
+    """A contract as it is stored; {} for text that holds none."""
+    try:
+        kept = json.loads(rules_json)
+    except ValueError:
+        return {}
+    return kept if isinstance(kept, dict) else {}
 
 
 def _read(row: Row) -> Entry:

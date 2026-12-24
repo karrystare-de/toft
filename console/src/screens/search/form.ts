@@ -6,6 +6,8 @@ import { humanSize } from '../../size'
 
 export interface Field {
   name: string
+  /** What the reader sees for its name, of one that is no param of the operation. */
+  label?: string
   /** As the command line takes it: `--kind`, or `SCOPE` for a positional one. */
   flag: string
   kind: 'text' | 'choice' | 'flag' | 'list' | 'pairs'
@@ -128,6 +130,14 @@ export function changes(form: Made, values: Values): Record<string, unknown> {
     } else if (JSON.stringify(now[name]) !== JSON.stringify(was[name])) all[name] = now[name] ?? null
   }
   return all
+}
+
+/** What was typed over what there `was`, as an operation that changes something takes it: what is as
+ * it was is left out, and one that was emptied is given as nothing. */
+export function edited(fields: readonly Field[], was: Values, values: Values): Record<string, unknown> {
+  const [before, now] = [given(fields, was), given(fields, values)]
+  const other = fields.filter(({ name }) => JSON.stringify(now[name]) !== JSON.stringify(before[name]))
+  return Object.fromEntries(other.map((field) => [field.name, now[field.name] ?? nothing(field)]))
 }
 
 /** Bytes of a request that carries no document's text: the server's own limit (`Limits.body`). It cuts

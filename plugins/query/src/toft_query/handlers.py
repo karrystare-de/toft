@@ -70,7 +70,7 @@ class Save(QueryHandler):
     name = "query.save"
     params_cls = SaveParams
     safety_tier = "S1"
-    history_keys = ("name", "engine", "rev", "latest", "new", "sha256", "dry_run")
+    history_keys = ("name", "engine", "rev", "latest", "new", "changed", "sha256", "dry_run")
 
     def on_handle(self, request: Request[SaveParams]) -> Outcome:
         p, config = request.params, self.context.config
@@ -93,6 +93,7 @@ class Save(QueryHandler):
             "rev": saved.revision.rev,
             "latest": saved.latest,
             "new": saved.new,
+            "changed": saved.changed,
             "restored": saved.restored,
             "sha256": saved.revision.sha256,
             "bytes": saved.revision.bytes,

@@ -128,7 +128,7 @@ def test_a_note_is_text_of_at_most_4000_characters(t):
 def test_a_contract_replaces_the_whole_one_and_clear_removes_it(t):
     first = ok(contract(t, rules=UNIQUE))
     said = {"table": "sales.orders", "rules": 1, "replaced": False, "cleared": False}
-    assert first.report == {**said, "id": shown(t)["contract"]["id"]}
+    assert first.report == {**said, "changed": True, "id": shown(t)["contract"]["id"]}
     assert first.artifacts == (artifact_ids(t)["sales.orders"],)
     second = ok(contract(t, rules=[NOT_NULL, {"type": "row_count", "min": 1}]))
     assert (second.report["rules"], second.report["replaced"]) == (2, True)
@@ -138,7 +138,7 @@ def test_a_contract_replaces_the_whole_one_and_clear_removes_it(t):
     ]
     ok(annotate(t, note="kept"))
     gone = ok(contract(t, clear=True))
-    assert gone.report == {**said, "rules": 0, "cleared": True, "id": None}
+    assert gone.report == {**said, "rules": 0, "cleared": True, "changed": True, "id": None}
     assert contract_rules(t) == [] and shown(t)["note"] == "kept"  # the note stays
     ok(annotate(t, note=""))
     assert shown(t)["contract"] == {"count": 0, "rules": []}

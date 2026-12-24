@@ -36,6 +36,12 @@ each with the edit that made: for Undo, and so that a text which was typed meanw
 (`toft_docs.carrying`). It has none of their words: they are in the version, from character `at`
 on.
 
+`designs` and `design_lines` hold what the owner agreed on about a design, beside its text: which
+template it was made of, which version is its baseline, and its review checklist, a copy of the
+template's with the lines added since (`toft_docs.designs`). A design with no row there was made
+without them; it has the first template's, none ticked. `design_numbers` has the highest number a
+design ever gave a line: none is given twice, so a page or a script that names one never means
+another. `design_changes` holds what the last changes of these replaced, for Undo.
 `library_files` has the library's files (`toft_docs.library_catalog`): not their bytes, which are
 files of the module's own scope.
 
@@ -169,7 +175,42 @@ MIGRATIONS = (
     ) STRICT, WITHOUT ROWID;
     CREATE UNIQUE INDEX carried_run ON carried (run_id);
     """,
-    # 4: the files of the library (`toft_docs.library_catalog`)
+    # 4: a design's template, baseline and review checklist, and what Undo takes back of them
+    # (`toft_docs.designs`)
+    """
+    CREATE TABLE designs (
+        document_id TEXT NOT NULL PRIMARY KEY
+            REFERENCES documents (id) ON UPDATE CASCADE ON DELETE CASCADE,
+        template TEXT NOT NULL,
+        baseline INTEGER CHECK (baseline > 0),
+        baseline_at TEXT,
+        CHECK ((baseline IS NULL) = (baseline_at IS NULL))
+    ) STRICT;
+    CREATE TABLE design_lines (
+        document_id TEXT NOT NULL REFERENCES documents (id) ON UPDATE CASCADE ON DELETE CASCADE,
+        line INTEGER NOT NULL CHECK (line > 0),
+        topic TEXT NOT NULL,
+        text TEXT NOT NULL,
+        own INTEGER NOT NULL DEFAULT 0 CHECK (own IN (0, 1)),
+        ticked_at TEXT,
+        PRIMARY KEY (document_id, line)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE design_numbers (
+        document_id TEXT NOT NULL PRIMARY KEY
+            REFERENCES documents (id) ON UPDATE CASCADE ON DELETE CASCADE,
+        last INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE design_changes (
+        run_id TEXT NOT NULL PRIMARY KEY,
+        document_id TEXT NOT NULL REFERENCES documents (id) ON UPDATE CASCADE ON DELETE CASCADE,
+        operation TEXT NOT NULL,
+        line INTEGER,
+        was TEXT NOT NULL CHECK (json_valid(was)),
+        became TEXT NOT NULL CHECK (json_valid(became)),
+        made_at TEXT NOT NULL
+    ) STRICT, WITHOUT ROWID;
+    """,
+    # 5: the files of the library (`toft_docs.library_catalog`)
     LIBRARY_FILES,
 )
 WORDS_IN = 2  # the migrations that read the documents made before (`DocsCatalog.migrated`)
@@ -189,6 +230,15 @@ _RENAMING = "document_id, change, renamed, title, targets, was_edit, begun_at, s
 _LOGS = """SELECT l.day, l.document_id, l.answered, d.trashed_at FROM daily_logs l
     JOIN documents d ON d.id = l.document_id
     WHERE EXISTS (SELECT 1 FROM versions v WHERE v.document_id = d.id)"""
+
+_DESIGN = """SELECT g.document_id, g.template, v.version AS baseline, v.name AS baseline_name,
+        v.saved_at AS baseline_saved_at, g.baseline_at,
+        (SELECT count(*) FROM versions a WHERE a.document_id = g.document_id
+            AND a.version > v.version) AS since,
+        (SELECT count(*) FROM design_lines l WHERE l.document_id = g.document_id) AS lines,
+        (SELECT count(ticked_at) FROM design_lines l WHERE l.document_id = g.document_id) AS ticked
+    FROM designs g LEFT JOIN versions v
+        ON v.document_id = g.document_id AND v.version = g.baseline"""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -253,6 +303,57 @@ class CarriedRow:
     at: int
     length: int
     made_at: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class DesignRow:
+    """What is kept of a design beside its text: its template's name, the version that is its
+    baseline (when it was kept, its name, since when it is that, and how many came `since`),
+    and how many lines its checklist has, and how many of them are ticked."""
+
+    document_id: str
+    template: str
+    baseline: int | None = None
+    baseline_name: str | None = None
+    baseline_saved_at: str | None = None
+    baseline_at: str | None = None
+    since: int = 0
+    lines: int = 0
+    ticked: int = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class LineRow:
+    """A line of a design's review checklist: its number, which it keeps, the topic it stands
+    under, whether it was added to this design alone, and since when it is ticked."""
+
+    line: int
+    topic: str
+    text: str
+    own: bool = False
+    ticked_at: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class DesignChange:
+    """What a run replaced of a design: the line `line` of its checklist, or its baseline (None).
+    Each is what the catalog holds of it (`DocsCatalog.held_of`), before the run and after it."""
+
+    run_id: str
+    document_id: str
+    operation: str
+    line: int | None
+    was: Any
+    became: Any
+    made_at: str
+
+
+def _design_line(*, own: int, **columns: Any) -> LineRow:
+    return LineRow(own=bool(own), **columns)
+
+
+def _design_change(*, was: str, became: str, **columns: Any) -> DesignChange:
+    return DesignChange(was=json.loads(was), became=json.loads(became), **columns)
 
 
 @dataclass(frozen=True)
@@ -550,6 +651,40 @@ class DocsCatalog(LibraryTable, IndexedCatalog):
         """What a run carried over, also when that was undone."""
         return self.one("SELECT * FROM carried WHERE run_id = ?", (run_id,), row=CarriedRow)
 
+    def designs(self, ids: Collection[str]) -> dict[str, DesignRow]:
+        """What is kept of these designs, by their id; none for one that was made without."""
+        sql = f"{_DESIGN} WHERE g.document_id IN (SELECT value FROM json_each(?))"
+        rows = self.query(sql, (json.dumps(list(ids)),), row=DesignRow)
+        return {row.document_id: row for row in rows}
+
+    def design_lines(self, id_: str) -> list[LineRow]:
+        """A design's checklist, by the lines' numbers."""
+        sql = "SELECT line, topic, text, own, ticked_at FROM design_lines"
+        return self.query(f"{sql} WHERE document_id = ? ORDER BY line", (id_,), row=_design_line)
+
+    def last_number(self, id_: str) -> int:
+        """The highest number that a line of this design ever had."""
+        row = self.one("SELECT last FROM design_numbers WHERE document_id = ?", (id_,))
+        return 0 if row is None else int(row["last"])
+
+    def held_of(self, id_: str, line: int | None) -> Any:
+        """What is there now of a design's line, or of its baseline: what Undo compares, and puts
+        back (`put_back`). None: no such line, or no baseline."""
+        if line is not None and not 0 < line < 2**63:  # where SQLite's numbers end
+            return None
+        if line is None:
+            sql = "SELECT baseline, baseline_at FROM designs WHERE document_id = ?"
+            row = self.one(f"{sql} AND baseline IS NOT NULL", (id_,))
+        else:
+            sql = "SELECT topic, text, own, ticked_at FROM design_lines"
+            row = self.one(f"{sql} WHERE document_id = ? AND line = ?", (id_, line))
+        return None if row is None else dict(row)
+
+    def design_change(self, run_id: str, after: str) -> DesignChange | None:
+        """What a run replaced of a design; None when it was made by then."""
+        sql = "SELECT * FROM design_changes WHERE run_id = ? AND made_at > ?"
+        return self.one(sql, (run_id, after), row=_design_change)
+
     # -- writes: each a caller's transaction, or one of its own ------------------------------
 
     def add(
@@ -739,6 +874,65 @@ class DocsCatalog(LibraryTable, IndexedCatalog):
         """Forget those of `before` and earlier: nothing asks for them any more."""
         self.execute("DELETE FROM carried WHERE made_at <= ?", (before,))
 
+    def begin_design(self, id_: str, template: str, lines: Collection[LineRow]) -> None:
+        """Keep which template a design is made of, and its checklist, unless it has one."""
+        sql = "INSERT INTO designs (document_id, template) VALUES (?, ?) "
+        done = self.execute(f"{sql} ON CONFLICT DO NOTHING RETURNING 1 AS one", (id_, template))
+        for line in lines if done else ():
+            self.put_line(id_, line)
+
+    def put_line(self, id_: str, line: LineRow) -> None:
+        self.execute(
+            "INSERT INTO design_lines (document_id, line, topic, text, own, ticked_at) "
+            "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (document_id, line) DO UPDATE SET "
+            "topic = excluded.topic, text = excluded.text, own = excluded.own, "
+            "ticked_at = excluded.ticked_at",
+            (id_, line.line, line.topic, line.text, int(line.own), line.ticked_at),
+        )
+        self.count_to(id_, line.line)
+
+    def count_to(self, id_: str, line: int) -> None:
+        """The design gave a line this number: no other line gets it, or a lower one."""
+        self.execute(
+            "INSERT INTO design_numbers (document_id, last) SELECT id, ? FROM documents "
+            "WHERE id = ? ON CONFLICT (document_id) DO UPDATE SET last = max(last, excluded.last)",
+            (line, id_),
+        )
+
+    def drop_line(self, id_: str, line: int) -> None:
+        self.execute("DELETE FROM design_lines WHERE document_id = ? AND line = ?", (id_, line))
+
+    def set_baseline(self, id_: str, version: int | None, at: str | None) -> None:
+        sql = "UPDATE designs SET baseline = ?, baseline_at = ? WHERE document_id = ?"
+        self.execute(sql, (version, at, id_))
+
+    def put_back(self, id_: str, line: int | None, held: Any) -> None:
+        """Make a design's line, or its baseline, what `held_of` had given."""
+        if line is None:
+            was = held or {"baseline": None, "baseline_at": None}
+            self.set_baseline(id_, was["baseline"], was["baseline_at"])
+        elif held is None:
+            self.drop_line(id_, line)
+        else:
+            self.put_line(id_, LineRow(line=line, **held))
+
+    def keep_design_change(self, one: DesignChange) -> None:
+        self.execute(
+            "INSERT INTO design_changes (run_id, document_id, operation, line, was, became, "
+            "made_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (one.run_id, one.document_id, one.operation, one.line, json.dumps(one.was),
+             json.dumps(one.became), one.made_at),
+        )  # fmt: skip
+
+    def drop_design_change(self, run_id: str) -> None:
+        self.execute("DELETE FROM design_changes WHERE run_id = ?", (run_id,))
+
+    def forget_design_changes(self, before: str) -> bool:
+        """Erase those of `before` and earlier, as what they replaced is kept for Undo alone;
+        whether there were any."""
+        sql = "DELETE FROM design_changes WHERE made_at <= ? RETURNING run_id"
+        return bool(self.execute(sql, (before,)))
+
     def rekey(self, id_: str, to: str) -> None:
         """Keep a document, its versions and its draft under another id."""
         self.execute("UPDATE documents SET id = ? WHERE id = ?", (to, id_))
@@ -750,10 +944,13 @@ class DocsCatalog(LibraryTable, IndexedCatalog):
         A rename that the backup caught halfway is left to `docs.doctor --repair`, at once, as no
         call is at it any more. The text it was to change has another `edit` then, and is no other
         text for that (`was_edit`). A day's log is the one it was then, and nothing that was carried
-        over into one can be undone any more, nor is it put into a text (`carried`)."""
+        over into one can be undone any more, nor is it put into a text (`carried`). A design has
+        the baseline and the ticks it had then, and none of them can be undone either; a line that
+        was added since is gone, and its number is given to no other."""
         with self.transaction():
             self.execute("UPDATE documents SET writer = NULL, number = NULL")
             self.execute("DELETE FROM carried")
+            self.execute("DELETE FROM design_changes")
             self.execute("UPDATE renamings SET stopped = 1 WHERE edit IS NULL")
             for row in today.query("SELECT id, edit FROM documents") if today is not None else ():
                 self.execute(
@@ -765,6 +962,8 @@ class DocsCatalog(LibraryTable, IndexedCatalog):
                     "UPDATE documents SET edit = max(edit, ?) + 1 WHERE id = ?",
                     (row["edit"], row["id"]),
                 )
+            for row in today.query("SELECT * FROM design_numbers") if today is not None else ():
+                self.count_to(row["document_id"], row["last"])
 
     def mend(self, id_: str, at: str) -> None:
         """Make a damaged row whole: no fields where there are none to read, and in the trash

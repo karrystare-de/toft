@@ -178,9 +178,24 @@ It keeps only its definition; what a run needs while it lasts lives in the run's
 space.
 _Avoid_: DAG, flow, workflow, job
 
+**Variable**:
+A value, or a list of values, that a pipeline's expressions and SQL read by its name: `:since`,
+`id in :ids`. It is written in the pipeline, given to a run, or cut by a slice, and is never read as SQL.
+_Avoid_: parameter, placeholder
+
+**Slice**:
+A step that cuts a part of the rows and keeps it under a name, beside the chain: a variable when it
+cuts one column, or a temporary table. The step after it takes the rows the slice was given.
+_Avoid_: subset, extract, selection
+
+**Temporary table**:
+What a slice of several columns makes: rows that later steps of the same run read by its name, and
+that are gone when the run ends. It is in no lake.
+_Avoid_: view, staging table, scratch table
+
 **Handle**:
-A step of a pipeline that is being built in Python, held in a variable so that later steps can
-take its rows.
+A step of a pipeline that is being built in Python, held in a Python variable so that later steps
+can take its rows.
 _Avoid_: node, reference
 
 **Direct function**:

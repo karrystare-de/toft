@@ -193,6 +193,16 @@ def test_an_older_level_gets_its_library_and_keeps_all_it_had(s):
     ok(s.dispatch("docs.save", doc=doc, text="See [[Other]] again.", name="second"))
     ok(s.dispatch("docs.daily"))
     ok(s.dispatch("docs.delete", doc=new(s, "Gone")))
+    design = ok(s.dispatch("docs.new", title="Extract", template="data pipeline"))["id"]
+    ok(s.dispatch("docs.design_add_line", doc=design, text="Ask Ana"))
+    ok(s.dispatch("docs.design_tick", doc=design, line=1))
+    ok(s.dispatch("docs.design_baseline", doc=design))
+    ok(s.dispatch("docs.save", doc=design, text="After it."))
+    ok(s.dispatch("docs.set_fields", doc=design, fields={"stage": "designed"}))
+
+    was = ok(s.dispatch("docs.design_show", doc=design))
+    assert (was["stage"], was["baseline"], was["since"], was["ticked"]) == ("designed", 1, 1, 1)
+    assert [one["text"] for one in was["checklist"] if one["own"]] == ["Ask Ana"]
     s.close()
     tables = "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
 
@@ -205,9 +215,12 @@ def test_an_older_level_gets_its_library_and_keeps_all_it_had(s):
         con.execute("DROP TABLE library_files")
         con.execute(f"PRAGMA user_version = {LIBRARY_IN - 1}")
     before = kept()
-    assert all(before[name] for name in ("documents", "versions", "mentions", "daily_logs"))
+    has = {"documents", "versions", "mentions", "daily_logs"}
+    has |= {"designs", "design_lines", "design_numbers", "design_changes"}
+    assert has <= {name for name, rows in before.items() if rows}
     with inline_session("t", modules=MODULES) as later:
         put(later, "paper.pdf", PDF)
+        assert ok(later.dispatch("docs.design_show", doc=design)) == was
     after = kept()
     assert len(after.pop("library_files")) == 1
     assert after == before

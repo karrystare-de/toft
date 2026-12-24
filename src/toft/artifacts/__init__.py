@@ -9,6 +9,7 @@ from toft.artifacts.catalog import ArtifactCatalog
 from toft.artifacts.changes import HANDLERS as _CHANGES
 from toft.artifacts.doctor import Doctor
 from toft.artifacts.graph import HANDLERS as _GRAPH
+from toft.artifacts.linked import HANDLERS as _LINKED
 from toft.artifacts.mentions import HANDLERS as _MENTIONS
 from toft.artifacts.owners import HANDLERS as _OWNERS
 from toft.artifacts.reads import HANDLERS as _READS
@@ -21,21 +22,23 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import ModuleSpec, NameSource, Shortcut
 from toft.dispatch.fetch import LAKE_TABLE
 
-HANDLERS = (*_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_MENTIONS, *_UNDO, *_VIEWS, Doctor)
+HANDLERS = (
+    *_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_LINKED, *_MENTIONS, *_UNDO, *_VIEWS, Doctor,
+)  # fmt: skip
 
 # the field types @last fills: `artifact` (any artifact, by id), `scope` (a scope, project or
 # lake, by name), `project` (a project, by name), `profile` (a vault profile, by name),
 # `runtime` (a runtime, by name), `lake_table` (a lake table, alias.table), `query` (a saved
 # query, by name), `pipeline` (a saved pipeline, by name), `document` (a document, by id),
-# `library_file` (a file of the library, by id), `preset` (a call kept, by name) and `work_task` (a
-# task, by id); `artifacts.recent --of` reads which artifact types a field type takes from the
-# module that lists its names
+# `library_file` (a file of the library, by id), `preset` (a call kept, by name), `work_task` (a
+# task, by id) and `initiative` (one, by id); `artifacts.recent --of` reads which artifact types a
+# field type takes from the module that lists its names
 LAST = frozenset(
     {"artifact", "scope", "project", "profile", "runtime", LAKE_TABLE, "query", "document"}
-    | {"library_file", "pipeline", "preset", "work_task"}
+    | {"library_file", "pipeline", "preset", "work_task", "initiative"}
 )
 # their names are no key: an archived document's or library file's is free, and tasks share theirs
-BY_ID = frozenset({"artifact", "document", "library_file", "work_task"})
+BY_ID = frozenset({"artifact", "document", "library_file", "work_task", "initiative"})
 
 
 def last_artifact(dispatch: Callable[..., ExecutionResult], complete: str) -> str:

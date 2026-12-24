@@ -4,7 +4,7 @@ import { expect, it } from 'vitest'
 import css from '../src/style.css?raw'
 
 /** The part of the styles (its comment), and the folder of the screen that it is for. */
-const OWN = { 'the library': 'library' }
+const OWN = { 'the design space': 'designs', 'the pipelines': 'pipelines', initiatives: 'initiatives', 'the library': 'library' }
 const pages = Object.entries(import.meta.glob<string>('../src/**/*.vue', { query: '?raw', import: 'default', eager: true }))
 
 /** Every name in a `class` of the pages that are not in `folder`, also the ones it is made of. */
@@ -24,4 +24,12 @@ it.each(Object.entries(OWN))('the styles of %s reach no other page', (name, fold
   expect(selectors.length).toBeGreaterThan(5)
   const isOwn = (selector: string) => (selector.match(/\.[a-z][\w-]*/gi) ?? []).some((one) => !one.startsWith('.is-') && !others.has(one.slice(1)))
   expect(selectors.filter((selector) => !isOwn(selector))).toEqual([])
+})
+
+it('what shows with the focus takes no place: a press takes the focus away, and what lies beside it must not move under the mouse', () => {
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector = '', body = '']) => ({ selectors: selector.split(',').map((one) => one.trim()), body }))
+  const shown = rules.filter(({ body }) => /display: (?!none)/.test(body)).flatMap(({ selectors }) => selectors.flatMap((one) => /:focus-(?:visible|within)\)? (\.[\w-]+)$/.exec(one)?.[1] ?? []))
+  expect(shown).toEqual(['.focused', '.tip'])
+  const apart = (name: string) => rules.some(({ selectors, body }) => selectors.some((one) => one === name || one === `.button ${name}`) && body.includes('position: absolute'))
+  expect(shown.filter((name) => !apart(name))).toEqual([])
 })

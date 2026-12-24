@@ -262,6 +262,14 @@ an active one before one put away, a document before any other type, then the on
 of active ones that share it, as tasks may. A tenant's text names personal's with `personal:`, and
 personal's text never a tenant's.
 
+**Many links at once.** Two more hidden operations are for a module that gathers things by their
+links, as the work plugin's initiatives do. `artifacts.linked` gives the links of up to a whole
+list of artifacts in one read, each with what its other end is (`trashed` for one in the trash,
+`missing` for one that is gone, `run` for a run, which `runs.named` names). `artifacts.relink` makes
+some links and takes others away, and takes things out of the inbox or puts them back, all of it or
+none. Those links are the owner's (`written_by`), and `artifacts.undo` has nothing to do with them:
+the report holds what they replaced, and the module's own undo gives it back (`restore`, `unsort`).
+
 ## The graph
 
 `graph` gives the **nodes** (id, type, kind, name, level, stage, status, tags) and **links**

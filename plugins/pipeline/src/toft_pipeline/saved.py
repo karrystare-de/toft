@@ -70,7 +70,8 @@ from toft_pipeline.document import (
     unknown_fields,
 )
 from toft_pipeline.ops import OPS
-from toft_pipeline.validation import read_args, source_binds
+from toft_pipeline.touches import touched
+from toft_pipeline.validation import source_binds
 
 ARTIFACT_TYPE = "pipeline"
 SHOWN_REVISIONS = 20  # of a pipeline, unless `show` is asked for more
@@ -85,7 +86,8 @@ _EVERY_RUN = 1_000_000  # more than a pipeline has
 @dataclass(frozen=True, kw_only=True)
 class SavedRevision:
     """What a save kept: the pipeline (its artifact's id and its name), the revision that
-    holds the document, and whether the save made it (`new`)."""
+    holds the document, whether the save made it (`new`), and whether another one is the latest
+    than before (`changed`)."""
 
     id: str
     name: str
@@ -93,14 +95,16 @@ class SavedRevision:
     sha256: str
     saved_at: str
     new: bool
+    changed: bool
     warnings: tuple[Issue, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
 class LoadedPipeline:
-    """A saved revision, validated: its document, under the name the pipeline has now. `sha256`
-    is of the text as it was saved, so it is the revision's, not always the document's: that
-    one may have another name, and lacks the fields this toft does not know (`unread`)."""
+    """A saved revision: its document, under the name the pipeline has now. `sha256` is of the
+    text as it was saved, so it is the revision's, not always the document's: that one may have
+    another name, and lacks the fields this toft does not know (`unread`). `warnings` tell of
+    those, and why a document that does not validate any more can be read, and not run."""
 
     id: str
     name: str
@@ -109,6 +113,7 @@ class LoadedPipeline:
     saved_at: str
     document: PipelineDocument
     unread: tuple[str, ...] = ()
+    warnings: tuple[Issue, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -161,16 +166,23 @@ class RevisionLine:
 @dataclass(frozen=True, kw_only=True)
 class ShownStep(StepLine):
     """A step with what its op is given: its args, without the SQL it is known by the sha256
-    of; None for an op this toft does not have, which can't say which arg that is."""
+    of; None for an op this toft does not have, which can't say which arg that is. Of what is
+    outside the pipeline it names the lake table it `reads`, the one it `writes` and the saved
+    `query` it runs. `makes` is what it keeps for the steps after it, as they name it: `:ids`, or
+    `big` for a temporary table, which a step may have among its `inputs`."""
 
     args: Mapping[str, Any] | None
+    reads: str | None
+    writes: str | None
+    query: str | None
+    makes: str | None
 
 
 @dataclass(frozen=True, kw_only=True)
 class VariableLine:
     """A variable, or a bind of a source (`kind`), with its value in the document; `required`: it
-    has none, so each run gives it one. A bind that two steps give other values has a line for
-    each."""
+    has none, so each run gives it one. A slice's has none either, and no run needs to give it one:
+    its rows do. A bind that two steps give other values has a line for each."""
 
     name: str
     kind: str
@@ -237,7 +249,8 @@ class SavedPipelines:
             catalog.transaction(),
         ):
             # read under the lock: another save may have completed a name that was just made
-            taken = new_only and catalog.latest(pipeline.id) is not None
+            was = catalog.latest(pipeline.id)
+            taken = new_only and was is not None
             kept = None if taken else catalog.keep(pipeline.id, document)
         if kept is None:  # after the block, whose hint is for a name not completed
             raise _exists(name)
@@ -249,6 +262,7 @@ class SavedPipelines:
             sha256=row.sha256,
             saved_at=row.saved_at,
             new=new,
+            changed=row.rev != was,
             warnings=moved,
         )
 
@@ -304,7 +318,7 @@ class SavedPipelines:
             if pin is not None:
                 who = f"step `{step.id}` ({op.name})"
                 try:
-                    kept, said = pin(read_args(op, step.args), before.get(step.id, {}), ask)
+                    kept, said = pin(step.read, before.get(step.id, {}), ask)
                 except HandlerError as exc:
                     raise HandlerError(
                         exc.category, exc.code, f"{who}: {exc.message}", exc.hint
@@ -350,16 +364,21 @@ class SavedPipelines:
             )
 
     def load(self, name: str, rev: int | None = None) -> LoadedPipeline:
-        """The pipeline's latest revision, or revision `rev`, fit to run. A stored text that is
-        not the one saved is PIPELINE_CORRUPT, and a document that doesn't validate (any
-        more) INVALID_PIPELINE."""
+        """The pipeline's latest revision, or revision `rev`. A stored text that is not the one
+        saved is PIPELINE_CORRUPT. A document that doesn't validate (any more) is given with a
+        warning: no rule that came later takes what was saved from whoever saved it."""
         pipeline = self._found(self._name(name))
         shown = pipeline.name.shown
         with self._catalog(pipeline) as catalog:
             row = self._revision(catalog, pipeline, rev)
             data, document = _read(catalog, row, pipeline)
-        with _about(row, pipeline):
-            document.validate()
+        unread = tuple(str(field) for field in unknown_fields(data))
+        warnings = ignored(shown, row.rev, unread)
+        try:
+            with about(shown, row.rev):
+                document.validate()
+        except HandlerError as exc:
+            warnings += (Issue(exc.code, exc.message, exc.hint),)
         return LoadedPipeline(
             id=pipeline.shown_id,
             name=shown,
@@ -367,7 +386,8 @@ class SavedPipelines:
             sha256=row.sha256,
             saved_at=row.saved_at,
             document=_under(document, shown),
-            unread=tuple(str(field) for field in unknown_fields(data)),
+            unread=unread,
+            warnings=warnings,
         )
 
     def listing(self) -> Listing:
@@ -383,10 +403,11 @@ class SavedPipelines:
             warnings.extend(left_out)
             catalog = level.catalog
             rows = catalog.every_latest() if catalog is not None else {}
-            runs = catalog.every_last_run() if catalog is not None else {}
+            runs = catalog.every_recent_run(1) if catalog is not None else {}
             for pipeline in sorted(pipelines, key=lambda p: p.name.name):
                 line = _line(catalog, pipeline, *rows.get(pipeline.id, (None, None)))
-                lines.append(self._with_last_run(line, runs.get(pipeline.id), level.personal))
+                last = next(iter(runs.get(pipeline.id, ())), None)
+                lines.append(self._with_last_run(line, last, level.personal))
         return Listing(pipelines=tuple(lines), warnings=tuple(warnings))
 
     def _with_last_run(
@@ -394,15 +415,12 @@ class SavedPipelines:
     ) -> PipelineLine:
         if run is None:
             return line
-        status = self._status(run.run_id, run.status, personal)
+        status = self.standing(run.run_id, run.status, personal)[0]
         return dataclasses.replace(
             line, last_run=run.run_id, last_status=status, last_started=run.started_at
         )
 
-    def _status(self, run_id: str, status: str, personal: bool) -> str:
-        return self._standing(run_id, status, personal)[0]
-
-    def _standing(self, run_id: str, status: str, personal: bool) -> tuple[str, Any]:
+    def standing(self, run_id: str, status: str, personal: bool) -> tuple[str, Any]:
         """How a run stands, and what a job of it has done so far, as it says itself (None: it
         is no job that runs). The index says `running` of one whose process was killed too, until
         a session finishes what that one left; run history tells them apart. It keeps no run of
@@ -421,12 +439,12 @@ class SavedPipelines:
         with self._catalog(pipeline) as catalog:
             rows = catalog.runs(pipeline.id, min(limit, _EVERY_RUN))
         personal = pipeline.name.personal
-        return pipeline.shown_id, pipeline.name.shown, [self._now(row, personal) for row in rows]
+        return pipeline.shown_id, pipeline.name.shown, [self.now(row, personal) for row in rows]
 
-    def _now(self, row: RunRow, personal: bool) -> RunRow:
+    def now(self, row: RunRow, personal: bool) -> RunRow:
         """A run as it stands. What a job's steps did is in the index once it is over: until then
         the job says it."""
-        status, progress = self._standing(row.run_id, row.status, personal)
+        status, progress = self.standing(row.run_id, row.status, personal)
         if not isinstance(progress, Mapping):
             return dataclasses.replace(row, status=status)
         steps, writes = report.kept(progress)
@@ -435,9 +453,9 @@ class SavedPipelines:
     def show(
         self, name: str, rev: int | None = None, limit: int = SHOWN_REVISIONS
     ) -> ShownPipeline:
-        """Revision `rev` of the pipeline (its latest), and its newest revisions, up to `limit`,
-        each with its steps' ops and inputs. One that can't be read or loaded is shown with
-        why."""
+        """Revision `rev` of the pipeline (its latest) with its steps as they run, and its newest
+        revisions, up to `limit`, each with its steps' ops and inputs. One that can't be read or
+        loaded is shown with why."""
         check_limit(limit)
         pipeline = self._found(self._name(name))
         with self._catalog(pipeline) as catalog:
@@ -460,7 +478,7 @@ class SavedPipelines:
                 description=None if document is None else document.description,
                 runtime=None if document is None else document.runtime,
                 graph="" if document is None else "\n".join(document.graph()),
-                steps=() if document is None else tuple(map(_shown_step, document.steps)),
+                steps=() if document is None else tuple(map(_shown_step, document.shown_order())),
                 variables=() if document is None else _variables(document),
                 revisions=tuple(_revision_line(catalog, row, pipeline) for row in rows),
                 problem=None if loaded else Issue.from_error(_no_latest(catalog, pipeline)),
@@ -637,7 +655,7 @@ def _read(
             f"that name then loads it, as revision {row.rev} if only its text was changed and "
             f"the pipeline was not renamed since, else as a new one. Or {load}or {_RESTORE}.",
         )
-    with _about(row, pipeline):
+    with about(pipeline.name.shown, row.rev):
         data = read_json(text)
         return data, PipelineDocument.from_dict(data)
 
@@ -656,12 +674,12 @@ def _text(stored: bytes) -> str | None:
 
 
 @contextmanager
-def _about(row: RevisionRow, pipeline: _Pipeline) -> Iterator[None]:
+def about(name: str, rev: int) -> Iterator[None]:
     """Say which revision a refusal of its document is about."""
     try:
         yield
     except HandlerError as exc:
-        message = f"{_which(row, pipeline)}: {exc.message}"
+        message = f"{_revision_of(name, rev)}: {exc.message}"
         raise HandlerError(exc.category, exc.code, message, exc.hint) from None
 
 
@@ -718,7 +736,7 @@ def _line(
 def _refuse_by_columns(row: RevisionRow, pipeline: _Pipeline) -> None:
     """Refuse a revision this toft can't load, as far as its columns tell: one of another
     schema version, or with an op this toft does not have."""
-    with _about(row, pipeline):
+    with about(pipeline.name.shown, row.rev):
         version = {"schema_version": row.schema_version}
         refuse_other_version(version, PIPELINE_SCHEMA_VERSION, WHERE)
         unknown = [op for op in row.ops if op not in OPS]
@@ -736,7 +754,7 @@ def _revision_line(catalog: PipelineCatalog, row: RevisionRow, pipeline: _Pipeli
     try:
         document = _read(catalog, row, pipeline)[1]
         steps = tuple(_step_line(step) for step in document.steps)
-        with _about(row, pipeline):
+        with about(pipeline.name.shown, row.rev):
             document.validate()
     except HandlerError as exc:
         problem = Issue.from_error(exc)
@@ -761,20 +779,26 @@ def _shown_step(step: Step) -> ShownStep:
     op, args = OPS.get(step.op), None
     if op is not None:
         args = {name: value for name, value in json_value(step.args).items() if name != op.sql}
-    return ShownStep(**vars(_step_line(step)), args=args)
+    makes = None if step.made is None else step.made.called
+    return ShownStep(**vars(_step_line(step)), args=args, **vars(touched(step)), makes=makes)
 
 
 def _variables(document: PipelineDocument) -> tuple[VariableLine, ...]:
     found = [
-        (name, "list" if isinstance(value, list) else "scalar", value)
+        (name, "list" if isinstance(value, list) else "scalar", value, value is None)
         for name, value in json_value(document.vars).items()
     ]
+    for made in (step.made for step in document.steps):
+        if made is not None and not made.is_table:
+            value = json_value(made.value)
+            found.append((made.name, str(made.kind), value, made.constant and value is None))
     for name, values in json_value(source_binds(document.steps)).items():
         # by its type too, as 1 == True
-        found += [(name, report.BIND, v) for v in {(type(v), v): v for v in values}.values()]
+        held = {(type(v), v): v for v in values}.values()
+        found += [(name, report.BIND, value, value is None) for value in held]
     return tuple(
-        VariableLine(name=name, kind=kind, value=value, required=value is None)
-        for name, kind, value in found
+        VariableLine(name=name, kind=kind, value=value, required=required)
+        for name, kind, value, required in found
     )
 
 

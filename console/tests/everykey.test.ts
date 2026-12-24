@@ -6,8 +6,7 @@ import readme from '../README.md?raw'
 import { useKey } from '../src/keys'
 import { changed } from '../src/notices'
 import { GLOBAL, GROUPS } from '../src/screens'
-import '../src/screens/library/pages' // loaded before the page asks for it
-import { artifactOf, formOf, LOOK, madeOf, REAL, taskOf, TASKS } from './answers'
+import { artifactOf, formOf, initiativeOf, LOOK, madeOf, REAL, taskOf, TASKS } from './answers'
 import './drawing'
 import { addressesSeen, type Answers, close, later, open, refused, row, settled } from './page'
 
@@ -18,12 +17,19 @@ const LOG = REAL.daily.offered
 const aLog = { [`${DOCS}/${LOG.id}`]: REAL.daily.log, '/api/levels/acme/daily/due': REAL.due }
 const linked = artifactOf('linked')
 const personal = { ...linked, artifact: { ...linked.artifact, id: 'personal:A' } } // with every button
+const { designs: DESIGNS } = REAL
+const DESIGN = DESIGNS.design.id
+const aDesign: Answers = {
+  '/api/levels/acme/designs': { ...DESIGNS.list, found: 90 }, '/api/levels/acme/designs/templates': DESIGNS.templates, [`${DOCS}/words`]: REAL.documents.words,
+  [`/api/levels/acme/designs/${DESIGN}`]: { ...DESIGNS.design, ticked: 1 }, [`${DOCS}/${DESIGN}`]: DESIGNS.document, [`${DOCS}/${DESIGN}/versions`]: { ...REAL.documents.versions, more: true },
+}
 const STORAGE = '/api/levels/acme/storage'
 const GRAPH = REAL.graph.level
 const [scope] = REAL.storage.scopes.scopes
 const many = { ...REAL.storage.scopes, scopes: Array.from({ length: 120 }, (_, at) => ({ ...scope, id: `S${at}`, name: `s${at}` })) }
 const lots = { ...TASKS, tasks: Array.from({ length: 30 }, (_, at) => ({ ...TASKS.tasks[at % TASKS.tasks.length], id: `T${at}`, due: '2026-12-01', status: 'open' })), counts: { acme: { ...TASKS.counts.acme, done: 40 } } }
 const weekly = { ...taskOf('repeats_and_is_done'), id: 'W', repeat: 'FREQ=WEEKLY;BYDAY=MO;COUNT=6', status: 'waiting' }
+const MOVING = initiativeOf('moving')
 const TABLE = '/api/levels/acme/lakes/table/sales.returns'
 const returns = { ...REAL.lakes.table['sales.returns'], level: 'acme', columns: Array.from({ length: 30 }, (_, at) => ({ name: `c${at}`, type: 'string' })) }
 const LAKES: Answers = {
@@ -40,6 +46,14 @@ const ofLibrary: Answers = Object.fromEntries(FILES.flatMap((file) => [
   [`/api/levels/acme/library/${encodeURIComponent(file.id)}/text`, LIBRARY.text],
   [`/api/levels/acme/artifacts/${encodeURIComponent(file.id)}`, LIBRARY.artifact],
 ]))
+const PIPE = '/api/levels/acme/pipelines/pipeline/nightly'
+const nightly = REAL.pipelines.one.nightly
+const PIPELINES: Answers = {
+  '/api/levels/acme/pipelines': REAL.pipelines.list,
+  [PIPE]: { ...nightly, count: 40 },
+  [`${PIPE}/revisions`]: { count: 40, revisions: Array.from({ length: 21 }, (_, at) => ({ ...REAL.pipelines.revisions.revisions[0], rev: 40 - at })) },
+  [`${PIPE}/runs`]: { ...REAL.pipelines.runs.nightly, more: true },
+}
 /** What each page is shown with: its address after the level, and what the server says there, so
  * that every button it can have is there. */
 const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answers: Answers }> = {
@@ -69,6 +83,10 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
       [`${DOCS}/words`]: REAL.documents.words,
     },
   },
+  designs: { at: 'designs?stages=captured,designed&show=stages', typed: { title: 'o' }, answers: aDesign },
+  'designs/new': { at: 'designs/new', answers: aDesign },
+  design: { at: 'design', answers: {} },
+  'design/:id': { at: `design/${DESIGN}`, answers: aDesign },
   daily: { at: 'daily', answers: { '/api/levels/acme/daily/today': LOG, ...aLog } },
   'daily/:day': { at: 'daily/2026-12-11', answers: { '/api/levels/acme/daily/2026-12-11': { ...REAL.daily.earlier, status: 'trashed' } } },
   'presets/:name': {
@@ -110,6 +128,8 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
   'lakes/:name': { at: 'lakes/sales.returns', answers: LAKES },
   library: { at: 'library?type=pdf', answers: { '/api/levels/acme/library': papers } },
   'library/:id': { at: `library/${LIBRARY.page.pdf.id}`, answers: ofLibrary },
+  pipelines: { at: 'pipelines?show=failed', typed: { filter: 'nightly' }, answers: PIPELINES },
+  'pipelines/:name': { at: 'pipelines/nightly', answers: PIPELINES },
   promote: {
     at: 'promote?type=preset', // its dry run has no address of its own: promote.test.ts opens it
     answers: { '/api/levels/acme/promote': { things: [], counts: [{ type: 'preset', things: 0 }], words: 0 } },
@@ -136,6 +156,8 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
     answers: { [`${STORAGE}/scopes/sales`]: REAL.storage.scope.sales, [`${STORAGE}/scopes/sales/files`]: { ...REAL.storage.files.top, more: true } },
   },
   tasks: { at: 'tasks?priority=normal', answers: { '/api/levels/acme/tasks': lots } },
+  initiatives: { at: 'initiatives?archived=yes', answers: { '/api/levels/acme/initiatives': REAL.initiatives.with_archived } },
+  'initiatives/:id': { at: `initiatives/${MOVING.id}`, answers: { [`/api/levels/acme/initiatives/${MOVING.id}`]: MOVING } },
   'tasks/:id': { at: 'tasks/W', answers: { '/api/levels/acme/tasks/W': weekly } },
 }
 const SCREENS = GROUPS.flatMap((group) => group.screens)
@@ -145,12 +167,15 @@ const addresses = [
   }))),
   ...['contract', 'history', 'rows'].map((tab) => ({ path: 'lakes/:name', address: `/l/acme/lakes/sales.returns?tab=${tab}`, typed: undefined, answers: LAKES })),
   ...FILES.slice(1).map(({ id }) => ({ path: 'library/:id', address: `/l/acme/library/${encodeURIComponent(id)}`, typed: undefined, answers: ofLibrary })),
+  ...['runs', 'revisions'].map((tab) => ({ path: 'pipelines/:name', address: `/l/acme/pipelines/nightly?tab=${tab}`, typed: undefined, answers: PIPELINES })),
   { path: GLOBAL.path, address: '/global', typed: undefined, answers: {} },
 ]
 
 /** The page with a notice that can be undone, and goes on, and a question that got no answer. */
 async function all(address: string, answers: Answers, typed?: Record<string, string>) {
   const page = await open(address, { [`${RUNS}/counts`]: refused(500, 'X', 'no counts', 'Look.'), ...answers }, typed)
+  await vi.dynamicImportSettled() // some pages come in a file of their own
+  await settled()
   changed('Moved', async () => {}, { label: 'Open', run: () => undefined })
   await settled()
   return page
@@ -175,7 +200,7 @@ it('what is typed in a field of any screen is in no address', async () => {
     close()
   }
   // with these among them, so that this has looked
-  expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'graph', 'library', 'library/:id', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'tasks']))
+  expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'graph', 'library', 'library/:id', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'tasks', 'designs', 'designs/new', 'design/:id']))
 }, 30_000)
 const keysOf = (page: Awaited<ReturnType<typeof open>>) =>
   page.all('.keys:not(.focused)').map((hint) => [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'))
@@ -196,7 +221,7 @@ it.each(addresses)('$address: every button shows its key, no key is twice, and a
   expect(keys.filter((key) => isLetter(key) && !LETTERS.includes(key))).toEqual([])
   // a switch says whether it is on; nothing else sounds like one
   const switches = page.all('button[aria-pressed]').map((button) => (button.textContent ?? '').replace(/(Alt|Enter).*$|F$/, '').trim())
-  expect(switches.filter((name) => !/^#|^(Columns|Options.*|With a broken link|Follow.*|Open this page beside.*|Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/.test(name))).toEqual([])
+  expect(switches.filter((name) => !/^#|^(Columns|Options.*|With a broken link|Follow.*|Open this page beside.*|Mon|Tue|Wed|Thu|Fri|Sat|Sun|(captured|researching|designed|building|validated|reusable|in use|archived) \d+)$/.test(name))).toEqual([])
 })
 
 it('each letter alone that the README names is on a page', async () => {

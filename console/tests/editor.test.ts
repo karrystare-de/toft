@@ -3,7 +3,7 @@ import { Text } from '@codemirror/state'
 import { redo, undo } from '@codemirror/commands'
 import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { EditorView, keymap } from '@codemirror/view'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type Editor, openEditor } from '../src/editor/editor'
 import type { Drawn } from '../src/editor/embeds'
 import type { Spot } from '../src/editor/files'
@@ -16,7 +16,7 @@ const followed: (string | null)[] = []
 function opened(text: string, readOnly = false): EditorView {
   typed = 0
   const box = document.body.appendChild(document.createElement('div'))
-  editor = openEditor({ box, text, name: 'Text of Plan', readOnly, typed: () => { typed += 1 }, follow: (target) => followed.push(target) })
+  editor = openEditor({ box, text, name: 'Text of Plan', readOnly, typed: () => { typed += 1 }, untaken: () => undefined, follow: (target) => followed.push(target) })
   return EditorView.findFromDOM(box.shadowRoot?.querySelector('.cm-content') as HTMLElement) as EditorView
 }
 afterEach(() => { editor?.close(); document.body.replaceChildren(); followed.length = 0 })
@@ -44,6 +44,72 @@ it('changes no letter of a text that is read-only, whatever key is pressed', () 
     }
   }
 }, 20_000) // each of 100 keys has an editor of its own
+
+// Of a long text only a part is drawn, with a gap above it. When a browser puts several lines in at
+// once, CodeMirror 6.44 reads all of the page back, and forgets the line break behind that gap.
+describe('several lines that come in one piece', () => {
+  const START = 700
+  /** The page as Edge leaves it: the first line in the line of the cursor, each other in a new one. */
+  function comes(view: EditorView, lines: string[]): void {
+    const { node, offset } = view.domAtPos(view.state.selection.main.head)
+    const text = (node.nodeType === Node.TEXT_NODE ? node : node.childNodes[Math.max(offset - 1, 0)]) as CharacterData
+    text.data += lines[0]
+    let last = text.parentElement as HTMLElement
+    for (const one of lines.slice(1)) {
+      const line = document.createElement('div')
+      line.className = 'cm-line'
+      line.append(one || document.createElement('br'))
+      last.after(line)
+      last = line
+    }
+  }
+  const all = (blank: boolean) => Array.from({ length: 1500 }, (_, at) => (blank && at % 2 ? '' : `line ${at}`))
+  it.each([['', '\n', false], ['with blank lines', '\n', true], ['that ends its lines as Windows does', '\r\n', false]])('are taken as they are, and nothing else changes: a text %s', async (_, end, blank) => {
+    const lines = all(blank)
+    // one line of it ends as no other does, and stays so
+    const text = lines.join(end).replace(`line ${START - 2}${end}`, `line ${START - 2}${end === '\n' ? '\r\n' : '\n'}`)
+    const view = opened(text)
+    const at = view.state.doc.line(START + 1).to
+    view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at) })
+    expect(view.viewport.from).toBeGreaterThan(1000)
+    expect(view.contentDOM.firstElementChild?.className).toBe('cm-gap')
+    for (const piece of [['say', '', 'more'], ['x', '']]) {
+      typed = 0
+      comes(view, piece)
+      await vi.waitFor(() => { expect(typed).toBe(1) })
+    }
+    expect(editor?.text()).toBe(text.replace(`line ${START}${end}`, `line ${START}say${end}${end}morex${end}${end}`))
+    expect(view.state.sliceDoc(0, view.state.selection.main.head)).toMatch(/morex\n$/)
+  })
+})
+
+describe('what is typed over several lines', () => {
+  const lines = (n: number) => Array.from({ length: n }, (_, at) => `line ${at} of it`)
+  afterEach(() => { vi.restoreAllMocks() })
+  // Of a long text only a part is drawn, with a gap below. CodeMirror 6.44.4 went round for ever
+  // at that gap (for about 5 seconds, until a list could hold no more), and the letter was lost.
+  it.each([[20, 1], [20, 3], [400, 1], [400, 3], [400, 8]])('is taken: of %i lines, %i more than one', async (all, more) => {
+    const view = opened(lines(all).join('\n'))
+    const drawn = [...view.contentDOM.querySelectorAll('.cm-line')]
+    expect([drawn.length < all, view.contentDOM.querySelector('.cm-gap') !== null]).toEqual([all > 100, all > 100])
+    const next = Object.getOwnPropertyDescriptor(Node.prototype, 'nextSibling')?.get as () => ChildNode | null
+    let asked = 0
+    vi.spyOn(Node.prototype, 'nextSibling', 'get').mockImplementation(function (this: Node) {
+      if ((asked += 1) > 100_000) throw new Error('the editor goes round for ever as it reads the page')
+      return next.call(this)
+    })
+    // as Edge does it: in the page, where the editor finds it, with what is taken put for a moment
+    // behind all the rest
+    const first = drawn[5]?.firstChild as CharacterData
+    first.data = `linx ${5 + more} of it`
+    for (const gone of drawn.slice(6, 6 + more)) gone.remove()
+    view.contentDOM.appendChild(document.createElement('div')).remove()
+    await vi.waitFor(() => { expect(typed).toBe(1) })
+    const want = lines(all)
+    want.splice(5, more + 1, `linx ${5 + more} of it`)
+    expect(editor?.text()).toBe(want.join('\n'))
+  })
+})
 
 describe('the [[links]] of a text', () => {
   const marks = (view: EditorView) => [...view.contentDOM.querySelectorAll('.cm-mention')].map((one) => one.textContent)
@@ -86,7 +152,7 @@ describe('what a text shows', () => {
   function showing(text: string): EditorView {
     const sights: string[][] = []
     const box = document.body.appendChild(document.createElement('div'))
-    editor = openEditor({ box, text, name: 'Text of Plan', readOnly: false, typed: () => { typed += 1 }, follow: () => undefined, sees: (links) => sights.push(links) })
+    editor = openEditor({ box, text, name: 'Text of Plan', readOnly: false, typed: () => { typed += 1 }, untaken: () => undefined, follow: () => undefined, sees: (links) => sights.push(links) })
     drawn = { get links() { return sights.at(-1) ?? [] }, tell: (known) => editor?.draw(known) }
     return EditorView.findFromDOM(box.shadowRoot?.querySelector('.cm-content') as HTMLElement) as EditorView
   }
@@ -125,7 +191,7 @@ describe('files that come into a text', () => {
     kept.length = 0
     const box = document.body.appendChild(document.createElement('div'))
     editor = openEditor({
-      box, text, name: 'Text of Plan', readOnly, typed: () => { typed += 1 },
+      box, text, name: 'Text of Plan', readOnly, typed: () => { typed += 1 }, untaken: () => undefined,
       takes: ({ files }, spot) => { kept.push({ files: files.map(({ name }) => name), spot }) },
     })
     return EditorView.findFromDOM(box.shadowRoot?.querySelector('.cm-content') as HTMLElement) as EditorView
@@ -193,7 +259,7 @@ describe('files that come into a text', () => {
 
 describe('a section of a text', () => {
   const at = (text: string, heading: string) => {
-    const place = sectionAt(Text.of(text.split('\n')), heading)
+    const place = sectionAt(Text.of(text.split('\n')).iterLines(), heading)
     return place === null ? null : text.slice(place).split('\n')[0]
   }
   it.each([

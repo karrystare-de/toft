@@ -10,10 +10,18 @@ import signal
 import sys
 import threading
 import time
+from collections.abc import Callable
 
 import pytest
 
-from toft.core.interrupts import finishes, interruptible, pressed_again, unbroken
+from toft.core.interrupts import (
+    UnbrokenEvent,
+    finishes,
+    interruptible,
+    pressed_again,
+    start_thread,
+    unbroken,
+)
 from toft.testing import ctrl_c, ctrl_c_at
 
 
@@ -396,3 +404,58 @@ def test_a_press_at_any_step_leaves_no_start_without_its_end():
             assert got.stopped, got.pressed
             assert done in ([], ["started", "cancelled"], ["started", "finished"]), got.pressed
         assert step > 10  # it has that many, so they were tried
+
+
+def in_a_thread(work: Callable[[], object]) -> bool:
+    """Whether `work` ends in a thread of its own, within 10 seconds: it may wait for ever."""
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    thread.join(10)
+    return not thread.is_alive()
+
+
+def in_threading(places: list[str]) -> bool:
+    """Whether a press came in Python's own `threading`, else the test proves nothing."""
+    return any(place.startswith("threading.py:") for place in places)
+
+
+@pytest.mark.parametrize("again", [False, True])
+@pytest.mark.parametrize("does", ["wait", "set"])
+def test_a_press_at_any_step_of_an_event_leaves_no_lock_of_it_taken(does, again):
+    """Also in Python's own `threading`: a lock left taken there holds up whoever sets the event
+    or waits for it next, for good."""
+    places: list[str] = []
+    for step in itertools.count():
+        event, steps = UnbrokenEvent(), itertools.count()
+
+        def at(steps=steps, step=step) -> bool:
+            taken = next(steps)
+            return taken >= step if again else taken == step
+
+        with ctrl_c_at(at, threading) as got:
+            event.wait(0) if does == "wait" else event.set()
+        if not got.pressed:
+            break
+        assert got.stopped, got.pressed
+        assert in_a_thread(event.set) and in_a_thread(lambda e=event: e.wait(5)), got.pressed
+        places += got.pressed
+    assert in_threading(places)
+
+
+def test_a_press_at_any_step_of_a_threads_start_lets_it_run():
+    """`Thread.start` waits for an event of its own. A thread that never began can't be waited
+    for either: `join` raises a RuntimeError."""
+    places: list[str] = []
+    for step in itertools.count():
+        steps, ran = itertools.count(), []
+        thread = threading.Thread(target=ran.append, args=(1,), daemon=True)
+        with ctrl_c_at(lambda steps=steps, step=step: next(steps) == step, threading) as got:
+            start_thread(thread)
+        if not got.pressed:
+            break
+        assert got.stopped, got.pressed
+        if thread.ident is not None:  # else the press came before it was started
+            thread.join(10)
+            assert ran and not thread.is_alive(), got.pressed
+        places += got.pressed
+    assert in_threading(places)

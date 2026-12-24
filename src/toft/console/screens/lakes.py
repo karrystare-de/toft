@@ -18,7 +18,6 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from toft.console.levels import problem_shown
-from toft.console.rows import CELL_MAX
 from toft.console.screens.base import (
     Action,
     Asked,
@@ -32,6 +31,7 @@ from toft.console.screens.base import (
 from toft.console.screens.commands import begun, once_of
 from toft.console.screens.commands import started as how_it_goes
 from toft.console.screens.fields import invalid
+from toft.console.screens.verdicts import COLUMNS, cell_shown, verdict_shown
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PERSONAL, PREFIX
@@ -40,7 +40,6 @@ TABLES = 5000  # tables of a level in one answer
 ASKED = 500  # tables a page asks the facts of at once
 FOLDER_GONE = "LAKE_FOLDER_MISSING"  # dataset.tables' warning
 SKIPPED = 10  # entries of the lakes that are no table, each with a warning
-COLUMNS = 5000  # columns of a table's page
 HOLDS_MAX = 500  # characters of what a rule asks for, in words
 ROWS = 50  # at a time
 BODY = 7 * 1024 * 1024  # a contract may hold 1 MiB, which JSON may write six times as long
@@ -377,7 +376,8 @@ def answer(asked: Asked) -> Report:
     a job sends back has its secrets hidden already."""
     said = how_it_goes(asked)
     said = {key: value for key, value in said.items() if key not in ("report", "cut")}
-    result = asked.started(asked.path["started_id"]).result
+    # none of one that ended since: what it says is of one moment
+    result = asked.started(asked.path["started_id"]).result if said["ended"] else None
     report = {} if result is None else result.own_report()
     # which version it read, and by which contract: a number alone may be another version's too
     of = {key: report.get(key) for key in ("version", "version_id", "checked_as")}
@@ -385,7 +385,7 @@ def answer(asked: Asked) -> Report:
     if "columns" in report:
         found["columns"] = [_summary(row) for row in report["columns"][:COLUMNS]]
     if "verdicts" in report:
-        found["verdicts"] = [_verdict(n, row) for n, row in enumerate(report["verdicts"], 1)]
+        found["verdicts"] = [verdict_shown(n, row) for n, row in enumerate(report["verdicts"], 1)]
     return {**said, **found}
 
 
@@ -396,32 +396,9 @@ def _summary(row: Mapping[str, Any]) -> Report:
         "rows": row["count"],
         "nulls": row["null_count"],
         "distinct": row["approx_distinct"],
-        "min": _cell(row["min"]),
-        "max": _cell(row["max"]),
+        "min": cell_shown(row["min"]),
+        "max": cell_shown(row["max"]),
     }
-
-
-def _verdict(place: int, row: Mapping[str, Any]) -> Report:
-    sample = list(row.get("sample") or ())
-    names = list(dict.fromkeys(name for one in sample for name in one))[:COLUMNS]
-    kept = ("type", "name", "level", "passed", "violations")
-    return {
-        "place": place,
-        **{key: row.get(key) for key in kept},
-        "detail": _cell(row.get("detail")),
-        "sample": {
-            "columns": names,
-            "rows": [[_cell(one.get(name)) for name in names] for one in sample],
-        },
-    }
-
-
-def _cell(value: Any) -> str | None:
-    """A value as a page shows it: text the server made, no longer than a grid's cell."""
-    if value is None:
-        return None
-    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
-    return text if len(text) <= CELL_MAX else text[: CELL_MAX - 1] + "…"
 
 
 def rows(asked: Action) -> Report:

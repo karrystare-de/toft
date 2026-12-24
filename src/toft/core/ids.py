@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import threading
 import time
+from datetime import UTC, datetime, timedelta
 
 _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _lock = threading.Lock()
@@ -22,6 +23,14 @@ def new_id() -> str:
             _last = (ms << 80) | int.from_bytes(os.urandom(10), "big")
         value = _last
     return "".join(_ALPHABET[(value >> s) & 31] for s in range(125, -1, -5))
+
+
+def made_at(id_: str) -> datetime:
+    """When an id was made, in UTC: its first ten characters say it, to the millisecond."""
+    ms = 0
+    for c in id_[:10]:
+        ms = ms * 32 + _ALPHABET.index(c)
+    return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=ms)
 
 
 def is_id(text: str) -> bool:

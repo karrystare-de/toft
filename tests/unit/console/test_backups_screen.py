@@ -205,6 +205,53 @@ def test_while_a_level_is_restored_its_pages_hear_so_soon_and_other_levels_answe
     assert [s.level for s in up.opened].count("acme") == 1  # in the level's own session
 
 
+def test_a_restore_that_ends_as_its_page_asks_is_answered_whole(start, monkeypatch):
+    """It said that it ended, and neither how nor by which run, and a page asks no more then."""
+    began, go = threading.Event(), threading.Event()
+
+    def restoring(session: Any, **params: Any) -> Any:
+        began.set()
+        assert go.wait(START_S)
+        return result("backup.restore", {"name": params["name"]})
+
+    up = start({"backup.restore": restoring})
+    starts = up.console.starts
+    alone = starts.alone
+
+    def ends_then(level: str, started_id: str) -> Any:
+        found = alone(level, started_id)
+        go.set()
+        until(lambda: starts.of(level, started_id).ended or None)
+        return found
+
+    try:
+        started = agreed(up.browser, "backup.restore", {"name": "a", "passphrase": PASSPHRASE})
+        assert began.wait(START_S)
+        monkeypatch.setattr(starts, "alone", ends_then)
+        said = got(up.browser, f"started/{started}")
+    finally:
+        go.set()
+    assert (said["ended"], said["status"], said["report"]) == (True, "success", {"name": "a"})
+    assert said["run_id"]
+
+
+def test_a_restore_refused_before_it_ran_has_no_run_to_open(start):
+    refused = failed("backup.restore", "TENANT_ARCHIVED", ErrorCategory.CONFLICT)
+    none = failed("runs.show", "RUN_NOT_FOUND", ErrorCategory.NOT_FOUND)
+    up = start({"backup.restore": refused, "runs.show": none})
+    said = call(up.browser, "backup.restore", name="a", passphrase=PASSPHRASE)
+    assert [e["code"] for e in said["errors"]] == ["TENANT_ARCHIVED"]
+    assert (said["run_id"], said["warnings"]) == (None, [])
+
+
+def test_a_restore_whose_run_history_can_not_say_is_said_to_have_ended(start):
+    unread = failed("runs.show", "CATALOG_OUTDATED", ErrorCategory.CONFLICT)
+    up = start({"runs.show": unread})
+    said = call(up.browser, "backup.restore", name="a", passphrase=PASSPHRASE)
+    assert (said["status"], said["run_id"]) == ("success", None)
+    assert [w["code"] for w in said["warnings"]] == ["CATALOG_OUTDATED"]
+
+
 def test_a_restore_whose_page_went_is_not_said_to_go_on_for_ever(start):
     began, go = threading.Event(), threading.Event()
 
@@ -259,7 +306,11 @@ def test_a_restore_that_is_run_again_has_the_level_to_itself_too(real):
         body["confirmed"] = begun["asks"]
     begun = real.post(at, body).json()
     assert begun["started"], begun
-    assert ended(real, begun["started"])["status"] == "success"
+    done = ended(real, begun["started"])
+    assert done["status"] == "success", done
+    # the run is the restore's: `runs.rerun`, which made it, is none
+    row = got(real, f"runs/{done['run_id']}")
+    assert (row["operation"], row["status"]) == ("backup.restore", "success")
 
 
 def test_a_preset_of_a_restore_has_the_level_to_itself_and_is_given_the_passphrase_each_time(real):

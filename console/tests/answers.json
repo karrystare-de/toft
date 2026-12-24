@@ -986,6 +986,10 @@
       {
         "type": "task",
         "module": "work"
+      },
+      {
+        "type": "initiative",
+        "module": "work"
       }
     ],
     "stages": [
@@ -2411,6 +2415,7 @@
       "version": 1,
       "bytes": 53,
       "edit": 1,
+      "template": "decision",
       "warnings": []
     },
     "saved": {
@@ -2451,6 +2456,7 @@
       },
       "state": "accepted",
       "status": "active",
+      "changed": true,
       "warnings": []
     },
     "kinded": {
@@ -2458,6 +2464,7 @@
       "title": "Old plan",
       "kind": "idea",
       "was": "note",
+      "changed": true,
       "fields": {
         "stage": "captured"
       },
@@ -2552,7 +2559,7 @@
               "default": "captured"
             }
           ],
-          "template": "## Context\n\n## Goals and non-goals\n\n## Options\n\n## Decision\n\n## Interfaces and contracts\n\n## Diagrams\n\n## Risks and failure modes\n\n## Open questions\n"
+          "template": "## Context\n\n## Goals and non-goals\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Diagrams\n\n### Context\n\n```mermaid\nflowchart LR\n  source[Source system] --> this[This system]\n  this --> reader[Who uses it]\n```\n\n### Component\n\n```mermaid\nflowchart TD\n  entry[Entry point] --> part[Component]\n  part --> store[(Store)]\n```\n\n### Sequence\n\n```mermaid\nsequenceDiagram\n  participant A as Caller\n  participant B as This system\n  A->>B: asks\n  B-->>A: answers\n```\n\n### State\n\n```mermaid\nstateDiagram-v2\n  [*] --> waiting\n  waiting --> running\n  running --> done\n  running --> failed\n  done --> [*]\n```\n\n## Risks and failure modes\n\n## Open questions\n"
         },
         {
           "name": "decision",
@@ -4364,6 +4371,7 @@
       "rev": 2,
       "latest": 2,
       "new": true,
+      "changed": true,
       "restored": false,
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "bytes": 79,
@@ -5507,6 +5515,7 @@
         "rules": 1,
         "replaced": false,
         "cleared": false,
+        "changed": true,
         "id": "01K00000000000000000000084"
       },
       "cut": {},
@@ -5547,6 +5556,8 @@
           "subtasks_done": 0,
           "part_of": null,
           "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "01K00000000000000000000086",
@@ -5565,6 +5576,8 @@
           "subtasks_done": 0,
           "part_of": null,
           "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "01K00000000000000000000094",
@@ -5583,6 +5596,8 @@
           "subtasks_done": 1,
           "part_of": null,
           "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "01K00000000000000000000089",
@@ -5601,6 +5616,8 @@
           "subtasks_done": 0,
           "part_of": null,
           "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "personal:01K00000000000000000000095",
@@ -5619,6 +5636,8 @@
           "subtasks_done": 0,
           "part_of": "Compare the engines",
           "parent_id": "01K00000000000000000000089",
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "01K00000000000000000000091",
@@ -5637,6 +5656,8 @@
           "subtasks_done": 0,
           "part_of": "personal:Buy a gift",
           "parent_id": "personal:01K00000000000000000000095",
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "personal:01K00000000000000000000096",
@@ -5655,6 +5676,8 @@
           "subtasks_done": 0,
           "part_of": null,
           "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
           "id": "01K00000000000000000000088",
@@ -5673,6 +5696,8 @@
           "subtasks_done": 0,
           "part_of": "Compare the engines",
           "parent_id": "01K00000000000000000000089",
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
           "id": "01K00000000000000000000090",
@@ -5730,6 +5755,7 @@
         "previous": null,
         "next": null,
         "links": [],
+        "initiatives": [],
         "tags": [],
         "closed_at": null,
         "archived": false,
@@ -5765,6 +5791,7 @@
           "status": "open"
         },
         "links": [],
+        "initiatives": [],
         "tags": [],
         "closed_at": "2026-12-22T14:00:00.000+00:00",
         "archived": false,
@@ -5822,6 +5849,7 @@
             "created_at": "2026-12-22T14:00:00.000+00:00"
           }
         ],
+        "initiatives": [],
         "tags": [],
         "closed_at": null,
         "archived": false,
@@ -5851,6 +5879,7 @@
         "previous": null,
         "next": null,
         "links": [],
+        "initiatives": [],
         "tags": [],
         "closed_at": "2026-12-22T14:00:00.000+00:00",
         "archived": false,
@@ -5886,6 +5915,7 @@
         "previous": null,
         "next": null,
         "links": [],
+        "initiatives": [],
         "tags": [],
         "closed_at": null,
         "archived": false,
@@ -5915,6 +5945,7 @@
         "previous": null,
         "next": null,
         "links": [],
+        "initiatives": [],
         "tags": [],
         "closed_at": null,
         "archived": false,
@@ -6007,6 +6038,7 @@
       "repeats": null,
       "waiting_for": null,
       "changed": true,
+      "only_name": true,
       "undo": "01K00000000000000000000097",
       "warnings": []
     },
@@ -6015,6 +6047,700 @@
         "code": "INVALID_PARAMS",
         "message": "`due` is no day",
         "hint": "Write it as 24 Dec, 2026-12-24, fri, tomorrow or next week."
+      }
+    }
+  },
+  "initiatives": {
+    "found": {
+      "initiatives": [
+        {
+          "name": "Move <b>billing</b>",
+          "goal": "Every invoice comes from ORA7.",
+          "status": "active",
+          "moved_at": "2026-12-22T14:00:00.000+00:00",
+          "moved": "“Count them” is done",
+          "quiet_days": 0,
+          "quiet": false,
+          "next": "Copy the invoices",
+          "next_id": "01K00000000000000000000113",
+          "next_status": "open",
+          "next_due": "2031-01-06",
+          "next_late": false,
+          "waiting_for": null,
+          "tasks_open": 2,
+          "tasks_waiting": 1,
+          "tasks_late": 0,
+          "things": 6,
+          "start": "2026-12-01",
+          "end": null,
+          "closed_at": null,
+          "archived": false,
+          "level": "tenant",
+          "read_only": false,
+          "id": "01K00000000000000000000100"
+        },
+        {
+          "name": "personal:Learn Rust",
+          "goal": "Read one book of it.",
+          "status": "active",
+          "moved_at": "2026-12-22T14:00:00.000+00:00",
+          "moved": "Made",
+          "quiet_days": 0,
+          "quiet": false,
+          "next": null,
+          "next_id": null,
+          "next_status": null,
+          "next_due": null,
+          "next_late": false,
+          "waiting_for": null,
+          "tasks_open": 0,
+          "tasks_waiting": 0,
+          "tasks_late": 0,
+          "things": 0,
+          "start": "2026-12-01",
+          "end": null,
+          "closed_at": null,
+          "archived": false,
+          "level": "personal",
+          "read_only": true,
+          "id": "personal:01K00000000000000000000099"
+        },
+        {
+          "name": "Audit",
+          "goal": "The auditors find what they ask for.",
+          "status": "paused",
+          "moved_at": "2026-12-22T14:00:00.000+00:00",
+          "moved": "Set to paused",
+          "quiet_days": 0,
+          "quiet": false,
+          "next": null,
+          "next_id": null,
+          "next_status": null,
+          "next_due": null,
+          "next_late": false,
+          "waiting_for": null,
+          "tasks_open": 0,
+          "tasks_waiting": 0,
+          "tasks_late": 0,
+          "things": 0,
+          "start": "2026-12-01",
+          "end": "2031-03-31",
+          "closed_at": null,
+          "archived": false,
+          "level": "tenant",
+          "read_only": false,
+          "id": "01K00000000000000000000102"
+        }
+      ],
+      "total": 3,
+      "counts": {
+        "active": 2,
+        "paused": 1,
+        "done": 0,
+        "dropped": 0,
+        "archived": 1
+      },
+      "warnings": []
+    },
+    "with_archived": {
+      "initiatives": [
+        {
+          "name": "Move <b>billing</b>",
+          "goal": "Every invoice comes from ORA7.",
+          "status": "active",
+          "moved_at": "2026-12-22T14:00:00.000+00:00",
+          "moved": "“Count them” is done",
+          "quiet_days": 0,
+          "quiet": false,
+          "next": "Copy the invoices",
+          "next_id": "01K00000000000000000000113",
+          "next_status": "open",
+          "next_due": "2031-01-06",
+          "next_late": false,
+          "waiting_for": null,
+          "tasks_open": 2,
+          "tasks_waiting": 1,
+          "tasks_late": 0,
+          "things": 6,
+          "start": "2026-12-01",
+          "end": null,
+          "closed_at": null,
+          "archived": false,
+          "level": "tenant",
+          "read_only": false,
+          "id": "01K00000000000000000000100"
+        },
+        {
+          "name": "New warehouse",
+          "goal": "Its racks are counted by scanners.",
+          "status": "active",
+          "moved_at": "2026-12-22T14:00:00.000+00:00",
+          "moved": "Made",
+          "quiet_days": 0,
+          "quiet": false,
+          "next": null,
+          "next_id": null,
+          "next_status": null,
+          "next_due": null,
+          "next_late": false,
+          "waiting_for": null,
+          "tasks_open": 0,
+          "tasks_waiting": 0,
+          "tasks_late": 0,
+          "things": 0,
+          "start": "2026-12-01",
+          "end": null,
+          "closed_at": null,
+          "archived": true,
+          "level": "tenant",
+          "read_only": false,
+          "id": "01K00000000000000000000104"
+        },
+        {
+          "name": "personal:Learn Rust",
+          "goal": "Read one book of it.",
+          "status": "active",
+          "moved_at": "2026-12-22T14:00:00.000+00:00",
+          "moved": "Made",
+          "quiet_days": 0,
+          "quiet": false,
+          "next": null,
+          "next_id": null,
+          "next_status": null,
+          "next_due": null,
+          "next_late": false,
+          "waiting_for": null,
+          "tasks_open": 0,
+          "tasks_waiting": 0,
+          "tasks_late": 0,
+          "things": 0,
+          "start": "2026-12-01",
+          "end": null,
+          "closed_at": null,
+          "archived": false,
+          "level": "personal",
+          "read_only": true,
+          "id": "personal:01K00000000000000000000099"
+        },
+        {
+          "name": "Audit",
+          "goal": "The auditors find what they ask for.",
+          "status": "paused",
+          "moved_at": "2026-12-22T14:00:00.000+00:00",
+          "moved": "Set to paused",
+          "quiet_days": 0,
+          "quiet": false,
+          "next": null,
+          "next_id": null,
+          "next_status": null,
+          "next_due": null,
+          "next_late": false,
+          "waiting_for": null,
+          "tasks_open": 0,
+          "tasks_waiting": 0,
+          "tasks_late": 0,
+          "things": 0,
+          "start": "2026-12-01",
+          "end": "2031-03-31",
+          "closed_at": null,
+          "archived": false,
+          "level": "tenant",
+          "read_only": false,
+          "id": "01K00000000000000000000102"
+        }
+      ],
+      "total": 4,
+      "counts": {
+        "active": 2,
+        "paused": 1,
+        "done": 0,
+        "dropped": 0,
+        "archived": 1
+      },
+      "warnings": []
+    },
+    "counts": {
+      "active": 1,
+      "paused": 1,
+      "done": 0,
+      "dropped": 0,
+      "archived": 1,
+      "warnings": []
+    },
+    "page": {
+      "moving": {
+        "id": "01K00000000000000000000100",
+        "name": "Move <b>billing</b>",
+        "goal": "Every invoice comes from ORA7.",
+        "status": "active",
+        "start": "2026-12-01",
+        "end": null,
+        "closed_at": null,
+        "archived": false,
+        "moved_at": "2026-12-22T14:00:00.000+00:00",
+        "moved": "“Count them” is done",
+        "quiet_days": 0,
+        "quiet": false,
+        "tasks_open": 2,
+        "tasks_waiting": 1,
+        "tasks_late": 0,
+        "tags": [],
+        "level": "tenant",
+        "read_only": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "linked_otherwise": 0,
+        "tasks": [
+          {
+            "title": "Copy the invoices",
+            "status": "open",
+            "due": "2031-01-06",
+            "late": false,
+            "priority": "normal",
+            "waiting_for": null,
+            "subtasks": 0,
+            "subtasks_done": 0,
+            "closed_at": null,
+            "link_id": "01K00000000000000000000114",
+            "id": "01K00000000000000000000113"
+          },
+          {
+            "title": "Ask for the keys",
+            "status": "waiting",
+            "due": null,
+            "late": false,
+            "priority": "normal",
+            "waiting_for": "Ana",
+            "subtasks": 0,
+            "subtasks_done": 0,
+            "closed_at": null,
+            "link_id": "01K00000000000000000000117",
+            "id": "01K00000000000000000000116"
+          },
+          {
+            "title": "Count them",
+            "status": "done",
+            "due": null,
+            "late": false,
+            "priority": "normal",
+            "waiting_for": null,
+            "subtasks": 0,
+            "subtasks_done": 0,
+            "closed_at": "2026-12-22T14:00:00.000+00:00",
+            "link_id": "01K00000000000000000000121",
+            "id": "01K00000000000000000000120"
+          }
+        ],
+        "things": [
+          {
+            "type": "document",
+            "kind": "design",
+            "name": "Billing on ORA7",
+            "status": "active",
+            "stage": "captured",
+            "link_id": "01K00000000000000000000109",
+            "id": "01K00000000000000000000106"
+          },
+          {
+            "type": "query",
+            "kind": null,
+            "name": "invoices",
+            "status": "active",
+            "stage": null,
+            "link_id": "01K00000000000000000000110",
+            "id": "01K00000000000000000000108"
+          }
+        ],
+        "runs": [
+          {
+            "operation": "query.save",
+            "about": "invoices",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "link_id": "01K00000000000000000000111",
+            "run_id": "01K00000000000000000000107"
+          }
+        ],
+        "moves": [
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "“Count them” is done",
+            "run_id": "01K00000000000000000000122"
+          },
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "“Count them” was added",
+            "run_id": "01K00000000000000000000119"
+          },
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "“Ask for the keys” waits",
+            "run_id": "01K00000000000000000000118"
+          },
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "“Ask for the keys” was added",
+            "run_id": "01K00000000000000000000115"
+          },
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "“Copy the invoices” was added",
+            "run_id": "01K00000000000000000000112"
+          },
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "Billing on ORA7 and 2 more belong to it now",
+            "run_id": null
+          },
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "invoices changed",
+            "run_id": "01K00000000000000000000107"
+          }
+        ],
+        "warnings": []
+      },
+      "paused": {
+        "id": "01K00000000000000000000102",
+        "name": "Audit",
+        "goal": "The auditors find what they ask for.",
+        "status": "paused",
+        "start": "2026-12-01",
+        "end": "2031-03-31",
+        "closed_at": null,
+        "archived": false,
+        "moved_at": "2026-12-22T14:00:00.000+00:00",
+        "moved": "Set to paused",
+        "quiet_days": 0,
+        "quiet": false,
+        "tasks_open": 0,
+        "tasks_waiting": 0,
+        "tasks_late": 0,
+        "tags": [],
+        "level": "tenant",
+        "read_only": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "linked_otherwise": 0,
+        "tasks": [],
+        "things": [],
+        "runs": [],
+        "moves": [
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "Set to paused",
+            "run_id": "01K00000000000000000000105"
+          },
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "Made",
+            "run_id": "01K00000000000000000000101"
+          }
+        ],
+        "warnings": []
+      },
+      "archived": {
+        "id": "01K00000000000000000000104",
+        "name": "New warehouse",
+        "goal": "Its racks are counted by scanners.",
+        "status": "active",
+        "start": "2026-12-01",
+        "end": null,
+        "closed_at": null,
+        "archived": true,
+        "moved_at": "2026-12-22T14:00:00.000+00:00",
+        "moved": "Made",
+        "quiet_days": 0,
+        "quiet": false,
+        "tasks_open": 0,
+        "tasks_waiting": 0,
+        "tasks_late": 0,
+        "tags": [],
+        "level": "tenant",
+        "read_only": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "linked_otherwise": 0,
+        "tasks": [],
+        "things": [],
+        "runs": [],
+        "moves": [
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "Made",
+            "run_id": "01K00000000000000000000103"
+          }
+        ],
+        "warnings": []
+      },
+      "personal": {
+        "id": "personal:01K00000000000000000000099",
+        "name": "personal:Learn Rust",
+        "goal": "Read one book of it.",
+        "status": "active",
+        "start": "2026-12-01",
+        "end": null,
+        "closed_at": null,
+        "archived": false,
+        "moved_at": "2026-12-22T14:00:00.000+00:00",
+        "moved": "Made",
+        "quiet_days": 0,
+        "quiet": false,
+        "tasks_open": 0,
+        "tasks_waiting": 0,
+        "tasks_late": 0,
+        "tags": [],
+        "level": "personal",
+        "read_only": true,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "linked_otherwise": 0,
+        "tasks": [],
+        "things": [],
+        "runs": [],
+        "moves": [
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "Made",
+            "run_id": "personal:01K00000000000000000000098"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "form": {
+      "create": {
+        "name": "work.initiative_create",
+        "usage": "toft work initiative_create NAME",
+        "help": "Start an initiative: longer work, with a goal. Its tasks and documents are linked to it.",
+        "about": "",
+        "tier": "S1",
+        "does": "changes",
+        "changes_with": [],
+        "in": "main",
+        "dry_run": false,
+        "fields": [
+          {
+            "name": "name",
+            "flag": "NAME",
+            "kind": "text",
+            "required": true,
+            "default": null,
+            "help": "What it is called: one line that no other initiative has.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": true,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          },
+          {
+            "name": "goal",
+            "flag": "--goal",
+            "kind": "text",
+            "required": true,
+            "default": null,
+            "help": "What is to be so once it is done, in a sentence or two.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": true,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          },
+          {
+            "name": "start",
+            "flag": "--start",
+            "kind": "text",
+            "required": false,
+            "default": null,
+            "help": "The day it starts: 24 Dec, 2026-12-24, fri, tomorrow or next week. Default: today; none for no day.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": false,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          },
+          {
+            "name": "end",
+            "flag": "--end",
+            "kind": "text",
+            "required": false,
+            "default": null,
+            "help": "The day it is to end, no sooner than it starts. Default: no day.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": false,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          }
+        ],
+        "warnings": []
+      },
+      "update": {
+        "name": "work.initiative_update",
+        "usage": "toft work initiative_update INITIATIVE",
+        "help": "Change what an initiative says: its name, its goal or its days.",
+        "about": "",
+        "tier": "S1",
+        "does": "changes",
+        "changes_with": [],
+        "in": "main",
+        "dry_run": false,
+        "fields": [
+          {
+            "name": "initiative",
+            "flag": "INITIATIVE",
+            "kind": "text",
+            "required": true,
+            "default": null,
+            "help": "An initiative: its id, its name in any case, or @last. From a tenant, personal:NAME is one of personal's, to read.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": true,
+            "names": true,
+            "names_need": [],
+            "names_typed": true
+          },
+          {
+            "name": "name",
+            "flag": "--name",
+            "kind": "text",
+            "required": false,
+            "default": null,
+            "help": "Its new name.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": false,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          },
+          {
+            "name": "goal",
+            "flag": "--goal",
+            "kind": "text",
+            "required": false,
+            "default": null,
+            "help": "Its new goal. What is to be so once it is done, in a sentence or two.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": false,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          },
+          {
+            "name": "start",
+            "flag": "--start",
+            "kind": "text",
+            "required": false,
+            "default": null,
+            "help": "The day it starts: 24 Dec, 2026-12-24, fri, tomorrow or next week. none takes it away.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": false,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          },
+          {
+            "name": "end",
+            "flag": "--end",
+            "kind": "text",
+            "required": false,
+            "default": null,
+            "help": "The day it is to end, no sooner than it starts. none takes it away.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": false,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "of_a_task": {
+      "id": "01K00000000000000000000113",
+      "initiatives": [
+        {
+          "id": "01K00000000000000000000100",
+          "name": "Move <b>billing</b>",
+          "link_id": "01K00000000000000000000114"
+        }
+      ],
+      "warnings": []
+    },
+    "ended": {
+      "id": "01K00000000000000000000100",
+      "name": "Move <b>billing</b>",
+      "was": "active",
+      "status": "done",
+      "changed": true,
+      "tasks_open": 2,
+      "undo": "01K00000000000000000000123",
+      "warnings": [
+        {
+          "code": "TASKS_OPEN",
+          "message": "2 tasks of it are still open",
+          "hint": "They stay open: toft work list --initiative 01K00000000000000000000100. Close them, or link them to another initiative."
+        }
+      ]
+    },
+    "linked": {
+      "id": "01K00000000000000000000102",
+      "name": "Audit",
+      "changed": 1,
+      "unchanged": 0,
+      "dry_run": false,
+      "things": [
+        {
+          "id": "01K00000000000000000000113",
+          "type": "task",
+          "name": "Copy the invoices",
+          "changes": true,
+          "note": "taken out of Move <b>billing</b>"
+        }
+      ],
+      "undo": "01K00000000000000000000124",
+      "warnings": []
+    },
+    "unlinked": {
+      "id": "01K00000000000000000000102",
+      "name": "Audit",
+      "changed": 1,
+      "unchanged": 0,
+      "dry_run": false,
+      "things": [
+        {
+          "id": "01K00000000000000000000113",
+          "type": "task",
+          "name": "Copy the invoices",
+          "changes": true,
+          "note": null
+        }
+      ],
+      "undo": "01K00000000000000000000125",
+      "warnings": []
+    },
+    "refused": {
+      "error": {
+        "code": "NOT_FOR_AN_INITIATIVE",
+        "message": "an initiative does not belong to another one",
+        "hint": "There is one level of them: link its tasks and documents instead."
       }
     }
   },
@@ -6095,7 +6821,7 @@
         },
         {
           "day": "2026-12-11",
-          "id": "01K00000000000000000000098"
+          "id": "01K00000000000000000000126"
         },
         {
           "day": "2026-12-12",
@@ -6114,7 +6840,7 @@
       "warnings": []
     },
     "started": {
-      "id": "01K00000000000000000000099",
+      "id": "01K00000000000000000000127",
       "title": "Daily log 2026-12-14",
       "kind": "daily log",
       "version": 1,
@@ -6129,7 +6855,7 @@
     "offered": {
       "today": "2026-12-14",
       "day": "2026-12-14",
-      "id": "01K00000000000000000000099",
+      "id": "01K00000000000000000000127",
       "title": "Daily log 2026-12-14",
       "status": "active",
       "restore_by": null,
@@ -6155,7 +6881,7 @@
         },
         {
           "day": "2026-12-11",
-          "id": "01K00000000000000000000098"
+          "id": "01K00000000000000000000126"
         },
         {
           "day": "2026-12-12",
@@ -6167,13 +6893,13 @@
         },
         {
           "day": "2026-12-14",
-          "id": "01K00000000000000000000099"
+          "id": "01K00000000000000000000127"
         }
       ],
       "offer": {
-        "id": "01K00000000000000000000098",
+        "id": "01K00000000000000000000126",
         "day": "2026-12-11",
-        "of": "01K00000000000000000000098:2",
+        "of": "01K00000000000000000000126:2",
         "answered": false,
         "lines": [
           {
@@ -6203,7 +6929,7 @@
       "warnings": []
     },
     "carried": {
-      "id": "01K00000000000000000000099",
+      "id": "01K00000000000000000000127",
       "day": "2026-12-14",
       "from": "2026-12-11",
       "carried": 2,
@@ -6225,13 +6951,13 @@
       "dry_run": false,
       "version": 2,
       "edit": 2,
-      "undo": "01K00000000000000000000100",
+      "undo": "01K00000000000000000000128",
       "warnings": []
     },
     "answered": {
       "today": "2026-12-14",
       "day": "2026-12-14",
-      "id": "01K00000000000000000000099",
+      "id": "01K00000000000000000000127",
       "title": "Daily log 2026-12-14",
       "status": "active",
       "restore_by": null,
@@ -6257,7 +6983,7 @@
         },
         {
           "day": "2026-12-11",
-          "id": "01K00000000000000000000098"
+          "id": "01K00000000000000000000126"
         },
         {
           "day": "2026-12-12",
@@ -6269,13 +6995,13 @@
         },
         {
           "day": "2026-12-14",
-          "id": "01K00000000000000000000099"
+          "id": "01K00000000000000000000127"
         }
       ],
       "offer": {
-        "id": "01K00000000000000000000098",
+        "id": "01K00000000000000000000126",
         "day": "2026-12-11",
-        "of": "01K00000000000000000000098:2",
+        "of": "01K00000000000000000000126:2",
         "answered": true,
         "lines": [
           {
@@ -6291,7 +7017,7 @@
       "warnings": []
     },
     "merged": {
-      "id": "01K00000000000000000000099",
+      "id": "01K00000000000000000000127",
       "kept": true,
       "edit": 3,
       "draft": true,
@@ -6304,7 +7030,7 @@
     "earlier": {
       "today": "2026-12-14",
       "day": "2026-12-11",
-      "id": "01K00000000000000000000098",
+      "id": "01K00000000000000000000126",
       "title": "Daily log 2026-12-11",
       "status": "active",
       "restore_by": null,
@@ -6330,7 +7056,7 @@
         },
         {
           "day": "2026-12-11",
-          "id": "01K00000000000000000000098"
+          "id": "01K00000000000000000000126"
         },
         {
           "day": "2026-12-12",
@@ -6342,14 +7068,14 @@
         },
         {
           "day": "2026-12-14",
-          "id": "01K00000000000000000000099"
+          "id": "01K00000000000000000000127"
         }
       ],
       "offer": null,
       "warnings": []
     },
     "left": {
-      "id": "01K00000000000000000000099",
+      "id": "01K00000000000000000000127",
       "day": "2026-12-14",
       "from": "2026-12-11",
       "carried": 0,
@@ -6360,8 +7086,8 @@
     },
     "undone": {
       "undone": "docs.daily_carry",
-      "run_id": "01K00000000000000000000100",
-      "id": "01K00000000000000000000099",
+      "run_id": "01K00000000000000000000128",
+      "id": "01K00000000000000000000127",
       "removed": 1,
       "stay": 0,
       "version": 3,
@@ -6376,7 +7102,7 @@
       }
     },
     "log": {
-      "id": "01K00000000000000000000099",
+      "id": "01K00000000000000000000127",
       "title": "Daily log 2026-12-14",
       "kind": "daily log",
       "fields": {},
@@ -6413,6 +7139,8 @@
         "subtasks_done": 0,
         "part_of": null,
         "parent_id": null,
+        "initiatives": [],
+        "initiative_ids": [],
         "tags": [],
         "closed_at": null,
         "id": "01K00000000000000000000086",
@@ -6508,7 +7236,7 @@
       "word_count": 3,
       "changed_at": "2026-12-22T14:00:00.000+00:00",
       "edit": 1,
-      "undo": "01K00000000000000000000101",
+      "undo": "01K00000000000000000000129",
       "warnings": []
     },
     "personal": {
@@ -6534,7 +7262,7 @@
     "changed": true,
     "dry_run": false,
     "edit": 1,
-    "undo": "01K00000000000000000000101",
+    "undo": "01K00000000000000000000129",
     "warnings": [
       {
         "code": "WORD_SHORT",
@@ -6554,9 +7282,9 @@
       "x1"
     ],
     "setting": "promote_words",
-    "undone": "01K00000000000000000000101",
+    "undone": "01K00000000000000000000129",
     "edit": 2,
-    "undo": "01K00000000000000000000106",
+    "undo": "01K00000000000000000000134",
     "warnings": []
   },
   "words_refused": {
@@ -6581,7 +7309,7 @@
     "archived_at": null,
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000102",
+    "run_id": "01K00000000000000000000130",
     "warnings": []
   },
   "tenant_refused": {
@@ -6599,7 +7327,7 @@
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000105",
+    "run_id": "01K00000000000000000000133",
     "warnings": []
   },
   "archived_tasks": {
@@ -6617,9 +7345,11 @@
           "subtasks_done": 0,
           "part_of": null,
           "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000103",
+          "id": "01K00000000000000000000131",
           "level": "tenant",
           "read_only": true
         },
@@ -6635,6 +7365,8 @@
           "subtasks_done": 0,
           "part_of": null,
           "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "personal:01K00000000000000000000095",
@@ -6652,10 +7384,12 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "Hand over the ledger",
-          "parent_id": "01K00000000000000000000103",
+          "parent_id": "01K00000000000000000000131",
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000104",
+          "id": "01K00000000000000000000132",
           "level": "tenant",
           "read_only": true
         },
@@ -6671,6 +7405,8 @@
           "subtasks_done": 0,
           "part_of": "personal:Buy a gift",
           "parent_id": "personal:01K00000000000000000000095",
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "personal:01K00000000000000000000096",
@@ -6702,7 +7438,7 @@
       "warnings": []
     },
     "page": {
-      "id": "01K00000000000000000000103",
+      "id": "01K00000000000000000000131",
       "title": "Hand over the ledger",
       "status": "open",
       "due": "2026-12-01",
@@ -6719,7 +7455,7 @@
       "part_of": null,
       "subtasks": [
         {
-          "id": "01K00000000000000000000104",
+          "id": "01K00000000000000000000132",
           "title": "Write the letter",
           "due": null,
           "status": "open",
@@ -6730,6 +7466,7 @@
       "previous": null,
       "next": null,
       "links": [],
+      "initiatives": [],
       "tags": [],
       "closed_at": null,
       "archived": false,
@@ -6750,7 +7487,7 @@
     "list": {
       "things": [
         {
-          "id": "01K00000000000000000000108",
+          "id": "01K00000000000000000000136",
           "type": "query",
           "kind": null,
           "name": "refunds",
@@ -6758,7 +7495,7 @@
           "updated_at": "2026-12-22T14:00:00.000+00:00"
         },
         {
-          "id": "01K00000000000000000000107",
+          "id": "01K00000000000000000000135",
           "type": "document",
           "kind": "design",
           "name": "Refunds at Contoso",
@@ -6797,12 +7534,12 @@
       "warnings": []
     },
     "count": {
-      "things": 8,
+      "things": 10,
       "warnings": []
     },
     "found": {
       "ended": true,
-      "run_id": "01K00000000000000000000109",
+      "run_id": "01K00000000000000000000137",
       "copied": 0,
       "made": [],
       "copies": [
@@ -6814,7 +7551,7 @@
           "name_problem": "The name says “Contoso”: that is a word of the list. Give it another one.",
           "problem": null,
           "leave_out": false,
-          "seen": "b98c9f512c8db72e",
+          "seen": "f2014e06199954a8",
           "count": 6,
           "findings": [
             {
@@ -6881,7 +7618,7 @@
               "findings": 6
             }
           ],
-          "id": "01K00000000000000000000107"
+          "id": "01K00000000000000000000135"
         }
       ],
       "errors": [],
@@ -6889,7 +7626,7 @@
     },
     "refused": {
       "ended": true,
-      "run_id": "01K00000000000000000000110",
+      "run_id": "01K00000000000000000000138",
       "copied": 0,
       "made": [],
       "copies": [],
@@ -6904,7 +7641,7 @@
     },
     "clean": {
       "ended": true,
-      "run_id": "01K00000000000000000000111",
+      "run_id": "01K00000000000000000000139",
       "copied": 0,
       "made": [],
       "copies": [
@@ -6916,7 +7653,7 @@
           "name_problem": null,
           "problem": null,
           "leave_out": false,
-          "seen": "b98c9f512c8db72e",
+          "seen": "f2014e06199954a8",
           "count": 0,
           "findings": [],
           "notes": [],
@@ -6928,7 +7665,7 @@
               "findings": 0
             }
           ],
-          "id": "01K00000000000000000000107"
+          "id": "01K00000000000000000000135"
         }
       ],
       "errors": [],
@@ -6936,12 +7673,12 @@
     },
     "copied": {
       "ended": true,
-      "run_id": "01K00000000000000000000112",
+      "run_id": "01K00000000000000000000140",
       "copied": 1,
       "made": [
         {
-          "id": "01K00000000000000000000107",
-          "copy": "personal:01K00000000000000000000113",
+          "id": "01K00000000000000000000135",
+          "copy": "personal:01K00000000000000000000141",
           "name": "Refunds"
         }
       ],
@@ -6952,20 +7689,1443 @@
     "before": {
       "copies": [
         {
-          "id": "personal:01K00000000000000000000113",
+          "id": "personal:01K00000000000000000000141",
           "type": "document",
           "name": "personal:Refunds",
           "made_at": "2026-12-22T14:00:00.000+00:00",
-          "run_id": "01K00000000000000000000112"
+          "run_id": "01K00000000000000000000140"
         }
       ],
       "more": false,
       "warnings": []
     }
   },
+  "designs": {
+    "made": {
+      "id": "01K00000000000000000000144",
+      "title": "Orders <b>extract</b>",
+      "kind": "design",
+      "version": 1,
+      "bytes": 1044,
+      "edit": 1,
+      "template": "data pipeline",
+      "derived_from": "01K00000000000000000000143",
+      "warnings": []
+    },
+    "marked": {
+      "id": "01K00000000000000000000144",
+      "title": "Orders <b>extract</b>",
+      "baseline": 2,
+      "was": null,
+      "changed": true,
+      "undo": "01K00000000000000000000145",
+      "warnings": []
+    },
+    "ticked": {
+      "id": "01K00000000000000000000144",
+      "title": "Orders <b>extract</b>",
+      "line": 1,
+      "ticked": 1,
+      "lines": 12,
+      "on": true,
+      "changed": true,
+      "undo": "01K00000000000000000000146",
+      "warnings": []
+    },
+    "again": {
+      "id": "01K00000000000000000000144",
+      "title": "Orders <b>extract</b>",
+      "line": 1,
+      "ticked": 1,
+      "lines": 12,
+      "on": true,
+      "changed": false,
+      "note": "it was so already; nothing changed",
+      "warnings": []
+    },
+    "added": {
+      "id": "01K00000000000000000000144",
+      "title": "Orders <b>extract</b>",
+      "line": 13,
+      "ticked": 1,
+      "lines": 13,
+      "changed": true,
+      "undo": "01K00000000000000000000147",
+      "warnings": []
+    },
+    "secret": {
+      "error": {
+        "code": "SECRET_IN_TEXT",
+        "message": "`text` looks like it holds a secret (a password, a token, a key or a connection string), and an artifact keeps what it is given",
+        "hint": "Leave the credential out: keep it in the vault (toft vault) and name or describe the artifact without it."
+      }
+    },
+    "no_line": {
+      "error": {
+        "code": "LINE_NOT_FOUND",
+        "message": "that design's checklist has no line of that number",
+        "hint": "See its lines: toft docs design-show 01K00000000000000000000144"
+      }
+    },
+    "taken": {
+      "error": {
+        "code": "DOCUMENT_EXISTS",
+        "message": "another document has that title already (titles are compared in any case)",
+        "hint": "See it: toft docs show 01K00000000000000000000144. Pick another title, or write in that one: toft docs save DOC --file FILE"
+      }
+    },
+    "personals": {
+      "error": {
+        "code": "PERSONAL_READ_ONLY",
+        "message": "personal is read-only from a tenant session; docs.design_tick could change it",
+        "hint": "Change it in a personal session, toft.init(tenant=\"personal\") in a new kernel or process, or promote what you wrote (code, a query, a document) from this tenant."
+      }
+    },
+    "templates": {
+      "templates": [
+        {
+          "name": "note",
+          "kind": "note",
+          "about": "Anything written down.",
+          "sections": [
+            {
+              "title": "Notes",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Notes\n"
+        },
+        {
+          "name": "daily log",
+          "kind": "daily log",
+          "about": "What a day held.",
+          "sections": [
+            {
+              "title": "Plan",
+              "about": ""
+            },
+            {
+              "title": "Log",
+              "about": ""
+            },
+            {
+              "title": "Open questions",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Plan\n\n## Log\n\n## Open questions\n"
+        },
+        {
+          "name": "concept",
+          "kind": "concept",
+          "about": "What something is and how it works.",
+          "sections": [
+            {
+              "title": "What it is",
+              "about": ""
+            },
+            {
+              "title": "How it works",
+              "about": ""
+            },
+            {
+              "title": "Example",
+              "about": ""
+            },
+            {
+              "title": "See also",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## What it is\n\n## How it works\n\n## Example\n\n## See also\n"
+        },
+        {
+          "name": "article",
+          "kind": "article",
+          "about": "A longer text to read.",
+          "sections": [
+            {
+              "title": "Summary",
+              "about": ""
+            },
+            {
+              "title": "Text",
+              "about": ""
+            },
+            {
+              "title": "Sources",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Summary\n\n## Text\n\n## Sources\n"
+        },
+        {
+          "name": "idea",
+          "kind": "idea",
+          "about": "Something worth trying.",
+          "sections": [
+            {
+              "title": "Problem",
+              "about": ""
+            },
+            {
+              "title": "Approach",
+              "about": ""
+            },
+            {
+              "title": "Next steps",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Problem\n\n## Approach\n\n## Next steps\n"
+        },
+        {
+          "name": "problem",
+          "kind": "problem",
+          "about": "Something that went wrong, and why.",
+          "sections": [
+            {
+              "title": "Symptoms",
+              "about": ""
+            },
+            {
+              "title": "Cause",
+              "about": ""
+            },
+            {
+              "title": "Fix",
+              "about": ""
+            },
+            {
+              "title": "Prevention",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Symptoms\n\n## Cause\n\n## Fix\n\n## Prevention\n"
+        },
+        {
+          "name": "research",
+          "kind": "research",
+          "about": "A question looked into.",
+          "sections": [
+            {
+              "title": "Question",
+              "about": ""
+            },
+            {
+              "title": "Findings",
+              "about": ""
+            },
+            {
+              "title": "Conclusion",
+              "about": ""
+            },
+            {
+              "title": "Sources",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Question\n\n## Findings\n\n## Conclusion\n\n## Sources\n"
+        },
+        {
+          "name": "system",
+          "kind": "design",
+          "about": "A service or component, and how it fits with the rest.",
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "diagrams": [
+            "context",
+            "component",
+            "sequence",
+            "state"
+          ],
+          "checklist": [
+            {
+              "topic": "Security",
+              "text": "Credentials come from the vault"
+            },
+            {
+              "topic": "Security",
+              "text": "Least privilege for every account"
+            },
+            {
+              "topic": "Security",
+              "text": "No secrets in logs, errors or runs"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "Timeouts and retries are bounded"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "A partial failure leaves no half-written state"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "A restart is safe at any point"
+            },
+            {
+              "topic": "Operability",
+              "text": "Runbook written and linked"
+            },
+            {
+              "topic": "Operability",
+              "text": "Its doctor finds what is wrong with it"
+            },
+            {
+              "topic": "Operability",
+              "text": "Metrics and alerts named"
+            },
+            {
+              "topic": "Testing",
+              "text": "Failure paths have tests"
+            },
+            {
+              "topic": "Testing",
+              "text": "Runs on Linux and Windows"
+            },
+            {
+              "topic": "Testing",
+              "text": "Load measured on real-sized data"
+            }
+          ],
+          "text": "## Context\n\n## Goals and non-goals\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Diagrams\n\n### Context\n\n```mermaid\nflowchart LR\n  source[Source system] --> this[This system]\n  this --> reader[Who uses it]\n```\n\n### Component\n\n```mermaid\nflowchart TD\n  entry[Entry point] --> part[Component]\n  part --> store[(Store)]\n```\n\n### Sequence\n\n```mermaid\nsequenceDiagram\n  participant A as Caller\n  participant B as This system\n  A->>B: asks\n  B-->>A: answers\n```\n\n### State\n\n```mermaid\nstateDiagram-v2\n  [*] --> waiting\n  waiting --> running\n  running --> done\n  running --> failed\n  done --> [*]\n```\n\n## Risks and failure modes\n\n## Open questions\n"
+        },
+        {
+          "name": "data pipeline",
+          "kind": "design",
+          "about": "Moving data from its sources into the lake on a schedule.",
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Sources and targets",
+              "about": "Each source and target: who owns it, how much comes, how often it changes."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Schedule and backfill",
+              "about": "When it runs, how late it may be, and how the past is loaded."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "diagrams": [
+            "context",
+            "data flow",
+            "sequence",
+            "ER",
+            "state"
+          ],
+          "checklist": [
+            {
+              "topic": "Security",
+              "text": "Credentials come from a vault entry"
+            },
+            {
+              "topic": "Security",
+              "text": "The source account is read-only"
+            },
+            {
+              "topic": "Security",
+              "text": "No connection strings or bound values in output"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "Rerunning a window gives the same table"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "A failed merge leaves the target unchanged"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "Late or missing data is detected"
+            },
+            {
+              "topic": "Operability",
+              "text": "Runbook written and linked"
+            },
+            {
+              "topic": "Operability",
+              "text": "Alerts on failure and lateness"
+            },
+            {
+              "topic": "Operability",
+              "text": "Backfill tested on a full month"
+            },
+            {
+              "topic": "Data",
+              "text": "Classification set for every column"
+            },
+            {
+              "topic": "Data",
+              "text": "Row-count and checksum checks"
+            },
+            {
+              "topic": "Data",
+              "text": "Schema change policy agreed"
+            }
+          ],
+          "text": "## Context\n\n## Goals and non-goals\n\n## Sources and targets\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Diagrams\n\n### Context\n\n```mermaid\nflowchart LR\n  source[Source system] --> this[This system]\n  this --> reader[Who uses it]\n```\n\n### Data flow\n\n```mermaid\nflowchart LR\n  source[(Source)] --> stage[Staging]\n  stage --> target[(Target)]\n```\n\n### Sequence\n\n```mermaid\nsequenceDiagram\n  participant A as Caller\n  participant B as This system\n  A->>B: asks\n  B-->>A: answers\n```\n\n### ER\n\n```mermaid\nerDiagram\n  PARENT ||--o{ CHILD : has\n  PARENT {\n    int id PK\n  }\n  CHILD {\n    int id PK\n    int parent_id FK\n  }\n```\n\n### State\n\n```mermaid\nstateDiagram-v2\n  [*] --> waiting\n  waiting --> running\n  running --> done\n  running --> failed\n  done --> [*]\n```\n\n## Schedule and backfill\n\n## Risks and failure modes\n\n## Open questions\n"
+        },
+        {
+          "name": "api",
+          "kind": "design",
+          "about": "Operations other code calls, with typed params and errors.",
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Endpoints",
+              "about": "Each operation: its name, its params, what it answers."
+            },
+            {
+              "title": "Errors and versioning",
+              "about": "The codes a caller can meet, and how a breaking change is made."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "diagrams": [
+            "component",
+            "sequence"
+          ],
+          "checklist": [
+            {
+              "topic": "Security",
+              "text": "Every operation asks for permission"
+            },
+            {
+              "topic": "Security",
+              "text": "Errors carry no secrets"
+            },
+            {
+              "topic": "Security",
+              "text": "Input is refused by typed params"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "Writes are idempotent"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "Timeouts are documented"
+            },
+            {
+              "topic": "Contracts",
+              "text": "Schemas are versioned"
+            },
+            {
+              "topic": "Contracts",
+              "text": "Readers ignore unknown fields"
+            },
+            {
+              "topic": "Contracts",
+              "text": "A breaking change gets a new version"
+            },
+            {
+              "topic": "Operability",
+              "text": "Rate and error metrics"
+            },
+            {
+              "topic": "Operability",
+              "text": "Runbook written and linked"
+            }
+          ],
+          "text": "## Context\n\n## Goals and non-goals\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Endpoints\n\n## Errors and versioning\n\n## Diagrams\n\n### Component\n\n```mermaid\nflowchart TD\n  entry[Entry point] --> part[Component]\n  part --> store[(Store)]\n```\n\n### Sequence\n\n```mermaid\nsequenceDiagram\n  participant A as Caller\n  participant B as This system\n  A->>B: asks\n  B-->>A: answers\n```\n\n## Risks and failure modes\n\n## Open questions\n"
+        },
+        {
+          "name": "data model",
+          "kind": "design",
+          "about": "Tables, keys and history for one domain.",
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Entities",
+              "about": "Each table: what one row of it is."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Keys and history",
+              "about": "How a row is told from another, and what is kept when it changes."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "diagrams": [
+            "ER",
+            "data flow"
+          ],
+          "checklist": [
+            {
+              "topic": "Data",
+              "text": "Grain and keys stated"
+            },
+            {
+              "topic": "Data",
+              "text": "History strategy chosen"
+            },
+            {
+              "topic": "Data",
+              "text": "Classification set for every column"
+            },
+            {
+              "topic": "Data",
+              "text": "Retention set"
+            },
+            {
+              "topic": "Quality",
+              "text": "Row-count and uniqueness checks"
+            },
+            {
+              "topic": "Quality",
+              "text": "Null rules per column"
+            },
+            {
+              "topic": "Operability",
+              "text": "Backfill plan"
+            },
+            {
+              "topic": "Operability",
+              "text": "Schema change policy"
+            },
+            {
+              "topic": "Operability",
+              "text": "Owner named"
+            },
+            {
+              "topic": "Security",
+              "text": "Personal data masked where needed"
+            }
+          ],
+          "text": "## Context\n\n## Goals and non-goals\n\n## Entities\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Keys and history\n\n## Diagrams\n\n### ER\n\n```mermaid\nerDiagram\n  PARENT ||--o{ CHILD : has\n  PARENT {\n    int id PK\n  }\n  CHILD {\n    int id PK\n    int parent_id FK\n  }\n```\n\n### Data flow\n\n```mermaid\nflowchart LR\n  source[(Source)] --> stage[Staging]\n  stage --> target[(Target)]\n```\n\n## Risks and failure modes\n\n## Open questions\n"
+        },
+        {
+          "name": "decision record",
+          "kind": "design",
+          "about": "One decision, the options weighed, and why.",
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Decision drivers",
+              "about": "What the decision has to answer to, by weight."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Consequences",
+              "about": "What gets easier, and what gets harder."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "diagrams": [],
+          "checklist": [
+            {
+              "topic": "Decision",
+              "text": "Options compared on named criteria"
+            },
+            {
+              "topic": "Decision",
+              "text": "Reversibility stated"
+            },
+            {
+              "topic": "Decision",
+              "text": "Owner and date set"
+            },
+            {
+              "topic": "Decision",
+              "text": "Linked to what it affects"
+            },
+            {
+              "topic": "Decision",
+              "text": "Review date set"
+            }
+          ],
+          "text": "## Context\n\n## Goals and non-goals\n\n## Decision drivers\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Consequences\n\n## Interfaces and contracts\n\n## Diagrams\n\n## Risks and failure modes\n\n## Open questions\n"
+        },
+        {
+          "name": "decision",
+          "kind": "decision",
+          "about": "What was decided, and why.",
+          "sections": [
+            {
+              "title": "Context",
+              "about": ""
+            },
+            {
+              "title": "Options",
+              "about": ""
+            },
+            {
+              "title": "Decision",
+              "about": ""
+            },
+            {
+              "title": "Consequences",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Context\n\n## Options\n\n## Decision\n\n## Consequences\n"
+        },
+        {
+          "name": "pattern",
+          "kind": "pattern",
+          "about": "A solution to use again.",
+          "sections": [
+            {
+              "title": "Problem",
+              "about": ""
+            },
+            {
+              "title": "Solution",
+              "about": ""
+            },
+            {
+              "title": "When to use it",
+              "about": ""
+            },
+            {
+              "title": "Example",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Problem\n\n## Solution\n\n## When to use it\n\n## Example\n"
+        },
+        {
+          "name": "runbook",
+          "kind": "runbook",
+          "about": "The steps of a task someone runs.",
+          "sections": [
+            {
+              "title": "When to use it",
+              "about": ""
+            },
+            {
+              "title": "Before you start",
+              "about": ""
+            },
+            {
+              "title": "Steps",
+              "about": ""
+            },
+            {
+              "title": "How to tell it worked",
+              "about": ""
+            },
+            {
+              "title": "If it fails",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## When to use it\n\n## Before you start\n\n## Steps\n\n## How to tell it worked\n\n## If it fails\n"
+        },
+        {
+          "name": "case study",
+          "kind": "case study",
+          "about": "What was done once, and what came of it.",
+          "sections": [
+            {
+              "title": "Situation",
+              "about": ""
+            },
+            {
+              "title": "What was done",
+              "about": ""
+            },
+            {
+              "title": "Result",
+              "about": ""
+            },
+            {
+              "title": "Lessons",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Situation\n\n## What was done\n\n## Result\n\n## Lessons\n"
+        },
+        {
+          "name": "meeting notes",
+          "kind": "meeting notes",
+          "about": "What was said and agreed.",
+          "sections": [
+            {
+              "title": "People",
+              "about": ""
+            },
+            {
+              "title": "Agenda",
+              "about": ""
+            },
+            {
+              "title": "Notes",
+              "about": ""
+            },
+            {
+              "title": "Decisions",
+              "about": ""
+            },
+            {
+              "title": "Actions",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## People\n\n## Agenda\n\n## Notes\n\n## Decisions\n\n## Actions\n"
+        },
+        {
+          "name": "reference",
+          "kind": "reference",
+          "about": "Facts to look up.",
+          "sections": [
+            {
+              "title": "Summary",
+              "about": ""
+            },
+            {
+              "title": "Details",
+              "about": ""
+            },
+            {
+              "title": "Source",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Summary\n\n## Details\n\n## Source\n"
+        },
+        {
+          "name": "snippet",
+          "kind": "snippet",
+          "about": "Code to copy.",
+          "sections": [
+            {
+              "title": "What it does",
+              "about": ""
+            },
+            {
+              "title": "Code",
+              "about": ""
+            },
+            {
+              "title": "Notes",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## What it does\n\n## Code\n\n## Notes\n"
+        }
+      ],
+      "warnings": []
+    },
+    "list": {
+      "designs": [
+        {
+          "title": "Lake layout",
+          "template": "data model",
+          "stage": "captured",
+          "projects": [],
+          "baseline": null,
+          "baseline_saved_at": null,
+          "since": null,
+          "ticked": 0,
+          "lines": 10,
+          "version": 1,
+          "status": "active",
+          "updated": "2026-12-22 14:00:00",
+          "level": "tenant",
+          "id": "01K00000000000000000000148",
+          "initiatives": []
+        },
+        {
+          "title": "Orders <b>extract</b>",
+          "template": "data pipeline",
+          "stage": "designed",
+          "projects": [
+            "orders-lake"
+          ],
+          "baseline": 2,
+          "baseline_saved_at": "2026-12-22T14:00:00.000+00:00",
+          "since": 1,
+          "ticked": 1,
+          "lines": 13,
+          "version": 3,
+          "status": "active",
+          "updated": "2026-12-22 14:00:00",
+          "level": "tenant",
+          "id": "01K00000000000000000000144",
+          "initiatives": []
+        },
+        {
+          "title": "personal:Watermarks",
+          "template": "system",
+          "stage": "captured",
+          "projects": [],
+          "baseline": null,
+          "baseline_saved_at": null,
+          "since": null,
+          "ticked": 1,
+          "lines": 12,
+          "version": 1,
+          "status": "active",
+          "updated": "2026-12-22 14:00:00",
+          "level": "personal",
+          "id": "personal:01K00000000000000000000142",
+          "initiatives": []
+        },
+        {
+          "title": "personal:Refunds",
+          "template": "system",
+          "stage": "captured",
+          "projects": [],
+          "baseline": null,
+          "baseline_saved_at": null,
+          "since": null,
+          "ticked": 0,
+          "lines": 12,
+          "version": 1,
+          "status": "active",
+          "updated": "2026-12-22 14:00:00",
+          "level": "personal",
+          "id": "personal:01K00000000000000000000141",
+          "initiatives": []
+        },
+        {
+          "title": "Refunds at Contoso",
+          "template": "system",
+          "stage": "captured",
+          "projects": [],
+          "baseline": null,
+          "baseline_saved_at": null,
+          "since": null,
+          "ticked": 0,
+          "lines": 12,
+          "version": 1,
+          "status": "active",
+          "updated": "2026-12-22 14:00:00",
+          "level": "tenant",
+          "id": "01K00000000000000000000135",
+          "initiatives": []
+        },
+        {
+          "title": "Billing on ORA7",
+          "template": "system",
+          "stage": "captured",
+          "projects": [],
+          "baseline": null,
+          "baseline_saved_at": null,
+          "since": null,
+          "ticked": 0,
+          "lines": 12,
+          "version": 1,
+          "status": "active",
+          "updated": "2026-12-22 14:00:00",
+          "level": "tenant",
+          "id": "01K00000000000000000000106",
+          "initiatives": [
+            {
+              "id": "01K00000000000000000000100",
+              "name": "Move <b>billing</b>"
+            }
+          ]
+        }
+      ],
+      "found": 6,
+      "open": 1,
+      "counts": [
+        {
+          "stage": "captured",
+          "designs": 5
+        },
+        {
+          "stage": "researching",
+          "designs": 0
+        },
+        {
+          "stage": "designed",
+          "designs": 1
+        },
+        {
+          "stage": "building",
+          "designs": 0
+        },
+        {
+          "stage": "validated",
+          "designs": 0
+        },
+        {
+          "stage": "reusable",
+          "designs": 0
+        },
+        {
+          "stage": "in_use",
+          "designs": 0
+        },
+        {
+          "stage": "archived",
+          "designs": 0
+        }
+      ],
+      "projects": [
+        {
+          "name": "orders-lake",
+          "level": "tenant",
+          "designs": 1
+        }
+      ],
+      "warnings": []
+    },
+    "initiatives": {
+      "initiatives": [
+        {
+          "name": "Audit",
+          "type": "initiative",
+          "status": "paused",
+          "level": "tenant",
+          "id": "01K00000000000000000000102"
+        },
+        {
+          "name": "Move <b>billing</b>",
+          "type": "initiative",
+          "status": "done",
+          "level": "tenant",
+          "id": "01K00000000000000000000100"
+        },
+        {
+          "name": "personal:Learn Rust",
+          "type": "initiative",
+          "status": "active",
+          "level": "personal",
+          "id": "personal:01K00000000000000000000099"
+        }
+      ],
+      "warnings": []
+    },
+    "counts": {
+      "found": 4,
+      "open": 1,
+      "counts": [
+        {
+          "stage": "captured",
+          "designs": 3
+        },
+        {
+          "stage": "researching",
+          "designs": 0
+        },
+        {
+          "stage": "designed",
+          "designs": 1
+        },
+        {
+          "stage": "building",
+          "designs": 0
+        },
+        {
+          "stage": "validated",
+          "designs": 0
+        },
+        {
+          "stage": "reusable",
+          "designs": 0
+        },
+        {
+          "stage": "in_use",
+          "designs": 0
+        },
+        {
+          "stage": "archived",
+          "designs": 0
+        }
+      ],
+      "warnings": []
+    },
+    "design": {
+      "id": "01K00000000000000000000144",
+      "title": "Orders <b>extract</b>",
+      "template": "data pipeline",
+      "stage": "designed",
+      "latest": 3,
+      "draft": false,
+      "baseline": 2,
+      "baseline_name": "agreed <with> the DBA",
+      "baseline_saved_at": "2026-12-22T14:00:00.000+00:00",
+      "baseline_at": "2026-12-22T14:00:00.000+00:00",
+      "since": 1,
+      "ticked": 1,
+      "lines": 13,
+      "checklist": [
+        {
+          "line": 1,
+          "topic": "Security",
+          "text": "Credentials come from a vault entry",
+          "ticked_at": "2026-12-22T14:00:00.000+00:00",
+          "own": false
+        },
+        {
+          "line": 2,
+          "topic": "Security",
+          "text": "The source account is read-only",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 3,
+          "topic": "Security",
+          "text": "No connection strings or bound values in output",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 4,
+          "topic": "Failure handling",
+          "text": "Rerunning a window gives the same table",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 5,
+          "topic": "Failure handling",
+          "text": "A failed merge leaves the target unchanged",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 6,
+          "topic": "Failure handling",
+          "text": "Late or missing data is detected",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 7,
+          "topic": "Operability",
+          "text": "Runbook written and linked",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 8,
+          "topic": "Operability",
+          "text": "Alerts on failure and lateness",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 9,
+          "topic": "Operability",
+          "text": "Backfill tested on a full month",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 10,
+          "topic": "Data",
+          "text": "Classification set for every column",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 11,
+          "topic": "Data",
+          "text": "Row-count and checksum checks",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 12,
+          "topic": "Data",
+          "text": "Schema change policy agreed",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 13,
+          "topic": "This design",
+          "text": "The <b>DBA</b> read it",
+          "ticked_at": null,
+          "own": true
+        }
+      ],
+      "sections": [
+        {
+          "title": "Context",
+          "about": "What exists today, who it is for, and what it talks to."
+        },
+        {
+          "title": "Goals and non-goals",
+          "about": "What this must do, and what it deliberately will not."
+        },
+        {
+          "title": "Sources and targets",
+          "about": "Each source and target: who owns it, how much comes, how often it changes."
+        },
+        {
+          "title": "Options",
+          "about": "At least two real options, compared on named criteria in the trade-off table."
+        },
+        {
+          "title": "Decision",
+          "about": "The option picked, why, and what would make you change it."
+        },
+        {
+          "title": "Interfaces and contracts",
+          "about": "Inputs, outputs and schemas, each with its version."
+        },
+        {
+          "title": "Diagrams",
+          "about": "Mermaid text; the drawing follows as you type."
+        },
+        {
+          "title": "Schedule and backfill",
+          "about": "When it runs, how late it may be, and how the past is loaded."
+        },
+        {
+          "title": "Risks and failure modes",
+          "about": "What can fail, how you will notice, and what happens then."
+        },
+        {
+          "title": "Open questions",
+          "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+        }
+      ],
+      "read_only": false,
+      "warnings": []
+    },
+    "document": {
+      "id": "01K00000000000000000000144",
+      "title": "Orders <b>extract</b>",
+      "kind": "design",
+      "fields": {
+        "stage": "designed"
+      },
+      "tags": [],
+      "description": null,
+      "level": "tenant",
+      "read_only": false,
+      "status": "active",
+      "restore_by": null,
+      "created_at": "2026-12-22T14:00:00.000+00:00",
+      "updated_at": "2026-12-22T14:00:00.000+00:00",
+      "version": 3,
+      "latest": 3,
+      "versions": 3,
+      "draft": false,
+      "draft_at": null,
+      "edit": 3,
+      "renamed": false,
+      "text": "## Context\n\nReload <b>less</b>.\n\n## Goals and non-goals\n\n## Sources and targets\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Diagrams\n\n### Context\n\n```mermaid\nflowchart LR\n  source[Source system] --> this[This system]\n  this --> reader[Who uses it]\n```\n\n### Data flow\n\n```mermaid\nflowchart LR\n  source[(Source)] --> stage[Staging]\n  stage --> target[(Target)]\n```\n\n### Sequence\n\n```mermaid\nsequenceDiagram\n  participant A as Caller\n  participant B as This system\n  A->>B: asks\n  B-->>A: answers\n```\n\n### ER\n\n```mermaid\nerDiagram\n  PARENT ||--o{ CHILD : has\n  PARENT {\n    int id PK\n  }\n  CHILD {\n    int id PK\n    int parent_id FK\n  }\n```\n\n### State\n\n```mermaid\nstateDiagram-v2\n  [*] --> waiting\n  waiting --> running\n  running --> done\n  running --> failed\n  done --> [*]\n```\n\n## Schedule and backfill\n\n## Risks and failure modes\n\n## Open questions\n\nTwo\n",
+      "warnings": []
+    },
+    "of_personal": {
+      "id": "personal:01K00000000000000000000142",
+      "title": "personal:Watermarks",
+      "template": "system",
+      "stage": "captured",
+      "latest": 1,
+      "draft": false,
+      "baseline": null,
+      "baseline_name": null,
+      "baseline_saved_at": null,
+      "baseline_at": null,
+      "since": null,
+      "ticked": 1,
+      "lines": 12,
+      "checklist": [
+        {
+          "line": 1,
+          "topic": "Security",
+          "text": "Credentials come from the vault",
+          "ticked_at": "2026-12-22T14:00:00.000+00:00",
+          "own": false
+        },
+        {
+          "line": 2,
+          "topic": "Security",
+          "text": "Least privilege for every account",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 3,
+          "topic": "Security",
+          "text": "No secrets in logs, errors or runs",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 4,
+          "topic": "Failure handling",
+          "text": "Timeouts and retries are bounded",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 5,
+          "topic": "Failure handling",
+          "text": "A partial failure leaves no half-written state",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 6,
+          "topic": "Failure handling",
+          "text": "A restart is safe at any point",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 7,
+          "topic": "Operability",
+          "text": "Runbook written and linked",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 8,
+          "topic": "Operability",
+          "text": "Its doctor finds what is wrong with it",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 9,
+          "topic": "Operability",
+          "text": "Metrics and alerts named",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 10,
+          "topic": "Testing",
+          "text": "Failure paths have tests",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 11,
+          "topic": "Testing",
+          "text": "Runs on Linux and Windows",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 12,
+          "topic": "Testing",
+          "text": "Load measured on real-sized data",
+          "ticked_at": null,
+          "own": false
+        }
+      ],
+      "sections": [
+        {
+          "title": "Context",
+          "about": "What exists today, who it is for, and what it talks to."
+        },
+        {
+          "title": "Goals and non-goals",
+          "about": "What this must do, and what it deliberately will not."
+        },
+        {
+          "title": "Options",
+          "about": "At least two real options, compared on named criteria in the trade-off table."
+        },
+        {
+          "title": "Decision",
+          "about": "The option picked, why, and what would make you change it."
+        },
+        {
+          "title": "Interfaces and contracts",
+          "about": "Inputs, outputs and schemas, each with its version."
+        },
+        {
+          "title": "Diagrams",
+          "about": "Mermaid text; the drawing follows as you type."
+        },
+        {
+          "title": "Risks and failure modes",
+          "about": "What can fail, how you will notice, and what happens then."
+        },
+        {
+          "title": "Open questions",
+          "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+        }
+      ],
+      "read_only": true,
+      "warnings": []
+    }
+  },
   "library": {
     "added": {
-      "id": "01K00000000000000000000117",
+      "id": "01K00000000000000000000152",
       "title": "Number <b>types</b>",
       "name": "number-types.pdf",
       "type": "PDF",
@@ -6974,13 +9134,13 @@
       "size": "15 B",
       "added": true,
       "moved": false,
-      "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000116/number-types.pdf",
-      "embed": "![[Number <b>types</b>]]",
       "dry_run": false,
+      "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000151/number-types.pdf",
+      "embed": "![[Number <b>types</b>]]",
       "warnings": []
     },
     "there": {
-      "id": "01K00000000000000000000117",
+      "id": "01K00000000000000000000152",
       "title": "Number <b>types</b>",
       "name": "number-types.pdf",
       "type": "PDF",
@@ -6989,7 +9149,7 @@
       "size": "15 B",
       "added": false,
       "moved": false,
-      "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000116/number-types.pdf",
+      "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000151/number-types.pdf",
       "embed": "![[Number <b>types</b>]]",
       "status": "active",
       "dry_run": false,
@@ -6997,12 +9157,12 @@
         {
           "code": "LIBRARY_FILE_THERE",
           "message": "the same file is in the library already, so it was not added again.",
-          "hint": "See it: toft docs library-show 01K00000000000000000000117"
+          "hint": "See it: toft docs library-show 01K00000000000000000000152"
         }
       ]
     },
     "there_trashed": {
-      "id": "01K00000000000000000000127",
+      "id": "01K00000000000000000000162",
       "title": "old.csv",
       "name": "old.csv",
       "type": "text",
@@ -7011,7 +9171,7 @@
       "size": "8 B",
       "added": false,
       "moved": false,
-      "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000126/old.csv",
+      "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000161/old.csv",
       "embed": "![[old.csv]]",
       "status": "trashed",
       "dry_run": false,
@@ -7019,7 +9179,7 @@
         {
           "code": "LIBRARY_FILE_THERE",
           "message": "the same file is in the library's trash, so it was not added again.",
-          "hint": "Bring it back: toft docs library-restore 01K00000000000000000000127"
+          "hint": "Bring it back: toft docs library-restore 01K00000000000000000000162"
         }
       ]
     },
@@ -7027,7 +9187,7 @@
       "error": {
         "code": "LIBRARY_FILE_EXISTS",
         "message": "another library file has that title already (titles are compared in any case)",
-        "hint": "See it: toft docs library-show 01K00000000000000000000119. Pick another title with --title, or leave it out: the file's name is numbered then."
+        "hint": "See it: toft docs library-show 01K00000000000000000000154. Pick another title with --title, or leave it out: the file's name is numbered then."
       }
     },
     "list": {
@@ -7048,7 +9208,7 @@
           "name": "grants.pdf",
           "source": null,
           "level": "tenant",
-          "id": "01K00000000000000000000125"
+          "id": "01K00000000000000000000160"
         },
         {
           "title": "kick-off.pptx",
@@ -7066,7 +9226,7 @@
           "name": "kick-off.pptx",
           "source": "Shown by the DBA team",
           "level": "tenant",
-          "id": "01K00000000000000000000123"
+          "id": "01K00000000000000000000158"
         },
         {
           "title": "returns layout.txt",
@@ -7084,7 +9244,7 @@
           "name": "returns layout.txt",
           "source": null,
           "level": "tenant",
-          "id": "01K00000000000000000000121"
+          "id": "01K00000000000000000000156"
         },
         {
           "title": "whiteboard.png",
@@ -7105,7 +9265,7 @@
           "name": "whiteboard.png",
           "source": null,
           "level": "tenant",
-          "id": "01K00000000000000000000119"
+          "id": "01K00000000000000000000154"
         },
         {
           "title": "Number <b>types</b>",
@@ -7125,7 +9285,7 @@
           "name": "number-types.pdf",
           "source": "https://docs.example.com/number-types",
           "level": "tenant",
-          "id": "01K00000000000000000000117"
+          "id": "01K00000000000000000000152"
         },
         {
           "title": "personal:Merge by key",
@@ -7143,7 +9303,7 @@
           "name": "joins.sql",
           "source": "A talk",
           "level": "personal",
-          "id": "personal:01K00000000000000000000115"
+          "id": "personal:01K00000000000000000000150"
         },
         {
           "title": "old.csv",
@@ -7161,39 +9321,39 @@
           "name": "old.csv",
           "source": null,
           "level": "tenant",
-          "id": "01K00000000000000000000127"
+          "id": "01K00000000000000000000162"
         }
       ],
       "uses": {
-        "01K00000000000000000000125": [
+        "01K00000000000000000000160": [
           {
-            "id": "01K00000000000000000000128",
+            "id": "01K00000000000000000000163",
             "title": "Number types to the lake",
             "status": "active",
             "shows": true
           }
         ],
-        "01K00000000000000000000123": [],
-        "01K00000000000000000000121": [],
-        "01K00000000000000000000119": [],
-        "01K00000000000000000000117": [
+        "01K00000000000000000000158": [],
+        "01K00000000000000000000156": [],
+        "01K00000000000000000000154": [],
+        "01K00000000000000000000152": [
           {
-            "id": "01K00000000000000000000128",
+            "id": "01K00000000000000000000163",
             "title": "Number types to the lake",
             "status": "active",
             "shows": true
           },
           {
-            "id": "01K00000000000000000000130",
+            "id": "01K00000000000000000000165",
             "title": "Why numbers",
             "status": "active",
             "shows": false
           }
         ],
-        "personal:01K00000000000000000000115": [],
-        "01K00000000000000000000127": [
+        "personal:01K00000000000000000000150": [],
+        "01K00000000000000000000162": [
           {
-            "id": "01K00000000000000000000128",
+            "id": "01K00000000000000000000163",
             "title": "Number types to the lake",
             "status": "active",
             "shows": true
@@ -7204,14 +9364,14 @@
       "warnings": []
     },
     "deleted": {
-      "id": "01K00000000000000000000127",
+      "id": "01K00000000000000000000162",
       "title": "old.csv",
       "restore_by": "2027-01-21T14:00:00.000+00:00",
       "warnings": []
     },
     "page": {
       "pdf": {
-        "id": "01K00000000000000000000117",
+        "id": "01K00000000000000000000152",
         "title": "Number <b>types</b>",
         "kind": "pdf",
         "type": "PDF",
@@ -7224,7 +9384,7 @@
         ],
         "description": null,
         "embed": "![[Number <b>types</b>]]",
-        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000116/number-types.pdf",
+        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000151/number-types.pdf",
         "missing": false,
         "changed": false,
         "level": "tenant",
@@ -7235,7 +9395,7 @@
         "updated_at": "2026-12-22T14:00:00.000+00:00",
         "uses": [
           {
-            "id": "01K00000000000000000000128",
+            "id": "01K00000000000000000000163",
             "title": "Number types to the lake",
             "status": "active",
             "shows": true,
@@ -7250,7 +9410,7 @@
             "times": 1
           },
           {
-            "id": "01K00000000000000000000130",
+            "id": "01K00000000000000000000165",
             "title": "Why numbers",
             "status": "active",
             "shows": false,
@@ -7268,7 +9428,7 @@
         "warnings": []
       },
       "image": {
-        "id": "01K00000000000000000000119",
+        "id": "01K00000000000000000000154",
         "title": "whiteboard.png",
         "kind": "image",
         "type": "PNG image",
@@ -7282,7 +9442,7 @@
         ],
         "description": null,
         "embed": "![[whiteboard.png]]",
-        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000118/whiteboard.png",
+        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000153/whiteboard.png",
         "missing": false,
         "changed": false,
         "level": "tenant",
@@ -7295,7 +9455,7 @@
         "warnings": []
       },
       "text": {
-        "id": "01K00000000000000000000121",
+        "id": "01K00000000000000000000156",
         "title": "returns layout.txt",
         "kind": "text",
         "type": "text",
@@ -7306,7 +9466,7 @@
         "tags": [],
         "description": null,
         "embed": "![[returns layout.txt]]",
-        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000120/returns layout.txt",
+        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000155/returns layout.txt",
         "missing": false,
         "changed": false,
         "level": "tenant",
@@ -7319,7 +9479,7 @@
         "warnings": []
       },
       "other": {
-        "id": "01K00000000000000000000123",
+        "id": "01K00000000000000000000158",
         "title": "kick-off.pptx",
         "kind": "other",
         "type": "PPTX file",
@@ -7330,7 +9490,7 @@
         "tags": [],
         "description": null,
         "embed": "![[kick-off.pptx]]",
-        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000122/kick-off.pptx",
+        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000157/kick-off.pptx",
         "missing": false,
         "changed": false,
         "level": "tenant",
@@ -7343,7 +9503,7 @@
         "warnings": []
       },
       "missing": {
-        "id": "01K00000000000000000000125",
+        "id": "01K00000000000000000000160",
         "title": "Grants request",
         "kind": "pdf",
         "type": "PDF",
@@ -7354,7 +9514,7 @@
         "tags": [],
         "description": null,
         "embed": "![[Grants request]]",
-        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000124/grants.pdf",
+        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000159/grants.pdf",
         "missing": true,
         "changed": false,
         "level": "tenant",
@@ -7365,7 +9525,7 @@
         "updated_at": "2026-12-22T14:00:00.000+00:00",
         "uses": [
           {
-            "id": "01K00000000000000000000128",
+            "id": "01K00000000000000000000163",
             "title": "Number types to the lake",
             "status": "active",
             "shows": true,
@@ -7383,7 +9543,7 @@
         "warnings": []
       },
       "trashed": {
-        "id": "01K00000000000000000000127",
+        "id": "01K00000000000000000000162",
         "title": "old.csv",
         "kind": "text",
         "type": "text",
@@ -7394,7 +9554,7 @@
         "tags": [],
         "description": null,
         "embed": "![[old.csv]]",
-        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000126/old.csv",
+        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000161/old.csv",
         "missing": false,
         "changed": false,
         "level": "tenant",
@@ -7405,7 +9565,7 @@
         "updated_at": "2026-12-22T14:00:00.000+00:00",
         "uses": [
           {
-            "id": "01K00000000000000000000128",
+            "id": "01K00000000000000000000163",
             "title": "Number types to the lake",
             "status": "active",
             "shows": true,
@@ -7423,7 +9583,7 @@
         "warnings": []
       },
       "personal": {
-        "id": "personal:01K00000000000000000000115",
+        "id": "personal:01K00000000000000000000150",
         "title": "personal:Merge by key",
         "kind": "text",
         "type": "text",
@@ -7434,7 +9594,7 @@
         "tags": [],
         "description": null,
         "embed": "![[personal:Merge by key]]",
-        "path": "/home/me/toft/tenants/personal/files/library/files/01K00000000000000000000114/joins.sql",
+        "path": "/home/me/toft/tenants/personal/files/library/files/01K00000000000000000000149/joins.sql",
         "missing": false,
         "changed": false,
         "level": "personal",
@@ -7456,7 +9616,7 @@
     },
     "artifact": {
       "artifact": {
-        "id": "01K00000000000000000000117",
+        "id": "01K00000000000000000000152",
         "type": "library_file",
         "kind": "pdf",
         "module": "docs",
@@ -7483,12 +9643,12 @@
           "link": "<- mentions",
           "direction": "<-",
           "type": "mentions",
-          "id": "01K00000000000000000000128",
+          "id": "01K00000000000000000000163",
           "end_type": "document",
           "kind": "concept",
           "name": "Number types to the lake",
           "status": "active",
-          "link_id": "01K00000000000000000000129",
+          "link_id": "01K00000000000000000000164",
           "written_by": "docs",
           "created_at": "2026-12-22T14:00:00.000+00:00"
         },
@@ -7496,12 +9656,12 @@
           "link": "<- mentions",
           "direction": "<-",
           "type": "mentions",
-          "id": "01K00000000000000000000130",
+          "id": "01K00000000000000000000165",
           "end_type": "document",
           "kind": "note",
           "name": "Why numbers",
           "status": "active",
-          "link_id": "01K00000000000000000000131",
+          "link_id": "01K00000000000000000000166",
           "written_by": "docs",
           "created_at": "2026-12-22T14:00:00.000+00:00"
         }
@@ -7593,7 +9753,7 @@
           "title": null,
           "free": null,
           "there": {
-            "id": "01K00000000000000000000117",
+            "id": "01K00000000000000000000152",
             "title": "Number <b>types</b>",
             "status": "active",
             "missing": false,
@@ -7619,7 +9779,7 @@
           "title": null,
           "free": null,
           "there": {
-            "id": "01K00000000000000000000127",
+            "id": "01K00000000000000000000162",
             "title": "old.csv",
             "status": "trashed",
             "missing": false,
@@ -7641,7 +9801,7 @@
           "title_refused": {
             "code": "LIBRARY_FILE_EXISTS",
             "message": "another library file has that title already (titles are compared in any case)",
-            "hint": "See it: toft docs library-show 01K00000000000000000000119. Pick another title with --title, or leave it out: the file's name is numbered then."
+            "hint": "See it: toft docs library-show 01K00000000000000000000154. Pick another title with --title, or leave it out: the file's name is numbered then."
           },
           "takes_over": null
         },
@@ -7678,7 +9838,7 @@
           "refused": null,
           "title_refused": null,
           "takes_over": {
-            "id": "01K00000000000000000000127",
+            "id": "01K00000000000000000000162",
             "trashed": true,
             "documents": 1,
             "by": "1 document"
@@ -7708,7 +9868,7 @@
     "shown": {
       "shown": {
         "![[Number <b>types</b>]]": {
-          "id": "01K00000000000000000000117",
+          "id": "01K00000000000000000000152",
           "title": "Number <b>types</b>",
           "is": "library_file",
           "name": "number-types.pdf",
@@ -7720,7 +9880,7 @@
           "missing": false
         },
         "![[grants request]]": {
-          "id": "01K00000000000000000000125",
+          "id": "01K00000000000000000000160",
           "title": "Grants request",
           "is": "library_file",
           "name": "grants.pdf",
@@ -7732,7 +9892,7 @@
           "missing": true
         },
         "![[old.csv]]": {
-          "id": "01K00000000000000000000127",
+          "id": "01K00000000000000000000162",
           "title": "old.csv",
           "is": "library_file",
           "name": "old.csv",
@@ -7745,7 +9905,7 @@
         },
         "![[Nobody]]": null,
         "![[whiteboard.png]]": {
-          "id": "01K00000000000000000000119",
+          "id": "01K00000000000000000000154",
           "title": "whiteboard.png",
           "is": "library_file",
           "name": "whiteboard.png",
@@ -7757,7 +9917,7 @@
           "missing": false
         },
         "![[personal:Merge by key]]": {
-          "id": "personal:01K00000000000000000000115",
+          "id": "personal:01K00000000000000000000150",
           "title": "personal:Merge by key",
           "is": "library_file",
           "name": "joins.sql",
@@ -7769,7 +9929,7 @@
           "missing": false
         },
         "![[kick-off.pptx]]": {
-          "id": "01K00000000000000000000123",
+          "id": "01K00000000000000000000158",
           "title": "kick-off.pptx",
           "is": "library_file",
           "name": "kick-off.pptx",
@@ -7787,31 +9947,32 @@
       "error": {
         "code": "LIBRARY_FILE_OTHER",
         "message": "that is another file than the missing one: it holds 15 B, and the missing one held 16 B",
-        "hint": "Give the file that was added. Without it, add the one you have: toft docs library-add FILE, and delete the one that is missing: toft docs library-delete 01K00000000000000000000125"
+        "hint": "Give the file that was added. Without it, add the one you have: toft docs library-add FILE, and delete the one that is missing: toft docs library-delete 01K00000000000000000000160"
       }
     },
     "given_back": {
-      "id": "01K00000000000000000000125",
+      "id": "01K00000000000000000000160",
       "title": "Grants request",
       "name": "grants.pdf",
       "type": "PDF",
       "kind": "pdf",
       "bytes": 16,
       "size": "16 B",
-      "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000124/grants.pdf",
+      "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000159/grants.pdf",
       "dry_run": false,
       "moved": false,
       "warnings": []
     },
     "sourced": {
-      "id": "01K00000000000000000000123",
+      "id": "01K00000000000000000000158",
       "title": "kick-off.pptx",
       "source": "By mail",
       "was": "Shown by the DBA team",
+      "changed": true,
       "warnings": []
     },
     "renamed": {
-      "id": "01K00000000000000000000117",
+      "id": "01K00000000000000000000152",
       "title": "Number types",
       "was": "Number <b>types</b>",
       "changed": 2,
@@ -7819,16 +9980,1737 @@
         {
           "title": "Number types to the lake",
           "links": 1,
-          "id": "01K00000000000000000000128"
+          "id": "01K00000000000000000000163"
         },
         {
           "title": "Why numbers",
           "links": 1,
-          "id": "01K00000000000000000000130"
+          "id": "01K00000000000000000000165"
         }
       ],
       "dry_run": false,
       "warnings": []
+    }
+  },
+  "pipelines": {
+    "list": {
+      "pipelines": [
+        {
+          "id": "01K00000000000000000000169",
+          "name": "by_region",
+          "rev": 2,
+          "description": "The web shop's <b>orders</b>, by region.",
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "problem": null,
+          "steps": 5,
+          "reads": [
+            "sales.orders"
+          ],
+          "writes": [
+            "sales.by_region"
+          ],
+          "last": {
+            "run_id": "01K00000000000000000000171",
+            "rev": 2,
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "done": 5,
+            "failed": null,
+            "broken": 0,
+            "warned": [
+              {
+                "step": "sane",
+                "rules": 1
+              }
+            ],
+            "writes": [
+              {
+                "step": "store",
+                "table": "sales.by_region",
+                "version": 0,
+                "rows": 2
+              }
+            ],
+            "error": null
+          },
+          "before": [
+            {
+              "run_id": "01K00000000000000000000170",
+              "status": "success",
+              "started_at": "2026-12-22T14:00:00.000+00:00"
+            }
+          ]
+        },
+        {
+          "id": "01K00000000000000000000174",
+          "name": "new_one",
+          "rev": 1,
+          "description": null,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "problem": null,
+          "steps": 2,
+          "reads": [
+            "sales.orders"
+          ],
+          "writes": [
+            "sales.new"
+          ],
+          "last": null,
+          "before": []
+        },
+        {
+          "id": "01K00000000000000000000172",
+          "name": "nightly",
+          "rev": 1,
+          "description": null,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "problem": null,
+          "steps": 4,
+          "reads": [
+            "sales.orders"
+          ],
+          "writes": [
+            "sales.copy",
+            "sales.done"
+          ],
+          "last": {
+            "run_id": "01K00000000000000000000173",
+            "rev": 1,
+            "status": "failed",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "done": 3,
+            "failed": "sane",
+            "broken": 1,
+            "warned": [
+              {
+                "step": "sane",
+                "rules": 1
+              }
+            ],
+            "writes": [
+              {
+                "step": "copy",
+                "table": "sales.copy",
+                "version": 0,
+                "rows": 3
+              }
+            ],
+            "error": {
+              "code": "CHECK_FAILED",
+              "message": "step `sane` (check): 1 rule failed: rule 1 (not_null): 1 violation",
+              "hint": "Written before it, and kept: sales.copy version 0. The report's `verdicts` hold each rule's result and some of the rows that break it. Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on."
+            }
+          },
+          "before": []
+        },
+        {
+          "id": "01K00000000000000000000175",
+          "name": "spoilt",
+          "rev": 1,
+          "description": null,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "problem": {
+            "code": "INVALID_PIPELINE",
+            "message": "revision 1 of the pipeline `spoilt`: it uses ops this toft does not have: `teleport`",
+            "hint": "Upgrade toft if a newer one saved it, or save it with the ops this one has: add, api, blank_to_null, cast, check, dedupe, drop, drop_empty_rows, file, fill_null, filter, join, lake, limit, lookup, map, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, var, write.",
+            "category": "INVALID_INPUT"
+          },
+          "steps": 2,
+          "reads": [
+            "sales.orders"
+          ],
+          "writes": [],
+          "last": null,
+          "before": []
+        },
+        {
+          "id": "personal:01K00000000000000000000167",
+          "name": "personal:year",
+          "rev": 1,
+          "description": null,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "problem": null,
+          "steps": 2,
+          "reads": [
+            "personal:diary.days"
+          ],
+          "writes": [
+            "personal:diary.year"
+          ],
+          "last": {
+            "run_id": "01K00000000000000000000168",
+            "rev": 1,
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "done": 2,
+            "failed": null,
+            "broken": 0,
+            "warned": [],
+            "writes": [
+              {
+                "step": "kept",
+                "table": "personal:diary.year",
+                "version": 0,
+                "rows": 3
+              }
+            ],
+            "error": null
+          },
+          "before": []
+        }
+      ],
+      "more": 0,
+      "warnings": []
+    },
+    "count": {
+      "pipelines": 4,
+      "failed": 1,
+      "warnings": []
+    },
+    "one": {
+      "by_region": {
+        "id": "01K00000000000000000000169",
+        "name": "by_region",
+        "rev": 2,
+        "latest": 2,
+        "count": 2,
+        "description": "The web shop's <b>orders</b>, by region.",
+        "runtime": null,
+        "steps": [
+          {
+            "id": "orders",
+            "op": "lake",
+            "inputs": [],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "sales.orders"
+              }
+            ],
+            "reads": "sales.orders",
+            "writes": null,
+            "query": null,
+            "makes": null
+          },
+          {
+            "id": "big",
+            "op": "filter",
+            "inputs": [
+              "orders"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "expr",
+                "text": "id >= :low"
+              }
+            ],
+            "reads": null,
+            "writes": null,
+            "query": null,
+            "makes": null
+          },
+          {
+            "id": "sane",
+            "op": "check",
+            "inputs": [
+              "big"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "rules",
+                "text": "[{\"column\": \"status\", \"level\": \"warn\", \"type\": \"not_null\"}]"
+              }
+            ],
+            "reads": null,
+            "writes": null,
+            "query": null,
+            "makes": null
+          },
+          {
+            "id": "regions",
+            "op": "sql",
+            "inputs": [
+              "sane"
+            ],
+            "sql_sha256": "eafe7f5c37a87c42bb7628e4e6f57bbe47b12e1df321d3fc34b5efe4826ceb5e",
+            "args": [],
+            "reads": null,
+            "writes": null,
+            "query": null,
+            "makes": null
+          },
+          {
+            "id": "store",
+            "op": "write",
+            "inputs": [
+              "regions"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "mode",
+                "text": "overwrite"
+              },
+              {
+                "name": "table",
+                "text": "sales.by_region"
+              }
+            ],
+            "reads": null,
+            "writes": "sales.by_region",
+            "query": null,
+            "makes": null
+          }
+        ],
+        "variables": [
+          {
+            "name": "low",
+            "kind": "scalar",
+            "required": false,
+            "value": "1",
+            "is_text": false
+          },
+          {
+            "name": "since",
+            "kind": "scalar",
+            "required": true,
+            "value": null,
+            "is_text": false
+          }
+        ],
+        "problem": null,
+        "warnings": []
+      },
+      "nightly": {
+        "id": "01K00000000000000000000172",
+        "name": "nightly",
+        "rev": 1,
+        "latest": 1,
+        "count": 1,
+        "description": null,
+        "runtime": null,
+        "steps": [
+          {
+            "id": "orders",
+            "op": "lake",
+            "inputs": [],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "sales.orders"
+              }
+            ],
+            "reads": "sales.orders",
+            "writes": null,
+            "query": null,
+            "makes": null
+          },
+          {
+            "id": "copy",
+            "op": "write",
+            "inputs": [
+              "orders"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "sales.copy"
+              }
+            ],
+            "reads": null,
+            "writes": "sales.copy",
+            "query": null,
+            "makes": null
+          },
+          {
+            "id": "sane",
+            "op": "check",
+            "inputs": [
+              "orders"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "rules",
+                "text": "[{\"column\": \"status\", \"level\": \"error\", \"type\": \"not_null\"}, {\"column\": \"status\", \"level\": \"warn\", \"type\": \"not_null\"}]"
+              }
+            ],
+            "reads": null,
+            "writes": null,
+            "query": null,
+            "makes": null
+          },
+          {
+            "id": "done",
+            "op": "write",
+            "inputs": [
+              "sane"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "sales.done"
+              }
+            ],
+            "reads": null,
+            "writes": "sales.done",
+            "query": null,
+            "makes": null
+          }
+        ],
+        "variables": [],
+        "problem": null,
+        "warnings": []
+      },
+      "new_one": {
+        "id": "01K00000000000000000000174",
+        "name": "new_one",
+        "rev": 1,
+        "latest": 1,
+        "count": 1,
+        "description": null,
+        "runtime": null,
+        "steps": [
+          {
+            "id": "orders",
+            "op": "lake",
+            "inputs": [],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "sales.orders"
+              }
+            ],
+            "reads": "sales.orders",
+            "writes": null,
+            "query": null,
+            "makes": null
+          },
+          {
+            "id": "store",
+            "op": "write",
+            "inputs": [
+              "orders"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "sales.new"
+              }
+            ],
+            "reads": null,
+            "writes": "sales.new",
+            "query": null,
+            "makes": null
+          }
+        ],
+        "variables": [],
+        "problem": null,
+        "warnings": []
+      },
+      "spoilt": {
+        "id": "01K00000000000000000000175",
+        "name": "spoilt",
+        "rev": 1,
+        "latest": 1,
+        "count": 1,
+        "description": null,
+        "runtime": null,
+        "steps": [
+          {
+            "id": "orders",
+            "op": "lake",
+            "inputs": [],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "sales.orders"
+              }
+            ],
+            "reads": "sales.orders",
+            "writes": null,
+            "query": null,
+            "makes": null
+          },
+          {
+            "id": "store",
+            "op": "teleport",
+            "inputs": [
+              "orders"
+            ],
+            "sql_sha256": null,
+            "args": null,
+            "reads": null,
+            "writes": null,
+            "query": null,
+            "makes": null
+          }
+        ],
+        "variables": [],
+        "problem": {
+          "code": "INVALID_PIPELINE",
+          "message": "revision 1 of the pipeline `spoilt`: step `store`: `teleport` is no op",
+          "hint": "In step `store`: The ops are add, api, blank_to_null, cast, check, dedupe, drop, drop_empty_rows, file, fill_null, filter, join, lake, limit, lookup, map, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, var, write.",
+          "category": "INVALID_INPUT"
+        },
+        "warnings": []
+      },
+      "personal:year": {
+        "id": "personal:01K00000000000000000000167",
+        "name": "personal:year",
+        "rev": 1,
+        "latest": 1,
+        "count": 1,
+        "description": null,
+        "runtime": null,
+        "steps": [
+          {
+            "id": "days",
+            "op": "lake",
+            "inputs": [],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "diary.days"
+              }
+            ],
+            "reads": "personal:diary.days",
+            "writes": null,
+            "query": null,
+            "makes": null
+          },
+          {
+            "id": "kept",
+            "op": "write",
+            "inputs": [
+              "days"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "diary.year"
+              }
+            ],
+            "reads": null,
+            "writes": "personal:diary.year",
+            "query": null,
+            "makes": null
+          }
+        ],
+        "variables": [],
+        "problem": null,
+        "warnings": []
+      }
+    },
+    "earlier": {
+      "id": "01K00000000000000000000169",
+      "name": "by_region",
+      "rev": 1,
+      "latest": 2,
+      "count": 2,
+      "description": "The web shop's <b>orders</b>, by region.",
+      "runtime": null,
+      "steps": [
+        {
+          "id": "orders",
+          "op": "lake",
+          "inputs": [],
+          "sql_sha256": null,
+          "args": [
+            {
+              "name": "table",
+              "text": "sales.orders"
+            }
+          ],
+          "reads": "sales.orders",
+          "writes": null,
+          "query": null,
+          "makes": null
+        },
+        {
+          "id": "big",
+          "op": "filter",
+          "inputs": [
+            "orders"
+          ],
+          "sql_sha256": null,
+          "args": [
+            {
+              "name": "expr",
+              "text": "id >= :low"
+            }
+          ],
+          "reads": null,
+          "writes": null,
+          "query": null,
+          "makes": null
+        },
+        {
+          "id": "store",
+          "op": "write",
+          "inputs": [
+            "big"
+          ],
+          "sql_sha256": null,
+          "args": [
+            {
+              "name": "table",
+              "text": "sales.big"
+            }
+          ],
+          "reads": null,
+          "writes": "sales.big",
+          "query": null,
+          "makes": null
+        }
+      ],
+      "variables": [
+        {
+          "name": "low",
+          "kind": "scalar",
+          "required": false,
+          "value": "1",
+          "is_text": false
+        }
+      ],
+      "problem": null,
+      "warnings": []
+    },
+    "gone": {
+      "error": {
+        "code": "PIPELINE_NOT_FOUND",
+        "message": "there is no pipeline `by_regio` here",
+        "hint": "Did you mean `by_region`? List them: toft artifacts find --type pipeline"
+      }
+    },
+    "no_rev": {
+      "error": {
+        "code": "REVISION_NOT_FOUND",
+        "message": "the pipeline `by_region` has no revision 9",
+        "hint": "Its revisions: 1-2."
+      }
+    },
+    "revisions": {
+      "count": 2,
+      "revisions": [
+        {
+          "rev": 2,
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "description": "The web shop's <b>orders</b>, by region.",
+          "steps": 5,
+          "problem": null
+        },
+        {
+          "rev": 1,
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "description": "The web shop's <b>orders</b>, by region.",
+          "steps": 3,
+          "problem": null
+        }
+      ],
+      "warnings": []
+    },
+    "runs": {
+      "by_region": {
+        "runs": [
+          {
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": null,
+            "duration": "12ms",
+            "opened_by": "script",
+            "notebook": null,
+            "run_id": "01K00000000000000000000176",
+            "rev": null,
+            "steps": null,
+            "writes": null,
+            "error": null,
+            "dry_run": true
+          },
+          {
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "duration": "12ms",
+            "opened_by": "script",
+            "notebook": null,
+            "run_id": "01K00000000000000000000171",
+            "rev": 2,
+            "steps": [
+              {
+                "id": "orders",
+                "op": "lake",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "big",
+                "op": "filter",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "sane",
+                "op": "check",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [
+                  {
+                    "rule": 1,
+                    "type": "not_null",
+                    "level": "warn",
+                    "violations": 1
+                  }
+                ],
+                "error": null
+              },
+              {
+                "id": "regions",
+                "op": "sql",
+                "rows": 2,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "store",
+                "op": "write",
+                "rows": 2,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              }
+            ],
+            "writes": [
+              {
+                "step": "store",
+                "table": "sales.by_region",
+                "version": 0,
+                "rows": 2
+              }
+            ],
+            "error": null,
+            "dry_run": false
+          },
+          {
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "duration": "12ms",
+            "opened_by": "script",
+            "notebook": null,
+            "run_id": "01K00000000000000000000170",
+            "rev": 1,
+            "steps": [
+              {
+                "id": "orders",
+                "op": "lake",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "big",
+                "op": "filter",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "store",
+                "op": "write",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              }
+            ],
+            "writes": [
+              {
+                "step": "store",
+                "table": "sales.big",
+                "version": 0,
+                "rows": 3
+              }
+            ],
+            "error": null,
+            "dry_run": false
+          }
+        ],
+        "more": false,
+        "warnings": []
+      },
+      "nightly": {
+        "runs": [
+          {
+            "status": "failed",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": null,
+            "duration": "12ms",
+            "opened_by": "script",
+            "notebook": null,
+            "run_id": "01K00000000000000000000177",
+            "rev": null,
+            "steps": null,
+            "writes": null,
+            "error": null,
+            "dry_run": true
+          },
+          {
+            "status": "failed",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "duration": "12ms",
+            "opened_by": "script",
+            "notebook": null,
+            "run_id": "01K00000000000000000000173",
+            "rev": 1,
+            "steps": [
+              {
+                "id": "orders",
+                "op": "lake",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "copy",
+                "op": "write",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "sane",
+                "op": "check",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [
+                  {
+                    "rule": 1,
+                    "type": "not_null",
+                    "level": "error",
+                    "violations": 1
+                  },
+                  {
+                    "rule": 2,
+                    "type": "not_null",
+                    "level": "warn",
+                    "violations": 1
+                  }
+                ],
+                "error": {
+                  "code": "CHECK_FAILED"
+                }
+              }
+            ],
+            "writes": [
+              {
+                "step": "copy",
+                "table": "sales.copy",
+                "version": 0,
+                "rows": 3
+              }
+            ],
+            "error": {
+              "code": "CHECK_FAILED",
+              "message": "step `sane` (check): 1 rule failed: rule 1 (not_null): 1 violation",
+              "hint": "Written before it, and kept: sales.copy version 0. The report's `verdicts` hold each rule's result and some of the rows that break it. Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on."
+            },
+            "dry_run": false
+          }
+        ],
+        "more": false,
+        "warnings": []
+      },
+      "new_one": {
+        "runs": [],
+        "more": false,
+        "warnings": []
+      },
+      "spoilt": {
+        "runs": [],
+        "more": false,
+        "warnings": []
+      },
+      "personal:year": {
+        "runs": [
+          {
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "duration": null,
+            "opened_by": null,
+            "notebook": null,
+            "run_id": "01K00000000000000000000168",
+            "rev": 1,
+            "steps": [
+              {
+                "id": "days",
+                "op": "lake",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "kept",
+                "op": "write",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              }
+            ],
+            "writes": [
+              {
+                "step": "kept",
+                "table": "personal:diary.year",
+                "version": 0,
+                "rows": 3
+              }
+            ],
+            "error": null,
+            "dry_run": false
+          }
+        ],
+        "more": false,
+        "warnings": []
+      }
+    },
+    "diff": {
+      "id": "01K00000000000000000000169",
+      "name": "by_region",
+      "a": 1,
+      "b": 2,
+      "changes": [
+        {
+          "step": null,
+          "what": "vars.since",
+          "before": null,
+          "after": "null"
+        },
+        {
+          "step": "store",
+          "what": "args.mode",
+          "before": null,
+          "after": "overwrite"
+        },
+        {
+          "step": "store",
+          "what": "args.table",
+          "before": "sales.big",
+          "after": "sales.by_region"
+        },
+        {
+          "step": "store",
+          "what": "inputs",
+          "before": "[\"big\"]",
+          "after": "[\"regions\"]"
+        },
+        {
+          "step": "sane",
+          "what": "step",
+          "before": null,
+          "after": "{\"args\":{\"rules\":[{\"column\":\"status\",\"level\":\"warn\",\"type\":\"not_null\"}]},\"inputs\":[\"big\"],\"op\":\"check\"}"
+        },
+        {
+          "step": "regions",
+          "what": "step",
+          "before": null,
+          "after": "{\"args\":{\"query\":\"select region, count(*) as orders\\nfrom sane group by region order by region\"},\"inputs\":[\"sane\"],\"op\":\"sql\"}"
+        }
+      ],
+      "changed": 6,
+      "warnings": []
+    },
+    "sql": {
+      "sql": "select region, count(*) as orders\nfrom sane group by region order by region",
+      "more": 0,
+      "warnings": []
+    },
+    "dry": {
+      "well": {
+        "operation": "pipeline.run",
+        "ended": true,
+        "run_id": "01K00000000000000000000176",
+        "progress": null,
+        "status": "success",
+        "errors": [],
+        "id": "01K00000000000000000000169",
+        "name": "by_region",
+        "rev": 2,
+        "dry_run": true,
+        "failed": null,
+        "steps": [
+          {
+            "id": "orders",
+            "op": "lake",
+            "rows": 2,
+            "columns": [
+              {
+                "name": "id",
+                "type": "BIGINT"
+              },
+              {
+                "name": "status",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              }
+            ],
+            "first_rows": 2,
+            "seconds": 1.5,
+            "findings": [],
+            "error": null
+          },
+          {
+            "id": "big",
+            "op": "filter",
+            "rows": 2,
+            "columns": [
+              {
+                "name": "id",
+                "type": "BIGINT"
+              },
+              {
+                "name": "status",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              }
+            ],
+            "first_rows": 2,
+            "seconds": 1.5,
+            "findings": [],
+            "error": null
+          },
+          {
+            "id": "sane",
+            "op": "check",
+            "rows": 2,
+            "columns": [
+              {
+                "name": "id",
+                "type": "BIGINT"
+              },
+              {
+                "name": "status",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              }
+            ],
+            "first_rows": 2,
+            "seconds": 1.5,
+            "findings": [
+              {
+                "rule": 1,
+                "type": "not_null",
+                "level": "warn",
+                "violations": 1
+              }
+            ],
+            "error": null
+          },
+          {
+            "id": "regions",
+            "op": "sql",
+            "rows": 2,
+            "columns": [
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "orders",
+                "type": "BIGINT"
+              }
+            ],
+            "first_rows": 2,
+            "seconds": 1.5,
+            "findings": [],
+            "error": null
+          },
+          {
+            "id": "store",
+            "op": "write",
+            "rows": 2,
+            "columns": [
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "orders",
+                "type": "BIGINT"
+              }
+            ],
+            "first_rows": 2,
+            "seconds": 1.5,
+            "findings": [],
+            "error": null
+          }
+        ],
+        "writes": [
+          {
+            "step": "store",
+            "table": "sales.by_region",
+            "version": 1,
+            "rows": 2
+          }
+        ],
+        "samples": {
+          "orders": {
+            "columns": [
+              "id",
+              "status",
+              "region"
+            ],
+            "rows": [
+              [
+                "1",
+                "open",
+                "n"
+              ],
+              [
+                "2",
+                null,
+                "s"
+              ]
+            ]
+          },
+          "big": {
+            "columns": [
+              "id",
+              "status",
+              "region"
+            ],
+            "rows": [
+              [
+                "1",
+                "open",
+                "n"
+              ],
+              [
+                "2",
+                null,
+                "s"
+              ]
+            ]
+          },
+          "sane": {
+            "columns": [
+              "id",
+              "status",
+              "region"
+            ],
+            "rows": [
+              [
+                "1",
+                "open",
+                "n"
+              ],
+              [
+                "2",
+                null,
+                "s"
+              ]
+            ]
+          },
+          "regions": {
+            "columns": [
+              "region",
+              "orders"
+            ],
+            "rows": [
+              [
+                "n",
+                "1"
+              ],
+              [
+                "s",
+                "1"
+              ]
+            ]
+          },
+          "store": {
+            "columns": [
+              "region",
+              "orders"
+            ],
+            "rows": [
+              [
+                "n",
+                "1"
+              ],
+              [
+                "s",
+                "1"
+              ]
+            ]
+          }
+        },
+        "verdicts": [
+          {
+            "step": "sane",
+            "place": 1,
+            "type": "not_null",
+            "name": null,
+            "level": "warn",
+            "passed": false,
+            "violations": 1,
+            "detail": null,
+            "sample": {
+              "columns": [
+                "id",
+                "status",
+                "region"
+              ],
+              "rows": [
+                [
+                  "2",
+                  null,
+                  "s"
+                ]
+              ]
+            }
+          }
+        ],
+        "warnings": [
+          {
+            "code": "CHECK_WARNING",
+            "message": "step `sane` (check): a warn-level rule failed: rule 1 (not_null): 1 violation (seen with only the first 2 rows of a source: a real run may differ)",
+            "hint": "It stops no run; the report's `verdicts` hold some of the rows that break it."
+          },
+          {
+            "code": "FIRST_ROWS_ONLY",
+            "message": "this dry run read only the first 2 rows of step `orders` (lake)",
+            "hint": "A count, a total or a contract may come out otherwise in a real run, which reads them all. Give the dry run a higher `rows` to read more."
+          }
+        ]
+      },
+      "failed": {
+        "operation": "pipeline.run",
+        "ended": true,
+        "run_id": "01K00000000000000000000177",
+        "progress": null,
+        "status": "failed",
+        "errors": [
+          {
+            "code": "CHECK_FAILED",
+            "message": "step `sane` (check): 1 rule failed: rule 1 (not_null): 1 violation",
+            "hint": "The report's `verdicts` hold each rule's result and some of the rows that break it. Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on.",
+            "field": null
+          }
+        ],
+        "id": "01K00000000000000000000172",
+        "name": "nightly",
+        "rev": 1,
+        "dry_run": true,
+        "failed": "sane",
+        "steps": [
+          {
+            "id": "orders",
+            "op": "lake",
+            "rows": 3,
+            "columns": [
+              {
+                "name": "id",
+                "type": "BIGINT"
+              },
+              {
+                "name": "status",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              }
+            ],
+            "first_rows": null,
+            "seconds": 1.5,
+            "findings": [],
+            "error": null
+          },
+          {
+            "id": "copy",
+            "op": "write",
+            "rows": 3,
+            "columns": [
+              {
+                "name": "id",
+                "type": "BIGINT"
+              },
+              {
+                "name": "status",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              }
+            ],
+            "first_rows": null,
+            "seconds": 1.5,
+            "findings": [],
+            "error": null
+          },
+          {
+            "id": "sane",
+            "op": "check",
+            "rows": 3,
+            "columns": [
+              {
+                "name": "id",
+                "type": "BIGINT"
+              },
+              {
+                "name": "status",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              }
+            ],
+            "first_rows": null,
+            "seconds": 1.5,
+            "findings": [
+              {
+                "rule": 1,
+                "type": "not_null",
+                "level": "error",
+                "violations": 1
+              },
+              {
+                "rule": 2,
+                "type": "not_null",
+                "level": "warn",
+                "violations": 1
+              }
+            ],
+            "error": {
+              "code": "CHECK_FAILED",
+              "message": "1 rule failed: rule 1 (not_null): 1 violation"
+            }
+          },
+          {
+            "id": "done",
+            "op": "write",
+            "rows": 3,
+            "columns": [
+              {
+                "name": "id",
+                "type": "BIGINT"
+              },
+              {
+                "name": "status",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              }
+            ],
+            "first_rows": null,
+            "seconds": 1.5,
+            "findings": [],
+            "error": null
+          }
+        ],
+        "writes": [
+          {
+            "step": "copy",
+            "table": "sales.copy",
+            "version": 1,
+            "rows": 3
+          },
+          {
+            "step": "done",
+            "table": "sales.done",
+            "version": 0,
+            "rows": 3
+          }
+        ],
+        "samples": {
+          "orders": {
+            "columns": [
+              "id",
+              "status",
+              "region"
+            ],
+            "rows": [
+              [
+                "1",
+                "open",
+                "n"
+              ],
+              [
+                "2",
+                null,
+                "s"
+              ],
+              [
+                "3",
+                "open",
+                "s"
+              ]
+            ]
+          },
+          "copy": {
+            "columns": [
+              "id",
+              "status",
+              "region"
+            ],
+            "rows": [
+              [
+                "1",
+                "open",
+                "n"
+              ],
+              [
+                "2",
+                null,
+                "s"
+              ],
+              [
+                "3",
+                "open",
+                "s"
+              ]
+            ]
+          },
+          "done": {
+            "columns": [
+              "id",
+              "status",
+              "region"
+            ],
+            "rows": [
+              [
+                "1",
+                "open",
+                "n"
+              ],
+              [
+                "2",
+                null,
+                "s"
+              ],
+              [
+                "3",
+                "open",
+                "s"
+              ]
+            ]
+          }
+        },
+        "verdicts": [
+          {
+            "step": "sane",
+            "place": 1,
+            "type": "not_null",
+            "name": null,
+            "level": "error",
+            "passed": false,
+            "violations": 1,
+            "detail": null,
+            "sample": {
+              "columns": [
+                "id",
+                "status",
+                "region"
+              ],
+              "rows": [
+                [
+                  "2",
+                  null,
+                  "s"
+                ]
+              ]
+            }
+          },
+          {
+            "step": "sane",
+            "place": 2,
+            "type": "not_null",
+            "name": null,
+            "level": "warn",
+            "passed": false,
+            "violations": 1,
+            "detail": null,
+            "sample": {
+              "columns": [
+                "id",
+                "status",
+                "region"
+              ],
+              "rows": [
+                [
+                  "2",
+                  null,
+                  "s"
+                ]
+              ]
+            }
+          }
+        ],
+        "warnings": [
+          {
+            "code": "CHECK_WARNING",
+            "message": "step `sane` (check): a warn-level rule failed: rule 2 (not_null): 1 violation",
+            "hint": "It stops no run; the report's `verdicts` hold some of the rows that break it."
+          }
+        ]
+      }
+    },
+    "ran": {
+      "operation": "pipeline.run",
+      "ended": true,
+      "run_id": "01K00000000000000000000178",
+      "progress": null,
+      "status": "success",
+      "errors": [],
+      "id": "01K00000000000000000000169",
+      "name": "by_region",
+      "rev": 2,
+      "dry_run": false,
+      "failed": null,
+      "steps": [
+        {
+          "id": "orders",
+          "op": "lake",
+          "rows": 3,
+          "columns": [
+            {
+              "name": "id",
+              "type": "BIGINT"
+            },
+            {
+              "name": "status",
+              "type": "VARCHAR"
+            },
+            {
+              "name": "region",
+              "type": "VARCHAR"
+            }
+          ],
+          "first_rows": null,
+          "seconds": 1.5,
+          "findings": [],
+          "error": null
+        },
+        {
+          "id": "big",
+          "op": "filter",
+          "rows": 3,
+          "columns": [
+            {
+              "name": "id",
+              "type": "BIGINT"
+            },
+            {
+              "name": "status",
+              "type": "VARCHAR"
+            },
+            {
+              "name": "region",
+              "type": "VARCHAR"
+            }
+          ],
+          "first_rows": null,
+          "seconds": 1.5,
+          "findings": [],
+          "error": null
+        },
+        {
+          "id": "sane",
+          "op": "check",
+          "rows": 3,
+          "columns": [
+            {
+              "name": "id",
+              "type": "BIGINT"
+            },
+            {
+              "name": "status",
+              "type": "VARCHAR"
+            },
+            {
+              "name": "region",
+              "type": "VARCHAR"
+            }
+          ],
+          "first_rows": null,
+          "seconds": 1.5,
+          "findings": [
+            {
+              "rule": 1,
+              "type": "not_null",
+              "level": "warn",
+              "violations": 1
+            }
+          ],
+          "error": null
+        },
+        {
+          "id": "regions",
+          "op": "sql",
+          "rows": 2,
+          "columns": [
+            {
+              "name": "region",
+              "type": "VARCHAR"
+            },
+            {
+              "name": "orders",
+              "type": "BIGINT"
+            }
+          ],
+          "first_rows": null,
+          "seconds": 1.5,
+          "findings": [],
+          "error": null
+        },
+        {
+          "id": "store",
+          "op": "write",
+          "rows": 2,
+          "columns": [
+            {
+              "name": "region",
+              "type": "VARCHAR"
+            },
+            {
+              "name": "orders",
+              "type": "BIGINT"
+            }
+          ],
+          "first_rows": null,
+          "seconds": 1.5,
+          "findings": [],
+          "error": null
+        }
+      ],
+      "writes": [
+        {
+          "step": "store",
+          "table": "sales.by_region",
+          "version": 1,
+          "rows": 2
+        }
+      ],
+      "samples": {},
+      "verdicts": [
+        {
+          "step": "sane",
+          "place": 1,
+          "type": "not_null",
+          "name": null,
+          "level": "warn",
+          "passed": false,
+          "violations": 1,
+          "detail": null,
+          "sample": {
+            "columns": [
+              "id",
+              "status",
+              "region"
+            ],
+            "rows": [
+              [
+                "2",
+                null,
+                "s"
+              ]
+            ]
+          }
+        }
+      ],
+      "warnings": [
+        {
+          "code": "CHECK_WARNING",
+          "message": "step `sane` (check): a warn-level rule failed: rule 1 (not_null): 1 violation",
+          "hint": "It stops no run; the report's `verdicts` hold some of the rows that break it."
+        }
+      ]
+    },
+    "refused": {
+      "operation": "pipeline.run",
+      "ended": true,
+      "run_id": "01K00000000000000000000179",
+      "progress": null,
+      "status": "failed",
+      "errors": [
+        {
+          "code": "VARIABLE_NOT_GIVEN",
+          "message": "the variable `since` has no value in the document, and the run gives none",
+          "hint": "Give it a value: --var since=VALUE, or p.run(since=...). A comparison with null is never true, so a run without one could keep no rows; --var NAME=null says that null is meant.",
+          "field": null
+        }
+      ],
+      "id": null,
+      "name": null,
+      "rev": null,
+      "dry_run": null,
+      "failed": null,
+      "steps": null,
+      "writes": null,
+      "samples": {},
+      "verdicts": [],
+      "warnings": []
+    },
+    "forgotten": {
+      "error": {
+        "code": "STARTED_NOT_FOUND",
+        "message": "the console no longer holds that call's answer",
+        "hint": "Its run is in Runs and jobs."
+      }
     }
   }
 }

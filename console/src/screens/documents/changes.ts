@@ -2,7 +2,7 @@
 // with a notice. What takes one back is another operation of `docs` (`docs.restore` after
 // `docs.delete`).
 import { type Failure, inLevel, post } from '../../api'
-import { useOneAtATime } from '../../changes'
+import { useInTurn, useOneAtATime } from '../../changes'
 import { attempt, changed, tell } from '../../notices'
 
 /** An operation of `docs` on one of them, by the end of its address, and what it is given. */
@@ -28,12 +28,14 @@ type Within = <T>(make: () => Promise<T>) => Promise<T>
  * library files, in place of documents. */
 export function useDocumentChanges(level: () => string, then: () => Promise<unknown>, rewriting: Within = (make) => make(), of: 'documents' | 'library' = 'documents') {
   const { alone, making } = useOneAtATime()
-  /** Do one of `id`; `said` tells what was done, from its answer. True when it was done. */
-  const change = async <T>(id: string, [what, given]: Step, said: (answer: T) => Told, { first, rewrites, refused }: How = {}): Promise<boolean> => {
+  const queued = useInTurn()
+  /** Do one of `id`, after the one that is being made; `said` tells what was done, from its answer.
+   * True when it was done. */
+  function inTurn<T>(id: string, [what, given]: Step, said: (answer: T) => Told, { first, rewrites, refused }: How = {}): Promise<boolean> {
     const there = level() // where it was made, wherever the reader is by the time of an undo
     const one = ([path, body]: Step) => post<T>(inLevel(there, of, id, path), body)
     const within: Within = rewrites ? rewriting : (make) => make()
-    return await alone(() => within(async () => {
+    return queued(() => within(async () => {
       let answer: T | undefined
       const done = await attempt(async () => {
         await first?.()
@@ -46,7 +48,9 @@ export function useDocumentChanges(level: () => string, then: () => Promise<unkn
       }
       await then()
       return done
-    })) ?? false
+    }))
   }
-  return { change, making }
+  /** The same, but a press while one is made is none (`making` says why). */
+  const change = async <T>(...asked: Parameters<typeof inTurn<T>>): Promise<boolean> => await alone(() => inTurn<T>(...asked)) ?? false
+  return { change, inTurn, making }
 }

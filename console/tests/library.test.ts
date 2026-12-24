@@ -1,7 +1,6 @@
 // Screen 12, Library: a level's files, the form that adds them, and the page of one file.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { notice } from '../src/notices'
-import '../src/screens/library/pages' // loaded before the page asks for it
 import { queueOf } from '../src/screens/library/copying'
 import type { LibraryFile, Line, Offered, Planned } from '../src/screens/library/shapes'
 import { REAL } from './answers'
@@ -901,6 +900,33 @@ describe('the page of a file', () => {
     expect(notice.value?.text).toBe('The source of “Number <b>types</b>” is “By mail” now (docs.library_set_source).')
     expect(field().value).toBe('By mail')
     expect(asksToStay()).toBe(false)
+  })
+
+  const field = (page: Awaited<ReturnType<typeof view>>, label: string) => page.all<HTMLInputElement>(`input[aria-label="${label}"]`)[0] as HTMLInputElement
+  it('keeps a source that is typed while it gets another title', async () => {
+    let renamed = (): void => undefined
+    const page = await view(PDF, { [post(PDF, 'rename')]: () => new Promise((done) => { renamed = () => done(said.renamed) }), [post(PDF, 'source')]: said.sourced })
+    await page.press('Alt+R')
+    await page.fill('Title', 'Types')
+    await page.press('Enter', field(page, 'Title'))
+    await page.fill('Source', 'By mail')
+    field(page, 'Source').blur()
+    await settled()
+    expect(bodies(page, '/source')).toEqual([])
+    renamed()
+    await settled()
+    expect(bodies(page, '/source')).toEqual([{ source: 'By mail' }])
+  })
+  it('leaves a source that was refused in its field, and says why', async () => {
+    const page = await view(PDF, { [post(PDF, 'source')]: () => refused(400, 'SECRET_IN_TEXT', 'the source holds a password', 'Leave it out.') })
+    await page.fill('Source', 'https://me:word@example.com')
+    field(page, 'Source').blur()
+    await settled()
+    expect(notice.value).toMatchObject({ failed: true, text: 'the source holds a password' })
+    expect(field(page, 'Source').value).toBe('https://me:word@example.com')
+    expect(asksToStay()).toBe(true)
+    await page.press('Escape', field(page, 'Source'))
+    expect([field(page, 'Source').value, asksToStay()]).toEqual([PDF.source, false])
   })
 
   it('keeps a source that was typed when the page is left', async () => {

@@ -136,7 +136,7 @@ class RunRow:
 
 @dataclass(frozen=True, kw_only=True)
 class LastRun:
-    """A pipeline's newest run, as a listing says it."""
+    """One of a pipeline's newest runs, as a listing says it."""
 
     run_id: str
     status: str
@@ -316,14 +316,20 @@ class PipelineCatalog(Catalog):
             row=RunRow.read,
         )
 
-    def every_last_run(self) -> dict[str, LastRun]:
-        """Each pipeline's newest run, by the pipeline's id; none for one that never ran."""
+    def every_recent_run(self, limit: int) -> dict[str, list[LastRun]]:
+        """Each pipeline's newest runs, by the pipeline's id, the newest first and up to `limit` of
+        each; none for one that never ran."""
         rows = self.query(
             "SELECT p.id, r.run_id, r.status, r.started_at, r.finished_at FROM pipelines p"
-            " JOIN runs r ON r.run_id = (SELECT run_id FROM runs WHERE pipeline_id = p.id"
-            " ORDER BY started_at DESC, run_id DESC LIMIT 1)"
+            " JOIN runs r ON r.run_id IN (SELECT run_id FROM runs WHERE pipeline_id = p.id"
+            " ORDER BY started_at DESC, run_id DESC LIMIT ?)"
+            " ORDER BY r.started_at DESC, r.run_id DESC",
+            (limit,),
         )
-        return {row.pop("id"): LastRun(**row) for row in rows}
+        found: dict[str, list[LastRun]] = {}
+        for row in rows:
+            found.setdefault(row.pop("id"), []).append(LastRun(**row))
+        return found
 
 
 def _json(value: Any) -> str:

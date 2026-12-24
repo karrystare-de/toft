@@ -33,6 +33,9 @@ export interface Task extends Known {
   /** The title of the task it is part of. */
   part_of: string | null
   parent_id: string | null
+  /** The names of the initiatives it belongs to, and their ids. */
+  initiatives: string[]
+  initiative_ids: string[]
   tags: string[]
   closed_at: string | null
   level: string
@@ -87,6 +90,10 @@ export const titleOf = ({ id, title }: { id: string; title: string }): string =>
   visible(isPersonals({ id }) ? title.replace(/^personal:/, '') : title)
 export const partOf = ({ parent_id, part_of }: Pick<Task, 'parent_id' | 'part_of'>): string =>
   (part_of ? `part of ${titleOf({ id: parent_id ?? '', title: part_of })}` : '')
+/** The initiatives it belongs to, by id, each with its name. */
+export const initiativesOf = ({ initiatives, initiative_ids: ids }: Pick<Task, 'initiatives' | 'initiative_ids'>): [string, string][] =>
+  ids.map((id, at) => [id, titleOf({ id, title: initiatives[at] ?? '' })])
+export const inInitiatives = (task: Task): string => initiativesOf(task).map(([, name]) => name).join(', ')
 /** Why nothing of it can be changed at `level`; null while it can. */
 export function fixedAt(level: string, task: { id: string; read_only: boolean; archived?: boolean }): string | null {
   const name = visible(labelOf(level))

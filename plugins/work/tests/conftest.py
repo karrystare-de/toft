@@ -8,7 +8,7 @@ import json
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,7 +20,7 @@ import toft_work
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.tenant import toft_home
 from toft.session import Session
-from toft.testing import TenantCli, inline_session, tenant_cli
+from toft.testing import TenantCli, inline_commands, inline_session, run_cli, tenant_cli
 
 OSLO = timezone(timedelta(hours=1))
 
@@ -67,6 +67,18 @@ def cli(capsys, monkeypatch) -> TenantCli:
     return tenant_cli(capsys, monkeypatch, toft_work.MODULE)
 
 
+@pytest.fixture
+def typed(capsys, monkeypatch) -> Callable[..., None]:
+    """`typed(*argv)`: a command as a person types it after `toft`, which succeeds."""
+    inline_commands(monkeypatch, toft_work.MODULE)
+
+    def type_(*argv: str) -> None:
+        code, out, err = run_cli(argv, capsys, monkeypatch)
+        assert code == 0, out + err
+
+    return type_
+
+
 def ok(result: ExecutionResult) -> dict[str, Any]:
     """The report of a call that passed."""
     assert result.status is Status.SUCCESS, result.errors
@@ -84,6 +96,38 @@ def refused(result: ExecutionResult, code: str) -> Issue:
 def new(s: Session, title: str, **given: Any) -> str:
     """The id of a new task."""
     return ok(s.dispatch("work.create", title=title, **given))["id"]
+
+
+GOAL = "Every invoice comes from the new system"
+
+
+def start(s: Session, name: str, **given: Any) -> str:
+    """The id of a new initiative."""
+    return ok(s.dispatch("work.initiative_create", name=name, **{"goal": GOAL, **given}))["id"]
+
+
+def initiative(s: Session, ref: str) -> dict[str, Any]:
+    return ok(s.dispatch("work.initiative_show", initiative=ref))
+
+
+def initiatives(s: Session, **params: Any) -> list[dict[str, Any]]:
+    return ok(s.dispatch("work.initiatives", **params))["initiatives"]
+
+
+def link(s: Session, ref: str, *things: str, **params: Any) -> dict[str, Any]:
+    return ok(s.dispatch("work.initiative_link", initiative=ref, things=list(things), **params))
+
+
+def unlink(s: Session, ref: str, *things: str, **params: Any) -> dict[str, Any]:
+    return ok(s.dispatch("work.initiative_unlink", initiative=ref, things=list(things), **params))
+
+
+def set_status(s: Session, ref: str, status: str) -> Any:
+    return s.dispatch("work.initiative_set_status", status=status, initiative=ref)
+
+
+def artifact(s: Session, operation: str, **params: Any) -> dict[str, Any]:
+    return ok(s.dispatch(f"artifacts.{operation}", **params))
 
 
 def show(s: Session, task: str) -> dict[str, Any]:

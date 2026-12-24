@@ -12,7 +12,7 @@ from typing import Literal
 
 from toft.core.params import Params
 from toft_pipeline._common import bad_args
-from toft_pipeline.ops import Call, Columns, Op, OpKind, register
+from toft_pipeline.ops import LAKE_READ, Call, Columns, Op, OpKind, register
 from toft_pipeline.steps.shared import finds, hint_of
 
 
@@ -74,7 +74,7 @@ register(
         LakeArgs,
         min_inputs=0,
         max_inputs=0,
-        call=lambda args: Call("dataset.fetch_all", {"table": args.table}),
+        call=lambda args: Call(LAKE_READ, {"table": args.table}),
     )
 )
 register(

@@ -53,6 +53,14 @@ export const look = EditorView.theme({
   '.cm-shows + :is(.cm-widgetBuffer, br)': { display: 'none' },
   '.cm-shows a': { color: 'var(--accent-dark)' },
   '.cm-dropCursor': { borderLeft: '2px solid var(--accent)' },
+  // no margin at its edges: CodeMirror measures a line without it, and a click would land beside its place
+  '.cm-diagram': { padding: '4px 10px 0 0' },
+  '.cm-diagram > div': { padding: '8px 10px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--soft)', overflowX: 'auto' },
+  // a drawing has the colours that Mermaid gave it, so it has a light ground of its own to stand on:
+  // in a dark look, and where the computer sets the colours (forced colours), it would not be seen
+  '.cm-diagram img': { display: 'block', maxWidth: '100%', height: 'auto', backgroundColor: '#fafaf8', forcedColorAdjust: 'none' },
+  '.cm-diagram .is-old': { opacity: '.45' },
+  '.cm-diagram p': { margin: '0', fontSize: '12.5px', color: 'var(--ink-2)', overflowWrap: 'anywhere' },
   '.cm-panels': { backgroundColor: 'var(--soft)', color: 'var(--ink)', borderColor: 'var(--line)' },
   '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--line)' },
   '.cm-search': { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 8px', padding: '8px 34px 8px 12px !important', fontSize: '12.5px' },

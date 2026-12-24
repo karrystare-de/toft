@@ -12,7 +12,7 @@ import TagsRow from '../artifacts/TagsRow.vue'
 import { useLeft } from './acts'
 import { dayAt, type LibraryFile } from './shapes'
 
-const props = defineProps<{ level: string; file: LibraryFile; fixed: string | null; picture: string | null; change: Change; keep: (source: string) => Promise<unknown> }>()
+const props = defineProps<{ level: string; file: LibraryFile; fixed: string | null; picture: string | null; change: Change; keep: (source: string) => Promise<boolean> }>()
 const { text, dirty, leave, drop } = useLeft(() => props.file.source ?? '', (source) => props.keep(source))
 const box = useTemplateRef('box')
 useKey(() => (props.fixed ? undefined : 'Alt+O'), () => { box.value?.focus(); box.value?.select() })

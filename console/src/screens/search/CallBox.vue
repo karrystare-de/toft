@@ -38,6 +38,8 @@ const props = defineProps<{
   act?: string
   /** What is filled in is what the slot is about: it does not show, and can't be changed. */
   fixed?: boolean
+  /** What is filled in is what there is: only what is changed goes with the call. */
+  edits?: boolean
   /** What was done, in words, made of the call's report; and what takes it back, when the page knows
    * better than the report. */
   said?: (report: Record<string, unknown>) => string
@@ -124,7 +126,7 @@ function undoOf({ operation, report }: Started, level: string): (() => Promise<u
     <div v-if="waits" class="row ends"><KeyButton keys="Escape" @press="emit('done')">Cancel</KeyButton></div>
     <div v-else ref="box">
       <RunForm
-        :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :sent="sent" :undone="undone" :shown="shown" :act="act" :fixed="fixed" :keeps="keeps" in-box :waits="going"
+        :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :sent="sent" :undone="undone" :shown="shown" :act="act" :fixed="fixed" :edits="edits" :keeps="keeps" in-box :waits="going"
         @started="started" @cancel="emit('done')"
       />
     </div>

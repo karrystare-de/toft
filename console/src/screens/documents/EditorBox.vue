@@ -44,7 +44,7 @@ onMounted(async () => {
     editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
       place: place.value ?? undefined, typed() { props.keeper.typed(); leftOut.value = editor?.leftOut() ?? null },
-      follow: (target) => emit('follow', target),
+      untaken: props.keeper.missed, follow: (target) => emit('follow', target),
       sees: (links) => { sight.value = links },
       takes: (brought, spot, how) => { given.value = [...given.value, { ...brought, spot, how }] },
     })

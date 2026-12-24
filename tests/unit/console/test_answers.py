@@ -59,7 +59,11 @@ SAME = {
     "updated_at": "2026-12-22T14:00:00.000+00:00",
     "closed_at": "2026-12-22T14:00:00.000+00:00",
     "saved_at": "2026-12-22T14:00:00.000+00:00",
+    "baseline_saved_at": "2026-12-22T14:00:00.000+00:00",
+    "baseline_at": "2026-12-22T14:00:00.000+00:00",
+    "ticked_at": "2026-12-22T14:00:00.000+00:00",
     "last_run_at": "2026-12-22T14:00:00.000+00:00",
+    "moved_at": "2026-12-22T14:00:00.000+00:00",
     "made_at": "2026-12-22T14:00:00.000+00:00",
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "changed_at": "2026-12-22T14:00:00.000+00:00",
@@ -72,6 +76,7 @@ SAME = {
     "oldest": "2026-12-22T14:00:00.000+00:00",
     "discard_failed": "2026-12-22T14:00:00.000+00:00",
     "dir": "/home/me/.toft-backups",
+    "seconds": 1.5,
 }  # fmt: skip
 ON_WINDOWS = str.maketrans("<>=", "()-")  # which allows no such name
 DOCTORED = "storage.doctor"
@@ -391,6 +396,56 @@ def documents(browser: Browser) -> dict[str, Any]:
     writing = {"base": naming["edit"], "writer": "w", "number": 1}
     drafted = post(f"{naming['id']}/draft", text=f"See {link}. More.", **writing)
     return {**said, "renamed": renamed, "reworded": drafted}
+
+
+def designs_of(browser: Browser) -> dict[str, Any]:
+    """What is said of designs: one of two versions since its baseline, with ticks and a line of its
+    own, that came from an idea and that a project implements; one without; and personal's."""
+    at = "/api/levels/acme/designs"
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"/api/levels/acme/{path}", body).json()
+
+    with Session("personal", opened_by="script") as mine:
+        theirs = mine.dispatch("docs.new", title="Watermarks", template="system").report["id"]
+        mine.dispatch("docs.design_tick", doc=theirs, line=1).raise_for_error()
+    idea = post("documents/new", title="Read less", kind="idea", text="Reload <b>less</b>.\n")
+    asked = {"template": "data pipeline", "derived_from": idea["id"]}
+    made = post("documents/new", title="Orders <b>extract</b>", **asked)
+    doc = made["id"]
+    on = f"designs/{doc}"
+    text = browser.get(f"/api/levels/acme/documents/{doc}").json()["text"]
+    post(f"documents/{doc}/save", text=f"{text}\nOne\n", name="agreed <with> the DBA")
+    marked = post(f"{on}/baseline", to_version=2)
+    post(f"documents/{doc}/save", text=f"{text}\nTwo\n")
+    post(f"documents/{doc}/fields", fields={"stage": "designed"})
+    ticked = post(f"{on}/tick", line=1)
+    said = {
+        "made": made,
+        "marked": marked,
+        "ticked": ticked,
+        "again": post(f"{on}/tick", line=1),
+        "added": post(f"{on}/lines/add", text="The <b>DBA</b> read it"),
+        "secret": post(f"{on}/lines/add", text="password=Hunter2-Zx91!"),
+        "no_line": post(f"{on}/tick", line=999),
+        "taken": post("documents/new", title="Orders <b>extract</b>", template="system"),
+        "personals": post(f"designs/personal%3A{theirs}/tick", line=2),
+    }
+    post("documents/new", title="Lake layout", template="data model")
+    with Session("acme", opened_by="script") as s:
+        s.dispatch("storage.create", scope="orders-lake", kind="project").raise_for_error()
+        project = {"source": "orders-lake", "source_type": "project"}
+        s.dispatch("artifacts.link", **project, type="implements", target=doc).raise_for_error()
+    return {
+        **said,
+        "templates": browser.get(f"{at}/templates").json(),
+        "list": browser.get(at).json(),
+        "initiatives": browser.get("/api/levels/acme/initiatives/names").json(),
+        "counts": browser.get(f"{at}/counts").json(),
+        "design": browser.get(f"{at}/{doc}").json(),
+        "document": browser.get(f"/api/levels/acme/documents/{doc}").json(),
+        "of_personal": browser.get(f"{at}/personal%3A{theirs}").json(),
+    }
 
 
 def library_of(browser: Browser, folder: Path) -> dict[str, Any]:
@@ -739,6 +794,157 @@ def tasks_of(browser: Browser) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def initiatives_of(browser: Browser) -> dict[str, Any]:
+    """What is said of initiatives: one with a task, a document, a project, a query and a run, one
+    that is paused, one that is archived and one of personal's, and each change of one."""
+    at = "/api/levels/acme"
+
+    def get(path: str) -> Any:
+        return browser.get(f"{at}/{path}").json()
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"{at}/{path}", body).json()
+
+    with Session("personal", opened_by="script") as mine:
+        ours = mine.dispatch(
+            "work.initiative_create",
+            name="Learn Rust",
+            goal="Read one book of it.",
+            start="2026-12-01",
+        ).report["id"]
+    with Session("acme", opened_by="script") as s:
+
+        def made(name: str, goal: str, **more: Any) -> str:
+            more = {"start": "2026-12-01", "name": name, "goal": goal, **more}
+            return s.dispatch("work.initiative_create", **more).report["id"]
+
+        moving = made("Move <b>billing</b>", "Every invoice comes from ORA7.")
+        audit = made("Audit", "The auditors find what they ask for.", end="2031-03-31")
+        put_off = made("New warehouse", "Its racks are counted by scanners.")
+        paused = s.dispatch("work.initiative_set_status", initiative=audit, status="paused")
+        gone = s.dispatch("artifacts.set_status", id=put_off, status="archived")
+        for each in (paused, gone):
+            each.raise_for_error()
+        design = s.dispatch("docs.new", title="Billing on ORA7", kind="design").report["id"]
+        query = s.dispatch("query.save", name="invoices", sql="SELECT 1", engine="sqlite")
+        things = [design, query.report["id"], f"run:{query.run_id}"]
+        s.dispatch("work.initiative_link", initiative=moving, things=things).raise_for_error()
+    task = post("tasks/create", title="Copy the invoices", due="2031-01-06", initiative=moving)
+    waits = post("tasks/create", title="Ask for the keys", initiative=moving)["id"]
+    post("tasks/status", status="waiting", tasks=[waits], waiting_for="Ana")
+    done = post("tasks/create", title="Count them", initiative=moving)["id"]
+    post("tasks/status", status="done", tasks=[done])
+    return {
+        "found": get("initiatives"),
+        "with_archived": get("initiatives?archived=true"),
+        "counts": get("initiatives/counts"),
+        "page": {name: get(f"initiatives/{one}") for name, one in (
+            ("moving", moving), ("paused", audit), ("archived", put_off),
+            ("personal", f"personal:{ours}"),
+        )},
+        "form": {what: get(f"commands/work.initiative_{what}") for what in ("create", "update")},
+        "of_a_task": get(f"initiatives/of/{task['id']}"),
+        "ended": post(f"initiatives/{moving}/status", status="done"),
+        "linked": post(f"initiatives/{audit}/link", things=[task["id"]], instead=True),
+        "unlinked": post(f"initiatives/{audit}/unlink", things=[task["id"]]),
+        "refused": post(f"initiatives/{moving}/link", things=[audit]),
+    }  # fmt: skip
+
+
+def pipelines_of() -> dict[str, Any]:
+    """What is said of pipelines: one whose last run a check stopped after a write, one that went
+    well with a warning, one that never ran, one that can't be read, and personal's; in a tenant of
+    its own, whose runs are made in this process."""
+    at = "/api/levels/quarry/pipelines"
+
+    def session(level: str, environment: str | None = None) -> Session:
+        return inline_session(level, environment=environment)
+
+    def step(id_: str, op: str, inputs: list[str], **args: Any) -> dict[str, Any]:
+        return {"id": id_, "op": op, "inputs": inputs, "args": args}
+
+    def save(s: Session, name: str, *steps: dict[str, Any], **more: Any) -> None:
+        document = {"schema_version": 1, "name": name, "vars": {}, "steps": [*steps], **more}
+        s.dispatch("pipeline.save", document=document).raise_for_error()
+
+    rows = pa.table({"id": [1, 2, 3], "status": ["open", None, "open"], "region": ["n", "s", "s"]})
+    orders = step("orders", "lake", [], table="sales.orders")
+    late = {"type": "not_null", "column": "status", "level": "warn"}
+    with session("personal") as mine:
+        mine.dispatch("storage.create", scope="diary", kind="lake").raise_for_error()
+        mine.dispatch("dataset.write", rows, table="diary.days").raise_for_error()
+        save(mine, "year", step("days", "lake", [], table="diary.days"),
+             step("kept", "write", ["days"], table="diary.year"))  # fmt: skip
+        mine.dispatch("pipeline.run", name="year").raise_for_error()
+    with session("quarry") as s:
+        s.dispatch("storage.create", scope="sales", kind="lake").raise_for_error()
+        s.dispatch("dataset.write", rows, table="sales.orders").raise_for_error()
+        kept = step("big", "filter", ["orders"], expr="id >= :low")
+        told = {"description": "The web shop's <b>orders</b>, by region.", "vars": {"low": 1}}
+        save(
+            s, "by_region", orders, kept, step("store", "write", ["big"], table="sales.big"), **told
+        )
+        s.dispatch("pipeline.run", name="by_region").raise_for_error()
+        count = "select region, count(*) as orders\nfrom big group by region order by region"
+        save(
+            s, "by_region", orders, kept, step("sane", "check", ["big"], rules=[late]),
+            step("regions", "sql", ["sane"], query=count.replace("big", "sane")),
+            step("store", "write", ["regions"], table="sales.by_region", mode="overwrite"),
+            **told | {"vars": {"low": 1, "since": None}},
+        )  # fmt: skip
+        s.dispatch("pipeline.run", name="by_region", vars={"since": "2026-12-01"})
+        save(s, "nightly", orders, step("copy", "write", ["orders"], table="sales.copy"),
+             step("sane", "check", ["orders"], rules=[{**late, "level": "error"}, late]),
+             step("done", "write", ["sane"], table="sales.done"))  # fmt: skip
+        assert not s.dispatch("pipeline.run", name="nightly").ok
+        save(s, "new_one", orders, step("store", "write", ["orders"], table="sales.new"))
+        save(s, "spoilt", orders, step("store", "write", ["orders"], table="sales.new2"))
+    catalog = TenantContext.at(toft_home(), "quarry").catalog_path("pipeline")
+    with closing(sqlite3.connect(catalog)) as con, con:  # as a newer toft would have saved it
+        [text] = con.execute("SELECT document FROM revisions WHERE document LIKE '%sales.new2%'")
+        newer = text[0].replace('"write"', '"teleport"')
+        sha256 = hashlib.sha256(newer.encode()).hexdigest()
+        con.execute(
+            "UPDATE revisions SET document = ?, sha256 = ?, ops = ? WHERE document = ?",
+            (newer, sha256, "lake teleport", text[0]),
+        )
+    with over_own_sessions(session, open_in=session) as browser:
+
+        def get(path: str = "") -> Any:
+            return browser.get(f"{at}{path}").json()
+
+        def ran(name: str, **params: Any) -> Any:
+            """How a run that the page started went."""
+            body = {"params": {"name": name, **params}, "once": new_id()}
+            start = "/api/levels/quarry/commands/pipeline.run/start"
+            begun = browser.post(start, body).json()["started"]
+            return until(lambda: now if (now := get(f"/answer/{begun}"))["ended"] else None)
+
+        dry = {
+            "well": ran("by_region", dry_run=True, rows="2", vars=["since=2026-12-01"]),
+            "failed": ran("nightly", dry_run=True),
+        }
+        names = ("by_region", "nightly", "new_one", "spoilt", "personal:year")
+        steps = {one["id"]: one for one in get("/pipeline/by_region")["steps"]}
+        sha256 = steps["regions"]["sql_sha256"]
+        return {
+            "list": get(),
+            "count": get("/count"),
+            "one": {name: get(f"/pipeline/{name}") for name in names},
+            "earlier": get("/pipeline/by_region?rev=1"),
+            "gone": get("/pipeline/by_regio"),
+            "no_rev": get("/pipeline/by_region?rev=9"),
+            "revisions": get("/pipeline/by_region/revisions"),
+            "runs": {name: get(f"/pipeline/{name}/runs") for name in names},
+            "diff": get("/pipeline/by_region/diff?a=1&b=2"),
+            "sql": get(f"/pipeline/by_region/sql?rev=2&step=regions&sha256={sha256}"),
+            "dry": dry,
+            "ran": ran("by_region", vars=["since=2026-12-01"]),
+            "refused": ran("by_region"),
+            "forgotten": get(f"/answer/{new_id()}"),
+        }
+
+
 def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """What is said of the daily logs: on Friday 11 December 2026 the first one is made, on Monday
     the next, and lines of the first are carried over into it."""
@@ -846,11 +1052,14 @@ def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
                 "queries": queries_of(tmp_path),
                 "lakes": lakes_of(),
                 "tasks": tasks_of(browser),
+                "initiatives": initiatives_of(browser),
                 "daily": daily_of(browser, monkeypatch),
                 "due": get("levels/acme/daily/due"),
                 **tenants_of(browser),
                 "promote": promotes(browser),
+                "designs": designs_of(browser),
                 "library": library_of(browser, tmp_path / "files"),
+                "pipelines": pipelines_of(),  # the last, so the other ids stay as they were
             }
         )
 

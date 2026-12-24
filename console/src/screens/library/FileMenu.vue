@@ -3,6 +3,7 @@
 import { nextTick, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
+import OwnKeys from '../../components/OwnKeys.vue'
 import { useKey } from '../../keys'
 import { pageIn } from '../../levels'
 import type { LibraryFile } from './shapes'
@@ -29,12 +30,14 @@ defineExpose({ focus: () => button.value?.focus() })
 <template>
   <div class="menu-place">
     <KeyButton ref="button" keys="Alt+M" :aria-expanded="open" @press="toggle">More</KeyButton>
-    <div v-if="open" ref="menu" class="menu of-file" role="group" aria-label="More actions">
-      <KeyButton keys="Alt+K" @press="pick(() => emit('link'))">Copy the link to this page</KeyButton>
-      <RouterLink :to="pageIn(level, 'artifacts', file.id)">Its artifact page: what touched it, supersede</RouterLink>
-      <hr>
-      <KeyButton keys="E" :unavailable="fixed ?? making ?? (file.status === 'superseded' ? 'It is superseded: its artifact page takes that back' : null)" @press="pick(() => emit('archive'))">{{ file.status === 'archived' ? 'Unarchive' : 'Archive' }}</KeyButton>
-      <KeyButton keys="Alt+X" look="danger" :unavailable="fixed ?? making" @press="pick(() => emit('trash'))">Move to the trash</KeyButton>
-    </div>
+    <OwnKeys v-if="open">
+      <div ref="menu" class="menu of-file" role="group" aria-label="More actions">
+        <KeyButton keys="Alt+K" @press="pick(() => emit('link'))">Copy the link to this page</KeyButton>
+        <RouterLink :to="pageIn(level, 'artifacts', file.id)">Its artifact page: what touched it, supersede</RouterLink>
+        <hr>
+        <KeyButton keys="E" :unavailable="fixed ?? making ?? (file.status === 'superseded' ? 'It is superseded: its artifact page takes that back' : null)" @press="pick(() => emit('archive'))">{{ file.status === 'archived' ? 'Unarchive' : 'Archive' }}</KeyButton>
+        <KeyButton keys="Alt+X" look="danger" :unavailable="fixed ?? making" @press="pick(() => emit('trash'))">Move to the trash</KeyButton>
+      </div>
+    </OwnKeys>
   </div>
 </template>

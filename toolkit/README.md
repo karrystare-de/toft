@@ -110,6 +110,8 @@ toft-kit version), which `<kit>.py --version` prints.
   `~/.cache/toft-kit` (`%LOCALAPPDATA%\toft-kit\cache` on Windows, or `TOFT_KIT_CACHE`). The
   uv download is checked against a SHA-256 pinned in `kit`, and each wheel against the hash in
   its resolved requirements.
+  Python goes into that cache only: a build adds no `python3.12` to your own bin folder and
+  no entry to the Windows registry.
 - Every kit runs on Python 3.12 only (`requires-python = ">=3.12,<3.13"`), and each dependency
   is capped below its next major release, so a new major cannot break a bundle.
 - `run.sh` and `run.cmd` work from any folder, a path with spaces, and a read-only folder (a

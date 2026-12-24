@@ -35,6 +35,7 @@ from toft.tenants.notebooks import without_outputs
 from toft.tenants.rewritten import Place
 
 ABOUT = "about"  # the part with a thing's tags and what it is for
+CHECKLIST = "checklist"  # a design's part with the lines that were added to its review checklist
 PYPROJECT = "pyproject.toml"
 FILES = "file names"  # a project's part with the path of each file, one a line
 OWN_PARTS = frozenset({ABOUT, FILES})
@@ -147,6 +148,13 @@ class Document(Kind):
             usual = next((k["fields"] for k in kinds if k["name"] == shown["kind"]), [])
             usual = {one["name"]: one["default"] for one in usual}
             fields = {k: v for k, v in shown["fields"].items() if usual.get(k) != v}
+        held: dict[str, Any] = {"fields": fields}
+        parts = {}
+        if shown["kind"] == "design":
+            design = _design(context, line["id"])
+            held |= {"template": design.template, "checklist": design.templates}
+            parts = {CHECKLIST: Part(design.own)} if design.own else {}
+            notes += design.notes
         own = unlinked(shown["text"])
         if own.links:
             notes.append(
@@ -163,8 +171,8 @@ class Document(Kind):
             type=self.type,
             kind=shown["kind"],
             name=line["name"],
-            parts={"text": Part(own.text), **_about_part(line)},
-            held={"fields": fields},
+            parts={"text": Part(own.text), **parts, **_about_part(line)},
+            held=held,
             notes=tuple(notes),
         )
 
@@ -177,6 +185,9 @@ class Document(Kind):
             "tags": tags or None,
             "description": said,
         }
+        if "template" in thing.held:
+            lines = thing.held["checklist"] + texts.get(CHECKLIST, "")
+            new |= {"template": thing.held["template"], "checklist": lines}
         made, fields = Call(operation=self.makes, params=new), thing.held["fields"]
         if not fields:
             return [made]
@@ -379,6 +390,52 @@ def linked_note(context: HandlerContext, id_: str) -> str | None:
         for type_, n in sorted(Counter(type_ for type_, _ in others).items())
     )
     return f"It is linked with {said}. No link is copied, and nothing linked comes along by itself."
+
+
+# -- a design's review checklist -----------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Design:
+    """What a design has beside its text, for a copy: its template, that one's lines with their
+    ticks, and every other line, both as `docs.new` takes a checklist."""
+
+    template: str
+    templates: str
+    own: str
+    notes: tuple[str, ...]
+
+
+def _design(context: HandlerContext, id_: str) -> _Design:
+    shown = context.read("docs.design_show", doc=id_).report
+    templates = context.read("docs.templates").report["templates"]
+    template = next(one for one in templates if one["name"] == shown["template"])
+    # toft wrote these lines. Any other goes into a part, to be scanned: also one of a template
+    # as an older toft had it
+    known = {(one["topic"], one["text"]) for one in template["checklist"]}
+    its = [one for one in shown["checklist"] if (one["topic"], one["text"]) in known]
+    others = [one for one in shown["checklist"] if (one["topic"], one["text"]) not in known]
+    baseline = (
+        f"Its template, its ticks and its own checklist lines come along. Its baseline, version "
+        f"{shown['baseline']}, stays: only the last version of a document is copied.",
+    )
+    return _Design(
+        template=template["name"],
+        templates=_task_list(its),
+        own=_task_list(others),
+        notes=baseline if shown["baseline"] is not None else (),
+    )
+
+
+def _task_list(lines: Iterable[Mapping[str, Any]]) -> str:
+    """Lines of a checklist as a task list, those of a topic under its heading."""
+    out, topic = [], None
+    for one in lines:
+        if one["topic"] != topic:
+            topic = one["topic"]
+            out.append(f"## {topic}\n")
+        out.append(f"- [{'x' if one['ticked_at'] else ' '}] {one['text']}\n")
+    return "".join(out)
 
 
 # -- tags, and what a thing is for ---------------------------------------------------------------

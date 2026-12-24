@@ -8,6 +8,10 @@ import { broken, opened } from '../src/opened'
 import { hide } from '../src/notices'
 import { start } from '../src/levels'
 import { newRouter } from '../src/router'
+import '../src/screens/designs/pages' // loaded late by the page, and here before any test
+import '../src/screens/initiatives/pages'
+import '../src/screens/library/pages'
+import '../src/screens/pipelines/pages'
 import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
 import { foundIn } from '../src/shell/findings'
@@ -57,12 +61,20 @@ const NOTHING: Record<string, object> = {
   '/daily/due': { tasks: [], total: 0 },
   '/tasks': { tasks: [], total: 0, counts: {} },
   '/tasks/counts': { open: 0, in_progress: 0, waiting: 0, done: 0, dropped: 0, late: 0, today: 0 },
+  '/initiatives': { initiatives: [], total: 0, counts: { active: 0, paused: 0, done: 0, dropped: 0, archived: 0 } },
+  '/initiatives/names': { initiatives: [] },
+  '/initiatives/counts': { active: 0, paused: 0, done: 0, dropped: 0, archived: 0 },
   '/search': { artifacts: [], more: false },
   '/queries': { queries: [], found: 0, own: 0, personal: 0, tags: [] },
+  '/designs': { designs: [], found: 0, open: 0, counts: [], projects: [] },
+  '/designs/counts': { found: 0, open: 0, counts: [] },
+  '/designs/templates': { templates: [] },
   '/lakes': { lakes: [], more: 0 },
   '/lakes/last': { writes: {}, checks: {} },
   '/lakes/count': { lakes: 0, tables: 0 },
   '/library': { files: [], uses: {}, more: false },
+  '/pipelines': { pipelines: [], more: 0 },
+  '/pipelines/count': { pipelines: 0, failed: 0 },
   '/search/matches': { artifacts: 0, more: false },
   '/graph': { nodes: [], links: [], counts: [{ filter: 'total', value: null, count: 0 }], more_links: false },
   '/settings': { promote_words: [], word_count: 0, changed_at: null, edit: 0, undo: null },
@@ -171,6 +183,7 @@ export class ShownPage {
     if (answer === undefined && name.endsWith('/runs')) answer = NO_RUNS
     if (answer === undefined && name.endsWith('/runs/counts')) answer = NO_COUNTS
     if (answer === undefined && name.endsWith('/sessions')) answer = { sessions: [] }
+    if (answer === undefined && name.includes('/initiatives/of/')) answer = { initiatives: [] }
     if (answer === undefined) answer = NOTHING[name.replace(/^\/api\/levels\/[^/]+/, '')]
     if (answer === undefined) answer = refused(404, 'NOT_FOUND', `no answer for ${name}`, 'Add it.')
     const said = await (typeof answer === 'function' ? answer(asked) : answer)

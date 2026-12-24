@@ -6,7 +6,10 @@ import type { Counts } from '../src/counts'
 import type { GraphAnswer } from '../src/graph/shapes'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
 import type { Carried, Day, Started as LogStarted } from '../src/screens/daily/shapes'
+import type { Offered } from '../src/screens/designs/initiatives'
+import type { Counts as DesignCounts, Design, Library as Designs, Templates } from '../src/screens/designs/shapes'
 import type { Aside, Diff, Document, Drafted, Found as Documents, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
+import type { Counts as InitiativeCounts, Found as Initiatives, In, Linked, StatusSet as InitiativeSet, Whole as Initiative } from '../src/screens/initiatives/initiatives'
 import type { Call, Listed, Past } from '../src/screens/promote/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/form'
@@ -14,6 +17,7 @@ import type { Operation } from '../src/screens/search/operations'
 import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told as RowsTold } from '../src/screens/queries/shapes'
 import type { Answer as JobAnswer, Fact, Lakes, Last, Link, Table, Versions as TableVersions } from '../src/screens/lakes/shapes'
 import type { Added, Found as LibraryFound, LibraryFile, Lines, Looked, Plan, Shown } from '../src/screens/library/shapes'
+import type { Answer as PipelineAnswer, Diff as PipelineDiff, Listed as Pipelines, Pipeline, Revisions, Runs as PipelineRuns } from '../src/screens/pipelines/shapes'
 import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Counts as TaskCounts, Found as Tasks, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
@@ -115,6 +119,24 @@ interface Real {
     renamed: Renamed & Warned
     reworded: Drafted & Warned
   }
+  designs: {
+    made: { id: string; title: string } & Warned
+    marked: { baseline: number; undo: string } & Warned
+    ticked: { ticked: number; lines: number; undo: string } & Warned
+    again: { ticked: number; note: string } & Warned
+    added: { line: number; undo: string } & Warned
+    secret: { error: Issue }
+    no_line: { error: Issue }
+    taken: { error: Issue }
+    personals: { error: Issue }
+    templates: Templates & Warned
+    list: Designs & Warned
+    initiatives: { initiatives: Offered[] } & Warned
+    counts: DesignCounts & Warned
+    design: Design & Warned
+    document: Document & Warned
+    of_personal: Design & Warned
+  }
   daily: {
     none: Day & Warned
     before: Day & Warned
@@ -192,6 +214,34 @@ interface Real {
     renamed: Updated & Warned
     refused: { error: Issue }
   }
+  initiatives: {
+    found: Told<Initiatives> & Warned
+    with_archived: Told<Initiatives> & Warned
+    counts: InitiativeCounts & Warned
+    page: Record<keyof typeof answers.initiatives.page, Told<Initiative> & Warned>
+    form: Record<'create' | 'update', Told<Form> & Warned>
+    of_a_task: { id: string; initiatives: In[] } & Warned
+    ended: Told<InitiativeSet> & Warned
+    linked: Linked & Warned
+    unlinked: Linked & Warned
+    refused: { error: Issue }
+  }
+  pipelines: {
+    list: Pipelines & Warned
+    count: { pipelines: number; failed: number } & Warned
+    one: Record<keyof typeof answers.pipelines.one, Pipeline & Warned>
+    earlier: Pipeline & Warned
+    gone: { error: Issue }
+    no_rev: { error: Issue }
+    revisions: Revisions & Warned
+    runs: Record<keyof typeof answers.pipelines.runs, PipelineRuns & Warned>
+    diff: PipelineDiff & Warned
+    sql: { sql: string; more: number } & Warned
+    dry: { well: PipelineAnswer; failed: PipelineAnswer }
+    ran: PipelineAnswer
+    refused: PipelineAnswer
+    forgotten: { error: Issue }
+  }
 }
 export const REAL: Real = answers
 /** What they hold that JSON can't say the type of: one of a few words. */
@@ -200,5 +250,7 @@ export const madeOf = (name: keyof typeof answers.again): Made => REAL.again[nam
 export const TASKS = REAL.tasks.found as Tasks
 export const taskOf = (name: keyof typeof answers.tasks.page): Whole => REAL.tasks.page[name] as Whole
 export const setOf = (name: 'waits' | 'dry' | 'done'): StatusSet => REAL.tasks[name] as StatusSet
+export const INITIATIVES = REAL.initiatives.found as Initiatives
+export const initiativeOf = (name: keyof typeof answers.initiatives.page): Initiative => REAL.initiatives.page[name] as Initiative
 export const LOOK = REAL.storage.doctor.look as Look
 export const artifactOf = (name: keyof typeof answers.artifact): ArtifactPage => REAL.artifact[name] as ArtifactPage

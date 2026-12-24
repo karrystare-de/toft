@@ -214,6 +214,23 @@ def test_a_null_is_said_and_a_list_is_for_a_list_variable(cli):
     assert """--var 'least="[1,2]"'""" in error["hint"]
 
 
+def test_a_number_typed_with_more_than_it_needs_is_that_number(cli):
+    """`daily` has a number for `least`, and its table's column is whole numbers."""
+    daily()
+    code, out, err = cli("--json", "pipeline", "run", "daily", "--var", "least=4.00")
+    assert code == 0, out
+    assert json.loads(out)["report"]["steps"][1]["rows"] == 2
+    error = refusal(cli, "pipeline", "run", "daily", "--var", "least=4,00")
+    assert error["code"] == "INVALID_VARIABLE" and "such as 2.5" in error["hint"]
+
+
+def test_a_list_with_a_number_no_json_reads_back_says_so(cli):
+    save(LAKE, ("filter", {"expr": "id in :few"}), vars={"few": [1]})
+    error = refusal(cli, "pipeline", "run", "p", "--var", "few=[1,2.50]")
+    assert "write 2.5 and not 2.50" in error["hint"]
+    assert report(cli, "pipeline", "run", "p", "--var", 'few=["1.00","2"]')["steps"][1]["rows"] == 2
+
+
 def test_the_last_of_a_name_given_twice_holds_and_one_json_object_does_too(cli):
     daily()
     argv = ("pipeline", "run", "daily", "--dry-run")
@@ -238,11 +255,21 @@ def test_the_last_of_a_name_given_twice_holds_and_one_json_object_does_too(cli):
         ("--var", f"since={MARKER}"),
     ],
 )
-def test_no_way_of_typing_a_value_shows_it_or_keeps_it(cli, typed):
+def test_no_way_of_typing_a_value_keeps_it_or_shows_it_but_as_the_variable_s(cli, typed):
+    """A dry run that goes well shows what each variable holds, there and nowhere else."""
     save(LAKE, ("filter", {"expr": "note != :since"}), vars={"since": None})
     for dry_run in ((), ("--dry-run",)):
         for as_json in ((), ("--json",)):
             code, out, err = cli(*as_json, "pipeline", "run", "p", *typed, *dry_run)
+            if dry_run and code == 0 and as_json:
+                result = json.loads(out)
+                (shown,) = result["report"].pop("variable_values")
+                assert shown["name"] == "since" and MARKER in shown["value"]
+                out = json.dumps(result)
+            elif dry_run and code == 0:
+                line = next(line for line in out.splitlines() if MARKER in line)
+                assert "since" in line
+                out = out.replace(line, "")
             assert MARKER not in out + err
     code, out, err = cli("--json", "runs", "list", "--limit", "50")
     assert code == 0 and MARKER not in out + err
@@ -267,6 +294,9 @@ def test_names_revisions_and_variables_complete(cli):
     assert complete(cli, "pipeline", "run", "daily", "--var", "") == ["least="]
     assert complete(cli, "pipeline", "run", "daily", "--var", "le") == ["least="]
     assert complete(cli, "pipeline", "run", "gone", "--var", "") == []
+    big, few = ({"name": "big"}, {"name": "few", "columns": ["id"]})
+    save(LAKE, ("slice", big), {"op": "slice", "args": few, "inputs": ["s1"]}, name="customers")
+    assert complete(cli, "pipeline", "run", "customers", "--var", "") == ["few="]
     assert complete(cli, "pipeline", "") == [
         "diff",
         "list",

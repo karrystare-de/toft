@@ -112,6 +112,15 @@ as open until they expire, or until **Finish now**.
   you leave their line; a title, a description, a tag or a subtask once you save it, so leaving the
   page first loses that. Every change is a run, and its notice has **Undo**, as
   `toft work undo RUN_ID` does it. A task is archived on its artifact's page.
+- **Initiatives** (screen 8) lists a level's, and personal's beside them, read-only in a tenant, by
+  status: when each moved last and what that was, in amber after 7 quiet days, and what comes next
+  in it. An initiative moves when something that belongs to it does. A done one stays until you
+  archive it; **Archived ones** shows those.
+- **An initiative's page** has its goal, its next tasks with a line that adds one, what moved it, and
+  all that belongs to it by type. **Link something** (`Alt`+`L`) finds it by part of its name, `×`
+  takes it out, and neither changes the thing itself. **Edit** (`Alt`+`E`) sends only what you changed;
+  a day that you empty is none. `E` archives it and brings it back. On a task's page and an
+  artifact's, **Initiative** (`Alt`+`P`) puts the thing in one, in place of the one it was in.
 - **Tabs, and two pages side by side.** `Alt`+`A` opens the page in a new tab, `Alt`+`J` beside
   itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
   the side you are in. The tabs of a level show in that level only. They are in the page's memory:
@@ -234,6 +243,32 @@ as open until they expire, or until **Finish now**.
   and what runs now; beside every log, what it links to. When a new day begins while the page is
   open, it stays at its day and says so. Global has no log: it says which levels have started
   today's.
+- **Diagrams.** A code block marked `mermaid` in a document is drawn under its text as you type:
+  `flowchart LR`, `sequenceDiagram`, `erDiagram` and `stateDiagram-v2`. Another kind stays text, and
+  a line under it says so. What is wrong with one is said under it, with its line, and the last
+  drawing stays until it is right again. A drawing is a picture: a link or a script in it does
+  nothing, and nothing in it is asked of another computer. One that takes over 4 seconds is given
+  up, and tried again as you type on. Of one text the first 50 are drawn. A click on a drawing puts
+  the cursor behind its text.
+- **Design library** (screen 16) lists every design of the level, and personal's beside them,
+  read-only in a tenant: its stage, the initiatives it belongs to, the projects that implement it, its
+  baseline and how far its checklist is. Filter by stage, initiative (or none), project, level or part
+  of the title, and sort by a heading; `Alt`+`B` shows them by stage. Archived ones show when you pick that stage. Global says how many each level
+  has at each stage, and never which.
+- **New design** (screen 17) shows what each of the five templates brings, its sections, diagrams
+  and review checklist, before you pick one (`Alt`+`K`). **Start from** makes it out of an idea or
+  research: it is linked to that one (`derived_from`), with what it says first under Context. Any
+  other document can be the start too: **Make a design of it…** in its **More**. `Ctrl`+`Enter`
+  makes it and opens it. **Initiative** puts it in one of the level that goes on.
+- **A design's page** (screen 18) is a document's page with more around the text. Its stages stand
+  above it; one that usually means the checklist is done asks first while lines are open. The
+  **baseline** is the version agreed on: mark the text as it is now (`Alt`+`W`; what is in no
+  version yet is made one first), or any version under **Versions** (`Alt`+`I`). Marking another
+  moves it, and `Alt`+`W` then shows what changed since. On the left are its template's sections,
+  and which have nothing written in them yet; press one to go there. The **Checklist** (`Alt`+`F`) is
+  ticked beside the text and is no part of it; you may add lines for this design alone. A tick, a
+  line and the baseline each have an **Undo**, for an hour. **Initiative** says what it belongs to,
+  and `Alt`+`C` puts it in one.
 - **What you type is kept as you go,** and the line beside the title says so: as a draft within 2
   seconds (up to 15 for a text of several MB), and as a version after 60 seconds without a letter,
   when you leave the page or close the browser, and with **Save version** (`Ctrl`+`S`), which can
@@ -242,6 +277,10 @@ as open until they expire, or until **Finish now**.
   asks which one goes on. When the document can't take your text, it stays in the editor, with the
   reason, and is sent again: so it is when its tenant is archived meanwhile, until the tenant is
   back. The browser asks before it closes a page whose text is not kept yet.
+
+  An error in the page can keep a letter out of the text, though you see it. The line then says "The
+  editor did not take what you typed last: copy it, and reload the page", and never "Saved". The
+  same is said under the SQL of a query.
 
   **What can't be kept:**
   - what you typed in the last 2 seconds (up to 15 in a text of several MB, or while two texts wait
@@ -311,6 +350,25 @@ as open until they expire, or until **Finish now**.
   version and how many rows broke each rule, and never a value.
 - **A table's rows** come 50 at a time, when you press **Read the first 50 rows** (`Ctrl`+`Enter`): that
   is a run, as every fetch is. They come from a cursor, as a query's do.
+- **Pipelines** (screen 22) lists the level's pipelines, and personal's beside them, read-only in a
+  tenant: the latest revision, how the last run went and the ones before it, and the tables each writes.
+  What failed is first, and the newest of those stands above the list with why. The filter
+  (`Alt`+`Q`) finds part of a name, a description, a table or a saved query.
+- **A pipeline's page** draws the steps of a revision as a diagram, as the last run left them: the rows
+  of each step, how long it took, and the rules that rows broke. Pick another run above it, or a step in
+  it for all there is to say of that step; the arrows go through the diagram. A run that failed opens
+  at the step that did, with why and what was already written. One that was stopped shows the step it
+  was in, and the page says when it is not known whether that one wrote. **Runs** has every run, dry
+  ones too, and **Revisions** what changed between any two.
+- **Run** (`Alt`+`R`) and **Dry run** (`Alt`+`I`) open a form of the pipeline's variables; one left
+  empty has the document's own value, and a number stays one. They run the latest revision, or the one
+  that you picked. When another is saved while the form is open, it still runs the one it says, and
+  offers the new one (`Alt`+`N`). The page follows the run, and **Open the run** (`Alt`+`O`) shows it on
+  Runs and jobs, where you can cancel it.
+  A dry run shows the first rows of each step and the rows that broke a rule. **Those rows are in this
+  page only**: they are gone when you reload or close it, and run history has none. Nor has it a value
+  that you gave a variable. **Dry run to see them** (`Alt`+`M`), beside a run that a rule stopped, reads
+  as many rows as that run did: a dry run reads the first 1,000 unless `rows` says more.
 - **Storage, Doctor and backups** (screen 33) lists the level's scopes, each with its kind, status,
   classification, owner and size; filter by those, or by part of a name or a purpose. A module's
   scope, a lake and a temp scope are read-only here, and in a tenant so are personal's, which show
@@ -625,12 +683,20 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/tasks/counts` | `work.counts`, for Global |
 | `GET …/tasks/ID` | `work.show`. Personal's is `personal:ID` |
 | `POST …/tasks/create`, `…/tasks/status`, `…/tasks/ID/update` | `work.create`, `work.set_status` (also its dry run), `work.update` |
+| `GET …/initiatives` | `work.initiatives` (`archived=true`: those too), up to 500, beside the level's session |
+| `GET …/initiatives/counts` | `work.initiative_counts`, for Global |
+| `GET …/initiatives/names` | `work.initiative_names`: the level's, and personal's beside them, to pick one |
+| `GET …/initiatives/ID`, `…/initiatives/of/ID` | `work.initiative_show`; `work.initiatives_of` a task, an artifact or a run |
+| `POST …/initiatives/ID/status`, `…/link`, `…/unlink` | `work.initiative_set_status`, `work.initiative_link` (`instead`: out of the others), `work.initiative_unlink` |
 | `GET …/documents`, `…/documents/words` | `docs.list`; `docs.kinds` and `docs.settings` |
 | `GET …/documents/ID` | `docs.show`; with `unless_edit=N`, no text while it is still that one |
 | `GET …/documents/ID/versions`, `…/diff` | `docs.versions`, `docs.diff` |
 | `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |
 | `POST …/documents/ID/aside` | `docs.save` with `aside`: a text that another one came before, as a version before the document's own |
 | `POST …/documents/ID/follow` | `artifacts.mentioned`, with recording off: what a `[[link]]` names, by its `target`, as it is written |
+| `GET …/designs`, `…/designs/counts` | `docs.design_list`: the designs, with their projects, baseline and checklist, and `work.initiatives_of` those it shows (`initiative=ID`, or `none`: only its designs, by `work.initiative_things`); for Global only how many at each stage |
+| `GET …/designs/templates`, `…/designs/ID` | `docs.templates`; `docs.design_show`: what a design has beside its text |
+| `POST …/designs/ID/baseline`, `…/tick`, `…/lines/add`, `…/lines/remove` | `docs.design_baseline`, `docs.design_tick`, `docs.design_add_line`, `docs.design_remove_line` |
 | `POST …/documents/ID/shown` | `docs.library_shown`: what the `![[links]]` in sight show, or why not. No run |
 | `GET …/library`, `…/library/ID` | `docs.library_list` and `docs.library_uses`: every file and which documents show it; `docs.library_show`, with the sentences around it |
 | `GET …/library/ID/file`, `…/text` | `docs.library_open`: a picture, or with `save` any file as a download; `docs.library_text`: the first MiB of a text |
@@ -661,6 +727,12 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/lakes/table/TABLE/job/summary`, `…/job/check` | `dataset.stats`, `dataset.check`, each a started job; `of` is what the page shows, and one that runs for a page that shows the same is that one; a `GET` says why an archived tenant can't start it (`runtimes.explain`) |
 | `GET …/lakes/answer/ID` | how that job goes, and what it found |
 | `POST …/lakes/table/TABLE/rows` | `dataset.fetch_many`, in a session and a thread of its own |
+| `GET …/pipelines`, `…/pipelines/count` | `pipeline.overview`: each pipeline with its last runs, personal's too; `pipeline.list`: how many, and how many failed, for Global |
+| `GET …/pipelines/pipeline/NAME` | `pipeline.show`, at the revision `rev`: `REVISION_NOT_FOUND` when the pipeline has no such one. Personal's is `personal:NAME` |
+| `GET …/pipelines/pipeline/NAME/revisions` | its newest revisions, `limit` of them |
+| `GET …/pipelines/pipeline/NAME/runs` | `pipeline.runs`, and `runs.list` for the dry ones, the newest first: `limit` of them |
+| `GET …/pipelines/pipeline/NAME/diff`, `…/sql` | `pipeline.diff` of `a` and `b`; `pipeline.load`: the SQL of one step |
+| `GET …/pipelines/answer/ID` | how a run that was started from the page goes, and what it found |
 | `GET …/query/NAME`, `…/query/NAME/diff` | `query.show`, `artifacts.related` and `vault.list`; `query.diff` |
 | `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
 | `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |

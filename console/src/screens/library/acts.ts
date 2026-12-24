@@ -14,7 +14,7 @@ interface Renamed { title: string; was: string; changed: number }
 export const showing = (uses: readonly PlacedUse[]): PlacedUse[] => uses.filter(({ shows }) => shows)
 
 export function useActs({ level, file, now }: { level: () => string; file: () => LibraryFile | null; now: () => Promise<unknown> }) {
-  const { change, making: changing } = useDocumentChanges(level, now, undefined, 'library')
+  const { change, inTurn, making: changing } = useDocumentChanges(level, now, undefined, 'library')
   const { change: changeArtifact, making: marking } = useChanges(level, now)
   const making = computed(() => changing.value ?? marking.value)
   const id = () => file()?.id ?? ''
@@ -45,13 +45,11 @@ export function useActs({ level, file, now }: { level: () => string; file: () =>
       back: ['rename', { to: was }],
     }), { refused: (failure) => void refuse(failure, to) })
   }
-  const setSource = (source: string) => {
-    const was = file()?.source ?? ''
-    return change(id(), ['source', { source }], () => ({
-      text: source ? `The source of ${briefly(title())} is “${source.length > 80 ? `${source.slice(0, 78)}…` : source}” now (docs.library_set_source).` : `${briefly(title())} has no source any more (docs.library_set_source).`,
-      back: ['source', { source: was }],
-    }))
-  }
+  /** After what is being changed: it was typed, and is not to be lost. */
+  const setSource = (source: string) => inTurn<{ was: string | null; changed: boolean }>(id(), ['source', { source }], ({ was, changed }) => ({
+    text: source ? `The source of ${briefly(title())} is “${source.length > 80 ? `${source.slice(0, 78)}…` : source}” now (docs.library_set_source).` : `${briefly(title())} has no source any more (docs.library_set_source).`,
+    back: ['source', { source: was ?? '' }], same: !changed,
+  }))
   const toggleArchive = () => (file()?.status === 'archived'
     ? changeArtifact(['artifacts', id(), 'status'], { status: 'active' }, `${briefly(title())} is in the list again (artifacts.set_status).`)
     : changeArtifact(['artifacts', id(), 'status'], { status: 'archived' }, `Archived ${briefly(title())}: it leaves the list, and the documents that name it still show it (artifacts.set_status).`))
@@ -73,14 +71,15 @@ export function useActs({ level, file, now }: { level: () => string; file: () =>
 }
 export type Acts = ReturnType<typeof useActs>
 
-/** A text field that is kept as it is left: what the server has, until it is typed in. */
-export function useLeft(was: () => string, keep: (text: string) => Promise<unknown>) {
+/** A text field that is kept as it is left: what the server has, until it is typed in. What it
+ * refuses stays in the field. */
+export function useLeft(was: () => string, keep: (text: string) => Promise<boolean>) {
   const typed = ref<string | null>(null)
   const text = computed({ get: () => typed.value ?? was(), set: (now) => { typed.value = now } })
   const dirty = computed(() => typed.value !== null && typed.value.trim() !== was())
   async function leave(): Promise<void> {
     const now = typed.value?.trim()
-    if (now !== undefined && now !== was()) await keep(now)
+    if (now !== undefined && now !== was() && !await keep(now)) return
     if (typed.value?.trim() === now) typed.value = null // it was not typed in since
   }
   return { text, dirty, leave, drop: () => { typed.value = null } }

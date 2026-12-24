@@ -335,6 +335,25 @@ it('says why what is typed on is not kept beside the other one', async () => {
   expect(page.the('.save-line', '').textContent).toContain('Not saved yet')
 })
 
+it('never says saved of a letter that an exception kept out of the text', async () => {
+  const page = await show()
+  const view = editor(page)
+  const { dispatch } = view
+  view.dispatch = () => { view.dispatch = dispatch; window.dispatchEvent(new ErrorEvent('error', { error: new RangeError('made to fail') })) }
+  const line = view.contentDOM.querySelector('.cm-line') as HTMLElement
+  line.append('N') // as a browser does it: into the page, where the editor finds it
+  view.contentDOM.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }))
+  await later(500)
+  const LOST = 'The editor did not take what you typed last: copy it, and reload the page'
+  expect(page.the('.save-line', '').textContent).toBe(LOST)
+  expect(page.the('.not-answered', 'PAGE_FAILED').textContent).toMatch(/Reload the page, but first copy what you typed/)
+  await type(page, ' More.')
+  await later(5000)
+  expect(posted(page, 'draft').at(-1)?.text).toBe(`${TEXT} More.`)
+  expect(page.threw()).toBeInstanceOf(RangeError)
+  expect(page.the('.save-line', '').textContent).toBe(LOST) // the rest is saved, and that letter is not
+})
+
 it('shows a text that was written elsewhere, and says so to one who writes', async () => {
   const page = await show()
   now = { ...now, text: 'theirs', edit: 6 }

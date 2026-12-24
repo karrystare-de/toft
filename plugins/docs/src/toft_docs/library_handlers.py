@@ -217,18 +217,20 @@ class LibrarySetSource(LibraryChange):
 
     name = "docs.library_set_source"
     params_cls = LibrarySourceParams
-    history_keys = ("id",)
+    history_keys = ("id", "changed")
 
     def change(self, request: Request[LibrarySourceParams]) -> Outcome:
         p = request.params
         source = checked_source(p.source)
         found = self.library.to_change(p.file, self.name)
         was = found.whole.source
-        if source != was:
+        changed = source != was
+        if changed:
             with self.library.to_write() as catalog:
                 catalog.set_library_source(found.id, source)
         report = {"id": found.id, "title": found.title, "source": source, "was": was}
-        warnings = self.library.tell(found.id) if source != was else ()
+        report["changed"] = changed
+        warnings = self.library.tell(found.id) if changed else ()
         return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
 
 

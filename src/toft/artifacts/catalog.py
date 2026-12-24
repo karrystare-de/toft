@@ -674,6 +674,17 @@ class ArtifactCatalog(IndexedCatalog):
             f"SELECT {columns} FROM artifacts WHERE {where} {_NEWEST}", values, row=_node
         )
 
+    def ends(self, ids: Collection[str]) -> dict[str, dict[str, Any]]:
+        """What a link's end shows of each of `ids` there is, by its id: a status of `trashed` is
+        that of one in the trash."""
+        rows = self.query(
+            "SELECT id, type, kind, name, stage, CASE archived_because WHEN 'gone' THEN 'trashed' "
+            "ELSE status END AS status FROM artifacts "
+            "WHERE id IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(ids)),),
+        )
+        return {row["id"]: row for row in rows}
+
     def kinds(self) -> list[str]:
         """What a graph calls the artifacts: each one's kind, or its type when it has none; without
         those in the trash."""

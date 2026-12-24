@@ -13,3 +13,13 @@ def now() -> datetime:
 
 def today() -> date:
     return now().date()
+
+
+def here(at: datetime) -> datetime:
+    """A moment in the computer's zone as it was then, with summer time or without (a seam too)."""
+    return at.astimezone()
+
+
+def day_of(at: str) -> date:
+    """The owner's day of a moment a catalog keeps (in UTC)."""
+    return here(datetime.fromisoformat(at)).date()

@@ -286,6 +286,62 @@ def test_a_new_project_as_toft_makes_it_is_clean(s):
     assert (found(report), report["open"]) == ([], 0)
 
 
+def a_design(s: Session, *own: tuple[str, str | None], template: str = "api") -> str:
+    """A design with a baseline, its second line ticked, and `own` lines, each ticked too."""
+    id_ = ok(s.dispatch("docs.new", title="Orders API", template=template)).report["id"]
+    ok(s.dispatch("docs.design_tick", doc=id_, line=2))
+    for text, topic in own:
+        line = ok(s.dispatch("docs.design_add_line", doc=id_, text=text, topic=topic)).report[
+            "line"
+        ]
+        ok(s.dispatch("docs.design_tick", doc=id_, line=line))
+    ok(s.dispatch("docs.set_fields", doc=id_, fields={"stage": "building"}))
+    ok(s.dispatch("docs.design_baseline", doc=id_))
+    return id_
+
+
+def checklist(s: Session, id_: str) -> list[tuple[str, str, bool, bool]]:
+    lines = ok(s.dispatch("docs.design_show", doc=id_)).report["checklist"]
+    return [(one["topic"], one["text"], one["ticked_at"] is not None, one["own"]) for one in lines]
+
+
+def test_a_design_brings_its_template_its_ticks_and_its_own_lines_and_says_what_stays(s, personal):
+    id_ = a_design(s, ("Ask Ana", "Security"), ("- [ ] ## odd: one", None))
+    ok(s.dispatch("docs.design_add_line", doc=id_, text="Not done yet", topic="Security"))
+    copy = one_copy(s, id_)
+    (said,) = [one for one in copy["notes"] if "baseline" in one]
+    assert "version 1" in said and "template" in said and "ticks" in said
+    made = ok(promote(s, id_, confirm=True))
+    assert made.report["things"][0]["thing"] == "document:Orders API"
+    (there,) = ok(personal.dispatch("docs.design_list")).report["designs"]
+    assert (there["template"], there["stage"], there["baseline"]) == ("api", "building", None)
+    assert checklist(personal, there["id"]) == checklist(s, id_)
+    assert [one[2:] for one in checklist(s, id_)].count((True, True)) == 2
+
+
+def test_the_lines_added_to_a_design_are_looked_through_and_can_be_changed(s, personal):
+    id_ = a_design(s, ("Ask Halden Mills", "Security"), ("Ask ann@orders.internal", "ZX-20417"))
+    report = looked(s, id_)
+    assert found(report) == [
+        ("checklist", 2, "word", "Halden Mills"),
+        ("checklist", 3, "word", "ZX-20417"),
+        ("checklist", 4, "email", "ann@orders.internal"),
+    ]
+    failed_with(promote(s, id_, confirm=True), "PROMOTE_FINDINGS_OPEN")
+    changed = {"checklist": "## Security\n- [x] Ask the client\n"}
+    ok(promote(s, id_, copies={id_: {"parts": changed}}, confirm=True))
+    (there,) = ok(personal.dispatch("docs.design_list")).report["designs"]
+    own = [one for one in checklist(personal, there["id"]) if one[3]]
+    assert own == [("Security", "Ask the client", True, True)]
+
+
+def test_a_checklist_that_personal_can_not_read_is_a_problem_of_that_copy(s):
+    id_ = a_design(s, ("Ask Ana", "Security"))
+    changed = {"parts": {"checklist": "Ask Ana, or not\n"}}
+    copy = one_copy(s, id_, copies={id_: changed})
+    assert "- [ ]" in copy["problem"] and "Personal won't take it" in copy["problem"]
+
+
 def test_the_latest_version_is_copied_never_a_draft_or_an_older_one(s, personal):
     id_ = note(s, text="one Halden Mills\n")
     edit = ok(s.dispatch("docs.show", doc=id_)).report["edit"]

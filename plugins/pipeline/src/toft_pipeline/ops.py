@@ -12,6 +12,9 @@ write names the operation that brings rows in or takes them out (`call`). `child
 every source or write is told, and `toft_pipeline.runner` does the rest, so an op never sees a
 row, a file or a path.
 
+A slice, and a constant, keep something under a name beside the chain: `makes` says what, so that
+the steps after it are known to need it (`toft_pipeline.names`).
+
 `OPS` is all there is to an op: its method on a pipeline and on a handle
 (`toft_pipeline.builder`), and its direct function (`toft_pipeline.direct`), are made from it.
 
@@ -22,7 +25,7 @@ from __future__ import annotations
 import keyword
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Any
@@ -66,7 +69,37 @@ class OpKind(StrEnum):
     PYTHON = "python"  # reshapes its input in Python, a batch at a time
     CHECK = "check"  # tests its input against rules
     WRITE = "write"  # writes its input to a lake table
-    SLICE = "slice"  # keeps a part of its input under a name, beside the chain
+    SLICE = "slice"  # keeps a part of its input, or a constant, under a name, beside the chain
+
+
+# The operation that reads a lake table
+LAKE_READ = "dataset.fetch_all"
+
+
+@dataclass(frozen=True)
+class Made:
+    """What a step keeps under a name: a variable of this `kind`, or None for a temporary table.
+    A `constant`'s `value` is in the step's args; any other's is known once the step has run."""
+
+    name: str
+    kind: VariableKind | None
+    constant: bool = False
+    value: Any = field(default=None, repr=False)
+
+    @property
+    def is_table(self) -> bool:
+        """Whether it is a temporary table, and no variable."""
+        return self.kind is None
+
+    @property
+    def called(self) -> str:
+        """Its name as a step reads it: `:ids`, or `big` for a table."""
+        return self.name if self.is_table else f":{self.name}"
+
+    @property
+    def shown(self) -> str:
+        """`called`, in a message."""
+        return f"`{self.called}`"
 
 
 @dataclass(frozen=True)
@@ -143,6 +176,10 @@ class Op:
     how a check's does, and `call` how a source's or a write's does; a pipeline with an op that
     has none can be saved, and not run (STEP_NOT_RUNNABLE).
 
+    Of a slice: `makes` says what it keeps under a name, and `select` the rows it cuts, when that
+    is no constant. `lake` names the arg that holds a lake table a step may read in place of an
+    input; in Python a handle may stand there too.
+
     Of an op with a `call`: `in_runtime` says that the operation it calls runs in a runtime, so the
     run of a pipeline with a step like it is one job there. `binds` names the arg that holds a
     value for each bind of what it asks, which its operation takes under that name too: a run may
@@ -160,6 +197,8 @@ class Op:
     select: Select | None = None
     check: Callable[[Any], Check] | None = None
     call: Callable[[Any], Call] | None = None
+    makes: Callable[[Any], Made] | None = None
+    lake: str | None = None
     in_runtime: bool = False
     binds: str | None = None
     resolve: Resolve | None = None
@@ -173,10 +212,24 @@ class Op:
             for name, kinds in _RUN_BY.items()
         )
 
+    @property
+    def on_rows(self) -> bool:
+        """Whether it works on rows a caller may hold, and through no other operation."""
+        return self.call is None and self.max_inputs != 0
+
+    def lake_table(self, args: Mapping[str, Any]) -> Any:
+        """The lake table that a step with these args reads in place of an input, or None."""
+        return None if self.lake is None else args.get(self.lake)
+
 
 def file_name(step: str) -> str:
     """The name of the file that holds the rows of the step with id `step`."""
     return f"{step}.parquet"
+
+
+def lake_file_name(step: str) -> str:
+    """The name of the file with the lake table's rows that the slice with id `step` cuts."""
+    return f"_{step}.lake.parquet"
 
 
 def child_call(
@@ -189,9 +242,9 @@ def child_call(
     allow: Classification | None = None,
     known: Mapping[str, Any] = MappingProxyType({}),
 ) -> Call:
-    """The whole call of the source or the write step with id `step`: what a plan names and the
-    run dispatches, so both give the same params, each one of them. `cap` is a dry run's, None
-    in a real one.
+    """The whole call of the source or the write step with id `step`, or of a slice's lake read:
+    what a plan names and the run dispatches, so both give the same params, each one of them. `cap`
+    is a dry run's, None in a real one.
 
     `known` is what main worked out of the call, in place of what the args say.
 
@@ -199,6 +252,9 @@ def child_call(
     `max_rows` its op gives itself. A write gets its input's `rows`, whether it is a dry run,
     and the level the run may write into a lake that holds less strict rows (`allow`), when it
     says one."""
+    if op.lake is not None:
+        table = {"table": getattr(args, op.lake)}
+        return Call(LAKE_READ, {**table, "to_parquet": lake_file_name(step), "max_rows": cap})
     assert op.call is not None
     call = op.call(args)
     if op.kind is OpKind.SOURCE:
@@ -219,9 +275,10 @@ def child_call(
 
 
 _RUN_BY = {
-    "select": (OpKind.SQL,),
+    "select": (OpKind.SQL, OpKind.SLICE),
     "check": (OpKind.CHECK,),
     "call": (OpKind.SOURCE, OpKind.WRITE),
+    "makes": (OpKind.SLICE,),
 }
 
 OPS: dict[str, Op] = {}
@@ -263,7 +320,8 @@ def register(op: Op) -> Op:
     _refuse_other_way_to_run(op)
     fields = [f.name for f in describe(op.args)]
     held = [("expressions", name) for name in op.expressions]
-    held += [(what, name) for what in ("sql", "binds") if (name := getattr(op, what)) is not None]
+    one = ("sql", "binds", "lake")
+    held += [(what, name) for what in one if (name := getattr(op, what)) is not None]
     for what, name in held:
         if name not in fields:
             raise _invalid(
@@ -291,8 +349,19 @@ def _refuse_other_way_to_run(op: Op) -> None:
         if getattr(op, name) is not None and op.kind not in kinds:
             raise _invalid(
                 f"the op `{op.name}` is a {op.kind}, which has no `{name}`",
-                "An SQL op has `select`, a check has `check`, and a source or a write `call`.",
+                "An SQL op has `select`, a check has `check`, a source or a write `call`, and a "
+                "slice `makes` and `select`.",
             )
+    if op.kind is OpKind.SLICE and op.makes is None:
+        raise _invalid(
+            f"the op `{op.name}` is a {op.kind}, and does not say what it keeps under which name",
+            "Give it `makes`: its rows are not in the chain, so nothing could read them.",
+        )
+    if op.lake is not None and op.kind is not OpKind.SLICE:
+        raise _invalid(
+            f"the op `{op.name}` is a {op.kind}, which has no `lake`",
+            "A step that reads a lake table and keeps no name is a source: give it `call`.",
+        )
     for name in ("in_runtime", "binds", "resolve", "pin"):
         if getattr(op, name) and op.call is None:
             raise _invalid(

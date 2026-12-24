@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from toft.artifacts.catalog import ArtifactCatalog
+from toft.contracts import json_value
 from toft.core.errors import ErrorCategory
 from toft.core.names import ROW_NAME_RULE
 from toft.core.tenant import toft_home
@@ -131,9 +132,10 @@ def test_each_changed_document_is_the_next_revision(s):
 def test_saving_identical_content_gives_the_revision_there_is(s):
     first = save(s)
     again = save(s)
-    assert again == {**first, "new": False}
+    same = {**first, "new": False, "changed": False}
+    assert first["changed"] is True and again == same
     reordered = dict(reversed(document().items()))  # the same document, its keys as given
-    assert ok(s.dispatch("pipeline.save", document=reordered)) == {**first, "new": False}
+    assert ok(s.dispatch("pipeline.save", document=reordered)) == same
     assert show(s)["count"] == 1
 
 
@@ -425,7 +427,23 @@ def test_saving_the_same_document_puts_a_changed_one_back(s):
     assert ok(load(s))["rev"] == 1
 
 
-def test_a_document_changed_with_its_sha256_is_read_and_must_still_validate(s):
+def loaded_with_why(s: Any, name: str, said: str) -> Any:
+    """The document that loading `name` gives, with a warning that says why it does not run:
+    what a run and a save of it are refused with."""
+    result = load(s, name)
+    (warning,) = result.warnings
+    assert warning.code == "INVALID_PIPELINE" and warning.hint and said in warning.message
+    assert warning.message.startswith(f"revision 1 of the pipeline `{name}`: ")
+    assert problem(show(s, name)["revisions"][0], "INVALID_PIPELINE") == warning.message
+    for more in ({}, {"dry_run": True}):
+        error = refused(s.dispatch("pipeline.run", name=name, **more), "INVALID_PIPELINE")
+        assert (error.message, error.hint) == (warning.message, warning.hint)
+    kept = json_value(result.report["document"])
+    refused(s.dispatch("pipeline.save", document=kept), "INVALID_PIPELINE")
+    return kept
+
+
+def test_a_document_changed_with_its_sha256_is_read_and_must_validate_to_run(s):
     """The hash can't tell this one: only the document itself can be wrong."""
     save(s)
     ((text,),) = rows("SELECT document FROM revisions")
@@ -433,9 +451,7 @@ def test_a_document_changed_with_its_sha256_is_read_and_must_still_validate(s):
     cycle = cycle.replace('{"table":"raw.orders"}', '{"expr":"amount > 1"}')
     sha256 = hashlib.sha256(cycle.encode()).hexdigest()
     edit("UPDATE revisions SET document = ?, sha256 = ?", cycle, sha256)
-    error = refused(load(s), "INVALID_PIPELINE")
-    assert error.message.startswith("revision 1 of the pipeline `orders`: ")
-    assert "wait for each other" in error.message
+    assert loaded_with_why(s, "orders", "wait for each other") == json.loads(cycle)
     other = changed_text(text)
     sha256 = hashlib.sha256(other.encode()).hexdigest()
     edit("UPDATE revisions SET document = ?, sha256 = ?", other, sha256)
@@ -578,14 +594,12 @@ def test_an_op_this_toft_does_not_have_is_listed_and_shown_with_why(s):
     lines = listed(s)
     assert "`fake_later`" in problem(lines["newer"], "INVALID_PIPELINE")
     assert "fake_keep" in lines["newer"]["problem"]["hint"] and lines["orders"]["problem"] is None
-    error = refused(load(s, "newer"), "INVALID_PIPELINE")
-    assert "`fake_later` is no op" in error.message
+    assert loaded_with_why(s, "newer", "`fake_later` is no op")["steps"][1]["op"] == "fake_later"
     (revision,) = show(s, "newer")["revisions"]
     assert [(x["id"], x["op"], x["inputs"]) for x in revision["steps"]] == [
         ("read", "fake_read", []),
         ("big", "fake_later", ["read"]),
     ]
-    assert problem(revision, "INVALID_PIPELINE") == error.message
     assert ok(s.dispatch("pipeline.diff", name="newer", a=1, b=1))["changes"] == []
 
 
@@ -675,6 +689,16 @@ def test_showing_a_pipeline_lists_its_revisions_with_their_steps(s):
         {"id": "read", "op": "fake_read", "inputs": [], "sql_sha256": None},
         {"id": "big", "op": "fake_keep", "inputs": ["read"], "sql_sha256": None},
     ]
+
+
+def test_showing_has_the_steps_as_they_run_whatever_order_the_document_has_them_in(s):
+    given = document()
+    given["steps"].reverse()
+    ok(s.dispatch("pipeline.save", document=given))
+    shown = show(s)
+    assert [step["id"] for step in shown["steps"]] == ["read", "big"]
+    assert shown["graph"] == "read: fake_read\nbig: fake_keep <- read"
+    assert [step["id"] for step in ok(load(s))["document"]["steps"]] == ["big", "read"]  # as saved
 
 
 def test_showing_has_the_latest_revision_however_old_it_is(s):

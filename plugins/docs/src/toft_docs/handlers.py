@@ -27,8 +27,10 @@ from toft.dispatch import Outcome, Request
 from toft_docs import outside
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.catalog import DocsCatalog
+from toft_docs.design_lines import checklist_of
+from toft_docs.design_templates import DESIGN, EARLIER
 from toft_docs.documents import EXAMPLE, REPAIR, Document, Documents, restore_by
-from toft_docs.kinds import KINDS, STAGE, kind_named
+from toft_docs.kinds import KINDS, STAGE, Kind, kind_named
 from toft_docs.listing import LINE, listed
 from toft_docs.making import NewDocument, look, make
 from toft_docs.params import (
@@ -57,6 +59,8 @@ from toft_docs.renaming import (
     take_back,
     unfinished,
 )
+from toft_docs.starting import link_to_start, start_named, started
+from toft_docs.templates import TEMPLATES, design_template, lines_of, template_for
 from toft_docs.titled import Named, Titled
 from toft_docs.titles import first_stage, rename, set_stage, taken
 from toft_docs.writing import (
@@ -79,30 +83,50 @@ type Report = dict[str, Any]
 
 
 class New(DocsChange):
-    """Write a new document: a note from its template, or any other kind, or your own text."""
+    """Write a new document: a note from its template, or any other kind, or your own text.
+
+    A design starts from one of five templates (--template), with a review checklist. One made of
+    an idea (--derived-from) is linked to it, and starts with what the idea says first."""
 
     name = "docs.new"
     params_cls = NewParams
-    history_keys = ("id", "kind", "version", "bytes", "dry_run")
+    history_keys = ("id", "kind", "template", "derived_from", "version", "bytes", "dry_run")
 
     def change(self, request: Request[NewParams]) -> Outcome:
-        p, documents = request.params, self.documents
-        kind = kind_named(p.kind)
-        text = kind.template if p.text is None else p.text
+        p, documents, most = request.params, self.documents, self.settings.max_text_bytes
+        template = template_for(p.template, p.kind)
+        kind = KINDS[template.kind]
+        title = documents.new_title(p.title, self.name)
+        if p.checklist is not None and kind.name != DESIGN:
+            raise invalid(
+                "only a design has a review checklist",
+                "Leave `checklist` out, or make a design: --kind design.",
+            )
+        checklist = None if p.checklist is None else checklist_of(template, p.checklist)
+        start = None if p.derived_from is None else start_named(documents, p.derived_from)
+        text = p.text
+        if text is None:
+            text = template.text if start is None else started(template.text, start.text)
         new = NewDocument(
-            title=documents.new_title(p.title, self.name),
+            title=title,
             kind=kind,
-            text=checked_text(text, self.settings.max_text_bytes),
+            text=checked_text(text, most),
             tags=p.tags,
             description=p.description,
+            template=template,
+            checklist=checklist,
         )
+        of: Report = {"template": template.name}
+        if start is not None:
+            of["derived_from"] = start.document.ref
         if p.dry_run:
             look(documents, new)
             size = len(new.text.encode())
-            about = {"title": new.title, "kind": kind.name, "bytes": size, "dry_run": True}
+            about = {"title": new.title, "kind": kind.name, **of, "bytes": size, "dry_run": True}
             return Outcome(report=about)
         id_ = make(documents, new)
-        return Outcome(report=made(documents, id_), artifacts=(id_,))
+        warnings = () if start is None else link_to_start(documents, id_, start.document)
+        return Outcome(report=made(documents, id_) | of, warnings=warnings, artifacts=(id_,))
 
 
 class Add(DocsChange):
@@ -342,6 +366,31 @@ class KindsList(DocsRead):
         return Outcome(report={"kinds": rows})
 
 
+class TemplatesList(DocsRead):
+    """List what a new document can start from: each kind's template, and the five of a design."""
+
+    name = "docs.templates"
+    tables = {
+        "templates": {"name": str, "kind": str, "about": str, "sections": list, "diagrams": list,
+                      "checklist": list, "text": str}
+    }  # fmt: skip
+
+    def on_handle(self, request: Request) -> Outcome:
+        rows = [
+            {
+                "name": one.name,
+                "kind": one.kind,
+                "about": one.about,
+                "sections": [{"title": s.title, "about": s.about} for s in one.sections],
+                "diagrams": list(one.diagrams),
+                "checklist": [{"topic": line.topic, "text": line.text} for line in lines_of(one)],
+                "text": one.text,
+            }
+            for one in TEMPLATES.values()
+        ]
+        return Outcome(report={"templates": rows})
+
+
 class Settings(DocsRead):
     """What a page that edits a document goes by: when to ask for a version, how much it holds."""
 
@@ -535,7 +584,7 @@ class SetKind(DocsChange):
 
     name = "docs.set_kind"
     params_cls = KindParams
-    history_keys = ("id", "kind", "was", "version", "new")
+    history_keys = ("id", "kind", "was", "version", "new", "changed")
 
     def change(self, request: Request[KindParams]) -> Outcome:
         p, documents = request.params, self.documents
@@ -545,8 +594,10 @@ class SetKind(DocsChange):
         was, done = found.kind, None
         with documents.to_write() as catalog:
             held = catalog.current(found.id)
-            if kind != was and held is not None and held.text == was.template:
-                new = Text(text=kind.template, base=held.row.edit)
+            before, after = (template_text(catalog, found.id, one) for one in (was, kind))
+            untouched = (before, EARLIER) if was.name == DESIGN else (before,)
+            if kind != was and held is not None and held.text in untouched:
+                new = Text(text=after, base=held.row.edit)
                 try:
                     done = cut(catalog, found.id, new, None)
                 except HandlerError as exc:
@@ -561,6 +612,7 @@ class SetKind(DocsChange):
             "title": found.title,
             "kind": kind.name,
             "was": was.name,
+            "changed": kind != was,
             "fields": now.fields,
             "version": now.whole.latest,
             "new": done is not None and done.new,
@@ -569,12 +621,19 @@ class SetKind(DocsChange):
         return Outcome(report=report, artifacts=(found.id,))
 
 
+def template_text(catalog: DocsCatalog, id_: str, kind: Kind) -> str:
+    """The text that the document would start from if it were of the kind: a design's is of the
+    template it was made of, which is kept while it is of another kind."""
+    made_of = catalog.designs([id_]).get(id_) if kind.name == DESIGN else None
+    return kind.template if made_of is None else design_template(made_of.template).text
+
+
 class SetFields(DocsChange):
     """Set the fields a document's kind has: a decision's status, an idea's or design's stage."""
 
     name = "docs.set_fields"
     params_cls = FieldsParams
-    history_keys = ("id", "kind", "state")
+    history_keys = ("id", "kind", "state", "changed")
 
     def change(self, request: Request[FieldsParams]) -> Outcome:
         p, documents = request.params, self.documents
@@ -583,6 +642,7 @@ class SetFields(DocsChange):
         found = documents.to_change(p.doc, self.name)
         kind = found.kind
         found.whole  # noqa: B018 - one made halfway keeps no field
+        was = found.fields
         given = {name: kind.value(name, value) for name, value in p.fields.items()}
         kept = {name: value for name, value in given.items() if name != STAGE}
         if kept:
@@ -602,6 +662,7 @@ class SetFields(DocsChange):
             "fields": now.fields,
             "state": next(iter(now.fields.values())),
             "status": now.about["status"],
+            "changed": now.fields != was,
         }
         return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
 
@@ -614,6 +675,7 @@ HANDLERS = (
     Versions,
     Diff,
     KindsList,
+    TemplatesList,
     Settings,
     Draft,
     Save,

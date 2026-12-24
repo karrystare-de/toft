@@ -13,6 +13,7 @@ import { Compartment, EditorState, type Extension, StateEffect, StateField, type
 import {
   EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers,
 } from '@codemirror/view'
+import { diagrams } from './diagrams'
 import { type Known, draws, embeds } from './embeds'
 import { exact, opening, showing, textOf } from './exact'
 import { files, type Takes } from './files'
@@ -20,6 +21,7 @@ import { links } from './links'
 import { look, marked } from './look'
 import { sectionAt } from './sections'
 import { sql } from './sql'
+import { untaken } from './untaken'
 
 /** Where the reader was in a text: the cursor, and the first line in sight. */
 export interface Place {
@@ -54,6 +56,9 @@ export interface Opening {
   place?: Place
   /** Called after each change the reader makes. */
   typed: () => void
+  /** Called when something the reader typed is not in the text, as an exception stopped the editor;
+   * and with false when it is in it after all. */
+  untaken: (is: boolean) => void
   /** Called with a link the reader follows (`links.ts`). Without it, and in SQL, there are none. */
   follow?: (target: string | null) => void
   /** Hears which `![[links]]` are in sight (`embeds.ts`), to have them drawn. */
@@ -110,7 +115,7 @@ const forNobody = EditorView.updateListener.of(({ view }) => {
   for (const field of view.dom.querySelectorAll('.cm-panels input')) field.setAttribute('autocomplete', 'one-time-code')
 })
 
-export function openEditor({ box, text, name, language = 'markdown', readOnly, place, typed, follow, sees, takes }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', readOnly, place, typed, untaken: missed, follow, sees, takes }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -125,13 +130,13 @@ export function openEditor({ box, text, name, language = 'markdown', readOnly, p
       doc,
       selection: { anchor: within(place?.cursor ?? 0) },
       extensions: [
-        exact(ends), history(), language === 'sql' ? sql : [follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc), EditorView.lineWrapping],
+        exact(ends), history(), language === 'sql' ? sql : [follow ? links(follow) : [], sees ? embeds(sees) : [], colours(doc), diagrams(), EditorView.lineWrapping],
         takes ? files(takes) : [], keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
         EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': 'Tab leaves the text' }),
         EditorView.updateListener.of(({ docChanged }) => { if (docChanged && own) typed() }),
-        fixed.of(fixedBy(readOnly)),
+        fixed.of(fixedBy(readOnly)), untaken(missed),
       ],
     }),
     scrollTo: place && EditorView.scrollIntoView(within(place.top), { y: 'start', yMargin: 0 }),
@@ -154,7 +159,7 @@ export function openEditor({ box, text, name, language = 'markdown', readOnly, p
       top: view.lineBlockAtHeight(view.scrollDOM.getBoundingClientRect().top - view.documentTop).from,
     }),
     goTo(heading) {
-      const at = sectionAt(view.state.doc, heading)
+      const at = sectionAt(view.state.doc.iterLines(), heading)
       if (at === null) return false
       view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 0 }) })
       view.focus()
