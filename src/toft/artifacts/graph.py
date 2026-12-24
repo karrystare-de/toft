@@ -320,7 +320,8 @@ class Graph(Read):
             kept = joined(kept, followed, start)
         total = len(kept)
         if p.counted:
-            report["counts"] = counts(found, links, narrow, picked, total, start, types)
+            shown = {n.ref for n in kept}
+            report["counts"] = counts(found, links, narrow, picked, shown, start, types)
         if total > p.limit:
             kept = linked_first(kept, followed, start, p.limit) if p.linked else kept[: p.limit]
             which = "changed last" if start is None else "nearest"
@@ -334,11 +335,11 @@ class Graph(Read):
                 )
             )
         drawn = {n.ref for n in kept}
-        shown = [
+        lines = [
             x for x in (level.links(drawn) if near is None else near) if picked.follows(x.type)
         ]
         # a run is in no picture: its links take no room from those that are
-        joins, runs = told_apart(shown, drawn)
+        joins, runs = told_apart(lines, drawn)
         joins, left = newest(joins, p.link_limit, one_each=p.linked)
         if left:
             which = "between these artifacts, the newest"
@@ -502,18 +503,18 @@ def linked_first(
 
 def counts(
     found: list[Node],
-    links: Iterable[Ends],
+    links: Sequence[Ends],
     narrow: Narrow,
     picked: Picked,
-    total: int,
+    shown: Collection[str],
     start: Node | None,
     types: Counter[str] | None,
 ) -> list[Report]:
     """How many artifacts each level, kind, type (of those with no kind) and tag has, and how many
     links each type of link: of each filter, with every other one but `linked` as it is given, so
-    what picking another of its values would show. `total` artifacts, `links` between them and
-    links to `runs` are what all the filters keep, before a limit cuts. Near one artifact, picking a
-    type of link changes who is there: `types` is what each leaves then."""
+    what picking another of its values would show. The `total`, the `links` between them and their
+    links to `runs` are of those `shown`: what all the filters keep, before a limit cuts. Near one
+    artifact, picking a type of link changes who is there: `types` is what each leaves then."""
     by = {name: Counter[str]() for name in ("level", "kind", "type", "tag", "link_type")}
     kept = set() if start is None else {start.ref}  # it is there whatever the filters are
     for one in found:
@@ -525,16 +526,12 @@ def counts(
         if in_level and in_kind:
             kept.add(one.ref)
             by["tag"].update({tag for each in one.row.tags for tag in above(each)})
-    joins, runs = (Counter(x.type for x in these) for these in told_apart(links, kept))
-    by["link_type"] = joins if types is None else types
-
-    def followed(these: Counter[str]) -> int:
-        return sum(n for type_, n in these.items() if picked.follows(type_))
-
+    by["link_type"] = Counter(x.type for x in between(links, kept)) if types is None else types
+    joins, runs = told_apart((x for x in links if picked.follows(x.type)), shown)
     return [
-        {"filter": "total", "value": None, "count": total},
-        {"filter": "links", "value": None, "count": followed(joins)},
-        {"filter": "runs", "value": None, "count": followed(runs)},
+        {"filter": "total", "value": None, "count": len(shown)},
+        {"filter": "links", "value": None, "count": len(joins)},
+        {"filter": "runs", "value": None, "count": len(runs)},
         *(
             {"filter": name, "value": value, "count": n}
             for name, counted in by.items()

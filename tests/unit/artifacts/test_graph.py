@@ -534,6 +534,51 @@ def test_counts_say_what_each_filter_s_other_values_would_show(personal_pair, s)
     assert counts_of(ok(result), "links") == {None: 3}
 
 
+def test_linked_the_counts_are_of_the_links_of_those_shown(s, home):
+    a, b, alone = (reg(s, n) for n in ("a", "b", "alone"))
+    link(s, a, "explains", b)
+    (ours, _) = (*run_links(s, a, 1), *run_links(s, alone, 1))
+    with ArtifactCatalog.for_tenant(TenantContext.at(home, "acme")) as cat:
+        for one in (b, alone):  # to itself: drawn, and it joins it to no other
+            cat.add_link(LinkRow(new_id(), one, "mentions", one, now(), "docs"))
+
+    def said(**more) -> list[int]:
+        found = graph(s, counted=True, **more)
+        return [counts_of(found, name)[None] for name in ("total", "links", "runs")]
+
+    assert said(type="report") == [3, 3, 2]
+    found = graph(s, counted=True, linked=True)
+    assert node_ids(found) == {a, b}
+    assert said(linked=True) == [2, 2, 1]
+    assert [x["id"] for x in found["links"] if x["target"].startswith("run:")] == [ours]
+    # what each type of link says takes every filter but this one
+    assert counts_of(found, "link_type") == {"explains": 1, "mentions": 2}
+    # near one, that one stays, and its links with it
+    assert said(id=alone, linked=True) == [1, 1, 1]
+    assert said(id=a, linked=True, link_types=["mentions"]) == [1, 0, 0]
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_uncut_the_counts_are_of_the_links_given(s, home, seed):
+    rng = random.Random(seed)
+    ids = [reg(s, f"n{n}", rng.choice(["report", "note"])) for n in range(10)]
+    run_id = as_(s, "maker", "artifacts.register", type="table", name="by a run").run_id
+    types = ("explains", "solves", "mentions")
+    with ArtifactCatalog.for_tenant(TenantContext.at(home, "acme")) as cat:
+        for _ in range(12):  # some to itself, some to a run
+            source, target = rng.choice(ids), rng.choice([*ids, f"run:{run_id}", f"run:{run_id}"])
+            cat.add_link(LinkRow(new_id(), source, rng.choice(types), target, now(), "docs"))
+    for linked, near, kinds, picked in itertools.product(
+        (False, True), ({}, {"id": ids[0], "depth": 2}), ([], ["note"]), ([], ["solves"])
+    ):
+        asked = {"linked": linked, "kinds": kinds, "link_types": picked, **near}
+        found = graph(s, counted=True, **asked)
+        runs = sum(x["target"].startswith("run:") for x in found["links"])
+        given = [len(found["nodes"]), len(found["links"]) - runs, runs]
+        said = [counts_of(found, name)[None] for name in ("total", "links", "runs")]
+        assert said == given, asked
+
+
 def test_counts_of_a_neighbourhood_are_of_what_was_reached(s):
     a, b, c, _ = (reg(s, n) for n in ("a", "b", "c", "apart"))
     link(s, a, "explains", b)
