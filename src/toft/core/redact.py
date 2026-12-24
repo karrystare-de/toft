@@ -11,9 +11,9 @@ history or logs).
 - **The value after a secret's name** (`is_secret_name`): `password=x`, `DB_PASSWORD: x`,
   `"client_secret": "x"`, `?sig=x`, `Authorization: Bearer x`, and a bearer or basic
   credential anywhere.
-- **Tokens known by their shape**, wherever they stand: GitHub's (`ghp_...`,
-  `github_pat_...`), Slack's (`xoxb-...`), an AWS access key id (`AKIA...`), a JWT
-  (`eyJ....`) and an API key in the `sk-...` shape.
+- **Tokens known by their shape** (`TOKENS`), wherever they stand: GitHub's (`ghp_...`), Slack's
+  (`xoxb-...`), an AWS access key id (`AKIA...`), a JWT (`eyJ....`), an API key in the `sk-...`
+  shape, and those of GitLab, npm, PyPI, Stripe, Google, Databricks and SendGrid.
 - **A private key**, its whole `-----BEGIN ... PRIVATE KEY-----` block.
 - **Connection strings, whole**, as `<connection string>`: a URL with user info (split at the
   last `@` before the host, so a password holding `@`, `/` or `:` goes too, and so does a
@@ -32,7 +32,9 @@ from __future__ import annotations
 import functools
 import json
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from enum import Enum, auto
+from typing import NamedTuple
 from urllib.parse import quote, quote_plus, unquote, unquote_plus
 
 REDACTED = "<redacted>"
@@ -44,14 +46,30 @@ MAX_SPAN = 8192  # the most text one pattern takes: what a cut must keep away fr
 
 # A secret's name, in any case: these words with anything before them (PGPASSWORD,
 # client_secret, x-api-key), and the short ones alone or after a separator (pwd, db_pwd,
-# x-auth; never bypass). `secret` counts wherever it is. Each word is looked for by itself, so
-# a long name takes no longer than its length.
+# x-auth; never bypass) or a system's name (dbpass). A password's may say which one it is too
+# (password1, DB_PASSWORD_PROD, PASSWORD_OLD). `secret` counts wherever it is. Each word is
+# looked for by itself, so a long name takes no longer than its length.
 _NAME = re.compile(r"[\w.-]+")
 _SECRET_NAME = re.compile(
-    r"secret|(?:pass(?:word|wd|phrase)|token|signature|credentials?"
-    r"|(?:api|access|account|private|sas)[_-]?key)\Z"
-    r"|(?<![^_.-])(?:pwd|pass|sig|sas|auth|authorization)\Z",
+    r"secret|(?:token|signature|credentials?|(?:api|access|account|private|sas)[_-]?key)\Z"
+    r"|pass(?:word|wd|phrase)(?:[_.-]?(?:\d{1,4}|old|new|prod|production|dev|test|uat|qa|int"
+    r"|stage|staging|live|prev|previous|current|default|backup)){0,3}\Z"
+    r"|(?<![^_.-])(?:pwd|pass|sig|sas|auth|authorization)\Z"
+    r"|(?:db|user|admin|root|ftp|smtp|mail|ldap)pass\Z",
     re.IGNORECASE,
+)
+# What every such name holds: a text without them needs no look at its names.
+_IN_NAMES = (
+    "secret",
+    "pass",
+    "token",
+    "signature",
+    "credential",
+    "key",
+    "pwd",
+    "sig",
+    "sas",
+    "auth",
 )
 
 # A URL with user info, from its scheme: up to the last @ before ? or # is the user's. Each
@@ -67,7 +85,8 @@ _ORACLE = re.compile(
     r"""[^\s"'<>]{1,1024}@[A-Za-z0-9][\w.-]{0,253}(?::\d{1,5})?(?:/[\w.$-]{1,128})?"""
 )
 # A name and its separator: the name is a secret's (`is_secret_name`) or the value is kept.
-_NAME_SEP = re.compile(r"""(?<![\w.-])(?P<name>[\w.-]{1,64})["']?[ \t]*[:=][ \t]*""")
+_NAME_MAX = 64
+_NAME_SEP = re.compile(rf"""(?<![\w.-])(?P<name>[\w.-]{{1,{_NAME_MAX}}})["']?[ \t]*[:=][ \t]*""")
 _SCHEMES = r"bearer|basic|token|digest|negotiate|ntlm"
 _VALUE = re.compile(
     rf"(?P<scheme>(?:{_SCHEMES})[ \t]+)?"
@@ -75,15 +94,34 @@ _VALUE = re.compile(
     re.IGNORECASE,
 )
 _AUTH = re.compile(r"(?:[\w.-]*[_.-])?auth(?:orization)?", re.IGNORECASE)
-# A token known by its shape alone, wherever it stands: GitHub's (ghp_ gho_ ghu_ ghs_ ghr_,
-# github_pat_), Slack's (xoxa- xoxb- xoxp- xoxs-), an AWS access key id, a JWT, and an API key
-# in the sk- shape. Long enough that a word sharing the start is no token.
-_TOKEN = re.compile(
-    r"(?<![\w-])(?:gh[pousr]_[A-Za-z0-9]{30,255}|github_pat_[A-Za-z0-9_]{40,255}"
-    r"|xox[abps]-[A-Za-z0-9-]{10,255}|AKIA[0-9A-Z]{16}"
-    r"|eyJ[A-Za-z0-9_-]{5,2048}\.[A-Za-z0-9_-]{5,2048}\.[A-Za-z0-9_-]{5,2048}"
-    r"|sk-[A-Za-z0-9_-]{20,255})(?![\w-])"
+# A token known by its shape alone, wherever it stands: what it begins with, and the rest. Long
+# enough that a word sharing the start is no token.
+TOKENS: Mapping[str, tuple[tuple[str, ...], str]] = {
+    "GitHub": (("ghp_", "gho_", "ghu_", "ghs_", "ghr_"), r"[A-Za-z0-9]{30,255}"),
+    "GitHub, fine-grained": (("github_pat_",), r"[A-Za-z0-9_]{40,255}"),
+    "Slack": (("xoxa-", "xoxb-", "xoxp-", "xoxs-"), r"[A-Za-z0-9-]{10,255}"),
+    "AWS, an access key id": (("AKIA",), r"[0-9A-Z]{16}"),
+    "a JWT": (("eyJ",), r"[A-Za-z0-9_-]{5,2048}(?:\.[A-Za-z0-9_-]{5,2048}){2}"),
+    "an API key": (("sk-",), r"[A-Za-z0-9_-]{20,255}"),
+    "GitLab": (("glpat-",), r"[A-Za-z0-9_-]{20,255}(?:\.[A-Za-z0-9_-]{2,40}){0,2}"),
+    "npm": (("npm_",), r"[A-Za-z0-9]{36}"),
+    "PyPI": (("pypi-",), r"[A-Za-z0-9_-]{50,1024}"),
+    "Stripe": (("sk_live_", "sk_test_", "rk_live_", "rk_test_"), r"[A-Za-z0-9]{16,255}"),
+    "Google": (("AIza",), r"[A-Za-z0-9_-]{35}"),
+    "Databricks": (("dapi",), r"[0-9a-f]{32}(?:-\d{1,2})?"),
+    "Slack, a hook": (
+        ("hooks.slack.com/services/",),
+        r"[A-Z0-9]{8,14}/[A-Z0-9]{8,14}/[A-Za-z0-9]{16,40}",
+    ),
+    "Hugging Face": (("hf_",), r"[A-Za-z0-9]{30,64}"),
+    "SendGrid": (("SG.",), r"[A-Za-z0-9_-]{16,32}\.[A-Za-z0-9_-]{32,64}"),
+}
+_TOKENS = tuple(
+    (mark, re.compile(rf"(?<![\w-]){re.escape(mark)}{rest}(?![\w-])"))
+    for marks, rest in TOKENS.values()
+    for mark in marks
 )
+_IN_BEARERS = ("bearer", "basic")
 _BEARER = re.compile(
     r"\b(?P<scheme>(?:bearer|basic)[ \t]+)(?P<token>[A-Za-z0-9._~+/=-]{8,1024})", re.I
 )
@@ -124,6 +162,10 @@ _PAIRS = re.compile(
     rf"(?<![\w.-]){_PAIR}(?:(?:[ \t]*;[ \t]*|[ \t]+){_PAIR}){{1,31}}(?:[ \t]*;)?", re.IGNORECASE
 )
 _ONE_PAIR = re.compile(rf"(?P<key>{_KEY})[ \t]*=[ \t]*(?P<value>{_PAIR_VALUE})", re.IGNORECASE)
+# one of its keys: a line without two of them holds no such string
+_ONE_KEY = re.compile(
+    rf"(?<![\w.-])(?:{'|'.join(sorted(key.replace(' ', r'[ \t]+') for key in _CONN_KEYS))})[ \t]*="
+)
 
 # What `holds_unmistakable_credential` asks of what the patterns above find. A password in a
 # URL's login: after the first `:` of its host part, unless that is a port or a placeholder.
@@ -141,6 +183,152 @@ _WORD = re.compile(r"\w+")
 # with more, first only those whose first characters the text holds, up to `_SOME`.
 _FEW = 32
 _SOME = 512
+
+
+class Shape(Enum):
+    """What gives a secret away, whatever its value."""
+
+    URL = auto()  # with user info
+    ORACLE = auto()  # user/password@host
+    NAMED = auto()  # after a secret's name
+    BEARER = auto()  # after `bearer` or `basic`
+    TOKEN = auto()  # known by its shape alone
+    PRIVATE_KEY = auto()
+    PAIRS = auto()  # a key=value connection string
+
+
+class Sight(NamedTuple):
+    """A place in a text that looks like a secret: what `Scrubber` replaces (`start` to `end`,
+    by `replacement`), and the secret itself in it (`first` to `last`), after what name."""
+
+    shape: Shape
+    start: int
+    end: int
+    replacement: str
+    first: int
+    last: int
+    name: str = ""
+
+
+def sights(text: str) -> Iterator[Sight]:
+    """Each place of `text` that looks like a secret. They may overlap."""
+    for start, end in _around(text, "://", _URL, _URL_START, 40):
+        yield Sight(Shape.URL, start, end, CONNECTION_STRING, start, end)
+    for start, end in _around(text, "@", _ORACLE, _ORACLE_START, 1200):
+        yield Sight(Shape.ORACLE, start, end, CONNECTION_STRING, start, end)
+    low = _lowered(text)
+    for m in _names(text, low):
+        yield from _named(text, m)
+    for m in _bearers(text, low):
+        start, end = m.span("token")
+        shown = f"{m['scheme']}{REDACTED}"
+        yield Sight(Shape.BEARER, m.start(), m.end(), shown, start, end)
+    for m in _tokens(text):
+        yield Sight(Shape.TOKEN, m.start(), m.end(), REDACTED, m.start(), m.end())
+    for m in _PRIVATE_KEY.finditer(text):
+        yield Sight(Shape.PRIVATE_KEY, m.start(), m.end(), REDACTED, m.start(), m.end())
+    for m in _runs_of_pairs(text, low):
+        if len(_CONN_KEYS & {key for key, _ in pairs(m[0])}) >= 2:
+            start, end = m.span()
+            yield Sight(Shape.PAIRS, start, end, CONNECTION_STRING, start, end)
+
+
+# -- where a pattern is worth trying -------------------------------------------------------------
+#
+# Every line of a log is read, and hardly one holds a secret. A pattern that begins with a name of
+# any length is tried at every character, so each is tried only where a word stands that no match
+# of it is without; finding a word is a hundred times faster than a pattern.
+
+
+def _lowered(text: str) -> str:
+    """`text` in lower case, each character where it was: what a pattern that takes any case is
+    looked for in."""
+    low = text.lower()
+    if text.isascii() or (len(low) == len(text) and "\u017f" not in low):
+        return low
+    # `İ` in lower case is two characters, and a long `ſ` is an `s` to a pattern
+    return "".join(c if len(c.lower()) > 1 else c.lower() for c in text).replace("\u017f", "s")
+
+
+def _finds(text: str, word: str) -> Iterator[int]:
+    """Where `word` is in `text`, in order."""
+    at = text.find(word)
+    while at >= 0:
+        yield at
+        at = text.find(word, at + len(word))
+
+
+def _names(text: str, low: str) -> Iterator[re.Match[str]]:
+    """Each secret's name with a `:` or a `=` after it."""
+    starts = set()
+    for word in _IN_NAMES:
+        until = 0  # where the last name with it ended
+        for at in _finds(low, word):
+            if at < until:
+                continue
+            start = at
+            while start > 0 and at - start <= _NAME_MAX and _in_name(text[start - 1]):
+                start -= 1
+            starts.add(start)
+            rest = _NAME.match(text, at)
+            until = rest.end() if rest else at
+    for start in sorted(starts):
+        m = _NAME_SEP.match(text, start)
+        if m is not None and is_secret_name(m["name"]):
+            yield m
+
+
+def _in_name(char: str) -> bool:
+    return char.isalnum() or char in "_.-"
+
+
+def _bearers(text: str, low: str) -> Iterator[re.Match[str]]:
+    done = 0
+    for at in sorted(at for word in _IN_BEARERS for at in _finds(low, word)):
+        if at >= done and (m := _BEARER.match(text, at)) is not None:
+            yield m
+            done = m.end()
+
+
+def _tokens(text: str) -> Iterator[re.Match[str]]:
+    """Each token of `TOKENS`."""
+    for mark, pattern in _TOKENS:
+        if mark in text:
+            yield from pattern.finditer(text)
+
+
+def _runs_of_pairs(text: str, low: str) -> Iterator[re.Match[str]]:
+    """Each run of key=value pairs on a line with two keys of a connection string: the pairs of
+    a run are on one line."""
+    if "=" not in text:
+        return
+    until, keys = -1, 0  # the end of the line, and how many keys it had so far
+    for m in _ONE_KEY.finditer(low):
+        if m.start() > until:
+            end, keys = text.find("\n", m.end()), 0
+            until = len(text) if end < 0 else end
+        keys += 1
+        if keys == 2:
+            yield from _PAIRS.finditer(text, text.rfind("\n", 0, m.start()) + 1, until)
+
+
+def _named(text: str, m: re.Match[str]) -> Iterator[Sight]:
+    """The value after the secret's name `m` found, if there is one."""
+    value = _VALUE.match(text, m.end())
+    if value is None:
+        return
+    # a scheme stays after an authorization header's name; anywhere else it may be the secret
+    # itself (password=basic)
+    scheme = value["scheme"] or ""
+    keep = scheme if scheme and _AUTH.fullmatch(m["name"]) else ""
+    quoted = value["value"][0] if value["value"][0] in "'\"" else ""
+    first, last = value.span("value")
+    if scheme and not keep:
+        first = value.start()
+    elif quoted:
+        first, last = first + 1, last - 1
+    shown = f"{m[0]}{keep}{quoted}{REDACTED}{quoted}"
+    yield Sight(Shape.NAMED, m.start(), value.end(), shown, first, last, m["name"])
 
 
 def is_secret_name(name: str) -> bool:
@@ -218,6 +406,11 @@ class Scrubber:
         """Whether one of the values is in `text`, whatever else in it looks like a secret."""
         return any(True for _ in self._values(text))
 
+    def values_in(self, text: str) -> list[tuple[int, int]]:
+        """Where the values themselves are in `text`, in order, whatever else in it looks like a
+        secret. They may overlap."""
+        return sorted((start, end) for start, end, _ in self._values(text))
+
     def spans(self, text: str) -> list[tuple[int, int]]:
         """Where `scrub` replaces text, in order: no two overlap."""
         return [(start, end) for start, end, _ in self._regions(text)]
@@ -225,7 +418,8 @@ class Scrubber:
     def _regions(self, text: str) -> list[tuple[int, int, str]]:
         """Every replacement: (start, end, the text that goes there). Overlapping finds are
         joined, so a secret is never kept in part."""
-        found = [*self._patterns(text), *self._values(text)]
+        found = [(s.start, s.end, s.replacement) for s in sights(text)]
+        found += self._values(text)
         found.sort(key=lambda r: (r[0], -r[1]))
         merged: list[tuple[int, int, str]] = []
         for start, end, replacement in found:
@@ -238,32 +432,6 @@ class Scrubber:
             else:
                 merged.append((start, end, replacement))
         return merged
-
-    def _patterns(self, text: str) -> Iterable[tuple[int, int, str]]:
-        yield from _around(text, "://", _URL, _URL_START, 40, CONNECTION_STRING)
-        yield from _around(text, "@", _ORACLE, _ORACLE_START, 1200, CONNECTION_STRING)
-        for m in _NAME_SEP.finditer(text):
-            if not is_secret_name(m["name"]):
-                continue
-            value = _VALUE.match(text, m.end())
-            if value is None:
-                continue
-            # a scheme stays after an authorization header's name; anywhere else it may be
-            # the secret itself (password=basic)
-            scheme = value["scheme"] or ""
-            keep = scheme if scheme and _AUTH.fullmatch(m["name"]) else ""
-            quoted = value["value"][0] if value["value"][0] in "'\"" else ""
-            yield m.start(), value.end(), f"{m[0]}{keep}{quoted}{REDACTED}{quoted}"
-        for m in _BEARER.finditer(text):
-            yield m.start(), m.end(), f"{m['scheme']}{REDACTED}"
-        for pattern in (_TOKEN, _PRIVATE_KEY):
-            for m in pattern.finditer(text):
-                yield m.start(), m.end(), REDACTED
-        if "=" in text:
-            for m in _PAIRS.finditer(text):
-                keys = {" ".join(p["key"].lower().split()) for p in _ONE_PAIR.finditer(m[0])}
-                if len(keys & _CONN_KEYS) >= 2:
-                    yield m.start(), m.end(), CONNECTION_STRING
 
     def _values(self, text: str) -> Iterable[tuple[int, int, str]]:
         if self._long:
@@ -314,8 +482,7 @@ def _around(
     pattern: re.Pattern[str],
     start: re.Pattern[str],
     before: int,
-    replacement: str,
-) -> Iterable[tuple[int, int, str]]:
+) -> Iterator[tuple[int, int]]:
     """Each match of `pattern` that holds `mark`, looked for only near each `mark`: a pattern
     tried at every position of a long log costs more than one that is rare in it. `start`
     matches the first character of any match, which is at most `before` characters ahead of
@@ -329,7 +496,7 @@ def _around(
                     continue  # inside a match found from this mark
                 m = pattern.match(text, first.start(), first.start() + MAX_SPAN)
                 if m is not None:
-                    yield m.start(), m.end(), replacement
+                    yield m.span()
                     done = m.end()
             done = max(done, at + 1)
         at = text.find(mark, at + 1)
@@ -401,10 +568,10 @@ def redact(text: str, secrets: Iterable[str] = ()) -> str:
 def holds_credential(text: str) -> bool:
     """Whether `text` holds what `redact` hides from any output: a URL with a login, an Oracle
     user/password@host, a connection string, `password=...`, a bearer token, a private key, or
-    a token known by its shape (GitHub's, Slack's, an AWS key id, a JWT, `sk-...`; ticket 38's
-    rule). What keeps text it was given (a profile's settings, a lookup) refuses such text
-    instead. Hiding too much does no harm, so it takes `pass = 1` for a password: text that
-    may be SQL, an expression or a sentence goes through `holds_unmistakable_credential`."""
+    a token known by its shape (`TOKENS`). What keeps text it was given (a profile's settings,
+    a lookup) refuses such text instead. Hiding too much does no harm, so it takes `pass = 1`
+    for a password: text that may be SQL, an expression or a sentence goes through
+    `holds_unmistakable_credential`."""
     return redact(text) != text
 
 
@@ -415,27 +582,32 @@ def holds_unmistakable_credential(text: str) -> bool:
     a path with an `@` are none. `redact` hides everything this finds."""
     if _PRIVATE_KEY.search(text):
         return True
-    if any(not m[0].startswith("sk-") or _is_random(m[0]) for m in _TOKEN.finditer(text)):
+    if any(not m[0].startswith("sk-") or is_random(m[0]) for m in _tokens(text)):
         return True
-    if any(_is_random(m["token"]) for m in _BEARER.finditer(text)):
+    if any(is_random(m["token"]) for m in _BEARER.finditer(text)):
         return True
-    urls = _around(text, "://", _URL, _URL_START, 40, CONNECTION_STRING)
-    if any(_URL_PASSWORD.search(text, start, end) for start, end, _ in urls):
+    urls = _around(text, "://", _URL, _URL_START, 40)
+    if any(_URL_PASSWORD.search(text, start, end) for start, end in urls):
         return True
     return any(_sets_password(m[0]) for m in _PAIRS.finditer(text))
 
 
-def _is_random(token: str) -> bool:
+def is_random(token: str) -> bool:
     """Whether `token` is no words joined by `-`, `_` or the like: `sk-orders-by-region` is."""
     odd = (part for part in _BETWEEN_WORDS.split(token) if not _WORDS.fullmatch(part))
     return sum(map(len, odd)) >= _RANDOM_MIN
 
 
-def _sets_password(pairs: str) -> bool:
+def pairs(text: str) -> list[tuple[str, str]]:
+    """The keys and values of a run of key=value pairs; a value as it is written, quotes too."""
+    return [(" ".join(p["key"].lower().split()), p["value"]) for p in _ONE_PAIR.finditer(text)]
+
+
+def _sets_password(text: str) -> bool:
     """Whether a run of key=value pairs is a connection string (its pairs end in `;`, or two
     of its keys are one's) with a password written in it."""
-    found = [(" ".join(p["key"].lower().split()), p["value"]) for p in _ONE_PAIR.finditer(pairs)]
-    if ";" not in pairs and len(_CONN_KEYS & {key for key, _ in found}) < 2:
+    found = pairs(text)
+    if ";" not in text and len(_CONN_KEYS & {key for key, _ in found}) < 2:
         return False
     return any(_PASSWORD_KEY.search(key) and _is_written(value) for key, value in found)
 

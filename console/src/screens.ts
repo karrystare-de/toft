@@ -9,6 +9,8 @@ import DocumentPage from './screens/documents/DocumentPage.vue'
 import KnowledgeAcross from './screens/documents/KnowledgeAcross.vue'
 import KnowledgePage from './screens/documents/KnowledgePage.vue'
 import LastDocument from './screens/documents/LastDocument.vue'
+import PromoteAcross from './screens/promote/PromoteAcross.vue'
+import PromotePage from './screens/promote/PromotePage.vue'
 import QueriesAcross from './screens/queries/QueriesAcross.vue'
 import QueriesPage from './screens/queries/QueriesPage.vue'
 import QueryPage from './screens/queries/QueryPage.vue'
@@ -149,6 +151,15 @@ const TENANTS: Screen = {
   ],
 }
 
+const PROMOTE: Screen = {
+  number: 31,
+  label: 'Promote',
+  path: 'promote',
+  about: 'Copy work from a tenant to personal, after a scan.',
+  pages: [{ path: 'promote', view: PromotePage, title: 'Promote' }],
+  across: PromoteAcross,
+}
+
 const KNOWLEDGE: Screen = {
   number: 9,
   label: 'Knowledge home',
@@ -267,7 +278,7 @@ export const GROUPS: Group[] = [
     open: true,
     screens: [
       later(30, 'Vault', 'vault', 'Profiles, and their secrets copied without being shown.'),
-      later(31, 'Promote', 'promote', 'Copy work from a tenant to personal, after a scan.'),
+      PROMOTE,
       TENANTS,
       STORAGE,
     ],

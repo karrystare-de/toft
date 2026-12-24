@@ -101,10 +101,14 @@ class Save(PipelineHandler):
     name = "pipeline.save"
     params_cls = SaveParams
     safety_tier = "S1"
-    history_keys = ("id", "name", "rev", "sha256", "new")
+    history_keys = ("id", "name", "rev", "sha256", "new", "dry_run")
 
     def on_handle(self, request: Request[SaveParams]) -> Outcome:
-        kept = self.saved.save(request.params.document)
+        p = request.params
+        if p.dry_run:
+            looked, moved = self.saved.look(p.document, new_only=p.if_exists == "fail")
+            return Outcome(report={**looked, "dry_run": True}, warnings=moved)
+        kept = self.saved.save(p.document, new_only=p.if_exists == "fail")
         said = {name: value for name, value in vars(kept).items() if name != "warnings"}
         return Outcome(report=said, warnings=kept.warnings, artifacts=(kept.id,))
 

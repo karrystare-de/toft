@@ -9,6 +9,7 @@ from toft.console.screens import (
     commands,
     cursors,
     documents,
+    promote,
     queries,
     runs,
     search,
@@ -31,6 +32,7 @@ ROUTES: tuple[Route, ...] = (
     *storage.ROUTES,
     *tasks.ROUTES,
     *tenants.ROUTES,
+    *promote.ROUTES,
     *tools.ROUTES,
 )
 

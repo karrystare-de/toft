@@ -6,7 +6,10 @@ A call that must have the level to itself (`Handler.needs_level_alone`) is made 
 worker instead (`own`): a session beside it would be in its way.
 
 Each is started once: the page gives a key with it (`once`), and the same key again, from a
-double click or a request sent twice, is the same call."""
+double click or a request sent twice, is the same call.
+
+An answer that holds what the owner wrote is not kept once the page has it (`take`), nor when the
+page that would ask for it is gone (`leave`)."""
 
 from __future__ import annotations
 
@@ -47,6 +50,7 @@ class Started:
     progress: tuple[int, int] | None = None  # bytes copied, and of how many, while it copies
     result: ExecutionResult | None = None
     failure: Issue | None = None
+    gone: bool = False  # its answer was given, or nobody is there to ask for it
 
     @property
     def ended(self) -> bool:
@@ -108,13 +112,15 @@ class Starts:
 
         def ended(future: Future[ExecutionResult]) -> None:
             exc = future.exception()
-            if exc is None:  # its value is data for code, which no page shows
-                if own is not None:
-                    started.run_id = future.result().run_id
-                started.result = dataclasses.replace(future.result(), value=None)
-            else:
-                said = exc if isinstance(exc, HandlerError) else bug(exc)
-                started.failure = Issue.from_error(said)
+            with self._lock:
+                if exc is not None:
+                    said = exc if isinstance(exc, HandlerError) else bug(exc)
+                    started.failure = Issue.from_error(said)
+                else:
+                    if own is not None:
+                        started.run_id = future.result().run_id
+                    if not started.gone:  # its value is data for code, which no page shows
+                        started.result = dataclasses.replace(future.result(), value=None)
             if own is None:
                 worker.stop()
 
@@ -128,25 +134,45 @@ class Starts:
     def of(self, level: str, started_id: str) -> Started:
         """The call of `level` with this id."""
         with self._lock:
-            found = [s for s in self._started.values() if (s.level, s.id) == (level, started_id)]
-        if not found:
-            raise HandlerError(
-                ErrorCategory.NOT_FOUND,
-                "STARTED_NOT_FOUND",
-                "the console no longer holds that call's answer",
-                "Its run is in Runs and jobs.",
-            )
-        return found[0]
+            return self._of(level, started_id)
+
+    def take(self, level: str, started_id: str) -> Started:
+        """The same, and once it ended its answer is not kept here any more: this is the one time
+        it is given."""
+        with self._lock:
+            held = self._of(level, started_id)
+            given = dataclasses.replace(held)
+            if held.ended:
+                held.result, held.gone = None, True
+        return given
+
+    def leave(self, level: str, started_id: str) -> None:
+        """Nobody will ask for this one's answer: the call goes on, and its answer goes."""
+        with self._lock:
+            held = self._of(level, started_id)
+            held.result, held.gone = None, True
+
+    def _of(self, level: str, started_id: str) -> Started:
+        for one in self._started.values():
+            if (one.level, one.id) == (level, started_id) and not one.gone:
+                return one
+        raise HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "STARTED_NOT_FOUND",
+            "the console no longer holds that call's answer",
+            "Its run is in Runs and jobs.",
+        )
 
     def alone(self, level: str, started_id: str) -> Started | None:
-        """The call of `level` with this id while it has the level to itself, or waits to."""
+        """The call of `level` with this id while it has the level to itself, or waits to; None once
+        nobody asks for it."""
         with self._lock:
             found = [s for s in self._started.values() if (s.level, s.id) == (level, started_id)]
-        return next((s for s in found if s.alone and not s.ended), None)
+        return next((s for s in found if s.alone and not (s.ended or s.gone)), None)
 
     def _forget(self) -> None:
         """Let go of the oldest ended calls, but for `ENDED_KEPT`."""
-        ended = [key for key, one in self._started.items() if one.ended]
+        ended = [key for key, one in self._started.items() if one.ended or one.gone]
         for key in ended[:-ENDED_KEPT]:
             del self._started[key]
 

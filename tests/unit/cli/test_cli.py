@@ -55,9 +55,8 @@ def test_toft_help_lists_every_group_and_operation(capsys):
     out = capsys.readouterr().out
     for word in ("tenant", "sessions", "demo", "--tenant", "--environment", "--json"):
         assert word in out
-    assert "tenant archive, create, list, set_promote_words, settings, show" in " ".join(
-        out.split()
-    )
+    commands = "archive, create, list, promote, set_promote_words, settings, show"
+    assert f"tenant {commands}" in " ".join(out.split())
     with pytest.raises(SystemExit):
         main(["tenant", "--help"])
     out = " ".join(capsys.readouterr().out.split())
@@ -104,16 +103,18 @@ def test_a_required_positional_shows_bare_in_usage_an_optional_one_in_brackets(c
     assert " NAME" in usage and "[NAME]" not in usage and "[FEATURES ...]" in usage
 
 
-def test_the_tenant_commands_help_leaves_the_tenant_flags_out(capsys):
-    for argv in (["tenant", "list", "--help"], ["tenant", "--help"]):
+def test_a_command_that_runs_in_no_tenant_leaves_the_tenant_flags_out_of_its_help(capsys):
+    def helped(*argv: str) -> str:
         with pytest.raises(SystemExit):
-            main(argv)
-        out = capsys.readouterr().out
-        assert "--json" in out and "--tenant" not in out and "--environment" not in out
-    with pytest.raises(SystemExit):
-        main(["demo", "say", "--help"])
-    out = capsys.readouterr().out
-    assert "--tenant" in out and "--environment" in out
+            main([*argv, "--help"])
+        return capsys.readouterr().out
+
+    out = helped("tenant", "list")
+    assert "--json" in out and "--tenant" not in out and "--environment" not in out
+    # promote is the one tenant command that runs in a tenant, so the group's help has them
+    for argv in (["tenant"], ["tenant", "promote"], ["demo", "say"]):
+        out = helped(*argv)
+        assert "--tenant" in out and "--environment" in out
 
 
 def test_toft_alone_prints_its_help(run):

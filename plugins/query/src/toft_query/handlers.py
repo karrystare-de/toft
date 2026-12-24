@@ -70,7 +70,7 @@ class Save(QueryHandler):
     name = "query.save"
     params_cls = SaveParams
     safety_tier = "S1"
-    history_keys = ("name", "engine", "rev", "latest", "new", "sha256")
+    history_keys = ("name", "engine", "rev", "latest", "new", "sha256", "dry_run")
 
     def on_handle(self, request: Request[SaveParams]) -> Outcome:
         p, config = request.params, self.context.config
@@ -80,6 +80,11 @@ class Save(QueryHandler):
         if sql is None:
             assert p.file is not None  # the params take one of the two
             sql = sql_in(p.file, most)
+        binds = list(bind_names(sql, p.engine))
+        if p.dry_run:
+            name, looked = self.saved.look(p.name, sql, p.engine, p.description, most, p.after)
+            about = {"name": name.name, "engine": p.engine, "binds": binds, "dry_run": True}
+            return Outcome(report=about | dataclasses.asdict(looked))
         name, saved = self.saved.save(p.name, sql, p.engine, p.description, most, p.after)
         report = {
             "name": name.name,
@@ -91,7 +96,7 @@ class Save(QueryHandler):
             "restored": saved.restored,
             "sha256": saved.revision.sha256,
             "bytes": saved.revision.bytes,
-            "binds": list(bind_names(sql, p.engine)),
+            "binds": binds,
             "saved_at": saved.revision.saved_at,
         }
         warnings = tuple(told(name, saved))

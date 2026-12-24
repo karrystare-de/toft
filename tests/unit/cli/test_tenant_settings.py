@@ -35,6 +35,15 @@ def test_the_settings_are_shown_and_the_list_is_replaced(acme, run):
     assert words(run) == ["Contoso"]
 
 
+def test_words_are_added_and_what_is_taken_away_is_said(acme, run):
+    run("tenant", "set-promote-words", "acme", "Contoso", "Acme Retail")
+    code, out, err = run("tenant", "set-promote-words", "acme", "ORA7", "--add")
+    assert code == 0 and "taken_away: none" in out, err
+    assert words(run) == ["Contoso", "Acme Retail", "ORA7"]
+    code, out, err = run("tenant", "set-promote-words", "acme", "ORA7")
+    assert code == 0 and "taken_away: Contoso, Acme Retail" in out, err
+
+
 def test_an_empty_list_clears_it(acme, run):
     run("tenant", "set-promote-words", "acme", "Contoso")
     code, out, err = run("tenant", "set-promote-words", "acme", "[]")

@@ -8,7 +8,7 @@ from __future__ import annotations
 import inspect
 import keyword
 import sys
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from toft.api.cursor import Cursor, CursorSteps
@@ -204,7 +204,8 @@ class Facade:
     message, hint) when the call failed, and warns about each of its warnings.
 
     `module_config` is the module's config in this session, for what a module's own face
-    (`ModuleSpec.facade`) does itself, with no operation."""
+    (`ModuleSpec.facade`) does itself, with no operation. `cli_only` names the group's operations
+    that no session runs: asking for one says where it runs."""
 
     def __init__(
         self,
@@ -212,8 +213,10 @@ class Facade:
         ops: Iterable[OperationInfo],
         run: Run,
         module_config: ModuleConfig | None = None,
+        cli_only: Collection[str] = (),
     ) -> None:
         self.module_config = module_config
+        self._cli_only = frozenset(cli_only)
         methods = {
             method_name(o.name): LateMethod(o, run) if o.late else facade_method(o, run)
             for o in ops
@@ -247,6 +250,11 @@ class Facade:
         names = self.__dict__.get("_names", [])
         if f"{name}_" in names:
             raise AttributeError(f"`{name}` is a Python keyword: call {group}.{name}_()")
+        if name in self.__dict__.get("_cli_only", ()):
+            raise AttributeError(
+                f"{group}.{name} is no method of a session: run it in a terminal "
+                f"(toft {group} {name.replace('_', '-')} --help)"
+            )
         what = f"{group} has no operation {name!r}."
         more = set(more)
         every = "Names" if more else "Operations"

@@ -314,6 +314,31 @@ def test_a_name_no_preset_can_have_is_refused(s, name):
     assert err(save(s, name)).code == "INVALID_NAME"
 
 
+def test_a_dry_run_says_what_would_be_saved_and_saves_nothing(s):
+    said = ok(save(s, dry_run=True))
+    assert (said["id"], said["name"], said["operation"]) == (None, "pens", "shop.order")
+    assert said["dry_run"] is True and listed(s) == []
+    kept = ok(save(s))
+    assert ok(save(s, if_exists="overwrite", dry_run=True))["id"] == kept["id"]
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {},
+        {"name": "Up Per"},
+        {"name": "ink", "operation": "shop.oder"},
+        {"name": "ink", "given": {"nme": "ink"}},
+        {"name": "ink", "description": "x" * 2001},
+    ],
+)
+def test_a_dry_run_refuses_what_the_save_does(s, asked):
+    ok(save(s))
+    dry, real = save(s, dry_run=True, **asked), save(s, **asked)
+    assert [(e.code, e.message) for e in dry.errors] == [(e.code, e.message) for e in real.errors]
+    assert real.errors and len(listed(s)) == 1
+
+
 def test_a_name_that_is_taken_is_refused_until_it_may_be_replaced(s):
     first = ok(save(s, given={"name": "pens", "count": 1}, description="Pens"))
     e = err(save(s, given={"name": "ink"}))

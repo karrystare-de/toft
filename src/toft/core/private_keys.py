@@ -14,6 +14,11 @@ from dataclasses import dataclass, field
 
 BEGIN, END = "-----BEGIN ", "-----END "
 _PUTTY, _PUTTY_LAST = "PuTTY-User-Key-File-", "Private-MAC:"
+# a whole key in PuTTY's own format, among other text; to the end of its lines when it is cut
+PUTTY_KEY = re.compile(
+    rf"{_PUTTY}\d+:(?:[^\n]{{0,200}}\n){{0,400}}?[^\n]{{0,20}}{_PUTTY_LAST}[^\n]{{0,200}}"
+    rf"|{_PUTTY}\d+:(?:[^\n]{{0,200}}(?:\n|\Z)){{0,400}}"
+)
 _BAG = "Bag Attributes"  # openssl writes these lines before a key
 _FIRST = re.compile(r"-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY)-----")
 _LAST = re.compile(r"-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----")

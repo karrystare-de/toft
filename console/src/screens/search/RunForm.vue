@@ -23,6 +23,7 @@ import {
 } from './form'
 import FormField from './FormField.vue'
 import { useLeft } from './left'
+import { awaited } from './started'
 
 const props = defineProps<{
   level: string
@@ -175,6 +176,7 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
       if (props.inBox) return emit('started', begun.started)
       started.value = null
       call.value = begun.started
+      awaited.add(inLevel(props.level, 'started', begun.started))
       const dry = what[DRY_RUN] || (wasDry.value && values.value[DRY_RUN]) // what is kept as it was is not sent
       if (!dry) void watchOver(props.level, operation.value, begun.started)
       ran = dry ? null : JSON.stringify(kept.value)
@@ -204,12 +206,17 @@ const busy = computed(() => {
 const cannot = computed(() => (props.form.tier === 'S0' ? null : notActive(props.level)) ?? busy.value)
 
 const { failure: lost } = usePoll<Started | null>({
-  ask: (signal) => (call.value ? get<Started>(inLevel(props.level, 'started', call.value), {}, signal) : Promise.resolve(null)),
+  ask: (signal) => (call.value && !started.value?.ended // that of a promote is given once
+    ? get<Started>(inLevel(props.level, 'started', call.value), {}, signal)
+    : Promise.resolve(started.value)),
   got: (answer) => {
     if (!answer) return
     const before = started.value
     started.value = answer
-    if (call.value) heard(props.level, call.value, answer)
+    if (call.value) {
+      heard(props.level, call.value, answer)
+      if (answer.ended) awaited.delete(inLevel(props.level, 'started', call.value))
+    }
     if (answer.run_id !== (before?.run_id ?? null) || answer.ended !== !!before?.ended) emit('went')
     if (answer.ended && !answer.errors?.length && ran === JSON.stringify(kept.value)) left?.drop()
     if (answer.ended) void show((answer.errors ?? []).flatMap(({ field, message, hint }) => (field ? [{ field, message, hint: hint ?? null }] : [])), true)

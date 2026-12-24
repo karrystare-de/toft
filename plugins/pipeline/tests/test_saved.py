@@ -90,6 +90,36 @@ def test_a_save_keeps_the_canonical_json_and_its_sha256(s):
     assert kept["sha256"] == hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def test_a_dry_run_says_what_a_save_would_keep_and_keeps_nothing(s):
+    said = ok(s.dispatch("pipeline.save", document=document(), dry_run=True))
+    assert (said["id"], said["rev"], said["new"], said["dry_run"]) == (None, 1, True, True)
+    assert artifacts(s) == [] and listed(s) == {}
+    made = save(s)
+    for expr, rev, new in (("amount > 1", 1, False), ("amount > 2", 2, True)):
+        said = ok(s.dispatch("pipeline.save", document=document(expr=expr), dry_run=True))
+        assert (said["id"], said["rev"], said["new"]) == (made["id"], rev, new)
+        assert (said["sha256"] == made["sha256"]) is not new
+    assert ok(load(s))["rev"] == 1
+
+
+@pytest.mark.parametrize(
+    ("given", "params"),
+    [
+        (document("Orders"), {}),
+        (document(expr="amount >>"), {}),
+        (document(steps=[]), {}),
+        (document(varz={}), {}),
+        (document(), {"if_exists": "fail"}),
+    ],
+)
+def test_a_dry_run_refuses_what_the_save_does(s, given, params):
+    save(s)
+    dry = s.dispatch("pipeline.save", document=given, dry_run=True, **params)
+    real = s.dispatch("pipeline.save", document=given, **params)
+    assert [(e.code, e.message) for e in dry.errors] == [(e.code, e.message) for e in real.errors]
+    assert real.errors and list(listed(s)) == ["orders"]
+
+
 def test_each_changed_document_is_the_next_revision(s):
     first = save(s, expr="amount > 1")
     second = save(s, expr="amount > 2")

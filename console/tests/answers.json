@@ -334,7 +334,8 @@
         "alias": null,
         "classification": null,
         "purpose": null,
-        "project": null
+        "project": null,
+        "dry_run": false
       },
       "result": {
         "schema_version": 1,
@@ -586,7 +587,8 @@
         "alias": null,
         "classification": null,
         "purpose": null,
-        "project": null
+        "project": null,
+        "dry_run": false
       },
       "result": {
         "schema_version": 1,
@@ -658,7 +660,8 @@
         "tags": null,
         "stage": null,
         "unsorted": false,
-        "id": "01K00000000000000000000003"
+        "id": "01K00000000000000000000003",
+        "dry_run": false
       },
       "result": {
         "schema_version": 1,
@@ -1348,7 +1351,7 @@
       "does": "changes",
       "changes_with": [],
       "in": "main",
-      "dry_run": false,
+      "dry_run": true,
       "fields": [
         {
           "name": "scope",
@@ -1444,6 +1447,21 @@
           "required": false,
           "default": null,
           "help": "A project's settings, as JSON: python, dependencies, tasks, env, secrets, purpose, classification and kind (library, component, prototype, experiment, benchmark or script), e.g. {\"kind\": \"script\", \"dependencies\": [\"httpx>=0.27\"]}.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "dry_run",
+          "flag": "--dry-run",
+          "kind": "flag",
+          "required": false,
+          "default": "no",
+          "help": "Only say whether the scope would be made.",
           "choices": [],
           "secret": false,
           "confirm": false,
@@ -2899,6 +2917,16 @@
           "help": "Move a scope, or a file or folder in one, to the trash.",
           "tier": "S1",
           "does": "loses",
+          "changes_with": [],
+          "in": "main",
+          "kit": null,
+          "no_form": null
+        },
+        {
+          "name": "tenant.promote",
+          "help": "Copy what you wrote here to personal, once nothing in it gives this tenant away.",
+          "tier": "S1",
+          "does": "changes",
           "changes_with": [],
           "in": "main",
           "kit": null,
@@ -4829,6 +4857,7 @@
     "word_count": 3,
     "added": 3,
     "removed": 0,
+    "taken_away": [],
     "repeated": 1,
     "changed": true,
     "dry_run": false,
@@ -4847,6 +4876,11 @@
     "word_count": 0,
     "added": 0,
     "removed": 3,
+    "taken_away": [
+      "Acme Retail",
+      "ORA7",
+      "x1"
+    ],
     "setting": "promote_words",
     "undone": "01K00000000000000000000072",
     "edit": 2,
@@ -5039,5 +5073,222 @@
     "command": "toft tenant create gamma",
     "folder": false,
     "warnings": []
+  },
+  "promote": {
+    "list": {
+      "things": [
+        {
+          "id": "01K00000000000000000000079",
+          "type": "query",
+          "kind": null,
+          "name": "refunds",
+          "description": null,
+          "updated_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "id": "01K00000000000000000000078",
+          "type": "document",
+          "kind": "design",
+          "name": "Refunds at Contoso",
+          "description": null,
+          "updated_at": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
+      "counts": [
+        {
+          "type": "document",
+          "many": "documents",
+          "things": 1
+        },
+        {
+          "type": "query",
+          "many": "queries",
+          "things": 1
+        },
+        {
+          "type": "pipeline",
+          "many": "pipelines",
+          "things": 0
+        },
+        {
+          "type": "preset",
+          "many": "presets",
+          "things": 0
+        },
+        {
+          "type": "project",
+          "many": "projects",
+          "things": 0
+        }
+      ],
+      "words": 1,
+      "warnings": []
+    },
+    "count": {
+      "things": 6,
+      "warnings": []
+    },
+    "found": {
+      "ended": true,
+      "run_id": "01K00000000000000000000080",
+      "copied": 0,
+      "made": [],
+      "copies": [
+        {
+          "type": "document",
+          "kind": "design",
+          "original": "Refunds at Contoso",
+          "name": "Refunds at Contoso",
+          "name_problem": "The name says “Contoso”: that is a word of the list. Give it another one.",
+          "problem": null,
+          "leave_out": false,
+          "seen": "b98c9f512c8db72e",
+          "count": 6,
+          "findings": [
+            {
+              "part": "text",
+              "kind": "email",
+              "line": 3,
+              "start": 15,
+              "end": 32,
+              "first": 15,
+              "last": 32
+            },
+            {
+              "part": "text",
+              "kind": "ip",
+              "line": 3,
+              "start": 37,
+              "end": 47,
+              "first": 37,
+              "last": 47
+            },
+            {
+              "part": "text",
+              "kind": "host",
+              "line": 3,
+              "start": 51,
+              "end": 69,
+              "first": 51,
+              "last": 69
+            },
+            {
+              "part": "text",
+              "kind": "word",
+              "line": 4,
+              "start": 71,
+              "end": 78,
+              "first": 71,
+              "last": 78
+            },
+            {
+              "part": "text",
+              "kind": "tenant",
+              "line": 4,
+              "start": 85,
+              "end": 89,
+              "first": 85,
+              "last": 89
+            },
+            {
+              "part": "text",
+              "kind": "credential",
+              "line": 5,
+              "start": 107,
+              "end": 126,
+              "first": 107,
+              "last": 126
+            }
+          ],
+          "notes": [],
+          "parts": [
+            {
+              "name": "text",
+              "text": "# Refunds\n\nAsk ops@ora7.internal, on 10.20.30.9 or ora7.corp.internal.\nContoso pays; Acme keeps.\npassword: ‹password, covered›\n",
+              "length": 127,
+              "findings": 6
+            }
+          ],
+          "id": "01K00000000000000000000078"
+        }
+      ],
+      "errors": [],
+      "warnings": []
+    },
+    "refused": {
+      "ended": true,
+      "run_id": "01K00000000000000000000081",
+      "copied": 0,
+      "made": [],
+      "copies": [],
+      "errors": [
+        {
+          "code": "PROMOTE_FINDINGS_OPEN",
+          "message": "nothing is copied: 6 findings, 1 name to change in 1 of 1 thing",
+          "hint": "Scan again. Then change what is found, or leave that thing out."
+        }
+      ],
+      "warnings": []
+    },
+    "clean": {
+      "ended": true,
+      "run_id": "01K00000000000000000000082",
+      "copied": 0,
+      "made": [],
+      "copies": [
+        {
+          "type": "document",
+          "kind": "design",
+          "original": "Refunds at Contoso",
+          "name": "Refunds",
+          "name_problem": null,
+          "problem": null,
+          "leave_out": false,
+          "seen": "b98c9f512c8db72e",
+          "count": 0,
+          "findings": [],
+          "notes": [],
+          "parts": [
+            {
+              "name": "text",
+              "text": "# Refunds\n\nAsk them.\n",
+              "length": 21,
+              "findings": 0
+            }
+          ],
+          "id": "01K00000000000000000000078"
+        }
+      ],
+      "errors": [],
+      "warnings": []
+    },
+    "copied": {
+      "ended": true,
+      "run_id": "01K00000000000000000000083",
+      "copied": 1,
+      "made": [
+        {
+          "id": "01K00000000000000000000078",
+          "copy": "personal:01K00000000000000000000084",
+          "name": "Refunds"
+        }
+      ],
+      "copies": [],
+      "errors": [],
+      "warnings": []
+    },
+    "before": {
+      "copies": [
+        {
+          "id": "personal:01K00000000000000000000084",
+          "type": "document",
+          "name": "personal:Refunds",
+          "made_at": "2026-12-22T14:00:00.000+00:00",
+          "run_id": "01K00000000000000000000083"
+        }
+      ],
+      "more": false,
+      "warnings": []
+    }
   }
 }

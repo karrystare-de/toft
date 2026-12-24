@@ -64,6 +64,9 @@ class SaveParams(Params):
             "is the latest by now. 0: only as a new query (default: save it in any case)."
         },
     )
+    dry_run: bool = field(
+        default=False, metadata={"help": "Only say whether it would be saved, and as what."}
+    )
 
     def __post_init__(self) -> None:
         if (self.sql is None) == (self.file is None):

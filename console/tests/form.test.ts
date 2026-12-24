@@ -35,7 +35,10 @@ describe('a run form', () => {
     expect(page.text).toContain('S1 · changes things')
     await page.press('Alt+O')
     const fields = page.all('.param').map((e) => e.querySelector('.param-name b')?.textContent)
-    expect([...fields].sort()).toEqual(formOf('storage.create').fields.map((field) => field.name).sort())
+    const params = formOf('storage.create').fields.map((field) => field.name)
+    expect([...fields].sort()).toEqual(params.filter((name) => name !== 'dry_run').sort())
+    expect(params).toContain('dry_run') // which has a button of its own
+    expect(page.button('Dry run')).toBeTruthy()
     expect(fields[0]).toBe('scope') // what is required comes first
     expect(page.the('.param', '--kind').querySelector('option')?.textContent).toContain('(default)')
   })
@@ -52,6 +55,33 @@ describe('a run form', () => {
     expect(page.the('[aria-label=Result]', '').textContent).toContain('succeeded')
     expect(page.link('Open its run').getAttribute('href')).toBe(`/l/acme/runs/${REAL.ended.table.run_id}`)
     expect(page.all('.rows tbody tr')).toHaveLength((REAL.ended.table.report?.scopes as object[]).length)
+  })
+  it('has an answer that came for good, and asks for it no more when it is shown again', async () => {
+    const page = await show('runtimes.explain')
+    await page.press('Ctrl+Enter')
+    const asked = page.of('/started/S1').length
+    page.answers[`${LEVEL}/started/S1`] = refused(404, 'STARTED_NOT_FOUND', 'It is gone.', '') // one that is given once
+    await page.click(page.link('Runs and jobs'))
+    await page.press('Alt+ArrowLeft')
+    await later(1000)
+    expect(page.the('[aria-label=Result]', '').textContent).toContain('succeeded')
+    expect(page.of('/started/S1')).toHaveLength(asked)
+  })
+  it('has the console let go of the answer of a call that still runs as the browser page goes', async () => {
+    const goes = () => window.dispatchEvent(new Event('pagehide'))
+    const left = () => page.of('/left', 'POST').map(({ path }) => path)
+    const page = await show('runtimes.explain', { [`POST ${LEVEL}/started/S1/left`]: {}, [`${LEVEL}/started/S1`]: { ...REAL.ended.table, ended: false } })
+    goes()
+    expect(left()).toEqual([])
+    await page.press('Ctrl+Enter')
+    await page.click(page.link('Runs and jobs')) // the form is gone too, and could be come back to
+    goes()
+    expect(left()).toEqual([`${LEVEL}/started/S1/left`])
+    await page.press('Alt+ArrowLeft')
+    page.answers[`${LEVEL}/started/S1`] = REAL.ended.table
+    await later(5000)
+    goes()
+    expect(left()).toHaveLength(1)
   })
   it('shows a missing or wrong value on its field with its hint, and starts nothing', async () => {
     const page = await show('storage.trash', { [`POST ${at('storage.trash')}/start`]: REAL.begun.wrong })

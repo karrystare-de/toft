@@ -282,3 +282,25 @@ def test_a_description_that_is_refused_changes_nothing(s, text, code):
         assert "hunter2" not in issue.message + (issue.hint or "")
     assert artifacts(s) == [("orders", "active")] and len(files()) == 1
     assert (shown(s)["sql"], shown(s)["description"]) == (ORDERS, "Weekly")
+
+
+# -- a new query only -----------------------------------------------------------------------------
+
+
+def test_as_a_new_query_only_one_made_meanwhile_keeps_its_one_revision(s, monkeypatch):
+    with inline_session(modules=MODULES) as other:
+        act_before(monkeypatch, Register, "on_handle", lambda: save(other, sql="SELECT 2"))
+        late = s.dispatch("query.save", name="orders", sql=ORDERS, engine="sqlite", after=0)
+    assert "saving it again completes" not in refused(late, "QUERY_EXISTS").hint
+    assert (shown(s)["sql"], len(files())) == ("SELECT 2", 1)
+
+
+def test_as_a_new_query_only_a_save_that_stopped_halfway_is_completed(s, monkeypatch):
+    def stopped() -> None:
+        raise OSError("no disk")
+
+    act_before(monkeypatch, QueryCatalog, "transaction", stopped)
+    assert not s.dispatch("query.save", name="orders", sql=ORDERS, engine="sqlite").ok
+    assert artifacts(s) == [("orders", "active")]
+    ok(s.dispatch("query.save", name="orders", sql=ORDERS, engine="sqlite", after=0))
+    assert shown(s)["sql"] == ORDERS and len(artifacts(s)) == 1

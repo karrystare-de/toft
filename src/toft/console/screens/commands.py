@@ -32,6 +32,7 @@ from toft.core.redact import redact
 from toft.dispatch import Handler, OperationInfo, Returns, asked_first
 
 NAMES_SHOWN = 50  # names in one answer
+GIVEN_ONCE = ("tenant.promote",)  # its answer may hold whole texts of the owner's
 ROWS_SHOWN = 200  # rows of each table of a report
 REPORT_MAX = 512 * 1024  # characters of a report a page takes
 ONCE_MAX = 64
@@ -321,7 +322,15 @@ def started(asked: Asked) -> Report:
         asked.warnings += call.result.warnings
         fields = next(i.params_cls for i in asked.operations() if i.name == call.operation)
         said |= answer(call.result, describe(fields))
+    if call.operation in GIVEN_ONCE:
+        asked.taken(call.id)
     return said
+
+
+def left(asked: Asked) -> Report:
+    """The browser's page goes while the call runs: nobody will ask for its answer."""
+    asked.left(asked.path["started_id"])
+    return {}
 
 
 def _so_far(asked: Asked, call: Started) -> Report:
@@ -373,4 +382,5 @@ ROUTES = (
     Route("GET", "commands/{operation}/names", names, takes=("field", "typed", "given")),
     Route("POST", "commands/{operation}/start", start, takes=("params", "once", "confirmed")),
     Route("GET", "started/{started_id}", started, meanwhile=going),
+    Route("POST", "started/{started_id}/left", left, beside=True),
 )

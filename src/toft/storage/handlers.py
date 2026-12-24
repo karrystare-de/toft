@@ -52,6 +52,7 @@ from toft.storage import (
 from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_catalog
 from toft.storage.configs import ProjectConfig
+from toft.storage.source import checked_source
 from toft.storage.temp_folders import check_session
 from toft.storage.temp_problems import hint_for, not_removed
 from toft.storage.trash import gc, restore, trash, trash_list
@@ -94,6 +95,9 @@ class CreateParams(Params):
             "purpose, classification and kind (library, component, prototype, experiment, "
             'benchmark or script), e.g. {"kind": "script", "dependencies": ["httpx>=0.27"]}.'
         },
+    )
+    dry_run: bool = field(
+        default=False, metadata={"help": "Only say whether the scope would be made."}
     )
 
 
@@ -227,12 +231,16 @@ class Create(StorageHandler):
     """Create a scope: a folder (the default), a project or a lake, under the tenant's files.
     A project gets the connected project template and a first git commit."""
 
+    # as its value, from a program: the files a project is made of, each path to its text, in
+    # place of the template's (promote's copy of one). History keeps none of them
+
     name = "storage.create"
     params_cls = CreateParams
 
     def on_handle(self, request: Request) -> Outcome:
         p: CreateParams = request.params
         purpose, classification, config = p.purpose, p.classification, None
+        source = self._source(p, request.value)
         if p.kind == "project":
             config = projects.project_config(p.project)
             purpose = purpose if purpose is not None else config.purpose
@@ -245,22 +253,50 @@ class Create(StorageHandler):
                 f"`project` is only for a project, not a {p.kind}",
                 "Add --kind project, or drop --project.",
             )
+        who = self.requester(request)
+        if p.dry_run:
+            with StorageCatalog.for_tenant(self.tenant) as cat:
+                row, folder = scopes.planned(
+                    cat, self.tenant, p.scope, p.kind, alias=p.alias,
+                    classification=classification, purpose=purpose, who=who,
+                )  # fmt: skip
+            if source is not None:
+                projects.refuse_filled(row, folder)
+            registration.register(self.context, row, dry_run=True)
+            shown = scopes.describe(self.tenant, row)
+            for made in ("id", "created_at", "updated_at"):  # no scope has them
+                del shown[made]
+            return Outcome(report={**shown, "dry_run": True})
         made = scopes.Made()
         with StorageCatalog.for_tenant(self.tenant) as cat:
             setup = None
             if config is not None:
                 setup = partial(
-                    projects.scaffold, tenant=self.tenant, config=config, found=found, cat=cat
-                )
+                    projects.scaffold, tenant=self.tenant, config=config, found=found, cat=cat,
+                    source=source,
+                )  # fmt: skip
             report = scopes.create(
                 cat, self.tenant, p.scope, p.kind, alias=p.alias,
-                classification=classification, purpose=purpose, who=self.requester(request),
-                setup=setup, made=made,
+                classification=classification, purpose=purpose, who=who, setup=setup, made=made,
             )  # fmt: skip
             row = scopes.find_scope(cat, report["name"])
             warnings = registration.created(self.context, cat, self.tenant, row, made)
         made_one = row.artifact_type is not None and not warnings
         return Outcome(report=report, warnings=warnings, artifacts=(row.id,) if made_one else ())
+
+    @staticmethod
+    def _source(p: CreateParams, value: Any) -> dict[str, str] | None:
+        """The files a project is made of, when the call gives them (`toft.storage.source`)."""
+        if value is None:
+            return None
+        if p.kind != "project" or p.project is not None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "only a project is made of given files, and they hold its settings",
+                "Leave the value out, or pass kind='project' without `project`.",
+            )
+        return checked_source(value)
 
 
 class Show(StorageHandler):

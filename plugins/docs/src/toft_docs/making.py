@@ -5,6 +5,7 @@ warning, and making the title again (or `docs.doctor --repair`) finishes it."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
@@ -49,9 +50,27 @@ def make(documents: Documents, new: NewDocument) -> str:
     return id_
 
 
+def look(documents: Documents, new: NewDocument) -> None:
+    """Refuse what `make` would refuse, making nothing."""
+    documents.with_title(new.title)  # a refusal would name the one that has it
+    try:
+        _register(documents, new, dry_run=True)
+    except HandlerError as exc:
+        if exc.code != "ARTIFACT_EXISTS":
+            raise of_title(exc) from None
+        active = [r["id"] for r in documents.with_title(new.title) if r["status"] == "active"]
+        row = documents.row(active[0]) if active else None
+        if row is not None and row.trashed_at is None:  # one made or deleted halfway makes way
+            raise exists_error(active[0], ANOTHER) from None
+
+
 def register(documents: Documents, new: NewDocument) -> str:
     give(documents, new.title)
-    made = documents.context.dispatch(
+    return str(_register(documents, new)["id"])
+
+
+def _register(documents: Documents, new: NewDocument, *, dry_run: bool = False) -> dict[str, Any]:
+    return documents.context.dispatch(
         "artifacts.register",
         type=DOCUMENT,
         name=new.title,
@@ -59,8 +78,8 @@ def register(documents: Documents, new: NewDocument) -> str:
         stage=new.stage,
         tags=new.tags,
         description=new.description,
-    )
-    return str(made.report["id"])
+        dry_run=dry_run,
+    ).report
 
 
 def in_place_of(documents: Documents, new: NewDocument) -> str:

@@ -31,6 +31,7 @@ export const ABOUT: Record<string, About> = {
   docs: { about: 'Documents and their versions', words: 'markdown note knowledge', screen: 'knowledge' },
   work: { about: 'Tasks', words: 'task todo due', screen: 'tasks' },
   runs: { about: 'What ran, and presets', screen: 'runs' },
+  tenant: { about: 'Taking what you wrote to personal', words: 'promote copy', screen: 'promote' },
   notebook: { about: 'JupyterLab', words: 'jupyter', screen: 'notebooks' },
   runtimes: { about: 'Where jobs run', words: 'environment package', screen: 'runtimes' },
   vault: { about: 'Profiles and their secrets', words: 'password login profile secret', screen: 'vault' },

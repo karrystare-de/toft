@@ -203,6 +203,26 @@ def test_while_a_level_is_restored_its_pages_hear_so_soon_and_other_levels_answe
     assert [s.level for s in up.opened].count("acme") == 1  # in the level's own session
 
 
+def test_a_restore_whose_page_went_is_not_said_to_go_on_for_ever(start):
+    began, go = threading.Event(), threading.Event()
+
+    def restoring(session: Any, **params: Any) -> Any:
+        began.set()
+        assert go.wait(START_S)
+        return result("backup.restore", {"name": params["name"]})
+
+    up = start({"backup.restore": restoring})
+    try:
+        started = agreed(up.browser, "backup.restore", {"name": "a", "passphrase": PASSPHRASE})
+        assert began.wait(START_S)
+        assert up.browser.post(f"{ACME}started/{started}/left", {}).status == 200
+    finally:
+        go.set()
+    got(up.browser, "runs")  # once the level answers again
+    gone = up.browser.get(f"{ACME}started/{started}")
+    assert (gone.status, gone.error["code"]) == (404, "STARTED_NOT_FOUND")
+
+
 def test_a_size_that_is_being_counted_gives_way_to_a_restore(start):
     counting, go = threading.Event(), threading.Event()
 
@@ -444,7 +464,7 @@ def test_a_restore_that_would_give_up_a_text_is_not_made(start, soon, monkeypatc
 
 
 def test_a_level_that_is_being_restored_is_no_reason_to_give_a_text_up():
-    assert being_restored().category in leaving.FOR_NOW  # by a terminal, or another console
+    assert being_restored("acme").category in leaving.FOR_NOW  # by a terminal, or another console
 
 
 def test_a_restore_waits_for_the_docs_gc_that_the_console_starts_with(start):
