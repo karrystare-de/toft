@@ -80,6 +80,17 @@ class _AsJson:
     def __hash__(self) -> int:
         return hash(self.to_json())
 
+    def _with(self, **fields: Any) -> Self:
+        """A copy with these fields, which toft made itself: nothing in it is looked at again,
+        and what the rest came to is kept (`dataclasses.replace` reads a long list anew)."""
+        made = copy.copy(self)
+        made._hold(fields)
+        return made
+
+    def _hold(self, fields: Mapping[str, Any]) -> None:
+        for name, value in fields.items():
+            object.__setattr__(self, name, value)
+
 
 @dataclass(frozen=True, kw_only=True, eq=False)
 class Step(_AsJson):
@@ -242,9 +253,8 @@ class PipelineDocument(_AsJson):
     def adding(self, step: Step) -> Self:
         """This document with one step more. What it holds already is not looked at again, so a
         pipeline that is built takes a time that grows with its steps, not with their square."""
-        made = copy.copy(self)
+        made = self._with(steps=_named((*self.steps, step)))
         made.__dict__.pop("names", None)
-        object.__setattr__(made, "steps", _named((*self.steps, step)))
         return made
 
     # -- its names ---------------------------------------------------------------------------
@@ -525,8 +535,7 @@ def _named(steps: Sequence[Step]) -> tuple[Step, ...]:
             number = max(number + 1, place)
             while f"s{number}" in taken:
                 number += 1
-            step = copy.copy(step)  # with what its args came to
-            object.__setattr__(step, "id", f"s{number}")
+            step = step._with(id=f"s{number}")
         named.append(step)
     return tuple(named)
 
