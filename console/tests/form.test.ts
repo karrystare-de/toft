@@ -35,7 +35,10 @@ describe('a run form', () => {
     expect(page.text).toContain('changes something')
     await page.press('Alt+O')
     const fields = page.all('.param').map((e) => e.querySelector('.param-name b')?.textContent)
-    expect([...fields].sort()).toEqual(formOf('storage.create').fields.map((field) => field.name).sort())
+    const params = formOf('storage.create').fields.map((field) => field.name)
+    expect([...fields].sort()).toEqual(params.filter((name) => name !== 'dry_run').sort())
+    expect(params).toContain('dry_run') // which has a button of its own
+    expect(page.button('Dry run')).toBeTruthy()
     expect(fields[0]).toBe('scope') // what is required comes first
     expect(page.the('.param', '--kind').querySelector('option')?.textContent).toContain('(default)')
   })

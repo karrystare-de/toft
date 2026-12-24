@@ -380,7 +380,7 @@ def test_a_restore_that_would_give_up_a_text_is_not_made(start, soon, monkeypatc
 
 
 def test_a_level_that_is_being_restored_is_no_reason_to_give_a_text_up():
-    assert being_restored().category in leaving.FOR_NOW  # by a terminal, or another console
+    assert being_restored("acme").category in leaving.FOR_NOW  # by a terminal, or another console
 
 
 def test_a_restore_waits_for_the_docs_gc_that_the_console_starts_with(start):

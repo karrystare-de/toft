@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import string
 import time
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -57,6 +59,13 @@ from toft.core.redact import (
         "auth",
         "x-auth",
         "authorization",
+        "password1",
+        "PASSWORD_2",
+        "DB_PASSWORD_PROD",
+        "PASSWORD_OLD",
+        "passwd.test.1",
+        "dbpass",
+        "SMTPPASS",
     ],
 )
 def test_a_secrets_name_is_known_at_any_case_or_prefix(name):
@@ -65,7 +74,8 @@ def test_a_secrets_name_is_known_at_any_case_or_prefix(name):
 
 @pytest.mark.parametrize(
     "name",
-    ["token_url", "tokens", "keyspace", "monkey", "api", "credit", "my_password_hint", "bypass"],
+    ["token_url", "tokens", "keyspace", "monkey", "api", "credit", "my_password_hint", "bypass"]
+    + ["compass", "trespass", "password_rules", "password_old_column", "passwords", "passport1"],
 )
 def test_a_name_that_only_looks_like_a_secrets_is_not_one(name):
     assert not is_secret_name(name)
@@ -175,6 +185,17 @@ JWT = "eyJ" + "hbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxIn0." + "c2lnbmF0dXJlLXNpZ25hd
         JWT,
         "s" + "k-" + "Ab1" * 12,  # an API key in the sk- shape
         "s" + "k-ant-api03-" + "x9Y" * 10,
+        "gl" + "pat-" + "x9Y_" * 5,  # GitLab
+        "np" + "m_" + "a1B2" * 9,
+        "py" + "pi-" + "AgEIcHlwaS5vcmcC" + "x9Y-" * 10,
+        "s" + "k_live_" + "a1B2" * 6,  # Stripe
+        "r" + "k_test_" + "a1B2" * 6,
+        "AI" + "za" + "SyA1-" + "b2C3_" * 6,  # Google
+        "da" + "pi" + "0a1b2c3d" * 4,  # Databricks
+        "da" + "pi" + "0a1b2c3d" * 4 + "-2",
+        "hooks.slack.com" + "/services/T0A1B2C3D/B0A1B2C3D4/" + "a1B2" * 6,
+        "h" + "f_" + "a1B2" * 8,
+        "S" + "G." + "a1B2c3D4e5F6g7H8i9J0kL" + "." + "m1N2" * 10 + "o3P",  # SendGrid
     ],
 )
 def test_a_token_known_by_its_shape_is_redacted_anywhere(token):
@@ -191,10 +212,39 @@ def test_a_token_known_by_its_shape_is_redacted_anywhere(token):
         "eyJ alone, or eyJa.b",
         "xox-not-slack",
         "the desk-lamp",
+        "glpat-short, npm_config_registry, npm_package_version_major_minor_patch_x",
+        "pypi-server and pypi-publish-action",
+        "sk_live_ and sk_test_key",
+        "AIza alone",
+        "dapi" + "0a1b" * 9,  # longer than a token of Databricks is
+        "SG.a.b and e.g. SG.X",
     ],
 )
 def test_what_only_starts_like_a_token_is_kept(text):
     assert redact(text) == text
+
+
+def test_a_text_with_no_secret_is_read_faster_than_one_pattern_reads_it():
+    """Every line of every log goes through it. It took six times as long as this one pattern,
+    which has to look at each character: what no secret is without is looked for first."""
+    lines = [
+        f"2026-12-24 03:48:{n % 60:02d} INFO toft.run loaded {n} rows of orders in {n * 3} ms, "
+        f"scope=raw path=/x/orders_{n}.csv"
+        for n in range(20_000)
+    ]
+    text = "\n".join(lines)
+    each = re.compile(r"(?<![\w.-])[\w.-]{1,64}[ \t]*[:=]")
+
+    def took(what: Callable[[], Any]) -> float:
+        times = []
+        for _ in range(3):
+            started = time.perf_counter()
+            what()
+            times.append(time.perf_counter() - started)
+        return min(times)
+
+    assert redact(text) == text
+    assert took(lambda: redact(text)) < 2 * took(lambda: each.findall(text))
 
 
 # -- a private key's block --------------------------------------------------------------------

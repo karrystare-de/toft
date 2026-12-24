@@ -68,9 +68,10 @@ def module_scope_made(context: HandlerContext, row: ScopeRow) -> tuple[Issue, ..
     return ()
 
 
-def register(context: HandlerContext, row: ScopeRow) -> None:
+def register(context: HandlerContext, row: ScopeRow, *, dry_run: bool = False) -> None:
     """Register `row`'s artifact. A name an orphaned artifact holds (its scope gone, while it
-    stayed active: a crash between the two steps) is taken over: that one is archived."""
+    stayed active: a crash between the two steps) is taken over: that one is archived. With
+    `dry_run` it only refuses what it would refuse."""
     if row.artifact_type is None:
         return
     params: dict[str, Any] = {
@@ -79,27 +80,28 @@ def register(context: HandlerContext, row: ScopeRow) -> None:
         "name": row.name,
         "classification": row.classification,
         "description": row.purpose,
+        "dry_run": dry_run,
     }
     try:
         context.dispatch("artifacts.register", **params)
     except HandlerError as exc:
-        if exc.code != "ARTIFACT_EXISTS" or not take_over(context, row):
+        orphan = _orphan(context, row) if exc.code == "ARTIFACT_EXISTS" else None
+        if orphan is None:
             raise
-        context.dispatch("artifacts.register", **params)
+        if not dry_run:
+            archive(context, orphan)
+            context.dispatch("artifacts.register", **params)
 
 
-def take_over(context: HandlerContext, row: ScopeRow) -> bool:
-    """Archive the artifact holding `row`'s name when doctor finds it orphaned (the rule has
-    one home: `artifacts.doctor`). Whether it did."""
+def _orphan(context: HandlerContext, row: ScopeRow) -> str | None:
+    """The artifact holding `row`'s name when doctor finds it orphaned (the rule has one home:
+    `artifacts.doctor`)."""
     holder = context.dispatch("artifacts.get", type=row.artifact_type, name=row.name, check=False)
     if not holder.ok:
-        return False
+        return None
     found = context.dispatch("artifacts.doctor").report["findings"]
     orphans = {f["id"] for f in found if f["code"] == "ARTIFACT_ORPHANED"}
-    if holder.report["id"] not in orphans:
-        return False
-    archive(context, holder.report["id"])
-    return True
+    return holder.report["id"] if holder.report["id"] in orphans else None
 
 
 def changed(context: HandlerContext, row: ScopeRow, changes: dict[str, Any]) -> tuple[Issue, ...]:

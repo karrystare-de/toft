@@ -128,6 +128,14 @@ as open until they expire, or until **Finish now**.
   has its **promote word list**, in the tenant's own level only: any other level has how many words
   there are. When another page or a terminal changed the list while you typed, nothing is
   saved until you say whether to bring that into yours. Global shows the same and changes nothing.
+- **Promote** (screen 31) takes what you wrote in a tenant to personal, as copies. Tick documents,
+  queries, pipelines, presets and projects, and **Scan them** (`Alt`+`S`): that is a dry run, and each
+  thing shows what gives the tenant away, beside its text. Put something else in its place, edit the
+  copy (`Alt`+`E`), or leave the thing out (`Alt`+`L`); the original never changes. Scan again after a
+  change. **Confirm** (`Alt`+`P`) works once nothing is open. A credential that was found is covered: its
+  text never reaches the page. What you change is kept while you look at other pages, and in this tab
+  alone: a reload asks first, and then it is gone. Personal and Global say which tenant to start in. See
+  [tenants](../tenants/README.md#promote-take-what-you-wrote-to-personal).
 - **Knowledge home** (screen 9) lists the level's documents, and personal's beside them, read-only
   in a tenant. Filter by kind, stage, level, status, tag or part of the title, and sort by either
   heading; **New document** (`Alt`+`N`) makes one from its kind's template and opens it. **In the
@@ -343,7 +351,9 @@ after 2 s while a restore has the level to itself (`Limits.alone_s`), as a brows
 connections to the console, and the other levels need them.
 Levels do not wait for each other. A call started from a form has a session of its own and holds
 up nothing (but an operation with `needs_level_alone`, a restore, runs in the level's own): 20 may
-run at once, and the answers of the last 50 that ended are kept (`starts.py`).
+run at once, and the answers of the last 50 that ended are kept (`starts.py`). A promote's answer
+holds the texts of the copies, so it is given once and then kept no more, nor once the page that
+would ask for it is gone.
 Sizes and Doctor hold up nothing either: each has a session of its own for each level, and four
 levels' sizes are counted at once. An answer has 100 findings of each doctor at most, and says how
 many more there are. Sizes and what Doctor found are in the console's memory only: they go when it
@@ -446,8 +456,12 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST /api/tenants`, `GET /api/tenants/command` | `tenant.create`; none: the same as a command |
 | `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
 | `GET /api/levels/LEVEL/goes-on` | `runs.counts`, `sessions.waiting_jobs`: what archiving it leaves to go on |
-| `GET /api/levels/LEVEL/settings` | `tenant.settings`, of that level alone: the only answer with a promote word |
-| `POST …/settings/words`, `…/settings/undo` | `tenant.set_promote_words`, for the list as the page showed it (`base`); `tenant.undo_settings` |
+| `GET /api/levels/LEVEL/settings` | `tenant.settings`, of that level alone: the only answer with the promote word list |
+| `POST …/settings/words`, `…/settings/undo` | `tenant.set_promote_words`, for the list as the page showed it (`base`); `tenant.undo_settings`. Both name the words they took away |
+| `GET /api/levels/LEVEL/promote`, `…/promote/count` | `tenant.promote_kinds`, and `artifacts.find` and `artifacts.counts` of those: what the owner wrote; `tenant.settings` for how many words the scan has |
+| `GET …/promote/before` | `runs.list`, `runs.show` and `artifacts.named`: the last 20 copies that were made |
+| `POST …/promote/scan`, `…/promote/copy` | `tenant.promote`, started beside the page: a dry run with the copies' texts; confirmed |
+| `GET …/promote/calls/ID`, `POST …/promote/calls/ID/left` | How that call goes, and what it found or made: its answer once; the page goes before it came |
 | `GET /api/levels/LEVEL/runs` | `runs.list`, 50 runs; `before=RUN_ID` for older ones |
 | `GET …/runs/counts` | `runs.counts` |
 | `GET …/runs/RUN_ID` | `runs.show`, `artifacts.named` |

@@ -63,6 +63,9 @@ ASKS = {
 DEBUG_HOST = "127.0.0.1"
 ATTACH = "Attach to a debug run toft started"
 TASKS_FILE = ".vscode/tasks.json"
+LAUNCH_FILE = ".vscode/launch.json"
+# the port of an `Attach` a project's launch.json names, one of `projects.DEBUG_PORTS`
+_DEBUG_PORT = re.compile(r'("port"\s*:\s*)2\d{4}\b')
 # a package may shadow none of these: the dev tools, and the folder of the tests
 TAKEN_NAMES = frozenset(
     {"debugpy", "ipykernel", "pytest", "pytest_cov", "ruff", "hatchling", "coverage", "tests"}
@@ -179,12 +182,27 @@ def project_files(t: Template) -> dict[str, str]:
         "tests/conftest.py": '"""What the tests share: fixtures used by several test files."""\n',
         f"tests/test_{package}.py": _first_test(package),
         ".vscode/settings.json": _json(_settings(t)),
-        ".vscode/launch.json": _json(_launch(t)),
+        LAUNCH_FILE: _json(_launch(t)),
         TASKS_FILE: _json(_tasks(t)),
         ".vscode/extensions.json": _json({"recommendations": list(EXTENSIONS)}),
         **{f"{folder}/.gitkeep": "" for folder in KEEP_DIRS},
     }
     files.update(_kind_files(t.config, package))
+    return files
+
+
+def files_of(t: Template, source: dict[str, str]) -> dict[str, str]:
+    """The files of a new project made of `source`, another project's: those, with the project's
+    own debug port, and VS Code's buttons when they name this machine and `source` ignores
+    them, as git then keeps none."""
+    files = dict(source)
+    if LAUNCH_FILE in files:
+        files[LAUNCH_FILE] = _DEBUG_PORT.sub(rf"\g<1>{t.debug_port}", files[LAUNCH_FILE])
+    ignored = source.get(".gitignore", "").splitlines()
+    ours = project_files(t)
+    for rel in sorted(local_files(t)):
+        if rel not in files and rel in ignored:
+            files[rel] = ours[rel]
     return files
 
 

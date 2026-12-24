@@ -13,7 +13,7 @@ from toft.artifacts.catalog import ArtifactCatalog
 from toft.core import catalog as core_catalog
 from toft.testing import act_before
 
-from .conftest import as_, err, ok, reg
+from .conftest import as_, catalog_bytes, err, ok, reg
 
 ULID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
 
@@ -161,6 +161,27 @@ def test_registering_an_active_name_of_the_type_is_artifact_exists(s):
     assert b != a
     e = err(as_(s, "maker", "artifacts.rename", id=reg(s, "c"), name="taken"), "ARTIFACT_EXISTS")
     assert b in e.hint
+
+
+def test_a_dry_run_of_register_refuses_what_register_does_and_registers_nothing(s, home):
+    id_ = reg(s, "taken")
+    before = catalog_bytes(home)
+    said = ok(as_(s, "maker", "artifacts.register", type="report", name=" New ", dry_run=True))
+    assert said == {"type": "report", "name": "New", "dry_run": True}
+    for bad in (
+        {"name": "TAKEN"},
+        {"name": ""},
+        {"name": "x", "tags": ["a//b"]},
+        {"name": "x", "type": "nope"},
+        {"name": "x", "description": "x" * 2001},
+    ):
+        asked = {"type": "report", **bad}
+        (dry,) = as_(s, "maker", "artifacts.register", dry_run=True, **asked).errors
+        (real,) = as_(s, "maker", "artifacts.register", **asked).errors
+        assert (dry.code, dry.message) == (real.code, real.message), bad
+    assert catalog_bytes(home) == before
+    ok(s.dispatch("artifacts.set_status", id=id_, status="archived"))
+    ok(as_(s, "maker", "artifacts.register", type="report", name="taken", dry_run=True))
 
 
 def test_a_module_may_ask_for_the_active_one_when_the_name_is_taken(s):

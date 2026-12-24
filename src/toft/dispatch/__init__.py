@@ -49,6 +49,7 @@ from toft.dispatch.files import (
     planned_path,
     safe_name,
 )
+from toft.dispatch.gateway import RunThere, TenantGateway
 from toft.dispatch.grants import Grants
 from toft.dispatch.handler import (
     Handler,
@@ -138,6 +139,8 @@ __all__ = [
     "SafetyTier",
     "Shortcut",
     "Tenant",
+    "RunThere",
+    "TenantGateway",
     "XmlOptions",
     "apply_result",
     "asked_first",
