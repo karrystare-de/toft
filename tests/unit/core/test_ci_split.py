@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,13 @@ _spec.loader.exec_module(root_conftest)
 deal, part_of, part_of_test = root_conftest.deal, root_conftest.part_of, root_conftest.part_of_test
 with_new = root_conftest.with_new
 SPREAD = root_conftest.SPREAD
+
+_script = importlib.util.spec_from_file_location(
+    "refresh_durations", ROOT / "scripts" / "refresh_durations.py"
+)
+refresh_durations = importlib.util.module_from_spec(_script)
+sys.modules["refresh_durations"] = refresh_durations  # its dataclasses look their module up there
+_script.loader.exec_module(refresh_durations)
 
 
 def _repo_test_files() -> list[str]:
@@ -295,3 +303,31 @@ def test_store_durations_under_xdist_records_every_workers_files(pytester):
     assert result.ret == pytest.ExitCode.OK, result.stdout.str()
     stored = json.loads((pytester.path / "tests" / "durations.json").read_text(encoding="utf-8"))
     assert sorted(stored) == FILES
+
+
+@pytest.mark.parametrize("xdist", [["-p", "no:xdist"], ["-n", "2"]], ids=["alone", "xdist"])
+def test_a_part_in_ci_prints_how_long_each_file_took(pytester, monkeypatch, xdist):
+    """The slowest first, in a group that GitHub shows folded: scripts/refresh_durations.py reads
+    them there."""
+    _suite(pytester)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    mine = {line.split("::")[0] for line in _collected(pytester, "--part", "1/2")}
+    result = pytester.runpytest_inprocess(*xdist, "--part", "1/2")
+    assert result.ret == pytest.ExitCode.OK
+    lines = result.outlines
+    began, ended = lines.index("::group::Time of each test file"), lines.index("::endgroup::")
+    times = refresh_durations.file_times("\n".join(lines[began + 1 : ended]))
+    assert set(times) == mine and len(times) == ended - began - 1
+    assert list(times.values()) == sorted(times.values(), reverse=True)
+    assert json.loads((pytester.path / "tests" / "durations.json").read_text("utf-8")).keys() == {
+        *FILES[:4]
+    }  # it stores nothing
+
+
+@pytest.mark.parametrize("args", [["--part", "1/2"], []], ids=["on your computer", "no part"])
+def test_only_a_part_in_ci_prints_the_times(pytester, monkeypatch, args):
+    _suite(pytester)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    if not args:
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert "file time" not in _run(pytester, *args).stdout.str()

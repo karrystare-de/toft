@@ -39,7 +39,7 @@ for _name in ("HOME", "USERPROFILE"):
 os.environ["TOFT_HOME"] = os.path.join(_NO_TESTS_HOME, "toft_home")
 os.environ["PYTHON_KEYRING_BACKEND"] = FAIL_KEYRING
 
-# How long each test file took, for `--part`. Refresh it with --store-durations (README.md).
+# How long each test file took, for `--part`. scripts/refresh_durations.py brings it up to date.
 DURATIONS = "tests/durations.json"
 
 
@@ -369,21 +369,49 @@ def pytest_configure(config: pytest.Config) -> None:
         times = with_new(read_durations(root), sizes)
         config.stash[_SPLIT] = (index, count, deal(times, count))
     # Under xdist only the controller records: it receives every worker's reports.
-    if config.getoption("store_durations") and not hasattr(config, "workerinput"):
+    if hasattr(config, "workerinput"):
+        return
+    if config.getoption("store_durations"):
         config.pluginmanager.register(_DurationRecorder(config.rootpath), "toft-durations")
+    if config.getoption("part") is not None and os.environ.get("GITHUB_ACTIONS") == "true":
+        config.pluginmanager.register(_TimesInTheLog(), "toft-times")
 
 
-class _DurationRecorder:
-    """Sums each file's setup, call and teardown times and merges them into DURATIONS: a file
-    that ran gets its new time, one that did not keeps its old one, a deleted file is dropped."""
+def time_lines(seconds: Mapping[str, float]) -> list[str]:
+    """How a CI part says how long its files took, the slowest first."""
+    slowest = sorted(seconds, key=lambda f: (-seconds[f], f))
+    return [f"file time {seconds[f]:8.2f} s  {f}" for f in slowest]
 
-    def __init__(self, root: Path) -> None:
-        self.root = root
+
+class _FileTimes:
+    """Sums each file's setup, call and teardown times."""
+
+    def __init__(self) -> None:
         self.seconds: dict[str, float] = {}
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         f = report.nodeid.split("::", 1)[0]
         self.seconds[f] = self.seconds.get(f, 0.0) + report.duration
+
+
+class _TimesInTheLog(_FileTimes):
+    """Prints them at the end of a CI part, folded: whoever looks why it was slow finds them
+    there, and scripts/refresh_durations.py reads them for DURATIONS."""
+
+    def pytest_terminal_summary(self, terminalreporter: pytest.TerminalReporter) -> None:
+        if not self.seconds:  # --collect-only
+            return
+        for line in ("::group::Time of each test file", *time_lines(self.seconds), "::endgroup::"):
+            terminalreporter.write_line(line)
+
+
+class _DurationRecorder(_FileTimes):
+    """Merges them into DURATIONS: a file that ran gets its new time, one that did not keeps its
+    old one, a deleted file is dropped."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__()
+        self.root = root
 
     def pytest_sessionfinish(self) -> None:
         stored = {f: s for f, s in read_durations(self.root).items() if (self.root / f).is_file()}
