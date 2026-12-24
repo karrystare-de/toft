@@ -16,7 +16,7 @@ import json
 from collections.abc import Collection, Mapping
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date, timedelta
-from typing import Any, Literal, get_args
+from typing import Any, Literal, Self, get_args
 
 from toft.core.ages import stamp
 from toft.core.catalog import Catalog
@@ -222,6 +222,14 @@ class WorkCatalog(Catalog):
     SECURE_DELETE = True  # a description that was replaced is gone from the file too
     # what the call replaces, while one keeps it (`toft_work.undo`): `change` adds to it
     journal: Journal | None = None
+
+    def carry_over(self, today: Self | None) -> None:
+        """No change made before a restore can be undone after it: what one replaced may be a
+        secret by mistake, which is kept for an hour and not for as long as a backup. A change
+        that the backup caught halfway (`begun`) stays for the doctor to end: its other half is in
+        the artifacts catalog of the same moment. Nothing is taken from `today`, whose half-done
+        changes are in the level as it was."""
+        self.execute("DELETE FROM changes")
 
     # -- reads -------------------------------------------------------------------------------
 

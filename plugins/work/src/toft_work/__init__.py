@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from toft.core.config import ModuleConfig
 from toft.dispatch import ModuleSpec, NameSource
+from toft_work.catalog import WorkCatalog
 from toft_work.changes import HANDLERS as CHANGES
 from toft_work.doctor import Doctor
 from toft_work.listing import HANDLERS as READS
@@ -17,6 +18,7 @@ MODULE = ModuleSpec(
     (*READS, *CHANGES, Undo, Doctor),
     artifact_types=(TASK,),
     shared_names=(TASK,),  # a task that repeats has one title each time
+    catalog=WorkCatalog,
     names={
         # the titles of the tasks left to do: the tenant's, then personal:TITLE
         TASK_NAMES: NameSource("work.names", key="tasks", where={"type": TASK}, typed="typed"),

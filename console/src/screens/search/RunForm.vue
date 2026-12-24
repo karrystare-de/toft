@@ -29,10 +29,13 @@ const props = defineProps<{
   inBox?: boolean
   /** What a first try to start it said. */
   found?: Problem[]
-  /** What is filled in when it opens. */
+  /** What is filled in when it opens; `fixed`: it stays so, and does not show. */
   filled?: Values
   /** The optional params that show at once; the others wait under Options. */
   shown?: string[]
+  fixed?: boolean
+  /** What its button says, for `Run`. */
+  act?: string
 }>()
 const emit = defineEmits<{ started: [id: string]; cancel: [] }>()
 const operation = computed(() => props.form.name)
@@ -44,8 +47,9 @@ const droppedOf = (field: Field) => dropped.value.find((one) => one.field === fi
 const wasDry = computed(() => isDry(props.form))
 const fields = computed(() => props.form.fields.filter((field) => field.name !== DRY_RUN || wasDry.value))
 const shows = (field: Field) => field.asked || !!props.shown?.includes(field.name) || !!droppedOf(field) || field.name in (made.value?.values ?? {})
-const first = computed(() => fields.value.filter(shows))
-const others = computed(() => fields.value.filter((field) => !shows(field)))
+const changeable = computed(() => fields.value.filter(({ name }) => !(props.fixed && props.filled?.[name])))
+const first = computed(() => changeable.value.filter(shows))
+const others = computed(() => changeable.value.filter((field) => !shows(field)))
 
 // what is typed; what is typed hidden, or not kept by run history, is not kept for a reader who comes back
 const kept = shallowRef<Values>({})
@@ -182,7 +186,7 @@ const { failure: lost } = usePoll<Started | null>({
         New since then, with its default unless you give another: <code>{{ visible(made.added.join(', ')) }}</code>.
       </p>
       <p v-if="wasDry && values[DRY_RUN]" class="small">Kept as a dry run: it says what it would do, and does nothing. Take <code>dry_run</code> away for a real one.</p>
-      <p v-if="!fields.length" class="muted">It takes none.</p>
+      <p v-if="!fields.length && !inBox" class="muted">It takes none.</p>
       <FormField
         v-for="field in first" :key="field.name" :level="level" :operation="operation" :field="field" :problem="problemOf(field)" :dropped="droppedOf(field)" :given="open"
         :model-value="values[field.name] ?? nothing(field)" :again="again[field.name] ?? ''" @update:model-value="set(field, $event)" @update:again="setAgain(field, $event)"
@@ -200,7 +204,7 @@ const { failure: lost } = usePoll<Started | null>({
       <ErrorBox v-if="refused" :issue="refused" />
       <div class="row" :class="{ ends: inBox }">
         <KeyButton v-if="inBox" keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
-        <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="run()">Run</KeyButton>
+        <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="run()">{{ act ?? 'Run' }}</KeyButton>
         <KeyButton v-if="form.dry_run && !inBox && !wasDry" keys="Alt+I" :unavailable="cannot" @press="run(true)">Dry run</KeyButton>
         <span v-if="form.dry_run && !inBox && !wasDry" class="muted small">A dry run says what it would do, and does nothing.</span>
       </div>

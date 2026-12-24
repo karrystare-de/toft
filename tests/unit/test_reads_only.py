@@ -4,9 +4,11 @@ over a level that has something of everything, and nothing in the home may diffe
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -19,6 +21,7 @@ from toft.modules import MODULES
 from toft.session import Session, TenantCommands
 from toft.storage import MODULE as STORAGE
 from toft.testing import add_profile
+from toft.vault import portable
 
 # each operation that sets `reads_only`, with params that make it read what the level has:
 # {artifact} is one of its artifacts, {document} a document, {task} a task, {run} a run that
@@ -40,6 +43,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.saved": {"counted": True},
     "artifacts.search": {"text": "raw", "part": True, "wide": True},
     "artifacts.types": {},
+    "backup.doctor": {},
+    "backup.list": {},
     "docs.diff": {"doc": "{document}"},
     "docs.kinds": {},
     "docs.list": {"status": "all", "tags": ["star"]},
@@ -95,10 +100,11 @@ MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 
 
 @pytest.fixture
-def level(start_job, tmp_path) -> Iterator[dict[str, str]]:
+def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
     """Tenant acme with artifacts, runs, a saved query, a preset, a document with two versions
-    and a draft, a task that repeats and has a subtask, a job that runs and an open session; the
-    ids that CASES name."""
+    and a draft, a task that repeats and has a subtask, a backup, a job that runs and an open
+    session; the ids that CASES name."""
+    monkeypatch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="acme").raise_for_error()
         words = {"name": "acme", "words": ["Contoso"]}
@@ -123,15 +129,18 @@ def level(start_job, tmp_path) -> Iterator[dict[str, str]]:
         task = {"title": "Load raw", "due": "2027-01-04", "repeat": "weekly"}
         made_task = s.dispatch("work.create", **task).raise_for_error().artifacts[0]
         s.dispatch("work.create", title="Ask for it", parent=made_task).raise_for_error()
+        s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()
         job = start_job(s)
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
         yield ids | {"run": made.run_id, "job": job.run_id}
 
 
 def contents() -> dict[str, Any]:
-    """Every file of the home: a database as its rows, so that opening it is no change."""
-    home = toft_home()
-    found: dict[str, Any] = {}
+    """Every file of the home: a database as its rows, so that opening it is no change; and of
+    the backups, which nothing opens."""
+    home, backups = toft_home(), Path(os.environ["TOFT_BACKUP_DIR"])
+    kept = [p for p in backups.rglob("*") if p.is_file()]
+    found: dict[str, Any] = {str(p): p.read_bytes() for p in kept}
     for path in sorted(p for p in home.rglob("*") if p.is_file()):
         name = path.relative_to(home).as_posix()
         if path.suffix == ".sqlite":

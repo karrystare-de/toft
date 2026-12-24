@@ -4,6 +4,7 @@ and run on a profile's database through db, whose rules it never changes."""
 from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
+from toft_query.catalog import QueryCatalog
 from toft_query.configs import QueriesConfig
 from toft_query.doctor import Doctor
 from toft_query.handlers import HANDLERS
@@ -16,6 +17,7 @@ MODULE = ModuleSpec(
     (*HANDLERS, Doctor),
     owns_scope=True,  # each revision's SQL file: only this module writes them
     artifact_types=(ARTIFACT_TYPE,),
+    catalog=QueryCatalog,
     # a query field completes the names `list` gives: the tenant's, then personal:NAME
     names={QUERY: NameSource("query.list", key="queries")},
 )

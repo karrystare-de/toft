@@ -35,6 +35,7 @@ const SAID: Record<string, string> = {
   closed: `You closed the cursor. ${AGAIN}`,
   cancelled: `You cancelled a batch, and its cursor is closed. ${AGAIN}`,
   left: `The cursor closed when you left the page. ${AGAIN}`,
+  restore: `The cursor closed, as a restore needs the level to itself. ${AGAIN}`,
   stopped: 'The console stopped, and closed the cursor.',
   failed: 'The rows above came before it failed: there may be more.',
 }

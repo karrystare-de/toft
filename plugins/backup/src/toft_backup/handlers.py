@@ -1,0 +1,258 @@
+"""`create`, `list`, `prune` and `delete`: a level's backups made, shown and deleted."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import asdict
+
+from toft.contracts import Issue, Status
+from toft.core.errors import HandlerError
+from toft.core.level_backup import Backup, Level, Spared
+from toft.core.sizes import Progress
+from toft.dispatch import Outcome, Request
+from toft_backup.base import (
+    COPIED,
+    SHOWN,
+    BackupHandler,
+    left_out_issue,
+    line,
+    needed,
+    now,
+    shortened,
+    sized,
+    skips_of,
+)
+from toft_backup.configs import BackupConfig
+from toft_backup.params import CreateParams, DeleteParams, PruneParams
+
+LIST = "toft backup list"
+
+
+class Create(BackupHandler):
+    """Back up the level: its catalogs, its files and its secrets, encrypted with a passphrase.
+
+    Its settings (the promote word list) are in it too. What toft or a project's own tools make
+    again is skipped: runtimes (but for their runtime.toml), the package store, temp scopes,
+    .venv, node_modules and __pycache__. What is in the trash is left out too."""
+
+    name = "backup.create"
+    params_cls = CreateParams
+    safety_tier = "S1"
+    history_keys = ("name", "catalogs", "files", "secrets", "size", "whole", "dry_run")
+
+    def on_handle(self, request: Request[CreateParams]) -> Outcome:
+        p = request.params
+        level, scopes = self.level(), self.scopes()
+        skips = skips_of(scopes)
+        measured = level.measure(skips, opened=p.dry_run)
+        report = {
+            "level": level.name,
+            "dry_run": p.dry_run,
+            "dir": str(self.config.dir),
+            "catalogs": len(measured.catalogs),
+            "files": measured.files.files,
+            **sized(measured.bytes),
+            "holds": {
+                "catalogs": list(measured.catalogs),
+                "scopes": [name for kind in COPIED for name in scopes.get(kind, ())],
+            },
+            "skips": {
+                "runtimes": sorted(skips.runtimes),
+                "package_stores": sorted(skips.stores),
+                "rebuilt": measured.files.skipped[:SHOWN],
+                "trash": self.in_trash(),
+            },
+        }
+        if p.dry_run:
+            names = self.with_secret()
+            report["secrets"], report["holds"]["secrets"] = len(names), list(names)
+            report["holds"]["settings"] = self.settings()["setting_sizes"]
+            left = [*self.waiting(), *measured.files.left_out]
+            warnings = (left_out_issue(left, len(left)),) if left else ()
+            return Outcome(report={"name": None, **report, "whole": not left}, warnings=warnings)
+        passphrase = needed(p.passphrase, "create")
+        level.clear_leftovers()
+        holds, warnings = self.holds(passphrase, skips)
+        progress = Progress(measured.bytes)
+        backup = level.make(holds, now(), progress.add)
+        progress.finish()
+        m = backup.manifest
+        report |= {
+            "catalogs": len(m.catalogs),
+            "files": m.files,
+            **sized(m.bytes),
+            "secrets": len(m.with_secret),
+            "whole": m.whole,
+        }
+        report["holds"] |= {
+            "catalogs": [c.name for c in m.catalogs],
+            "secrets": list(m.with_secret),
+            "settings": m.settings,
+        }
+        if not m.whole:
+            warnings = (*warnings, left_out_issue(m.left_out, m.left_out_count))
+        return Outcome(
+            status=Status.SUCCESS if m.whole else Status.PARTIAL,
+            report={"name": backup.name, **report},
+            warnings=warnings,
+            metrics={"bytes": m.bytes, "files": m.files},
+        )
+
+
+class List(BackupHandler):
+    """List the level's backups, newest first: when each was made, its size and what it holds.
+
+    One marked `replaced` is the level as it was before a restore. One that is not `whole` lacks
+    a file the backup could not copy."""
+
+    name = "backup.list"
+    reads_only = True
+    tables = {
+        "backups": {
+            "name": str,
+            "level": str,
+            "made_at": str,
+            "bytes": int,
+            "size": str,
+            "catalogs": int,
+            "files": int,
+            "secrets": int,
+            "whole": bool,
+            "left_out": int,
+            "replaced": bool,
+            "elsewhere": bool,
+        }
+    }
+
+    def on_handle(self, request: Request) -> Outcome:
+        level = self.level()
+        backups, unreadable = level.found()
+        report = {
+            "backups": [line(b, level) for b in backups],
+            "dir": str(self.config.dir),
+            "keep_last": self.config.keep_last,
+        }
+        warnings = [Issue(u.error.code, f"{u.name}: {u.error.message}", u.error.hint)
+                    for u in unreadable]  # fmt: skip
+        return Outcome(
+            report=report,
+            warnings=(*warnings, *not_there(level, self.config), *not_finished(level)),
+            metrics={"backups": len(backups)},
+        )
+
+
+def not_there(level: Level, config: BackupConfig) -> tuple[Issue, ...]:
+    """BACKUPS_NOT_THERE: the folder that was chosen for the backups is not there, which is no
+    sign that there are none."""
+    if level.is_there() or not config.is_chosen:
+        return ()
+    return (
+        Issue(
+            "BACKUPS_NOT_THERE",
+            "the folder that backups go to is not there, so none in it can be seen",
+            "Connect its drive, or choose another folder with TOFT_BACKUP_DIR. When no backup was "
+            "made in it yet, the first one makes it: toft backup create",
+        ),
+    )
+
+
+def not_finished(level: Level) -> tuple[Issue, ...]:
+    """RESTORE_UNFINISHED: a restore ended before every secret and setting was back."""
+    name = level.unfinished()
+    if name is None:
+        return ()
+    if level.has(name):
+        fix = f"Run it again, which puts them back: toft backup restore {name}"
+    else:
+        fix = (
+            "Its backup is gone. toft vault doctor names each profile whose secret is missing, and "
+            "how to set it. A restore of any other backup (toft backup list) that ends well ends "
+            "this too."
+        )
+    return (
+        Issue(
+            "RESTORE_UNFINISHED",
+            "the last restore ended before the level's secrets were all back in the keyring, and "
+            "its settings in the tenant list",
+            fix,
+        ),
+    )
+
+
+class Prune(BackupHandler):
+    """Delete the level's oldest backups, and keep the newest ones (`keep_last`, 10).
+
+    When none of those is whole, the newest whole one is kept too. The levels that restores
+    replaced are never pruned, nor are backups made in another TOFT_HOME or on another
+    machine: toft backup delete NAME deletes one. One that a restore still needs, one that is
+    being made, and one dated in the future (the clock was wrong) are spared, and named."""
+
+    name = "backup.prune"
+    asks_first = "The backups it deletes can't be brought back."
+    params_cls = PruneParams
+    safety_tier = "S2"
+    history_keys = ("deleted", "size", "dry_run")
+
+    def on_handle(self, request: Request[PruneParams]) -> Outcome:
+        p = request.params
+        level = self.level()
+        pruning = level.to_prune(self.config.keep_last, now())
+        gone: list[Backup] = []
+        errors: list[Issue] = []
+        for backup in pruning.old:
+            try:
+                if not p.dry_run:
+                    level.delete(backup)
+                gone.append(backup)
+            except HandlerError as exc:
+                errors.append(Issue(exc.code, f"{backup.name}: {exc.message}", exc.hint))
+        leftovers = level.leftovers() if p.dry_run else level.clear_leftovers()
+        report = {
+            "dry_run": p.dry_run,
+            "keep_last": self.config.keep_last,
+            "kept": [b.name for b in pruning.keep],
+            "spared": [asdict(one) for one in pruning.spared],
+            "deleted": len(gone),
+            "backups": [line(b, level) for b in gone],
+            **sized(sum(b.manifest.bytes for b in gone)),
+            "leftovers": leftovers,
+        }
+        return Outcome(
+            status=Status.PARTIAL if errors else Status.SUCCESS,
+            report=report,
+            warnings=(*not_there(level, self.config), *_spared(pruning.spared)),
+            errors=tuple(errors),
+        )
+
+
+def _spared(spared: Sequence[Spared]) -> tuple[Issue, ...]:
+    if not spared:
+        return ()
+    named = shortened([f"{one.name}: {one.why}" for one in spared], len(spared))
+    return (
+        Issue(
+            "BACKUP_SPARED",
+            f"{len(spared)} backup(s) are neither counted nor deleted: {named}",
+            "Run a restore that has not ended again, and set the computer's clock right. To delete "
+            "one that you need no more: toft backup delete NAME",
+        ),
+    )
+
+
+class Delete(BackupHandler):
+    """Delete one backup of the level, or the level as it was before a restore."""
+
+    name = "backup.delete"
+    asks_first = "The backup is deleted, and can't be brought back."
+    params_cls = DeleteParams
+    safety_tier = "S2"
+    history_keys = ("name", "size", "dry_run")
+
+    def on_handle(self, request: Request[DeleteParams]) -> Outcome:
+        p = request.params
+        level = self.level()
+        backup = level.get(p.name)
+        level.refuse_needed(backup)
+        if not p.dry_run:
+            level.delete(backup)
+        return Outcome(report={"dry_run": p.dry_run, **line(backup, level)})

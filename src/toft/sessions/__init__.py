@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from toft.core.config import ModuleConfig
 from toft.dispatch import SESSIONS_MODULE, ModuleSpec, NameSource
+from toft.sessions.catalog import SessionsCatalog
 from toft.sessions.handlers import HANDLERS
 from toft.sessions.jobs import HANDLERS as JOB_HANDLERS
 
@@ -15,5 +16,6 @@ MODULE = ModuleSpec(
     SESSIONS_MODULE,
     ModuleConfig,
     (*HANDLERS, *JOB_HANDLERS),
+    catalog=SessionsCatalog,
     names={"session": NameSource("sessions.list", key="sessions", field="token")},
 )

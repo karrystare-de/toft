@@ -190,7 +190,8 @@ def _start(asked: Action, kept: Report, operation: str, of: Report) -> Report:
     if asks and asked.given.get("confirmed") != asks:
         return begun(asks=asks)
     call = {**of, "params": changed, "confirm": bool(asks)}
-    return begun(started=asked.start(operation, call, once).id)
+    alone = info.needs_level_alone
+    return begun(started=asked.start(operation, call, once, alone=alone).id)
 
 
 def _unfilled(each: Mapping[str, Any]) -> Report:

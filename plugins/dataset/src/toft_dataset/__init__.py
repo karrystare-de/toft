@@ -7,6 +7,7 @@ from __future__ import annotations
 from toft.dispatch import ModuleSpec, NameSource
 from toft.dispatch.fetch import LAKE_TABLE
 from toft_dataset import contracts, doctor, handlers, manage, quality
+from toft_dataset.catalog import DatasetCatalog
 from toft_dataset.configs import DatasetConfig
 from toft_dataset.facade import DatasetFacade
 
@@ -23,6 +24,7 @@ MODULE = ModuleSpec(
         *doctor.HANDLERS,
     ),
     artifact_types=(LAKE_TABLE,),
+    catalog=DatasetCatalog,
     names={
         # a table field: the active lake_table artifacts, named alias.table (@last too)
         LAKE_TABLE: NameSource(

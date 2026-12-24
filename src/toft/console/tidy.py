@@ -4,7 +4,9 @@ whose 30 days in the trash are over, of personal and of each tenant that is not 
 It has a thread and sessions of its own, once the console answers, so nobody waits for it. It
 looks first, which leaves nothing in the level: only where a document's time is over does it make
 the change, a run like any other. A level where that fails stops neither the console nor the
-other levels: it is told in the terminal, and on the Knowledge home's trash."""
+other levels: it is told in the terminal, and on the Knowledge home's trash. A restore waits
+until the level it is in is done, and it goes on with the next when the restore is over
+(`held`)."""
 
 from __future__ import annotations
 
@@ -38,6 +40,7 @@ class Tidy:
         self.failed: dict[str, Issue] = {}
         self._stopped = False
         self._session: Calls | None = None  # the one that is open now
+        self._in_level = threading.Lock()
         # a daemon: a level that keeps it waiting never keeps the process
         self._thread = threading.Thread(target=self._run, name="toft-console-tidy", daemon=True)
 
@@ -58,7 +61,13 @@ class Tidy:
             session.close()
 
     @contextmanager
-    def _held[S: Calls](self, session: S) -> Iterator[S]:
+    def held(self) -> Iterator[None]:
+        """It is in no level in this block."""
+        with self._in_level:
+            yield
+
+    @contextmanager
+    def _open[S: Calls](self, session: S) -> Iterator[S]:
         with closing(session):
             self._session = session
             try:
@@ -71,8 +80,9 @@ class Tidy:
             levels: list[str] = []
             self._try("", lambda: levels.extend(self._levels()))
             for level in levels:
-                if not self._stopped:
-                    self._try(level, functools.partial(self._empty, level))
+                with self._in_level:
+                    if not self._stopped:
+                        self._try(level, functools.partial(self._empty, level))
 
     def _try(self, level: str, work: Callable[[], Issue | None]) -> None:
         try:
@@ -84,16 +94,16 @@ class Tidy:
             self._tell(level, issue)
 
     def _levels(self) -> list[str]:
-        with self._held(self._open_commands()) as commands:
+        with self._open(self._open_commands()) as commands:
             listed = commands.dispatch("tenant.list").raise_for_error().report["tenants"]
         return [level["name"] for level in listed if level["status"] != "archived"]
 
     def _empty(self, level: str) -> Issue | None:
         """Delete them; why some stayed, when it says so."""
-        with self._held(self._open_reader(level)) as looks:
+        with self._open(self._open_reader(level)) as looks:
             waiting = looks.dispatch(GC, dry_run=True).raise_for_error().report["deleted"]
         if not waiting or self._stopped:
             return None
-        with self._held(self._open_session(level)) as session:
+        with self._open(self._open_session(level)) as session:
             done = session.dispatch(GC).raise_for_error()
         return next(iter((*done.errors, *done.warnings)), None)
