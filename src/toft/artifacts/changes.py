@@ -108,6 +108,9 @@ class LinkParams(Params):
         default=None,
         metadata={"help": "The type of the source, when two types have an artifact of its name."},
     )
+    revision: str = field(
+        default="", metadata={"help": "Which revision of the target is meant.", "internal": True}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -280,7 +283,8 @@ class Link(Change):
             link = move(cat, old, writer(r), status="superseded", by=source.row.id)
         else:
             link = new_id()
-            cat.add_link(LinkRow(link, source.row.id, p.type, target, now(), writer(r)))
+            row = LinkRow(link, source.row.id, p.type, target, now(), writer(r), p.revision)
+            cat.add_link(row)
         return {**report, "link_id": link}
 
     def target(self, levels: Levels, p: LinkParams) -> str:

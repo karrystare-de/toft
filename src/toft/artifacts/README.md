@@ -244,7 +244,8 @@ two types have an artifact of the source's name (a saved query and a lake table 
 
 Any other type is `INVALID_PARAMS`, with the closest one. `related ID` shows an artifact's links
 both ways (`--direction out|in`, `--depth 1-5`), each with its link id, the type and kind of its
-other end, who wrote it (`owner`, or the module that did) and when; `unlink LINK_ID` (or its first
+other end, who wrote it (`owner`, or the module that did) and when, and the `revision` of the target
+it means, when a module that made a copy of it said so (`toft use`); `unlink LINK_ID` (or its first
 characters) removes one (`LINK_NOT_FOUND`). From a tenant, a link personal's catalog keeps is shown
 as `personal:LINK_ID`, and is read-only there like personal's artifacts (`unlink` is
 `PERSONAL_READ_ONLY`). `set_status ID superseded --superseded-by NEW` and the `supersedes` link are

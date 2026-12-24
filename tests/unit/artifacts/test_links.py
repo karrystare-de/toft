@@ -54,6 +54,27 @@ def test_linking_twice_changes_nothing(s):
     assert again["link_id"] == link and "already" in again["note"]
 
 
+def test_a_module_s_link_keeps_which_revision_of_its_target_it_means(s):
+    a, b = reg(s, "a"), reg(s, "b")
+    link = {"source": a, "type": "derived_from", "target": b}
+    ok(as_(s, "maker", "artifacts.link", **link, revision="3"))
+    assert linked(s, a) == [("derived_from", "3")]
+    ok(s.dispatch("artifacts.link", **link))  # the owner's from now on, and it keeps what it says
+    assert linked(s, a) == [("derived_from", "3")]
+    (row,) = ok(s.dispatch("artifacts.related", id=a))["links"]
+    ok(s.dispatch("artifacts.unlink", link_id=row["link_id"]))
+    ok(s.dispatch("artifacts.link", **link))
+    assert linked(s, a) == [("derived_from", None)]
+    error = err(s.dispatch("artifacts.link", source=b, type="part_of", target=a, revision="3"),
+                "INVALID_PARAMS")  # fmt: skip
+    assert "internal" in error.message
+
+
+def linked(s, id_: str) -> list[tuple[str, str | None]]:
+    rows = ok(s.dispatch("artifacts.related", id=id_, direction="out"))["links"]
+    return [(row["type"], row["revision"]) for row in rows]
+
+
 def test_a_link_to_itself_is_self_link(s):
     a = reg(s, "a")
     e = err(s.dispatch("artifacts.link", source=a, type="related_to", target=a), "SELF_LINK")
