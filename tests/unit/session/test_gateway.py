@@ -1,5 +1,5 @@
-"""The way from a call in a tenant's session into personal (`TenantGateway`): one operation, run
-in a session of personal's own and recorded in both, for the tenants module alone."""
+"""The way from a call in a tenant's session into personal (`TenantGateway`): operations
+run in one session of personal's own and recorded in both, for the tenants module alone."""
 
 from __future__ import annotations
 
@@ -8,18 +8,21 @@ import sqlite3
 import threading
 from collections.abc import Iterator
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from toft import modules
+from toft.artifacts import MODULE as ARTIFACTS
 from toft.contracts import ErrorCategory, ExecutionResult
 from toft.core.config import ModuleConfig
+from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.tenant import TenantCatalog
 from toft.dispatch import Handler, HandlerContext, ModuleSpec, Outcome, Request
+from toft.dispatch.handler import AtLevel
 from toft.runs import MODULE as RUNS
 from toft.session import Session, init
 from toft.testing import failed, ok, tenant_command
@@ -33,6 +36,8 @@ class AcrossParams(Params):
     params: dict[str, Any] = field(default_factory=dict, metadata={"help": "Its params."})
     level: str = field(default="personal", metadata={"help": "Where."})
     how: str = field(default="", metadata={"help": "`thread` or `transaction`."})
+    times: int = field(default=1, metadata={"help": "How often."})
+    dry_run: bool = field(default=False, metadata={"help": "Only ask."})
 
 
 class Across(Handler):
@@ -48,19 +53,21 @@ class Across(Handler):
         p = request.params
         got: list[ExecutionResult] = []
 
-        def run() -> None:
-            got.append(self.context.dispatch_in(p.level, p.operation, check=False, **p.params))
+        def run(there: AtLevel) -> None:
+            got.append(there.dispatch(p.operation, check=False, **p.params))
 
-        if p.how == "thread":
-            thread = threading.Thread(target=run)
-            thread.start()
-            thread.join()
-        elif p.how == "transaction":
-            with NotesCatalog.for_tenant(self.context.tenant) as catalog, catalog.transaction():
-                run()
-        else:
-            run()
-        (result,) = got
+        with self.context.at_level(p.level, dry_run=p.dry_run) as there:
+            if p.how == "thread":
+                thread = threading.Thread(target=run, args=(there,))
+                thread.start()
+                thread.join()
+            elif p.how == "transaction":
+                with NotesCatalog.for_tenant(self.context.tenant) as catalog, catalog.transaction():
+                    run(there)
+            else:
+                for _ in range(p.times):
+                    run(there)
+        result = got[-1]
         if not result.ok:
             return Outcome(report={"run": result.run_id}, errors=result.errors, status="failed")
         return Outcome(report={"run": result.run_id, "got": dict(result.report)})
@@ -73,6 +80,45 @@ class Keep(Across):
     changes_tenant = True
 
 
+class Tell(Handler):
+    """Say more than history may keep."""
+
+    name = "probe.tell"
+    module = "probe"
+    safety_tier = "S0"
+    history_keys = ("count",)
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"count": 1, "text": "zQ7 is what it says"})
+
+
+class Stop(Handler):
+    """The owner presses Ctrl-C while it runs."""
+
+    name = "probe.stop"
+    module = "probe"
+    safety_tier = "S1"
+
+    def on_handle(self, request: Request) -> Outcome:
+        raise KeyboardInterrupt
+
+
+class Scratch(Handler):
+    """Write in a temp scope while another session of the level opens, and sweeps."""
+
+    name = "probe.scratch"
+    module = "probe"
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        session = self.context.dispatcher.session_id
+        made = self.context.dispatch("storage.temp_create", purpose="scratch", session=session)
+        (made.value / "part.txt").write_text("x", encoding="utf-8")
+        with Session(self.context.tenant.name) as other:
+            ok(other.dispatch("probe.look"))
+        return Outcome(report={"there": (made.value / "part.txt").exists()})
+
+
 class Tries(Across):
     """Another module that would like to."""
 
@@ -83,12 +129,13 @@ class Tries(Across):
 
 @pytest.fixture(autouse=True)
 def specs(monkeypatch) -> tuple[ModuleSpec, ...]:
-    """toft's modules with run history, the probe, and handlers that use the gateway in place of
-    the tenants module's own."""
+    """toft's modules with artifacts and run history, the probe, and handlers that use the
+    gateway in place of the tenants module's own."""
     own = next(m for m in MANAGING if m.name == "tenant")
     across = ModuleSpec("tenant", own.config_cls, (*own.handlers, Across, Keep), names=own.names)
     rest = tuple(m for m in MANAGING if m.name != "tenant")
-    found = (*rest, across, RUNS, PROBE, ModuleSpec("other", ModuleConfig, (Tries,)))
+    probe = replace(PROBE, handlers=(*PROBE.handlers, Tell, Stop, Scratch))
+    found = (*rest, across, ARTIFACTS, RUNS, probe, ModuleSpec("other", ModuleConfig, (Tries,)))
     monkeypatch.setattr(modules, "MODULES", found, raising=False)
     return found
 
@@ -124,6 +171,30 @@ def test_an_operation_runs_at_personal_and_both_histories_have_it(acme, home) ->
     assert child["status"] == "success" and child["id"] == done.report["run"]
 
 
+def test_several_run_in_one_session_there(acme, home) -> None:
+    ok(acme.dispatch("tenant.across", operation="probe.change", times=3))
+    theirs = rows(home, "personal")
+    assert [run["operation"] for run in theirs] == ["probe.change"] * 3
+    assert len({run["session_id"] for run in theirs}) == 1
+    assert len(rows(home, "acme")) == 4  # the call, and a child for each
+
+
+def test_a_dry_run_there_is_in_no_history_and_changes_nothing(acme, home) -> None:
+    ask = {"operation": "storage.create", "dry_run": True}
+    said = ok(acme.dispatch("tenant.across", params={"scope": "raw"}, **ask)).report["got"]
+    assert (said["name"], said["dry_run"]) == ("raw", True)
+    failed(acme.dispatch("tenant.across", params={"scope": "Raw!"}, **ask), "INVALID_NAME")
+    with Session("personal") as s:
+        assert ok(s.dispatch("storage.list")).report["scopes"] == []
+    assert [run["operation"] for run in rows(home, "acme")] == ["tenant.across"] * 2
+    assert [run["operation"] for run in rows(home, "personal")] == ["storage.list"]
+
+
+def test_one_without_a_dry_run_is_never_only_asked(acme, home) -> None:
+    failed(acme.dispatch("tenant.across", operation="probe.change", dry_run=True), "NO_DRY_RUN")
+    assert not (home / "tenants" / "personal" / "files" / "changed.txt").exists()
+
+
 def test_personals_history_does_not_say_where_it_came_from(acme, home) -> None:
     ok(acme.dispatch("tenant.across", operation="probe.change"))
     (run,) = rows(home, "personal")
@@ -155,6 +226,30 @@ def test_one_that_fails_there_is_a_failed_run_in_both(acme, home) -> None:
     assert [r["status"] for r in rows(home, "personal")] == ["failed"]
 
 
+def test_both_histories_keep_of_its_report_what_it_says_they_may(acme, home) -> None:
+    done = ok(acme.dispatch("tenant.across", operation="probe.tell"))
+    assert "zQ7" in done.report["got"]["text"]
+    for level in ("acme", "personal"):
+        (told,) = [row for row in rows(home, level) if row["operation"] == "probe.tell"]
+        assert "zQ7" not in json.dumps(told) and "count" in json.dumps(told)
+
+
+def test_one_that_is_interrupted_is_so_in_both_histories(acme, home) -> None:
+    with pytest.raises(KeyboardInterrupt):
+        acme.dispatch("tenant.across", operation="probe.stop")
+    assert [r["status"] for r in rows(home, "acme")] == ["cancelled", "cancelled"]
+    assert [(r["operation"], r["status"]) for r in rows(home, "personal")] == [
+        ("probe.stop", "cancelled")
+    ]
+
+
+def test_no_other_session_sweeps_its_temp_away_while_it_runs(acme, home) -> None:
+    done = ok(acme.dispatch("tenant.across", operation="probe.scratch"))
+    assert done.report["got"] == {"there": True}
+    temp = home / "tenants" / "personal" / "temp"
+    assert [p for p in temp.rglob("*") if p.is_file()] == []
+
+
 @pytest.mark.parametrize(
     ("operation", "params", "code"),
     [
@@ -174,8 +269,9 @@ def test_only_the_tenants_module_may(acme, home) -> None:
     assert error.category is ErrorCategory.PERMISSION
     assert "'other'" in error.message
     forged = HandlerContext(acme.context, ModuleConfig(), "tenant", acme._own)
-    result = forged.dispatch_in("personal", "probe.change", check=False)
-    assert result.errors[0].code == "NOT_A_HANDLER_CONTEXT"
+    with pytest.raises(HandlerError) as caught, forged.at_level("personal"):
+        pass
+    assert caught.value.code == "NOT_A_HANDLER_CONTEXT"
     assert rows(home, "personal") == []
 
 

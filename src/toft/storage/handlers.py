@@ -96,6 +96,9 @@ class CreateParams(Params):
             'benchmark or script), e.g. {"kind": "script", "dependencies": ["httpx>=0.27"]}.'
         },
     )
+    dry_run: bool = field(
+        default=False, metadata={"help": "Only say whether the scope would be made."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -250,6 +253,20 @@ class Create(StorageHandler):
                 f"`project` is only for a project, not a {p.kind}",
                 "Add --kind project, or drop --project.",
             )
+        who = self.requester(request)
+        if p.dry_run:
+            with StorageCatalog.for_tenant(self.tenant) as cat:
+                row, folder = scopes.planned(
+                    cat, self.tenant, p.scope, p.kind, alias=p.alias,
+                    classification=classification, purpose=purpose, who=who,
+                )  # fmt: skip
+            if source is not None:
+                projects.refuse_filled(row, folder)
+            registration.register(self.context, row, dry_run=True)
+            shown = scopes.describe(self.tenant, row)
+            for made in ("id", "created_at", "updated_at"):  # no scope has them
+                del shown[made]
+            return Outcome(report={**shown, "dry_run": True})
         made = scopes.Made()
         with StorageCatalog.for_tenant(self.tenant) as cat:
             setup = None
@@ -260,8 +277,7 @@ class Create(StorageHandler):
                 )  # fmt: skip
             report = scopes.create(
                 cat, self.tenant, p.scope, p.kind, alias=p.alias,
-                classification=classification, purpose=purpose, who=self.requester(request),
-                setup=setup, made=made,
+                classification=classification, purpose=purpose, who=who, setup=setup, made=made,
             )  # fmt: skip
             row = scopes.find_scope(cat, report["name"])
             warnings = registration.created(self.context, cat, self.tenant, row, made)

@@ -40,9 +40,9 @@ reaches its facades, as the returned `Session` does (`s.<group>`).
   of the sessions that are gone, and its own when it closes. A sweep that fails, or leaves
   a folder the OS will not delete yet, never stops the session: what stays is the doctor's
   to report (`toft doctor`), so it goes to the debug log only.
-- **The way into personal** (`_Gateway`, the Dispatcher's `TenantGateway`): one operation of the
-  tenants module, promote's, run at personal from a tenant's session, in a session of its own
-  that opens and ends with it. It fixes no process's tenant and holds nothing open.
+- **The way into personal** (`_Gateway`, the Dispatcher's `TenantGateway`): what the
+  tenants module's promote does at personal from a tenant's session runs in one session of
+  personal's own, which opens and ends with it. It fixes no process's tenant.
 - **Calls running** keep their Dispatcher: one the session leaves (a new environment, a
   close) is shut down when its last call ends. Closing sweeps then too, never in the middle
   of a call: a call still running keeps its temp scope and the session's lock.
@@ -62,7 +62,7 @@ import os
 import re
 import sys
 import threading
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -103,6 +103,7 @@ from toft.dispatch import (
     RunLog,
     RunStart,
     RunStore,
+    RunThere,
     Shortcut,
     failed_result,
     finishing,
@@ -134,12 +135,12 @@ class NoSessionError(HandlerError, AttributeError):
     `dir()` walkers and Tab completion read it as "not there"."""
 
 
-def no_session(what: str) -> NoSessionError:
+def no_session(what: str, more: str = "") -> NoSessionError:
     return NoSessionError(
         ErrorCategory.INVALID_INPUT,
         "NO_SESSION",
         f"{what} needs a session, and none is open",
-        "Open one first: toft.init()",
+        f"Open one first: toft.init(){more}",
     )
 
 
@@ -1135,8 +1136,8 @@ class Session(_Facades):
 
 class _Gateway:
     """The way from a call in tenant `here`'s session into personal, for the tenants module
-    (`TenantGateway`): one operation in a session of personal's own, which opens for it and ends
-    with it. It is recorded there as the owner's call, with nothing of where it came from: no
+    (`TenantGateway`): a session of personal's own, open for what one call does there. Each
+    operation is recorded there as the owner's call, with nothing of where it came from: no
     environment and no notebook's name, which may both be the tenant's."""
 
     def __init__(
@@ -1153,10 +1154,27 @@ class _Gateway:
         self._configs = configs
         self._opener = Opener(kind=opened_by)
 
-    def refuse(self, level: str) -> None:
+    @contextlib.contextmanager
+    def open(self, level: str, *, dry_run: bool = False) -> Iterator[RunThere]:
         """LEVEL_OUT_OF_REACH for any way but a tenant's into personal; TENANT_LOCKED while
         `TOFT_TENANT` holds this process to its tenant: personal can be read there, and not
-        written in."""
+        written in. A dry run opens its catalogs to write too."""
+        self._refuse(level)
+        context = TenantContext.at(self._home, level)
+        kept = run_store_of(self._specs, self._configs, context)
+        store = NullRunStore() if dry_run else kept
+        opened = Dispatcher(context, self._configs, store, opener=self._opener)
+        with _registered(opened, self._specs) as there:
+            own = {info.name for info in there.operations()}
+            if HOLD in own and not dry_run:  # its temp scopes are a live session's till it ends
+                there.session_call(HOLD, session=there.session_id).raise_for_error()
+            try:
+                yield lambda operation, value, params: there.dispatch(operation, value, **params)
+            finally:
+                if SWEEP in own and not dry_run:
+                    _sweep(there, closing=True)
+
+    def _refuse(self, level: str) -> None:
         if level != PERSONAL or self._here.name == PERSONAL or self._here.read_only:
             raise HandlerError(
                 ErrorCategory.PERMISSION,
@@ -1177,25 +1195,6 @@ class _Gateway:
         records = read_tenants(self._home)
         if all(record.name != level for record in records):
             raise tenant_not_found(level, [record.name for record in records])
-
-    def dispatch(
-        self, level: str, operation: str, value: Any, params: Mapping[str, Any]
-    ) -> ExecutionResult:
-        self.refuse(level)
-        context = TenantContext.at(self._home, level)
-        store = run_store_of(self._specs, self._configs, context)
-        opened = Dispatcher(context, self._configs, store, opener=self._opener)
-        with _registered(opened, self._specs) as there:
-            own = {info.name for info in there.operations()}
-            if HOLD in own:  # its temp scopes are a live session's until the call ends
-                held = there.session_call(HOLD, session=there.session_id)
-                if not held.ok:
-                    return held
-            try:
-                return there.dispatch(operation, value, **params)
-            finally:
-                if SWEEP in own:
-                    _sweep(there, closing=True)
 
 
 def _sweep(dispatcher: Dispatcher, *, closing: bool) -> None:
@@ -1559,10 +1558,10 @@ def reset_process() -> None:
         _PROCESS.tenant = None
 
 
-def _the_current(what: str) -> Session:
+def _the_current(what: str, more: str = "") -> Session:
     session = _PROCESS.current
     if session is None:
-        raise no_session(what)
+        raise no_session(what, more)
     return session
 
 
@@ -1610,7 +1609,9 @@ def namespace_attribute(name: str, plain: Callable[[], Any]) -> Any:
         return _the_current("toft.personal").personal
     groups = SessionGroups.of(operations(), modules.MODULES)
     if name in (session.groups if session is not None else groups.reached):
-        return getattr(_the_current(f"toft.{name}"), name)
+        only = f". Its other commands run in a terminal (toft {name} --help)"
+        more = only if name in groups.cli_only else ""
+        return getattr(_the_current(f"toft.{name}", more), name)
     try:
         return plain()
     except AttributeError:

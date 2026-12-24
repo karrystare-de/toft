@@ -70,6 +70,36 @@ def test_a_title_no_document_can_have_is_refused_before_anything_is_made(s, titl
     assert not [op for op, _ in runs() if op == "artifacts.register"]
 
 
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"title": "orders LOAD"},
+        {"title": "@last"},
+        {"title": "personal:x"},
+        {"title": "two\nlines"},
+        {"title": "x", "kind": "desicion"},
+        {"title": "x", "text": "a\ud800b"},
+        {"title": "x", "text": "x" * 10_000_001},
+        {"title": "x", "tags": ["a//b"]},
+        {"title": "x", "description": "x" * 2001},
+        {"title": "prod password=Hunter2-Zx91!"},
+    ],
+)
+def test_a_dry_run_refuses_what_the_call_does_and_makes_nothing(s, asked):
+    new(s, "Orders load")
+    dry = s.dispatch("docs.new", dry_run=True, **asked)
+    real = s.dispatch("docs.new", **asked)
+    assert [(e.code, e.message) for e in dry.errors] == [(e.code, e.message) for e in real.errors]
+    assert real.errors and titles(s.dispatch("docs.list")) == ["Orders load"]
+
+
+def test_a_dry_run_says_what_the_document_would_be(s):
+    said = ok(s.dispatch("docs.new", title=" Kafka ", text="ñ\n", dry_run=True))
+    assert said == {"title": "Kafka", "kind": "note", "bytes": 3, "dry_run": True}
+    assert titles(s.dispatch("docs.list")) == []
+    assert ok(s.dispatch("artifacts.find", type="document"))["artifacts"] == []
+
+
 def test_a_title_that_holds_a_secret_is_refused_and_not_repeated(s, tmp_path):
     title = "prod password=Hunter2-Zx91!"
     id_ = new(s, "Plain")

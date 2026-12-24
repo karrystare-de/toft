@@ -894,15 +894,22 @@ Promote copies something the owner wrote from a tenant to personal.
 - **The owner confirms.** `tenant.promote(items)` is a dry run by default, in a terminal and in
   the console: it lists what would be copied and every finding. The copy needs
   `confirm=True`. Only the owner's own call promotes: no job, module or plugin does.
+- **Personal is asked first** *(call, ticket 95)*. Whether personal takes a copy, its name and its
+  text, is for the operation that makes it to say: `docs.new`, `query.save`, `pipeline.save`,
+  `runs.preset_save` and `storage.create` each have a `dry_run` that refuses what the call refuses
+  and keeps nothing. Promote asks them, in its dry run and again before it makes the first copy, so
+  what personal refuses is told with the findings; no rule of theirs is written again in promote.
+  Neither history has the asking.
 - **One by one** *(call, ticket 95)*. Every copy is looked at before the first is made; then each
-  is made by itself, as no transaction spans the modules. The first that fails stops the rest, and
-  the call says which were made. As a name that personal has is refused, the same call again never
-  makes a second copy.
+  is made by itself, as no transaction spans the modules, all in one session of personal's. The
+  first that fails stops the rest, and the call says which were made. As a name that personal has is
+  refused, the same call again never makes a second copy.
 - **Links in a text** *(call, ticket 95)*. A `[[name]]` of the tenant's becomes plain text (its
   `|words` when it has some), and `[[personal:name]]` becomes `[[name]]`. A link in a copy is
   personal's to read, so the dry run says which of them will name nothing there.
 - **What stays behind** *(owner, ticket 93)*. What a query or pipeline names (a profile, a table,
-  another saved thing) is not copied with it: the dry run warns of each. No link is copied either,
+  another saved thing), and the profiles a project's `[tool.toft.secrets]` names, are not copied
+  with it: the dry run warns of each. No link is copied either,
   and a task never goes, by itself or with the document it is linked with: the dry run says how many
   things of each type one is linked with *(call, ticket 95)*. A name that personal has already is
   refused until the copy is given another. An archived tenant can still be promoted from: promote
@@ -916,8 +923,8 @@ Promote copies something the owner wrote from a tenant to personal.
   says where it came from. No run keeps what matched *(call, ticket 95)*.
 - **Who owns it *(owner)*:** the `tenants` module, the one module that works across tenants. It
   gets a `TenantGateway` from the session *(owner)*, as `runs` gets the run store and
-  `runtimes` gives the executor: a narrow way to dispatch one operation in another
-  tenant's session, recorded in both. Only `tenants` may use it (`GATEWAY_OWNED` for any
+  `runtimes` gives the executor: a narrow way to dispatch operations in a session of
+  another tenant's, recorded in both, or only to ask them (`dry_run`), recorded in neither. Only `tenants` may use it (`GATEWAY_OWNED` for any
   other module). It reads no catalog directly. From a tenant it reaches personal alone
   (`LEVEL_OUT_OF_REACH`), and nothing while `TOFT_TENANT` holds the process to its tenant
   (`TENANT_LOCKED`) *(call, ticket 95)*.
@@ -1094,8 +1101,9 @@ to one tenant, an environment, and the jobs it started.
   three also run in a session of the tenant they name, which reaches no other tenant's settings.
   `tenant promote` runs in a session of the tenant it copies from.
 - **Tenant settings** hold the promote word list. They are records in `TenantCatalog`, set
-  through operations, never a settings file. The words show in that tenant alone: every other
-  answer, error and run has how many there are. What a change replaced stays in the record for
+  through operations, never a settings file. The words show in that tenant alone, where a change
+  also names those it took away, as promote looks for them no more; every other answer, error and
+  run has how many there are. What a change replaced stays in the record for
   Undo, for an hour: then no answer has it, and the next change of the tenant list erases it from
   the disk. A read erases nothing.
 - **In run history** *(call, ticket 94)* a tenant command stands with the tenant it names, reads

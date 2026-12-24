@@ -218,11 +218,7 @@ class SavedPipelines:
         pipeline has kept before is that revision again: nothing new is stored. A field no
         document has is refused, as is anything `validate` refuses. With `new_only` a name that
         a pipeline has is PIPELINE_EXISTS, and nothing is kept."""
-        document = PipelineDocument.from_dict(given, strict=True)
-        name = self._name(document.name)
-        refuse_change(name.personal, "pipeline.save")
-        document = _under(document, name.name)
-        document.validate()
+        name, document = self._to_save(given)
         # the catalog opens first: one that can't registers no name
         with (
             PipelineCatalog.for_tenant(self.tenant) as catalog,
@@ -233,13 +229,7 @@ class SavedPipelines:
             taken = new_only and catalog.latest(pipeline.id) is not None
             kept = None if taken else catalog.keep(pipeline.id, document)
         if kept is None:  # after the block, whose hint is for a name not completed
-            raise HandlerError(
-                ErrorCategory.CONFLICT,
-                "PIPELINE_EXISTS",
-                f"there is a pipeline `{name.name}` here already",
-                "Pick another name, or rename that one first: toft pipeline rename "
-                f"{name.name} NAME",
-            )
+            raise _exists(name)
         row, new = kept
         return SavedRevision(
             id=row.pipeline_id,
@@ -249,6 +239,35 @@ class SavedPipelines:
             saved_at=row.saved_at,
             new=new,
         )
+
+    def look(self, given: Mapping[str, Any], *, new_only: bool = False) -> dict[str, Any]:
+        """What `save` would do, or its refusal: nothing is kept, and no name is registered."""
+        name, document = self._to_save(given)
+        found, sha256 = self.named.look(name), document.sha256()
+        last, kept = 0, None
+        if found is not None:
+            catalog = level_catalog(PipelineCatalog, self.tenant, UPGRADE, personal=False)
+            if catalog is not None:
+                with catalog:
+                    if new_only and catalog.latest(found.id) is not None:
+                        raise _exists(name)
+                    last, kept = catalog.last(found.id), catalog.holding(found.id, sha256)
+        return {
+            "id": found.id if found is not None else None,
+            "name": name.name,
+            "rev": kept if kept is not None else last + 1,
+            "sha256": sha256,
+            "new": kept is None,
+        }
+
+    def _to_save(self, given: Mapping[str, Any]) -> tuple[LevelName, PipelineDocument]:
+        """A document to save and the name it is saved under, once it is fit to be."""
+        document = PipelineDocument.from_dict(given, strict=True)
+        name = self._name(document.name)
+        refuse_change(name.personal, "pipeline.save")
+        document = _under(document, name.name)
+        document.validate()
+        return name, document
 
     def rename(self, name: str, to: str) -> tuple[str, str]:
         """Give a pipeline another name, in the artifacts catalog; its id, and that name. Its
@@ -514,6 +533,15 @@ type _Artifacts = tuple[list[_Pipeline], tuple[Issue, ...]]
 def _active(called: Iterable[_Pipeline]) -> _Pipeline | None:
     """The active one: a name is that of one active pipeline at most."""
     return next((p for p in called if p.status == "active"), None)
+
+
+def _exists(name: LevelName) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "PIPELINE_EXISTS",
+        f"there is a pipeline `{name.name}` here already",
+        f"Pick another name, or rename that one first: toft pipeline rename {name.name} NAME",
+    )
 
 
 def _under(document: PipelineDocument, name: str) -> PipelineDocument:

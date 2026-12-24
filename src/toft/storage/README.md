@@ -784,7 +784,8 @@ Promote takes a project to personal as text, without its git history. Two parts 
   not committed is in it (`uncommitted` counts those files), and no hook and no filter runs. It
   leaves out, each with why (`left_out`): what is in `inputs/` and `outputs/` (data), a `.env` file
   (not `.env.example`), a link, a submodule, a pointer of Git LFS, a file over 5 MB, one that is no
-  UTF-8 text, and a name Windows can't hold or that differs from another only in case. A project
+  UTF-8 text, and a name Windows can't hold or that differs from another only in case.
+  `executable` names the files that git marks as programs, as a copy's are plain ones. A project
   with no commit is `NO_COMMIT`, and one of over 5,000 such files or 20 MB `SOURCE_TOO_LARGE`;
 - `storage.create`, given such a value with `kind="project"`, makes a project of exactly those
   files instead of the template's, with one commit of toft's own ("First commit"). Its

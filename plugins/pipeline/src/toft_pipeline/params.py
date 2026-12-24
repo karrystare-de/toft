@@ -49,6 +49,9 @@ class SaveParams(Params):
             "refuse."
         },
     )
+    dry_run: bool = field(
+        default=False, metadata={"help": "Only say whether it would be saved, and as what."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

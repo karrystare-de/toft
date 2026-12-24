@@ -146,8 +146,22 @@ def test_a_project_with_no_commit_has_no_source(d, root) -> None:
 
 
 def test_a_project_of_more_than_can_be_looked_through_is_refused(d, root, monkeypatch) -> None:
-    monkeypatch.setattr(source, "FILES_MAX", 5)
-    err(as_(d, "notes", "storage.source", scope="work/fx"), "SOURCE_TOO_LARGE")
+    asked = {"scope": "work/fx"}
+    with monkeypatch.context() as few:
+        few.setattr(source, "FILES_MAX", 5)
+        err(as_(d, "notes", "storage.source", **asked), "SOURCE_TOO_LARGE")
+    commit(root, **{"a.sql": b"x" * 9_000, "b.sql": b"x" * 9_000})
+    monkeypatch.setattr(source, "TOTAL_MAX", 17_000)  # of all, though each is small enough
+    err(as_(d, "notes", "storage.source", **asked), "SOURCE_TOO_LARGE")
+
+
+def test_a_repository_that_git_can_not_read_gives_no_part_of_its_source(d, root) -> None:
+    tree = git(root, "rev-parse", "HEAD^{tree}")
+    kept = root / ".git/objects" / tree[:2] / tree[2:]
+    kept.chmod(0o600)
+    kept.unlink()
+    error = err(as_(d, "notes", "storage.source", scope="work/fx"), "GIT_FAILED")
+    assert "fsck" in error.hint
 
 
 def test_reading_it_runs_nothing_of_the_projects_own_config(d, root, tmp_path) -> None:
@@ -285,3 +299,13 @@ def test_very_many_files_fit_in_one_commit(d, files, root) -> None:
     given = {f"src/{'long' * 12}/{n:04}.py": "" for n in range(1200)}  # over one command line
     ok(d.dispatch("storage.create", scope="copies/fx", kind="project", value=given))
     assert len(git(files / "copies/fx", "ls-files").splitlines()) == 1200
+
+
+def test_a_dry_run_of_a_project_made_of_files_makes_none(d, files):
+    asked = {"scope": "copies/fx", "kind": "project", "dry_run": True}
+    ok(d.dispatch("storage.create", value=GIVEN, **asked))
+    assert not (files / "copies").exists()
+    err(d.dispatch("storage.create", value={"../a": "x"}, **asked), "PATH_OUTSIDE_SCOPE")
+    (files / "copies/fx").mkdir(parents=True)
+    (files / "copies/fx/a.txt").write_text("x", encoding="utf-8")
+    err(d.dispatch("storage.create", value=GIVEN, **asked), "PROJECT_FOLDER_NOT_EMPTY")

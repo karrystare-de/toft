@@ -170,6 +170,16 @@ def test_a_session_promotes_and_says_where_the_other_tenant_commands_run(home):
             tenant.promot  # noqa: B018
 
 
+def test_without_a_session_a_tenant_command_says_where_it_runs_too():
+    with pytest.raises(AttributeError, match="NO_SESSION") as caught:
+        toft.tenant.create  # noqa: B018
+    assert "toft.init()" in caught.value.hint
+    assert "in a terminal (toft tenant --help)" in caught.value.hint
+    with pytest.raises(AttributeError) as caught:
+        toft.sessions  # noqa: B018
+    assert "terminal" not in caught.value.hint
+
+
 def test_a_session_lists_the_operations_a_call_of_it_may_name(home):
     with Session("acme") as s:
         listed = {o.name: o for o in s.operations()}

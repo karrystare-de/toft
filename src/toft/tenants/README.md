@@ -73,7 +73,7 @@ the only employer tenant.
 | `tenant.archive(name)` | S1 | Sessions opened in it from now on can read but not change it. Says how many runs still go on there, and how many jobs wait. |
 | `tenant.unarchive(name)` | S1 | Makes it writable again. |
 | `tenant.settings(name)` | S0 | The tenant's settings: its promote word list; and for each setting its last change (`changes`): when, how many there were (`edit`), and the run whose change can still be undone (`undo`). |
-| `tenant.set_promote_words(name, words, base=None, dry_run=False)` | S1 | Replaces the promote word list. |
+| `tenant.set_promote_words(name, words, add=False, base=None, dry_run=False)` | S1 | Replaces the promote word list, or adds to it. Says which words it took away. |
 | `tenant.undo_settings(name, run_id)` | S1 | Takes back the last change of a setting, within an hour of it: the one that run made. |
 | `tenant.promote(items, rename={}, replace={}, copies={}, texts=False, confirm=False)` | S1 | Copies what you wrote in this tenant to personal; without `confirm` it only says what it would copy and what it found. It runs in the tenant it copies from. |
 
@@ -118,6 +118,7 @@ each one in what you take to personal, in any case and inside longer words.
 
 ```sh
 toft tenant set-promote-words acme "Acme Retail" ORA7 legacy-dw   # replaces the whole list
+toft tenant set-promote-words acme shop-dw --add                  # adds to the list
 toft tenant set-promote-words acme - < words.txt                  # one a line, from a file
 toft tenant set-promote-words acme ORA7 --dry-run                 # how many would come and go
 toft tenant settings acme                                         # the list, and its last change
@@ -131,10 +132,10 @@ toft tenant set-promote-words acme '[]'                           # clears it
   control character, a Hangul filler), is too long or looks like a secret is `INVALID_WORD`, which
   names its place, never the word. One under three characters is kept with a warning (`WORD_SHORT`): it is inside many
   other words.
-- **The words stay in their tenant.** Only `tenant.settings` gives them. Every other answer, each
-  error, warning and run says how many there are (`word_count` in `tenant list` and `tenant show`)
-  or a word's place. Personal has none, as nothing is promoted out of it
-  (`PERSONAL_HAS_NO_WORDS`).
+- **The words stay in their tenant.** Only `tenant.settings` gives them, and a change names those it
+  took away (`taken_away`), as promote looks for them no more. Every other answer, each error,
+  warning and run says how many there are (`word_count` in `tenant list` and `tenant show`) or a
+  word's place. Personal has none, as nothing is promoted out of it (`PERSONAL_HAS_NO_WORDS`).
 - **Undo.** The list that the last change replaced is kept in the tenant's record for an hour. Then
   no answer has it, also when the clock was set back meanwhile, and the next change of the tenant
   list (a tenant made, archived or brought back, words set or undone in any tenant) erases it from
@@ -190,8 +191,10 @@ toft --tenant acme tenant promote query:orders "document:Order rules" \
 - **What is confirmed is what is scanned.** The confirmed call scans again, and copies the very
   text it scanned. It takes the last saved version of each: a draft and a project's uncommitted
   changes stay behind, and a note says so.
-- **All or nothing, as far as it can be.** Every copy is looked at before the first is made. One that
-  personal then can't take (a full disk, say) stops the rest: the call fails, and its report has the
+- **All or nothing, as far as it can be.** Every copy is looked at before the first is made, and
+  personal is asked whether it would take it: a name or a text that it refuses is told in the dry
+  run (`Personal won't take this name: ...`). One that personal then can't take (a full disk, say)
+  stops the rest: the call fails, and its report has the
   copies that were made. Run it again for the others. A name personal has is refused, so no second
   copy is ever made of one.
 
@@ -239,11 +242,12 @@ scan looks for the tenant's name alone, and says so (`NO_PROMOTE_WORDS`).
   the tasks that are linked with it. The dry run says how many there are of those, and of anything
   else it is linked with.
 - **What it names is not copied with it**: the query a preset runs, a pipeline's lake tables, a
-  profile. The dry run has a note for each, and says whether personal has one of that name.
+  profile (also one in a project's `[tool.toft.secrets]`). The dry run has a note for each, and says
+  whether personal has one of that name.
 - **A project** goes as its committed text files, into a new project with one commit. Its git
   history, `inputs/`, `outputs/` and links stay behind. A notebook goes without its outputs. What can't be
   looked through stays too, each with a note: a file that is not text or is over 5 MB, a `.env`, a
-  submodule.
+  submodule. A file that git marks as executable is a plain one in the copy, and a note names it.
 - **Two histories.** The tenant's has the promote, with a child run for each copy that names its id in
   personal. Personal's has what any new query or document leaves (`query.save`), with no parent.
 - **An archived tenant** can still be promoted from. Promote changes nothing in the tenant, so it is

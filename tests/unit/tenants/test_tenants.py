@@ -347,12 +347,14 @@ def test_the_tenant_commands_are_a_managing_module():
         "tenant.set_promote_words": "S1",
         "tenant.undo_settings": "S1",
         "tenant.promote": "S1",
+        "tenant.promote_kinds": "S0",
     }
     assert all(h.__doc__.splitlines()[0].endswith(".") for h in ops.values())  # their help
 
 
 def test_the_tenant_commands_need_no_tenant_but_promote(tenants, create):
-    assert [h.name for h in MODULE.handlers if h.needs_tenant] == ["tenant.promote"]
+    of_a_tenant = [h.name for h in MODULE.handlers if h.needs_tenant]
+    assert of_a_tenant == ["tenant.promote", "tenant.promote_kinds"]
     create("acme")
     assert ok(tenants.dispatch("tenant.archive", name="acme"))["status"] == "archived"
     assert ok(tenants.dispatch("tenant.unarchive", name="acme"))["status"] == "active"

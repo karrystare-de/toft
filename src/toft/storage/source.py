@@ -45,6 +45,9 @@ _LFS = "version https://git-lfs.github.com/spec/"
 _ENV = re.compile(r"\.env(?:\.(?!example\Z|sample\Z|template\Z).*)?", re.IGNORECASE)
 
 
+PROGRAM = "100755"  # the mode of a file git marks as executable
+
+
 @dataclass(frozen=True)
 class Entry:
     """A file of a commit, as `git ls-tree` lists it."""
@@ -110,6 +113,7 @@ class ReadSource(ProjectHandler):
             "files": len(texts),
             "uncommitted": len([line for line in (changed or "").split("\0") if line]),
             "left_out": [{"path": path, "why": why} for path, why in left.items()],
+            "executable": sorted(e.path for e in entries if e.mode == PROGRAM and e.path in texts),
         }
         return Outcome(report=report, value=texts)
 

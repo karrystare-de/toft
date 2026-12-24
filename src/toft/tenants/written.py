@@ -2,8 +2,9 @@
 document, a saved query, a saved pipeline, a preset, a project's source.
 
 Each says how a thing is read (`read`: its texts, part by part, and what a copy leaves behind),
-what a changed text of a part makes of the copy (`checked`), and how the copy is made, through
-personal's own operations (`copy`). All of it is by dispatch: nothing here opens a catalog.
+what a changed text of a part makes of the copy (`checked`), and which of personal's own operations
+make the copy (`calls`), which say themselves what they refuse. All of it is by dispatch: nothing
+here opens a catalog.
 
 The run of each reading stays in the tenant's history as a part of the promote, so that says which
 things it was about, by their ids and names.
@@ -14,17 +15,18 @@ what was scanned is what is copied."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
+import tomllib
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
-from toft.contracts import ExecutionResult
-from toft.core.descriptions import DESCRIPTION_MAX, shows
+from toft.core.descriptions import checked_tags, description
 from toft.core.errors import HandlerError
-from toft.core.names import ROW_NAME, is_segment, name_problem, same_name_key
+from toft.core.names import name_problem, same_name_key
 from toft.core.params import describe
 from toft.dispatch import HandlerContext
 from toft.dispatch.asking import operation_named
@@ -33,10 +35,9 @@ from toft.tenants.notebooks import without_outputs
 from toft.tenants.rewritten import Place
 
 ABOUT = "about"  # the part with a thing's tags and what it is for
+PYPROJECT = "pyproject.toml"
 FILES = "file names"  # a project's part with the path of each file, one a line
 OWN_PARTS = frozenset({ABOUT, FILES})
-TITLE_MAX = 200
-SCOPE_DEPTH = 8
 
 # where a bare word is a variable, not text: a credential there is in quotes
 _CODE = frozenset(
@@ -82,14 +83,26 @@ class Thing:
 
 
 type Texts = Mapping[str, str]  # a copy's texts, by part
-type Personal = Callable[..., ExecutionResult]  # an operation in personal, its value second
+
+
+@dataclass(frozen=True, kw_only=True)
+class Call:
+    """One of personal's operations for a copy. The first of a copy's makes it, and its report has
+    the copy's `id`; each other one is about it, and takes that id as its param `about`."""
+
+    operation: str
+    params: Mapping[str, Any]
+    value: Any = None
+    about: str = "id"
 
 
 class Kind:
-    """A kind of thing. `type` is its artifact type."""
+    """A kind of thing. `type` is its artifact type, `many` what several are called, and `makes`
+    the operation that makes one."""
 
     type: ClassVar[str]
     many: ClassVar[str]
+    makes: ClassVar[str]
 
     def read(self, context: HandlerContext, line: Mapping[str, Any]) -> Thing:
         """The thing that `line` of `artifacts.find` tells of."""
@@ -107,19 +120,13 @@ class Kind:
         """The `[[names]]` in the copy, which personal reads as its own."""
         return []
 
-    def copy(self, personal: Personal, thing: Thing, name: str, texts: Texts) -> None:
-        """Make the copy, called `name`: the first operation gives the report with its id."""
+    def calls(self, thing: Thing, name: str, texts: Texts) -> list[Call]:
+        """What makes the copy, called `name`: `makes` first."""
         raise NotImplementedError
-
-    def bad_name(self, name: str) -> str | None:
-        """Why no thing of this kind has the name `name`."""
-        if ROW_NAME.fullmatch(name):
-            return None
-        return "It takes lower-case letters, digits, `_`, `.` and `-`, at most 100 of them."
 
 
 class Document(Kind):
-    type, many = "document", "documents"
+    type, many, makes = "document", "documents", "docs.new"
 
     def read(self, context: HandlerContext, line: Mapping[str, Any]) -> Thing:
         shown = context.dispatch("docs.show", doc=line["id"]).report
@@ -154,32 +161,26 @@ class Document(Kind):
             notes=tuple(notes),
         )
 
-    def copy(self, personal: Personal, thing: Thing, name: str, texts: Texts) -> None:
-        tags, description = _about(texts.get(ABOUT, ""))
-        made = personal(
-            "docs.new",
-            title=name,
-            kind=thing.kind,
-            text=texts["text"],
-            tags=tags or None,
-            description=description,
-        )
-        id_ = str(made.report["id"])
-        fields = thing.held["fields"]
-        if fields:
-            personal("docs.set_fields", doc=id_, fields=fields)
+    def calls(self, thing: Thing, name: str, texts: Texts) -> list[Call]:
+        tags, said = _about(texts.get(ABOUT, ""))
+        new = {
+            "title": name,
+            "kind": thing.kind,
+            "text": texts["text"],
+            "tags": tags or None,
+            "description": said,
+        }
+        made, fields = Call(operation=self.makes, params=new), thing.held["fields"]
+        if not fields:
+            return [made]
+        return [made, Call(operation="docs.set_fields", params={"fields": fields}, about="doc")]
 
     def links(self, texts: Texts) -> list[str]:
         return links_of(texts.get("text", ""))
 
-    def bad_name(self, name: str) -> str | None:
-        if len(name) <= TITLE_MAX and shows(name):
-            return None
-        return f"A title is one line of at most {TITLE_MAX} characters, and each of them shows."
-
 
 class Query(Kind):
-    type, many = "query", "queries"
+    type, many, makes = "query", "queries", "query.save"
 
     def read(self, context: HandlerContext, line: Mapping[str, Any]) -> Thing:
         shown = context.dispatch("query.show", name=line["name"], limit=1)
@@ -195,21 +196,20 @@ class Query(Kind):
             held={"engine": report["engine"]},
         )
 
-    def copy(self, personal: Personal, thing: Thing, name: str, texts: Texts) -> None:
-        tags, description = _about(texts.get(ABOUT, ""))
-        made = personal(
-            "query.save",
-            name=name,
-            sql=texts["SQL"],
-            engine=thing.held["engine"],
-            description=description,
-            after=0,  # only as a new one
-        )
-        _tagged(personal, str(made.report["id"]), tags)
+    def calls(self, thing: Thing, name: str, texts: Texts) -> list[Call]:
+        tags, said = _about(texts.get(ABOUT, ""))
+        new = {
+            "name": name,
+            "sql": texts["SQL"],
+            "engine": thing.held["engine"],
+            "description": said,
+            "after": 0,  # only as a new one
+        }
+        return [Call(operation=self.makes, params=new), *_tagged(tags)]
 
 
 class Pipeline(Kind):
-    type, many = "pipeline", "pipelines"
+    type, many, makes = "pipeline", "pipelines", "pipeline.save"
 
     def read(self, context: HandlerContext, line: Mapping[str, Any]) -> Thing:
         document = dict(context.dispatch("pipeline.load", name=line["name"]).report["document"])
@@ -230,18 +230,16 @@ class Pipeline(Kind):
     def names(self, context: HandlerContext, thing: Thing, texts: Texts) -> Iterable[Named]:
         return _tables(_json_object(texts["steps"], "steps"))
 
-    def copy(self, personal: Personal, thing: Thing, name: str, texts: Texts) -> None:
-        tags, description = _about(texts.get(ABOUT, ""))
+    def calls(self, thing: Thing, name: str, texts: Texts) -> list[Call]:
+        tags, said = _about(texts.get(ABOUT, ""))
         document = {**_json_object(texts["steps"], "steps"), "name": name}
-        made = personal("pipeline.save", document=document, if_exists="fail")
-        id_ = str(made.report["id"])
-        if description:
-            personal("artifacts.describe", id=id_, text=description)
-        _tagged(personal, id_, tags)
+        new = {"document": document, "if_exists": "fail"}
+        told = [Call(operation="artifacts.describe", params={"text": said})] if said else []
+        return [Call(operation=self.makes, params=new), *told, *_tagged(tags)]
 
 
 class Preset(Kind):
-    type, many = "preset", "presets"
+    type, many, makes = "preset", "presets", "runs.preset_save"
 
     def read(self, context: HandlerContext, line: Mapping[str, Any]) -> Thing:
         shown = context.read("runs.preset_show", name=line["name"])
@@ -264,20 +262,19 @@ class Preset(Kind):
     def names(self, context: HandlerContext, thing: Thing, texts: Texts) -> Iterable[Named]:
         return _named_by(context, thing.held["operation"], _json_object(texts["params"], "params"))
 
-    def copy(self, personal: Personal, thing: Thing, name: str, texts: Texts) -> None:
-        tags, description = _about(texts.get(ABOUT, ""))
-        made = personal(
-            "runs.preset_save",
-            name=name,
-            operation=thing.held["operation"],
-            params=_json_object(texts["params"], "params"),
-            description=description,
-        )
-        _tagged(personal, str(made.report["id"]), tags)
+    def calls(self, thing: Thing, name: str, texts: Texts) -> list[Call]:
+        tags, said = _about(texts.get(ABOUT, ""))
+        new = {
+            "name": name,
+            "operation": thing.held["operation"],
+            "params": _json_object(texts["params"], "params"),
+            "description": said,
+        }
+        return [Call(operation=self.makes, params=new), *_tagged(tags)]
 
 
 class Project(Kind):
-    type, many = "project", "projects"
+    type, many, makes = "project", "projects", "storage.create"
 
     def read(self, context: HandlerContext, line: Mapping[str, Any]) -> Thing:
         read = context.dispatch("storage.source", scope=line["name"])
@@ -304,37 +301,29 @@ class Project(Kind):
                 **_about_part(line),
             },
             held={"paths": tuple(files), "classification": level},
-            notes=tuple(_stays(left, read.report["uncommitted"], stripped)),
+            notes=tuple(_stays(left, read.report, stripped)),
         )
 
     def checked(self, thing: Thing, texts: Texts) -> None:
         super().checked(thing, texts)
         _paths(thing, texts)
 
-    def copy(self, personal: Personal, thing: Thing, name: str, texts: Texts) -> None:
-        tags, description = _about(texts.get(ABOUT, ""))
+    def names(self, context: HandlerContext, thing: Thing, texts: Texts) -> Iterable[Named]:
+        return _secrets(texts.get(PYPROJECT, ""))
+
+    def calls(self, thing: Thing, name: str, texts: Texts) -> list[Call]:
+        tags, said = _about(texts.get(ABOUT, ""))
         files = {
             new: texts[_part_of(old)]
             for old, new in zip(thing.held["paths"], _paths(thing, texts), strict=True)
         }
-        made = personal(
-            "storage.create",
-            files,
-            scope=name,
-            kind="project",
-            purpose=description,
-            classification=thing.held["classification"],
-        )
-        _tagged(personal, str(made.report["id"]), tags)
-
-    def bad_name(self, name: str) -> str | None:
-        parts = name.split("/")
-        if len(parts) <= SCOPE_DEPTH and all(map(is_segment, parts)):
-            return None
-        return (
-            "It takes lower-case letters, digits, `_`, `.` and `-`, with `/` between groups, "
-            "such as work/fx."
-        )
+        new = {
+            "scope": name,
+            "kind": "project",
+            "purpose": said,
+            "classification": thing.held["classification"],
+        }
+        return [Call(operation=self.makes, params=new, value=files), *_tagged(tags)]
 
 
 KINDS: Mapping[str, Kind] = {
@@ -383,18 +372,16 @@ def _about(text: str) -> tuple[list[str], str | None]:
     first, _, rest = text.partition("\n")
     tags: list[str] = []
     if first.casefold().startswith(_TAGS):
-        tags = [tag for one in first[len(_TAGS) :].split(",") if (tag := one.strip())]
+        tags = [tag for tag in first[len(_TAGS) :].split(",") if tag.strip()]
         text = rest
-    if len(text.strip()) > DESCRIPTION_MAX:
-        raise NotACopy(f"What it is for is over {DESCRIPTION_MAX} characters.")
-    if not all(shows(tag) for tag in tags):
-        raise NotACopy("A tag holds a character that does not show.")
-    return tags, text.strip() or None
+    try:
+        return checked_tags(tags) if tags else [], description(text)
+    except HandlerError as exc:  # its hint is for a command
+        raise NotACopy(f"In `{ABOUT}`, {exc.message}.") from None
 
 
-def _tagged(personal: Personal, id_: str, tags: list[str]) -> None:
-    if tags:
-        personal("artifacts.tag", id=id_, tags=tags)
+def _tagged(tags: list[str]) -> list[Call]:
+    return [Call(operation="artifacts.tag", params={"tags": tags})] if tags else []
 
 
 # -- a pipeline's document, and a preset's params ------------------------------------------------
@@ -482,6 +469,18 @@ def _part_of(path: str) -> str:
     return f"./{path}" if path in OWN_PARTS else path
 
 
+def _secrets(pyproject: str) -> Iterator[Named]:
+    """The vault profiles a project's `[tool.toft.secrets]` names."""
+    here: Any = {}
+    with contextlib.suppress(tomllib.TOMLDecodeError):  # a table of what can't be read
+        here = tomllib.loads(pyproject)
+    for table in ("tool", "toft", "secrets"):
+        here = here.get(table) if isinstance(here, dict) else None
+    named = here.values() if isinstance(here, dict) else ()
+    for profile in dict.fromkeys(one for one in named if isinstance(one, str)):
+        yield Named("profile", profile)
+
+
 def _is_code(path: str) -> bool:
     return path.rpartition(".")[2].casefold() in _CODE
 
@@ -513,9 +512,15 @@ def _paths(thing: Thing, texts: Texts) -> list[str]:
 SHOWN_LEFT = 20  # files a note names
 
 
-def _stays(left: list[tuple[str, str]], uncommitted: int, stripped: int) -> Iterator[str]:
+def _stays(left: list[tuple[str, str]], report: Mapping[str, Any], stripped: int) -> Iterator[str]:
     yield "Its git history stays: the copy starts with one commit."
-    if uncommitted:
+    if programs := report["executable"]:
+        more = f" and {len(programs) - SHOWN_LEFT:,} more" if len(programs) > SHOWN_LEFT else ""
+        yield (
+            f"git marks {', '.join(programs[:SHOWN_LEFT])}{more} as executable, and not the copy: "
+            "mark it there again (git add --chmod=+x)."
+        )
+    if uncommitted := report["uncommitted"]:
         yield (
             f"{counted(uncommitted, 'file has', 'files have')} changes that are not committed: "
             "the last commit is what is copied."

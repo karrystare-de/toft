@@ -3,11 +3,14 @@ scan finds nothing of the tenant's in them. Two real sessions, a home each test 
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import sqlite3
 import subprocess
 import zlib
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -22,10 +25,10 @@ from toft.core.tenant import toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.session import Session
 from toft.storage import projects
-from toft.tenants import promote as promoting
+from toft.tenants import copies as copying
 from toft.tenants.scan import STAND_IN
-from toft.testing import act_before, inline_session, ok, tenant_command
 from toft.testing import failed as failed_with
+from toft.testing import inline_session, ok, tenant_command
 
 TENANT, DISPLAY = "kestrelco", "Kestrel & Co"
 # made up here: none of them was ever a real one
@@ -405,7 +408,9 @@ def test_changes_that_fit_nothing_are_refused(s):
         ("pipeline:daily", "steps", "[]", "no JSON object"),
         ("preset:sizes", "params", "{'a': 1}", "no JSON any more"),
         ("project:work/fx", "file names", "a.py\n", "have to be"),
-        ("project:work/fx", "about", "tags: a\u200bb", "does not show"),
+        ("project:work/fx", "about", "tags: a\u200bb", "each one that shows"),
+        ("project:work/fx", "about", "tags: a//b", "an empty part"),
+        ("project:work/fx", "about", "x" * 2001, "over 2000 characters"),
     ],
 )
 def test_an_edit_that_makes_no_copy_is_told_and_nothing_is_copied(s, item, part, text, says):
@@ -454,7 +459,7 @@ def test_a_name_personal_has_is_refused_until_the_copy_has_another(s, personal):
     problems = [c["name_problem"] for c in looked(s, *items)["copies"].values()]
     assert "Personal has a query of this name" in problems[0]
     assert "Personal has a document of this name" in problems[1]
-    assert "none lies inside another" in problems[2]
+    assert "no scope sits inside another" in problems[2]
     error = failed(promote(s, *items, confirm=True))
     assert error.code == "PROMOTE_FINDINGS_OPEN" and "3 names to change" in error.message
     other = {"query:orders": "orders_2", "document:Order Rules": "Mine", "project:work/fx": "fx"}
@@ -467,11 +472,17 @@ def test_a_name_personal_has_is_refused_until_the_copy_has_another(s, personal):
     [
         ("query:orders", "", "needs a name"),
         ("query:orders", "Orders By Day", "lower-case letters"),
+        ("query:orders", "a/b", "lower-case letters"),
         ("query:orders", "orders_haldenmills", "word of the list"),
         ("query:orders", "customers", "Two of what you picked"),
         ("document:Order rules", "a\nb", "one line"),
         ("document:Order rules", f"password: {PASSWORD}", "holds a password"),
-        ("project:work/fx", "work//fx", "work/fx"),
+        ("document:Order rules", "@last", "starts with @"),
+        ("document:Order rules", "personal:x", "starts with personal:"),
+        ("project:work/fx", "work//fx", "breaks the name rule"),
+        ("project:work/fx", "con", "a Windows reserved name"),
+        ("project:work/fx", "notebooks", "the notebook module's own scope"),
+        ("project:work/fx", "runtimes", "holds only the runtimes"),
     ],
 )
 def test_a_name_that_can_not_be_is_told(s, item, name, says):
@@ -482,7 +493,63 @@ def test_a_name_that_can_not_be_is_told(s, item, name, says):
     report = looked(s, item, "query:customers", rename={item: name})
     first = next(iter(report["copies"].values()))
     assert says in first["name_problem"], first["name_problem"]
+    assert first["problem"] is None  # the text would do under another name
     assert PASSWORD not in json.dumps(report)
+
+
+@pytest.mark.parametrize(
+    ("item", "part", "text", "says"),
+    [
+        ("query:orders", "SQL", " \n", "`sql` is blank"),
+        ("pipeline:daily", "steps", '{"schema_version": 1, "steps": []}', "no steps"),
+        ("pipeline:daily", "steps", '{"schema_version": 1, "steps": [{"op": "lakes"}]}', "no op"),
+        ("preset:sizes", "params", '{"scop": "raw"}', "unknown parameter `scop`"),
+    ],
+)
+def test_what_personal_would_refuse_is_told_before_anything_is_copied(
+    s, personal, item, part, text, says
+):
+    """Each kind's own operation says it, so there is no other rule here that could be wrong."""
+    note(s)
+    query(s)
+    pipeline(s)
+    call = {"operation": "storage.show", "params": {"scope": "raw"}}
+    ok(s.dispatch("runs.preset_save", name="sizes", **call))
+    query(s, "first")
+    before = names(personal)
+    changed = {item: {"parts": {part: text}}}
+    first, copy = looked(s, "query:first", item, copies=changed)["copies"].values()
+    assert (first["problem"], first["name_problem"], copy["name_problem"]) == (None,) * 3
+    assert "Personal won't take it" in copy["problem"] and says in copy["problem"]
+    assert "toft " not in copy["problem"]  # it is the copy that is changed, and by no command
+    error = failed(promote(s, "query:first", item, copies=changed, confirm=True))
+    assert error.code == "PROMOTE_FINDINGS_OPEN" and names(personal) == before
+
+
+def test_a_name_and_a_text_that_personal_refuses_are_both_told(s):
+    query(s)
+    changed = {"query:orders": {"name": "Halden Mills", "parts": {"SQL": ""}}}
+    copy = one_copy(s, "query:orders", copies=changed)
+    assert "word of the list" in copy["name_problem"] and "is blank" in copy["problem"]
+
+
+def test_a_copy_with_a_credential_in_it_is_not_asked_about(s, monkeypatch):
+    """What covers it is not the text that will go, and nothing hands it on uncovered."""
+    from toft_query.handlers import Save
+
+    query(s, sql=f"SELECT 1 -- password: {PASSWORD}")
+    asked = []
+    monkeypatch.setattr(Save, "on_handle", lambda self, request: asked.append(request))
+    copy = one_copy(s, "query:orders")
+    assert (copy["count"], copy["problem"], asked) == (1, None, [])
+
+
+def test_asking_personal_is_in_neither_history(s, personal):
+    query(s)
+    before = [r["operation"] for r in runs(personal)]
+    ok(promote(s, "query:orders"))
+    assert [r["operation"] for r in runs(s)].count("query.save") == 1  # the tenant's own
+    assert "query.save" not in before + [r["operation"] for r in runs(personal)]
 
 
 # -- what stays behind --------------------------------------------------------------------------
@@ -605,6 +672,22 @@ def test_a_project_goes_without_its_history_its_data_and_its_notebooks_outputs(s
     cell = json.loads((made / "notebooks/a.ipynb").read_text("utf-8"))["cells"][0]
     assert (cell["outputs"], cell["execution_count"], cell["source"]) == ([], None, ["1 + 1"])
     assert not (made / "later.py").exists() and not (made / "inputs/orders.csv").exists()
+
+
+def test_a_project_says_which_profiles_it_asks_for_and_what_was_a_program(s):
+    """No profile goes along, and a copy's files are plain ones."""
+    root = project(s, **{"run.sh": "echo 1\n", "load.py": "x = 1\n"})
+    text = (root / "pyproject.toml").read_text("utf-8")
+    text += '\n[tool.toft.secrets]\nERP = "erp-prod"\nMAIL = "erp-prod"\n'
+    (root / "pyproject.toml").write_text(text, encoding="utf-8", newline="\n")
+    git(root, "add", "--all")
+    git(root, "update-index", "--chmod=+x", "run.sh")
+    git(root, "commit", "-q", "-m", "secrets")
+    notes = one_copy(s, "project:work/fx")["notes"]
+    named = [n for n in notes if "erp-prod" in n]
+    assert len(named) == 1 and "vault add" in named[0]
+    (marked,) = [n for n in notes if "executable" in n]
+    assert "run.sh" in marked and "load.py" not in marked
 
 
 # -- no trace -----------------------------------------------------------------------------------
@@ -753,6 +836,7 @@ def test_a_process_kept_to_one_tenant_reaches_no_personal(s, personal, monkeypat
     query(s)
     monkeypatch.setenv("TOFT_TENANT", TENANT)
     ok(promote(s, "query:orders"))
+    assert [w.code for w in promote(s, "query:orders").warnings] == ["TENANT_LOCKED"]
     error = failed(promote(s, "query:orders", confirm=True))
     assert error.code == "TENANT_LOCKED"
     assert ("query", "orders") not in names(personal)
@@ -785,6 +869,8 @@ def test_one_that_fails_stops_the_rest_and_the_same_again_makes_no_second_copy(
     real, calls = Save.on_handle, []
 
     def second_fails(self: Any, request: Any) -> Any:
+        if request.params.dry_run:
+            return real(self, request)
         calls.append(request.params.name)
         if len(calls) == 2:
             raise HandlerError(ErrorCategory.EXTERNAL, "DISK_FULL", "no room", "Make some.")
@@ -806,7 +892,14 @@ def test_a_name_taken_as_it_copies_adds_nothing_to_what_personal_has(s, personal
     query(s, sql="SELECT 1")
     from toft_query.handlers import Save
 
-    act_before(monkeypatch, Save, "on_handle", lambda: query(personal, sql="SELECT 2"))
+    real, waiting = Save.on_handle, [lambda: query(personal, sql="SELECT 2")]
+
+    def taken_first(self: Any, request: Any) -> Any:
+        if waiting and not request.params.dry_run:
+            waiting.pop()()
+        return real(self, request)
+
+    monkeypatch.setattr(Save, "on_handle", taken_first)
     result = promote(s, "query:orders", confirm=True)
     assert failed(result).code == "QUERY_EXISTS"
     shown = ok(personal.dispatch("query.show", name="orders")).report
@@ -828,6 +921,34 @@ def test_a_copy_whose_tags_fail_is_made_all_the_same_and_says_so(s, personal, mo
     assert ("query", "orders") in names(personal)
 
 
+def test_what_personal_warns_of_is_said_of_the_copy(s, personal, monkeypatch):
+    from toft_query.handlers import Save
+
+    query(s)
+    real = Save.on_handle
+
+    def warns(self: Any, request: Any) -> Any:
+        said = Issue("SEARCH_BEHIND", "the search index is behind", "Look again later.")
+        return dataclasses.replace(real(self, request), warnings=(said,))
+
+    monkeypatch.setattr(Save, "on_handle", warns)
+    done = ok(promote(s, "query:orders", confirm=True))
+    (warning,) = done.warnings
+    (thing,) = done.report["things"]
+    assert (warning.code, warning.hint) == ("SEARCH_BEHIND", "Look again later.")
+    assert warning.message == f"the copy {thing['copy']} in personal: the search index is behind"
+
+
+def test_the_copies_are_made_in_one_session_of_personals(s, personal):
+    for name in ("a", "b", "c"):
+        query(s, name)
+    ok(promote(s, "query:a", "query:b", "query:c", confirm=True))
+    path = toft_home() / "tenants/personal/catalogs/runs.sqlite"
+    with closing(sqlite3.connect(path)) as con:
+        made = con.execute("SELECT session_id FROM runs WHERE operation = 'query.save'").fetchall()
+    assert len(made) == 3 and len(set(made)) == 1
+
+
 def test_one_thing_that_can_not_be_read_stops_no_other(s):
     query(s, "good")
     query(s, "bad")
@@ -843,7 +964,7 @@ def test_one_thing_that_can_not_be_read_stops_no_other(s):
 
 def test_more_than_can_be_looked_through_is_refused(s, monkeypatch):
     note(s, text="x" * 200)
-    monkeypatch.setattr(promoting, "MOST_TEXT", 100)
+    monkeypatch.setattr(copying, "MOST_TEXT", 100)
     assert failed(promote(s, "document:Order rules")).code == "PROMOTE_TOO_MUCH"
 
 
@@ -862,6 +983,21 @@ def test_a_tenant_with_no_words_or_a_very_short_name_is_warned_of(s):
 
 
 # -- odd things -----------------------------------------------------------------------------
+
+
+def test_the_hint_to_look_for_more_words_adds_them_and_takes_none_away(monkeypatch):
+    tenant_command("tenant.create", name="kx", display_name="Kestrel & Co")
+    tenant_command("tenant.set_promote_words", name="kx", words=["Halden Mills"])
+    with inline_session("kx") as short:
+        note(short)
+        (warning,) = promote(short, "document:Order rules").warnings
+        assert warning.code == "SHORT_TENANT_NAME"
+        assert "toft tenant set-promote-words kx WORD --add" in warning.hint
+    # an archived tenant's settings stay as they are
+    ok(tenant_command("tenant.archive", name="kx"))
+    with inline_session("kx") as archived:
+        (warning,) = promote(archived, "document:Order rules").warnings
+        assert warning.hint.index("toft tenant unarchive kx") < warning.hint.index("--add")
 
 
 def test_a_project_with_files_named_like_toft_s_own_parts_keeps_them(s, personal):

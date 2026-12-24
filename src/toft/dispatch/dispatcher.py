@@ -118,7 +118,14 @@ from toft.dispatch.debug import print_where
 from toft.dispatch.doctor import refuse_unrunnable_doctor
 from toft.dispatch.executor import Executor, RuntimeCall, cursor_not_found, no_executor
 from toft.dispatch.fetch import HeldCursor, SourceCursor
-from toft.dispatch.gateway import GATEWAY_MODULE, TenantGateway, gateway_owned, no_gateway
+from toft.dispatch.gateway import (
+    GATEWAY_MODULE,
+    RunThere,
+    TenantGateway,
+    gateway_owned,
+    no_dry_run,
+    no_gateway,
+)
 from toft.dispatch.grants import IN_MAIN, CallRules, Grants, not_granted
 from toft.dispatch.handler import (
     Handler,
@@ -962,44 +969,55 @@ class Dispatcher:
             return _failed(new_id(), operation, _not_executor(context.module, module, holder))
         return self._child(context, module, operation, value, params)
 
-    def dispatch_in(
-        self,
-        context: HandlerContext,
-        level: str,
-        operation: str,
-        /,
-        value: Any = None,
-        **params: Any,
-    ) -> ExecutionResult:
-        """Run `operation` at `level`, in a session of its own (`toft.dispatch.gateway`), and
-        record it here as a child of the call in progress: what `HandlerContext.dispatch_in`
-        calls. Only a call of the tenants module may; any other module, and a thread with no call
-        of its own, is GATEWAY_OWNED. What is refused before it runs there is recorded in
-        neither. Raises no HandlerError but DISPATCH_IN_TRANSACTION."""
+    @contextlib.contextmanager
+    def at_level(
+        self, context: HandlerContext, level: str, *, dry_run: bool = False
+    ) -> Iterator[RunThere]:
+        """What runs an operation at `level`, in one session of its own (`toft.dispatch.gateway`)
+        for the length of the `with`: what `HandlerContext.at_level` gives. Each run is recorded
+        here as a child of the call in progress; what is refused before it runs there, and any
+        dry run, is recorded in neither. Only a call of the tenants module may; any other module,
+        and a thread with no call of its own, is GATEWAY_OWNED."""
         if not self._gave(context):
-            return _failed(new_id(), operation, _not_a_handler_context(context.module))
-        frame = self._frame.get()
-        if context.module != GATEWAY_MODULE or frame is None or frame.module != GATEWAY_MODULE:
-            return _failed(new_id(), operation, gateway_owned(context.module))
-        self._refuse_in_transaction(context, frame, operation)
-        gateway = self._gateway
-        try:
-            if gateway is None:
-                raise no_gateway()
-            gateway.refuse(level)
-            cls = self._preflight_there(operation)
-            asked = parse(cls.params_cls, params)
-        except HandlerError as exc:
-            return _failed(new_id(), operation, exc)
-        return self._recorded_here(
-            frame, level, cls, asked, lambda: gateway.dispatch(level, operation, value, params)
-        )
+            raise _not_a_handler_context(context.module)
+        if (frame := self._reaching()) is None:
+            raise gateway_owned(context.module)
+        self._refuse_in_transaction(context, frame, "")
+        if self._gateway is None:
+            raise no_gateway()
+        with self._gateway.open(level, dry_run=dry_run) as there:
 
-    def _preflight_there(self, operation: str) -> type[Handler]:
+            def run(operation: str, value: Any, params: Mapping[str, Any]) -> ExecutionResult:
+                frame = self._reaching()
+                if frame is None:  # a thread the handler started
+                    return _failed(new_id(), operation, gateway_owned(context.module))
+                self._refuse_in_transaction(context, frame, operation)
+                given = {**params, "dry_run": True} if dry_run else dict(params)
+                try:
+                    cls = self._preflight_there(operation, dry_run=dry_run)
+                    asked = parse(cls.params_cls, given)
+                except HandlerError as exc:
+                    return _failed(new_id(), operation, exc)
+                if dry_run:
+                    return there(operation, value, given)
+                return self._recorded_here(
+                    frame, level, cls, asked, lambda: there(operation, value, given)
+                )
+
+            yield run
+
+    def _reaching(self) -> _Frame | None:
+        """This thread's call, when it is one of the module that may reach another level."""
+        frame = self._frame.get()
+        return frame if frame is not None and frame.module == GATEWAY_MODULE else None
+
+    def _preflight_there(self, operation: str, *, dry_run: bool) -> type[Handler]:
         """The handler class of an operation another level is to run: every level has the same."""
         cls = self.handler_for(operation)
         if cls.child_only:
             raise _child_only(cls)
+        if dry_run and all(f.name != "dry_run" for f in dataclasses.fields(cls.params_cls)):
+            raise no_dry_run(operation)
         return cls
 
     @finishes  # Ctrl-C waits, so that a run that starts ends in history; what it runs it stops

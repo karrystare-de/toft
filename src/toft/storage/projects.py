@@ -662,6 +662,17 @@ def project_config(value: ProjectConfig | Mapping[str, Any] | None) -> ProjectCo
     return ProjectConfig.from_dict(value or {})
 
 
+def refuse_filled(row: ScopeRow, root: Path) -> None:
+    """PROJECT_FOLDER_NOT_EMPTY for a project made of given files whose folder holds some."""
+    if scopes.holds_anything(root):
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "PROJECT_FOLDER_NOT_EMPTY",
+            f"{row.name}'s folder already holds files, and this project is made of given ones",
+            "Give the project another name, or move what the folder holds.",
+        )
+
+
 def scaffold(
     row: ScopeRow,
     *,
@@ -679,13 +690,8 @@ def scaffold(
     the project is made of those files instead of the template's, in a folder that holds
     nothing yet."""
     root = scopes.checked_folder(tenant, row.name)
-    if source is not None and scopes.holds_anything(root):
-        raise HandlerError(
-            ErrorCategory.CONFLICT,
-            "PROJECT_FOLDER_NOT_EMPTY",
-            f"{row.name}'s folder already holds files, and this project is made of given ones",
-            "Give the project another name, or move what the folder holds.",
-        )
+    if source is not None:
+        refuse_filled(row, root)
     port = new_debug_port(cat)
     cat.keep_debug_port(row.id, port)
     made = buttons_template(tenant, row, config, port)

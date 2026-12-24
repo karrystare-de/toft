@@ -19,7 +19,10 @@ from toft.core.tenant import toft_home
 from toft.dispatch import Handler, HandlerContext, Outcome, Request
 from toft.tenants import service, settings
 from toft.tenants.configs import TenantConfig
-from toft.tenants.promote import FINDINGS, NOTES, THINGS, WHAT_QUALIFIES, Promote
+from toft.tenants.picked import WHAT_QUALIFIES
+from toft.tenants.promote import Promote
+from toft.tenants.reported import FINDINGS, NOTES, THINGS
+from toft.tenants.written import KINDS
 
 # what archiving warns of
 RUNS_GO_ON = "RUNS_GO_ON"
@@ -62,6 +65,9 @@ class SetPromoteWordsParams(NameParams):
             "unrecorded": True,  # run history says how many there were, never one of them
             "piped": True,
         }
+    )
+    add: bool = field(
+        default=False, metadata={"help": "Keep the words there are too, and add these to them."}
     )
     base: int | None = field(
         default=None,
@@ -317,6 +323,7 @@ class SetPromoteWords(_SettingsHandler):
             toft_home(),
             p.name,
             p.words,
+            add=p.add,
             base=p.base,
             dry_run=p.dry_run,
             run_id=request.run_id,
@@ -389,6 +396,22 @@ class PromoteHere(Handler):
         )
 
 
+class PromoteKinds(Handler):
+    """List the kinds of things that promote takes, for a page that shows them (hidden)."""
+
+    name = "tenant.promote_kinds"
+    module = "tenant"
+    safety_tier = "S0"
+    reads_only = True
+    recorded = False
+    hidden = True
+    tables = {"kinds": {"type": str, "many": str, "makes": str}}
+
+    def on_handle(self, request: Request) -> Outcome:
+        kinds = [{"type": k.type, "many": k.many, "makes": k.makes} for k in KINDS.values()]
+        return Outcome(report={"kinds": kinds})
+
+
 HANDLERS = (
     Create,
     ListTenants,
@@ -399,4 +422,5 @@ HANDLERS = (
     SetPromoteWords,
     UndoSettings,
     PromoteHere,
+    PromoteKinds,
 )

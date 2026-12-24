@@ -3,8 +3,9 @@ through the operations here, never a settings file. The first one is the promote
 gives the employer away, which promote looks for in what is taken to personal.
 
 **The words stay in their tenant.** Only `tenant.settings` gives them, to a call made for that
-tenant: every other report, each error, warning and run says how many there are, or a word's
-place. Personal has none, as nothing is promoted out of it.
+tenant, and a change says which it took away, as promote looks for those no more: every other
+report, each error, warning and run says how many there are, or a word's place. Personal has none,
+as nothing is promoted out of it.
 
 **A change keeps the list it replaced** in the setting's own record, under its run's id, so that
 `undo` can put it back: for an hour. Then no answer has it, and the next change of the tenant list
@@ -62,13 +63,15 @@ def set_words(
     name: str,
     given: Sequence[str],
     *,
+    add: bool = False,
     base: int | None,
     dry_run: bool,
     run_id: str,
     operation: str,
 ) -> tuple[Report, tuple[Issue, ...]]:
-    """Replace tenant `name`'s word list with `given` (with `dry_run`, only say what that would
-    change), and what to warn of. The same list again is no change: nothing is written."""
+    """Replace tenant `name`'s word list with `given`, or `add` them to it (with `dry_run`, only
+    say what that would change), and what to warn of. The same list again is no change: nothing is
+    written."""
     _refuse_personal(name)
     reachable(name)
     new = read_words(given)
@@ -79,6 +82,8 @@ def set_words(
         _refuse_archived(home, catalog, name, operation)
         kept = catalog.setting(name, PROMOTE_WORDS)
         old, edit = _words(kept), kept.edit if kept else 0
+        if add:
+            new = read_words(given, old)
         changed = list(new.kept) != old
         if changed and base is not None and base != edit:
             raise _changed_since(
@@ -157,13 +162,15 @@ def _write(
 
 
 def _compared(name: str, old: Sequence[str], new: Sequence[str]) -> Report:
-    """How many words the list has now, and how many came and went: never which."""
+    """How many words the list has now, and how many came and went; and which went, as promote
+    looks for those no more."""
     before, after = {word_key(w) for w in old}, {word_key(w) for w in new}
     return {
         "name": name,
         "word_count": len(new),
         "added": len(after - before),
         "removed": len(before - after),
+        "taken_away": [word for word in old if word_key(word) not in after],
     }
 
 

@@ -397,15 +397,18 @@ handler can't say whose it is. It is for the runs module, whose `runs.rerun` and
 is `RUNS_MODULE_ONLY`. The call meets what a direct one meets (`CHILD_ONLY`, the tier,
 `VALUE_REQUIRED`, internal params), and it opens no cursor (`CURSOR_IN_CHILD`).
 
-`context.dispatch_in(level, operation, value=None, check=True, **params)` runs one operation at
-another level, in a session of that level's own that opens and ends with the call. It is how the
-tenants module copies to personal (`tenant.promote`), and from a tenant it reaches personal alone
-(`LEVEL_OUT_OF_REACH`). That level's history records the operation as a call of the owner's, with
-no parent, no environment and no notebook, so nothing there says where it came from; in the
-caller's history it is a child of the call in progress, at level `personal`. Any other module,
-and a thread a handler started, is `GATEWAY_OWNED`. The session gives the Dispatcher what opens
-the other level (`TenantGateway`); without one, as in a runtime, the call is `NO_GATEWAY`. A
+`with context.at_level(level) as there:` opens a session of another level's own for as long as the
+`with`, and `there.dispatch(operation, value=None, check=True, **params)` runs an operation in it.
+It is how the tenants module copies to personal (`tenant.promote`), and from a tenant it reaches
+personal alone (`LEVEL_OUT_OF_REACH`). That level's history records each operation as a call of
+the owner's, with no parent, no environment and no notebook, so nothing there says where it came
+from; in the caller's history it is a child of the call in progress, at level `personal`. Any
+other module, and a thread a handler started, is `GATEWAY_OWNED`. The session gives the Dispatcher
+what opens the other level (`TenantGateway`); without one, as in a runtime, it is `NO_GATEWAY`. A
 process that `TOFT_TENANT` holds to its tenant gets `TENANT_LOCKED`.
+
+`context.at_level(level, dry_run=True)` only asks: every operation there runs with `dry_run=True`,
+and neither history has it. An operation whose params have no `dry_run` is `NO_DRY_RUN`.
 
 ```python
 class Welcome(Handler):
