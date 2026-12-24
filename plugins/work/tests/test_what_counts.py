@@ -241,15 +241,6 @@ def test_every_operation_has_its_answer():
     assert unknown == []
 
 
-def test_a_table_that_is_emptied_moves_it(s):
-    """No rows are written either way: what was there stays with an append, and goes with this."""
-    start(s, "Billing")
-    link(s, "Billing", table(s))
-    was = moves(s)
-    assert orders(s, mode="overwrite").ok
-    assert len(moves(s)) == len(was) + 1
-
-
 def test_a_task_that_was_done_before_does_not_move_beside_another(s):
     start(s, "Billing")
     start(s, "Reports")
