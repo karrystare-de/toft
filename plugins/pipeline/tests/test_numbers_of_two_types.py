@@ -528,6 +528,12 @@ def test_a_rule_that_would_round_a_number_can_t_run_and_says_what_to_write(con):
         assert "9007199" not in e.value.message + e.value.hint
 
 
+def test_a_rule_matches_no_text_with_a_number(con):
+    with pytest.raises(HandlerError, match="VARCHAR") as e:
+        broken(con, type="relationship", column="word", to="sales.codes", to_column="total")
+    assert e.value.code == "INVALID_RULES"
+
+
 def test_a_rule_that_loses_nothing_runs_the_sql_it_did(con):
     """Bound values are asked for one by one, as a driver of any kind takes them."""
     rules = load_rules([

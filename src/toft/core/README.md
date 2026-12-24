@@ -898,17 +898,17 @@ the SQL toft's own:
 ### Numbers of two types
 
 DuckDB makes one type of two numbers before it compares them or takes one, and rounds what does
-not fit it, without a word: `coalesce(price, total)`, a `decimal(12,4)` beside a `decimal(38,2)`,
+not fit it, without a word: `coalesce(price, total)`, a `DECIMAL(12,4)` beside a `DECIMAL(38,2)`,
 would make 1.2350 into 1.24. In a step and in a rule no digit is lost:
 
 - **`coalesce` and `case` give the number itself,** and `concat` of lists each number in them. The
-  type has the most places of any of the values and 38 digits in all, here `decimal(38,4)`; it is a
-  `double` when one of them is a `double`. A number that this type has not fails
+  type has the most places of any of the values and 38 digits in all, here `DECIMAL(38,4)`; it is a
+  `DOUBLE` when one of them is a `DOUBLE`. A number that this type has not fails
   (`VALUE_NOT_TAKEN`), and the hint has the cast to write: `coalesce(n, f)` with 9007199254740993 in
-  a `bigint` beside a `double`, which keeps some 15 digits. A value that is not taken fails nothing.
+  a `BIGINT` beside a `DOUBLE`, which keeps some 15 digits. A value that is not taken fails nothing.
 - **`==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `between`, `nullif`, `list_contains` and `contains`
   compare the numbers as they are:** 1.2350 is not 1.24, and 9007199254740993 is more than the
-  `double` 9007199254740992. A fraction in a `double` is the one it is written as, `19.99`.
+  `DOUBLE` 9007199254740992. A fraction in a `DOUBLE` is the one it is written as, `19.99`.
 - **A text beside a number is read as one,** as DuckDB does it, but with all its digits:
   `total == '1.2350'` is false for 1.24. When the two differ only past the 38 digits of a decimal,
   `<` and the like can't tell which comes first, and fail (`VALUE_NOT_TAKEN`). So they do for two

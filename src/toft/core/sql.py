@@ -815,12 +815,10 @@ def _kept(types: Iterable[str]) -> bool:
     return max(before for before, _ in digits) + max(after for _, after in digits) <= DECIMAL_DIGITS
 
 
-def in_one_type(
-    values: Sequence[Value], error: Callable[[Value, str], str]
-) -> tuple[list[str], str | None]:
-    """The SQL of each of `values`, of which one is taken, with all its digits; and the one type
-    they have, None where DuckDB makes it. `error` gives the SQL of the error for a value that the
-    type has not."""
+def in_one_type(values: Sequence[Value], error: Callable[[Value, str], str]) -> list[str]:
+    """The SQL of each of `values`, of which one is taken, with all its digits: of their one type
+    where DuckDB's own would lose some. `error` gives the SQL of the error for a value that the type
+    has not."""
     numbers = [value for value in values if _numbers_in(value.type)]
     texts = [value for value in values if value.type in TEXTS]
     scalar = all(is_number(value.type) for value in numbers)
@@ -833,13 +831,12 @@ def in_one_type(
     else:
         taken = texts  # each made one of the numbers' type, which it would be rounded to
     to = made or (_type_beside(numbers) if taken else "")
-    fits = [
+    return [
         fitted(value.sql, value.digits, to, error(value, to))
         if value in taken and value.type != to
         else value.sql
         for value in values
     ]
-    return fits, made
 
 
 def _mix_signs(numbers: Sequence[Value]) -> bool:

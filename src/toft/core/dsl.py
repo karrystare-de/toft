@@ -1034,17 +1034,14 @@ class _Compiler:
             return None  # of one type, or texts to join
         held: dict[int, list[str]] = {n: [] for n in places}
         named = [self.once(nodes[n], values[n], held[n]) for n in places]
-        fits, made = in_one_type(named, functools.partial(self.not_taken, name))
+        fits = in_one_type(named, functools.partial(self.not_taken, name))
         texts = [*args]
         for n, value, fit in zip(places, named, fits, strict=True):
             once = fit.count(value.sql) == 1  # as in a cast that always fits
             texts[n] = fit.replace(value.sql, args[n]) if once else self.holding(held[n], fit)
         if texts == [*args]:
             return None
-        call = _case(texts, "") if name == "case" else f"{name}({', '.join(texts)})"
-        if made is not None:
-            self.types[call] = made
-        return call
+        return _case(texts, "") if name == "case" else f"{name}({', '.join(texts)})"
 
     def value(self, node: ast.expr, text: str) -> Value:
         """The part `node`, whose SQL is `text`, with its type."""

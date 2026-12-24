@@ -930,15 +930,27 @@ def test_a_comparison_that_loses_nothing_is_the_plain_one():
     small, wide = Value("a", "DECIMAL(12,4)"), Value("b", "DECIMAL(18,2)")
     assert compared(small, "<", wide, fails) == "a < b"
     assert among(small, [wide, Value("5", "INTEGER")], fails) == "a IN (b, 5)"
-    assert in_one_type([small, wide], fails) == (["a", "b"], None)
+    assert in_one_type([small, wide], fails) == ["a", "b"]
 
 
 def test_values_made_one_type_name_the_one_that_may_not_fit_it():
     price, total = Value("a", "DECIMAL(12,4)"), Value("b", "DECIMAL(38,2)")
-    sqls, made = in_one_type([price, total], lambda value, to: f"error('{value.sql} {to}')")
-    assert made == "DECIMAL(38,4)"
+    sqls = in_one_type([price, total], lambda value, to: f"error('{value.sql} {to}')")
     assert sqls[0] == "CAST(a AS DECIMAL(38,4))"  # each of them fits
     assert "error('b DECIMAL(38,4)')" in sqls[1]
+
+
+def test_types_that_do_not_go_together_are_left_to_duckdb():
+    number = Value("a", "DOUBLE")
+    for type_ in (
+        "BIGINT[]",
+        "STRUCT(x BIGINT)",
+        "STRUCT(x BIGINT, y BIGINT)",
+        "MAP(BIGINT, BIGINT)",
+    ):
+        assert not loses_digits([Value("b", type_), number])
+        assert compared(Value("b", type_), "=", number, fails) == "b = a"
+        assert in_one_type([Value("b", type_), number], fails) == ["b", "a"]
 
 
 def test_the_type_of_a_list_s_items():
