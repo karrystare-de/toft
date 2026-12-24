@@ -239,6 +239,18 @@ describe('screen 13', () => {
     await settled()
     expect([drawing().picked, drawing().lit]).toEqual([null, null])
   })
+  it('one that is picked while the address still gets the last one stays picked', async () => {
+    await show()
+    const raw = GRAPH.nodes.find(({ name }) => name === 'raw')?.id ?? ''
+    drawing().opening.pressed(SALES)
+    await settled()
+    vi.advanceTimersByTime(200) // the address is being told, which takes a moment
+    drawing().opening.pressed(raw)
+    await settled()
+    expect(drawing().picked).toBe(raw)
+    await later(300)
+    expect(query()).toEqual({ picked: raw })
+  })
   it('opens the page of one that is pressed twice, and Back finds it picked', async () => {
     const page = await show()
     drawing().opening.pressed(SALES)
@@ -372,6 +384,13 @@ describe('screen 13', () => {
     const [first, second] = drawing().shown
     expect(second).toMatchObject({ anew: false, nodes: expect.arrayContaining(['NEW']) })
     for (const [id, place] of first?.places ?? []) expect(second?.places.get(id)).toEqual(place)
+  })
+  it('says so when a later answer could not be drawn', async () => {
+    const page = await show()
+    vi.spyOn(drawing().shown, 'push').mockImplementation(() => { throw new Error('no room') })
+    page.answers[`${LEVEL}/graph`] = { ...GRAPH, nodes: [...GRAPH.nodes, node('NEW')] }
+    await later(16_000)
+    expect(page.the('.graph-box .error', '').textContent).toContain('PAGE_FAILED')
   })
   it('what was picked and is gone meanwhile is said, and nothing breaks', async () => {
     const page = await show(`?picked=${SALES}`)

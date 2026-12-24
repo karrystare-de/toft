@@ -142,12 +142,16 @@ function clear(): void {
 const picked = ref<string | null>(filters.value.picked || null)
 const PAUSE = 200 // ms
 let timer: number | undefined
-const keepPicked = () => pick({ picked: picked.value ?? '' }, 'replace')
+let told: string | undefined // what the address is being told, and says back in a moment
+const keepPicked = () => pick({ picked: told = picked.value ?? '' }, 'replace')
 watch(picked, () => {
   clearTimeout(timer)
   timer = window.setTimeout(() => void keepPicked(), PAUSE)
 })
-watch(() => filters.value.picked, (now) => { picked.value = now || null })
+watch(() => filters.value.picked, (now) => {
+  if (now !== told) picked.value = now || null // Back, or a link; and another may be picked by now
+  told = undefined
+})
 onBeforeUnmount(() => clearTimeout(timer))
 const node = computed(() => nodes.value.find(({ id }) => id === picked.value) ?? null)
 

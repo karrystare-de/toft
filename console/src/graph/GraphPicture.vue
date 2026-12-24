@@ -53,7 +53,15 @@ const lit = computed(() => litOf(joins.value, over.value ?? (props.matches ? nul
 
 let left = false
 let turn = 0
+/** Draw what there is now, or say why that is not possible. */
 async function arrange(): Promise<void> {
+  try {
+    await drawNow()
+  } catch (error) {
+    failure.value = failureOf(error)
+  }
+}
+async function drawNow(): Promise<void> {
   const mine = (turn += 1)
   const [nodes, links, asked, middle, picture] = [props.nodes, joins.value, props.asked, props.middle ?? null, props.picture]
   const late = () => left || mine !== turn // another answer came meanwhile
