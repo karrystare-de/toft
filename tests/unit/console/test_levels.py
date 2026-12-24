@@ -530,7 +530,7 @@ def test_a_call_that_has_one_level_alone_waits_for_no_other_levels_readers(start
 def test_a_console_that_stopped_opens_no_reader():
     """A look that was asked just before: the list of the levels was answered as it stopped."""
     commands = FakeSession("", {"tenant.list": TENANTS})
-    levels = Levels(pytest.fail, pytest.fail, lambda: commands, busy_s=1, alone_s=1)
+    levels = Levels(pytest.fail, pytest.fail, pytest.fail, lambda: commands, busy_s=1, alone_s=1)
 
     async def look() -> None:
         listed = levels.listed

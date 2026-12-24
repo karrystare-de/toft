@@ -13,6 +13,9 @@ read that may take long, too (`Levels.apart`: a lake table's log, by a thousand 
 thread of its own, so the level's other requests are not held back. Such reads take turns
 (`Turns`): a page that is gone by then takes none, and no level has all of them.
 
+A file that a page sends (`toft.console.transfers`) may take long too: the call that stores it has
+a session of its own (`passing`), in the same turns.
+
 A call that waits (for a job, say) holds its own level's other requests: one that waits more
 than `busy_s` for its turn is LEVEL_BUSY, and was not done. While a call has the level to itself
 (`Worker.alone`: a restore, which may take minutes) they wait only `alone_s`: a browser asks
@@ -284,12 +287,14 @@ class Levels:
         self,
         open_session: OpenSession,
         open_reader: OpenSession,
+        open_passing: OpenSession,
         open_commands: OpenCommands,
         *,
         busy_s: float,
         alone_s: float,
     ) -> None:
         self._open_session, self._open_reader = open_session, open_reader
+        self._open_passing = open_passing
         self._busy_s, self._alone_s = busy_s, alone_s
         self._commands = Worker("tenants", open_commands)
         self._workers: dict[str, Worker[LevelSession]] = {}
@@ -341,23 +346,30 @@ class Levels:
             await self._find(level)
         if level in self._workers:
             return await self.ask(level, work)
-        reader = self._reader(level)
+        reader = self._reader(level, self._open_reader)
         assert reader is not None  # no worker of its own, so none that has it to itself
         return await self._read(reader, work)
 
     async def apart[T](
-        self, level: str, work: Callable[[LevelSession], T], gone: asyncio.Future[None]
+        self,
+        level: str,
+        work: Callable[[LevelSession], T],
+        gone: asyncio.Future[None],
+        *,
+        changes: bool = False,
     ) -> T:
         """What `work` reads of `level` in a reader of its own, beside the level's session: it may
         take long, and waits for no call of the level's but one that has it to itself. It waits
-        for its turn among the other reads, and does not begin when its page is `gone` by then."""
+        for its turn among the other reads, and does not begin when its page is `gone` by then.
+        Work that `changes` something is a run of the level, in a session of its own as well."""
         await self._find(level)
+        opens = self._open_passing if changes else self._open_reader
         async with self._turns.turn(level, gone, self._busy_s):
-            if (reader := self._reader(level)) is not None:
+            if (reader := self._reader(level, opens)) is not None:
                 return await self._read(reader, work)
         return await self.ask(level, work)
 
-    def _reader(self, level: str) -> Worker[LevelSession] | None:
+    def _reader(self, level: str, opens: OpenSession) -> Worker[LevelSession] | None:
         """A reader of `level`; None while a call has the level to itself, which another session
         would be in the way of."""
         with self._reading:
@@ -366,7 +378,7 @@ class Levels:
                 return None
             reader = Worker(
                 f"{level}-reader",
-                lambda: self._open_reader(level),
+                lambda: opens(level),
                 lambda: self._closed_one(reader),
             )
             self._readers[reader] = level
