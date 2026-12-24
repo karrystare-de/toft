@@ -403,8 +403,12 @@ class Dispatcher:
         session_id: str | None = None,
         opener: Opener | None = None,
         grants: Grants | None = None,
+        home: Dispatcher | None = None,
     ) -> None:
         self.tenant = tenant
+        # reading personal from a tenant's session: that session's own Dispatcher, in its tenant,
+        # which has the runtimes its calls run in (`at_home`)
+        self._home = home
         self.session_id = session_id or new_id()  # the session's token, or an id of its own
         self._opener = opener  # what opened the session: each of its runs keeps it
         # what this Dispatcher allows: main's rules, or one ticket's grants (worker mode)
@@ -870,6 +874,23 @@ class Dispatcher:
             with self._lock:
                 self._calls[module].remove(frame)
             self._frame.reset(token)
+
+    @contextlib.contextmanager
+    def at_home(self, context: HandlerContext) -> Iterator[HandlerContext]:
+        """What `HandlerContext.at_home` calls. The calls made there are children of the call in
+        progress here: in its run, its log and its secrets. NOT_EXECUTOR for any module but the
+        executor's: another one could change the tenant from a read of personal's."""
+        holder = self.executor_module()
+        if context.module != holder:
+            raise _not_executor_at_home(context.module, holder)
+        if not self._gave(context):
+            raise _not_a_handler_context(context.module)
+        if self._home is None:
+            yield context
+            return
+        frame = self._frame_of(context)
+        with contextlib.nullcontext() if frame is None else self._home._in(context.module, frame):
+            yield self._home._context(context.module)
 
     def _frame_of(self, context: HandlerContext) -> _Frame | None:
         """The call `context` acts in: this thread's, else (a thread its handler started) its
@@ -2230,6 +2251,17 @@ def _not_executor(module: str, acting_for: str, holder: str | None) -> HandlerEr
         f"module {module!r} cannot dispatch as module {acting_for!r}",
         "Only the module that provides the executor may act for another module; dispatch as "
         "your own module with self.context.dispatch(operation, ...)."
+        + (f" The executor is `{holder}`." if holder else ""),
+    )
+
+
+def _not_executor_at_home(module: str, holder: str | None) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "NOT_EXECUTOR",
+        f"module {module!r} cannot act in the session's own tenant from another level",
+        "Only the module that provides the executor may, for the runtime a call runs in; what "
+        "your own module needs there is a call of its own through the session."
         + (f" The executor is `{holder}`." if holder else ""),
     )
 

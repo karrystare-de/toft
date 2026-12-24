@@ -19,6 +19,7 @@ import inspect
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -207,6 +208,13 @@ class HandlerContext:
         may; any other is NOT_EXECUTOR."""
         result = self.dispatcher.dispatch_for(self, module, operation, value, **params)
         return child_result(result, check)
+
+    def at_home(self) -> AbstractContextManager[HandlerContext]:
+        """This module's context in the session's own tenant, for the block: itself, but for a
+        call that reads personal from a tenant's session (`s.personal`). What a runtime call
+        needs of toft's own is the tenant's, never personal's: the runtime it runs in. Only for
+        the module that provides the executor; any other is NOT_EXECUTOR."""
+        return self.dispatcher.at_home(self)
 
     def mark_secret(self, value: str) -> None:
         """Redact `value` from the log and run history of the call this handler runs in, as a

@@ -147,8 +147,8 @@ class JobStarted(_JobStep):
             operation=p.operation,
             session=self.context.dispatcher.session_id,
             started_by=self.context.dispatcher.session_id,
-            tenant=self.context.tenant.name,
-            environment=self.context.tenant.environment,
+            tenant=self.home.name,  # whose session finishes it, a read of personal's too
+            environment=self.home.environment,
             runtime=p.runtime,
             installed=p.installed,
             temp_scope=p.temp_scope,
@@ -253,12 +253,12 @@ class JobsToCollect(_JobStep):
         catalog = self.existing(request)
         if catalog is None:
             return Outcome(report={"jobs": [], "unknown": []})
-        tenant: TenantContext = self.context.tenant
+        home = self.home
         with catalog:
             jobs = [
                 j
                 for j in catalog.untold_jobs()
-                if (j.tenant, j.environment) == (tenant.name, tenant.environment)
+                if (j.tenant, j.environment) == (home.name, home.environment)
             ]
         ended = [j for j in jobs if j.ended]
         # a worker or main whose start can't be told may still run: never collected

@@ -19,7 +19,8 @@ reaches its facades, as the returned `Session` does (`s.<group>`).
   environment is used for the new one.
 - **Personal.** A tenant session reads personal through `s.personal`: a second Dispatcher on a
   read-only context of personal, whose S1 and S2 operations are PERSONAL_READ_ONLY and whose
-  paths open catalogs read-only. Its runs go to the tenant's run history, never personal's.
+  paths open catalogs read-only. Its runs go to the tenant's run history, never personal's,
+  and one that needs a runtime runs in the tenant's own (`Dispatcher.at_home`).
   A personal session's `s.personal` is the session itself, and it reaches no tenant.
 - **Its record.** The session records itself when it opens (`sessions.open`), on each call
   (`sessions.touch`, its last call and expiry) and when it closes (`sessions.close`), through
@@ -725,18 +726,18 @@ class Session(_Facades):
             self._called = True
             _PROCESS.called(self)
             warning = self._touch()
-            self._running[dispatcher] = self._running.get(dispatcher, 0) + 1
-            other = self._own if personal else self._reader
+            own, used = self._own, self._begun(dispatcher)
+            other = own if personal else self._reader
         try:
             if other is not None and other is not dispatcher:  # its dropped cursors close too
                 other.close_released()
-            self._collect(dispatcher)  # personal's jobs are collected by personal's
+            self._collect(own)  # what a read of personal's left too: its job is this tenant's
             if quiet:
                 result = dispatcher.read(operation, from_cli=from_cli, **params)
             else:
                 result = dispatcher.dispatch(operation, value, from_cli=from_cli, **params)
         finally:
-            self._ended(dispatcher)
+            self._ended(used)
         if warning is not None:
             result = dataclasses.replace(result, warnings=(*result.warnings, warning))
         return result
@@ -774,15 +775,12 @@ class Session(_Facades):
         """Do now what the session's next call does first: close the cursors that were dropped,
         and give back what released values and batches hold on disk (a batch's file)."""
         with self._lock:
-            dispatchers = [d for d in (self._own, self._reader) if d is not None]
-            for dispatcher in dispatchers:
-                self._running[dispatcher] = self._running.get(dispatcher, 0) + 1
+            used = self._begun(self._own if self._reader is None else self._reader)
         try:
-            for dispatcher in dispatchers:
+            for dispatcher in used:
                 dispatcher.close_released()
         finally:
-            for dispatcher in dispatchers:
-                self._ended(dispatcher)
+            self._ended(used)
 
     def interrupt(self) -> None:
         """End, from another thread, what this session waits for in a runtime, as Ctrl-C does
@@ -803,28 +801,39 @@ class Session(_Facades):
             reader = self._reader
             held = reader is not None and reader.has_cursor(cursor_id)
             dispatcher = reader if held and reader is not None else self._own
-            self._running[dispatcher] = self._running.get(dispatcher, 0) + 1
+            used = self._begun(dispatcher)
         try:
             return step(dispatcher)
         finally:
-            self._ended(dispatcher)
+            self._ended(used)
 
     def _call_plain(self, operation: str, /, *, personal: bool, **params: Any) -> ExecutionResult:
         """A call a shortcut makes to find a name: at the level of the call it serves."""
         return self._call(operation, None, params, personal=personal)
 
-    def _ended(self, dispatcher: Dispatcher) -> None:
-        """A call through `dispatcher` ended: close it if the session left it meanwhile."""
+    def _begun(self, dispatcher: Dispatcher) -> tuple[Dispatcher, ...]:
+        """Count a call through `dispatcher` as running (the session's lock held), in each
+        Dispatcher it uses, for `_ended`: a read of personal's runs in the tenant's own runtime
+        and temp scope, so the session's own stays open, unswept, until it ends too. In the
+        order they close in."""
+        used = (dispatcher,) if dispatcher is self._own else (dispatcher, self._own)
+        for one in used:
+            self._running[one] = self._running.get(one, 0) + 1
+        return used
+
+    def _ended(self, used: tuple[Dispatcher, ...]) -> None:
+        """A call that uses these ended: close each the session left meanwhile."""
+        left: list[tuple[Dispatcher, bool]] = []
         with self._lock:
-            left = self._running[dispatcher] - 1
-            if left:
-                self._running[dispatcher] = left
-                return
-            del self._running[dispatcher]
-            if dispatcher not in self._retired:
-                return
-            sweep = self._retired.pop(dispatcher)
-        self._end(dispatcher, sweep=sweep)
+            for dispatcher in used:
+                self._running[dispatcher] -= 1
+                if self._running[dispatcher]:
+                    continue
+                del self._running[dispatcher]
+                if dispatcher in self._retired:
+                    left.append((dispatcher, self._retired.pop(dispatcher)))
+        for dispatcher, sweep in left:
+            self._end(dispatcher, sweep=sweep)
 
     def _retire(self, dispatcher: Dispatcher | None, *, sweep: bool = False) -> None:
         """Close a Dispatcher the session left, now or when its last running call ends; sweep
@@ -1012,11 +1021,18 @@ class Session(_Facades):
             return NullRunStore()
         return run_store_of(self._specs, self._configs, context)
 
-    def _build(self, context: TenantContext, token: str | None, store: RunStore) -> Dispatcher:
+    def _build(
+        self,
+        context: TenantContext,
+        token: str | None,
+        store: RunStore,
+        home: Dispatcher | None = None,
+    ) -> Dispatcher:
         """A Dispatcher for `context` with every module, under the session's token. Its runs
-        go to the session's tenant's history, also when `context` is personal read from it."""
+        go to the session's tenant's history, also when `context` is personal read from it:
+        then `home` is the session's own Dispatcher, in whose runtimes its calls run."""
         dispatcher = Dispatcher(
-            context, self._configs, store, session_id=token, opener=self._opener
+            context, self._configs, store, session_id=token, opener=self._opener, home=home
         )
         try:
             for spec in self._specs:
@@ -1041,7 +1057,7 @@ class Session(_Facades):
                 read_only=True,
                 temp_home=self.context,
             )
-            self._reader = self._build(reader, self.token, self._store)
+            self._reader = self._build(reader, self.token, self._store, home=self._own)
         return self._reader
 
     def close(self) -> None:
