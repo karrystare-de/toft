@@ -7,7 +7,7 @@ step and a direct function, compiled to DuckDB SQL.
 
 **Blocked by:** 86 Pipeline: core steps
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Step catalogue", "Expressions", "Execution"
 
