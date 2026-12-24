@@ -172,8 +172,11 @@ as open until they expire, or until **Finish now**.
   - what a page sent as it closed, when the console stops before the document can take it. While
     another program holds the level's documents, or another call the level, or while the tenant is
     archived, the console tries again by itself, and once more for up to 10 seconds as it stops.
-    What is lost then, or was refused for good (the document was deleted meanwhile, say), the terminal tells with the document's id,
-    and so does the document's page, until something is typed there again.
+    What is lost then, or was refused for good (the document was deleted meanwhile, say), the
+    terminal tells with the document's id, and so does the document's page, until something is
+    typed there again;
+  - what was typed in a document that a restore took away, as it was made after the backup. All but
+    the last seconds of it is in the level as it was, which the restore keeps.
 - **Queries** (screen 21) lists the level's saved queries, and personal's beside them, read-only in a
   tenant: what each answers, its engine, tags, what its last save changed, and when it last ran,
   from where, and how that went if it did not succeed ("no run since 4 March" when only the newest
@@ -223,7 +226,7 @@ as open until they expire, or until **Finish now**.
   version and how many rows broke each rule, and never a value.
 - **A table's rows** come 50 at a time, when you press **Read the first 50 rows** (`Ctrl`+`Enter`): that
   is a run, as every fetch is. They come from a cursor, as a query's do.
-- **Storage and Doctor** (screen 33) lists the level's scopes, each with its kind, status,
+- **Storage, Doctor and backups** (screen 33) lists the level's scopes, each with its kind, status,
   classification, owner and size; filter by those, or by part of a name or a purpose. A module's
   scope, a lake and a temp scope are read-only here, and in a tenant so are personal's, which show
   after its own. A temp scope that toft could not remove says why, with the fix.
@@ -248,6 +251,17 @@ as open until they expire, or until **Finish now**.
   capitals (`NAME`) is yours to put in. A finding whose command can't be made out still shows, with
   its fix in words. A doctor that takes over 15 s shows as running, and the others go on. It never
   runs by itself. What the last look found stands beside the screen in the navigation.
+- **Backups** lists the level's backups with their size and what they hold, and says where they
+  go and how many are kept. **Back up now** (`Alt`+`B`), **Restore…** and **Prune…** (`Alt`+`P`)
+  each show first what they would do; the form below has the passphrase, which goes to that call
+  and is kept nowhere. After a backup, **Undo** deletes it. A restore keeps the level as it was: it
+  shows as *replaced by a restore*, and **Delete…** is there when you don't need it any more. How
+  far a copy is shows while it runs, also when you left the page and came back. A restore needs the
+  level to itself: close its notebooks and wait for its jobs first. The console steps aside by
+  itself, so the level's pages wait until it is done, and each says how far it is. A query's
+  cursor that waits for you closes and keeps its rows; one that is still reading stops the
+  restore, so wait for it or cancel it (`Alt`+`C` on its page). See
+  [toft-backup](../../../plugins/backup/README.md).
 - **In an archived tenant** nothing can be changed. The pages say so with the command that ends it
   (`toft tenant unarchive NAME`), and offer no command that it would refuse. A query still runs
   there, as that only reads, if a runtime with the database's driver was made before the tenant was
@@ -347,9 +361,12 @@ refused, so that none is kept.
 
 ## Limits
 
-One request at a time in each level: the next waits its turn, and after 30 s is `LEVEL_BUSY`.
+One request at a time in each level: the next waits its turn, and after 30 s is `LEVEL_BUSY`;
+after 2 s while a restore has the level to itself (`Limits.alone_s`), as a browser has six
+connections to the console, and the other levels need them.
 Levels do not wait for each other. A call started from a form has a session of its own and holds
-up nothing: 20 may run at once, and the answers of the last 50 that ended are kept (`starts.py`).
+up nothing (but an operation with `needs_level_alone`, a restore, runs in the level's own): 20 may
+run at once, and the answers of the last 50 that ended are kept (`starts.py`).
 Sizes and Doctor hold up nothing either: each has a session of its own for each level, and four
 levels' sizes are counted at once. An answer has 100 findings of each doctor at most, and says how
 many more there are. Sizes and what Doctor found are in the console's memory only: they go when it
@@ -425,6 +442,9 @@ of a level that has none.
 A `GET` can only `read`, recorded as no run: an operation whose handler says `reads_only = True`,
 that it changes nothing ([dispatch](../dispatch/README.md) says when it may). Any other is
 `NOT_A_READ`. A `POST` can `do` (a recorded run), or `start` one that the page does not wait for.
+`start(..., alone=True)` makes it in the level's own session, for an operation that needs the
+level to itself; what a page must still be told meanwhile is its route's `beside`, answered
+without that session.
 A screen needs no form of its own for an operation: link to its page
 (`pageIn(level, 'commands', 'storage.create')`).
 
@@ -483,7 +503,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/commands`, `…/commands/OPERATION` | none: the operations a page may run, and one's form |
 | `GET …/commands/OPERATION/names` | what the command line completes a field with |
 | `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed |
-| `GET …/started/ID` | how a started call goes, and its answer |
+| `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), and its answer |
 | `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal |
 | `GET …/tasks/counts` | `work.counts`, for Global |
 | `GET …/tasks/ID` | `work.show`. Personal's is `personal:ID` |
@@ -499,6 +519,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/storage/scopes/SCOPE`, `…/files` | `storage.show`; `storage.browse`. Personal's scope is `personal:NAME` |
 | `GET …/storage/used` | `storage.list` and `storage.trash_list`: how many scopes and bytes, for Global |
 | `POST …/storage/sizes` | `storage.show --size` of each scope, or of one (`scope`), beside the page |
+| `GET …/storage/backups` | `backup.list` |
 | `GET …/storage/doctor`, `POST` the same | none: what the last look found; every `<module>.doctor`, once |
 | `GET …/queries`, `…/queries/count` | `query.list` and `query.search`; how many, for Global |
 | `GET …/queries/last` | `runs.latest`: when each query last ran, asked as its page opens or is shown again |
@@ -528,7 +549,8 @@ It is for the console's own page, which is built with it, and changes with it.
 | `NOT_THIS_ADDRESS`, `ANOTHER_SITE` | Use the address the console printed, not `localhost`. |
 | `TOKEN_MISPLACED` | The token was in an address. Leave it out: the browser sends it. |
 | `CONSOLE_STOPPING` | The console was stopped (Ctrl-C) before the request had its turn: it was not done. Start the console again, then do it again. |
-| `LEVEL_BUSY` | A call of the level still runs, and the page asks again a few seconds later. `toft --tenant NAME runs list --status running` shows what runs meanwhile. |
+| `LEVEL_BUSY` | A call of the level still runs, and the page asks again a few seconds later. `toft --tenant NAME runs list --status running` shows what runs meanwhile. While a restore has the level to itself, wait for it: Backups shows how far it is. |
+| `LAST_TEXT_WAITS` | A restore was not made, as what was typed last on a closed page is not kept yet, and the reason stands beside it. The console goes on trying: restore again a moment later. |
 | `OPERATION_NOT_OFFERED` | It takes or gives rows for code, or opens a program in your terminal (`docs edit`): run it in a notebook or a terminal, as the hint says. A re-run or a preset is no way around it. |
 | `UNKNOWN_OPERATION` | Pick one with Ctrl+K. |
 | `TOO_MANY_STARTED` | 20 calls started here still run. Start it again when one has ended. |

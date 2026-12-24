@@ -1,13 +1,15 @@
-"""Screen 33, Storage and Doctor: a level's scopes with what each takes, one scope with its
-folders and files, what the level's storage takes in all, and what Doctor finds, each finding
-with the commands that fix it.
+"""Screen 33, Storage, Doctor and backups: a level's scopes with what each takes, one scope with
+its folders and files, what the level's storage takes in all, what Doctor finds, each finding
+with the commands that fix it, and the level's backups.
 
 Everything here is read through storage, with recording off, so looking is no run; and storage
 refuses every path that leaves a scope, whatever a page asks. The sizes are counted beside the
 page (`console/sizes.py`), and Doctor runs beside it (`console/doctors.py`) when the owner asks:
 each doctor is a recorded run, as `toft doctor` makes it.
 
-From a tenant, personal's scopes show beside its own, to read. Backups are ticket 79's."""
+A backup is made, restored and deleted in the operations' own forms (`screens/commands.py`).
+
+From a tenant, personal's scopes show beside its own, to read."""
 
 from __future__ import annotations
 
@@ -199,6 +201,14 @@ def _fix(fix: Fix, ops: Sequence[OperationInfo]) -> Mapping[str, Any]:
     }
 
 
+# -- backups ---------------------------------------------------------------------------------------
+
+
+def backups(asked: Asked) -> Report:
+    """The level's backups, the newest first, where they go, and how many prune keeps."""
+    return asked.read("backup.list")
+
+
 ROUTES = (
     Route("GET", "storage/scopes", scopes),
     Route("GET", "storage/scopes/{scope}", scope),
@@ -207,4 +217,5 @@ ROUTES = (
     Route("POST", "storage/sizes", count_again, takes=("scope",)),
     Route("GET", "storage/doctor", doctor),
     Route("POST", "storage/doctor", examine, takes=("once",)),
+    Route("GET", "storage/backups", backups),
 )

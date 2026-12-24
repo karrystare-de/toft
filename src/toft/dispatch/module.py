@@ -12,6 +12,7 @@ from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.dispatch.handler import Handler, HandlerContext
 
 if TYPE_CHECKING:
+    from toft.core.catalog import Catalog
     from toft.core.tenant import TenantContext
     from toft.dispatch.dispatcher import RunStore
     from toft.dispatch.executor import Executor
@@ -79,6 +80,9 @@ class ModuleSpec:
     shared_names: tuple[str, ...] = ()
     # platform -> its engine's config; the plugin that holds a platform owns its feature
     connector_configs: Mapping[str, type[ConnectorConfig]] = MappingProxyType({})
+    # the class of the module's catalog, when it keeps one: a restore migrates and settles the
+    # backup's copy with it (`Catalog.carry_over`)
+    catalog: type[Catalog] | None = None
     # the module that keeps run history (runs): its tenant and its config -> its RunStore
     # (the session injects it into the Dispatcher)
     run_store: Callable[[TenantContext, ModuleConfig], RunStore] | None = None

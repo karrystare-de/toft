@@ -40,7 +40,11 @@ onBeforeUnmount(() => { left = true })
 
 // -- setting and clearing it -------------------------------------------------------------------
 
-const setting = shallowRef<{ title: string; sent: Record<string, string>; filled: Record<string, string>; then: (ended?: Started) => void } | null>(null)
+interface Setting {
+  title: string; sent: Record<string, string>; filled: Record<string, string>
+  then: () => void; said: (report: Record<string, unknown>) => string; undo: (now: Started) => (() => Promise<unknown>) | null
+}
+const setting = shallowRef<Setting | null>(null)
 const setButton = useTemplateRef('setButton')
 function set(): void {
   const [level, table, was, unreadable] = [props.level, props.table.table, seen(), contract.value.unreadable]
@@ -48,25 +52,17 @@ function set(): void {
     title: `Contract of ${bare(table)}`,
     sent: { table: bare(table), replaces: was.id },
     filled: was.text ? { rules: was.text } : {},
-    then: (ended) => {
-      if (!left) emit('changed')
-      const { id, rules: count, cleared: gone } = ended?.report ?? {}
-      if (gone) return cleared(level, table, was.text, ended?.warnings)
-      if (!id) return // it failed, and the form says why
-      const said = `Set the contract of ${visible(table)}: ${many(Number(count), 'rule')} (dataset.contract).`
-      const undo = async () => {
-        await setContract(level, table, { replaces: String(id), ...(was.text ? { rules: was.text } : { clear: true }) }).finally(() => emit('changed'))
-      }
+    then: () => { if (!left) emit('changed') },
+    said: ({ rules: count, cleared }) => (cleared ? saysCleared(table) : `Set the contract of ${visible(table)}: ${many(Number(count), 'rule')} (dataset.contract).`),
+    undo: ({ report }) => {
+      const replaces = report?.cleared ? '' : String(report?.id)
+      if (was.text) return () => setContract(level, table, { replaces, rules: was.text })
       // one that can't be read has no text to bring back
-      changed(said, unreadable ? undefined : undo, undefined, ended?.warnings)
+      return unreadable || report?.cleared ? null : () => setContract(level, table, { replaces, clear: true })
     },
   }
 }
-/** Say so; `text` is what its Undo sets again. */
-function cleared(level: string, table: string, text: string, warnings?: Issue[]): void {
-  const undo = async () => { await setContract(level, table, { replaces: '', rules: text }).finally(() => emit('changed')) }
-  changed(`Cleared the contract of ${visible(table)} (dataset.contract).`, text ? undo : undefined, undefined, warnings)
-}
+const saysCleared = (table: string) => `Cleared the contract of ${visible(table)} (dataset.contract).`
 const { alone, making } = useOneAtATime()
 const { refused, refuse } = useRefused()
 const clear = () => alone(async () => {
@@ -74,7 +70,8 @@ const clear = () => alone(async () => {
   refused.value = null
   try {
     const { warnings } = await setContract(level, table, { clear: true, replaces: was.id })
-    cleared(level, table, was.text, warnings)
+    const undo = () => setContract(level, table, { replaces: '', rules: was.text }).finally(() => emit('changed'))
+    changed(saysCleared(table), was.text ? undo : undefined, undefined, warnings)
   } catch (error) {
     refuse(failureOf(error), `The contract of ${visible(table)} was not cleared`)
   }
@@ -161,7 +158,7 @@ const said = computed(() => {
     </template>
     <CallBox
       v-if="setting" :level="level" operation="dataset.contract" :title="setting.title" :undone="!contract.unreadable" :sent="setting.sent" :filled="setting.filled"
-      :shown="['rules', 'rules_scope', 'rules_file']" waits :then="setting.then" @done="setting = null"
+      :shown="['rules', 'rules_scope', 'rules_file']" stays :then="setting.then" :said="setting.said" :undo="setting.undo" @done="setting = null"
     />
   </div>
 </template>

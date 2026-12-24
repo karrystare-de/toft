@@ -4,8 +4,8 @@ The page holds an id; the console holds the cursor, in a session and a thread of
 batch, or a cursor left open, holds back no other request of its level. The thread opens it, gives
 each batch as text (`toft.console.rows`), waits until the page asks for the next one, and closes it
 for the first of these: its rows ran out, the owner closed it, its page was left, nobody asked for
-rows for a while, or the console stops. What waits for a batch is interrupted (`Session.interrupt`),
-as Ctrl-C in a terminal does.
+rows for a while, a restore needs its level alone (`Cursors.give_way`), or the console stops. What
+waits for a batch is interrupted (`Session.interrupt`), as Ctrl-C in a terminal does.
 
 A page says that it goes, but a browser that crashes says nothing. So one watch looks at the clock
 for all of them (`Times`): a page that is there asks how its cursor goes, and one that asks nothing
@@ -53,8 +53,8 @@ class Times:
 
 type State = Literal["opening", "open", "reading", "closing", "ended"]
 # how a cursor ended: its rows ran out, the owner closed it or cancelled a batch, its page was left,
-# nobody asked it for rows, it failed, or the console stopped
-type How = Literal["done", "closed", "cancelled", "left", "idle", "failed", "stopped"]
+# nobody asked it for rows, a restore needed the level to itself, it failed, or the console stopped
+type How = Literal["done", "closed", "cancelled", "left", "idle", "restore", "failed", "stopped"]
 
 
 class CursorSession(LevelSession, Protocol):
@@ -179,6 +179,15 @@ class Cursor:
             self._changed.notify_all()
         if waits:
             self._interrupt()
+
+    def give_way(self) -> bool:
+        """Close it if it waits for its page: whether its session is about to be closed. A batch
+        on its way is left alone."""
+        with self._changed:
+            if self._state == "open":
+                self.end("restore")
+                return True
+            return self._state == "closing"
 
     def _interrupt(self) -> None:
         if (session := self._session) is not None:
@@ -435,6 +444,16 @@ class Cursors:
                 "long. The run it was is in Runs and jobs.",
             )
         return found[0]
+
+    def give_way(self, level: str) -> None:
+        """Close those of `level` that wait for their page, and come back once their sessions are
+        closed: a restore replaces the level and needs it to itself. Their rows stay with their
+        pages. One with a batch on its way is a call that runs, which a restore waits for as for
+        any other: it is refused then."""
+        closing = [one for one in self.kept if one.level == level and one.give_way()]
+        by = time.monotonic() + self._times.close_s
+        for cursor in closing:
+            cursor.closed(by)
 
     def _forget(self, cursor: Cursor) -> None:
         with self._lock:

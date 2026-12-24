@@ -22,7 +22,7 @@ import time
 import urllib.parse
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any
 
@@ -97,6 +97,7 @@ class Limits:
     connections: int = 100  # at once; a browser holds six to a site
     wait_s: float = 15.0  # for a request to arrive whole, and for its answer to be read
     busy_s: float = 30.0  # for a call's turn in its level
+    alone_s: float = 2.0  # and in one that a restore has to itself
     close_s: float = 10.0  # for the calls that run when the console stops
 
 
@@ -177,7 +178,8 @@ class Console:
         self.address: tuple[str, int] = self._socket.getsockname()
         self.guard = Guard(self.address[1])
         self.toft = toft  # what a command line starts with, as the owner types it
-        self.levels = Levels(open_session, open_reader, open_commands, busy_s=limits.busy_s)
+        waits = {"busy_s": limits.busy_s, "alone_s": limits.alone_s}
+        self.levels = Levels(open_session, open_reader, open_commands, **waits)
         self.starts = Starts(open_session)
         self.cursors = Cursors(open_in)
         self.sizes = Sizes(open_reader)
@@ -266,16 +268,29 @@ class Console:
         for one in beside:
             one.closed(by)
 
+    @contextmanager
+    def _held(self, level: str) -> Iterator[None]:
+        """The level is one call's alone: what the console does by itself opens no session there,
+        a cursor that waits for its page is closed, and what reads beside the level's session
+        ends first."""
+        tidied = nullcontext() if self.tidy is None else self.tidy.held()
+        with self.leaving.held(level), tidied:
+            self.cursors.give_way(level)
+            self.levels.give_way(level)
+            yield
+
     def place(self, level: str) -> Place:
         return Place(
             level,
             self._open_reader,
+            lambda: self.levels.worker(level),
             self.starts,
             self.cursors,
             self.sizes,
             self.doctors,
             self.environment,
             self.leaving,
+            lambda: self._held(level),
             untidied=self.tidy.failed.get(level) if self.tidy is not None else None,
         )
 
@@ -545,6 +560,10 @@ class _Handler(RequestHandler):
         work = self._work(level, route, named, await self._given(route))
         if route.beside:
             return work(None)
+        if level is not None and route.meanwhile is not None:
+            told = route.meanwhile(self.console.place(level), named)
+            if told is not None:
+                return {**told, "warnings": []}
         levels = self.console.levels
         if level is None:
             return await levels.command(work)

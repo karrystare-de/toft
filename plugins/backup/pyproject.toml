@@ -1,0 +1,28 @@
+[project]
+name = "toft-backup"
+version = "0.1.0"
+description = "Backup: back up one level (catalogs, files, secrets), list, restore and prune the backups."
+requires-python = ">=3.12,<3.13"
+dependencies = ["toft"]
+
+[project.optional-dependencies]
+run = []  # every backup operation runs in main: a runtime never needs the plugin
+
+[tool.uv.sources]
+toft = { workspace = true }
+
+[tool.toft]
+title = "Backup"
+summary = "Back up one level (its catalogs, its scopes' files and its secrets, encrypted), list the backups, restore one and prune the old ones, in main."
+module = "backup"
+tags = ["backup", "restore"]
+
+[tool.toft.features]
+run = "installs only the plugin: no job uses it"
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/toft_backup"]

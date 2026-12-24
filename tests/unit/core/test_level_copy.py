@@ -1,0 +1,902 @@
+"""A level's folder copied whole and put back (`toft.core.level_copy`): what a backup is made of."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import itertools
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from urllib.parse import unquote
+
+import pytest
+
+from toft.core import level_copy
+from toft.core.catalog import Catalog
+from toft.core.errors import HandlerError
+from toft.core.level_copy import (
+    ROUNDS,
+    CatalogCopy,
+    Copying,
+    Files,
+    Listed,
+    Skips,
+    one_moment,
+    put_back,
+)
+
+WINDOWS = sys.platform == "win32"
+NONE = Skips()
+
+
+class Notes(Catalog):
+    NAME = "notes"
+    MIGRATIONS = ("CREATE TABLE notes (text TEXT)", "ALTER TABLE notes ADD COLUMN at TEXT")
+
+
+def write(path: Path, data: bytes = b"data") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+def link_folder(link: Path, target: Path) -> None:
+    """A folder link any user may make: a junction on Windows."""
+    if WINDOWS:
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True,
+                       capture_output=True)  # fmt: skip
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+@pytest.fixture
+def level(tmp_path) -> Path:
+    folder = tmp_path / "level"
+    folder.mkdir()
+    return folder
+
+
+def copied(level: Path, target: Path, skips: Skips = NONE) -> tuple[Files, list[Listed]]:
+    """The level copied as a backup copies it: what the copy has, and its listing."""
+    copying, listing = Copying(level, target, skips), io.StringIO()
+    for n in range(1, ROUNDS + 1):
+        if not copying.round(last=n == ROUNDS):
+            break
+    else:
+        copying.look()
+    copying.write(listing)
+    lines = list(level_copy.read_listing(listing.getvalue().splitlines()))
+    # whatever happened meanwhile, the listing is what is there
+    there = {p.relative_to(target).as_posix(): p for p in target.rglob("*")}
+    assert {line.path for line in lines} == set(there)
+    for line in lines:
+        assert line.folder == there[line.path].is_dir()
+        assert line.folder or line.sha256 == level_copy.sha256_of(there[line.path])
+    assert not target.with_name(level_copy.SPARE).exists()
+    return copying.files(), lines
+
+
+def copy_catalog(folder: Path, name: str, target: Path) -> CatalogCopy:
+    with one_moment(folder) as moment:
+        copies = {made.name: made for made in moment.copy(target)}
+    return copies[name]
+
+
+def tree(folder: Path) -> dict[str, bytes | None]:
+    """Everything below `folder`: a file's bytes, None for a folder."""
+    return {
+        p.relative_to(folder).as_posix(): None if p.is_dir() else p.read_bytes()
+        for p in folder.rglob("*")
+    }
+
+
+# -- files ---------------------------------------------------------------------------------------
+
+
+def test_files_come_back_as_they_were(level, tmp_path):
+    write(level / "raw/2026/a.csv", b"1,2\r\n")
+    write(level / "raw/empty.txt", b"")
+    (level / "raw/nothing here").mkdir()
+    os.utime(level / "raw/2026/a.csv", ns=(10**18, 10**18))
+    held, listing = copied(level, tmp_path / "copy")
+    assert (held.files, held.bytes, held.left_out, held.skipped) == (2, 5, [], [])
+    assert tree(tmp_path / "copy") == tree(level)
+    put_back(tmp_path / "copy", listing, tmp_path / "back")
+    assert tree(tmp_path / "back") == tree(level)
+    assert (tmp_path / "back/raw/2026/a.csv").stat().st_mtime_ns == 10**18
+
+
+def test_what_is_made_again_is_skipped_and_each_runtime_toml_is_kept(level, tmp_path):
+    write(level / "runtimes/default/runtime.toml", b"features = []")
+    write(level / "runtimes/default/.venv/pyvenv.cfg")
+    write(level / "runtimes/store/index/x.whl")
+    write(level / "app/src/main.py")
+    write(level / "app/.git/HEAD")
+    write(level / "app/.venv/pyvenv.cfg")
+    write(level / "app/web/node_modules/x/index.js")
+    write(level / "app/src/__pycache__/main.pyc")
+    write(level / "raw/node_modules/data.csv")  # no project: it may be the owner's own
+    skips = Skips(
+        runtimes=frozenset({"runtimes/default"}),
+        stores=frozenset({"runtimes/store"}),
+        projects=frozenset({"app"}),
+    )
+    held, _ = copied(level, tmp_path / "copy", skips)
+    files = {name for name, data in tree(tmp_path / "copy").items() if data is not None}
+    assert files == {
+        "runtimes/default/runtime.toml",
+        "app/src/main.py",
+        "app/.git/HEAD",
+        "raw/node_modules/data.csv",
+    }
+    assert (tmp_path / "copy/runtimes/store").is_dir()  # the scope is there, its files are not
+    assert sorted(held.skipped) == [
+        "app/.venv", "app/src/__pycache__", "app/web/node_modules", "runtimes/default",
+        "runtimes/store",
+    ]  # fmt: skip
+    assert held.left_out == []
+    measured = level_copy.measure_files(level, skips)
+    assert (measured.files, measured.bytes, measured.skipped) == (
+        held.files, held.bytes, held.skipped,
+    )  # fmt: skip
+
+
+def test_a_link_is_never_followed_out_and_is_named(level, tmp_path):
+    write(tmp_path / "outside/secret.txt", b"another level's")
+    write(level / "raw/a.txt")
+    link_folder(level / "raw/out", tmp_path / "outside")
+    held, _ = copied(level, tmp_path / "copy")
+    assert [entry.path for entry in held.left_out] == ["raw/out"]
+    assert "a link" in held.left_out[0].why
+    assert tree(tmp_path / "copy") == {"raw": None, "raw/a.txt": b"data"}
+    assert [e.path for e in level_copy.measure_files(level, Skips()).left_out] == ["raw/out"]
+
+
+def test_a_hard_linked_file_is_named_and_not_copied(level, tmp_path):
+    os.link(write(tmp_path / "other level.txt", b"another level's"), level / "mine.txt")
+    held, _ = copied(level, tmp_path / "copy")
+    assert [entry.path for entry in held.left_out] == ["mine.txt"]
+    assert tree(tmp_path / "copy") == {}
+
+
+@pytest.mark.skipif(not WINDOWS, reason="only Windows refuses to read a file another holds")
+def test_a_file_another_program_locks_is_named(level, tmp_path):
+    import _winapi
+
+    path = write(level / "raw/book.xlsx")
+    write(level / "raw/z.txt")
+    alone = _winapi.CreateFile(str(path), _winapi.GENERIC_READ, 0, 0, _winapi.OPEN_EXISTING, 0, 0)
+    try:
+        held, _ = copied(level, tmp_path / "copy")
+    finally:
+        _winapi.CloseHandle(alone)
+    assert [entry.path for entry in held.left_out] == ["raw/book.xlsx"]
+    assert "another program holds it open" in held.left_out[0].why
+    assert (tmp_path / "copy/raw/z.txt").exists()  # it breaks only itself
+
+
+def test_a_file_that_keeps_changing_is_named(level, tmp_path, monkeypatch):
+    path = write(level / "log.txt")
+    real = level_copy._stream
+
+    def stream(source, target, report):
+        done = real(source, target, report)
+        with open(path, "ab") as fh:
+            fh.write(b"more")
+        return done
+
+    monkeypatch.setattr(level_copy, "_stream", stream)
+    held, _ = copied(level, tmp_path / "copy")
+    assert [entry.path for entry in held.left_out] == ["log.txt"]
+    assert "changed while it was copied" in held.left_out[0].why
+    assert not (tmp_path / "copy/log.txt").exists()
+
+
+def test_a_file_deleted_meanwhile_is_no_loss(level, tmp_path, monkeypatch):
+    write(level / "a.txt")
+    gone = write(level / "b.txt")
+    real = level_copy._stream
+
+    def stream(*args):
+        gone.unlink(missing_ok=True)
+        return real(*args)
+
+    monkeypatch.setattr(level_copy, "_stream", stream)
+    held, listing = copied(level, tmp_path / "copy")
+    assert held.left_out == [] and [e.path for e in listing] == ["a.txt"]
+
+
+@pytest.mark.parametrize("linked", ["a", "a/b"])
+def test_a_file_behind_a_linked_folder_is_not_opened(tmp_path, linked):
+    """Not only the file itself: a folder above it may be swapped for a link as well."""
+    write(tmp_path / "real/b/c.txt")
+    with level_copy.open_plain(tmp_path / "real/b/c.txt") as plain:
+        assert plain.read() == b"data"
+    if linked == "a":
+        link_folder(tmp_path / "a", tmp_path / "real")
+    else:
+        (tmp_path / "a").mkdir()
+        link_folder(tmp_path / "a/b", tmp_path / "real/b")
+    with pytest.raises(PermissionError):
+        level_copy.open_plain(tmp_path / "a/b/c.txt")
+
+
+# -- others go on working while it is copied -------------------------------------------------------
+
+
+@pytest.fixture
+def meanwhile(monkeypatch) -> Callable[[Callable[[int], None]], None]:
+    """`meanwhile(act)` calls `act(n)` right before the nth file is opened to be copied."""
+
+    def begin(act: Callable[[int], None]) -> None:
+        real, opened = level_copy.open_plain, itertools.count(1)
+
+        def open_plain(path):
+            act(next(opened))
+            return real(path)
+
+        monkeypatch.setattr(level_copy, "open_plain", open_plain)
+
+    return begin
+
+
+def once(act: Callable[[], object], at: int = 1) -> Callable[[int], None]:
+    return lambda n: act() if n == at else None
+
+
+def files_in(folder: Path) -> dict[str, bytes]:
+    return {name: data for name, data in tree(folder).items() if data is not None}
+
+
+@pytest.mark.parametrize("n", [1, 2, 3, 4])
+@pytest.mark.parametrize(
+    ("old", "new"), [("m/b.txt", "a/b.txt"), ("m/b.txt", "z/b.txt"), ("m", "a2"), ("m", "z2")]
+)
+def test_what_moves_while_it_is_copied_is_copied_where_it_went(
+    level, tmp_path, meanwhile, old, new, n
+):
+    """To a place that was gone over already, or to one that comes later."""
+    for name in ("a/1.txt", "m/b.txt", "m/c.txt", "z/9.txt"):
+        write(level / name, name.encode())
+    meanwhile(once(lambda: (level / old).rename(level / new), at=n))
+    held, _ = copied(level, tmp_path / "copy")
+    assert held.left_out == [] and files_in(tmp_path / "copy") == files_in(level)
+
+
+def test_what_comes_and_changes_while_it_is_copied_is_in_the_copy(level, tmp_path, meanwhile):
+    for name in ("a.txt", "b.txt", "c.txt"):
+        write(level / name, b"then")
+    os.chmod(level / "a.txt", 0o400)
+
+    def work() -> None:
+        os.chmod(level / "a.txt", 0o600)
+        write(level / "a.txt", b"now, and longer")
+        os.chmod(level / "a.txt", 0o400)
+        write(level / "0/new.txt", b"new")
+        (level / "c.txt").unlink()
+        (level / "c.txt").mkdir()  # and one that is another kind of thing by now
+        write(level / "c.txt/d", b"d")
+
+    meanwhile(once(work, at=3))
+    held, _ = copied(level, tmp_path / "copy")
+    assert held.left_out == [] and files_in(tmp_path / "copy") == files_in(level)
+    os.chmod(level / "a.txt", 0o600)
+
+
+def test_a_save_that_puts_a_new_file_in_the_old_one_s_place(level, tmp_path, meanwhile):
+    """As Office saves: the old one is renamed away, and the new one renamed in."""
+    write(level / "budget.xlsx", b"v0"), write(level / "z.txt")
+
+    def save(n: int) -> None:
+        if n <= 2:
+            write(level / "budget.tmp", b"v%d" % n)
+            os.replace(level / "budget.xlsx", level / "budget.old")
+            os.replace(level / "budget.tmp", level / "budget.xlsx")
+
+    meanwhile(save)
+    held, _ = copied(level, tmp_path / "copy")
+    assert held.left_out == [] and files_in(tmp_path / "copy") == files_in(level)
+
+
+def test_a_file_that_is_still_open_is_seen_to_change(level, tmp_path, meanwhile):
+    """Windows' list of its folder has its old size until it is closed."""
+    write(level / "a.log", b"1"), write(level / "z.txt")
+    with open(level / "a.log", "ab", buffering=0) as log:
+        meanwhile(once(lambda: log.write(b"2"), at=2))
+        held, _ = copied(level, tmp_path / "copy")
+        assert held.left_out == [] and files_in(tmp_path / "copy")["a.log"] == b"12"
+
+
+def test_what_moves_all_the_time_is_named_and_never_lost(level, tmp_path, meanwhile):
+    for n in range(20):
+        write(level / f"in/{n}", b"%d" % n)
+    (level / "out").mkdir()
+    write(level / "still.txt")
+
+    def swap(n: int) -> None:  # from in/ to out/ and back, one after the other
+        name = str(n % 20)
+        there = level / ("in" if (level / "in" / name).exists() else "out")
+        (there / name).rename(level / ("out" if there.name == "in" else "in") / name)
+
+    meanwhile(swap)
+    held, _ = copied(level, tmp_path / "copy")
+    assert held.left_out and all("moved or changed" in left.why for left in held.left_out)
+    copy = files_in(tmp_path / "copy")
+    here, named = set(files_in(level)), {left.path for left in held.left_out}
+    assert here <= {*copy, *named}  # each one there is in the copy, or named
+    assert "still.txt" in copy
+
+
+def test_a_file_that_changes_all_the_time_is_kept_as_it_was_last(level, tmp_path, meanwhile):
+    path = write(level / "a.log", b"0")
+    write(level / "z.txt")
+
+    def log(n: int) -> None:
+        if path.stat().st_size < 9 and n % 2 == 0 or n > 2:
+            with open(path, "ab") as fh:
+                fh.write(b"%d" % n)
+
+    write(level / "y.txt")
+    meanwhile(log)
+    held, _ = copied(level, tmp_path / "copy")
+    kept = files_in(tmp_path / "copy")["a.log"]
+    assert path.read_bytes().startswith(kept)
+    assert held.left_out == [] or [left.path for left in held.left_out] == ["a.log"]
+
+
+def test_a_file_that_is_let_go_of_meanwhile_is_no_loss(level, tmp_path, monkeypatch):
+    write(level / "a.txt"), write(level / "b.txt")
+    real, refused = level_copy.open_plain, []
+
+    def held_at_first(path):
+        if path.name == "a.txt" and not refused:
+            refused.append(path)
+            raise PermissionError(13, "Permission denied")
+        return real(path)
+
+    monkeypatch.setattr(level_copy, "open_plain", held_at_first)
+    held, _ = copied(level, tmp_path / "copy")
+    assert held.left_out == [] and len(files_in(tmp_path / "copy")) == 2
+
+
+# -- a lake's table --------------------------------------------------------------------------------
+
+
+def commit(table: Path, version: int, *, add: Sequence[str] = (), gone: Sequence[str] = ()) -> None:
+    """A commit as Delta makes one: its files first, then the log's entry."""
+    for name in add:
+        write(table / unquote(name), name.encode())
+    actions = [{"remove": {"path": n}} for n in gone] + [{"add": {"path": n}} for n in add]
+    lines = "".join(json.dumps(action) + "\n" for action in ({"commitInfo": {}}, *actions))
+    write(table / f"_delta_log/{version:020}.json", lines.encode())
+
+
+def made_of(table: Path) -> dict[str, bytes]:
+    """The files of the version its log ends at: a KeyError for one that is not there."""
+    names: set[str] = set()
+    for path in sorted((table / "_delta_log").glob("*.json")):
+        for line in path.read_text("utf-8").splitlines():
+            action = json.loads(line)
+            names -= {action["remove"]["path"]} if "remove" in action else set()
+            names |= {action["add"]["path"]} if "add" in action else set()
+    there = files_in(table)
+    return {name: there[unquote(name)] for name in names}
+
+
+def test_a_table_overwritten_and_vacuumed_meanwhile_is_there_at_one_version(
+    level, tmp_path, meanwhile
+):
+    table = level / "lake/sales"
+    commit(table, 0, add=["v0-a.parquet", "v0-b.parquet"])
+
+    def overwrite(n: int) -> None:
+        if n in (2, 6):  # once its log is copied, and once more in the next try
+            last = max(int(p.stem) for p in (table / "_delta_log").glob("*.json"))
+            old = [f"v{last}-a.parquet", f"v{last}-b.parquet"]
+            commit(table, last + 1, add=[f"v{last + 1}-{x}.parquet" for x in "ab"], gone=old)
+            for name in old:
+                (table / name).unlink()
+
+    meanwhile(overwrite)
+    held, _ = copied(level, tmp_path / "copy")
+    assert held.left_out == []
+    assert made_of(tmp_path / "copy/lake/sales") == made_of(table)
+
+
+def test_a_table_that_others_append_to_all_the_time_is_whole(level, tmp_path, meanwhile):
+    """At the version it had: a pipeline that writes on is no reason for "not whole"."""
+    table, versions = level / "lake/sales", itertools.count(1)
+    commit(table, 0, add=["day=a%20b/v0.parquet"])
+
+    def append(_: int) -> None:
+        n = next(versions)
+        commit(table, n, add=[f"day={n}/v{n}.parquet"])
+
+    meanwhile(append)
+    held, _ = copied(level, tmp_path / "copy")
+    assert held.left_out == []
+    assert len(made_of(tmp_path / "copy/lake/sales")) >= 1
+
+
+def test_a_table_written_faster_than_it_is_copied_is_named(level, tmp_path, meanwhile):
+    table, versions = level / "lake/sales", itertools.count(1)
+    commit(table, 0, add=["v0.parquet"])
+    write(level / "raw/a.txt")
+
+    def overwrite(_: int) -> None:
+        n = next(versions)
+        commit(table, n, add=[f"v{n}.parquet"], gone=[f"v{n - 1}.parquet"])
+        (table / f"v{n - 1}.parquet").unlink()
+
+    meanwhile(overwrite)
+    held, _ = copied(level, tmp_path / "copy")
+    assert [left.path for left in held.left_out] == ["lake/sales"]
+    assert "written faster" in held.left_out[0].why
+    assert files_in(tmp_path / "copy")["raw/a.txt"] == b"data"
+
+
+def test_a_table_whose_log_was_cleaned_up_is_read_from_its_checkpoint(level, tmp_path, meanwhile):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    table = level / "lake/sales"
+    commit(table, 11, add=["v11.parquet"], gone=["v9.parquet"])
+    for name in ("v9.parquet", "v10.parquet"):
+        write(table / name, name.encode())
+    added = [{"path": "v9.parquet", "size": 1}, {"path": "v10.parquet", "size": 1}, None]
+    checkpoint = table / f"_delta_log/{10:020}.checkpoint.parquet"
+    pq.write_table(pa.table({"add": added}), checkpoint)
+    write(table / "_delta_log/_last_checkpoint", b'{"version": 10, "size": 3}')
+
+    def overwrite() -> None:
+        commit(table, 12, add=["v12.parquet"], gone=["v10.parquet"])
+        (table / "v10.parquet").unlink()
+
+    meanwhile(once(overwrite, at=4))  # once its log is copied
+    held, _ = copied(level, tmp_path / "copy")
+    copy = files_in(tmp_path / "copy/lake/sales")
+    assert held.left_out == []
+    assert (f"_delta_log/{12:020}.json" in copy) and {"v11.parquet", "v12.parquet"} <= set(copy)
+
+
+@pytest.mark.parametrize("log", [b"", b"nonsense", b'{"add": 7}', b"[" * 100_000])
+def test_a_table_whose_log_can_t_be_read_is_files_like_others(level, tmp_path, meanwhile, log):
+    table = level / "lake/sales"
+    write(table / f"_delta_log/{0:020}.json", log), write(table / "part-0.parquet")
+    meanwhile(once(lambda: write(table / "part-1.parquet"), at=2))
+    held, _ = copied(level, tmp_path / "copy")
+    assert held.left_out == [] and files_in(tmp_path / "copy") == files_in(level)
+
+
+def test_a_table_that_lacks_a_file_in_the_level_too_is_copied_as_it_is(level, tmp_path):
+    table = level / "lake/sales"
+    commit(table, 0, add=["a.parquet", "b.parquet"])
+    (table / "b.parquet").unlink()
+    held, _ = copied(level, tmp_path / "copy")
+    assert held.left_out == [] and files_in(tmp_path / "copy") == files_in(level)
+
+
+def test_a_table_dropped_and_made_again_is_the_new_one(level, tmp_path, meanwhile):
+    table = level / "lake/sales"
+    for n in range(3):
+        commit(table, n, add=[f"old{n}.parquet"])
+    write(level / "z.txt")
+
+    def again() -> None:
+        shutil.rmtree(table)
+        commit(table, 0, add=["new.parquet"])
+
+    meanwhile(once(again, at=7))  # once all of it is copied
+    held, _ = copied(level, tmp_path / "copy")
+    assert held.left_out == [] and files_in(tmp_path / "copy") == files_in(level)
+
+
+def test_a_file_put_beside_a_table_meanwhile_is_copied(level, tmp_path, meanwhile):
+    commit(level / "lake/sales", 0, add=["v0.parquet"])
+    write(level / "z.txt")
+    meanwhile(once(lambda: write(level / "lake/sales/notes.txt", b"mine"), at=3))
+    copied(level, tmp_path / "copy")
+    assert files_in(tmp_path / "copy") == files_in(level)
+
+
+@pytest.mark.skipif(not WINDOWS, reason="only Windows refuses to read a file another holds")
+def test_a_table_with_a_file_that_is_locked_is_not_whole(level, tmp_path):
+    import _winapi
+
+    commit(level / "lake/sales", 0, add=["a.parquet", "b.parquet"])
+    path = str(level / "lake/sales/a.parquet")
+    alone = _winapi.CreateFile(path, _winapi.GENERIC_READ, 0, 0, _winapi.OPEN_EXISTING, 0, 0)
+    try:
+        held, _ = copied(level, tmp_path / "copy")
+    finally:
+        _winapi.CloseHandle(alone)
+    assert [left.path for left in held.left_out] == ["lake/sales/a.parquet"]
+
+
+def test_a_lake_written_meanwhile_holds_every_file_its_copied_log_names(
+    level, tmp_path, monkeypatch
+):
+    """Delta writes a table's files first, then the log that names them. So the log is copied
+    first: a commit made while the copy runs is in it with its files, or not at all."""
+    table = level / "lake/sales"
+    write(table / "part-0.parquet")
+    write(table / "_delta_log/00.json", b'{"add": "part-0.parquet"}')
+    write(table / "_delta_log/_last_checkpoint", b"{}")
+    commits = iter(range(1, 4))
+    real = level_copy._stream
+    opened = []
+
+    def stream(*args):  # before each file is copied, another process commits
+        opened.append(Path(args[0].name) if isinstance(args[0].name, str) else args[1])
+        if (n := next(commits, None)) is not None:
+            write(table / f"part-{n}.parquet")
+            write(table / f"_delta_log/0{n}.json", b'{"add": "part-%d.parquet"}' % n)
+        return real(*args)
+
+    monkeypatch.setattr(level_copy, "_stream", stream)
+    held, listing = copied(level, tmp_path / "copy")
+    assert held.left_out == []
+    copy = tmp_path / "copy/lake/sales"
+    named = [json.loads(p.read_bytes())["add"] for p in (copy / "_delta_log").glob("0*.json")]
+    assert named and all((copy / name).exists() for name in named)
+    assert opened[0].name == "_last_checkpoint"  # before the checkpoint it names is listed
+
+
+def test_a_path_past_260_characters_is_copied_and_comes_back(level, tmp_path):
+    deep = "/".join(["d" * 60] * 5) + "/file.txt"
+    place = level_copy.long_form(level) / Path(deep)
+    os.makedirs(place.parent)
+    place.write_bytes(b"deep")
+    held, listing = copied(level, tmp_path / "copy")
+    assert (held.files, held.left_out) == (1, [])
+    put_back(tmp_path / "copy", listing, tmp_path / "back")
+    assert (level_copy.long_form(tmp_path / "back") / Path(deep)).read_bytes() == b"deep"
+
+
+def test_a_full_disk_stops_the_copy(level, tmp_path, monkeypatch):
+    import errno
+
+    write(level / "a.txt")
+
+    def full(*args):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(level_copy, "_stream", full)
+    with pytest.raises(OSError) as stopped:
+        copied(level, tmp_path / "copy")
+    assert level_copy.is_full(stopped.value)
+
+
+# -- what is put back ----------------------------------------------------------------------------
+
+
+def test_a_file_changed_in_the_backup_is_refused(level, tmp_path):
+    write(level / "a.txt", b"good")
+    _, listing = copied(level, tmp_path / "copy")
+    (tmp_path / "copy/a.txt").write_bytes(b"evil")
+    with pytest.raises(HandlerError) as refused:
+        put_back(tmp_path / "copy", listing, tmp_path / "back")
+    assert refused.value.code == "BACKUP_DAMAGED" and "a.txt" in refused.value.message
+
+
+def test_a_file_gone_from_the_backup_is_refused(level, tmp_path):
+    write(level / "a.txt")
+    _, listing = copied(level, tmp_path / "copy")
+    (tmp_path / "copy/a.txt").unlink()
+    with pytest.raises(HandlerError) as refused:
+        put_back(tmp_path / "copy", listing, tmp_path / "back")
+    assert refused.value.code == "BACKUP_DAMAGED"
+
+
+HOSTILE = ["../a", "a/../../b", "/etc/x", "a//b", "", ".", "a\0b"]
+if WINDOWS:
+    HOSTILE += ["..\\a", "C:/x", "a:b", "a\\..\\..\\b"]
+
+
+@pytest.mark.parametrize("path", HOSTILE)
+def test_a_listing_never_leads_out_of_its_folder(path):
+    line = json.dumps({"path": path, "bytes": 0, "sha256": "0" * 64})
+    with pytest.raises(HandlerError) as refused:
+        list(level_copy.read_listing([line]))
+    assert refused.value.code == "BACKUP_DAMAGED"
+
+
+@pytest.mark.parametrize("line", ["", "nonsense", "[]", "{}", "1", '{"path": 1}', "[" * 100_000])
+def test_a_listing_that_is_none_is_refused(line):
+    with pytest.raises(HandlerError) as refused:
+        list(level_copy.read_listing([line]))
+    assert refused.value.code == "BACKUP_DAMAGED"
+
+
+# -- catalogs ------------------------------------------------------------------------------------
+
+
+def test_a_catalog_is_copied_while_it_is_open_and_written(tmp_path):
+    (tmp_path / "copy").mkdir()
+    with Notes(tmp_path / "catalogs/notes.sqlite") as notes:
+        notes.execute("INSERT INTO notes (text) VALUES (?)", ("kept",))
+        with notes.transaction():
+            notes.execute("INSERT INTO notes (text) VALUES (?)", ("not committed",))
+            made = copy_catalog(tmp_path / "catalogs", "notes", tmp_path / "copy")
+    assert (made.name, made.version) == ("notes", 2)
+    copy = tmp_path / "copy/notes.sqlite"
+    assert made.sha256 == level_copy.sha256_of(copy) and made.bytes == copy.stat().st_size
+    assert [p.name for p in (tmp_path / "copy").iterdir()] == ["notes.sqlite"]  # one file
+    with Notes(copy) as back:
+        assert [r["text"] for r in back.query("SELECT text FROM notes")] == ["kept"]
+
+
+def test_what_a_killed_writer_left_in_its_wal_file_is_copied(tmp_path):
+    (tmp_path / "copy").mkdir()
+    script = (
+        "import os, sys, sqlite3; con = sqlite3.connect(sys.argv[1], autocommit=True);"
+        "con.execute('PRAGMA journal_mode = WAL'); con.execute('CREATE TABLE t (x)');"
+        "con.execute('INSERT INTO t VALUES (7)'); os._exit(9)"
+    )
+    (tmp_path / "catalogs").mkdir()
+    path = tmp_path / "catalogs/notes.sqlite"
+    assert subprocess.run([sys.executable, "-c", script, str(path)]).returncode == 9
+    assert Path(f"{path}-wal").stat().st_size > 0
+    copy_catalog(tmp_path / "catalogs", "notes", tmp_path / "copy")
+    con = sqlite3.connect(tmp_path / "copy/notes.sqlite")
+    assert con.execute("SELECT x FROM t").fetchall() == [(7,)]
+    con.close()
+
+
+@pytest.mark.parametrize("damage", ["no catalog at all", "a page in the middle", "a table lost"])
+def test_a_damaged_catalog_is_refused(tmp_path, damage):
+    (tmp_path / "copy").mkdir()
+    path = tmp_path / "catalogs/notes.sqlite"
+    with Notes(path) as notes:
+        for n in range(2000):
+            notes.execute("INSERT INTO notes (text) VALUES (?)", (f"row {n} MARKER",))
+    if damage == "a table lost":  # its rows are in pages that nobody has
+        with contextlib.closing(sqlite3.connect(path)) as con, con:
+            con.execute("PRAGMA writable_schema = ON")
+            con.execute("DELETE FROM sqlite_schema WHERE name = 'notes'")
+    elif damage == "a page in the middle":
+        data = bytearray(path.read_bytes())
+        data[8192:12288] = b"\xff" * 4096
+        path.write_bytes(data)
+    else:
+        path.write_bytes(b"nonsense" * 1000)
+    with pytest.raises(HandlerError) as refused:
+        copy_catalog(tmp_path / "catalogs", "notes", tmp_path / "copy")
+    assert refused.value.code == "CATALOG_CORRUPT"
+    assert "MARKER" not in str(refused.value) and refused.value.__context__ is None
+
+
+class Searched(Catalog):
+    """Notes with a search index, which holds nothing of its own."""
+
+    NAME = "notes"
+    MIGRATIONS = (
+        "CREATE TABLE notes (num INTEGER PRIMARY KEY, text TEXT)",
+        "CREATE VIRTUAL TABLE found USING fts5(text, content = 'notes', content_rowid = 'num')",
+    )
+
+
+BROKEN_INDEXES = {
+    "its words are gone": "DELETE FROM found_data",
+    "its words are damaged": "UPDATE found_data SET block = zeroblob(400)",
+    "a table of it is gone": "DELETE FROM sqlite_schema WHERE name = 'found_data'",
+    "the table of its format is gone": "DELETE FROM sqlite_schema WHERE name = 'found_config'",
+    "it has no format": "DELETE FROM found_config",
+    "it is of another format": "UPDATE found_config SET v = 99",
+}
+
+
+def searched(folder: Path, broken: str) -> Path:
+    path = folder / "notes.sqlite"
+    with Searched(path) as notes:
+        for n in range(2000):
+            notes.execute("INSERT INTO notes (text) VALUES (?)", (f"row {n} MARKER",))
+        notes.execute("INSERT INTO found (found) VALUES ('rebuild')")
+    with contextlib.closing(sqlite3.connect(path)) as con, con:
+        con.execute("PRAGMA writable_schema = ON")
+        con.execute(BROKEN_INDEXES[broken])
+    return path
+
+
+@pytest.mark.parametrize("broken", BROKEN_INDEXES)
+def test_a_broken_search_index_alone_is_no_damage(tmp_path, broken):
+    """Its module makes it again from the rows. Refused, the level had no backup at all, and was
+    told to move the catalog aside."""
+    (tmp_path / "copy").mkdir()
+    searched(tmp_path / "catalogs", broken)
+    copy_catalog(tmp_path / "catalogs", "notes", tmp_path / "copy")
+    with contextlib.closing(sqlite3.connect(tmp_path / "copy/notes.sqlite")) as con:
+        assert con.execute("SELECT count(*) FROM notes").fetchone() == (2000,)
+
+
+@pytest.mark.parametrize("broken", BROKEN_INDEXES)
+def test_a_damaged_row_beside_a_broken_search_index_is_refused(tmp_path, broken):
+    (tmp_path / "copy").mkdir()
+    path = searched(tmp_path / "catalogs", broken)
+    data = bytearray(path.read_bytes())
+    at = data.index(b"row 1000 MARKER") // 4096 * 4096
+    data[at : at + 4096] = b"\xff" * 4096
+    path.write_bytes(data)
+    with pytest.raises(HandlerError) as refused:
+        copy_catalog(tmp_path / "catalogs", "notes", tmp_path / "copy")
+    assert refused.value.code == "CATALOG_CORRUPT"
+    assert "MARKER" not in str(refused.value) and refused.value.__context__ is None
+    assert "toft doctor" in refused.value.hint  # before anything is moved aside
+
+
+def test_only_catalogs_are_named_one(tmp_path):
+    for name in ("vault.sqlite", "vault.sqlite-wal", "vault.sqlite.bad", ".new-x.sqlite", "notes"):
+        write(tmp_path / name)
+    (tmp_path / "folder.sqlite").mkdir()
+    assert level_copy.catalog_names(tmp_path) == ["vault"]
+    assert level_copy.catalog_names(tmp_path / "missing") == []
+
+
+COUNTS = """
+import sqlite3, sys
+cons = [sqlite3.connect(p, isolation_level=None, timeout=30) for p in sys.argv[1:]]
+for con in cons:
+    con.execute("PRAGMA journal_mode = WAL"), con.execute("PRAGMA synchronous = OFF")
+    con.execute("CREATE TABLE n (x)"), con.execute("INSERT INTO n VALUES (0)")
+print("ready", flush=True)
+while True:
+    for con in cons:
+        con.execute("UPDATE n SET x = x + 1")
+"""
+
+
+def test_the_catalogs_are_copied_as_they_all_were_at_one_moment(tmp_path):
+    """A writer counts in one after the other, so no two of them are ever more than one apart."""
+    (tmp_path / "catalogs").mkdir()
+    paths = [str(tmp_path / f"catalogs/{name}.sqlite") for name in ("a", "b", "c")]
+    writer = subprocess.Popen([sys.executable, "-c", COUNTS, *paths], stdout=subprocess.PIPE)
+    try:
+        assert writer.stdout.readline().strip() == b"ready"
+        for n in range(20):
+            with one_moment(tmp_path / "catalogs") as moment:
+                time.sleep(0.01)  # it goes on meanwhile
+                (tmp_path / str(n)).mkdir()
+                assert [c.name for c in moment.copy(tmp_path / str(n))] == ["a", "b", "c"]
+    finally:
+        writer.kill(), writer.wait(60), writer.stdout.close()
+    seen = []
+    for n in range(20):
+        counts = []
+        for name in "abc":
+            with contextlib.closing(sqlite3.connect(tmp_path / str(n) / f"{name}.sqlite")) as con:
+                counts += con.execute("SELECT x FROM n").fetchone()
+        assert counts == sorted(counts, reverse=True) and counts[0] - counts[-1] <= 1, counts
+        seen.append(counts[0])
+    assert seen[-1] > seen[0]  # it did write
+
+
+def test_no_writer_waits_for_what_a_backup_waits_for(tmp_path):
+    """While one catalog is busy, no other one is held."""
+    folder = tmp_path / "catalogs"
+    for name in ("a", "b", "z"):
+        with Notes(folder / f"{name}.sqlite"):
+            pass
+    free = threading.Event()
+
+    def busy() -> None:
+        with contextlib.closing(sqlite3.connect(folder / "z.sqlite", isolation_level=None)) as con:
+            con.execute("BEGIN IMMEDIATE")
+            begun.set()
+            free.wait(30)
+            con.execute("ROLLBACK")
+
+    begun = threading.Event()
+    other = threading.Thread(target=busy)
+    other.start(), begun.wait(30)
+    try:
+        worst, waits = 0.0, threading.Thread(target=lambda: one_moment(folder).__enter__())
+        waits.start()
+        for _ in range(30):
+            began = time.monotonic()
+            with Notes(folder / "a.sqlite") as notes:
+                notes.execute("INSERT INTO notes (text) VALUES ('x')")
+            worst = max(worst, time.monotonic() - began)
+            time.sleep(0.01)
+    finally:
+        free.set()
+        other.join(), waits.join()
+    assert worst < 1
+
+
+# -- catalogs: back ------------------------------------------------------------------------------
+
+
+class Trash(Catalog):
+    """A catalog with rows about `temp/`, which a restore leaves as it is."""
+
+    NAME = "trash"
+    MIGRATIONS = ("CREATE TABLE trash (id TEXT PRIMARY KEY, name TEXT)",)
+
+    def carry_over(self, today):
+        if today is not None:
+            self.execute("DELETE FROM trash")
+            self.take_rows(today, "trash")
+
+
+@pytest.fixture
+def backed_up(tmp_path) -> Path:
+    """A backup's folder with one catalog in it, an older toft's (its first migration only)."""
+
+    class Old(Catalog):
+        NAME, MIGRATIONS = "notes", Notes.MIGRATIONS[:1]
+
+    with Old(tmp_path / "old/notes.sqlite") as notes:
+        notes.execute("INSERT INTO notes (text) VALUES ('kept')")
+    for name in ("backup", "stage", "today"):
+        (tmp_path / name).mkdir()
+    return tmp_path / "backup"
+
+
+def test_a_catalog_comes_back_at_this_toft_s_version(backed_up, tmp_path):
+    held = copy_catalog(tmp_path / "old", "notes", backed_up)
+    level_copy.put_catalog_back(backed_up, held, tmp_path / "stage")
+    level_copy.migrate_catalogs(tmp_path / "stage", {"notes": Notes})
+    con = sqlite3.connect(tmp_path / "stage/notes.sqlite")
+    assert con.execute("SELECT text, at FROM notes").fetchall() == [("kept", None)]
+    con.close()
+
+
+def test_a_newer_toft_s_catalog_is_refused_and_an_unknown_one_stays(backed_up, tmp_path):
+    held = copy_catalog(tmp_path / "old", "notes", backed_up)
+    level_copy.put_catalog_back(backed_up, held, tmp_path / "stage")
+    level_copy.migrate_catalogs(tmp_path / "stage", {})  # no installed module has it
+    assert level_copy.verify_catalog(tmp_path / "stage/notes.sqlite") == 1
+
+    class Older(Catalog):
+        NAME, MIGRATIONS = "notes", ()
+
+    with pytest.raises(HandlerError) as refused:
+        level_copy.migrate_catalogs(tmp_path / "stage", {"notes": Older})
+    assert refused.value.code == "CATALOG_TOO_NEW"
+
+
+@pytest.mark.parametrize("change", ["gone", "another"])
+def test_a_catalog_changed_in_the_backup_is_refused(backed_up, tmp_path, change):
+    held = copy_catalog(tmp_path / "old", "notes", backed_up)
+    if change == "gone":
+        (backed_up / "notes.sqlite").unlink()
+    else:
+        with Notes(backed_up / "notes.sqlite") as notes:
+            notes.execute("INSERT INTO notes (text) VALUES ('MARKER')")
+    with pytest.raises(HandlerError) as refused:
+        level_copy.put_catalog_back(backed_up, held, tmp_path / "stage")
+    assert refused.value.code == "BACKUP_DAMAGED" and "MARKER" not in str(refused.value)
+
+
+def rows(path: Path) -> list[str]:
+    with Trash(path) as trash:
+        return [r["id"] for r in trash.query("SELECT id FROM trash ORDER BY id")]
+
+
+def test_what_is_about_temp_stays_today_s(tmp_path):
+    stage, today = tmp_path / "stage", tmp_path / "today"
+    for folder, thing in ((stage, "then"), (today, "now")):
+        with Trash(folder / "trash.sqlite") as trash:
+            trash.execute("INSERT INTO trash (id) VALUES (?)", (thing,))
+    assert level_copy.carry_over(stage, today, {"trash": Trash, "notes": Notes}) == []
+    assert rows(stage / "trash.sqlite") == rows(today / "trash.sqlite") == ["now"]
+    (stage / "trash.sqlite").unlink()  # a backup older than the catalog
+    level_copy.carry_over(stage, today, {"trash": Trash})
+    assert rows(stage / "trash.sqlite") == ["now"]
+
+
+def test_today_s_catalog_may_be_damaged(tmp_path):
+    """The very reason for many a restore: the backup's copy goes in as it is, and it is told."""
+    with Trash(tmp_path / "stage/trash.sqlite") as trash:
+        trash.execute("INSERT INTO trash (id) VALUES ('then')")
+    write(tmp_path / "today/trash.sqlite", b"nonsense" * 1000)
+    named = level_copy.carry_over(tmp_path / "stage", tmp_path / "today", {"trash": Trash})
+    assert named == ["trash"] and rows(tmp_path / "stage/trash.sqlite") == ["then"]

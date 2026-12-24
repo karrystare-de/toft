@@ -570,6 +570,13 @@ it.each([[480, '8 minutes'], [60, '1 minute'], [45.4, '45 seconds']])('a cursor 
   await later(20_000)
   expect(page.text).toContain(`Closed after ${time} without a look. Run it again`)
 })
+it('a cursor that a restore closed says so, and its rows stay', async () => {
+  const { page, cursor } = await runs([said.rows.opened])
+  cursor.now = told('ended', { how: 'restore', batches: 1, rows: 3 })
+  await later(20_000)
+  expect(page.text).toContain('The cursor closed, as a restore needs the level to itself. Run it again')
+  expect(cells(page)).toHaveLength(3)
+})
 it('a run that fails says why, how to fix it, and opens its run', async () => {
   const { page } = await runs(said.rows.failed)
   expect(page.the('[role=alert]', 'READ_ONLY_SQL').textContent).toContain('How to fix:')

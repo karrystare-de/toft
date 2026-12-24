@@ -384,17 +384,17 @@ describe('Doctor', () => {
     let look: object | null = LOOK
     const page = await open('/l/acme/runs', { [`${AT}/doctor`]: () => ({ look }), '/api/levels/borealis/storage/doctor': { look: null } })
     const go = (screen: string) => page.click(page.the('nav a', screen))
-    const badge = () => page.the('nav a', 'Storage and Doctor').querySelector('.badge')?.textContent
+    const badge = () => page.the('nav a', 'Storage, Doctor and backups').querySelector('.badge')?.textContent
     expect(badge()).toBe('5 found by Doctor')
     await later(60_000)
     expect(page.of('/storage/doctor')).toHaveLength(1) // asked once: only Storage's own pages follow it
-    await go('Storage and Doctor')
+    await go('Storage, Doctor and backups')
     look = without('LAKE_TOML_DRIFT')
     await later(16_000)
     await go('Runs and jobs')
     expect(badge()).toBe('4 found by Doctor')
     look = null // the console was started again
-    await go('Storage and Doctor')
+    await go('Storage, Doctor and backups')
     await later(16_000)
     expect(badge()).toBeUndefined()
     look = LOOK

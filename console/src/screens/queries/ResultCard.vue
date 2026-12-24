@@ -36,6 +36,7 @@ const said = computed((): Record<string, string> => ({
   closed: `You closed the cursor. ${again.value}`,
   cancelled: `You cancelled a batch, and its cursor is closed. ${again.value}`,
   left: `The cursor closed when you left the page. ${again.value}`,
+  restore: `The cursor closed, as a restore needs the level to itself. ${again.value}`,
   stopped: 'The console stopped, and closed the cursor.',
   failed: 'The rows above came before it failed: there may be more.',
 }))

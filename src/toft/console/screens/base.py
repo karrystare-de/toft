@@ -9,6 +9,7 @@ request does not wait for."""
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -17,7 +18,7 @@ from toft.cli.complete import LazyRunner, NameFinder
 from toft.console.cursors import Cursor, Cursors
 from toft.console.doctors import Doctors, Look, Tell
 from toft.console.leaving import Leaving
-from toft.console.levels import LevelSession, OpenSession
+from toft.console.levels import LevelSession, OpenSession, Worker
 from toft.console.sizes import Sizes
 from toft.console.starts import Started, Starts
 from toft.contracts import ExecutionResult, Issue
@@ -37,12 +38,14 @@ class Place:
 
     level: str
     open_reader: OpenSession
+    worker: Callable[[], Worker[LevelSession]]  # the level's own, once it has a session
     starts: Starts
     cursors: Cursors
     sizes: Sizes
     doctors: Doctors
     environment: str | None
     leaving: Leaving
+    held: Callable[[], AbstractContextManager[None]]  # nothing of the console's opens it meanwhile
     untidied: Issue | None = None  # why `docs.gc` failed here as the console started
 
 
@@ -175,13 +178,25 @@ class Action(Asked):
         return self._report(result)
 
     def start(
-        self, operation: str, params: Mapping[str, Any], once: str, *, personal: bool = False
+        self,
+        operation: str,
+        params: Mapping[str, Any],
+        once: str,
+        *,
+        personal: bool = False,
+        alone: bool = False,
     ) -> Started:
         """Start a recorded run and wait for nothing: `started` says how it went. The same
         `once` again starts nothing more. `personal`: at personal, as `do` has it; the run is
-        the level's."""
+        the level's. `alone`: it must have the level to itself
+        (`OperationInfo.needs_level_alone`), so nothing of the console's stays in its way."""
+        own = None
+        if alone:
+            own = self._place.worker()
+            self._place.sizes.give_way(self.level)
+        held = self._place.held if alone else nullcontext
         starts = self._place.starts
-        return starts.start(self._place.level, operation, params, once, personal=personal)
+        return starts.start(self.level, operation, params, once, own, held, personal=personal)
 
     def open(
         self,
@@ -222,6 +237,9 @@ class Route:
     A POST that `insists` is sent once, by a page that closes: when it fails and gives one of those
     names, the console does it again by itself (`Leaving`, by the path's `id`).
 
+    `meanwhile`: what it answers while a call has the level to itself, so that there is no session
+    to ask; None when there is one.
+
     A route `beside` asks only what the console itself holds for the level's pages (its cursors),
     so it waits for no call of the level's. One `apart` only reads, and may take long: a reader of
     its own answers it (`Levels.apart`), whatever the level's session does meanwhile."""
@@ -237,6 +255,7 @@ class Route:
     body: int = 0
     exact: bool = False
     insists: tuple[str, ...] = ()
+    meanwhile: Callable[[Place, Mapping[str, str]], Report | None] | None = None
 
     def match(self, parts: list[str]) -> dict[str, str] | None:
         """The values of the path's `{name}` parts, when `parts` is this route's path."""
