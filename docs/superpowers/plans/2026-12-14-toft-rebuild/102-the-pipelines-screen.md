@@ -6,7 +6,7 @@ run, the chosen revision's step diagram, each run step by step, and forms for Ru
 **Blocked by:** 46 The console, with Runs and jobs, 67 Mockups: lakes, queries, pipelines, tools, 85
 Pipeline: handlers, run plan and CLI
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What a pipeline is", "Running a pipeline: `pipeline.run`", "Personal, tenant and
 global", "Screens", "Console QoL"
