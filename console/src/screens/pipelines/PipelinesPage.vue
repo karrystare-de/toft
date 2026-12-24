@@ -1,0 +1,144 @@
+<script setup lang="ts">
+// Screen 22: a level's pipelines with how the last run of each went, what needs a look first, and
+// personal's read-only beside them.
+import { computed, shallowRef, useTemplateRef } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
+import { get, inLevel } from '../../api'
+import EmptyState from '../../components/EmptyState.vue'
+import KeyButton from '../../components/KeyButton.vue'
+import KeyHint from '../../components/KeyHint.vue'
+import LevelDot from '../../components/LevelDot.vue'
+import ShapeIcon from '../../components/ShapeIcon.vue'
+import StatusPill from '../../components/StatusPill.vue'
+import TypedCommand from '../../components/TypedCommand.vue'
+import { useFilters } from '../../filters'
+import { useKey } from '../../keys'
+import { labelOf, pageIn } from '../../levels'
+import { usePoll } from '../../poll'
+import { statusLabel } from '../../status'
+import { visible } from '../../text'
+import { startedAt, wholeMoment } from '../../time'
+import { useKept } from '../../visits'
+import { many, number } from '../lakes/words'
+import type { LastRun, Line, Listed } from './shapes'
+import { groupOf, inOrder, isRunning, NEVER, noteOf, tookOf, versionOf } from './words'
+
+const props = defineProps<{ level: string }>()
+const router = useRouter()
+const name = computed(() => visible(labelOf(props.level)))
+const found = shallowRef<Listed | null>(null)
+useKept('pipelines', found)
+const { failure } = usePoll<Listed>({
+  ask: (signal) => get(inLevel(props.level, 'pipelines'), {}, signal),
+  got: (answer) => { found.value = answer },
+  every: () => (lines.value.some(({ last }) => last && isRunning(last)) ? 3000 : 15_000),
+})
+const lines = computed(() => inOrder(found.value?.pipelines ?? []))
+const theirs = (line: Line) => line.name.startsWith('personal:')
+const own = computed(() => lines.value.filter((line) => !theirs(line)))
+const says = computed(() => {
+  if (!found.value) return `The pipelines of ${name.value}.`
+  const others = lines.value.length - own.value.length
+  return `${many(own.value.length, 'pipeline')} in ${name.value}${others ? `, and ${number(others)} of Personal’s, read-only here` : ''}.`
+})
+
+const { filters, filtered, pick, clear, typing } = useFilters(['show'], ['text'])
+const text = typing('text')
+const textBox = useTemplateRef('textBox')
+useKey(() => 'Alt+Q', () => textBox.value?.focus())
+const SHOWS = [['', 'All'], ['failed', 'Failed'], ['running', 'Running'], ['success', 'Succeeded'], ['stopped', 'Stopped'], [NEVER, 'Never run']] as const
+const count = (group: string) => (group ? lines.value.filter((line) => groupOf(line) === group).length : lines.value.length)
+/** What a stop is counted as shows once there is one: most levels have none. */
+const shows = computed(() => SHOWS.filter(([group]) => group !== 'stopped' || count(group) || filters.value.show === group))
+const word = computed(() => filters.value.text.toLowerCase())
+const has = (names: readonly string[]) => names.some((one) => one.toLowerCase().includes(word.value))
+const rows = computed(() => lines.value.filter((line) =>
+  (!filters.value.show || groupOf(line) === filters.value.show) && (!word.value || has([line.name, line.description ?? '', ...line.reads, ...line.writes]))))
+/** The tables and queries it reads that a word was found in, when nothing else that shows has it. */
+const readsIt = (line: Line) => (word.value && !has([line.name, line.description ?? '', ...line.writes]) ? line.reads.filter((one) => has([one])) : [])
+
+/** The first of the level's own that failed: what is wrong stands above the list. */
+const bad = computed(() => (filtered.value ? undefined : own.value.find(({ last }) => last?.status === 'failed')))
+const at = (line: Line) => pageIn(props.level, 'pipelines', line.name)
+const when = (last: LastRun) => [startedAt(last.started_at), isRunning(last) ? 'now' : tookOf(last)].filter(Boolean).join(' · ')
+const before = (line: Line) => [...line.before].reverse()
+const barsSaid = (line: Line) => before(line).map(({ started_at: moment, status }) => `${startedAt(moment)} ${statusLabel(status)}`).join(', ')
+</script>
+
+<template>
+  <section class="page">
+    <div>
+      <h1>Pipelines</h1>
+      <div class="muted">{{ says }}</div>
+    </div>
+    <EmptyState v-if="found && !own.length" :title="`No pipelines in ${name} yet`">
+      <span>A pipeline reads a source, reshapes its rows and writes them to a lake table, as one run you can repeat. Write one in a notebook, look at it with a dry run, then keep it:</span>
+      <pre class="told-how">p.run(dry_run=True)   # reads the first rows of each source, writes nothing
+p.save()              # revision 1, listed here</pre>
+      <KeyButton keys="Alt+N" look="main" @press="router.push(pageIn(level, 'notebooks'))">Open Notebooks</KeyButton>
+    </EmptyState>
+    <template v-if="lines.length">
+      <section v-if="bad?.last" class="card run-told is-failed" aria-label="What needs a look">
+        <div class="row">
+          <div class="stack grow">
+            <span><b><span class="mono">{{ visible(bad.name) }}</span> failed <span :title="wholeMoment(bad.last.started_at)">{{ startedAt(bad.last.started_at) }}</span></b><template v-if="bad.last.failed"> in step <span class="mono">{{ visible(bad.last.failed) }}</span></template></span>
+            <span v-if="bad.last.error">{{ visible(bad.last.error.message) }}</span>
+            <b v-if="bad.last.writes.length">Already written: {{ visible(bad.last.writes.map(versionOf).join(', ')) }}</b>
+          </div>
+          <KeyButton keys="Alt+O" look="main" @press="router.push(at(bad))">See what happened</KeyButton>
+        </div>
+      </section>
+      <div class="row">
+        <label class="field grow">
+          <ShapeIcon shape="search" />
+          <input ref="textBox" v-model="text" type="search" aria-label="Filter pipelines" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Filter by name, table or query">
+          <KeyHint keys="Alt+Q" />
+        </label>
+        <div class="row tight" role="group" aria-label="Last run">
+          <KeyButton v-for="[group, label] in shows" :key="group" alike look="chip" :current="filters.show === group" @press="pick({ show: group })">{{ label }}<span class="count">{{ number(count(group)) }}</span></KeyButton>
+        </div>
+        <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear</KeyButton>
+      </div>
+      <div v-if="rows.length" class="scroll">
+        <table class="pipelines" aria-label="Pipelines">
+          <thead><tr><th scope="col">Pipeline</th><th scope="col">Last run</th><th scope="col">Runs before it</th><th scope="col">Writes</th></tr></thead>
+          <tbody>
+            <tr v-for="line in rows" :key="line.id">
+              <td>
+                <div class="named">
+                  <LevelDot :personal="theirs(line) || level === 'personal'" :read-only="theirs(line)" />
+                  <RouterLink class="mono strong" :to="at(line)">{{ visible(line.name) }}</RouterLink>
+                  <span class="muted small">rev {{ line.rev }}</span>
+                </div>
+                <div v-if="line.description" class="muted small clamped">{{ visible(line.description) }}</div>
+                <div v-if="readsIt(line).length" class="muted small clamped">reads {{ visible(readsIt(line).join(', ')) }}</div>
+              </td>
+              <td>
+                <template v-if="line.last">
+                  <StatusPill :status="line.last.status" />
+                  <span class="after small" :title="wholeMoment(line.last.started_at)">{{ when(line.last) }}</span>
+                </template>
+                <span v-else class="pill is-quiet">never run</span>
+                <div v-if="noteOf(line).text" class="small" :class="`says-${noteOf(line).look}`">{{ visible(noteOf(line).text) }}</div>
+              </td>
+              <td>
+                <span v-if="line.before.length" class="bars" role="img" :aria-label="barsSaid(line)">
+                  <span v-for="one in before(line)" :key="one.run_id" class="bar" :class="`ran-${one.status}`" :title="`${startedAt(one.started_at)}: ${visible(statusLabel(one.status))}`" />
+                </span>
+                <span v-else class="muted small">none</span>
+              </td>
+              <td>
+                <div v-for="table in line.writes" :key="table"><RouterLink class="mono" :to="pageIn(level, 'lakes', table)">{{ visible(table) }}</RouterLink></div>
+                <span v-if="!line.writes.length" class="muted">–</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <EmptyState v-else title="No pipelines match these filters"><span>Clear them to see all {{ number(lines.length) }}.</span></EmptyState>
+      <p v-if="found?.more" class="small"><b>{{ many(found.more, 'more pipeline') }} are not on this page:</b> <TypedCommand :command="`--tenant ${level} pipeline list`" /> lists them all.</p>
+      <p v-if="own.length" class="muted small">A pipeline is written in a notebook and kept with <code>p.save()</code>. toft never starts one by itself: a run starts here, in a notebook, or from the command line. Reading this page records no run.</p>
+    </template>
+    <p v-else-if="!found && !failure" class="muted">Asking for the pipelines of {{ name }}…</p>
+  </section>
+</template>

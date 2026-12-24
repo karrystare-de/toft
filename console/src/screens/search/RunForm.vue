@@ -48,6 +48,10 @@ const props = defineProps<{
   fixed?: boolean
   /** What its button says, for `Run`. */
   act?: string
+  /** For a page whose fields are not the operation's params: what is typed as the call takes it, and
+   * what of it is wrong before anything is sent. */
+  sends?: (typed: Record<string, unknown>) => Record<string, unknown>
+  checks?: (typed: Record<string, unknown>) => Problem[]
 }>()
 /** `went`: history has the run of a call, or the call ended. */
 const emit = defineEmits<{ started: [id: string]; cancel: []; went: [] }>()
@@ -90,7 +94,8 @@ function startOver(): void {
   box.value?.querySelector<HTMLElement>('input, select, textarea')?.focus() // its button is gone
 }
 const again = ref<Record<string, string>>({})
-const params = () => ({ ...(made.value ? changes(made.value, values.value) : given(fields.value, values.value)), ...props.sent })
+const typedNow = () => (made.value ? changes(made.value, values.value) : given(fields.value, values.value))
+const params = () => ({ ...(props.sends?.(typedNow()) ?? typedNow()), ...props.sent })
 /** What the names of a field may depend on: they are asked for by an address, so nothing that is
  * hidden or not kept. */
 const open = () => given(fields.value.filter((field) => !field.secret && !droppedOf(field)), values.value)
@@ -164,6 +169,8 @@ async function run(dry = false): Promise<void> {
   if (twice.length) {
     return show(twice.map(({ name }) => ({ field: name, message: 'the two are not the same', hint: 'Type it again, twice.' })))
   }
+  const wrong = props.checks?.(typedNow()) ?? []
+  if (wrong.length) return show(wrong)
   await begin({ ...params(), ...(dry ? { [DRY_RUN]: true } : {}) })
 }
 async function begin(what: Record<string, unknown>, confirmed?: string[]): Promise<void> {

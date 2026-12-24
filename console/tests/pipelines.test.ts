@@ -1,0 +1,483 @@
+// Screen 22, Pipelines: a level's pipelines with how their last runs went, and the page of one.
+import { EditorView } from '@codemirror/view'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { notice } from '../src/notices'
+import type { Answer, Line, Listed, Pipeline, Run, Runs } from '../src/screens/pipelines/shapes'
+import { REAL } from './answers'
+import { addressesSeen, type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
+
+afterEach(close)
+const said = REAL.pipelines
+const AT = '/api/levels/acme'
+const { by_region: REGIONS, nightly: NIGHTLY, new_one: NEW, spoilt: SPOILT, 'personal:year': YEAR } = said.one
+const pathOf = (name: string, ...more: string[]) => [`${AT}/pipelines/pipeline/${encodeURIComponent(name)}`, ...more].join('/')
+const addressOf = (name: string, query = '') => `/l/acme/pipelines/${encodeURIComponent(name)}${query}`
+const runsOf = (name: string): Runs => said.runs[name as keyof typeof said.runs]
+const pageOf = (page: Pipeline, more: Answers = {}): Answers => ({
+  [pathOf(page.name)]: ({ query }: Asked) => (query.rev === '1' && page.name === 'by_region' ? said.earlier : page),
+  [pathOf(page.name, 'runs')]: runsOf(page.name), [pathOf(page.name, 'diff')]: said.diff, [pathOf(page.name, 'sql')]: said.sql, ...more,
+})
+const show = (page: Pipeline, more: Answers = {}, query = '') => open(addressOf(page.name, query), pageOf(page, more))
+/** What an element says, but for the key that each button shows with the focus; TIME for the moment of every run. */
+const textOf = (element: Element | undefined | null) => {
+  const copy = element?.cloneNode(true) as Element | undefined
+  for (const key of copy?.querySelectorAll('.focused, .keys') ?? []) key.remove()
+  for (const cell of copy?.querySelectorAll('td, th, dt, dd, div, p, li, .pill, code, h2, h3, button, .strong') ?? []) cell.append(' ')
+  return (copy?.textContent ?? '').replace(/\d\d:00:00/g, 'TIME').replace(/\s+/g, ' ').trim()
+}
+const editorOf = async (page: ShownPage) => {
+  const found = () => EditorView.findFromDOM(page.all('.sql').at(-1)?.shadowRoot?.querySelector('.cm-content') as HTMLElement)
+  await vi.waitFor(async () => { await settled(); if (!found()) throw new Error(`no editor: ${page.text}`) }, { timeout: 5000 })
+  return found() as EditorView
+}
+const cellsOf = (page: ShownPage, grid: string) => page.all(`[role=grid][aria-label="${grid}"] .grid-row`).map((row) => [...row.querySelectorAll('[role=gridcell]')].map((cell) => cell.textContent?.trim()))
+const tipOf = (button: HTMLElement) => button.querySelector('.tip')?.textContent?.trim()
+const rowsOf = (page: ShownPage, table: string) => page.all(`table[aria-label="${table}"] tbody tr`).map(textOf)
+const stepsOf = (page: ShownPage) => page.all('.step').map((step) => `${step.className.match(/is-(\w+)/)?.[1]}: ${step.getAttribute('aria-label')}`)
+const toldOf = (page: ShownPage) => textOf(page.all('.run-told')[0])
+const cardOf = (page: ShownPage) => textOf(page.all('.step-card')[0])
+const lastOf = (page: ShownPage, path: string) => page.of(path).at(-1)?.query
+const idOf = (name: string, at = 0) => runsOf(name).runs[at]?.run_id ?? ''
+const starts = (page: ShownPage) => page.of('/commands/pipeline.run/start', 'POST').map(({ body }) => (body as { params: object }).params)
+const archived = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
+
+// -- the list ------------------------------------------------------------------------------------
+
+describe('the list', () => {
+  const LIST: Answers = { [`${AT}/pipelines`]: said.list }
+  const listOf = (...pipelines: Line[]): Answers => ({ [`${AT}/pipelines`]: { pipelines, more: 0 } satisfies Listed })
+  const lineOf = (name: string, more: Partial<Line> = {}): Line => ({ ...said.list.pipelines.find((line) => line.name === name) as Line, ...more })
+
+  it('has each pipeline with its latest revision, its last run and what it writes, what failed first and personal’s last', async () => {
+    const page = await open('/l/acme/pipelines', LIST)
+    expect(page.text).toContain('4 pipelines in acme, and 1 of Personal’s, read-only here.')
+    const rows = rowsOf(page, 'Pipelines')
+    expect(rows.map((row) => /(personal:)?(nightly|\w+_\w+|spoilt|year) rev \d/.exec(row)?.[0])).toEqual(['nightly rev 1', 'by_region rev 2', 'new_one rev 1', 'spoilt rev 1', 'personal:year rev 1'])
+    expect(rows[0]).toMatch(/failed\s*TIME · 7\.0 s\s*in step sane: 1 rule broken/)
+    expect(rows[1]).toMatch(/The web shop's <b>orders<\/b>, by region\. succeeded.*1 warning in step sane.*sales\.by_region/)
+    expect(rows[2]).toContain('never run')
+    expect(rows.join(' ')).not.toMatch(/\bnull\b|undefined|NaN/)
+    expect(page.link('sales.by_region').getAttribute('href')).toBe('/l/acme/lakes/sales.by_region')
+    expect(page.link('personal:year').getAttribute('href')).toBe('/l/acme/pipelines/personal%3Ayear')
+    expect(page.all('.bar')).toHaveLength(1)
+    expect(page.asked.every(({ method }) => method === 'GET')).toBe(true) // looking starts nothing
+  })
+  it('says first which of the level’s own failed, where, and what it had written, and opens it by a key', async () => {
+    const page = await open('/l/acme/pipelines', { ...LIST, ...pageOf(NIGHTLY) })
+    expect(toldOf(page)).toMatch(/^nightly failed TIME in step sane ?step `sane` \(check\): 1 rule failed: rule 1 \(not_null\): 1 violation ?Already written: sales\.copy version 0/)
+    await page.press('Alt+O')
+    expect(location.pathname).toBe('/l/acme/pipelines/nightly')
+    close()
+    const bad = lineOf('nightly')
+    const theirs = await open('/l/acme/pipelines', listOf(lineOf('new_one'), { ...bad, name: 'personal:x' }))
+    expect(theirs.all('.run-told')).toEqual([]) // that is for Personal to mend
+  })
+  it('is filtered by a word of its name, its text or a table, and by how the last run went', async () => {
+    const page = await open('/l/acme/pipelines', LIST)
+    const names = () => rowsOf(page, 'Pipelines').map((row) => row.split(' ')[0])
+    await page.press('Alt+Q')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Filter pipelines')
+    await page.type('Filter pipelines', 'SHOP')
+    expect(names()).toEqual(['by_region'])
+    await page.type('Filter pipelines', 'sales.copy')
+    expect(names()).toEqual(['nightly'])
+    await page.type('Filter pipelines', 'diary.days')
+    expect(rowsOf(page, 'Pipelines')[0]).toContain('reads personal:diary.days')
+    expect(page.all('.run-told')).toEqual([]) // the reader looks for another thing
+    await page.press('Alt+X')
+    expect(names()).toHaveLength(5)
+    await page.click(page.the('button.chip', 'Never run'))
+    expect(names()).toEqual(['new_one', 'spoilt'])
+    expect(location.search).toBe('?show=never')
+    await page.click(page.the('button.chip', 'Running'))
+    expect(page.text).toContain('No pipelines match these filters')
+  })
+  it('asks again soon while a run goes on, and shows how it goes', async () => {
+    const last = lineOf('by_region').last
+    const going = lineOf('by_region', { last: last && { ...last, status: 'running', finished_at: null, done: 2, warned: [], writes: [] } })
+    const page = await open('/l/acme/pipelines', listOf(going))
+    expect(rowsOf(page, 'Pipelines')[0]).toMatch(/running.*TIME · now/)
+    page.answers[`${AT}/pipelines`] = said.list
+    await later(3100)
+    expect(rowsOf(page, 'Pipelines')).toHaveLength(5)
+  })
+  it('without any, says what one is and how to write it, and goes to Notebooks', async () => {
+    const page = await open('/l/acme/pipelines', listOf(lineOf('personal:year')))
+    expect(page.text).toContain('No pipelines in acme yet')
+    expect(page.text).toContain('p.run(dry_run=True)')
+    expect(rowsOf(page, 'Pipelines')).toHaveLength(1) // personal's stay
+    await page.press('Alt+N')
+    expect(location.pathname).toBe('/l/acme/notebooks')
+  })
+  it('of very many, says how many are left out and what lists them all', async () => {
+    const page = await open('/l/acme/pipelines', { [`${AT}/pipelines`]: { ...said.list, more: 1200 } })
+    expect(page.text).toContain('1,200 more pipelines are not on this page')
+    expect(page.text).toContain('toft --tenant acme pipeline list')
+  })
+  it('is counted in each level on the Global page', async () => {
+    const page = await open('/global/pipelines', Object.fromEntries(['personal', 'acme', 'borealis'].map((level) => [`/api/levels/${level}/pipelines/count`, said.count])))
+    expect(page.text).toContain('4 pipelines')
+    expect(page.text).toContain('1 failed')
+  })
+})
+
+// -- the steps -----------------------------------------------------------------------------------
+
+describe('the page of a pipeline', () => {
+  it('draws the steps as the last real run left them, a dry one being known only by how it ended', async () => {
+    const page = await show(REGIONS)
+    expect(page.the('h1', '').textContent).toBe('by_region')
+    expect(stepsOf(page)).toEqual([
+      'done: orders, lake, 3 rows, 1.5 s', 'done: big, filter, 3 rows, 1.5 s', 'warned: sane, check, 3 rows, 1 warning', 'done: regions, sql, 2 rows, 1.5 s', 'done: store, write, 2 rows, 1.5 s',
+    ])
+    expect(toldOf(page)).toContain('succeeded Every step ended well. Started TIME, took 7.0 s. Wrote sales.by_region version 0.')
+    expect(toldOf(page)).toContain('CHECK_WARNING') // which the run index has of its steps
+    expect(rowsOf(page, 'Every step')).toEqual(['orders lake 3 1.5 s', 'big filter 3 1.5 s', 'sane check 3 1.5 s 1 rule broken, only a warning', 'regions sql 2 1.5 s', 'store write 2 1.5 s sales.by_region version 0'])
+    expect(page.all('.step-line').length).toBe(4)
+    expect(document.title).toContain('by_region')
+    expect(page.text).not.toMatch(/\bnull\b|undefined|NaN/)
+    expect(page.asked.every(({ method }) => method === 'GET')).toBe(true)
+  })
+  it('opens the step that failed, with its error, its rules and how often each was broken', async () => {
+    const page = await show(NIGHTLY)
+    expect(stepsOf(page)).toEqual(['done: orders, lake, 3 rows, 1.5 s', 'done: copy, write, 3 rows, 1.5 s', 'failed: sane, check, failed, 1.5 s', 'skipped: done, write, did not run'])
+    expect(toldOf(page)).toContain('failed Step sane failed. Started TIME, took 7.0 s. Already written, and kept: sales.copy version 0.')
+    expect(toldOf(page)).toContain('How to fix')
+    expect(cardOf(page)).toContain('sane check failed')
+    expect(cardOf(page)).toMatch(/CHECK_FAILED ?step `sane` \(check\): 1 rule failed: rule 1 \(not_null\): 1 violation/)
+    expect(rowsOf(page, 'Findings')).toEqual(['1 not_null error 1', '2 not_null warn 1'])
+    expect(page.all('.step[aria-current=true]').map((step) => step.title)).toEqual(['sane'])
+    // every step instead, which stays so on a reload
+    await page.press('Alt+S')
+    expect(rowsOf(page, 'Every step')).toHaveLength(4)
+    expect(location.search).toBe('?step=-')
+  })
+  it('shows a step’s facts, its links and its SQL, and goes to what it takes', async () => {
+    const page = await show(REGIONS, {}, '?step=regions')
+    expect(cardOf(page)).toContain('Rows 2')
+    expect(lastOf(page, '/sql')).toEqual({ rev: '2', step: 'regions', sha256: REGIONS.steps.find(({ id }) => id === 'regions')?.sql_sha256 })
+    const editor = await editorOf(page)
+    expect(editor.state.doc.toString()).toBe(said.sql.sql)
+    expect(editor.state.readOnly).toBe(true)
+    await page.click(page.the('.step-card dd button', 'sane'))
+    expect(location.search).toBe('?step=sane')
+    await page.click(page.the('.step', 'store'))
+    expect(page.the('.step-card dd a', 'sales.by_region version 0').getAttribute('href')).toBe('/l/acme/lakes/sales.by_region')
+    expect(cardOf(page)).toContain('mode overwrite')
+    expect(cardOf(page)).not.toContain('table') // the link beside it names the table
+    await page.click(page.the('.step', 'store')) // again: every step
+    expect(rowsOf(page, 'Every step')).toHaveLength(5)
+  })
+  it('is all in the diagram by the arrows, which is one stop of the Tab key', async () => {
+    const page = await show(NIGHTLY, {}, '?step=-')
+    const on = () => (document.activeElement as HTMLElement).title
+    const stops = () => page.all('.step').filter((step) => step.tabIndex === 0).map((step) => step.title)
+    expect(stops()).toEqual(['orders'])
+    page.all('.step')[0]?.focus()
+    await page.press('ArrowDown')
+    expect(on()).toBe('copy')
+    await page.press('ArrowRight')
+    expect(on()).toBe('sane')
+    await page.press('ArrowRight')
+    expect(on()).toBe('sane')
+    await page.press('ArrowDown')
+    expect(on()).toBe('done')
+    expect(stops()).toEqual(['done'])
+    await page.press('ArrowUp')
+    await page.press('ArrowLeft')
+    expect(on()).toBe('copy')
+    await page.press('End')
+    expect(on()).toBe('done')
+    await page.press('Home')
+    expect(on()).toBe('orders')
+  })
+  it('of an earlier run draws the revision that it ran, and says so', async () => {
+    const page = await show(REGIONS)
+    await page.click(page.all('.chip')[2] as HTMLElement)
+    expect(lastOf(page, 'pipeline/by_region')).toEqual({ rev: '1' })
+    expect(stepsOf(page)).toEqual(['done: orders, lake, 3 rows, 1.5 s', 'done: big, filter, 3 rows, 1.5 s', 'done: store, write, 3 rows, 1.5 s'])
+    expect(page.text).toContain('This is rev 1; rev 2 is the latest, and what Run runs.')
+    expect(location.search).toBe(`?run=${idOf('by_region', 2)}`)
+    await page.click(page.link('Draw rev 2'))
+    expect(stepsOf(page)).toHaveLength(5)
+  })
+  it('never draws a run on another revision while the right one is on its way', async () => {
+    let answer: (page: Pipeline) => void = () => undefined
+    const page = await show(REGIONS, { [pathOf('by_region')]: ({ query }: Asked) => (query.rev === '1' ? new Promise((ok) => { answer = ok }) : REGIONS) })
+    await page.click(page.all('.chip')[2] as HTMLElement)
+    expect(page.all('.step')).toEqual([])
+    expect(page.text).toContain('Asking for rev 1…')
+    answer(said.earlier)
+    await settled()
+    expect(stepsOf(page)).toHaveLength(3)
+  })
+  it('of a dry run from history says how it went, and that history has neither its steps nor its rows', async () => {
+    const id = idOf('nightly')
+    const history = { ...REAL.run.failed, run_id: id, result: { ...REAL.run.failed.result, report: { rev: 1, failed: 'sane', dry_run: true }, errors: said.dry.failed.errors, warnings: [] } }
+    const page = await show(NIGHTLY, { [`${AT}/runs/${id}`]: history }, `?run=${id}`)
+    expect(toldOf(page)).toContain('Step sane failed. Dry run of TIME')
+    expect(toldOf(page)).toContain('1 rule failed')
+    expect(stepsOf(page)[2]).toBe('failed: sane, check, failed')
+    expect(page.of(`/runs/${id}`)).toHaveLength(1)
+  })
+  it('that never ran draws what its document says, and how to begin', async () => {
+    const page = await show(NEW)
+    expect(toldOf(page)).toContain('It has never run in acme. Start with a dry run')
+    expect(stepsOf(page)).toEqual(['waiting: orders, lake, sales.orders', 'waiting: store, write, sales.new'])
+    expect(rowsOf(page, 'Every step')[1]).toContain('table: sales.new')
+  })
+  it('that this toft can’t run says why, and runs nothing', async () => {
+    const page = await show(SPOILT)
+    expect(page.text).toContain('step `store`: `teleport` is no op')
+    expect(tipOf(page.button('Dry run'))).toBe('Its document can’t be run by this toft')
+    await page.press('Alt+R')
+    expect(page.all('dialog')).toEqual([])
+  })
+  it('follows a run that goes on, step by step, with its log', async () => {
+    const [, done] = runsOf('by_region').runs as [Run, Run]
+    const going: Run = { ...done, status: 'running', finished_at: null, writes: [], steps: (done.steps ?? []).slice(0, 2) }
+    const page = await show(REGIONS, { [pathOf('by_region', 'runs')]: { runs: [going], more: false }, [`${AT}/runs/${going.run_id}/log`]: { log: 'step 2 of 5\n', start: 0, end: 12, size: 12, live: true } })
+    expect(toldOf(page)).toMatch(/running Running since TIME\. Step 3 of 5: sane\./)
+    expect(stepsOf(page).slice(1, 4)).toEqual(['done: big, filter, 3 rows, 1.5 s', 'running: sane, check, running', 'waiting: regions, sql'])
+    expect(page.text).toContain('step 2 of 5')
+    page.answers[pathOf('by_region', 'runs')] = runsOf('by_region')
+    await later(1500)
+    expect(toldOf(page)).toContain('Every step ended well.')
+  })
+  it('looks further back for the run that its address names, once, and says when it has none', async () => {
+    const id = idOf('by_region', 2)
+    const page = await show(REGIONS, { [pathOf('by_region', 'runs')]: ({ query }: Asked) => (query.limit === '20' ? { runs: runsOf('by_region').runs.slice(0, 1), more: true } : runsOf('by_region')) }, `?run=${id}`)
+    await settled()
+    expect(page.of('/runs').filter(({ path }) => path.includes('pipeline/')).map(({ query }) => query.limit)).toEqual(['20', '1000'])
+    expect(stepsOf(page)).toHaveLength(3)
+    close()
+    const lost = await show(REGIONS, {}, '?run=01KXXXXXXXXXXXXXXXXXXXXXXX')
+    expect(lost.text).toContain('This run is not among those of the pipeline')
+    expect(lost.link('Open the run').getAttribute('href')).toBe('/l/acme/runs/01KXXXXXXXXXXXXXXXXXXXXXXX')
+  })
+  it('that is gone says so and leads back, and one whose revision is not there shows the latest', async () => {
+    const page = await open(addressOf('by_regio'), { [pathOf('by_regio')]: refused(404, 'PIPELINE_NOT_FOUND', said.gone.error.message, said.gone.error.hint ?? ''), [pathOf('by_regio', 'runs')]: refused(404, 'PIPELINE_NOT_FOUND', 'x', 'y') })
+    expect(page.text).toContain('This pipeline is not here any more')
+    expect(page.text).toContain('Did you mean `by_region`?')
+    close()
+    const no = await show(REGIONS, { [pathOf('by_region')]: refused(404, 'REVISION_NOT_FOUND', 'there is no revision 9', 'It has 1 to 2.') }, '?rev=9')
+    expect(no.text).toContain('there is no revision 9')
+    expect(no.link('Show its latest revision').getAttribute('href')).toBe('/l/acme/pipelines/by_region')
+  })
+  it('of Personal’s is read-only in a tenant: it runs and is changed there', async () => {
+    const page = await show(YEAR)
+    expect(page.the('h1', '').textContent).toBe('personal:year')
+    expect(page.text).toContain('Personal · read-only in acme.')
+    expect(tipOf(page.button('Dry run'))).toBe('Personal’s runs in Personal: open it there')
+    expect(tipOf(page.button('Use here'))).toContain('Not built yet')
+    await page.press('Alt+R')
+    expect(page.all('dialog')).toEqual([])
+    expect(page.link('Open in Personal').getAttribute('href')).toBe('/l/personal/pipelines/year')
+    expect(toldOf(page)).toContain('personal:diary.year version 0')
+    const copied = vi.fn(() => Promise.resolve())
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } })
+    await page.press('Alt+C')
+    expect(copied).toHaveBeenCalledWith('p = toft.pipeline.load("personal:year")\np.name = "year"\np.save()')
+    await page.press('Alt+O') // its run is in Personal's history
+    expect(location.pathname).toBe(`/l/personal/runs/${idOf('personal:year')}`)
+  })
+  it('of an archived tenant runs nothing', async () => {
+    const page = await show(REGIONS, { '/api/start': archived })
+    expect(tipOf(page.button('Dry run'))).toContain('archived')
+  })
+})
+
+// -- its runs and its revisions ------------------------------------------------------------------
+
+describe('the runs and the revisions', () => {
+  it('lists every run, dry ones too, with who started it, its result and the way to its steps and its page', async () => {
+    const page = await show(REGIONS, {}, '?tab=runs')
+    const rows = rowsOf(page, 'Runs')
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toMatch(/^succeeded\s*dry run\s*TIME.*from a script.*nothing written/)
+    expect(rows[1]).toMatch(/rev 2 wrote sales\.by_region version 0/)
+    expect(page.link(idOf('by_region', 1)).getAttribute('href')).toBe(`/l/acme/runs/${idOf('by_region', 1)}`)
+    await page.click(page.all('table .button.head')[2] as HTMLElement)
+    expect(location.search).toBe(`?run=${idOf('by_region', 2)}`)
+    expect(stepsOf(page)).toHaveLength(3)
+  })
+  it('asks for older runs by a key, and shows what failed in one', async () => {
+    const page = await show(NIGHTLY, { [pathOf('nightly', 'runs')]: { ...runsOf('nightly'), more: true } }, '?tab=runs')
+    expect(textOf(page.link('Runs 2+'))).toBe('Runs 2+')
+    expect(rowsOf(page, 'Runs')[1]).toContain('failed in sane; wrote sales.copy version 0')
+    await page.press('Alt+L')
+    expect(lastOf(page, 'nightly/runs')).toEqual({ limit: '70' })
+    close()
+    expect((await show(NEW, {}, '?tab=runs')).text).toContain('It has never run in acme')
+  })
+  it('says what changed between two revisions, step by step, and draws either', async () => {
+    const page = await show(REGIONS, {}, '?tab=revisions')
+    expect(lastOf(page, '/diff')).toEqual({ a: '1', b: '2' })
+    const boxes = page.all('.change').map(textOf)
+    expect(boxes).toHaveLength(6)
+    expect(boxes[2]).toBe('store args.table −beforesales.big +aftersales.by_region')
+    expect(boxes[4]).toContain('sane a new step')
+    expect(boxes[0]).toBe('vars.since +afternull')
+    await page.fill('From', '2')
+    expect(page.text).toContain('Pick two different revisions to compare them.')
+    expect(location.search).toBe('?tab=revisions&from=2')
+    await page.click(page.link('Draw rev 1'))
+    expect(location.search).toBe('?rev=1')
+    expect(toldOf(page)).toContain('Started TIME') // the last run of that revision
+    expect(stepsOf(page)).toHaveLength(3)
+  })
+  it('has the older revisions behind a key', async () => {
+    const [first] = REGIONS.revisions
+    const page = await show({ ...REGIONS, count: 30, revisions: Array.from({ length: 30 }, (_, at) => ({ ...first as Pipeline['revisions'][0], rev: 30 - at })) }, {}, '?tab=revisions')
+    const rows = () => page.all('section[aria-label=Revisions] tbody tr').length
+    expect(rows()).toBe(20)
+    expect(page.text).toContain('10 older revisions')
+    await page.press('Alt+L')
+    expect(rows()).toBe(30)
+  })
+})
+
+// -- running it ----------------------------------------------------------------------------------
+
+describe('running it', () => {
+  const START_AT = `POST ${AT}/commands/pipeline.run/start`
+  const begun = { problems: [], asks: [], started: 'S1' }
+  const going: Answer = { ...said.dry.well, ended: false, run_id: null, status: undefined, errors: [], warnings: [], steps: [], writes: [], samples: {}, verdicts: [] }
+  const ANSWER = `${AT}/pipelines/answer/S1`
+  const running = (more: Answers = {}): Answers => ({ [START_AT]: begun, [ANSWER]: going, [`POST ${AT}/started/S1/left`]: {}, ...more })
+  const fieldsOf = (page: ShownPage) => page.all('dialog .param b').map((b) => b.textContent)
+
+  it('asks for its variables, says what it writes, and sends the pipeline and revision that was shown', async () => {
+    const page = await show(REGIONS, running({ [ANSWER]: { ...going, run_id: 'NEW' } }))
+    await page.press('Alt+R')
+    expect(page.the('dialog', 'Run by_region').textContent).toContain('Rev 2. Writes sales.by_region.')
+    expect(page.text).toContain('Values are used and never recorded')
+    expect(fieldsOf(page)).toEqual(['low', 'since'])
+    await page.press('Ctrl+Enter')
+    expect(starts(page)).toEqual([]) // `since` has no value in the document
+    expect(page.text).toContain('it has no value')
+    await page.fill('since', '2026-12-01')
+    await page.press('Ctrl+Enter')
+    expect(starts(page)).toEqual([{ name: 'by_region', id: REGIONS.id, rev: 2, vars: ['since=2026-12-01'] }])
+    expect(page.all('dialog')).toEqual([])
+    expect(notice.value?.text).toContain('Started a run of by_region.')
+    expect(location.search).toBe('?run=NEW')
+    expect(toldOf(page)).toContain('running')
+    await page.press('Alt+O')
+    expect(location.pathname).toBe('/l/acme/runs/NEW')
+  })
+  it('sends a text variable as text, a number as one, and an empty text as that', async () => {
+    const [low, since] = REGIONS.variables
+    const text = { ...low, name: 'region', value: '7', is_text: true, required: false } as Pipeline['variables'][0]
+    const page = await show({ ...REGIONS, variables: [low, since, text, { ...text, name: 'note' }] as Pipeline['variables'] }, running())
+    await page.press('Alt+R')
+    await page.fill('low', 'ten')
+    await page.fill('since', 'null')
+    await page.fill('region', '12')
+    await page.fill('note', "''")
+    await page.press('Ctrl+Enter')
+    expect(page.text).toContain('it is a number in the document')
+    await page.fill('low', '-1.5')
+    await page.press('Ctrl+Enter')
+    expect(starts(page)).toEqual([expect.objectContaining({ vars: ['low=-1.5', 'since=null', 'region="12"', 'note=""'] })])
+  })
+  it('keeps what was typed for the next time, in the page alone, and never in an address', async () => {
+    const page = await show(REGIONS, running())
+    const seen = addressesSeen()
+    await page.press('Alt+R')
+    await page.fill('since', 'zq-marker')
+    await page.press('Escape')
+    expect(page.all('dialog')).toEqual([])
+    await page.press('Alt+I')
+    expect(page.all<HTMLInputElement>('dialog input').map(({ value }) => value)).toEqual(['', 'zq-marker', ''])
+    await page.press('Ctrl+Enter')
+    expect(starts(page)).toHaveLength(1)
+    expect(seen()).not.toContain('zq-marker')
+    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain('zq-marker')
+  })
+  it('dry runs it on some rows: the rows show here, and the console is told to forget them', async () => {
+    const page = await show(NIGHTLY, running())
+    await page.press('Alt+I')
+    expect(fieldsOf(page)).toEqual(['rows'])
+    await page.fill('rows', '500')
+    await page.press('Ctrl+Enter')
+    expect(starts(page)).toEqual([{ name: 'nightly', id: NIGHTLY.id, rev: 1, dry_run: true, rows: '500' }])
+    expect(toldOf(page)).toContain('running')
+    expect(page.of('/started/S1/left', 'POST')).toEqual([])
+    page.answers[ANSWER] = said.dry.failed
+    await later(800)
+    expect(page.of('/started/S1/left', 'POST')).toHaveLength(1)
+    expect(toldOf(page)).toContain('Step sane failed. Dry run of')
+    expect(stepsOf(page)).toEqual(['done: orders, lake, 3 rows, 1.5 s', 'done: copy, write, 3 rows, 1.5 s', 'failed: sane, check, failed, 1.5 s', 'done: done, write, 3 rows, 1.5 s'])
+    expect(cardOf(page)).toContain('Rows that break rule 1')
+    expect(cellsOf(page, 'Rows that break rule 1')).toEqual([['2', 'null', 's']])
+    expect(page.text).toContain('run history keeps none')
+    expect(toldOf(page)).not.toContain('Run history keeps no rows')
+    await page.click(page.the('.step', 'copy'))
+    expect(cardOf(page)).toContain('nothing: a dry run writes nothing')
+    expect(cardOf(page)).toContain('The first 3 rows after it')
+    expect(cardOf(page)).toContain('id BIGINT')
+    // it asks no more, and has them still when the reader comes back; a reload has not
+    const asked = page.of('/answer/S1').length
+    await later(5000)
+    expect(page.of('/answer/S1')).toHaveLength(asked)
+    await page.click(page.all('.crumbs a')[0] as HTMLElement)
+    window.history.back()
+    await later(100)
+    expect(cardOf(page)).toContain('The first 3 rows after it')
+  })
+  it('of a call the console has forgotten shows what the lists have', async () => {
+    const page = await show(NIGHTLY, running({ [ANSWER]: refused(404, 'STARTED_NOT_FOUND', said.forgotten.error.message, '') }))
+    await page.press('Alt+I')
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    expect(toldOf(page)).toContain('Step sane failed. Started')
+    expect(page.all('.error, [role=alert]').filter((each) => /STARTED_NOT_FOUND/.test(each.textContent ?? ''))).toEqual([])
+  })
+  it('shows why a run was refused, which the lists may not have', async () => {
+    const page = await show(REGIONS, running({ [ANSWER]: said.refused }))
+    await page.press('Alt+R')
+    await page.fill('since', '1')
+    await page.press('Ctrl+Enter')
+    expect(toldOf(page)).toContain('It failed before its first step.')
+    expect(toldOf(page)).toContain('VARIABLE_NOT_GIVEN')
+    expect(stepsOf(page)[0]).toBe('skipped: orders, lake, did not run')
+  })
+  it('runs the revision that was picked, and says so; without one, the latest, whatever run shows', async () => {
+    const page = await show(REGIONS, running(), '?rev=1')
+    expect(page.button('Dry run rev 1')).toBeTruthy()
+    await page.press('Alt+R')
+    expect(page.the('dialog', '').textContent).toContain('Rev 1, not the latest (rev 2). Writes sales.big.')
+    await page.press('Ctrl+Enter')
+    expect(starts(page)).toEqual([expect.objectContaining({ rev: 1 })])
+    close()
+    const other = await show(REGIONS, running(), `?run=${idOf('by_region', 2)}`)
+    await other.press('Alt+R')
+    expect(other.the('dialog', '').textContent).toContain('Rev 2. Writes sales.by_region.')
+    expect(fieldsOf(other)).toEqual(['low', 'since']) // of rev 2, which was asked for
+  })
+  it('copies as a command what is typed, without a revision when it is the latest', async () => {
+    const page = await show(REGIONS, running({ [`POST ${AT}/commands/pipeline.run/command`]: { problems: [], command: 'toft --tenant acme pipeline run by_region' } }))
+    await page.press('Alt+R')
+    await page.fill('low', '3')
+    await page.press('Alt+G')
+    expect(page.of('/pipeline.run/command', 'POST').at(-1)?.body).toEqual({ params: { name: 'by_region', vars: ['low=3'] } })
+  })
+  it('warns of a run that goes on, and offers a dry run to see the rows that broke a rule', async () => {
+    const page = await show(NIGHTLY, { [pathOf('nightly', 'runs')]: { runs: [{ ...runsOf('nightly').runs[1], run_id: 'NOW', status: 'running', finished_at: null, steps: [] }, ...runsOf('nightly').runs], more: false } })
+    await page.press('Alt+R')
+    expect(page.the('dialog', '').textContent).toContain('A run of it goes on now.')
+    close()
+    const failed = await show(NIGHTLY)
+    expect(toldOf(failed)).toContain('Run history keeps no rows')
+    await failed.press('Alt+M')
+    expect(failed.the('dialog', 'Dry run nightly')).toBeTruthy()
+  })
+  it('asks first when the server says that the level is production', async () => {
+    const page = await show(NIGHTLY, running({ [START_AT]: ({ body }: Asked) => ((body as { confirmed?: string[] }).confirmed ? begun : { problems: [], asks: ['ENVIRONMENT_NEEDS_CONFIRM'], started: null, environment: 'prod' }) }))
+    await page.press('Alt+R')
+    await page.press('Ctrl+Enter')
+    expect(page.all('dialog').length).toBeGreaterThan(0)
+    expect(starts(page)).toHaveLength(1)
+  })
+})
