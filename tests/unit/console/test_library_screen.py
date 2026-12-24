@@ -117,6 +117,12 @@ def test_a_document_shows_another_file_only_when_the_page_says_so(real):
     assert (back.status, back.error["code"]) == (409, "LIBRARY_FILE_TITLE_SHOWN")
     back = real.post(ACME + f"library/{old}/restore", {"take_over": True})
     assert (back.status, back.json()["title"]) == (200, "plan.pdf")
+    real.post(ACME + f"library/{old}/delete")
+    other = ACME + f"library/{sent(real, PDF * 2, 'b.pdf')}/rename"
+    named = real.post(other, {"to": "plan.pdf"})
+    assert (named.status, named.error["code"]) == (409, "LIBRARY_FILE_TITLE_SHOWN")
+    named = real.post(other, {"to": "plan.pdf", "take_over": True})
+    assert (named.status, named.json()["title"]) == (200, "plan.pdf")
 
 
 class Slow:

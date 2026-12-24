@@ -414,10 +414,11 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     have the same title: that is a warning (`TITLE_SHARED`), as `![[Name]]` then means the file and
     `[[Name]]` the document. A rename changes the texts that mean the file, and leaves the others.
   - **A text goes on showing the file it showed.** While documents show a file that is in the trash, its
-    title is not free: another file of that name gets a number, and `library-add --title` or
-    `library-restore` with it is refused (`LIBRARY_FILE_TITLE_SHOWN`), with how many documents would
-    show the other file. If that is what you want, say so with `--take-over`. A rename to such a title
-    is done, and says so (`TITLE_LINKED_ALREADY`; `--dry-run` says it before).
+    title is not free: another file of that name gets a number, and `library-add --title`,
+    `library-rename` or `library-restore` with it is refused (`LIBRARY_FILE_TITLE_SHOWN`), with how
+    many documents would show the other file. `--dry-run` refuses it too. If that is what you want, say
+    so with `--take-over`. Personal can't see what tenants' documents show: there, each title that
+    another file had last is refused this way.
   - **The type is what is in the file,** not what its name ends with: a PNG that is called `x.pdf` is
     listed as a PNG image.
   - **In the trash** a file stays 30 days, and then `docs.gc` deletes it. Each text that shows it says so

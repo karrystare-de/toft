@@ -209,6 +209,7 @@ class LibraryRenameParams(LibraryParams):
         default=False,
         metadata={"help": "Only list the documents whose text would say the new title."},
     )
+    take_over: bool = _take_over()
 
 
 @dataclass(frozen=True, kw_only=True)

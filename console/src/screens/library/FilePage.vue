@@ -82,7 +82,7 @@ async function renamed(): Promise<void> {
   await nextTick()
   renameButton.value?.focus()
 }
-const rename = async (to: string) => { if (await acts.rename(to)) await renamed() }
+const rename = async (to: string, takeOver?: boolean) => { if (await acts.rename(to, takeOver)) await renamed() }
 /** Whether its own title is taken by now, or documents show another file by it: it comes back under
  * another. */
 const naming = computed(() => trashed.value && (taken.value?.anyway || taken.value?.failure.code === 'LIBRARY_FILE_EXISTS'))
@@ -192,9 +192,9 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
         </div>
       </div>
       <div v-if="renaming" class="card">
-        <RenameFile :begin="title" act="Rename" :making="making" :taken="taken" @save="rename" @typed="acts.forgive" @cancel="renamed">
+        <RenameFile :begin="title" act="Rename" :making="making" :taken="taken" @save="rename" @anyway="rename($event, true)" @typed="acts.forgive" @cancel="renamed">
           <span class="muted small">Documents that name it by its title follow. The file keeps its own name, <span class="mono">{{ visible(file.name) }}</span>.</span>
-          <span v-if="level === 'personal'" class="small waits">Documents of tenants do not follow: Personal reads no tenant. One that names it says there that it finds nothing.</span>
+          <span v-if="level === 'personal'" class="small waits">Documents of tenants keep its old title, as Personal reads no tenant. They go on showing it by that one.</span>
         </RenameFile>
       </div>
       <p v-if="file.changed" class="warnings"><b>It is not as it was added.</b> Something outside toft changed it: compare it with where it came from, and add the one that is right as a file of its own.</p>

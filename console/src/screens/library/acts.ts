@@ -37,12 +37,14 @@ export function useActs({ level, file, now }: { level: () => string; file: () =>
     taken.value = null
   }
 
-  async function rename(to: string): Promise<boolean> {
+  /** One that took its title over (`takeOver`) has no Undo: under its old title it would leave the
+   * documents that showed another file with this one. */
+  async function rename(to: string, takeOver = false): Promise<boolean> {
     const was = title()
     forgive()
-    return to === was || await change<Renamed>(id(), ['rename', { to }], ({ changed }) => ({
+    return to === was || await change<Renamed>(id(), ['rename', { to, ...(takeOver && { take_over: true }) }], ({ changed }) => ({
       text: `${briefly(was)} is called ${briefly(to)} now${changed ? `, in the text of ${counted(changed, 'document')} too` : ''} (docs.library_rename).`,
-      back: ['rename', { to: was }],
+      ...(!takeOver && { back: ['rename', { to: was }] }),
     }), { refused: (failure) => void refuse(failure, to) })
   }
   /** After what is being changed: it was typed, and is not to be lost. */

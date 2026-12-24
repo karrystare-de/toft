@@ -33,6 +33,7 @@ from toft_docs.library_params import (
     LibraryRenameParams,
     LibrarySourceParams,
 )
+from toft_docs.library_titles import LibraryTitles
 from toft_docs.listing import levels_read
 
 LINE = {
@@ -207,6 +208,11 @@ class LibraryRename(LibraryChange):
         p = request.params
         title = self.library.new_title(p.to, self.name, "to")
         found = self.library.to_change(p.file, self.name)
+        titles = LibraryTitles(self.library, self.documents)
+        titles.refuse_taken(title, "Pick another title.", but=found.id)
+        titles.refuse_shown(
+            title, take_over=p.take_over, otherwise="pick another title", of=found.id
+        )
         done = renamed(self.documents, self.library, found, title, dry_run=p.dry_run)
         shared = self.shared(title) if found.about["status"] == "active" else ()
         return replace(done, warnings=(*done.warnings, *shared))

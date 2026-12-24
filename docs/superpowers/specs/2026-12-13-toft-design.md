@@ -7872,11 +7872,14 @@ How it does that *(calls, ticket 53)*:
   One in the trash gives its title up, but while documents show it, also documents in the trash, no
   other file gets that title without the owner's word. A default title has a number then, and one
   that is asked for is refused with how many documents would show the other file
-  (`LIBRARY_FILE_TITLE_SHOWN`), unless `take_over` says that this is meant. The form for adding says
-  it beforehand. Only a rename to such a title goes on, with a warning. Personal's files are shown by
-  tenants' documents too, which personal can't read, so there every title in the trash counts as
-  shown. One case is left: of two files called `C#.pdf` and `C#.pdf#2.pdf`, the first is what a text
-  shows once the second is deleted for good, as the rest reads as a heading then.
+  (`LIBRARY_FILE_TITLE_SHOWN`), unless `take_over` says that this is meant. That holds when a file is
+  added, renamed or brought back from the trash, and for the dry runs. A file may always have a title
+  by which documents show it. The form for adding says it beforehand. A rename that took a title over
+  has no Undo on its page: the old title would not give those documents the other file back.
+  Personal's files are shown by tenants' documents too, which personal can't read, so there every
+  title that another file had last counts as shown. One case is left: of two files called `C#.pdf` and
+  `C#.pdf#2.pdf`, the first is what a text shows once the second is deleted for good, as the rest
+  reads as a heading then.
 - **A missing file is given back** with `docs.library_put_back`, or on its page. Its SHA-256 has to be
   the one that was kept; another file is refused with both sizes (`LIBRARY_FILE_OTHER`), and never
   taken.

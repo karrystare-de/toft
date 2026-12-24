@@ -57,11 +57,12 @@ class Shown:
 
     def refused(self, otherwise: str) -> HandlerError:
         which = "one that is in the trash" if self.trashed else "one that had it before"
+        show = "shows" if self.documents == 1 and not self.tenants else "show"
         return WORDS.error(
             ErrorCategory.CONFLICT,
             "TITLE_SHOWN",
-            f"{self.by} show another library file by that title, {which}: with this one they "
-            "would show this one instead",
+            f"{self.by} {show} another library file by that title, {which}: this one would be "
+            "shown instead",
             f"If that is what you want: --take-over. If not, {otherwise}"
             + (f", or bring the other one back: {WORDS.restore} {self.id}" if self.trashed else
                f". The other one: {WORDS.show} {self.id}"),

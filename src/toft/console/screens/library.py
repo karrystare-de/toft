@@ -135,7 +135,7 @@ ROUTES = (
     Route("POST", "library/look", look, takes=("path",), apart=True),
     Route("POST", "library/add", add, takes=("file", "mode", "confirm", "once", *DETAILS)),
     Route("POST", "library/send", send, takes=("name", "confirm", "file", *DETAILS), brings=True),
-    _changing("rename", ("to",)),
+    _changing("rename", ("to", "take_over")),
     _changing("set_source", ("source",)),
     _changing("delete"),
     _changing("restore", ("as_", "take_over")),

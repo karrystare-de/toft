@@ -76,13 +76,15 @@ plan Task 22 in ticket 12.
 - 2026-12-24: the owner also approved a PDF inside the page, in the browser's own viewer. That is the
   one opening in the console's policy; what it lets in, and why no more, is in the design under
   "Security".
-- 2026-12-24: `docs` catalog migration 4 is this ticket's. Ticket 62 changes the plugin too:
-  whichever is merged second takes the next number. The code has it by name (`LIBRARY_IN`), so it
-  only moves to the end of `MIGRATIONS`.
+- 2026-12-25: `docs` catalog migration 5 is this ticket's; 4 is ticket 62's, which was merged first.
+  The code has it by name (`LIBRARY_IN`). A test takes a level from 4 to 5, with its designs whole.
+- 2026-12-25: a file's page shows no field for its initiative: neither this ticket nor the approved
+  mockup has one. A file can belong to one all the same, as any artifact: by the field on its
+  artifact page, or `toft work initiative-link`.
 - 2026-12-25, from the two reviews. Each is in the design under "Library files":
   1. A document never turns to another file by itself: a title stays taken until its file is in the
      trash, and while documents still show that one, another file gets it only when the owner says so
-     (`take_over`).
+     (`take_over`): added, renamed or restored alike, in Personal too.
   2. One whole copy of a file at every moment of a move, whatever stops it, and the original goes
      last.
   3. A library of 5,000 files is measured: its list takes 0.5 s, `docs doctor` 4.4 s, and adding one

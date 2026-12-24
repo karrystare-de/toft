@@ -1,6 +1,6 @@
 """A title belongs to one library file of a level, wherever that file is, until it is in the trash;
 and whatever happens to the files, a document goes on showing the one it showed. It shows another
-only when its own text changes, by a rename, or when the owner was told of it before."""
+only when its own text changes, or when the owner was told of it before."""
 
 from __future__ import annotations
 
@@ -142,6 +142,25 @@ def test_a_dry_run_refuses_what_would_turn_documents_to_another_file(s, trashed,
         refused(s.dispatch("docs.library_add", **asked), SHOWN)
 
 
+def test_a_rename_takes_a_title_that_documents_show_another_by_only_when_that_is_meant(s, trashed):
+    first, doc = trashed
+    second = put(s, "other.pdf", PDF * 2)["id"]
+    asked = {"file": second, "to": "Report.pdf"}
+    said = []
+    for dry_run in (True, False):
+        e = refused(s.dispatch("docs.library_rename", **asked, dry_run=dry_run), SHOWN)
+        said.append((e.message, e.hint))
+    assert said[0] == said[1] and "1 document shows" in e.message and "Report" not in e.message
+    for way in ("--take-over", "pick another title", f"toft docs library-restore {first}"):
+        assert way in e.hint
+    assert details(s, second)["title"] == "other.pdf" and shows(s, doc) == [first]
+    for dry_run in (True, False):
+        assert shows(s, doc) == [first]
+        done = s.dispatch("docs.library_rename", **asked, take_over=True, dry_run=dry_run)
+        assert done.ok and [w.code for w in done.warnings] == ["TITLE_LINKED_ALREADY"]
+    assert details(s, second)["title"] == "Report.pdf" and shows(s, doc) == [second]
+
+
 def test_a_document_in_the_trash_counts_too(s, trashed):
     _, doc = trashed
     ok(s.dispatch("docs.delete", doc=doc))
@@ -162,6 +181,19 @@ def test_the_title_a_file_had_is_not_free_while_documents_name_it_so(s, monkeypa
     typed = {"value": PDF * 3, "name": "a.pdf", "title": "report.pdf"}
     e = refused(s.dispatch("docs.library_put", **typed), SHOWN)
     assert first in e.hint and "library-restore" not in e.hint
+
+
+@pytest.mark.parametrize("level", ["t", "personal"])
+def test_a_file_gets_a_title_back_that_documents_still_show_it_by(s, personal, level):
+    its, place = (personal, "personal:") if level == "personal" else (s, "")
+    first = put(its, "report.pdf", PDF)["id"]
+    doc = new(s, "Plan", text=f"![[{place}report.pdf]]")
+    ok(s.dispatch("docs.delete", doc=doc))  # its text is left as it is
+    ok(its.dispatch("docs.library_rename", file=first, to="old.pdf"))
+    ok(s.dispatch("docs.restore", doc=doc))
+    assert shows(s, doc) == [place + first]
+    done = its.dispatch("docs.library_rename", file=first, to="report.pdf")
+    assert ok(done)["title"] == "report.pdf" and shows(s, doc) == [place + first]
 
 
 def test_a_longer_title_does_not_take_the_links_of_a_shorter_one(s):
@@ -212,7 +244,14 @@ def test_personal_says_that_it_can_not_see_what_tenants_show(s, personal):
     typed = {"value": PDF * 3, "name": "a.pdf", "title": "report.pdf"}
     e = refused(personal.dispatch("docs.library_put", **typed), SHOWN)
     assert "tenants" in e.message
+    second = put(personal, "other.pdf", PDF * 4)["id"]
+    asked = {"file": second, "to": "report.pdf"}
+    for dry_run in (True, False):
+        e = refused(personal.dispatch("docs.library_rename", **asked, dry_run=dry_run), SHOWN)
+        assert "tenants" in e.message and "--take-over" in e.hint
     assert shows(s, doc) == [f"personal:{first}"]
+    ok(personal.dispatch("docs.library_rename", **asked, take_over=True))
+    assert shows(s, doc) == [f"personal:{second}"]
 
 
 # -- a model ---------------------------------------------------------------------------------
@@ -280,8 +319,9 @@ class Walk:
         return told
 
     def renames(self) -> bool:
-        self.does("docs.library_rename", file=self.some(), to=self.chance.choice(NAMES))
-        return True
+        told, to = self.chance.random() < 0.3, self.chance.choice(NAMES)
+        self.does("docs.library_rename", file=self.some(), to=to, take_over=told)
+        return told
 
     def supersedes(self) -> bool:
         self.does("artifacts.link", source=self.some(), type="supersedes", target=self.some())
@@ -330,7 +370,7 @@ class Walk:
 
 
 @pytest.mark.parametrize("seed", range(2))
-def test_a_document_shows_another_file_only_by_its_text_a_rename_or_when_it_was_told(s, seed):
+def test_a_document_shows_another_file_only_by_its_text_or_when_it_was_told(s, seed):
     walk = Walk(s, seed)
     for _ in range(50):
         walk.step()

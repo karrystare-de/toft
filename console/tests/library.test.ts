@@ -796,6 +796,27 @@ describe('the page of a file', () => {
     expect(bodies(page, '/rename').at(-1)).toEqual({ to: 'whiteboard (2).png' })
   })
 
+  it('takes a title that documents show another file by when its reader means that, and offers no Undo then', async () => {
+    const page = await view(PDF, {
+      [post(PDF, 'rename')]: ({ body }: Asked) => ((body as { take_over?: boolean }).take_over ? said.renamed : refused(400, 'LIBRARY_FILE_TITLE_SHOWN', '2 documents show another library file by that title', 'If so: --take-over.')),
+      ...planning(() => ({ free: 'old (2).csv' })),
+    })
+    await page.press('Alt+R')
+    await page.fill('Title', 'old.csv')
+    await page.press('Enter')
+    expect(notice.value).toBeNull()
+    expect(page.the('[role=alert]', '2 documents show another library file by that title')).toBeTruthy()
+    expect(page.button('Use “old (2).csv”')).toBeTruthy()
+    await later(500)
+    await page.click(page.button('Have them show this one'))
+    expect(bodies(page, '/rename')).toEqual([{ to: 'old.csv' }, { to: 'old.csv', take_over: true }])
+    expect(notice.value).toMatchObject({ text: expect.stringContaining('is called “old.csv” now') })
+    expect(page.all('.rename')).toEqual([])
+    expect(focused()).toContain('Rename')
+    await page.press('Alt+Z') // back under its old title, it would leave them with this file
+    expect(bodies(page, '/rename')).toHaveLength(2)
+  })
+
   it('goes to the trash without a question, says what documents show then, and comes back with Undo', async () => {
     let now: LibraryFile = PDF
     const page = await view(PDF, {

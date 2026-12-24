@@ -912,6 +912,7 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .to-add select { height: 30px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--white); color: var(--ink); font: inherit; }
 .to-add .error, .rename .error { gap: 3px; color: var(--bad); }
 .to-add .fix, .rename .fix { padding: 4px 8px; color: var(--ink); }
+.rename .fix button + button { margin-left: 6px; }
 div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
 .stack.of-file { gap: 4px; }
 .stack.rename { gap: 6px; }
