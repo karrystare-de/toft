@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from toft.artifacts.catalog import ArtifactCatalog
 from toft.cli.main import main
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
@@ -578,6 +579,10 @@ def test_the_dry_run_says_what_a_copy_names_and_does_not_bring(s, personal):
     assert "Profiles never go along" in said["get_orders"]
     assert "query customers, which stays. Personal has one" in said["get_customers"]
     assert "query" not in said["get_personal_customers"]  # it names personal's own already
+    renamed = looked(s, "preset:get_orders", "query:orders", rename={"query:orders": "orders_2"})
+    assert "query orders, which comes along as orders_2: change the name in this copy too" in str(
+        renamed["notes"]
+    )
     notes = {n["note"]: n["thing"] for n in report["notes"]}
     assert any("lake table raw.orders" in said for said in notes)
     assert set(notes.values()) >= {"document:Order rules", "pipeline:daily", "preset:get_orders"}
@@ -784,6 +789,11 @@ def test_a_credential_is_found_and_appears_in_no_result_run_or_log(s, personal, 
         "‹password, covered›", "‹connection string, covered›", "‹access token, covered›",
         "‹password, covered›",
     ]  # fmt: skip
+    # the way to put something else there, which names no credential
+    assert (
+        "for a credential --replace '‹password, covered›=<from the vault>'"
+        in results[2].errors[0].hint
+    )
     told = "".join(json.dumps(r.to_dict(), default=str) for r in results) + caplog.text
     catalogs = [
         data
@@ -853,6 +863,21 @@ def test_an_archived_tenant_can_still_be_promoted_from(s, personal):
         done = ok(promote(gone, "query:orders", confirm=True))
         assert done.run_id in {r["run_id"] for r in runs(gone)}
     assert ("query", "orders") in names(personal)
+
+
+def test_personals_names_that_can_not_be_read_yet_are_warned_of_and_taken_all_the_same(
+    s, monkeypatch
+):
+    """An older toft made personal's catalog: a tenant only reads it, and reads it not."""
+    with inline_session("personal") as before:
+        query(before)
+    newer = (*ArtifactCatalog.MIGRATIONS, "CREATE TABLE later (id TEXT) STRICT")
+    monkeypatch.setattr(ArtifactCatalog, "MIGRATIONS", newer)
+    query(s)
+    result = promote(s, "query:orders")
+    assert [w.code for w in ok(result).warnings] == ["CATALOG_OUTDATED"]
+    assert "won't take this name" in str(result.report["things"][0]["problem"])  # it says so itself
+    assert promote(s, "query:orders").warnings == ()  # that has brought it up to date
 
 
 def test_a_process_kept_to_one_tenant_reaches_no_personal(s, personal, monkeypatch):

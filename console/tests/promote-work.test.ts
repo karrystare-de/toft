@@ -178,6 +178,14 @@ describe('a copy', () => {
     expect(JSON.stringify(work)).not.toContain('hunter')
     expect(stateOf(work, 'A')).toBe('findings')
   })
+  it('has a credential covered that the owner typed as its name', () => {
+    const typed = change(looked(), 'B', { name: 'password: hunter-22' })
+    const covered = copyOf('B', { text: 'clean\n' }, { name: `password: ${COVER}`, name_problem: 'The name holds a password.' })
+    const work = scanned(typed, typed, call(copyOf('A', { text: 'ask KOBOLT\n' }), covered))
+    expect(nameOf(work, 'B')).toBe(`password: ${COVER}`)
+    expect(JSON.stringify(work)).not.toContain('hunter')
+    expect(stateOf(work, 'B')).toBe('name')
+  })
   it('keeps what was typed while it was scanned, and is to be scanned again', () => {
     const asked = say(looked(), 'A', 'text', 'ask them\n')
     const meanwhile = change(say(asked, 'A', 'text', 'ask them now\n'), 'B', { name: 'Other' })
