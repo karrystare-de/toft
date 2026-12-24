@@ -1,50 +1,44 @@
-"""A document as a call names it: by its title in any case, by its id, or with `personal:`
-before either, from a tenant, for one of personal's (to read only).
+"""The documents that a call reaches (`toft_docs.titled` says how one is named): each one's
+artifact, with its row in the docs catalog.
 
-Its artifact and its row in the docs catalog are looked up here and nowhere else. Two active
-documents never have one title, but an archived one may have the title of another: a title names
-the active one first, then the only one there is, and says so when it can't tell which.
-
-An error never says a title in its message, and what a title is given to (another module's
-operation, a hint) is marked first, so run history keeps none (`Documents.unsaid`)."""
+Until when one that is in the trash can be restored is here too, and when one that is being made
+counts as left halfway."""
 
 from __future__ import annotations
 
-import dataclasses
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.ids import is_id
-from toft.core.personal import (
-    OUTDATED,
-    PREFIX,
-    from_tenant,
-    level_catalog,
-    own_part,
-    personal_part,
-    refuse_change,
-)
-from toft.core.tenant import TenantContext
-from toft.core.titles import checked_title, closest
+from toft.core.personal import from_tenant
 from toft.dispatch import HandlerContext
 from toft_docs import clock
 from toft_docs.catalog import DocsCatalog, DocumentRow, Left
 from toft_docs.kinds import Kind, kind_of
 from toft_docs.params import DOCUMENT
+from toft_docs.titled import EVERY, REPAIR, UPGRADE, Named, Titled, Words
 
-UPGRADE = "toft --tenant personal docs list"
-REPAIR = "toft docs doctor --repair"
+__all__ = ["EVERY", "REPAIR", "UPGRADE", "Document", "Documents"]
 EXAMPLE = 'toft docs new "Kafka naming"'
+WORDS = Words(
+    type=DOCUMENT,
+    one="document",
+    many="documents",
+    code="DOCUMENT",
+    list="toft docs list",
+    show="toft docs show",
+    restore="toft docs restore",
+    unarchive="toft docs unarchive DOC",
+    example=EXAMPLE,
+)
+trashed_error, exists_error, not_trashed = WORDS.trashed, WORDS.exists, WORDS.not_trashed
 TRASH_DAYS = 30  # how long a deleted document can be restored (the design)
 RENAME = "Give this one another title first: toft docs rename {id} NEW-TITLE"
 RESTORING_S = 3600  # far more than restoring one takes
 MAKING_S = 60  # far more than making a document takes
-EVERY = 2**31  # as a limit of artifacts, all there are: a limit never changes what a name means
 
 
 def restore_by(trashed_at: str) -> datetime:
@@ -70,27 +64,15 @@ def past_restoring() -> str:
 
 
 @dataclass(frozen=True)
-class Document:
-    """A document: its artifact as `artifacts.get` gives it, its row in the docs catalog (None:
-    it was made only halfway), and whether it is one of personal's, read from a tenant."""
+class Document(Named):
+    """A document: its artifact, whether it is one of personal's, and its row in the docs catalog
+    (None: it was made only halfway)."""
 
-    about: Mapping[str, Any]
     row: DocumentRow | None
-    personal: bool
 
     @property
-    def ref(self) -> str:
-        """Its id, as the call's level names it."""
-        return str(self.about["id"])
-
-    @property
-    def id(self) -> str:
-        """Its id at its own level."""
-        return own_part(self.ref)
-
-    @property
-    def title(self) -> str:
-        return str(self.about["name"])
+    def trashed(self) -> bool:
+        return self.row is not None and self.row.trashed_at is not None
 
     @property
     def kind(self) -> Kind:
@@ -116,56 +98,30 @@ class Document:
         return self.row
 
 
-def trashed_error(id_: str) -> HandlerError:
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "DOCUMENT_TRASHED",
-        "that document is in the trash",
-        f"Bring it back first: toft docs restore {id_}",
-    )
-
-
-def exists_error(holder: str | None, otherwise: str) -> HandlerError:
-    """DOCUMENT_EXISTS: another active document (`holder`, its id) has the title."""
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "DOCUMENT_EXISTS",
-        "another document has that title already (titles are compared in any case)",
-        f"See it: toft docs show {holder or 'TITLE'}. {otherwise}",
-    )
-
-
-class Documents:
+class Documents(Titled[Document]):
     """The documents a call of `context` reaches: its level's own and, from a tenant,
     personal's."""
 
+    words = WORDS
+    kept = "text"
+
     def __init__(self, context: HandlerContext) -> None:
-        self.context = context
-        assert isinstance(context.tenant, TenantContext)  # every docs operation needs one
-        self.tenant: TenantContext = context.tenant
+        super().__init__(context)
         # by the versions this call kept, and the titles it gave (`toft_docs.linking`)
         self.left = Left()
 
-    @property
-    def repair(self) -> str:
-        """How to mend what is out of step in the level: an archived tenant takes no change, so
-        it is brought back before."""
-        if not self.tenant.archived:
-            return REPAIR
-        return (
-            f"Bring the tenant back first: toft tenant unarchive {self.tenant.name}. Then: {REPAIR}"
-        )
+    def of(self, about: Mapping[str, Any], *, personal: bool) -> Document:
+        id_ = Named(about, personal).id
+        return Document(about, personal, self.row(id_, personal=personal))
 
-    # -- the catalog -------------------------------------------------------------------------
+    def has_row(self, id_: str, *, personal: bool) -> bool:
+        return self.row(id_, personal=personal) is not None
 
-    def catalog(self, *, personal: bool = False) -> DocsCatalog | None:
-        """The level's catalog, or personal's read-only; None when it has none yet. The caller
-        closes it."""
-        return level_catalog(DocsCatalog, self.tenant, UPGRADE, personal=personal)
+    def in_trash(self, catalog: DocsCatalog, ids: Collection[str]) -> set[str]:
+        return {i for i, d in catalog.documents(ids).items() if d.trashed_at is not None}
 
     def to_write(self) -> DocsCatalog:
-        """The level's own catalog, made when it is missing. The caller closes it."""
-        catalog = DocsCatalog.for_tenant(self.tenant)
+        catalog = super().to_write()
         catalog.left = self.left
         return catalog
 
@@ -175,129 +131,6 @@ class Documents:
             return None
         with catalog:
             return catalog.document(id_)
-
-    # -- which document ----------------------------------------------------------------------
-
-    def unsaid(self, *titles: str) -> None:
-        """Keep each title out of this call's run history and log."""
-        for title in titles:
-            self.context.mark_secret(title)
-
-    def to_change(self, doc: str, operation: str, *, trashed: bool = False) -> Document:
-        """The document `doc` names, for `operation` to change: PERSONAL_READ_ONLY for one of
-        personal's, before anything is looked up, and DOCUMENT_TRASHED for one in the trash
-        (unless it may be: `trashed`)."""
-        refuse_change(self.is_personal(doc), operation)
-        found = self.named(doc, trashed=trashed)
-        if not trashed and found.row is not None and found.row.trashed_at is not None:
-            raise trashed_error(found.id)
-        return found
-
-    def new_title(self, title: str, operation: str, field: str = "title") -> str:
-        """`checked_title` of what `operation` was given: from a tenant, `personal:TITLE` is
-        PERSONAL_READ_ONLY, as it is where a document is named."""
-        refuse_change(self.is_personal(title.strip()), operation)
-        return checked_title(title, field, EXAMPLE)
-
-    def is_personal(self, doc: str) -> bool:
-        return personal_part(doc) is not None and from_tenant(self.tenant)
-
-    def named(self, doc: str, *, trashed: bool = False) -> Document:
-        """The document `doc` names. A title names one in the trash only when that is what the
-        call looks for (`trashed`); an id names it always, so it can still be read."""
-        personal, key = self.is_personal(doc), own_part(doc)
-        if is_id(key) and (found := self.by_id(key, personal=personal)) is not None:
-            return found
-        self.unsaid(doc, key)
-        ids = self.titled(key, personal=personal, trashed=trashed)
-        found = self.by_id(ids[0], personal=personal)
-        if found is None:  # it went between the two reads
-            raise self.not_found(key, personal=personal)
-        return found
-
-    def by_id(self, id_: str, *, personal: bool = False) -> Document | None:
-        """The document with the id `id_`, or None when no artifact has it."""
-        ref = PREFIX + id_ if personal else id_
-        got = self.context.dispatch("artifacts.get", check=False, id=ref)
-        if not got.ok:
-            if got.errors[0].code != "ARTIFACT_NOT_FOUND":
-                got.raise_for_error()
-            if self.row(id_, personal=personal) is not None:
-                raise HandlerError(
-                    ErrorCategory.CONFLICT,
-                    "DOCUMENT_UNREGISTERED",
-                    "that document has its text, but toft's artifacts lost it",
-                    f"Bring it back into the lists: {REPAIR}",
-                )
-            return None
-        about = got.report
-        if own_part(str(about["id"])) != id_:
-            return None  # it named another one, by the first part of its name
-        if about["type"] != DOCUMENT:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "NOT_A_DOCUMENT",
-                f"that id is a {about['type']}'s, not a document's",
-                "Find the document: toft docs list",
-            )
-        self.unsaid(str(about["name"]))
-        return Document(about, self.row(id_, personal=personal), personal)
-
-    def titled(self, title: str, *, personal: bool, trashed: bool) -> list[str]:
-        """The id of the document `title` names, in a list of one. Of several with that title:
-        the active one, else the only one there is."""
-        rows = self.with_title(title, personal=personal)
-        catalog = self.catalog(personal=personal) if rows else None
-        gone: set[str] = set()
-        if catalog is not None:
-            with catalog:
-                gone = {i for i, d in catalog.documents([r["id"] for r in rows]).items()
-                        if d.trashed_at is not None}  # fmt: skip
-        if trashed:
-            ids = [r["id"] for r in rows if r["id"] in gone]
-            if not ids and rows:
-                raise not_trashed()
-        else:
-            here = [r for r in rows if r["id"] not in gone]
-            ids = [r["id"] for r in here if r["status"] == "active"] or [r["id"] for r in here]
-            if not ids and len(gone) == 1:
-                raise trashed_error(next(iter(gone)))
-        if len(ids) == 1:
-            return ids
-        if ids or gone:
-            several = ids or sorted(gone)
-            what = "in the trash" if trashed or not ids else "archived"
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "DOCUMENT_AMBIGUOUS",
-                f"{len(several)} documents {what} have that title",
-                "Pass the id of the one you mean: "
-                + ", ".join((PREFIX if personal else "") + i for i in several[:10]),
-            )
-        raise self.not_found(title, personal=personal)
-
-    def with_title(self, title: str, *, personal: bool = False) -> list[dict[str, Any]]:
-        """Every document with the title, in any case and of any status: its id, at its own
-        level, and its artifact's status. No run of this call keeps the title after this, however
-        one of them writes it, so call it before what may refuse it (`artifacts.register`).
-        CATALOG_OUTDATED when personal's can't be read yet: it may well have one."""
-        self.unsaid(title)
-        found = self.context.dispatch(
-            "artifacts.find",
-            type=DOCUMENT,
-            name=PREFIX + title if personal else title,
-            exact=True,
-            status="all",
-            limit=EVERY,
-        )
-        for left_out in found.warnings if personal else ():
-            if left_out.code == OUTDATED:
-                raise HandlerError(
-                    ErrorCategory.UNSUPPORTED, OUTDATED, left_out.message, left_out.hint
-                )
-        rows = found.report["artifacts"]
-        self.unsaid(*(own_part(r["name"]) for r in rows))
-        return [{"id": own_part(r["id"]), "status": r["status"]} for r in rows]
 
     def titles(self, ids: Collection[str]) -> dict[str, str]:
         """The titles of the level's own documents with these ids."""
@@ -309,45 +142,3 @@ class Documents:
             limit=len(ids),
         )  # fmt: skip
         return {str(one["id"]): str(one["name"]) for one in found.report["artifacts"]}
-
-    def not_found(self, title: str, *, personal: bool) -> HandlerError:
-        """DOCUMENT_NOT_FOUND, with the closest title there is: one that holds what was typed,
-        or a letter away from it."""
-        listed = self.context.dispatch("artifacts.names", check=False).report.get("artifacts", ())
-        titles = [r["name"] for r in listed if r["type"] == DOCUMENT]
-        level = [t for t in titles if t.startswith(PREFIX) == personal]
-        other = [t for t in titles if t not in level] if not personal else []
-        same = [t for t in other if own_part(t).casefold() == title.casefold()]
-        near = next(filter(None, (closest(title, among) for among in (same, level, other))), "")
-        self.unsaid(*(own_part(t) for t in titles if near and f"`{t}`" in near))
-        return HandlerError(
-            ErrorCategory.NOT_FOUND,
-            "DOCUMENT_NOT_FOUND",
-            "no document has that title or id",
-            f"{near} List them: toft docs list (--status archived, or trashed, for the "
-            "others).".lstrip(),
-        )
-
-    # -- telling the artifact ----------------------------------------------------------------
-
-    def tell(self, id_: str) -> tuple[Issue, ...]:
-        """Say that the document's text changed, so it is the first of its list. The text is
-        kept already: a failure is a warning."""
-        told = self.context.dispatch("artifacts.update", check=False, id=id_)
-        return tuple(
-            dataclasses.replace(
-                e,
-                message=f"the text is kept, but lists show its old time: {e.message}",
-            )
-            for e in told.errors
-        )
-
-
-def not_trashed() -> HandlerError:
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "DOCUMENT_NOT_TRASHED",
-        "that document is not in the trash",
-        "List what is: toft docs list --status trashed. An archived one comes back with: "
-        "toft docs unarchive DOC",
-    )
