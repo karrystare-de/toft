@@ -19,6 +19,7 @@ jobs:
   # `test (ubuntu-latest, part I of N)`.
   ubuntu-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
+    timeout-minutes: 15
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -144,6 +145,7 @@ jobs:
   # check, `test (windows-latest, part I of N)`.
   windows-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
+    timeout-minutes: 15
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -178,6 +180,7 @@ jobs:
   # part would only wait for one of these.
   macos-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
+    timeout-minutes: 15
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -208,6 +211,7 @@ jobs:
   # modules beside it) must still import, and the CLI build, as main imports them.
   light-main:
     name: light main
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     defaults:
       run:

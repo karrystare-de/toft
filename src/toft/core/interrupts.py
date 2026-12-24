@@ -17,7 +17,8 @@ it already.
 
 What a press stopped may clean up in its `finally`: a query's connection, the files of a run. The
 next press waits for that too, but one that comes `CLEAN_UP_S` after the first stops it: nobody
-is held by a clean-up that hangs.
+is held by a clean-up that hangs. A clean-up that only waits for something, such as a worker that
+was told to stop, asks `pressed_again` meanwhile, and waits no longer.
 
 A press waits for the whole of what is `unbroken`, also for what is `interruptible` in it: for a
 few rows that say what was done, and that no later call would write.
@@ -86,6 +87,11 @@ def unbroken[**P, R](work: Callable[P, R]) -> Callable[P, R]:
         return _whole(work, args, kwargs)
 
     return call
+
+
+def pressed_again() -> bool:
+    """Whether a press waits by now for what this code does: a person who wants it over sooner."""
+    return bool(_waiting)
 
 
 def say_committed(stop: BaseException, **what: Any) -> None:

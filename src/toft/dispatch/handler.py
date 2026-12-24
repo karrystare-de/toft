@@ -214,6 +214,13 @@ class HandlerContext:
         planner fetched). A caller that prints or raises it then leaves no trace of it."""
         self.dispatcher.mark_secret(self, value)
 
+    def mark_open(self, *values: Any) -> None:
+        """Say that `values`, which this handler gives calls it makes as binds, are no secrets: the
+        owner wrote them down where toft keeps them (a constant of a saved pipeline's). Nothing
+        is redacted for them, unless the call was given the same value itself, or met it as a
+        secret."""
+        self.dispatcher.mark_open(self, values)
+
 
 def child_result(result: ExecutionResult, check: bool = True) -> ExecutionResult:
     """`result`, or with `check` its error raised, the hint naming the child run."""
@@ -350,13 +357,20 @@ class Handler(ABC):
     # calls (a pipeline's document), so that what an explain shows is all it can do. What its
     # children call is theirs. In main only, and never a cursor's
     planned_in_main: ClassVar[bool] = False
+    # True: a call of an operation `planned_in_main` may turn out to need a runtime (a pipeline
+    # whose document has a source). Its plan says so (`Planner.as_job`), and the same call, one
+    # run, is then a job: planned again as one, run in a runtime by this same handler, its
+    # effects applied as any job's
+    may_be_job: ClassVar[bool] = False
     # an operation of its own module that keeps each call whose plan said so (`Planner.at_end`).
     # Main runs it as the plan says it, with the status `running`, and once as the call ends:
     # done, failed, refused by the rest of its plan, or stopped. It takes `run` and `status`
     # (`cancelled` for one that was stopped), what the plan gave, and at the end as its value
     # the result as JSON (None for `cancelled`), with no secret of the call in it. A run
     # whose process was killed gets it as its session is finished, as `interrupted`, with no
-    # more than its `run`. Only with `planned_in_main`
+    # more than its `run`. Only with `planned_in_main`. It may be told of one end again, by who goes
+    # on for a main that was killed: the first one stays. A report with `tell_again` true asks for
+    # that, as a part of it could not be written now
     ends_with: ClassVar[str | None] = None
     # False only for the tenant commands, which run on a Dispatcher without a tenant
     needs_tenant: ClassVar[bool] = True
@@ -365,6 +379,11 @@ class Handler(ABC):
     # the report keys run history keeps of each call, when their values are short text,
     # numbers or yes/no; nothing else of the report is ever stored
     history_keys: ClassVar[tuple[str, ...]] = ()
+    # the places in the result that hold a name and never a text of a source, a driver or a value
+    # the call was given: a table's, a step's id. Each is the keys down to it, `*` for each item:
+    # `report.steps.*.id`. What stands there is never taken for a secret it happens to hold, as
+    # toft reads it again; of a mapping there (`metrics`), that goes for its keys
+    result_names: ClassVar[tuple[str, ...]] = ()
     # the report's lists of records, each with its columns' types (str, int, float, bool,
     # list, dict), so a facade gives each as a table whose Arrow columns are typed even with
     # no row

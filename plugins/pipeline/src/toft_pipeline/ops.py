@@ -24,8 +24,10 @@ import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core.classification import Classification
 from toft.core.config import Config, field_types, union_members
 from toft.core.dsl import Compiled, VariableKind
@@ -104,6 +106,26 @@ class StepFile:
     level_from: str
 
 
+# Asks another module a question: as main plans a run, which then gets the answer it heard, or as
+# it saves a pipeline
+type Ask = Callable[..., Mapping[str, Any]]
+
+
+@dataclass(frozen=True)
+class SavedStep:
+    """Where a step that is run was saved: its pipeline's name, and its own id."""
+
+    pipeline: str
+    step: str
+
+
+# What only main knows of a source's call, from its args, its binds' values in this run, and where
+# the step was saved (None: its document never was): params in place of those its args give
+type Resolve = Callable[[Any, Mapping[str, Any], SavedStep | None, Ask], Mapping[str, Any]]
+# What a saved pipeline keeps of what a step names and others may change, from the step's args and
+# those the same step had in the revision before: args in place of its own, and what to say of it
+type Pin = Callable[[Any, Mapping[str, Any], Ask], tuple[Mapping[str, Any], Issue | None]]
+
 # An SQL step's SELECT, from its args, its inputs and each variable's kind. A variable's value
 # is in none of it: the runner binds what `Compiled` names.
 type Select = Callable[[Any, tuple[Input, ...], Mapping[str, VariableKind]], Compiled]
@@ -119,7 +141,13 @@ class Op:
     them, or a mapping of a name to each. `sql` names the arg that holds SQL text, which a
     saved pipeline is shown with by its sha256. `select` is how an SQL op's step runs, `check`
     how a check's does, and `call` how a source's or a write's does; a pipeline with an op that
-    has none can be saved, and not run (STEP_NOT_RUNNABLE)."""
+    has none can be saved, and not run (STEP_NOT_RUNNABLE).
+
+    Of an op with a `call`: `in_runtime` says that the operation it calls runs in a runtime, so the
+    run of a pipeline with a step like it is one job there. `binds` names the arg that holds a
+    value for each bind of what it asks, which its operation takes under that name too: a run may
+    give another. `resolve` gives the params that only main knows, and `pin` what a saved pipeline
+    keeps so that a rerun reads the same."""
 
     name: str
     kind: OpKind
@@ -132,6 +160,10 @@ class Op:
     select: Select | None = None
     check: Callable[[Any], Check] | None = None
     call: Callable[[Any], Call] | None = None
+    in_runtime: bool = False
+    binds: str | None = None
+    resolve: Resolve | None = None
+    pin: Pin | None = None
 
     @property
     def can_run(self) -> bool:
@@ -155,10 +187,13 @@ def child_call(
     rows: StepFile | None = None,
     cap: int | None = None,
     allow: Classification | None = None,
+    known: Mapping[str, Any] = MappingProxyType({}),
 ) -> Call:
     """The whole call of the source or the write step with id `step`: what a plan names and the
     run dispatches, so both give the same params, each one of them. `cap` is a dry run's, None
     in a real one.
+
+    `known` is what main worked out of the call, in place of what the args say.
 
     A source gets the file its rows go to and how many it may give: the lower of `cap` and a
     `max_rows` its op gives itself. A write gets its input's `rows`, whether it is a dry run,
@@ -180,7 +215,7 @@ def child_call(
         }
         if allow is not None:
             given["allow_classification"] = allow
-    return Call(call.operation, {**call.params, **given})
+    return Call(call.operation, {**call.params, **known, **given})
 
 
 _RUN_BY = {
@@ -228,7 +263,7 @@ def register(op: Op) -> Op:
     _refuse_other_way_to_run(op)
     fields = [f.name for f in describe(op.args)]
     held = [("expressions", name) for name in op.expressions]
-    held += [("sql", op.sql)] if op.sql is not None else []
+    held += [(what, name) for what in ("sql", "binds") if (name := getattr(op, what)) is not None]
     for what, name in held:
         if name not in fields:
             raise _invalid(
@@ -257,6 +292,12 @@ def _refuse_other_way_to_run(op: Op) -> None:
             raise _invalid(
                 f"the op `{op.name}` is a {op.kind}, which has no `{name}`",
                 "An SQL op has `select`, a check has `check`, and a source or a write `call`.",
+            )
+    for name in ("in_runtime", "binds", "resolve", "pin"):
+        if getattr(op, name) and op.call is None:
+            raise _invalid(
+                f"the op `{op.name}` has `{name}`, and calls no operation",
+                f"Give it `call`, or leave `{name}` out.",
             )
 
 

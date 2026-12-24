@@ -73,7 +73,7 @@ def left_job(home: Path, *, who: str = "runtimes", job: bool = True, **record: A
 def end_job(home: Path, folder: Path) -> None:
     with SessionsCatalog.for_tenant(TenantContext.at(home, "acme")) as catalog:
         (job,) = [j for j in catalog.running_jobs() if j.temp_scope == folder.name]
-        assert catalog.job_ended(job.ticket_id, JobStatus.DONE)
+        assert catalog.job_told(job.ticket_id, JobStatus.DONE)
 
 
 def take_over(d: Dispatcher, folder: Path, who: str = "runtimes") -> ExecutionResult:

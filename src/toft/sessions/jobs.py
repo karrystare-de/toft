@@ -3,10 +3,10 @@ started them): the grant record main writes as a job starts, the claim that take
 once, what the sweeps keep, and the cancel.
 
 These are hidden steps of other modules' work, never runs of their own, each for the module
-that takes it: `job_started`, `job_ended` and `jobs_to_collect` for the runtimes module (its
-executor, and the collect a session runs, which also takes `job_finishing` and
-`job_effect_applied`: what a session that dies meanwhile leaves the next one to go on from),
-`job_temps` for storage's sweeps (and
+that takes it: `job_started`, `job_ended`, `job_effect_applied`, `job_told` and `jobs_to_collect`
+for the runtimes module (its executor, and the collect a session runs, which also takes
+`job_finishing`: what a session that dies meanwhile leaves the next one to go on from), `job_told`
+for the runs module's cancel too, `job_temps` for storage's sweeps (and
 `jobs_to_collect`, for the temp scopes a session may take over), `running_job` and
 `cancel_job` for the runs module (`runs.show` and `runs.log`, `runs.cancel`). A job's worker is
 named by its identity (`toft.core.processes`), so any process tells whether it still runs, and
@@ -31,11 +31,10 @@ from toft.dispatch import (
     refuse_unless_caller,
     refuse_unless_session,
 )
-from toft.dispatch.jobs import JobReport, ask_to_stop
+from toft.dispatch.jobs import STOP_WAIT_S, JobReport, ask_to_stop
 from toft.sessions import catalog as sessions_catalog
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
 
-STOP_WAIT_S = 5.0  # how long a cancel waits for a worker told to stop, before it ends it
 _POLL_S = 0.1
 
 
@@ -64,6 +63,17 @@ class JobStartedParams(Params):
 class JobEndedParams(Params):
     ticket_id: str = field(metadata={"help": "The job's ticket id."})
     status: JobStatus = field(metadata={"help": "done, cancelled or lost."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class JobToldParams(Params):
+    ticket_id: str = field(metadata={"help": "The job's ticket id."})
+    status: JobStatus | None = field(
+        default=None, metadata={"help": "How it ended, when nobody took its end yet."}
+    )
+    whole: bool = field(
+        default=True, metadata={"help": "False: a part is left, for main's next call to tell."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -161,7 +171,8 @@ class JobStarted(_JobStep):
 class JobEnded(_JobStep):
     """Take a running job's end, once: `done` (its result is applied), `cancelled` or
     `lost`. `claimed` is False when it was not running any more (cancelled meanwhile, or
-    another session took it first): its effects must not be applied."""
+    another session took it first): its effects must not be applied. The job is kept until all of
+    its end was told (`sessions.job_told`)."""
 
     name = "sessions.job_ended"
     params_cls = JobEndedParams
@@ -176,12 +187,31 @@ class JobEnded(_JobStep):
         return Outcome(report={**job_report(now), "claimed": claimed is not None})
 
 
+class JobTold(_JobStep):
+    """All that keeps how a run ended was told of a job's end: nothing of it is left to do, and its
+    temp scope may go. `told` is False when it was told before. With `whole=False` a part is left:
+    main, which lives, lets go of the job, so its next call finishes it as a later session would."""
+
+    name = "sessions.job_told"
+    params_cls = JobToldParams
+    callers = ("runtimes", "runs")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: JobToldParams = request.params
+        with self.catalog(request) as catalog:
+            if not p.whole:
+                catalog.job_let_go(p.ticket_id)
+            told = p.whole and catalog.job_told(p.ticket_id, p.status) is not None
+        return Outcome(report={"told": told})
+
+
 class JobFinishing(_JobStep):
     """Begin to finish a job whose worker and main are both gone, before its result is
-    applied: how many `tries` that makes since a deferred write of it was last applied, and
-    each one applied so far (`applied`: its place, what it gave). It stays running, so every
-    sweep keeps its temp scope and another session goes on with it if this one dies, but it
-    can't be cancelled any more. `claimed` is False when it was not running."""
+    applied: its `status` (one whose end was taken is told of it still), how many `tries` that
+    makes since a deferred write of it was last applied, and each one applied so far (`applied`:
+    its place, what it gave). Every sweep keeps its temp scope, and another session goes on with it
+    if this one dies, but it can't be cancelled any more. `claimed` is False when all of its end was
+    told."""
 
     name = "sessions.job_finishing"
     params_cls = JobFinishingParams
@@ -191,12 +221,13 @@ class JobFinishing(_JobStep):
         with self.catalog(request) as catalog:
             job = catalog.job_finishing(ticket_id)
             applied = catalog.effects_applied(ticket_id)
-        tries = 0 if job is None else job.tries
-        return Outcome(report={"claimed": job is not None, "tries": tries, "applied": applied})
+        status, tries = (None, 0) if job is None else (job.status.value, job.tries)
+        report = {"claimed": job is not None, "status": status, "tries": tries, "applied": applied}
+        return Outcome(report=report)
 
 
 class JobEffectApplied(_JobStep):
-    """Keep what a deferred write gave, once it is applied for a job being finished."""
+    """Keep what a deferred write of a job gave, once it is applied."""
 
     name = "sessions.job_effect_applied"
     params_cls = JobEffectParams
@@ -209,10 +240,10 @@ class JobEffectApplied(_JobStep):
 
 
 class JobsToCollect(_JobStep):
-    """The running jobs whose worker and main are both gone, of this tenant and environment:
-    a session of both finishes them (reads their result once, and applies it, under the
-    call's own tenant and environment). One whose worker or main can't be told is listed
-    under `unknown`, never collected. Storage asks too: only their temp scopes may be taken
+    """The jobs whose worker and main are both gone and whose end is still to be told, of this
+    tenant and environment: a session of both finishes them (reads their result once, and applies
+    it, under the call's own tenant and environment). One whose worker or main can't be told is
+    listed under `unknown`, never collected. Storage asks too: only their temp scopes may be taken
     over from the session that made them."""
 
     name = "sessions.jobs_to_collect"
@@ -226,18 +257,19 @@ class JobsToCollect(_JobStep):
         with catalog:
             jobs = [
                 j
-                for j in catalog.running_jobs()
+                for j in catalog.untold_jobs()
                 if (j.tenant, j.environment) == (tenant.name, tenant.environment)
             ]
         ended = [j for j in jobs if j.ended]
         # a worker or main whose start can't be told may still run: never collected
-        unknown = [j for j in jobs if Liveness.UNKNOWN in (liveness(j.worker), liveness(j.main))]
+        unknown = [j for j in jobs if Liveness.UNKNOWN in j.lives]
         report = {"jobs": [job_report(j) for j in ended], "unknown": [j.run_id for j in unknown]}
         return Outcome(report=report)
 
 
 class JobTemps(_JobStep):
-    """The temp scopes of the jobs still running: every sweep keeps them."""
+    """The temp scopes of the jobs still running, or whose end is still to be told: every sweep
+    keeps them."""
 
     name = "sessions.job_temps"
     callers = ("storage",)
@@ -247,7 +279,7 @@ class JobTemps(_JobStep):
         if catalog is None:
             return Outcome(report={"scopes": []})
         with catalog:
-            scopes = sorted({j.temp_scope for j in catalog.running_jobs()})
+            scopes = sorted({j.temp_scope for j in catalog.untold_jobs()})
         return Outcome(report={"scopes": scopes})
 
 
@@ -352,6 +384,7 @@ def job_report(job: JobRecord) -> dict[str, Any]:
         status=job.status.value,
         started_at=job.started_at,
         ended_at=job.ended_at,
+        let_go=job.let_go,
     ).to_dict()
 
 
@@ -383,6 +416,7 @@ def _no_job(ticket_id: str) -> HandlerError:
 HANDLERS: tuple[type[Handler], ...] = (
     JobStarted,
     JobEnded,
+    JobTold,
     JobFinishing,
     JobEffectApplied,
     JobsToCollect,

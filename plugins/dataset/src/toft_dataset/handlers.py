@@ -175,7 +175,7 @@ class Write(DatasetHandler):
             contract_of(ask, ref, found.lake_id, stamp=stamp)
         # a write that is a dry run itself registers nothing, so it plans no register
         if refs.artifact_id(ask, ref) is None and not params.dry_run:
-            planner.defer("artifacts.register", **_registration(found))
+            planner.defer("artifacts.ensure", **_registration(found))
 
     def on_handle(self, request: Request) -> Outcome:
         p: WriteParams = request.params
@@ -394,16 +394,10 @@ class Write(DatasetHandler):
     def _registered(self, found: refs.Located) -> tuple[str | None, bool]:
         """The new table's artifact, and whether this write registered it: another first write,
         done since this one began, may have. (None in a job: main registers it, and lists it.)"""
-        try:
-            made = self.context.dispatch("artifacts.register", **_registration(found)).report
-        except HandlerError as exc:
-            there = None
-            if exc.code == "ARTIFACT_EXISTS":
-                there = refs.artifact_id(Locating(self.context), found.ref)
-            if there is None:
-                raise
-            return there, False
-        return (str(made["id"]) if "id" in made else None), True
+        made = self.context.dispatch("artifacts.ensure", **_registration(found)).report
+        if "id" in made:
+            return str(made["id"]), made["created"]
+        return None, not made.get("again", False)  # an earlier write of this job asked for it
 
 
 @dataclasses.dataclass(frozen=True)
@@ -592,8 +586,9 @@ def _own_folder(scratch: ScopedPath) -> ScopedPath:
 
 
 def _registration(found: refs.Located) -> dict[str, Any]:
-    """A new table's `artifacts.register` params, as `plan()` defers them and the handler
-    asks: named alias.table, and tagged with its lake's scope id (`refs.lake_tag`)."""
+    """A new table's `artifacts.ensure` params, as `plan()` defers them and the handler
+    asks: named alias.table, and tagged with its lake's scope id (`refs.lake_tag`). Another
+    first write's is as good, one of the same job's too: main registers those once it is over."""
     return {
         "type": LAKE_TABLE,
         "name": found.ref.name,
@@ -709,6 +704,27 @@ def _target(params: WriteParams) -> refs.TableRef:
     ref = refs.parse_table(params.table)
     refs.no_version(ref, "a write makes the next version itself")
     return ref
+
+
+class RegisterTable(DatasetHandler):
+    """Register a lake table that is there with no artifact, for the operation that wrote it.
+
+    Main registers a job's new table once the job is over, and never does when the job was stopped
+    or its worker died. One that has an artifact keeps it."""
+
+    name = "dataset.register"
+    params_cls = TableParams
+    safety_tier = "S1"
+    hidden = True
+    child_only = True
+    history_keys = ("table", "artifact_id")
+
+    def on_handle(self, request: Request) -> Outcome:
+        found = refs.find_table(Locating(self.context), refs.parse_table(request.params.table))
+        made = self.context.dispatch("artifacts.ensure", **_registration(found)).report
+        return Outcome(
+            report={"table": found.ref.name, "artifact_id": made["id"]}, artifacts=(made["id"],)
+        )
 
 
 class Show(DatasetHandler):
@@ -932,4 +948,4 @@ class Rows(FetchHandler):
         return _source_of(params).origin(ask)
 
 
-HANDLERS: tuple[type[Handler], ...] = (Write, Show, History, *Rows.verbs())
+HANDLERS: tuple[type[Handler], ...] = (Write, RegisterTable, Show, History, *Rows.verbs())

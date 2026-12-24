@@ -49,6 +49,7 @@ from toft_files.reading import (
     column_names,
     no_typed_column,
     opened,
+    refuse_changed,
     same_columns,
     unreadable,
 )
@@ -220,6 +221,7 @@ class _File:
         self.names: list[str] = []
         self.renamed: list[str] = []
         self._raw: IO[bytes] | None = None
+        self._last: HandleView | None = None  # the view made last: how far a pass read
         self._lock = threading.Lock()  # each view's seek and read of `_raw`, together
         self._going: tuple[pa.RecordBatch | None, Iterator[pa.RecordBatch]] | None = None
 
@@ -242,6 +244,7 @@ class _File:
         """Check the bytes decode, count the columns and read the header: the file's first
         pass, while it is held."""
         unclosed = _decode_strictly(self.item, self._view(), self.options)
+        self._refuse_part()
         self.count = self._count()
         if self.count > self.max_columns:  # before pyarrow holds an array of each
             raise self._too_wide()
@@ -252,7 +255,13 @@ class _File:
 
     def _view(self) -> HandleView:
         assert self._raw is not None, "a pass reads the file while it is held"
-        return HandleView(self._raw, self._lock)
+        self._last = HandleView(self._raw, self._lock)
+        return self._last
+
+    def _refuse_part(self) -> None:
+        """SOURCE_CHANGED unless the pass that ends now read as many bytes as the file held."""
+        assert self._raw is not None and self._last is not None
+        refuse_changed(self.item, self._raw, self._last.tell())
 
     def batches(self) -> Iterator[tuple[int, pa.RecordBatch]]:
         """The data rows as text (null where `null_values` says), named, each batch with the
@@ -299,6 +308,7 @@ class _File:
                     try:
                         batch = reader.read_next_batch()
                     except StopIteration:
+                        self._refuse_part()
                         return
                     except pa.ArrowException as exc:
                         if self._grown(exc, self.options.skip_rows + given + 1):

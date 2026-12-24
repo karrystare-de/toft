@@ -241,6 +241,7 @@ def test_no_job_of_a_tenant_takes_a_path_of_personal_s(home, through):
         assert s.dispatch("notes.file", scope="personal:notes").ok  # main may
         res = s.dispatch("notes.job", scope="personal:notes", through=through)
         assert "copy" in refused(res, "PERSONAL_NOT_COPIED")
+        assert "`personal:notes`" in res.errors[0].message
 
 
 def test_a_module_that_has_no_scope_in_personal_yet_makes_none(home):
