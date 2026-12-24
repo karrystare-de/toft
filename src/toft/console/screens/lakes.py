@@ -29,7 +29,7 @@ from toft.console.screens.base import (
     of_personal,
     reached,
 )
-from toft.console.screens.commands import ONCE_MAX, begun
+from toft.console.screens.commands import begun, once_of
 from toft.console.screens.commands import started as how_it_goes
 from toft.console.screens.fields import invalid
 from toft.contracts import Issue
@@ -325,7 +325,7 @@ def contract(asked: Action) -> Report:
         params["clear"] = True
     given = {key: _text_of(asked, key) for key in _RULES if asked.given.get(key)}
     call = asked.start(
-        "dataset.contract", {**params, **given}, _once(asked), personal=level != asked.level
+        "dataset.contract", {**params, **given}, once_of(asked), personal=level != asked.level
     )
     return begun(started=call.id)
 
@@ -352,7 +352,7 @@ def job(asked: Action) -> Report:
             f"{operation.replace('.', ' ')} {name}",
         )
     alike = json.dumps([operation, name, _text_of(asked, "of")])
-    return begun(started=asked.start(operation, {"table": name}, _once(asked), alike=alike).id)
+    return begun(started=asked.start(operation, {"table": name}, once_of(asked), alike=alike).id)
 
 
 def ready(asked: Asked) -> Report:
@@ -429,15 +429,8 @@ def rows(asked: Action) -> Report:
     _, level, name = reached(asked, asked.path["table"])
     params = {"table": name, "size": ROWS}
     theirs = level != asked.level
-    cursor = asked.open("dataset.fetch_many", params, _once(asked), None, personal=theirs)
+    cursor = asked.open("dataset.fetch_many", params, once_of(asked), None, personal=theirs)
     return begun(started=cursor)
-
-
-def _once(asked: Asked) -> str:
-    once = asked.given.get("once")
-    if not (isinstance(once, str) and 0 < len(once) <= ONCE_MAX):
-        raise invalid("what is started once needs `once`", "Reload the page.")
-    return once
 
 
 def _text_of(asked: Asked, name: str) -> str:

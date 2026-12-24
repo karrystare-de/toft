@@ -329,7 +329,10 @@ def changed_meanwhile() -> HandlerError:
 
 def other_file(id_: str, row: LibraryRow, looked: Seen) -> HandlerError:
     """Why a file is not the one that is missing: LIBRARY_FILE_OTHER, with both sizes."""
-    wanted, given = (f"{human_size(n)} ({n:,} B)" for n in (row.bytes, looked.bytes))
+    wanted, given = (
+        human_size(n) if n < 1024 else f"{human_size(n)} ({n:,} B)"
+        for n in (row.bytes, looked.bytes)
+    )
     how = (
         f"it holds {given}, and the missing one held {wanted}"
         if looked.bytes != row.bytes
@@ -485,7 +488,8 @@ class Adding(LibraryChange):
             if twin.trashed
             else "the same file is in the library already, so it was not added again"
         )
-        archived = " It is archived." if twin.about["status"] == "archived" else ""
+        put_aside = twin.about["status"] == "archived" and not twin.trashed
+        archived = " It is archived." if put_aside else ""
         ignored = [n for n in ("title", "source", "tags", "description") if getattr(details, n)]
         if ignored:
             what += f". What you gave with it ({', '.join(ignored)}) changed nothing"

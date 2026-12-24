@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from toft.console.screens.base import MOST, Action, Asked, Report, Route
+from toft.console.screens.commands import once_of
 from toft.console.transfers import Going
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -84,7 +85,19 @@ def look(asked: Action) -> Report:
 
 
 def add(asked: Action) -> Report:
-    return asked.do("docs.library_add", from_cli=False, **asked.given)
+    """Start adding the file at a path of this computer: a large one takes minutes to copy, so the
+    page follows it (`started/ID`), and it goes on when the page is left."""
+    once = once_of(asked)
+    given = {name: value for name, value in asked.given.items() if name != "once"}
+    return {"started": asked.start("docs.library_add", given, once).id}
+
+
+def put_back(asked: Action) -> Report:
+    """Start giving a missing file back from a path, as `add` does."""
+    once = once_of(asked)
+    given = {name: value for name, value in asked.given.items() if name != "once"}
+    params = {**given, "file": asked.path["id"]}
+    return {"started": asked.start("docs.library_put_back", params, once).id}
 
 
 def send(asked: Action) -> Report:
@@ -112,12 +125,12 @@ ROUTES = (
     Route("GET", "library/{id}/file", shown, takes=("save",), apart=True, gives=True),
     Route("GET", "{id}", framed, of="frame", apart=True, gives=True),
     Route("POST", "library/plan", plan, takes=("files",)),
-    Route("POST", "library/look", look, takes=("path",)),
-    Route("POST", "library/add", add, takes=("file", "mode", "confirm", *DETAILS)),
+    Route("POST", "library/look", look, takes=("path",), apart=True),
+    Route("POST", "library/add", add, takes=("file", "mode", "confirm", "once", *DETAILS)),
     Route("POST", "library/send", send, takes=("name", "confirm", "file", *DETAILS), brings=True),
     _changing("rename", ("to",)),
     _changing("set_source", ("source",)),
     _changing("delete"),
     _changing("restore", ("as_",)),
-    _changing("put_back", ("path", "mode", "confirm")),
+    Route("POST", "library/{id}/put-back", put_back, takes=("path", "mode", "confirm", "once")),
 )

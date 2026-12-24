@@ -1,5 +1,5 @@
 """What adding files to the library would do, said for a page's form before one is sent: the title
-each would get, which is there already, and which is refused. It adds nothing, and is no run.
+each would have, which is there already, and which is refused. It adds nothing, and is no run.
 
 A file is the same as another when its SHA-256 is. A page that only knows its size is told that
 some library file has the same one (`same_size`): it then reads the file, and asks again."""
@@ -101,12 +101,11 @@ class LibraryPlan(LibraryRead):
         return out
 
     def titled(self, out: Said, name: str, title: str | None, titles: set[str]) -> None:
-        """Give it the title it would get, or refuse the one it has."""
+        """Give it its title, the file's own name when the page says none, or refuse one that is
+        taken: a form shows both, and the owner picks."""
         library = self.library
-        if title is None:
-            out["title"] = library.free_title(own_title(name), titles)
-            return
-        out["title"] = title = library.new_title(title, self.name)
+        title = library.new_title(title, self.name) if title is not None else own_title(name)
+        out["title"] = title
         out["free"] = library.free_title(title, titles)
         if title.casefold() in titles:
             raise HandlerError(

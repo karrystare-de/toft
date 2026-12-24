@@ -133,6 +133,7 @@ def test_the_same_file_as_one_in_the_trash_is_not_added_again(s):
     assert again.report["status"] == "trashed"
     (said,) = again.warnings
     assert said.code == "LIBRARY_FILE_THERE" and "trash" in said.message
+    assert "archived" not in said.message  # which nobody did
     assert said.hint == f"Bring it back: toft docs library-restore {old}"
     assert len(files()) == 1 and stored() == [PDF] and temp_files() == [*folder().rglob("*.pdf")]
     ok(s.dispatch("docs.library_restore", file=old))
@@ -172,7 +173,7 @@ def test_a_page_gives_a_missing_file_back(s):
     for path in folder().rglob("paper.pdf"):
         path.unlink()
     e = refused(send(s, "x.pdf", PNG, file=paper), "LIBRARY_FILE_OTHER")
-    assert f"{len(PDF)} B" in e.message and f"{len(PNG)} B" in e.message
+    assert e.message.count(f"{len(PDF)} B") == e.message.count(f"{len(PNG)} B") == 1
     assert temp_files() == []
     back = ok(send(s, "x.pdf", PDF, file=paper))
     assert (back["id"], back["title"]) == (paper, "paper.pdf")
@@ -193,13 +194,15 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def test_a_form_is_told_the_title_each_file_would_get(s):
+def test_a_form_is_told_which_title_is_taken_and_which_is_free(s):
     put(s, "paper.pdf", PDF)
-    said = plan(s, ("paper.pdf", 1), ("Paper.pdf", 2), ("b.pdf", 3), ("c.pdf", 4, None, "B.pdf"))
-    assert [one["title"] for one in said] == ["paper (2).pdf", "Paper (3).pdf", "b.pdf", "B.pdf"]
-    assert said[3]["title_refused"]["code"] == "LIBRARY_FILE_EXISTS"
-    assert said[3]["free"] == "B (2).pdf"
-    assert not any(one["title_refused"] for one in said[:3])
+    said = plan(s, ("paper.pdf", 1), ("Plan.pdf", 2), ("b.pdf", 3), ("c.pdf", 4, None, "B.pdf"))
+    assert [one["title"] for one in said] == ["paper.pdf", "Plan.pdf", "b.pdf", "B.pdf"]
+    assert [one["free"] for one in said] == ["paper (2).pdf", None, None, "B (2).pdf"]
+    codes = [one["title_refused"] and one["title_refused"]["code"] for one in said]
+    assert codes == ["LIBRARY_FILE_EXISTS", None, None, "LIBRARY_FILE_EXISTS"]
+    two = plan(s, ("paper.pdf", 1, None, "paper (2).pdf"), ("paper.pdf", 2))
+    assert (two[0]["title_refused"], two[1]["free"]) == (None, "paper (3).pdf")
     (taken,) = plan(s, ("x.pdf", 1, None, "PAPER.pdf"))
     assert taken["title_refused"]["code"] == "LIBRARY_FILE_EXISTS"
     assert (taken["title"], taken["free"]) == ("PAPER.pdf", "PAPER (2).pdf")

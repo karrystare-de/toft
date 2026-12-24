@@ -21,6 +21,7 @@ from toft.core.tenant import toft_home
 from toft.session import Session, TenantCommands
 
 from .conftest import Browser, Reply, over_own_sessions, until
+from .test_commands import ended
 
 ACME = "/api/levels/acme/"
 PDF = b"%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
@@ -248,11 +249,37 @@ def test_a_form_asks_first_and_that_is_no_run(real, tmp_path):
     said = real.post(ACME + "library/plan", asked).json()
     assert said["files"][0]["title"] == "paper.pdf" and said["most"] > said["asks_above"]
     assert runs() == [] and on_disk() == []
-    call = {"file": str(paper), "title": "Paper", "mode": "move"}
-    added = real.post(ACME + "library/add", call).json()
-    assert added["moved"] is True and not paper.exists()
-    nowhere = real.post(ACME + "library/look", {"path": str(paper)})
+    nowhere = real.post(ACME + "library/look", {"path": str(tmp_path / "none.pdf")})
     assert (nowhere.status, nowhere.error["code"]) == (404, "FILE_NOT_FOUND")
+
+
+def test_a_file_named_by_its_path_is_added_while_the_page_goes_on(real, tmp_path):
+    paper = tmp_path / "paper.pdf"
+    paper.write_bytes(PDF)
+    call = {"file": str(paper), "title": "Paper", "mode": "move", "once": "k1"}
+    begun = real.post(ACME + "library/add", call).json()["started"]
+    assert real.post(ACME + "library/add", call).json()["started"] == begun  # sent twice
+    added = ended(real, begun)["report"]
+    assert (added["title"], added["moved"], paper.exists()) == ("Paper", True, False)
+    assert [name for name, *_ in runs()] == ["docs.library_add"]
+    again = real.post(ACME + "library/add", {**call, "once": "k2"}).json()["started"]
+    assert ended(real, again)["errors"][0]["code"] == "FILE_NOT_FOUND"
+    assert real.post(ACME + "library/add", {"file": str(paper)}).status == 400  # nor is it started
+
+
+def test_a_missing_file_is_given_back_by_its_path(real, tmp_path):
+    id_ = sent(real, PDF, "paper.pdf")
+    on_disk()[0].unlink()
+    paper = tmp_path / "found again.pdf"
+    paper.write_bytes(PDF + b"x")
+    call = {"path": str(paper), "once": "k1"}
+    begun = real.post(f"{ACME}library/{id_}/put-back", call).json()["started"]
+    (why,) = ended(real, begun)["errors"]
+    assert why["code"] == "LIBRARY_FILE_OTHER" and files(real)[0]["missing"] is True
+    paper.write_bytes(PDF)
+    call["once"] = "k2"
+    ended(real, real.post(f"{ACME}library/{id_}/put-back", call).json()["started"])
+    assert files(real)[0]["missing"] is False and paper.exists()
 
 
 # -- what the page shows -----------------------------------------------------------------------
