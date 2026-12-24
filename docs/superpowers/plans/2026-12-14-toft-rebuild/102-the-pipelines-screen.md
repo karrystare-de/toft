@@ -6,7 +6,7 @@ run, the chosen revision's step diagram, each run step by step, and forms for Ru
 **Blocked by:** 46 The console, with Runs and jobs, 67 Mockups: lakes, queries, pipelines, tools, 85
 Pipeline: handlers, run plan and CLI
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Design:** "What a pipeline is", "Running a pipeline: `pipeline.run`", "Personal, tenant and
 global", "Screens", "Console QoL"
@@ -15,13 +15,13 @@ global", "Screens", "Console QoL"
 
 ## Acceptance criteria
 
-- [ ] Screen 22 lists the pipelines (name, latest revision, last run and its status), draws
+- [x] Screen 22 lists the pipelines (name, latest revision, last run and its status), draws
       the chosen revision's step diagram, and for each run shows every step's rows, timing and
       findings, with the failed step's error. Run and Dry run open a run form (variables,
       rows) whose run opens on screen 28; loading the screen records no run.
-- [ ] Inside a tenant, personal's pipelines show read-only with the `personal:` prefix.
-- [ ] Matches the approved mockup (ticket 67).
-- [ ] The console's docs, the help text and this ticket's status are updated (`Status: done`,
+- [x] Inside a tenant, personal's pipelines show read-only with the `personal:` prefix.
+- [x] Matches the approved mockup (ticket 67).
+- [x] The console's docs, the help text and this ticket's status are updated (`Status: done`,
       criteria ticked).
 
 ## Comments
