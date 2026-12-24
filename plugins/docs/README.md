@@ -198,18 +198,25 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     (`DAILY_LOG_NOT_FOUND` names the nearest days that have one). A day is this computer's.
   - **Carrying over.** When today's log is made, the lines of the last one that start with an empty
     box (`- [ ] Ask Ana`) are offered, and nothing is carried over until you say so. The last one is
-    the nearest earlier day's that is not in the trash, with its draft. What today's log has already
-    is not offered again. The lines go to the end of `## Plan` as one new version, or to the top of a
-    log that has no plan. Text and plain points under a line go along; a box under it is a line of
-    its own. The earlier log is not changed. To pick by number from a list that somebody may have
-    changed since, give its `of` back (`OFFER_CHANGED`).
+    the nearest earlier day's that is not in the trash, with its draft. The lines go to the end of
+    `## Plan` as one new version, or to the top of a log that has no plan. Text and plain points under
+    a line go along; a box under it is a line of its own. The earlier log is not changed. To pick by
+    number from a list that somebody may have changed since, give its `of` back (`OFFER_CHANGED`).
+  - **Which line is which.** A line is itself by its words, all that is below it, and what it stands
+    under. So two "Follow up" with other notes below them are two lines, and only two that are equal in
+    all of that are one, with `times`. A line is not offered when today's log has it, ticked or
+    not, with all that is below it; you may have written more there since.
+  - **An earlier log that can't be read** stops nothing of today's: you get today's log with a
+    warning (`DAILY_LOG_UNREADABLE`) that names that log and leads to the doctor. Its lines are not
+    offered, and `--leave` ends the warning for the day.
   - **Someone who writes in today's log meanwhile** goes on: the text they send next gets the lines
     too, for a day, and loses them with an undo. The answer has the text as it is kept (`text`), as
     after a rename, and `renamed` says which of the two it was.
-  - **An undo** takes out each line that is still as it was put there, and leaves what you typed
-    since (`stay` counts those that you changed; `CHANGED_SINCE` when none is as it was). For it the
-    catalog keeps where the lines went, not their words, and drops that when you carry lines over
-    again a day later or more.
+  - **An undo** takes out each line that is still as it was put there, where it was put. A line that
+    you typed or ticked stays, also when it says the same; `stay` counts those of the carried ones
+    that do, and `note` says why. That a rename changed the title in a line does not keep it there.
+    `CHANGED_SINCE` when none can go. For it the catalog keeps where the lines went, not their
+    words, and drops that when you carry lines over again a day later or more.
   - **The day follows its document.** Renamed, archived or of another kind, it stays that day's log.
     In the trash, it is not read, stepped to or carried over from; restored, it is the day's again.
     If you ask for today's log meanwhile, you get a new one, and the old one, restored after

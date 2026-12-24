@@ -487,8 +487,8 @@ def test_a_piece_of_a_text_from_before_a_rename_does_not_take_the_name_back(real
     was = show(real, made["id"])["edit"]
     with Session("acme", opened_by="script") as s:
         s.dispatch("docs.rename", doc=old["id"], to="New").raise_for_error()
-    drafted = ok(real.post(f"{ACME}documents/{made['id']}/draft",
-                           {"text": "see [[Old]] a", "base": was, "writer": "w", "number": 1}))  # fmt: skip
+    sent = {"text": "see [[Old]] a", "base": was, "writer": "w", "number": 1}
+    drafted = ok(real.post(f"{ACME}documents/{made['id']}/draft", sent))
     assert drafted["text"] == "see [[New]] a"
     pieces = [splice(drafted["text"], 6, 13, "Old]] a b")]
     assert left(real, made["id"], pieces=pieces, base=was, number=2)["kept"] == "latest"

@@ -1,5 +1,5 @@
-"""What a Markdown text is made of: its list points and its headings (`toft.core.markdown`). Its code
-is tested by what the links in it are (`test_mentions.py`)."""
+"""What a Markdown text is made of: its list points and its headings (`toft.core.markdown`). Its
+code is tested by what the links in it are (`test_mentions.py`)."""
 
 from __future__ import annotations
 
@@ -52,8 +52,11 @@ def headings(text: str) -> list[tuple[int, int, int, str]]:
 )
 def test_the_points_of_a_text(text, found):
     if "\r" in text:
-        found = [(line, end, text[p.text :].split("\n", 1)[0], under)
-                 for (line, end, _, under), p in zip(found, outline_of(text).points, strict=True)]  # fmt: skip
+        both = zip(found, outline_of(text).points, strict=True)
+        found = [
+            (line, end, text[p.text :].split("\n", 1)[0], under)
+            for (line, end, _, under), p in both
+        ]
     assert points(text) == found
 
 
@@ -70,7 +73,10 @@ def test_a_point_says_where_its_text_starts_and_in_which_column():
 @pytest.mark.parametrize(
     ("text", "found"),
     [
-        ("# A\n\n##\tB b ##\n### C#\n####no\n", [(0, 1, 1, "A"), (2, 3, 2, "B b"), (3, 4, 3, "C#")]),
+        (
+            "# A\n\n##\tB b ##\n### C#\n####no\n",
+            [(0, 1, 1, "A"), (2, 3, 2, "B b"), (3, 4, 3, "C#")],
+        ),
         ("A\nb\n===\n\nC\n---\n---\n", [(0, 3, 1, "A\nb"), (4, 6, 2, "C")]),
         ("- # in a list\n- B\n  ---\n> # in a quote\n\n    # code\n#", [(6, 7, 1, "")]),
         ("```\n# code\n```\n<!--\n# hidden\n-->\n# A", [(6, 7, 1, "A")]),

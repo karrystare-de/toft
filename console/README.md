@@ -50,7 +50,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/copy.ts` | `copyText`: put a text on the clipboard, or say why the browser did not. |
 | `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo, and with what the reader may want next (`act`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. |
 | `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
-| `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers, and `tests/mentions.json` which `[[links]]` it sees in random texts, which the editor must see too. |
+| `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers, and `tests/mentions.json` which `[[links]]` it sees in random texts, which the editor must see too. `tests/outline.json` has the list points and the headings that the server finds in random texts, which the editor must find too. |
 
 ## Add a screen
 

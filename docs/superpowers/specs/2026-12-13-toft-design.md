@@ -7385,6 +7385,9 @@ does that *(calls, ticket 55)*:
   one recorded version; the earlier log is not changed. `docs.undo` takes them out within the hour.
   The offer is there until it is answered, with some lines or with none. The history keeps how many
   lines, never one.
+- **A line is itself by where it stands:** its words, all that is below it, and what it stands under.
+  Two are one only when all of that is equal. An undo takes out what was put in where it was put,
+  never an equal line that the owner typed or ticked.
 - **Whoever writes in today's log meanwhile goes on,** as with a rename: what they send next gets
   the lines too. For that the catalog keeps where the lines went, not their words, for a day; a
   backup leaves those rows out.
