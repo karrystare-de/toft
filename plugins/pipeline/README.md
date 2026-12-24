@@ -442,9 +442,9 @@ again = toft.pipeline.load("big_orders")  # in another notebook, or with rev=1
 - **A handle does what its pipeline does,** so a chain can end in `.save()` or `.dry_run()`, and
   the `p` it leaves can be saved, run, named and shown like any other. `handle.pipeline` is the
   pipeline, and `p.document` its document.
-- **`p.name = "mine"`** gives it another name, and saving it then makes another pipeline. That is
-  how one of personal's is kept in a tenant: `p = toft.pipeline.load("personal:big_orders")`.
-  (`pipeline.save` with `if_exists="fail"` refuses a name that a pipeline has, `PIPELINE_EXISTS`,
+- **`p.name = "mine"`** gives it another name, and saving it then makes another pipeline. (For one
+  of personal's, `toft use personal:big_orders` makes the tenant's own, with a link to it.
+  `pipeline.save` with `if_exists="fail"` refuses a name that a pipeline has, `PIPELINE_EXISTS`,
   and keeps no revision of it.)
   `p.description`, `p.vars` and `p.runtime` are set in the same way, and nothing else is.
 - **Variables** are given with the pipeline: `pl.Pipeline("x", vars={"since": None})`, null for
@@ -726,8 +726,8 @@ artifact of type `pipeline`, with no folder and no file.
   `toft artifacts set_status ID archived`.
 - **Levels.** From a tenant, `personal:NAME` is one of personal's, to list, load, show and
   compare; saving or renaming it is `PERSONAL_READ_ONLY`. A tenant runs only its own pipelines,
-  so running or dry running one of personal's is `PERSONAL_NOT_COPIED`, and its hint says how to
-  take a copy: load it, set `p.name`, save it. So is any name in a pipeline that is personal's
+  so running or dry running one of personal's is `PERSONAL_NOT_COPIED`: take a copy first, `toft use
+  personal:NAME`, and run that (see the tenants README, "Use here"). So is any name in a pipeline that is personal's
   (`personal:NAME`: a profile, a query, a lookup, a scope, a lake), each with how to take a copy of
   it. A tenant reads personal's catalog read-only, so an
   older one is left out of a listing with a `CATALOG_OUTDATED` warning.

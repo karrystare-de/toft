@@ -864,9 +864,25 @@ A plugin's light part (everything outside `types/`) imports with only `toft` ins
     personal items read-only inside a tenant, and a tenant's graph includes them.
   - **Copy to use *(owner)*.** To run or change a personal item in a tenant (a query, a
     pipeline, a preset, a template, a kit, a lookup *(owner, 2026-12-22)*), the tenant first
-    takes a copy ("Use here"), linked `derived_from` the original. A tenant's runs and jobs then depend only on its own
-    items, so editing personal never changes a tenant's results, and no ticket carries
-    personal's paths.
+    takes a copy ("Use here"), linked `derived_from` the original. A tenant's runs and jobs then
+    depend only on its own items, so editing personal never changes a tenant's results, and no
+    ticket carries personal's paths. How, settled in ticket 98:
+    - **`tenant.use_here`**, typed `toft use personal:NAME`, is promote the other way: the tenants
+      module reads the thing and calls the operation that makes one of its type in the tenant
+      (`query.save`, `pipeline.save`, `runs.preset_save`, `docs.new`), and then links it. One table
+      of types (`Kind`) serves both, and a type that promote takes gets Use here by a line there.
+      There is no scan: personal holds nothing that a tenant may not see.
+    - **The newest saved revision** is copied, with its description and tags, and the link keeps
+      which one it was. The copy's page says when the original has a newer one, and shows the
+      difference; nothing keeps the two in step.
+    - **What the copy names is the tenant's.** `personal:` goes from the names in a pipeline or a
+      preset, and what the tenant doesn't have of them is told by the dry run and by the call,
+      never copied along. A document's `[[links]]` stay links to personal's.
+    - **A name that is taken** is refused with a free one, and a terminal asks. No option replaces
+      what is there: an update of a copy is another copy, or the owner's own edit.
+    - **Of these types,** a lookup has its own copy (`lookups.copy`), a toolkit's kit is the same in
+      every tenant, so what is copied is a preset of it, and a design is what personal has as a
+      template until templates are stored (ticket 61). A project is not copied down.
   - **Names *(owner)*.** A plain name always means the tenant's own item; a personal one
     takes the `personal:` prefix (`[[personal:orders]]`, and the same in completion, `@last`
     and `artifacts.find`). How a session reaches personal is left to the builder (a
@@ -1581,6 +1597,8 @@ after it.
   needs a change to this design, so the graph's filters stay meaningful.
   - A target is an artifact id, `run:<run_id>`, or, from a tenant, `personal:<id>` for a
     personal artifact.
+  - A link may keep the `revision` of its target that it means *(ticket 98)*: the module that made
+    a copy says which one it copied. The owner's own link has none.
   - **`mentions`** is written by `docs` from the `[[name]]` links in a document's text, and
     kept in step with it on every save, of each version and not of a draft *(ticket 52)*. A save
     adds what the text names and drops only what `docs` wrote; the owner's own link to the same
@@ -5706,7 +5724,7 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
 - **Levels.** From a tenant, personal's queries are read as `personal:NAME`; changing one is
   `PERSONAL_READ_ONLY`, and running one, by its prefix, through `s.personal`, or by asking for
   its text from another operation or a plan, is `PERSONAL_NOT_COPIED` (Copy to use), whose hint
-  is how to take a copy.
+  is `toft use personal:NAME`.
 
 ### lookups (`toft-lookups`)
 
@@ -6912,7 +6930,7 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
   - **Each lake table's `produced_by` link is made as the table is written,** so it stands when a
     later step fails.
   - **A tenant runs only its own pipelines:** one of personal's is `PERSONAL_NOT_COPIED`, and the
-    hint says how to take a copy. So is every `personal:` name in a plan *(owner, 2026-12-24)*: a
+    hint is `toft use personal:NAME`. So is every `personal:` name in a plan *(owner, 2026-12-24)*: a
     profile's, a lake's, a scope's, a query's and a lookup's. The form of the name alone refuses it,
     so the refusal says nothing of what personal has.
 
@@ -8390,8 +8408,8 @@ Writing the tickets raised these questions; the owner accepted each answer.
   dependencies (not a driver).
 - **Runs** keep debox's `runs.gc` and `runs.doctor`; `gc` also prunes run logs older than
   `keep_log_days`.
-- **Use here** is its own ticket: copying a personal query, pipeline, preset, template or kit
-  into a tenant, linked `derived_from` the original.
+- **Use here** is its own ticket (98): copying a personal query, pipeline, preset, template or kit
+  into a tenant, linked `derived_from` the original. It is settled under "Copy to use".
 
 ## Build order *(owner)*
 
