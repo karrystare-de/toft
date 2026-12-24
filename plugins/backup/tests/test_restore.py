@@ -117,7 +117,8 @@ def cut_the_list_short(folder):
 
 def change_the_secrets(folder):
     path = folder / "secrets.tftvault"
-    path.write_bytes(path.read_bytes()[:-1] + b"x")
+    held = path.read_bytes()
+    path.write_bytes(held[:-1] + bytes([held[-1] ^ 1]))  # another byte, whatever it was
 
 
 @pytest.mark.parametrize(

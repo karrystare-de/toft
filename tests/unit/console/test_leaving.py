@@ -157,9 +157,10 @@ def test_a_console_that_stops_tries_again_and_says_what_it_could_not_keep(start,
 
 def test_a_console_that_stops_as_a_page_leaves_keeps_what_it_left(start):
     """Its request waits behind a call that goes on."""
-    goes_on, lost, kept = threading.Event(), Lost(), []
+    runs_now, goes_on, lost, kept = threading.Event(), threading.Event(), Lost(), []
 
     def runs(session, **params):
+        runs_now.set()
         goes_on.wait(30)
         return {"runs": []}
 
@@ -173,9 +174,11 @@ def test_a_console_that_stops_as_a_page_leaves_keeps_what_it_left(start):
         threading.Thread(target=lambda: _quietly(up.browser.post, f"{AT}/left", LEFT)),
     ]
     try:
-        for ask, there in zip(asks, (1, 2), strict=True):
-            ask.start()
-            until(lambda there=there: len(up.console.answering) == there)
+        until(lambda: not up.console.answering)  # the one that entered may still count
+        asks[0].start()
+        until(runs_now.is_set)  # a text that comes before the call is kept at once
+        asks[1].start()
+        until(lambda: len(up.console.answering) == 2)
         up.stop()
         assert (kept, lost) == ([TYPED], [])
     finally:
