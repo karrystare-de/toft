@@ -40,7 +40,7 @@ from toft_docs.documents import Document, Documents, exists_error, restore_by, t
 from toft_docs.handlers import made
 from toft_docs.kinds import KINDS
 from toft_docs.making import NewDocument, make
-from toft_docs.offers import offer_for
+from toft_docs.offers import seen_offer
 from toft_docs.params import invalid
 
 KIND = KINDS["daily log"]
@@ -178,7 +178,7 @@ class Daily(DocsChange):
             )
         with documents.to_write() as catalog:
             row = catalog.log_of(day)
-            offer = None if row is None else offer_for(catalog, row)
+            offer, warnings = (None, ()) if row is None else seen_offer(catalog, row)
         if offer is not None and not offer.answered:
             report["offered"] = many = len(offer.lines)
             notes.append(
@@ -188,7 +188,7 @@ class Daily(DocsChange):
             )
         if notes:
             report["note"] = " ".join(notes)
-        return Outcome(report=report, artifacts=(log.id,))
+        return Outcome(report=report, warnings=warnings, artifacts=(log.id,))
 
 
 # -- the days ----------------------------------------------------------------------------------
@@ -275,6 +275,7 @@ class Days(DocsRead):
         first, last = strip(day, today, p.count)
         catalog, held, offer = documents.catalog(), None, None
         logs: Mapping[str, str] = {}
+        unread: tuple[Issue, ...] = ()
         beside = Beside(None, None)
         if catalog is not None:
             with catalog:
@@ -282,7 +283,7 @@ class Days(DocsRead):
                 logs = catalog.logs_between(first.isoformat(), last.isoformat())
                 beside = Beside.of(catalog, day.isoformat())
                 if day == today and held is not None and held.trashed_at is None:
-                    offer = offer_for(catalog, held)
+                    offer, unread = seen_offer(catalog, held)
         log, warnings = about(documents, held)
         every = [(first + timedelta(days=n)).isoformat() for n in range(p.count)]
         report = {
@@ -294,7 +295,7 @@ class Days(DocsRead):
             "days": [{"day": d, "id": logs.get(d)} for d in every],
             "offer": None if offer is None else offer.report(),
         }
-        return Outcome(report=report, warnings=warnings)
+        return Outcome(report=report, warnings=(*warnings, *unread))
 
 
 def strip(day: date, today: date, count: int) -> tuple[date, date]:

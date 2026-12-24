@@ -27,7 +27,7 @@ from toft_docs.catalog import CarriedRow, DocsCatalog, DocumentRow, VersionRow
 from toft_docs.checklist import Put, picked, put_in, take_out
 from toft_docs.daily import no_log_today
 from toft_docs.meanwhile import lines_of
-from toft_docs.offers import LINE, Offer, line_of, offer_for
+from toft_docs.offers import LINE, Offer, line_of, offer_for, seen_offer
 from toft_docs.params import invalid
 from toft_docs.writing import checked_text, revise
 
@@ -92,13 +92,15 @@ class Carry(DocsChange):
             log = catalog.log_of(day)
             if log is None or log.trashed_at is not None:
                 raise no_log_today(log)
-            offer = offer_for(catalog, log)
+            offer, unread = seen_offer(catalog, log) if p.leave else (offer_for(catalog, log), ())
             if p.of is not None and (offer is None or offer.key != p.of):
                 raise offer_changed()
             if offer is None:
                 if p.lines is not None:
                     raise not_offered("No line of it is left to carry over")
-                return Outcome(report=nothing(log.document_id, day, p.dry_run))
+                if p.leave:
+                    catalog.set_answered(log.document_id, True)
+                return Outcome(report=nothing(log.document_id, day, p.dry_run), warnings=unread)
             chosen = [] if p.leave else chosen_of(offer, p.lines)
             report: dict[str, Any] = {
                 "id": log.document_id,

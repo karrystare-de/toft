@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from datetime import date, time, timedelta
 
 import pytest
@@ -103,6 +105,51 @@ def test_days_with_no_log_and_a_log_in_the_trash_are_skipped(s, on):
     # one with nothing left to do hides no older one: what was left there was left
     ok(s.dispatch("docs.save", doc=ids[10], text="- [x] of the 10th\n"))
     assert days(s)["offer"] is None
+
+
+def damage(id_: str) -> None:
+    """Every text of the document holds bytes that are no text, as a damaged page would."""
+    with closing(sqlite3.connect(catalog_file())) as con, con:
+        con.execute(
+            "UPDATE versions SET text = CAST(x'2D205B205D20FF' AS TEXT) WHERE document_id = ?",
+            (id_,),
+        )
+
+
+def warned(result) -> dict:
+    """The report of a call that did what it was asked, with a warning."""
+    assert result.ok, result.errors
+    assert [w.code for w in result.warnings] == ["DAILY_LOG_UNREADABLE"]
+    return result.report
+
+
+def test_an_earlier_log_that_cannot_be_read_stops_nothing_of_todays(s, on):
+    on(FRIDAY)
+    friday = daily(s)["id"]
+    ok(s.dispatch("docs.save", doc=friday, text=OLD))
+    damage(friday)
+    on(MONDAY)
+    made = s.dispatch("docs.daily")
+    seen = s.dispatch("docs.daily_days")
+    assert warned(made)["made"] and show(s, made.report["id"])["text"] == TODAY
+    assert warned(seen)["offer"] is None and seen.report["previous"] == "2026-12-11"
+    for said in (made, seen, s.dispatch("docs.daily")):
+        assert warned(said) and "2026-12-11" in said.warnings[0].message
+        assert "toft docs doctor" in said.warnings[0].hint
+    refused(s.dispatch("docs.daily_carry"), "DAILY_LOG_UNREADABLE")
+    refused(s.dispatch("docs.daily_carry", lines=[4]), "DAILY_LOG_UNREADABLE")
+    left = s.dispatch("docs.daily_carry", leave=True)
+    assert warned(left)["carried"] == 0
+    # the owner knows it now, and is not told every time the page looks
+    assert s.dispatch("docs.daily_days").warnings == s.dispatch("docs.daily").warnings == ()
+
+
+def test_a_log_of_today_that_cannot_be_read_hides_no_other_day(s, logs):
+    damage(logs[1])
+    seen = s.dispatch("docs.daily_days")
+    assert warned(seen)["id"] == logs[1] and seen.report["offer"] is None
+    assert "2026-12-14" in seen.warnings[0].message
+    assert days(s, "fri")["id"] == logs[0]
 
 
 def test_there_is_no_offer_without_an_earlier_log_or_an_unticked_line(s, on):

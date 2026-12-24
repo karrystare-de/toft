@@ -4,18 +4,25 @@ ticked, and that the day's log doesn't have.
 The last one is the nearest earlier day's that isn't in the trash. Its current text counts, so its
 draft when it has one. An older one is not looked at: what was left there was left. The offer is
 there until the owner answers it, by carrying some of the lines over or by leaving them; after that
-they can still be asked for (`answered`)."""
+they can still be asked for (`answered`).
+
+A log whose text can't be read, as a page of the catalog is damaged, stops nothing but its own
+offer: whoever looks at today's is told which one it is (`seen_offer`), until they left it."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
-from toft_docs.catalog import Current, DayRow, DocsCatalog
+from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
+from toft_docs.catalog import Current, DayRow, DocsCatalog, unless_damaged
 from toft_docs.checklist import Unticked, unticked
 
 OFFERED = 200  # lines that a report gives, with how many more there are
 SHOWN = 300  # characters of each
+UNREADABLE_LOG = "DAILY_LOG_UNREADABLE"
 LINE = {"line": int, "text": str, "under": int}
 
 
@@ -50,11 +57,38 @@ def line_of(one: Unticked) -> dict[str, Any]:
 
 
 def offer_for(catalog: DocsCatalog, log: DayRow) -> Offer | None:
-    """What there is to carry over into a day's log; None when there is nothing."""
+    """What there is to carry over into a day's log; None when there is nothing.
+    DAILY_LOG_UNREADABLE when the text of either can't be read."""
     earlier = catalog.log_beside(log.day, after=False)
-    source = None if earlier is None else catalog.current(earlier.document_id)
-    into = catalog.current(log.document_id)
-    if earlier is None or source is None or into is None:
+    if earlier is None:
+        return None
+    source, into = readable(catalog, earlier), readable(catalog, log)
+    if source is None or into is None:  # deleted for good just now
         return None
     lines = unticked(source.text, but=into.text)
     return Offer(source, earlier.day, lines, bool(log.answered)) if lines else None
+
+
+def seen_offer(catalog: DocsCatalog, log: DayRow) -> tuple[Offer | None, tuple[Issue, ...]]:
+    """The offer for who only looks: when a log can't be read there is none, and a warning says
+    so, until the owner answered."""
+    try:
+        return offer_for(catalog, log), ()
+    except HandlerError as exc:
+        if exc.code != UNREADABLE_LOG:
+            raise
+        return None, () if log.answered else (Issue.from_error(exc),)
+
+
+def readable(catalog: DocsCatalog, log: DayRow) -> Current | None:
+    """A log's current text; None when its document is gone."""
+    now = unless_damaged(partial(catalog.current, log.document_id))
+    if now is None and catalog.document(log.document_id) is not None:
+        raise HandlerError(
+            ErrorCategory.INTERNAL,
+            UNREADABLE_LOG,
+            f"the text of the daily log of {log.day} can't be read: no line can be carried over",
+            "See what is damaged, and what helps: toft docs doctor. The other days are whole: "
+            "toft docs daily-carry --leave goes on without its lines.",
+        )
+    return now
