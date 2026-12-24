@@ -372,6 +372,10 @@ class CachedDownloads:
                     PYTHON_KEYS[target],
                     "--install-dir",
                     str(staging),
+                    # By default uv also links python3.12 into the user's bin folder and
+                    # registers it in Windows; both would point into the staging folder.
+                    "--no-bin",
+                    "--no-registry",
                 ]
             )
             if not _has_python(staging):
