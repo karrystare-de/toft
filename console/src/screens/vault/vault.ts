@@ -1,0 +1,126 @@
+// What the vault's pages do: ask what there is, and add, change, archive and test a profile, or copy
+// its secret. Each is a run of its own, and a notice says what came of it, wherever its reader is.
+import { shallowReactive, shallowRef } from 'vue'
+import { type Router, useRouter } from 'vue-router'
+import { type Failure, failureOf, get, inLevel, post, warningsIn } from '../../api'
+import { useOneAtATime } from '../../changes'
+import { pageIn } from '../../levels'
+import { attempt, changed, tell, tellFailure } from '../../notices'
+import { usePoll } from '../../poll'
+import { visible } from '../../text'
+import type { Begun, Started } from '../search/form'
+import { follow } from '../search/started'
+import { resume, took } from './clipboard'
+import type { Changed, Copied, Forms, OnClipboard, Profile } from './shapes'
+import { isProd } from './words'
+
+/** The address of something in a level's vault: `inVault('acme', 'profile', 'erp', 'copy')`. */
+export const inVault = (level: string, ...path: string[]): string => inLevel(level, 'vault', ...path)
+/** The page of a profile: an archived one's has its id, as its name may be another one's now. */
+export const pageOf = (level: string, one: Pick<Profile, 'id' | 'name' | 'archived_at'>): string =>
+  pageIn(level, 'vault', one.archived_at ? one.id : one.name)
+const openRun = (router: Router, level: string, run: string) =>
+  ({ label: 'Open the run', run: () => router.push(pageIn(level, 'runs', run)) })
+
+/** What the forms ask for on each platform; asked once, as only another toft changes it. */
+export function useForms(level: () => string) {
+  const forms = shallowRef<Forms | null>(null)
+  const { now } = usePoll<Forms>({
+    ask: (signal) => get(inVault(level(), 'forms'), {}, signal),
+    got: (answer) => { forms.value = answer },
+    every: () => null,
+  })
+  return { forms, now }
+}
+/** A secret that this level put on the clipboard shows while it is there, wherever it was copied. */
+export function useClipboard(level: () => string): void {
+  usePoll<OnClipboard>({
+    ask: (signal) => get(inVault(level(), 'copied'), {}, signal),
+    got: (answer) => { resume(level(), answer) },
+    every: () => null,
+  })
+}
+
+const testing = shallowReactive(new Set<string>()) // by its level and name: a test outlives the page
+const keyOf = (level: string, name: string) => `${level}/${name.toLowerCase()}`
+export const isTesting = (level: string, name: string): boolean => testing.has(keyOf(level, name))
+
+/** What is done with a profile of `level`; `then` shows what there is now. */
+export function useActs(level: () => string, then: () => Promise<unknown>) {
+  const router = useRouter()
+  const { alone, making } = useOneAtATime()
+  /** A test that uses production is asked about, with what the server says it uses. */
+  const asking = shallowRef<{ one: Profile; asks: string[] } | null>(null)
+
+  async function test(one: Profile, confirmed?: string[]): Promise<void> {
+    asking.value = null
+    const there = level()
+    const key = keyOf(there, one.name)
+    if (testing.has(key)) return
+    testing.add(key)
+    try {
+      const body = { params: { name: one.name }, once: crypto.randomUUID(), confirmed }
+      const { asks, problems: [problem], started } = await post<Begun>(inLevel(there, 'commands', 'vault.test', 'start'), body)
+      if (asks.length) {
+        asking.value = { one, asks }
+        return
+      }
+      if (problem || !started) return tellFailure({ code: 'INVALID_PARAMS', message: problem?.message ?? 'the test was not started', hint: problem?.hint })
+      sayTested(there, one, await follow(there, started, ({ ended }) => ended))
+    } catch (error) {
+      tellFailure(failureOf(error))
+    } finally {
+      testing.delete(key)
+      await then()
+    }
+  }
+  function sayTested(there: string, one: Profile, { run_id: run, errors, warnings, report }: Started): void {
+    const name = visible(one.name)
+    const act = run ? openRun(router, there, run) : undefined
+    const [error] = errors ?? []
+    if (error) tellFailure({ ...error, message: `${name} failed its test (${error.code}): ${error.message}` }, act)
+    else if (report?.ok === false) tellFailure({ code: 'TEST_FAILED', message: `${name} failed its test: its platform says no`, hint: 'Its run has what the platform said.' }, act)
+    else tell(`${name} is good: it ${one.secret === 'needs_none' ? 'opened' : 'logged in'} and answered`, { act, warnings })
+  }
+
+  /** Put its secret on the clipboard of the computer that the console runs on, which is this one. */
+  const copy = (one: Profile) => alone(async () => {
+    const there = level()
+    let said: Copied | undefined
+    const done = await attempt(async () => (said = await post<Copied>(inVault(there, 'profile', one.name, 'copy'))))
+    if (done && said) took(there, said, openRun(router, there, said.run_id), isProd(one))
+  })
+
+  /** Whether it was archived: its name has no profile then. Its secret goes with it, so nothing brings
+   * it back. */
+  const archive = (one: Profile) => alone(async () => {
+    const there = level()
+    let said: Changed | undefined
+    const done = await attempt(async () => (said = await post<Changed>(inVault(there, 'profile', one.name, 'archive'))))
+    if (done && said) {
+      const left = warningsIn(said).some(({ code }) => code === 'SECRET_NOT_DELETED')
+      const secret = one.secret === 'set' && !left ? '; its secret is deleted from the OS keyring' : ''
+      changed(`Archived ${visible(said.name)}${secret}`, undefined, openRun(router, there, said.run_id))
+    } else await then()
+    return done
+  })
+
+  /** Add a profile, or change one (`was`); says so, and gives why it was not done. */
+  async function keep(given: object, was: Profile | null): Promise<Changed | Failure> {
+    const there = level()
+    let said: Changed
+    try {
+      said = await post<Changed>(was ? inVault(there, 'profile', was.name, 'edit') : inVault(there), given)
+    } catch (error) {
+      return failureOf(error)
+    }
+    const name = visible(said.name)
+    const act = openRun(router, there, said.run_id)
+    const warnings = warningsIn(said)
+    if (was) tell(`Saved ${name}. Test it to see that it still answers`, { act, warnings })
+    else tell(`Added ${name}${said.has_secret === false ? ', with no secret: give it one if it needs one' : '. Test it to see that it answers'}`, { act, warnings })
+    await then()
+    return said
+  }
+  return { test, asking, copy, archive, keep, making }
+}
