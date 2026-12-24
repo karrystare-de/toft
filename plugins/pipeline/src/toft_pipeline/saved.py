@@ -166,12 +166,14 @@ class ShownStep(StepLine):
     """A step with what its op is given: its args, without the SQL it is known by the sha256
     of; None for an op this toft does not have, which can't say which arg that is. Of what is
     outside the pipeline it names the lake table it `reads`, the one it `writes` and the saved
-    `query` it runs."""
+    `query` it runs. `makes` is what it keeps for the steps after it, as they name it: `:ids`, or
+    `big` for a temporary table, which a step may have among its `inputs`."""
 
     args: Mapping[str, Any] | None
     reads: str | None
     writes: str | None
     query: str | None
+    makes: str | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -773,7 +775,8 @@ def _shown_step(step: Step) -> ShownStep:
     op, args = OPS.get(step.op), None
     if op is not None:
         args = {name: value for name, value in json_value(step.args).items() if name != op.sql}
-    return ShownStep(**vars(_step_line(step)), args=args, **vars(touched(step)))
+    makes = None if step.made is None else step.made.called
+    return ShownStep(**vars(_step_line(step)), args=args, **vars(touched(step)), makes=makes)
 
 
 def _variables(document: PipelineDocument) -> tuple[VariableLine, ...]:

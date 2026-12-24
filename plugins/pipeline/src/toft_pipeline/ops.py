@@ -92,9 +92,14 @@ class Made:
         return self.kind is None
 
     @property
+    def called(self) -> str:
+        """Its name as a step reads it: `:ids`, or `big` for a table."""
+        return self.name if self.is_table else f":{self.name}"
+
+    @property
     def shown(self) -> str:
-        """Its name in a message, as a step reads it: `:ids`, or `big` for a table."""
-        return f"`{self.name}`" if self.is_table else f"`:{self.name}`"
+        """`called`, in a message."""
+        return f"`{self.called}`"
 
 
 @dataclass(frozen=True)

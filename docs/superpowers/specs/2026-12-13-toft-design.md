@@ -7634,6 +7634,10 @@ once the owner has turned to something else.
   reads, writes and is given is what `show` and `overview` say. It is one stop of the Tab key: the
   arrows go from step to step, Enter picks one. A screen reader has each as a button with its id, op
   and how it went, and what it takes on its card; the lines are hidden from it.
+- **What a slice or a constant makes** is on its card and, until a run has rows of it, on its box:
+  `:ids`, or `big` for a temporary table *(ticket 89)*. `show` says it as `makes`. A step that has the
+  table among its inputs has a line from the slice, and leads to it; a lake table that a slice cuts
+  is linked, a temporary one never. No line is drawn for a name in an expression or in SQL *(call)*.
 - **Run and Dry run** open the form that any operation has, with the pipeline's variables for fields.
   It runs the latest revision, whichever run the page shows; an earlier one only when that was
   picked, and then the button names it *(call)*. **What it runs stands as it opens:** its pipeline, by
@@ -7642,7 +7646,8 @@ once the owner has turned to something else.
   profile of the document is of production, as anywhere.
 - **A value has the kind that it has in the document** *(call)*. Text stays text. A number is sent as
   Python writes it, and one that is none, or that would lose a digit, is refused on its field. A
-  variable without a value there is read as `--var` reads it, and its help says so. A field is
+  variable without a value there is read as `--var` reads it, and its help says so. One that a slice
+  cuts may stay empty, and its help says that a value given is used instead. A field is
   called `:NAME` inside, so a variable may have the name of a param (`dry_run`, `rows`).
 - **What is typed there** goes with the call, in its body. It stays in the page's memory for the next
   time, a dry run's for the run after it, and is in no address, browser storage, run history or log.

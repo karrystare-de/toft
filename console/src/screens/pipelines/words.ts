@@ -85,7 +85,7 @@ function shownOf(step: Step, went: Went, run: Run): Shown {
     return { state: 'failed', says: 'failed', more: took, found: rules ? `${many(rules, 'rule')} broken` : went.error.code }
   }
   const cut = went.first_rows !== null
-  const rows = went.rows === null ? '' : `${cut && !step.inputs.length ? 'first ' : ''}${many(went.rows, 'row')}`
+  const rows = went.rows === null ? step.makes ?? '' : `${cut && !step.inputs.length ? 'first ' : ''}${many(went.rows, 'row')}`
   const warned = warnings(went)
   const made = run.writes?.find((one) => one.step === step.id)
   const wrote = step.writes ? (run.dry_run ? 'nothing written' : made ? versionOf(made) : '') : ''
@@ -109,7 +109,7 @@ export function stepsOf(steps: readonly Step[], run: Run | null, failed: string 
   const at = run?.steps?.length ?? 0
   const cutOff = run ? cutOffAt(run) : -1
   return new Map(steps.map((step, place): [string, Shown] => {
-    const names = step.reads ?? step.writes ?? step.query ?? ''
+    const names = step.makes ?? step.reads ?? step.writes ?? step.query ?? ''
     const own = went.get(step.id)
     if (run && own && !(own.error && isStopped(run))) return [step.id, shownOf(step, own, run)]
     if (step.id === failed && cutOff < 0) return [step.id, { state: 'failed', says: 'failed', more: '', found: '' }]
