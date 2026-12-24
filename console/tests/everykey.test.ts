@@ -62,9 +62,16 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
     at: 'search?type=scope', typed: { text: 'sales' },
     answers: { '/api/levels/acme/search': REAL.search, '/api/levels/acme/commands': { operations: REAL.operations } },
   },
+  tools: {
+    at: 'tools?of=alone',
+    answers: {
+      '/api/levels/acme/tools': { operations: Array.from({ length: 70 }, (_, at) => ({ ...REAL.tools.list.operations.find(({ kit, no_form }) => kit && no_form), name: `toolkit.k${at}` })) },
+      '/api/levels/acme/presets': REAL.tools.presets,
+    },
+  },
   'commands/:operation': {
     at: 'commands/storage.create',
-    answers: { '/api/levels/acme/commands/storage.create': { ...formOf('storage.create'), dry_run: true } },
+    answers: { '/api/levels/acme/commands/storage.create': { ...formOf('storage.create'), dry_run: true }, '/api/levels/acme/presets': REAL.tools.presets },
   },
   artifacts: {
     at: 'artifacts', typed: { text: 'x' },
@@ -80,6 +87,10 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
   },
   lakes: { at: 'lakes?show=kept', answers: LAKES },
   'lakes/:name': { at: 'lakes/sales.returns', answers: LAKES },
+  promote: {
+    at: 'promote?type=preset', // its dry run has no address of its own: promote.test.ts opens it
+    answers: { '/api/levels/acme/promote': { things: [], counts: [{ type: 'preset', things: 0 }], words: 0 } },
+  },
   queries: {
     at: 'queries?tag=sales',
     answers: { '/api/levels/acme/queries': { ...REAL.queries.library, found: 120 } },

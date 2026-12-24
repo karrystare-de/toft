@@ -67,6 +67,44 @@ def test_a_first_save_makes_the_query_its_artifact_and_its_file(s):
     assert files() == {f"{made['id']}/1.sql": ORDERS.encode()}
 
 
+def test_a_dry_run_says_what_a_save_would_keep_and_keeps_nothing(s):
+    said = ok(s.dispatch("query.save", name="orders", sql=ORDERS, engine="sqlite", dry_run=True))
+    assert (said["id"], said["rev"], said["new"], said["binds"]) == (None, 1, True, ["region"])
+    assert said["dry_run"] is True and files() == {}
+    assert names(s.dispatch("query.list")) == []
+    made = save(s)
+    for sql, rev, new in ((ORDERS, 1, False), ("SELECT 2", 2, True)):
+        asked = {"name": "orders", "sql": sql, "engine": "sqlite"}
+        said = ok(s.dispatch("query.save", dry_run=True, **asked))
+        assert (said["id"], said["rev"], said["new"]) == (made["id"], rev, new)
+    assert list(files()) == [f"{made['id']}/1.sql"]
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"after": 0},
+        {"after": 7},
+        {"engine": "postgres"},
+        {"name": "Orders"},
+        {"name": "other", "sql": " "},
+        {"name": "other", "sql": "a\ud800b"},
+        {"name": "other", "sql": f"SELECT 'postgresql://app:{MARKER}@db2/shop'"},
+        {"name": "other", "description": "x" * 2001},
+        {"name": "other", "after": 1},
+    ],
+)
+def test_a_dry_run_refuses_what_the_save_does(s, asked):
+    save(s)
+    before = files()
+    asked = {"name": "orders", "sql": "SELECT 2", "engine": "sqlite", **asked}
+    dry = s.dispatch("query.save", dry_run=True, **asked)
+    assert files() == before
+    real = s.dispatch("query.save", **asked)
+    assert [(e.code, e.message) for e in dry.errors] == [(e.code, e.message) for e in real.errors]
+    assert real.errors
+
+
 def test_another_text_is_a_revision_and_the_same_one_is_not(s):
     first = save(s)
     again = save(s)

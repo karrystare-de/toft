@@ -54,17 +54,39 @@ as open until they expire, or until **Finish now**.
   no address, here and on every other screen, as it may be words of a text that is yours alone. It
   is kept with the page's step in the browser's history, so back, forward and a reload find it
   again, and a bookmark opens the page without it. The filters you pick are in the address.
+- **Tools** (screen 26) lists every operation by module, and every kit, with a mark on what changes
+  things or asks twice; one that changes something only when a param asks it to says which ("reads;
+  --repair changes"). `Alt`+`Q` finds one by its name, a kit's subject, what its module is about, or
+  its help; `Enter` opens the first. Above it are the level's presets, the one that ran last first,
+  with what each asks for and how it went, and the operations that were used lately.
 - **An operation's page** is a form of its params, with the command line's defaults, rules and
-  names, each beside the flag or the word it is there (`--kind`, `SCOPE`). A wrong or missing
+  names, each beside the flag or the word it is there (`--kind`, `SCOPE`). It opens at its first
+  field. A wrong or missing
   value is said on its field with its fix, and nothing starts until every value is valid. A field
   left empty is not given; two quote marks (`''`) are an empty text, which clears what an operation
   lets you clear. JSON may be pasted with a shell's quotes around it, as the help shows it. What
   deletes or replaces something says so and asks first, naming what it is about; a change of the
-  form takes the question back. **Dry run** says what it would do. The call goes on when you leave
-  the page: its run, or its job, is in Runs and jobs. What an operation itself refuses is said in
+  form takes the question back. One of tier S2 (`runtimes remove`, `storage command`) asks twice, and
+  the second yes has a key of its own (`Alt`+`Y`), so that `Enter` pressed twice is one yes. A call
+  with a profile of an environment runs in that environment, and one of `prod` asks first, each time.
+  So does a pipeline with such a profile in one of its steps, a dry run too. Whether a pipeline is a
+  job its document says: its form says "runs in main, or as a job in a runtime". While such a job
+  runs, the page shows the steps it has done so far, and its run's page cancels it.
+  A question also says what `@last` is, and the call gets just that, whatever was touched since.
+  **Dry run** (`Alt`+`I`) says what it would do. The call goes on when you leave the page: its run, or its job, is in Runs and jobs. What an operation itself refuses is said in
   its own words, which may name a flag: the flag is beside its field. An answer shows up to 200
-  rows of each table, and none over 512 KiB. An operation that takes rows or gives them
-  (`dataset.fetch_all`) is for a notebook, and is not offered.
+  rows of each table, and none over 512 KiB. It shows under the form, with the way to its run; beside
+  it are the operation's presets and its last runs, asked for as the page opens or is shown again and
+  after a run of it.
+- **What a form holds** is a `toft` command with `Alt`+`G`, and a preset with `Alt`+`S`; neither runs
+  anything. What you typed and did not run is there when you come to the form again, until you reload
+  the page, and `Alt`+`E` empties it. **Options** are open when something is filled in under them; closed,
+  they say what they hold. What is typed hidden goes to the call and nowhere else: a preset
+  or a command asks for it each time.
+- **An operation without a form** says where it starts instead: one that takes rows or bytes, or gives rows
+  (`dataset.fetch_all`), in a notebook, one that opens your editor in a terminal. So does a kit that
+  toft can't call yet: its page has the command that runs it by itself, and the kits on the same
+  subject that have a form.
 - **Artifacts** (screen 29) lists what the level keeps, and personal's beside it, read-only in a
   tenant. Filter by type, kind, stage, level, status, tag, date, text or a broken link, pick the
   columns, sort by one, and **save the view** by a name; a pinned view is in Ctrl+K too. Five views
@@ -113,10 +135,14 @@ as open until they expire, or until **Finish now**.
   for bash and PowerShell alike. What history dropped stands there as `<password>`: type it in its
   place. Copied from a console that `run.sh` or `run.bat` started, it works in that folder only.
 - **Presets**, the third tab, are calls kept under a name: the level's own, and personal's to read.
-  **Save as preset** (`Alt`+`P`) on a run's page keeps that run's call. A preset's page is its
+  **Save as preset** (`Alt`+`P`) on a run's page keeps that run's call, and **Save as preset…** on an
+  operation's page the one its form holds, with a description if you give one. A name that is taken
+  is refused; **Replace it** gives it the new call, and toft keeps no copy of the old one. A preset's
+  page is its
   operation's form, filled in; a run of it is a run like any other. Of a call that was a dry run the
   form says so, with `dry_run` as a field to take away for a real one. One of personal's is copied into
-  the tenant first. To take one away, archive it on its artifact's page (**Undo** does it right after
+  the tenant first (**Use here**). To take one away, archive it on its artifact's page (**Undo** does
+  it right after
   a save). See [runs](../runs/README.md).
 - **Open sessions** is `toft sessions list`. **Finish now** is `toft sessions finish`: it ends
   what a dead kernel left. A session that is still open somewhere is left as it is
@@ -128,6 +154,14 @@ as open until they expire, or until **Finish now**.
   has its **promote word list**, in the tenant's own level only: any other level has how many words
   there are. When another page or a terminal changed the list while you typed, nothing is
   saved until you say whether to bring that into yours. Global shows the same and changes nothing.
+- **Promote** (screen 31) takes what you wrote in a tenant to personal, as copies. Tick documents,
+  queries, pipelines, presets and projects, and **Scan them** (`Alt`+`S`): that is a dry run, and each
+  thing shows what gives the tenant away, beside its text. Put something else in its place, edit the
+  copy (`Alt`+`E`), or leave the thing out (`Alt`+`L`); the original never changes. Scan again after a
+  change. **Confirm** (`Alt`+`P`) works once nothing is open. A credential that was found is covered: its
+  text never reaches the page. What you change is kept while you look at other pages, and in this tab
+  alone: a reload asks first, and then it is gone. Personal and Global say which tenant to start in. See
+  [tenants](../tenants/README.md#promote-take-what-you-wrote-to-personal).
 - **Knowledge home** (screen 9) lists the level's documents, and personal's beside them, read-only
   in a tenant. Filter by kind, stage, level, status, tag or part of the title, and sort by either
   heading; **New document** (`Alt`+`N`) makes one from its kind's template and opens it. **In the
@@ -254,7 +288,8 @@ as open until they expire, or until **Finish now**.
 - **Backups** lists the level's backups with their size and what they hold, and says where they
   go and how many are kept. **Back up now** (`Alt`+`B`), **Restore…** and **Prune…** (`Alt`+`P`)
   each show first what they would do; the form below has the passphrase, which goes to that call
-  and is kept nowhere. After a backup, **Undo** deletes it. A restore keeps the level as it was: it
+  and is kept nowhere. A restore, a prune and a delete ask twice. After a backup, **Undo** deletes
+  it. The operations have their own forms in Tools too, and those say the same. A restore keeps the level as it was: it
   shows as *replaced by a restore*, and **Delete…** is there when you don't need it any more. How
   far a copy is shows while it runs, also when you left the page and came back. A restore needs the
   level to itself: close its notebooks and wait for its jobs first. The console steps aside by
@@ -276,8 +311,9 @@ as open until they expire, or until **Finish now**.
 
 What changes something is a recorded run, with **the console** as what started it. So is every call
 you start from a form, also one that only reads, as the same command would be. Search as you type is
-not, nor is following a link. Doctor is: each doctor is a run, as `toft doctor` makes it. What the
-page only reads (a list, a run, a log that is followed, a lake's tables) is read with recording off (`Session.read`),
+not, nor is following a link, the Tools screen, a form that is only filled in, or its command.
+Doctor is: each doctor is a run, as `toft doctor` makes it. What the page only reads (a list, a run, a log that is
+followed, a lake's tables) is read with recording off (`Session.read`),
 so looking around adds nothing to `toft runs list`; nor does a draft that is kept as you type, while
 each version is a run (`docs.save`). Reading does count as use: a level's session does not expire
 while its page is open.
@@ -366,7 +402,9 @@ after 2 s while a restore has the level to itself (`Limits.alone_s`), as a brows
 connections to the console, and the other levels need them.
 Levels do not wait for each other. A call started from a form has a session of its own and holds
 up nothing (but an operation with `needs_level_alone`, a restore, runs in the level's own): 20 may
-run at once, and the answers of the last 50 that ended are kept (`starts.py`).
+run at once, and the answers of the last 50 that ended are kept (`starts.py`). A promote's answer
+holds the texts of the copies, so it is given once and then kept no more, from Tools too
+(`GIVEN_ONCE`). No answer is kept once the browser's page that would ask for it is gone.
 Sizes and Doctor hold up nothing either: each has a session of its own for each level, and four
 levels' sizes are counted at once. An answer has 100 findings of each doctor at most, and says how
 many more there are. Sizes and what Doctor found are in the console's memory only: they go when it
@@ -443,6 +481,9 @@ of a level that has none.
 A `GET` can only `read`, recorded as no run: an operation whose handler says `reads_only = True`,
 that it changes nothing ([dispatch](../dispatch/README.md) says when it may). Any other is
 `NOT_A_READ`. A `POST` can `do` (a recorded run), or `start` one that the page does not wait for.
+One that uses a profile asks `screens/production.py` first (`weighed`): its params with what each
+`@last` stands for, in which environment, and what to ask. An operation whose profiles are in what it
+is given, as a pipeline's are in its document, has a line in `NAMED_IN` there.
 `start(..., alone=True)` makes it in the level's own session, for an operation that needs the
 level to itself; what a page must still be told meanwhile is its route's `beside`, answered
 without that session.
@@ -479,8 +520,12 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST /api/tenants`, `GET /api/tenants/command` | `tenant.create`; none: the same as a command |
 | `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
 | `GET /api/levels/LEVEL/goes-on` | `runs.counts`, `sessions.waiting_jobs`: what archiving it leaves to go on |
-| `GET /api/levels/LEVEL/settings` | `tenant.settings`, of that level alone: the only answer with a promote word |
-| `POST …/settings/words`, `…/settings/undo` | `tenant.set_promote_words`, for the list as the page showed it (`base`); `tenant.undo_settings` |
+| `GET /api/levels/LEVEL/settings` | `tenant.settings`, of that level alone: the only answer with the promote word list |
+| `POST …/settings/words`, `…/settings/undo` | `tenant.set_promote_words`, for the list as the page showed it (`base`); `tenant.undo_settings`. Both name the words they took away |
+| `GET /api/levels/LEVEL/promote`, `…/promote/count` | `tenant.promote_kinds`, and `artifacts.find` and `artifacts.counts` of those: what the owner wrote; `tenant.settings` for how many words the scan has |
+| `GET …/promote/before` | `runs.list`, `runs.show` and `artifacts.named`: the last 20 copies that were made |
+| `POST …/promote/scan`, `…/promote/copy` | `tenant.promote`, started beside the page: a dry run with the copies' texts; confirmed |
+| `GET …/promote/calls/ID`, `POST …/promote/calls/ID/left` | How that call goes, and what it found or made: its answer once; the page goes before it came |
 | `GET /api/levels/LEVEL/runs` | `runs.list`, 50 runs; `before=RUN_ID` for older ones |
 | `GET …/runs/counts` | `runs.counts` |
 | `GET …/runs/RUN_ID` | `runs.show`, `artifacts.named` |
@@ -499,12 +544,15 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/runs/RUN_ID/rerun`, `POST` the same | `runs.kept` for the form; `runs.rerun`, once it is valid and, where it asks, confirmed |
 | `GET …/runs/RUN_ID` (its `asks_for`), `…/command` | `runs.kept`: the call as a command |
 | `GET …/presets`, `…/presets/NAME` | `runs.presets`, `runs.preset_show` |
-| `POST …/presets` | `runs.preset_save`, of a run (`run_id`) or of another preset (`of`) |
+| `GET …/tools` | `toolkit.list`: every operation and kit, with its tier, whether it asks first, and why it has no form |
+| `POST …/presets` | `runs.preset_save`, of a run (`run_id`), of another preset (`of`) or of a form (`operation`, `params`): then `problems` when one is wrong, and nothing is saved. `replace` takes a name that is there |
 | `GET …/presets/NAME/run`, `POST` the same | `runs.kept` for the form; `runs.preset_run`, for the preset as the form showed it (`saved_at`) |
 | `GET …/commands`, `…/commands/OPERATION` | none: the operations a page may run, and one's form |
 | `GET …/commands/OPERATION/names` | what the command line completes a field with |
+| `POST …/commands/OPERATION/command` | `runs.kept`: the call a form holds as a command, or its `problems`. No run |
 | `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed |
-| `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), and its answer |
+| `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), what a job says it did so far (`report`), and its answer |
+| `POST …/started/ID/left` | nobody will ask for that answer: the browser's page goes while the call runs |
 | `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal |
 | `GET …/tasks/counts` | `work.counts`, for Global |
 | `GET …/tasks/ID` | `work.show`. Personal's is `personal:ID` |
@@ -553,7 +601,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `LEVEL_BUSY` | A call of the level still runs, and the page asks again a few seconds later. `toft --tenant NAME runs list --status running` shows what runs meanwhile. While a restore has the level to itself, wait for it: Backups shows how far it is. |
 | `LAST_TEXT_WAITS` | A restore was not made, as what was typed last on a closed page is not kept yet, and the reason stands beside it. The console goes on trying: restore again a moment later. |
 | `OPERATION_NOT_OFFERED` | It takes or gives rows for code, or opens a program in your terminal (`docs edit`): run it in a notebook or a terminal, as the hint says. A re-run or a preset is no way around it. |
-| `UNKNOWN_OPERATION` | Pick one with Ctrl+K. |
+| `UNKNOWN_OPERATION` | Pick one in Tools, or with Ctrl+K; `toft --help` lists every command. The hint has the closest name. |
 | `TOO_MANY_STARTED` | 20 calls started here still run. Start it again when one has ended. |
 | `CONSOLE_BUSY` | Other large texts are being read. The page sends its own again by itself. |
 | `HOLDS_LINK` | The document holds a link that lets a browser in here. Open that link, which uses it up, and then the document. |
@@ -563,6 +611,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `STARTED_NOT_FOUND` | The console was started again, or 50 later calls ended: the call's run is in Runs and jobs. |
 | `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |
 | `PATH_OUTSIDE_SCOPE` | An address was changed by hand to lead out of its scope. Go back to the scope's page. |
+| `FORM_TOO_LARGE` | A form holds more than 1 MiB, so it was not sent. Make the call in Python, or put the data in a file. |
 | `INVALID_REQUEST`, `METHOD_NOT_ALLOWED`, `BODY_TOO_LARGE` | The page is older than the console: reload it. |
 | `CONSOLE_NOT_BUILT` | `git checkout -- src/toft/console/web`, or build it: `console/README.md`. |
 | `CONSOLE_NOT_INSTALLED` | `uv sync --all-packages --extra all` in the checkout. |

@@ -1,7 +1,8 @@
 // A run form: what `params.describe` says of an operation's params, and what is typed in it. The
 // server holds the rules (`commands/NAME/start` says every problem on its field), so the page
 // has none of its own but what only it can know: that a secret was typed twice alike.
-import type { Issue } from '../../api'
+import { Failure, type Issue, post } from '../../api'
+import { humanSize } from '../../size'
 
 export interface Field {
   name: string
@@ -22,16 +23,37 @@ export interface Field {
   names_need: string[]
   names_typed: boolean
 }
-export interface Form {
+/** What an operation does to what is there, as the server says it of every one. */
+export interface Does {
+  /** Its safety tier: S0 reads, S1 changes things, S2 asks twice. */
+  tier: string
+  /** It only `reads`, `keeps` what is there, `changes` something (only with one of `changes_with`, if
+   * there are any), or `loses` something and so asks first. */
+  does: string
+  /** The params that make one that reads without them change something, as the command line has them. */
+  changes_with: string[]
+}
+/** The same in words, and how a list marks it: not at all, when it changes nothing. */
+export function safetyOf({ tier, does, changes_with: asked }: Does): { mark: '' | 'changes' | 'twice'; said: string } {
+  if (tier === 'S2') return { mark: 'twice', said: 'asks twice' }
+  if (does === 'loses') return { mark: 'changes', said: 'asks first' }
+  if (does === 'changes') return { mark: 'changes', said: asked.length ? `reads; ${asked.join(', ')} changes` : 'changes things' }
+  return { mark: '', said: does === 'reads' ? 'reads' : 'keeps your data' }
+}
+/** Where a call runs, in a list and in a sentence: `either` when only the call itself says. */
+export type Place = 'main' | 'runtime' | 'either'
+export const PLACES: Record<Place, { in: string; said: string }> = {
+  main: { in: 'main', said: 'runs in main' },
+  runtime: { in: 'a runtime', said: 'a job in a runtime' },
+  either: { in: 'main or a runtime', said: 'runs in main, or as a job in a runtime' },
+}
+export interface Form extends Does {
   name: string
   /** The command it is: `toft storage show SCOPE`. */
   usage: string
   help: string
   about: string
-  tier: string
-  /** What it does to what is there: `reads`, `keeps`, `changes` or `loses`. */
-  does: string
-  in: string
+  in: Place
   dry_run: boolean
   fields: Field[]
 }
@@ -42,6 +64,8 @@ export interface Dropped { field: string; why: string; badge: string; left: stri
 export interface Made extends Form {
   values: Record<string, Value>
   again: Dropped[]
+  /** What is wrong with a value that it takes no longer. */
+  wrong: Problem[]
   /** Params the operation has gained since: they have their default. */
   added: string[]
   /** When the preset it shows was saved: one that was saved again since is not run by it. */
@@ -58,6 +82,7 @@ export interface Started {
   /** Bytes copied, and of how many, while it copies something large. */
   progress?: { done: number; total: number } | null
   status?: string
+  /** What it answered; of a job that says how far it got, before it ended, its report so far. */
   report?: Record<string, unknown> | null
   /** How many rows a table of the report has, for one that was cut. */
   cut?: Record<string, number>
@@ -71,10 +96,6 @@ export const DRY_RUN = 'dry_run'
 export type Value = string | string[]
 export type Values = Record<string, Value>
 
-/** What an operation does to what is there (`Form.does`), in words. */
-export const DOES: Record<string, string> = {
-  reads: 'only reads', keeps: 'changes none of your data', changes: 'changes something', loses: 'may lose something: it asks first',
-}
 export const isMany = ({ kind }: Field): boolean => kind === 'list' || kind === 'pairs'
 export const nothing = (field: Field): Value => (isMany(field) ? [''] : '')
 export const emptyValues = (fields: readonly Field[]): Values =>
@@ -109,12 +130,27 @@ export function changes(form: Made, values: Values): Record<string, unknown> {
   return all
 }
 
+/** Bytes of a request that carries no document's text: the server's own limit (`Limits.body`). It cuts
+ * off a larger one while it is sent, which a browser can't tell from a console that has stopped. */
+const MOST = 1024 * 1024
+/** Send what a form of `operation` holds; FORM_TOO_LARGE, before it is sent, for more than the server takes. */
+export async function postForm<T>(operation: string, path: string, body: object): Promise<T> {
+  if (new TextEncoder().encode(JSON.stringify(body)).length <= MOST) return post<T>(path, body)
+  throw new Failure({
+    code: 'FORM_TOO_LARGE', message: `the form holds more than the ${humanSize(MOST)} that a page may send, so nothing was sent`,
+    hint: `Make the call in a notebook or a script: s.${operation}(...). Or put the data in a file, if the operation reads one.`,
+  })
+}
+
 const HIDDEN = 'typed hidden'
+/** What was given, to be read: of a secret only that it was. */
+export const shownOf = (fields: readonly Field[], params: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(params).map(([name, value]) =>
+    [name, fields.some((field) => field.name === name && field.secret) ? HIDDEN : value]))
 /** What a call was asked for, as a question about it says it: `on` is the one value it was given,
  * when that says it all, else each param with its value. No secret. */
 export function about(fields: readonly Field[], params: Record<string, unknown>): { on: string; all: Record<string, unknown> } {
-  const all = Object.fromEntries(Object.entries(params).map(([name, value]) =>
-    [name, fields.some((field) => field.name === name && field.secret) ? HIDDEN : value]))
+  const all = shownOf(fields, params)
   const [only, ...others] = Object.values(all)
   const short = !others.length && typeof only === 'string' && only !== HIDDEN && only.length <= 80 && !only.includes('\n')
   return short ? { on: ` on ${only}`, all: {} } : { on: '', all }

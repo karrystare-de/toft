@@ -14,11 +14,12 @@ must tolerate a partial init.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import inspect
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -29,6 +30,7 @@ from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import GLOBAL_FLAG_NAMES, Params, global_flag_clashes
+from toft.dispatch.gateway import RunThere
 
 if TYPE_CHECKING:
     from toft.dispatch.dispatcher import Dispatcher
@@ -208,6 +210,16 @@ class HandlerContext:
         result = self.dispatcher.dispatch_for(self, module, operation, value, **params)
         return child_result(result, check)
 
+    @contextlib.contextmanager
+    def at_level(self, level: str, *, dry_run: bool = False) -> Iterator[AtLevel]:
+        """Another level (`personal`), for the length of the `with`: what is dispatched there runs
+        in one session of its own, recorded there as the owner's call and here as a child of the
+        current run. With `dry_run` each operation is only asked whether it would do it (its own
+        `dry_run`), and neither history has it. For the tenants module (promote's copies); any
+        other is GATEWAY_OWNED, and so is a thread with no call of its own."""
+        with self.dispatcher.at_level(self, level, dry_run=dry_run) as run:
+            yield AtLevel(run)
+
     def mark_secret(self, value: str) -> None:
         """Redact `value` from the log and run history of the call this handler runs in, as a
         secret param is: for a secret it resolved that no param held (the vault's, one the
@@ -220,6 +232,19 @@ class HandlerContext:
         is redacted for them, unless the call was given the same value itself, or met it as a
         secret."""
         self.dispatcher.mark_open(self, values)
+
+
+class AtLevel:
+    """Another level, as `HandlerContext.at_level` gives it."""
+
+    def __init__(self, run: RunThere) -> None:
+        self._run = run
+
+    def dispatch(
+        self, operation: str, /, value: Any = None, check: bool = True, **params: Any
+    ) -> ExecutionResult:
+        """`HandlerContext.dispatch`, there."""
+        return child_result(self._run(operation, value, params), check)
 
 
 def child_result(result: ExecutionResult, check: bool = True) -> ExecutionResult:
@@ -374,6 +399,9 @@ class Handler(ABC):
     ends_with: ClassVar[str | None] = None
     # False only for the tenant commands, which run on a Dispatcher without a tenant
     needs_tenant: ClassVar[bool] = True
+    # False: it changes another level and never the tenant it runs in (promote), so an archived
+    # tenant runs it all the same. For the tenants module alone
+    changes_tenant: ClassVar[bool] = True
     # False: run history never records it (the session's own bookkeeping, reads of history)
     recorded: ClassVar[bool] = True
     # the report keys run history keeps of each call, when their values are short text,
@@ -398,6 +426,9 @@ class Handler(ABC):
     # sentence: the console asks with it before it runs one. Each S2 operation says it; a
     # field whose one value does so says it for that value (`Params`: asks_first)
     asks_first: ClassVar[str | None] = None
+    # an S0 operation that changes something only when it is asked to: by which params, as the
+    # command line has them (`--repair`). Its tier says that it reads, so a screen says this too
+    changes_with: ClassVar[tuple[str, ...]] = ()
 
     def __init__(self) -> None:
         self.state = HandlerState.CREATED

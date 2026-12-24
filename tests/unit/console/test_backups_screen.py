@@ -78,13 +78,24 @@ def ended(browser: Browser, started: str, level: str = "acme") -> dict[str, Any]
     return until(lambda: s if (s := got(browser, f"started/{started}", level))["ended"] else None)
 
 
+def agreed(
+    browser: Browser, operation: str, params: dict[str, Any], level: str = "acme", asks: int = 2
+) -> str:
+    """Start it, and say yes each of the times it `asks`: twice before one of tier S2."""
+    confirmed = None
+    for _ in range(asks):
+        said = begin(browser, operation, params, level=level, confirmed=confirmed)
+        assert said["asks"] and said["started"] is None, said
+        confirmed = said["asks"]
+    said = begin(browser, operation, params, level=level, confirmed=confirmed)
+    assert said["started"], said
+    return said["started"]
+
+
 def call(browser: Browser, operation: str, level: str = "acme", **params: Any) -> dict[str, Any]:
-    """How a call made in its form ended, confirmed where it asks."""
-    first = begin(browser, operation, params, level=level)
-    if first["asks"]:
-        first = begin(browser, operation, params, level=level, confirmed=first["asks"])
-    assert first["started"], first
-    return ended(browser, first["started"], level=level)
+    """How a call made in its form ended, a restore confirmed."""
+    asks = 2 if operation == "backup.restore" and not params.get("dry_run") else 0
+    return ended(browser, agreed(browser, operation, params, level, asks), level=level)
 
 
 def back_up(browser: Browser, level: str = "acme") -> str:
@@ -176,8 +187,7 @@ def test_while_a_level_is_restored_its_pages_hear_so_soon_and_other_levels_answe
     up = start({"backup.restore": restoring}, limits=Limits(alone_s=0.1))
     params = {"name": "acme-1", "passphrase": PASSPHRASE}
     try:
-        asks = begin(up.browser, "backup.restore", params)["asks"]
-        started = begin(up.browser, "backup.restore", params, confirmed=asks)["started"]
+        started = agreed(up.browser, "backup.restore", params)
         assert began.wait(START_S)
         since = time.monotonic()
         busy = up.browser.get(f"{ACME}runs")
@@ -193,6 +203,26 @@ def test_while_a_level_is_restored_its_pages_hear_so_soon_and_other_levels_answe
     done = ended(up.browser, started)
     assert done["report"] == {"name": "acme-1"} and done["run_id"] and not done["progress"]
     assert [s.level for s in up.opened].count("acme") == 1  # in the level's own session
+
+
+def test_a_restore_whose_page_went_is_not_said_to_go_on_for_ever(start):
+    began, go = threading.Event(), threading.Event()
+
+    def restoring(session: Any, **params: Any) -> Any:
+        began.set()
+        assert go.wait(START_S)
+        return result("backup.restore", {"name": params["name"]})
+
+    up = start({"backup.restore": restoring})
+    try:
+        started = agreed(up.browser, "backup.restore", {"name": "a", "passphrase": PASSPHRASE})
+        assert began.wait(START_S)
+        assert up.browser.post(f"{ACME}started/{started}/left", {}).status == 200
+    finally:
+        go.set()
+    got(up.browser, "runs")  # once the level answers again
+    gone = up.browser.get(f"{ACME}started/{started}")
+    assert (gone.status, gone.error["code"]) == (404, "STARTED_NOT_FOUND")
 
 
 def test_a_size_that_is_being_counted_gives_way_to_a_restore(start):
@@ -211,8 +241,7 @@ def test_a_size_that_is_being_counted_gives_way_to_a_restore(start):
         assert counting.wait(START_S)
         readers = [s for s in up.opened if s.level == "acme"][1:]
         params = {"name": "acme-1", "passphrase": PASSPHRASE}
-        asks = begin(up.browser, "backup.restore", params)["asks"]
-        started = begin(up.browser, "backup.restore", params, confirmed=asks)["started"]
+        started = agreed(up.browser, "backup.restore", params)
         ended(up.browser, started)
         assert len(readers) == 1 and readers[0].closed
     finally:
@@ -224,10 +253,69 @@ def test_a_restore_that_is_run_again_has_the_level_to_itself_too(real):
     first = call(real, "backup.restore", name=name, passphrase=PASSPHRASE)
     body: dict[str, Any] = {"params": {"passphrase": PASSPHRASE}, "once": "again-1"}
     at = f"{ACME}runs/{first['run_id']}/rerun"
-    asks = real.post(at, body).json()["asks"]
-    begun = real.post(at, {**body, "confirmed": asks}).json()
+    for _ in range(2):  # it asks as often as the first time
+        begun = real.post(at, body).json()
+        assert begun["asks"] and begun["started"] is None
+        body["confirmed"] = begun["asks"]
+    begun = real.post(at, body).json()
     assert begun["started"], begun
     assert ended(real, begun["started"])["status"] == "success"
+
+
+def test_a_preset_of_a_restore_has_the_level_to_itself_and_is_given_the_passphrase_each_time(real):
+    make(raw="folder")
+    write("raw", "a.csv", b"before")
+    name = back_up(real)
+    write("raw", "a.csv", b"after")
+    given = {"operation": "backup.restore", "params": {"name": name, "passphrase": PASSPHRASE}}
+    saved = real.post(f"{ACME}presets", {"name": "back", **given}).json()
+    assert saved["asks_for"] == ["passphrase"]
+    at = f"{ACME}presets/back/run"
+    form = real.get(at)
+    assert PASSPHRASE not in form.text
+    body = {"params": {}, "once": "1", "saved_at": form.json()["saved_at"]}
+    (problem,) = real.post(at, body).json()["problems"]
+    assert problem["field"] == "passphrase"
+    body["params"] = {"passphrase": PASSPHRASE}
+    for _ in range(2):
+        begun = real.post(at, body).json()
+        assert begun["asks"] and begun["started"] is None
+        body["confirmed"] = begun["asks"]
+    done = ended(real, real.post(at, body).json()["started"])
+    assert done["status"] == "success", done
+    assert (raw() / "a.csv").read_bytes() == b"before"
+
+
+NAMED = {"name": "acme-2026-12-20T0805"}
+FORMS = [
+    ("backup.create", {}, "changes", True),
+    ("backup.restore", NAMED, "loses", True),
+    ("backup.take_secret", {**NAMED, "profile": "erp"}, "loses", True),
+    ("backup.prune", {}, "loses", False),
+    ("backup.delete", NAMED, "loses", False),
+]
+
+
+@pytest.mark.parametrize(("operation", "params", "does", "hides"), FORMS)
+def test_each_that_changes_backups_is_in_the_tools_list_and_keeps_no_passphrase(
+    real, operation, params, does, hides
+):
+    (line,) = [t for t in got(real, "tools")["operations"] if t["name"] == operation]
+    assert (line["does"], line["no_form"]) == (does, None)
+    typed = params | ({"passphrase": PASSPHRASE} if hides else {})
+    kept = {"operation": operation, "params": typed, "name": "mine"}
+    said = [
+        real.get(f"{ACME}commands/{operation}"),
+        real.post(f"{ACME}commands/{operation}/command", {"params": typed}),
+        real.post(f"{ACME}presets", kept),
+        *(real.get(f"{ACME}{path}") for path in ("presets", "presets/mine", "presets/mine/run")),
+        real.get(f"{ACME}runs"),
+    ]
+    assert [r.status for r in said] == [200] * len(said)
+    assert not any(PASSPHRASE in r.text for r in said)
+    assert said[1].json()["lacks"] == said[2].json()["asks_for"] == ["passphrase"] * hides
+    files = [p for p in toft_home().rglob("*") if p.is_file() and p.suffix != ".lock"]
+    assert not any(PASSPHRASE.encode() in p.read_bytes() for p in files)
 
 
 # -- its documents meanwhile -----------------------------------------------------------------------
@@ -317,8 +405,7 @@ def test_what_a_page_leaves_while_its_level_is_restored_is_kept_after_it(real, p
     assert typed(real, doc, "now", edit).status == 200
     go.clear(), began.clear()
     params = {"name": name, "passphrase": PASSPHRASE}
-    asks = begin(real, "backup.restore", params)["asks"]
-    started = begin(real, "backup.restore", params, confirmed=asks)["started"]
+    started = agreed(real, "backup.restore", params)
     assert began.wait(START_S)
     assert typed(real, doc, "typed last", edit + 1, "left").json()["kept"] == "later"
     threading.Event().wait(0.5)  # ten tries' time: a session of its own would stop the restore
@@ -346,8 +433,7 @@ def test_a_restore_waits_until_what_a_closed_page_left_is_kept(start, soon):
     up = start({"docs.draft": draft, "docs.save": SAVED, "backup.restore": restoring})
     assert up.browser.post(f"{AT}/left", LEFT).json()["kept"] == "later"
     params = {"name": "acme-1", "passphrase": PASSPHRASE}
-    asks = begin(up.browser, "backup.restore", params)["asks"]
-    started = begin(up.browser, "backup.restore", params, confirmed=asks)["started"]
+    started = agreed(up.browser, "backup.restore", params)
     threading.Event().wait(0.3)
     assert order == []
     may.set()
@@ -362,18 +448,17 @@ def test_a_restore_has_a_text_tried_again_at_once_that_rests_long_by_now(start, 
     until(lambda: len([c for c in up.calls if c[1] == "docs.draft"]) > 1 or None)
     answers["docs.draft"] = KEPT
     params = {"name": "acme-1", "passphrase": PASSPHRASE}
-    asks = begin(up.browser, "backup.restore", params)["asks"]
-    started = begin(up.browser, "backup.restore", params, confirmed=asks)["started"]
+    started = agreed(up.browser, "backup.restore", params)
     assert ended(up.browser, started)["errors"] == []
 
 
 def test_a_restore_that_would_give_up_a_text_is_not_made(start, soon, monkeypatch):
     monkeypatch.setattr(leaving, "HOLD_S", 0.2)
-    up = start({"docs.draft": BUSY, "docs.save": SAVED, "backup.restore": {}})
+    answers = {"docs.draft": BUSY, "docs.save": SAVED, "backup.restore": {}}
+    up = start(answers, limits=Limits(close_s=0.2))  # the text waits as the console stops too
     assert up.browser.post(f"{AT}/left", LEFT).json()["kept"] == "later"
     params = {"name": "acme-1", "passphrase": PASSPHRASE}
-    asks = begin(up.browser, "backup.restore", params)["asks"]
-    started = begin(up.browser, "backup.restore", params, confirmed=asks)["started"]
+    started = agreed(up.browser, "backup.restore", params)
     (error,) = ended(up.browser, started)["errors"]
     assert error["code"] == "LAST_TEXT_WAITS" and "CATALOG_BUSY" in error["message"]
     assert TYPED not in str(error) and D in error["message"]
@@ -381,7 +466,7 @@ def test_a_restore_that_would_give_up_a_text_is_not_made(start, soon, monkeypatc
 
 
 def test_a_level_that_is_being_restored_is_no_reason_to_give_a_text_up():
-    assert being_restored().category in leaving.FOR_NOW  # by a terminal, or another console
+    assert being_restored("acme").category in leaving.FOR_NOW  # by a terminal, or another console
 
 
 def test_a_restore_waits_for_the_docs_gc_that_the_console_starts_with(start):
@@ -403,8 +488,7 @@ def test_a_restore_waits_for_the_docs_gc_that_the_console_starts_with(start):
     try:
         assert tidies.wait(START_S)
         params = {"name": "acme-1", "passphrase": PASSPHRASE}
-        asks = begin(up.browser, "backup.restore", params)["asks"]
-        started = begin(up.browser, "backup.restore", params, confirmed=asks)["started"]
+        started = agreed(up.browser, "backup.restore", params)
         threading.Event().wait(0.3)
         assert order == []
     finally:
@@ -443,8 +527,7 @@ def test_a_look_at_the_lakes_gives_way_to_a_restore_and_none_begins_meanwhile(st
     try:
         assert reading.wait(START_S)
         params = {"name": "acme-1", "passphrase": PASSPHRASE}
-        asks = begin(up.browser, "backup.restore", params)["asks"]
-        started = begin(up.browser, "backup.restore", params, confirmed=asks)["started"]
+        started = agreed(up.browser, "backup.restore", params)
         assert not began.wait(0.3) and order == []
         opened = len(up.opened)
         late = up.browser.post(FACTS, ORDERS)  # while the restore waits

@@ -15,6 +15,7 @@ from toft.storage import (
     packages,
     projects,
     reading,
+    source,
     updating,
     writing,
     writing_many,
@@ -34,6 +35,7 @@ HANDLERS = (
     + envhandlers.HANDLERS
     + lifecycle.HANDLERS
     + updating.HANDLERS
+    + source.HANDLERS
 )
 
 # what the shell completes and a terminal lists for a scope field, a project's and its tasks,

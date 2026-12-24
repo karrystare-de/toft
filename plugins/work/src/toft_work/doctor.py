@@ -31,6 +31,7 @@ class Doctor(WorkHandler):
 
     name = "work.doctor"
     params_cls = DoctorParams
+    changes_with = ("--repair",)
     safety_tier = "S0"
     history_keys = ("found",)
 

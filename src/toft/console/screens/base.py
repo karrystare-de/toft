@@ -9,7 +9,7 @@ request does not wait for."""
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -26,6 +26,7 @@ from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo
 from toft.core.personal import PERSONAL, PREFIX
 from toft.dispatch import OperationInfo
+from toft.session import resolve_shortcuts, shortcuts_of
 
 type Report = dict[str, Any]
 
@@ -71,6 +72,11 @@ class Asked:
         page to show. Text is read as the CLI reads it."""
         return self._report(self._session.read(operation, from_cli=True, **params))
 
+    def meant(self, info: OperationInfo, params: Mapping[str, Any]) -> dict[str, Any]:
+        """The params of a call of `info`, each shortcut word (`@last`) as the name it stands for
+        now, as the session itself would find it."""
+        return resolve_shortcuts(info, params, self._session.read, shortcuts_of(modules.MODULES))
+
     def personal(self, operation: str, /, **params: Any) -> Report:
         """The report of a read of personal, as the level reaches it."""
         return self._report(self._session.personal.read(operation, from_cli=True, **params))
@@ -110,6 +116,14 @@ class Asked:
     def started(self, started_id: str) -> Started:
         """A call a page of this level started (`Action.start`)."""
         return self._place.starts.of(self._place.level, started_id)
+
+    def taken(self, started_id: str) -> Started:
+        """The same, whose answer the console keeps no longer than until the page has it."""
+        return self._place.starts.take(self._place.level, started_id)
+
+    def left(self, started_id: str) -> None:
+        """The page that would ask for its answer is gone, and so is the answer."""
+        self._place.starts.leave(self._place.level, started_id)
 
     def cursor(self, cursor_id: str) -> Cursor:
         """A cursor a page of this level opened (`Action.open`)."""
@@ -182,21 +196,22 @@ class Action(Asked):
         operation: str,
         params: Mapping[str, Any],
         once: str,
+        environment: str | None = None,
         *,
         personal: bool = False,
         alone: bool = False,
     ) -> Started:
-        """Start a recorded run and wait for nothing: `started` says how it went. The same
-        `once` again starts nothing more. `personal`: at personal, as `do` has it; the run is
-        the level's. `alone`: it must have the level to itself
-        (`OperationInfo.needs_level_alone`), so nothing of the console's stays in its way."""
-        own = None
-        if alone:
-            own = self._place.worker()
-            self._place.sizes.give_way(self.level)
-        held = self._place.held if alone else nullcontext
+        """Start a recorded run, in `environment` when it needs one, and wait for nothing:
+        `started` says how it went. The same `once` again starts nothing more. `personal`: at
+        personal, as `do` has it; the run is the level's. `alone`: it must have the level to
+        itself (`OperationInfo.needs_level_alone`), so nothing of the console's stays in its way,
+        and it is made in the level's own session."""
         starts = self._place.starts
-        return starts.start(self.level, operation, params, once, own, held, personal=personal)
+        if not alone:
+            return starts.start(self.level, operation, params, once, environment, personal=personal)
+        own = self._place.worker()
+        self._place.sizes.give_way(self.level)
+        return starts.start(self.level, operation, params, once, own=own, held=self._place.held)
 
     def open(
         self,

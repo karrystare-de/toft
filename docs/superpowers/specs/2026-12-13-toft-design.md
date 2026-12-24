@@ -888,22 +888,64 @@ Promote copies something the owner wrote from a tenant to personal.
   Each finding names the item, the line and what matched; a credential finding names only
   its kind (a key, a token, a password), never the text *(owner)*. The owner edits the copy or drops
   the item; nothing is copied while a finding is open.
-- **The owner confirms.** `promote(items, dry_run=True)` is the default in a terminal and in
+- **What is scanned is what is copied** *(call, ticket 95)*. The copy is made of the text that the
+  same call scanned: the last saved version of each thing, with the owner's changes, which come with
+  the call and are kept nowhere. The scan reads every text that goes along (a project's files and
+  their names, the description, the tags, the copy's name), however a word is written there: in
+  another case or with other accents, apart by a space, a dash or nothing, or as a URL, HTML or a
+  string in code has it. The original is scanned with it, so a credential known there is found in the
+  copy too, and is covered in both before anything is told.
+- **One rule for a password** *(call, ticket 95)*: a word for one, then its value, whatever stands
+  between them (`**Password:** x`, a table's cell, `cfg["password"] = "x"`), and `user:x@host`. The
+  scan leans to finding: a false finding costs a click, a miss a password. A type, a placeholder, a
+  variable and an empty value are none.
+- **What it can't know** *(call, ticket 95)*: a person's name, a figure, a rule only that employer
+  has. The README says so, and to read each copy once. What it can't read (a picture, a long text in
+  base64, a letter that only looks like a Latin one) is a note on the thing that holds it.
+- **The owner confirms.** `tenant.promote(items)` is a dry run by default, in a terminal and in
   the console: it lists what would be copied and every finding. The copy needs
-  `confirm=True`.
+  `confirm=True`. Only the owner's own call promotes: no job, module or plugin does.
+- **Personal is asked first** *(call, ticket 95)*. Whether personal takes a copy, its name and its
+  text, is for the operation that makes it to say: `docs.new`, `query.save`, `pipeline.save`,
+  `runs.preset_save` and `storage.create` each have a `dry_run` that refuses what the call refuses
+  and keeps nothing. Promote asks them, in its dry run and again before it makes the first copy, so
+  what personal refuses is told with the findings; no rule of theirs is written again in promote.
+  Neither history has the asking.
+- **A pipeline goes after the queries it runs** *(call, ticket 95)*. A save pins a saved query at the
+  revision it is at, so the copy leaves out the tenant's `rev` and `sha256`, and personal writes its
+  own. A query that comes along is copied first. Personal doesn't have it yet when it is asked, so it
+  is asked about a query of no consequence in that step; a query that stays is refused by personal,
+  unless it has one of that name.
+- **One by one** *(call, ticket 95)*. Every copy is looked at before the first is made; then each
+  is made by itself, as no transaction spans the modules, all in one session of personal's. The
+  first that fails stops the rest, and the call says which were made. As a name that personal has is
+  refused, the same call again never makes a second copy.
+- **Links in a text** *(call, ticket 95)*. A `[[name]]` of the tenant's becomes plain text (its
+  `|words` when it has some), and `[[personal:name]]` becomes `[[name]]`. A link in a copy is
+  personal's to read, so the dry run says which of them will name nothing there.
 - **What stays behind** *(owner, ticket 93)*. What a query or pipeline names (a profile, a table,
-  another saved thing) is not copied with it: the dry run warns of each. A name that personal has
-  already is refused until the copy is given another. An archived tenant can still be promoted
-  from.
+  another saved thing), and the profiles a project's `[tool.toft.secrets]` names, are not copied
+  with it: the dry run warns of each. No link is copied either,
+  and a task never goes, by itself or with the document it is linked with: the dry run says how many
+  things of each type one is linked with *(call, ticket 95)*. A name that personal has already is
+  refused until the copy is given another. An archived tenant can still be promoted from: promote
+  changes personal and nothing in the tenant, so it is not `TENANT_ARCHIVED`
+  (`changes_tenant = False`), and only its run is recorded there *(call, ticket 95)*.
 - **No trace of the tenant.** The copy is made through personal's own operations, with new
   ids, no links to tenant artifacts, and no tenant name in it. A project's files are copied
   without its git history (a fresh repository with one commit). The tenant's run history
-  records the promote; personal's records only that the items were created.
+  records the promote; personal's records only that the items were created. The tenant's run has a
+  child for each copy, which names its id in personal; personal's run has no parent, and nothing that
+  says where it came from. No run keeps what matched *(call, ticket 95)*.
 - **Who owns it *(owner)*:** the `tenants` module, the one module that works across tenants. It
   gets a `TenantGateway` from the session *(owner)*, as `runs` gets the run store and
-  `runtimes` gives the executor: a narrow way to dispatch one operation in another
-  tenant's session, recorded in both. Only `tenants` may use it (`GATEWAY_OWNED` for any
-  other module). It reads no catalog directly.
+  `runtimes` gives the executor: a narrow way to dispatch operations in a session of
+  another tenant's, recorded in both, or only to ask them (`dry_run`), recorded in neither. Only `tenants` may use it (`GATEWAY_OWNED` for any
+  other module). It reads no catalog directly. From a tenant it reaches personal alone
+  (`LEVEL_OUT_OF_REACH`), and nothing while `TOFT_TENANT` holds the process to its tenant
+  (`TENANT_LOCKED`). While it is open, for a dry run too, the other level counts as in use, so it
+  is not restored meanwhile, and it does not open while that level is being restored *(call, ticket
+  95)*.
 
 ### The global view
 
@@ -1087,9 +1129,11 @@ to one tenant, an environment, and the jobs it started.
 - `toft tenant create|list|show|archive|unarchive|settings|set-promote-words|undo-settings`.
   These are the only operations without a tenant context, and they own `TenantCatalog`. The last
   three also run in a session of the tenant they name, which reaches no other tenant's settings.
+  `tenant promote` runs in a session of the tenant it copies from.
 - **Tenant settings** hold the promote word list. They are records in `TenantCatalog`, set
-  through operations, never a settings file. The words show in that tenant alone: every other
-  answer, error and run has how many there are. What a change replaced stays in the record for
+  through operations, never a settings file. The words show in that tenant alone, where a change
+  also names those it took away, as promote looks for them no more; every other answer, error and
+  run has how many there are. What a change replaced stays in the record for
   Undo, for an hour: then no answer has it, and the next change of the tenant list erases it from
   the disk. A read erases nothing.
 - **In run history** *(call, ticket 94)* a tenant command stands with the tenant it names, reads
@@ -1624,12 +1668,14 @@ after it.
   value). `runs.preset_run(name, **overrides)` runs it; the console's form runs it only as it showed it
   (`saved_at`), not one that was saved again meanwhile. A preset keeps no level and no
   environment, so a run made in another one is not saved from its page. Presets are artifacts
-  (`preset`).
+  (`preset`). A run keeps which preset made it, so the list has when each last ran at the level and
+  how that went, and the params each asks for *(call, ticket 101)*.
   Personal's are listed in a tenant and run there only as the tenant's own copy (see "Personal,
   tenant and global") *(ticket 68)*.
 - **Copy as command.** The console gives a run's call as a `toft` command that bash and
   PowerShell read alike, with a placeholder for what the record dropped. A value some shell
-  would change is written with escapes, behind `toft --escaped` *(ticket 68)*.
+  would change is written with escapes, behind `toft --escaped` *(ticket 68)*. It gives the call a
+  form holds in the same way, before anything ran *(ticket 101)*.
 - **Operations:** `runs.list`, `runs.counts` (how many runs each filter of the list would
   leave), `runs.show`, `runs.recent`, `runs.log`, `runs.cancel`, `runs.rerun`,
   `runs.preset_save`, `runs.preset_run`, `runs.presets` and `runs.preset_show`. `runs.list --where KEY=VALUE` filters on a key run
@@ -6028,7 +6074,20 @@ storage, runs the process, and storage puts the repaired file in `clean`.
 - **The tool catalog *(owner)*.** The console's Tools screen lists every operation
   (`Dispatcher.operations`) and every kit, each with a run form built from its typed params
   (`params.describe`), and the presets saved for it (see "Runs"). Only kits that fit a
-  flow run through toft; the rest stay in the toolkit and are run by hand.
+  flow run through toft; the rest stay in the toolkit and are run by hand. *(Calls, ticket 101:)*
+  - The list is what a call at that level may name: not the operations toft hides, nor a tenant's
+    own (`tenant.create`), which run at no level. An operation no form can call (rows for code, the
+    owner's editor) is listed all the same, and its page says where it starts. A kit that is not
+    ready has its standalone command there.
+  - The list says of each whether it only reads, keeps the owner's data as it is, changes things, asks
+    first, or asks twice: one rule of the server's, which every page uses. An operation that
+    changes nothing toft keeps but loses something (`notebook.stop`) is marked with those that change,
+    and so is an S0 one that changes something when a param asks it to (`Handler.changes_with`),
+    which says so: "reads; --repair changes".
+  - Loading the screen reads, and records no run. What a form holds becomes a preset or a command
+    without a run too, and both ask for what history never keeps, such as a secret.
+  - A preset runs from its own page, filled in, and not from the operation's form: that page runs it only
+    as it showed it.
 
 ## Projects
 
@@ -7060,8 +7119,8 @@ whatever ends it.
 
 - **The tab** lists the level's backups, and makes, restores, prunes and deletes them. Each
   button makes a dry run, shows what it says in two lists, and only then the operation's own
-  form below it: the passphrase, and the question an S2 operation asks. What the dry run was
-  about can't be changed in that form. A dry run that fails, or that finds nothing to do, has
+  form below it: the passphrase, and the two questions an S2 operation asks (ticket 101). What
+  the dry run was about can't be changed in that form. A dry run that fails, or that finds nothing to do, has
   no form.
 - **Against the mockup** *(call)*: the restore's text said that what was made since is lost; it
   is kept as a replaced level, so it says that, the table marks such a level, and it can be
@@ -7074,7 +7133,9 @@ whatever ends it.
   counted there are dropped, and what else is asked of the level is `LEVEL_BUSY` after two
   seconds, not thirty: a browser has six connections to a site, and the other levels need them.
   How the restore goes is answered without the session: the page that started it says so on every
-  page of the level, and there its own wait is no error.
+  page of the level, and there its own wait is no error. So does one that is started from the
+  operation's form in Tools, from a preset or by making its run again (ticket 101): each is made
+  in the level's own session too, and what a page could not ask meanwhile it asks again at the end.
 - **An open cursor of the Queries screen** *(call, with ticket 100)* has a session of its own, so
   it would be in the way. A: the restore is refused until the owner has closed each. B: the
   restore closes them all, a batch on its way too. C: it closes those that wait for their page,
@@ -7166,7 +7227,15 @@ CLI stays for small lookups, record changes and triggers.
   into a field that shows nothing, not even how long it is *(owner, ticket 93)*.
 - **Production asks first.** Testing, changing or archiving a production profile asks, and a test
   runs in a session of its own opened in production: the rest of the console stays where it is
-  *(owner, ticket 93)*.
+  *(owner, ticket 93)*. It is so wherever a page uses one, a saved query, a run form or a preset:
+  the call runs in a session of its profile's environment, and one of `prod` asks first, each time
+  *(call, ticket 101)*. A run is made again only in its own environment, as in a terminal, and asks
+  in the same way. A word that stands for a name (`@last`) is looked up before the question, which
+  says what it is; the call gets that name, and is asked about again when the word names another by
+  the time of the yes.
+  A pipeline's profiles are in its document, so the console reads it for the question, and runs the
+  pipeline in the environment of the first one that has any *(call, ticket 101)*. One that mixes two
+  is refused by the vault, as in a terminal.
 - **Copy without showing.** The vault's copy button asks main to put the secret on the
   clipboard. Main marks it to stay out of clipboard history and cloud sync (Windows' clipboard
   exclusion formats; the closest each other OS offers), clears it after 30 seconds unless it
@@ -7212,6 +7281,9 @@ criteria come from this text and its mockup.
   is not offered *(call, ticket 47)*: a notebook runs it.
 - **A card is moved without a mouse** *(owner, ticket 56)*: Space picks it up, the arrows move it,
   Space sets it down, Esc puts it back. Nothing changes until it is set down.
+- **What is typed in a run form and not run** is there for who comes back to the form, by level and
+  form, in the page's memory only *(call, ticket 101)*. A run that ended well drops it. What is typed
+  hidden is never kept.
 - **What is typed into a field of a page is kept** when the field is left, or the page *(call, ticket
   57)*: a due date, what a task waits for. A value that is refused stays in its field, with why.
 - **Quick capture** is Ctrl+Shift+Space anywhere in the console *(owner)*.
@@ -7224,7 +7296,9 @@ criteria come from this text and its mockup.
   again and a preset use that form too, filled in *(ticket 68)*. A
   call that deletes, stops or replaces something says so and asks first (the operation's
   `asks_first`), and each call runs in a session of its own, so a long one holds up nothing
-  *(call, ticket 47)*. An operation of tier S2 asks twice *(owner, ticket 67)*.
+  *(call, ticket 47)*. An operation of tier S2 asks twice *(owner, ticket 67)*, wherever the console
+  starts it: from its form, a preset or a run. The second yes is on another key than the first
+  *(call, ticket 101)*.
 
 ### The Queries screen's cursor *(ticket 100)*
 
@@ -7575,8 +7649,8 @@ starts that time again *(owner, ticket 56)*.
 Each catalog answers one question.
 
 - **Tools: what can I run?** Every operation and every kit, each with a run form built from
-  its typed params, and saved presets (see "Runs"). Kits appear once the toolkit plugin gives
-  them their interface.
+  its typed params, and saved presets (see "Runs"). A kit gets its form once the toolkit plugin
+  gives it its interface; until then the screen shows how to run it by hand.
 - **Lakes: what data do I hold?** As built (see "Dataset").
 - **Queries:** saved queries with revisions (see "query").
 - **Knowledge base, library and designs:** see above.
@@ -7697,7 +7771,8 @@ was built (Task 21b)").
   validation; every action is a dispatch (tests drive the server with a fake session); no
   response holds a secret; copy without showing never returns the value.
 - **Promote.** The scan finds each kind of finding; nothing is copied while one is open;
-  the copy holds no tenant name, id or link.
+  the copy holds no tenant name, id or link: a test looks for them in personal's catalogs, files
+  and run history. A planted credential is in no result, run or log.
 - **`scripts/affected_tests.py`** reads the change from the branch's base (the same reading
   as CI's `.github/scripts/ci_changes.py`, untracked files included):
   - a file in `src/toft/<module>/` or `tests/unit/<module>/` selects that module's test

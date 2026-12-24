@@ -12,6 +12,8 @@ import LastDocument from './screens/documents/LastDocument.vue'
 import LakesAcross from './screens/lakes/LakesAcross.vue'
 import LakesPage from './screens/lakes/LakesPage.vue'
 import TablePage from './screens/lakes/TablePage.vue'
+import PromoteAcross from './screens/promote/PromoteAcross.vue'
+import PromotePage from './screens/promote/PromotePage.vue'
 import QueriesAcross from './screens/queries/QueriesAcross.vue'
 import QueriesPage from './screens/queries/QueriesPage.vue'
 import QueryPage from './screens/queries/QueryPage.vue'
@@ -20,7 +22,6 @@ import PresetsPage from './screens/runs/PresetsPage.vue'
 import RunPage from './screens/runs/RunPage.vue'
 import RunsPage from './screens/runs/RunsPage.vue'
 import SessionsPage from './screens/runs/SessionsPage.vue'
-import CommandPage from './screens/search/CommandPage.vue'
 import SearchAcross from './screens/search/SearchAcross.vue'
 import SearchPage from './screens/search/SearchPage.vue'
 import BackupsPage from './screens/storage/BackupsPage.vue'
@@ -34,6 +35,9 @@ import TasksAcross from './screens/tasks/TasksAcross.vue'
 import TasksPage from './screens/tasks/TasksPage.vue'
 import TenantPage from './screens/tenants/TenantPage.vue'
 import TenantsPage from './screens/tenants/TenantsPage.vue'
+import OperationPage from './screens/tools/OperationPage.vue'
+import ToolsAcross from './screens/tools/ToolsAcross.vue'
+import ToolsPage from './screens/tools/ToolsPage.vue'
 
 export interface Page {
   /** Its address after `/l/LEVEL/` (Global's own begin with `global`); a `:name` part is a prop
@@ -87,11 +91,20 @@ const SEARCH: Screen = {
   label: 'Search and commands',
   path: 'search',
   about: 'Open any artifact or operation by part of its name.',
-  pages: [
-    { path: 'search', view: SearchPage, title: 'Search and commands' },
-    { path: 'commands/:operation', view: CommandPage, title: 'Operation' },
-  ],
+  pages: [{ path: 'search', view: SearchPage, title: 'Search and commands' }],
   across: SearchAcross,
+}
+
+const TOOLS: Screen = {
+  number: 26,
+  label: 'Tools',
+  path: 'tools',
+  about: 'Every operation and kit, with a form to run it.',
+  pages: [
+    { path: 'tools', view: ToolsPage, title: 'Tools' },
+    { path: 'commands/:operation', view: OperationPage, title: 'Operation' },
+  ],
+  across: ToolsAcross,
 }
 
 const TASKS: Screen = {
@@ -151,6 +164,15 @@ const TENANTS: Screen = {
     { path: 'tenants', view: TenantsPage, title: 'Tenants and settings', global: true },
     { path: 'tenants/:name', view: TenantPage, title: 'Tenant', global: true },
   ],
+}
+
+const PROMOTE: Screen = {
+  number: 31,
+  label: 'Promote',
+  path: 'promote',
+  about: 'Copy work from a tenant to personal, after a scan.',
+  pages: [{ path: 'promote', view: PromotePage, title: 'Promote' }],
+  across: PromoteAcross,
 }
 
 const KNOWLEDGE: Screen = {
@@ -254,7 +276,7 @@ export const GROUPS: Group[] = [
     screens: [
       later(24, 'Projects', 'projects', 'Projects, their state, and a page for each.'),
       later(25, 'Notebooks', 'notebooks', 'JupyterLab, with the jobs of its notebooks beside it.'),
-      later(26, 'Tools', 'tools', 'Every operation and kit, with a form to run it.'),
+      TOOLS,
       later(27, 'Runtimes', 'runtimes', 'The runtimes, what is installed in them, and their health.'),
     ],
   },
@@ -271,7 +293,7 @@ export const GROUPS: Group[] = [
     open: true,
     screens: [
       later(30, 'Vault', 'vault', 'Profiles, and their secrets copied without being shown.'),
-      later(31, 'Promote', 'promote', 'Copy work from a tenant to personal, after a scan.'),
+      PROMOTE,
       TENANTS,
       STORAGE,
     ],

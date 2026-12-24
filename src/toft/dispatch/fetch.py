@@ -839,6 +839,7 @@ class FetchMany(_Verb):
 class FetchAll(_Verb):
     op = "fetch_all"
     help_line = "Fetch every row as one table, up to `max_rows`."
+    changes_with = (f"--{WRITE_TO}",)
 
     @classmethod
     def own_fields(cls) -> list[tuple[str, Any, Any]]:

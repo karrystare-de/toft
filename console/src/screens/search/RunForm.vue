@@ -3,23 +3,27 @@
 // started until every value is valid, and what deletes or replaces something asks first. A call
 // that is made again (`isMade`) has what was kept of it filled in, and sends only what was
 // changed or given again. In a dialog (`inBox`) it says `started`, and what comes of the call is for
-// whoever opened it.
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { type Failure, failureOf, get, inLevel, post } from '../../api'
+// whoever opened it. A page may add what else it does with a filled-in form (its slots).
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { type Failure, failureOf, get, inLevel } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import ValueTable from '../../components/ValueTable.vue'
+import { focusFrom } from '../../focus'
 import { notActive } from '../../levels'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { saidOf, visible } from '../../text'
 import { useKept } from '../../visits'
+import { heard, watched, watchOver } from '../storage/backups'
 import CallResult from './CallResult.vue'
 import {
   about, type Begun, changes, DRY_RUN, type Dropped, emptyValues, type Field, type Form, given, isDry, isMade, keepable, type Made,
-  nothing, type Problem, type Started, type Values,
+  nothing, postForm, type Problem, shownOf, type Started, type Values,
 } from './form'
 import FormField from './FormField.vue'
+import { useLeft } from './left'
+import { awaited } from './started'
 
 const props = defineProps<{
   level: string
@@ -43,7 +47,12 @@ const props = defineProps<{
   /** What its button says, for `Run`. */
   act?: string
 }>()
-const emit = defineEmits<{ started: [id: string]; cancel: [] }>()
+/** `went`: history has the run of a call, or the call ended. */
+const emit = defineEmits<{ started: [id: string]; cancel: []; went: [] }>()
+/** What else may be done with what is typed: `typed` gives it, with nothing that is hidden or not
+ * kept, and `show` says on its field what is wrong with it. */
+type Filled = { typed: () => Record<string, unknown>; show: (found: Problem[]) => Promise<void> }
+defineSlots<{ command?: (form: Filled) => unknown; acts?: (form: Filled) => unknown }>()
 const operation = computed(() => props.form.name)
 const made = computed(() => (isMade(props.form) ? props.form : null))
 const dropped = computed((): Dropped[] => made.value?.again ?? [])
@@ -58,10 +67,25 @@ const first = computed(() => changeable.value.filter(shows))
 const others = computed(() => changeable.value.filter((field) => !shows(field)))
 
 // what is typed; what is typed hidden, or not kept by run history, is not kept for a reader who comes back
-const kept = shallowRef<Values>({})
-if (!props.inBox) useKept(`form ${made.value?.saved_at ?? ''}`, kept) // not for a preset saved again since
-const values = ref<Values>({ ...emptyValues(props.form.fields), ...props.filled, ...made.value?.values, ...kept.value })
-watch(values, (now) => { kept.value = keepable(fields.value, now, dropped.value) }, { deep: true })
+const before = () => ({ ...emptyValues(props.form.fields), ...props.filled, ...made.value?.values })
+const left = props.inBox ? null : useLeft(props.level, props.at, made.value?.saved_at)
+const kept = shallowRef<Values>(left?.now() ?? {})
+if (!props.inBox) useKept(`form ${made.value?.saved_at ?? ''}`, kept) // this visit's own: a form may be open twice
+const values = ref<Values>({ ...before(), ...kept.value })
+const asIs = () => JSON.stringify(keepable(fields.value, before(), dropped.value))
+const asLeft = ref(Object.keys(kept.value).length > 0 && JSON.stringify(kept.value) !== asIs())
+watch(values, (now) => {
+  kept.value = keepable(fields.value, now, dropped.value)
+  left?.keep(kept.value)
+}, { deep: true })
+function startOver(): void {
+  values.value = before()
+  again.value = {}
+  asLeft.value = false
+  asks.value = null
+  problems.value = []
+  box.value?.querySelector<HTMLElement>('input, select, textarea')?.focus() // its button is gone
+}
 const again = ref<Record<string, string>>({})
 const params = () => ({ ...(made.value ? changes(made.value, values.value) : given(fields.value, values.value)), ...props.sent })
 /** What the names of a field may depend on: they are asked for by an address, so nothing that is
@@ -72,7 +96,10 @@ const problems = ref<Problem[]>([])
 const problemOf = (field: Field) => problems.value.find((problem) => problem.field === field.name)
 const elsewhere = computed(() => problems.value.filter((problem) => !fields.value.some((field) => field.name === problem.field)))
 const box = useTemplateRef('box')
-const more = ref(others.value.some(({ name }) => props.filled?.[name])) // what is filled in is seen
+/** What is filled in under Options: it runs with the rest, so it is seen, or said while they are closed. */
+const held = computed(() => Object.entries(shownOf(others.value, given(others.value, values.value)))
+  .map(([name, value]) => `${name} is ${saidOf(value)}`))
+const more = ref(held.value.length > 0)
 /** Say each problem on its field, and take the reader to the first: not from a field that is typed
  * in, when nobody pressed for it (`later`). */
 async function show(found: Problem[], later = false): Promise<void> {
@@ -84,6 +111,11 @@ async function show(found: Problem[], later = false): Promise<void> {
   box.value?.querySelector('.param.wrong')?.querySelector<HTMLElement>('input, select, textarea')?.focus()
 }
 if (props.found?.length) void show(props.found)
+else if (made.value?.wrong?.length && !asLeft.value) void show(made.value.wrong, true)
+onMounted(() => { // a dialog that opens with the form takes the focus after this
+  const find = (among: string) => box.value?.querySelector<HTMLElement>(`${among} :is(input, textarea, select)`)
+  focusFrom(find('.param.wrong') ?? find('.param'))
+})
 /** A change of the form takes a question back: what is confirmed is what the form shows. */
 function changed(field: Field): void {
   asks.value = null
@@ -109,7 +141,8 @@ onBeforeUnmount(() => clearTimeout(rest))
  * one, and other params for another. */
 let asking = { of: '', once: '' }
 const refused = shallowRef<Failure | null>(null)
-const asks = shallowRef<{ sentences: string[]; params: Record<string, unknown>; about: ReturnType<typeof about> } | null>(null)
+/** `more`: it was said yes to once already, and is asked again. */
+const asks = shallowRef<{ sentences: string[]; params: Record<string, unknown>; about: ReturnType<typeof about>; more: boolean } | null>(null)
 const call = shallowRef<string | null>(null)
 const started = shallowRef<Started | null>(null)
 if (!props.inBox) {
@@ -118,6 +151,8 @@ if (!props.inBox) {
 }
 /** The console does not know the call any more: it was started again, or many ended since. */
 const forgotten = computed((): boolean => lost.value?.code === 'STARTED_NOT_FOUND')
+/** What its result shows: what was heard last, here or for the note above every page. */
+const heardLast = computed(() => watched(props.level, call.value) ?? started.value)
 const running = computed((): boolean => !!call.value && !started.value?.ended && !forgotten.value)
 
 async function run(dry = false): Promise<void> {
@@ -135,12 +170,12 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
   const of = JSON.stringify(what)
   if (of !== asking.of) asking = { of, once: crypto.randomUUID() }
   try {
-    const begun = await post<Begun>(inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed, saved_at: made.value?.saved_at ?? undefined })
+    const begun = await postForm<Begun>(operation.value, inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed, saved_at: made.value?.saved_at ?? undefined })
     if (begun.asks.length && props.undone && !confirmed) return await begin(what, begun.asks)
     await show(begun.problems)
     const still = JSON.stringify({ ...params(), ...(what[DRY_RUN] ? { [DRY_RUN]: true } : {}) }) === of // it may have been changed meanwhile
     if (begun.asks.length && still) {
-      asks.value = { sentences: begun.asks, params: what, about: about(props.form.fields, { ...given(fields.value, values.value), ...props.sent }) }
+      asks.value = { sentences: begun.asks, params: what, about: about(props.form.fields, { ...given(fields.value, values.value), ...props.sent }), more: !!confirmed }
     }
     if (begun.started) {
       asking = { of: '', once: '' }
@@ -148,6 +183,10 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
       if (props.inBox) return emit('started', begun.started)
       started.value = null
       call.value = begun.started
+      awaited.add(inLevel(props.level, 'started', begun.started))
+      const dry = what[DRY_RUN] || (wasDry.value && values.value[DRY_RUN]) // what is kept as it was is not sent
+      if (!dry) void watchOver(props.level, operation.value, begun.started)
+      ran = dry ? null : JSON.stringify(kept.value)
       resting.value = true
       rest = window.setTimeout(() => { resting.value = false }, REST)
     }
@@ -157,6 +196,8 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
     starting.value = false
   }
 }
+/** What the call that goes on was started with: once it ended well, it needs no keeping for later. */
+let ran: string | null = null
 function forgetSecrets(): void {
   const secret = fields.value.filter((field) => field.secret)
   if (!secret.length) return
@@ -173,23 +214,36 @@ const busy = computed(() => {
 const cannot = computed(() => (props.form.tier === 'S0' ? null : notActive(props.level)) ?? busy.value)
 
 const { failure: lost } = usePoll<Started | null>({
-  ask: (signal) => (call.value ? get<Started>(inLevel(props.level, 'started', call.value), {}, signal) : Promise.resolve(null)),
+  ask: (signal) => (call.value && !started.value?.ended // that of a promote is given once
+    ? get<Started>(inLevel(props.level, 'started', call.value), {}, signal)
+    : Promise.resolve(started.value)),
   got: (answer) => {
     if (!answer) return
+    const before = started.value
     started.value = answer
+    if (call.value) {
+      heard(props.level, call.value, answer)
+      if (answer.ended) awaited.delete(inLevel(props.level, 'started', call.value))
+    }
+    if (answer.run_id !== (before?.run_id ?? null) || answer.ended !== !!before?.ended) emit('went')
+    if (answer.ended && !answer.errors?.length && ran === JSON.stringify(kept.value)) left?.drop()
     if (answer.ended) void show((answer.errors ?? []).flatMap(({ field, message, hint }) => (field ? [{ field, message, hint: hint ?? null }] : [])), true)
   },
   every: (): number | null => (running.value ? 700 : null),
+  soon: () => running.value, // it ends any moment, however long the level took to say so
   key: () => call.value,
   own: 'all',
 })
 </script>
 
 <template>
-  <div :class="{ cards: !inBox }">
-    <div ref="box" class="run-form" :class="{ 'card double': !inBox }" role="group" aria-label="Params">
+  <div :class="{ stack: !inBox }">
+    <div ref="box" class="run-form" :class="{ card: !inBox }" role="group" aria-label="Params">
       <h2 v-if="!inBox">Params</h2>
-      <code v-if="!inBox" class="muted">{{ visible(form.usage) }}</code>
+      <p v-if="asLeft" class="small">
+        Filled in as you left it{{ fields.some((field) => field.secret) ? ', but for what is typed hidden' : '' }}.
+        <KeyButton keys="Alt+E" small @press="startOver">{{ made ? 'As it was saved' : 'Empty the form' }}</KeyButton>
+      </p>
       <p v-if="made?.added.length" class="muted small">
         New since then, with its default unless you give another: <code>{{ visible(made.added.join(', ')) }}</code>.
       </p>
@@ -200,7 +254,8 @@ const { failure: lost } = usePoll<Started | null>({
         :model-value="values[field.name] ?? nothing(field)" :again="again[field.name] ?? ''" @update:model-value="set(field, $event)" @update:again="setAgain(field, $event)"
       />
       <template v-if="others.length">
-        <div><KeyButton v-if="first.length" keys="Alt+O" small :on="more" @press="more = !more">Options ({{ others.length }})</KeyButton></div>
+        <div class="row"><KeyButton v-if="first.length" keys="Alt+O" small :on="more" @press="more = !more">Options ({{ others.length }})</KeyButton>
+          <span v-if="held.length && !more && first.length" class="held small">{{ visible(held.join(' · ')) }}</span></div>
         <template v-if="more || !first.length">
           <FormField
             v-for="field in others" :key="field.name" :level="level" :operation="operation" :field="field" :problem="problemOf(field)" :given="open"
@@ -210,23 +265,20 @@ const { failure: lost } = usePoll<Started | null>({
       </template>
       <ErrorBox v-for="problem in elsewhere" :key="problem.field + problem.message" :issue="{ code: 'INVALID_PARAMS', message: problem.message, hint: problem.hint }" />
       <ErrorBox v-if="refused" :issue="refused" />
+      <p v-if="!inBox && fields.length" class="muted small">A field left empty has its default, as in the command line; two quote marks, <code>''</code>, are an empty text, and Shift+Enter gives a text another line.</p>
+      <slot name="command" :typed="open" :show="show"><code v-if="!inBox" class="muted">{{ visible(form.usage) }}</code></slot>
       <div class="row" :class="{ ends: inBox }">
         <KeyButton v-if="inBox" keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
         <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="run()">{{ act ?? 'Run' }}</KeyButton>
         <KeyButton v-if="form.dry_run && !inBox && !wasDry" keys="Alt+I" :unavailable="cannot" @press="run(true)">Dry run</KeyButton>
+        <slot name="acts" :typed="open" :show="show" />
         <span v-if="form.dry_run && !inBox && !wasDry" class="muted small">A dry run says what it would do, and does nothing.</span>
       </div>
-      <ConfirmBox v-if="asks" danger :title="`Run ${visible(operation + asks.about.on)}?`" keep="Don’t run it" act="Run it" @keep="asks = null" @act="asks && begin(asks.params, asks.sentences)">
+      <ConfirmBox v-if="asks" danger :title="`Run ${visible(operation + asks.about.on)}?`" keep="Don’t run it" :act="asks.more ? 'Yes, run it' : 'Run it'" :act-keys="asks.more ? 'Alt+Y' : 'Enter'" @keep="asks = null" @act="asks && begin(asks.params, asks.sentences)">
         <span v-for="sentence in asks.sentences" :key="sentence">{{ visible(sentence) }}</span>
         <ValueTable v-if="Object.keys(asks.about.all).length" :values="asks.about.all" />
       </ConfirmBox>
     </div>
-    <template v-if="!inBox">
-      <CallResult v-if="call" :level="level" :operation="operation" :started="started" :lost="lost" />
-      <section v-else class="card" aria-label="Result">
-        <h2>Result</h2>
-        <p class="muted">What the call answers shows here. A field left empty has its default, as in the command line; two quote marks, <code>''</code>, are an empty text, and Shift+Enter gives a text another line.</p>
-      </section>
-    </template>
+    <CallResult v-if="!inBox && call" :level="level" :operation="operation" :started="heardLast" :lost="lost" />
   </div>
 </template>

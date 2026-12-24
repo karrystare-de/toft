@@ -202,10 +202,17 @@ class Again(Handler):
     returns = Returns.PREVIEW  # the call's report, and its rows when it returns any
 
     def call(
-        self, source: Source, p: AgainParams, says: Report, rerun_of: str | None = None
+        self,
+        source: Source,
+        p: AgainParams,
+        says: Report,
+        *,
+        rerun_of: str | None = None,
+        preset: str | None = None,
     ) -> Outcome:
         """Make the call of `source` with what `p` gives, and give its result as the result,
-        its report after what `says` whose call it is."""
+        its report after what `says` whose call it is. Its run is kept as one that repeats the
+        run `rerun_of`, or as one of the `preset` with that artifact."""
         info = refuse_operation(self.context, source.operation, source.what)
         kept = kept_params(info, source)
         given = self._meant(info, p.params)
@@ -223,7 +230,7 @@ class Again(Handler):
             self.context.mark_secret(secret)
         if not (p.confirm or given.get(CONFIRM) is True):
             self._confirmed(source, asked_first(info, params))
-        making = MadeAgain(source.operation, rerun_of)
+        making = MadeAgain(source.operation, rerun_of, preset)
         token = MAKING.set(making)
         try:
             done = self.context.dispatch_as_called(source.operation, check=False, **raw)

@@ -214,8 +214,9 @@ def test_a_rename_that_was_half_done_since_the_backup_is_never_finished(filled, 
 
 def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     """Its run history has no index by operation, and its queries' revisions say nothing of what
-    each changed: both came with the console's Queries screen. Its documents have no search index
-    and no links by name, and its artifacts no former names: those came with ticket 52."""
+    each changed: both came with the console's Queries screen. Nor do its runs name their preset,
+    which came later, with the Tools screen. Its documents have no search index and no links by
+    name, and its artifacts no former names: those came with ticket 52."""
     orders = new(filled, "Orders")
     a = new(filled, "A", "alpha, see [[Orders]]")
     query = {"name": "orders", "engine": "sqlite"}
@@ -223,7 +224,11 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     name = back_up(filled)
     ok(filled.dispatch("query.save", sql="SELECT 2", **query))
     older = {
-        "runs": ["DROP INDEX runs_by_operation"],
+        "runs": [
+            "DROP INDEX runs_of_preset",
+            "ALTER TABLE runs DROP COLUMN preset",
+            "DROP INDEX runs_by_operation",
+        ],
         "query": [
             f"ALTER TABLE revisions DROP COLUMN {c}" for c in ("added", "removed", "changed")
         ],
@@ -235,18 +240,20 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
         ],
         "artifacts": ["DROP TABLE former_names", "DELETE FROM links WHERE type = 'mentions'"],
     }
+    migrations = {"runs": 2}  # how many the steps take back, where it is not one
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:
         if (steps := older.get(catalog["name"])) is not None:
             versions[catalog["name"]] = catalog["version"]
+            before = catalog["version"] - migrations.get(catalog["name"], 1)
             path = place() / name / "catalogs" / f"{catalog['name']}.sqlite"
             with closing(sqlite3.connect(path)) as con, con:
                 for step in steps:
                     con.execute(step)
-                con.execute(f"PRAGMA user_version = {catalog['version'] - 1}")
+                con.execute(f"PRAGMA user_version = {before}")
             catalog |= {
-                "version": catalog["version"] - 1,
+                "version": before,
                 "sha256": sha256(path.read_bytes()).hexdigest(),
             }
     (place() / name / "backup.json").write_text(json.dumps(manifest), "utf-8")
@@ -264,7 +271,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             assert con.execute("PRAGMA user_version").fetchone() == (version,)
             if catalog == "runs":
                 indexes = con.execute("SELECT name FROM sqlite_schema WHERE type = 'index'")
-                assert ("runs_by_operation",) in indexes.fetchall()
+                assert {("runs_by_operation",), ("runs_of_preset",)} <= set(indexes)
 
 
 def test_a_table_dropped_since_comes_out_of_the_trash_with_its_note_and_contract(s):

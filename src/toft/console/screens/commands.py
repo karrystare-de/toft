@@ -22,19 +22,28 @@ from toft.console.screens.fields import (
     read,
     usage,
 )
+from toft.console.screens.production import weighed
 from toft.console.starts import Started
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
-from toft.core.params import FieldInfo, describe, parse, problems_in
+from toft.core.kept import given_again
+from toft.core.params import FieldInfo, Wrong, describe, parse, parse_part, problems_in
 from toft.core.redact import redact
 from toft.dispatch import Handler, OperationInfo, Returns, asked_first
 
 NAMES_SHOWN = 50  # names in one answer
+GIVEN_ONCE = ("tenant.promote",)  # its answer may hold whole texts of the owner's
 ROWS_SHOWN = 200  # rows of each table of a report
 REPORT_MAX = 512 * 1024  # characters of a report a page takes
 ONCE_MAX = 64
 MADE_AGAIN = ("runs.rerun", "runs.preset_run")  # `screens/again.py` has their forms
+# without its bytes it makes a dry run alone, so it is not `value_required`: how to give them
+TAKES_BYTES = {
+    "storage.write_file": "Run it in a notebook: s.storage.write_file(SCOPE, PATH, value=b'...'). "
+    "To copy a file in, in a terminal: toft storage copy_in SCOPE SOURCE",
+}
 ARTIFACT = "artifact"  # the `complete` of a field that takes an artifact
+TWICE = "toft asks twice before this one: nothing has started yet, and no Undo takes it back."
 
 
 # -- which operations a page runs ------------------------------------------------------------------
@@ -46,8 +55,10 @@ def why_not(info: OperationInfo) -> str | None:
         return "it makes a run's or a preset's call again, in the form of that call"
     if info.value_required is not None:
         return "it takes rows, which only code can give it"
+    if info.name in TAKES_BYTES:
+        return "it takes bytes, which only code can give it"
     if info.returns in (Returns.VALUE, Returns.CURSOR):
-        return "its answer is rows for code, and no page shows them"
+        return "its answer is rows for code, which no form shows"
     if info.needs_terminal:
         return "it opens a program in your terminal, and a page has none"
     return None
@@ -64,18 +75,9 @@ def offered(asked: Asked, name: str, again: str | None = None) -> OperationInfo:
             ErrorCategory.NOT_FOUND,
             "UNKNOWN_OPERATION",
             "a level has no operation of that name",
-            f"{near} Pick one with Ctrl+K; toft --help lists every command.".lstrip(),
+            f"{near} Pick one in Tools, or with Ctrl+K; toft --help lists every command.".lstrip(),
         )
     if (why := why_not(info)) is not None:
-        group, _, verb = name.partition(".")
-        elsewhere = (
-            f"Run it in a terminal: {again}"
-            if again
-            else f"Run it in a terminal: toft {group} {verb}"
-            if info.needs_terminal
-            else f"Run it in a notebook (s.{group}.{verb}(...)) or a terminal "
-            f"(toft {group} {verb})."
-        )
         here = "Open the run or the preset in Runs and jobs: its form is there."
         raise HandlerError(
             ErrorCategory.PERMISSION,
@@ -83,16 +85,27 @@ def offered(asked: Asked, name: str, again: str | None = None) -> OperationInfo:
             f"the console does not run {name} by itself: {why}"
             if name in MADE_AGAIN
             else f"the console does not run {name}: {why}",
-            here if name in MADE_AGAIN else elsewhere,
+            here if name in MADE_AGAIN else _elsewhere(info, again),
         )
     return info
+
+
+def _elsewhere(info: OperationInfo, again: str | None) -> str:
+    group, _, verb = info.name.partition(".")
+    if again:
+        return f"Run it in a terminal: {again}"
+    if info.needs_terminal:
+        return f"Run it in a terminal: toft {group} {verb}"
+    if given := info.value_required or TAKES_BYTES.get(info.name):  # no terminal gives it either
+        return given
+    return f"Run it in a notebook (s.{group}.{verb}(...)) or a terminal (toft {group} {verb})."
 
 
 def commands(asked: Asked) -> Report:
     """Every operation a page runs, with its help."""
     return {
         "operations": [
-            {"name": info.name, "help": info.help, "tier": info.safety_tier, "in": info.runs_in}
+            {"name": info.name, "help": info.help, "tier": info.safety_tier, "in": runs_in(info)}
             for info in sorted(asked.operations(), key=lambda info: info.name)
             if why_not(info) is None
         ]
@@ -113,9 +126,8 @@ def form_of(info: OperationInfo) -> Report:
         "usage": usage(info, fields),
         "help": info.help,
         "about": _about(info.name),
-        "tier": info.safety_tier,
-        "does": _does(info),
-        "in": info.runs_in,
+        **does(info),
+        "in": runs_in(info),
         "dry_run": info.dry_run,
         "fields": [field_of(f) for f in fields],
     }
@@ -125,14 +137,26 @@ def _handler(operation: str) -> type[Handler]:
     return next(h for m in modules.MODULES for h in m.handlers if h.name == operation)
 
 
-def _does(info: OperationInfo) -> str:
-    """What the operation does to what is there, for a person to know before they fill it in. Its
-    tier alone doesn't say: `notebook.stop` is S0, and what the kernels hold is gone."""
+def does(info: OperationInfo) -> Report:
+    """What the operation does to what is there, for a person to know before they open it or fill
+    it in: the one rule of every page. Its `tier` alone doesn't say: `notebook.stop` is S0, and what
+    the kernels hold is gone. `does`: it `loses` something, so it asks before each call; `changes`
+    something, or does so when one of `changes_with` asks it to, and reads without; only `reads`;
+    or `keeps` what is there, though it may do more than read (a program it starts). No params
+    are read here: a kit's are in its script, and the list has a hundred."""
     if info.asks_first:
-        return "loses"  # it asks before each call
-    if info.safety_tier != "S0" or any(f.asks_first for f in describe(info.params_cls)):
-        return "changes"
-    return "reads" if _handler(info.name).reads_only else "keeps"
+        what = "loses"
+    elif info.safety_tier != "S0" or info.handler.changes_with:
+        what = "changes"
+    else:
+        what = "reads" if info.handler.reads_only else "keeps"
+    said = {"tier": info.safety_tier, "does": what}
+    return {**said, "changes_with": list(info.handler.changes_with)}
+
+
+def runs_in(info: OperationInfo) -> str:
+    """Where a call runs: `main`, a `runtime`, or `either`, which only the call itself says."""
+    return "either" if info.handler.may_be_job else info.runs_in
 
 
 def _about(operation: str) -> str:
@@ -192,11 +216,22 @@ def start(asked: Action) -> Report:
     if problems := problems_in(info.params_cls, params, from_cli=True):
         found = [problem_said(p, fields[p.field], params.get(p.field)) for p in problems]
         return begun(problems=found)
-    asks = asked_first(info, parse(info.params_cls, params, from_cli=True))
-    if asks and asked.given.get("confirmed") != asks:
+    call = weighed(asked, info, params)
+    asks = call.asks(asked_first(info, parse(info.params_cls, call.params, from_cli=True)))
+    if asks := still_asked(info, asks, asked.given.get("confirmed")):
         return begun(asks=asks)
     alone = info.needs_level_alone
-    return begun(started=asked.start(info.name, params, once, alone=alone).id)
+    made = asked.start(info.name, call.params, once, call.environment, alone=alone)
+    return begun(started=made.id)
+
+
+def still_asked(info: OperationInfo, asks: list[str], confirmed: Any) -> list[str]:
+    """What the owner has yet to say yes to of `asks`, what a call of `info` asks first: nothing
+    once `confirmed` has every sentence. One of tier S2 asks twice: once those are confirmed, the
+    same ones with `TWICE`."""
+    if asks and info.safety_tier == "S2" and confirmed in (asks, whole := [*asks, TWICE]):
+        asks = whole
+    return [] if confirmed == asks else asks
 
 
 def filled_in(
@@ -205,12 +240,36 @@ def filled_in(
     """What a page sends to start a call of `info`: the operation's fields, the words of those
     that were filled in (`params`), and the call's `once`."""
     once = asked.given.get("once")
-    if not isinstance(params, dict) or not (isinstance(once, str) and 0 < len(once) <= ONCE_MAX):
+    if not (isinstance(once, str) and 0 < len(once) <= ONCE_MAX):
         raise invalid("a start needs `params` and `once`", "Reload the page.")
+    return *words_of(info, params), once
+
+
+def words_of(info: OperationInfo, params: Any) -> tuple[dict[str, FieldInfo], dict[str, Any]]:
+    """The fields of `info`, and the words of those a page filled in."""
+    if not isinstance(params, dict):
+        raise invalid("a form's `params` are its fields by name", "Reload the page.")
     fields = {f.name: f for f in describe(info.params_cls)}
     if not params.keys() <= fields.keys():
         raise invalid("the form has a param the operation does not take", "Reload the page.")
-    return fields, {name: read(fields[name], given) for name, given in params.items()}, once
+    return fields, {name: read(fields[name], given) for name, given in params.items()}
+
+
+def for_later(info: OperationInfo, params: Any) -> tuple[dict[str, Any], list[Report]]:
+    """What a form holds of a call that is not made now (a preset's, a command's): its values,
+    and what is wrong with them. One that is never kept (a secret) may be missing: it is given
+    with each call."""
+    fields, words = words_of(info, params)
+    never = given_again(info.params_cls)
+    problems = [
+        problem_said(p, fields[p.field], words.get(p.field))
+        for p in problems_in(info.params_cls, words, from_cli=True)
+        if not (p.kind is Wrong.MISSING and p.field in never)
+    ]
+    if problems:
+        return {}, problems
+    part = parse_part(info.params_cls, words, fields, from_cli=True)
+    return {name: getattr(part, name) for name in words}, []
 
 
 def begun(
@@ -227,28 +286,31 @@ def going(place: Place, path: Mapping[str, str]) -> Report | None:
 
 
 def _said(call: Started) -> Report:
+    ended = call.ended  # asked once, as it may end meanwhile
     done, total = call.progress or (0, 0)
-    progress = {"done": done, "total": total} if total and not call.ended else None
     return {
         "operation": call.operation,
-        "ended": call.ended,
-        "run_id": None,
-        "progress": progress,
+        "ended": ended,
+        "run_id": call.run_id,
+        "progress": {"done": done, "total": total} if total and not ended else None,
     }
 
 
 def started(asked: Asked) -> Report:
     """How a started call goes: its run, as soon as history has it, and its answer, once it
-    ended."""
+    ended. Until then, of a job that says how far it got: its report so far."""
     call = asked.started(asked.path["started_id"])
-    said = _said(call)
-    if call.token is not None:  # none for an operation that history leaves out
+    if call.run_id is None and call.token is not None:  # none if history leaves it out
         try:
             found = asked.read("runs.list", session=call.token, limit=1)["runs"]
         except HandlerError as exc:  # how the call went is known all the same
             found = []
             asked.warnings.append(Issue.from_error(exc))
-        said["run_id"] = found[0]["run_id"] if found else None
+        call.run_id = found[0]["run_id"] if found else None
+    # looked at after that read, which the call may have ended in
+    said = _said(call)
+    if not said["ended"]:
+        return said | _so_far(asked, call)
     if call.failure is not None:
         said |= {
             "status": Status.FAILED,
@@ -257,12 +319,30 @@ def started(asked: Asked) -> Report:
             "errors": [error_said(call.failure, ())],
         }
     if call.result is not None:
-        if call.alone:
-            said["run_id"] = call.result.run_id
         asked.warnings += call.result.warnings
         fields = next(i.params_cls for i in asked.operations() if i.name == call.operation)
         said |= answer(call.result, describe(fields))
+    if call.operation in GIVEN_ONCE:
+        asked.taken(call.id)
     return said
+
+
+def left(asked: Asked) -> Report:
+    """The browser's page goes while the call runs: nobody will ask for its answer."""
+    asked.left(asked.path["started_id"])
+    return {}
+
+
+def _so_far(asked: Asked, call: Started) -> Report:
+    info = next((i for i in asked.operations() if i.name == call.operation), None)
+    if call.run_id is None or info is None or not info.handler.may_be_job:
+        return {}
+    try:
+        report, cut = report_shown(asked.read("runs.show", run_id=call.run_id).get("progress", {}))
+    except HandlerError as exc:  # it goes on all the same
+        asked.warnings.append(Issue.from_error(exc))
+        return {}
+    return {"report": report, "cut": cut}
 
 
 def answer(result: ExecutionResult, fields: Sequence[FieldInfo]) -> Report:
@@ -302,4 +382,5 @@ ROUTES = (
     Route("GET", "commands/{operation}/names", names, takes=("field", "typed", "given")),
     Route("POST", "commands/{operation}/start", start, takes=("params", "once", "confirmed")),
     Route("GET", "started/{started_id}", started, meanwhile=going),
+    Route("POST", "started/{started_id}/left", left, beside=True),
 )

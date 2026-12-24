@@ -68,6 +68,14 @@ CASES = [
     ("pager.log", "{run}", ("log",)),
     ("difftool.x.cmd", "{run}", ("difftool",)),
     ("protocol.ext.allow", "always", ("fetch", "origin")),
+    ("submodule.lib.update", "!{run}", ("submodule", "update")),
+    ("trailer.x.cmd", "{run}", ("commit", "--trailer", "x=y", "-m", "x")),
+    ("tar.x.command", "{run}", ("archive", "--format=x", "HEAD")),
+    ("gc.recentObjectsHook", "{run}", ("gc",)),
+    ("gpg.ssh.defaultKeyCommand", "{run}", ("commit", "-S", "-m", "x")),
+    ("mergetool.x.path", "{run}", ("mergetool",)),
+    ("hook.x.command", "{run}", ("commit", "-m", "x")),
+    ("lfs.extension.x.clean", "{run}", ("add", ".")),
 ]
 
 
@@ -111,6 +119,77 @@ def test_a_key_an_include_brings_in_is_refused_and_an_include_outside_too(d, pro
     )
     e = err(d.dispatch("storage.git", scope="p", args=("status",)), "GIT_CONFIG_RUNS_COMMAND")
     assert "includeif" in e.message.lower()
+
+
+def test_a_worktrees_own_config_is_read_too(d, project, tmp_path):
+    """`.git/config.worktree`: git reads it once `extensions.worktreeConfig` says so."""
+    marker = tmp_path / "ran"
+    git(project, "config", "--local", "extensions.worktreeConfig", "true")
+    ok(d.dispatch("storage.git", scope="p", args=("status",)))
+    (project / ".git/config.worktree").write_text(
+        f'[filter "x"]\n\tclean = {run_marker(marker)}\n', encoding="utf-8"
+    )
+    (project / ".gitattributes").write_text("* filter=x\n", encoding="utf-8")
+    e = err(d.dispatch("storage.git", scope="p", args=("status",)), "GIT_CONFIG_RUNS_COMMAND")
+    assert "filter.x.clean" in e.message and ".git/config.worktree" in e.hint
+    assert not marker.exists()
+
+
+def add_submodule(project: Path, tmp_path: Path, name: str = "lib") -> Path:
+    """A repository of its own in the project's folder `name`; its git folder."""
+    kit = tmp_path / "kit"
+    kit.mkdir()
+    (kit / "a.txt").write_text("a\n", encoding="utf-8")
+    (kit / ".gitattributes").write_text("* filter=x\n", encoding="utf-8")
+    who = ("-c", "user.name=x", "-c", "user.email=x@example.invalid")
+    git(kit, "init", "-q")
+    git(kit, "add", "--all")
+    git(kit, *who, "commit", "-q", "-m", "x")
+    git(project, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add",
+        kit.as_posix(), name)  # fmt: skip
+    git(project, *who, "commit", "-q", "-m", "x")
+    return project / ".git/modules" / name
+
+
+@pytest.mark.parametrize("key", ["core.fsmonitor", "filter.x.clean"])
+def test_a_submodules_own_config_runs_nothing(d, project, tmp_path, key):
+    marker = tmp_path / "ran"
+    folder = add_submodule(project, tmp_path)
+    ok(d.dispatch("storage.git", scope="p", args=("status",)))
+    git(project / "lib", "config", "--local", key, run_marker(marker))
+    (project / "lib/a.txt").write_text("b\n", encoding="utf-8")
+    e = err(d.dispatch("storage.git", scope="p", args=("status",)), "GIT_CONFIG_RUNS_COMMAND")
+    assert "its submodule lib" in e.message and key.lower() in e.message.lower()
+    assert "lib" in e.hint
+    # one that no folder shows is there for a fetch all the same
+    git(project, "submodule", "--quiet", "deinit", "--force", "lib")
+    assert folder.is_dir()
+    err(d.dispatch("storage.git", scope="p", args=("fetch",)), "GIT_CONFIG_RUNS_COMMAND")
+    assert not marker.exists()
+
+
+def test_a_submodule_inside_one_and_one_with_its_own_git_folder_are_read_too(d, project, tmp_path):
+    marker = tmp_path / "ran"
+    folder = add_submodule(project, tmp_path)
+    inner = folder / "modules/deep/er"
+    inner.parent.mkdir(parents=True)
+    git(tmp_path, "init", "-q", "--bare", str(inner))
+    ok(d.dispatch("storage.git", scope="p", args=("status",)))
+    git(inner, "config", "core.sshCommand", run_marker(marker))
+    e = err(d.dispatch("storage.git", scope="p", args=("status",)), "GIT_CONFIG_RUNS_COMMAND")
+    assert "its submodule lib/deep/er" in e.message
+    git(inner, "config", "--unset", "core.sshCommand")
+    # an old one, or one added with `git add`, has its git folder in its own
+    own = project / "vendor/kit"
+    own.mkdir(parents=True)
+    git(own, "init", "-q")
+    git(own, "-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit", "-q",
+        "--allow-empty", "-m", "x")  # fmt: skip
+    git(project, "add", "vendor/kit")
+    git(own, "config", "core.fsmonitor", run_marker(marker))
+    e = err(d.dispatch("storage.git", scope="p", args=("status",)), "GIT_CONFIG_RUNS_COMMAND")
+    assert "its submodule vendor/kit" in e.message
+    assert not marker.exists()
 
 
 def test_harmless_keys_and_the_owners_global_config_are_fine(

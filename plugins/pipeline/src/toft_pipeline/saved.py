@@ -222,25 +222,26 @@ class SavedPipelines:
 
     # -- changes -----------------------------------------------------------------------------
 
-    def save(self, given: Mapping[str, Any]) -> SavedRevision:
+    def save(self, given: Mapping[str, Any], *, new_only: bool = False) -> SavedRevision:
         """Validate a document and keep it as a revision of the pipeline it names, the latest
         from now on. The first of a name makes the pipeline and its artifact. A document the
         pipeline has kept before is that revision again: nothing new is stored. A field no
         document has is refused, as is anything `validate` refuses. What its steps name and others
-        may change is pinned first (`Op.pin`): a saved query, at the revision it is at now."""
-        document = PipelineDocument.from_dict(given, strict=True)
-        name = self._name(document.name)
-        refuse_change(name.personal, "pipeline.save")
-        document = _under(document, name.name)
-        document.validate()
-        document, moved = self._pinned(document, name)
+        may change is pinned first (`Op.pin`): a saved query, at the revision it is at now. With
+        `new_only` a name that a pipeline has is PIPELINE_EXISTS, and nothing is kept."""
+        name, document, moved = self._to_save(given)
         # the catalog opens first: one that can't registers no name
         with (
             PipelineCatalog.for_tenant(self.tenant) as catalog,
             self.named.for_save(name) as pipeline,
             catalog.transaction(),
         ):
-            row, new = catalog.keep(pipeline.id, document)
+            # read under the lock: another save may have completed a name that was just made
+            taken = new_only and catalog.latest(pipeline.id) is not None
+            kept = None if taken else catalog.keep(pipeline.id, document)
+        if kept is None:  # after the block, whose hint is for a name not completed
+            raise _exists(name)
+        row, new = kept
         return SavedRevision(
             id=row.pipeline_id,
             name=name.name,
@@ -250,6 +251,41 @@ class SavedPipelines:
             new=new,
             warnings=moved,
         )
+
+    def look(
+        self, given: Mapping[str, Any], *, new_only: bool = False
+    ) -> tuple[dict[str, Any], tuple[Issue, ...]]:
+        """What `save` would do and warn of, or its refusal: nothing is kept, and no name is
+        registered."""
+        name, document, moved = self._to_save(given)
+        found, sha256 = self.named.look(name), document.sha256()
+        last, kept = 0, None
+        if found is not None:
+            catalog = level_catalog(PipelineCatalog, self.tenant, UPGRADE, personal=False)
+            if catalog is not None:
+                with catalog:
+                    if new_only and catalog.latest(found.id) is not None:
+                        raise _exists(name)
+                    last, kept = catalog.last(found.id), catalog.holding(found.id, sha256)
+        return {
+            "id": found.id if found is not None else None,
+            "name": name.name,
+            "rev": kept if kept is not None else last + 1,
+            "sha256": sha256,
+            "new": kept is None,
+        }, moved
+
+    def _to_save(
+        self, given: Mapping[str, Any]
+    ) -> tuple[LevelName, PipelineDocument, tuple[Issue, ...]]:
+        """The name a document is saved under and the document with its pins, once it is fit to be
+        saved, and what moved since the latest revision."""
+        document = PipelineDocument.from_dict(given, strict=True)
+        name = self._name(document.name)
+        refuse_change(name.personal, "pipeline.save")
+        document = _under(document, name.name)
+        document.validate()
+        return name, *self._pinned(document, name)
 
     def _pinned(
         self, document: PipelineDocument, name: LevelName
@@ -565,6 +601,15 @@ type _Artifacts = tuple[list[_Pipeline], tuple[Issue, ...]]
 def _active(called: Iterable[_Pipeline]) -> _Pipeline | None:
     """The active one: a name is that of one active pipeline at most."""
     return next((p for p in called if p.status == "active"), None)
+
+
+def _exists(name: LevelName) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "PIPELINE_EXISTS",
+        f"there is a pipeline `{name.name}` here already",
+        f"Pick another name, or rename that one first: toft pipeline rename {name.name} NAME",
+    )
 
 
 def _under(document: PipelineDocument, name: str) -> PipelineDocument:

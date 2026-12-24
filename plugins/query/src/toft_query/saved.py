@@ -32,7 +32,7 @@ from toft.dispatch.named import NamedArtifact, NamedArtifacts, ranges
 from toft_query.catalog import QueryCatalog, QueryRow, RevisionRow, digest
 from toft_query.credentials import holds_credential
 from toft_query.files import SqlFiles
-from toft_query.saving import Saved, Saving
+from toft_query.saving import Looked, Saved, Saving, refusal
 
 ARTIFACT_TYPE = "query"
 SCOPE = "query"  # the module's own: ModuleSpec.scope
@@ -104,6 +104,39 @@ class SavedQueries:
             saved = saving.run()
             lost = unlisted(files, saved.id, catalog.revisions(saved.id, EVERY), most)
         return named, dataclasses.replace(saved, unlisted=tuple(lost))
+
+    def look(
+        self,
+        name: str,
+        sql: str,
+        engine: str,
+        description: str | None,
+        most: int,
+        after: int | None = None,
+    ) -> tuple[LevelName, Looked]:
+        """What `save` would do, or its refusal: nothing is kept, and no name is registered."""
+        named = self.name(name)
+        refuse_change(named.personal, "query.save")
+        text = kept_text(sql, engine, most)
+        if after:
+            self.named.found(named)
+        found = self.named.look(named, description)
+        query, kept, rev = None, None, 1
+        catalog = self.catalog(personal=False) if found is not None else None
+        if found is not None and catalog is not None:
+            with catalog:
+                query = catalog.entry(found.id)
+                kept = catalog.holding(found.id, digest(text))
+                rev = kept.rev if kept is not None else catalog.next_rev(found.id)
+            if why := refusal(found, query, kept, engine=engine, after=after):
+                raise why
+        return named, Looked(
+            id=found.id if found is not None else None,
+            rev=rev,
+            new=kept is None,
+            sha256=digest(text),
+            bytes=len(text),
+        )
 
     def rename(self, name: str, to: str) -> tuple[str, LevelName]:
         """Give a query another name, in the artifacts catalog; its id and its new name. Its

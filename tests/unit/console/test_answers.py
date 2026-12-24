@@ -56,6 +56,8 @@ SAME = {
     "updated_at": "2026-12-22T14:00:00.000+00:00",
     "closed_at": "2026-12-22T14:00:00.000+00:00",
     "saved_at": "2026-12-22T14:00:00.000+00:00",
+    "last_run_at": "2026-12-22T14:00:00.000+00:00",
+    "made_at": "2026-12-22T14:00:00.000+00:00",
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "changed_at": "2026-12-22T14:00:00.000+00:00",
     "draft_at": "2026-12-22T14:00:00.000+00:00",
@@ -65,12 +67,14 @@ SAME = {
     "modified": "2026-12-22T14:00:00.000+00:00",
     "oldest": "2026-12-22T14:00:00.000+00:00",
     "discard_failed": "2026-12-22T14:00:00.000+00:00",
-    "made_at": "2026-12-22T14:00:00.000+00:00",
     "dir": "/home/me/.toft-backups",
 }  # fmt: skip
 ON_WINDOWS = str.maketrans("<>=", "()-")  # which allows no such name
 DOCTORED = "storage.doctor"
 CATALOG = re.compile(r"\S+storage\.sqlite")  # its path, in the fix of a temp scope
+CHECKOUT = Path(__file__).parents[3].as_posix()
+# a path in the command of a kit, which Windows gets in quotes and other systems without
+OF_A_KIT = re.compile(rf'(?:\\")?{re.escape(CHECKOUT)}(/[\w/.-]+)(?:\\")?')
 BACKUP = re.compile(r"personal-\d{4}-\d\d-\d\dT\d{4}")  # its name has when it was made
 FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
 OF_BACKUPS = ("backup.create", "backup.restore", "backup.prune")
@@ -88,7 +92,7 @@ def settled(value: Any) -> Any:
         return SAME[key] if isinstance(value, type(SAME.get(key, ...))) else value
 
     text = json.dumps(same(value), indent=2, ensure_ascii=False)
-    text = CATALOG.sub("/home/me/toft/storage.sqlite", text)
+    text = OF_A_KIT.sub(r"/src/toft\1", CATALOG.sub("/home/me/toft/storage.sqlite", text))
     text = BACKUP.sub("personal-2026-12-22T1400", text)
     ids = {found: f"01K{at:023d}" for at, found in enumerate(sorted(set(ID.findall(text))), 1)}
     return json.loads(ID.sub(lambda m: ids[m[0]], text))
@@ -179,6 +183,42 @@ def made_again(browser: Browser) -> dict[str, Any]:
     }
 
 
+# of the list of tools, besides the first operation of each module: one of every tier, one that
+# asks first, one that starts in each other place, and kits with a form and without
+TOOLS = (
+    "dataset.write", "docs.edit", "lookups.remove", "notebook.stop", "runs.rerun",
+    "runtimes.remove", "storage.create", "storage.list", "storage.trash",
+    "toolkit.list", "toolkit.csvdoctor", "toolkit.jsonflatten", "toolkit.xmltable",
+    "toolkit.avrodecode", "toolkit.kafka", "toolkit.duckdb",
+)  # fmt: skip
+
+
+def tools_of(browser: Browser) -> dict[str, Any]:
+    """What the list of tools has, and what becomes of a form's params: a preset that has run, one
+    whose name is taken, a command, and what is wrong with them."""
+    at = "/api/levels/acme"
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"{at}/{path}", body).json()
+
+    listed = browser.get(f"{at}/tools").json()
+    firsts = {one["name"].split(".")[0]: one["name"] for one in reversed(listed["operations"])}
+    shown = {*firsts.values(), *TOOLS}
+    form = {"operation": "storage.list", "params": {"kind": "folder"}}
+    saved = post("presets", name="folders", description="Where files land.", **form)
+    kept = browser.get(f"{at}/presets/folders/run").json()
+    again = {"params": {}, "once": "p1", "saved_at": kept["saved_at"]}
+    ended(browser, post("presets/folders/run", **again)["started"])
+    return {
+        "list": listed | {"operations": [t for t in listed["operations"] if t["name"] in shown]},
+        "saved": saved,
+        "taken": post("presets", name="folders", **form),
+        "presets": browser.get(f"{at}/presets").json(),
+        "command": post("commands/storage.list/command", params=form["params"]),
+        "wrong": post("commands/storage.trash/command", params={}),
+    }
+
+
 def backups_of(browser: Browser) -> dict[str, Any]:
     """What is said of a level's backups, and of what each operation on them would do and did.
     Of personal: acme has jobs that run, which would be in a restore's way."""
@@ -244,6 +284,53 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
         "tenant_archived": archived,
         "archived_tasks": {"found": get(tasks), "page": get(f"{tasks}/{task}")},
         "tenant_command": get("/api/tenants/command?name=gamma"),
+    }
+
+
+def promotes(browser: Browser) -> dict[str, Any]:
+    """What is said of a promote: a dry run that finds something of every kind in a document, the
+    one that finds nothing in the changed copy, its copy in personal, and one that is refused."""
+    at = "/api/levels/acme/promote"
+
+    def get(path: str) -> Any:
+        return browser.get(f"{at}{path}").json()
+
+    def ended(what: str, copy: dict[str, Any]) -> Any:
+        body = {"items": [rules], "copies": {rules: copy}, "once": f"{what}-{len(copy)}"}
+        started = browser.post(f"{at}/{what}", body).json()["started"]
+
+        def call() -> Any:
+            return said if (said := get(f"/calls/{started}"))["ended"] else None
+
+        return until(call)
+
+    text = (
+        "# Refunds\n\nAsk ops@ora7.internal, on 10.20.30.9 or ora7.corp.internal.\n"
+        "Contoso pays; Acme keeps.\npassword: made-up-Vq9-Lx27\n"
+    )
+    with TenantCommands() as commands:
+        words = commands.dispatch("tenant.set_promote_words", name="acme", words=["Contoso"])
+        words.raise_for_error()
+    with Session("acme", opened_by="script") as s:
+        made = s.dispatch("docs.new", title="Refunds at Contoso", kind="design", text=text)
+        made.raise_for_error()
+        s.dispatch("query.save", name="refunds", sql="SELECT 1", engine="sqlite").raise_for_error()
+    rules = made.report["id"]
+    found = ended("scan", {})
+    (copy,) = found["copies"]
+    changed = {
+        "name": "Refunds",
+        "parts": {"text": "# Refunds\n\nAsk them.\n"},
+        "seen": copy["seen"],
+    }
+    return {
+        "list": get("?text=refund"),
+        "count": get("/count"),
+        "found": found,
+        "refused": ended("copy", {"seen": copy["seen"]}),
+        "clean": ended("scan", changed),
+        "copied": ended("copy", changed),
+        "before": get("/before"),
     }
 
 
@@ -602,11 +689,13 @@ def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
                 **artifacts_of(browser, s),
                 **made_again(browser),
                 "documents": documents(browser),
+                "tools": tools_of(browser),
                 "storage": storage_of(browser),
                 "queries": queries_of(tmp_path),
                 "lakes": lakes_of(),
                 "tasks": tasks_of(browser),
                 **tenants_of(browser),
+                "promote": promotes(browser),
             }
         )
 

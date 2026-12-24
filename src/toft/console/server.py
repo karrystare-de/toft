@@ -180,7 +180,7 @@ class Console:
         self.toft = toft  # what a command line starts with, as the owner types it
         waits = {"busy_s": limits.busy_s, "alone_s": limits.alone_s}
         self.levels = Levels(open_session, open_reader, open_commands, **waits)
-        self.starts = Starts(open_session)
+        self.starts = Starts(open_session, open_in)
         self.cursors = Cursors(open_in)
         self.sizes = Sizes(open_reader)
         self.doctors = Doctors(open_passing, open_commands)
@@ -558,17 +558,20 @@ class _Handler(RequestHandler):
     ) -> dict[str, Any]:
         """What `route` answers of `level`, or of the tenants themselves."""
         work = self._work(level, route, named, await self._given(route))
-        if route.beside:
-            return work(None)
         if level is not None and route.meanwhile is not None:
             told = route.meanwhile(self.console.place(level), named)
             if told is not None:
                 return {**told, "warnings": []}
         levels = self.console.levels
-        if level is None:
+        if route.beside:
+            if not route.exact:
+                return work(None)
+            said = await asyncio.to_thread(work, None)  # texts, which may be long to get ready
+        elif level is None:
             return await levels.command(work)
-        asks = levels.apart if route.apart else levels.ask if route.opens else levels.look
-        said = await asks(level, work)
+        else:
+            asks = levels.apart if route.apart else levels.ask if route.opens else levels.look
+            said = await asks(level, work)
         if route.exact and any(map(self.console.guard.holds_token, map(str, said.values()))):
             raise SAYS_LINK
         return said

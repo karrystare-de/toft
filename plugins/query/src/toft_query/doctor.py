@@ -46,6 +46,7 @@ class Doctor(QueryHandler):
 
     name = "query.doctor"
     params_cls = DoctorParams
+    changes_with = ("--repair",)
     history_keys = ("found",)
 
     def on_handle(self, request: Request[DoctorParams]) -> Outcome:
