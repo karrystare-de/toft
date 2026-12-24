@@ -12,7 +12,7 @@ import LevelDot from '../../components/LevelDot.vue'
 import { monthDay } from '../../days'
 import { followLost } from '../../focus'
 import { labelOf, pageIn } from '../../levels'
-import { attempt, tell } from '../../notices'
+import { attempt, tell, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { midnight, wholeMoment } from '../../time'
@@ -59,8 +59,11 @@ const at = (...path: string[]) => ['initiatives', one.value?.id ?? props.id, ...
 const setStatus = (to: Status) => change<StatusSet>(at('status'), { status: to }, saidOfStatus)
 const toggle = (task: TaskLine) =>
   change<TasksSet>(['tasks', 'status'], { status: isClosed(task) ? 'open' : 'done', tasks: [task.id] }, (answer) => saidOfTasks(answer, today.value))
-const add = (text: string) =>
-  inTurn<Updated>(['tasks', 'create'], { title: text, initiative: one.value?.id }, (answer) => saidOfNew(answer, today.value))
+/** One that is refused is named: its reader may have left the field it would come back to. */
+const add = (text: string) => inTurn<Updated>(
+  ['tasks', 'create'], { title: text, initiative: one.value?.id }, (answer) => saidOfNew(answer, today.value),
+  (failure) => tellFailure({ ...failure, message: `${quoted(text)} was not added: ${failure.message}` }),
+)
 const link = (thing: { id: string }) => change<Linked>(at('link'), { things: [thing.id] }, saidOfLink)
 const unlink = (thing: { id: string }) => change<Linked>(at('unlink'), { things: [thing.id] }, saidOfUnlink)
 const archive = () => change(

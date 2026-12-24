@@ -101,6 +101,8 @@ const bare = (name: string) => name.replace(/^personal:/, '')
 /** Its name without the level that a tenant sees before one of personal's: a dot and a lock say it. */
 export const nameOf = ({ id, name }: { id: string; name: string }): string => visible(isPersonals({ id }) ? bare(name) : name)
 export const quoted = (name: string): string => `“${visible(bare(name))}”`
+/** `A, B and C`. */
+export const listed = (names: string[]): string => [names.slice(0, -1).join(', '), ...names.slice(-1)].filter(Boolean).join(' and ')
 export const isEnded = ({ status }: { status: Status }): boolean => status === 'done' || status === 'dropped'
 
 /** Why nothing of it can be changed at `level`; null while it can. */

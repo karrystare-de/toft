@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// Which initiatives a thing belongs to, on its own page: put it in one, in place of the one it was
-// in, or take it out. One operation says and does it, whatever the thing is, and one that waits in
-// the inbox is sorted by it (`work.initiative_link`).
-import { nextTick, ref, shallowRef, useTemplateRef } from 'vue'
+// Which initiatives a thing belongs to, on its own page: put it in one, in place of those it was in
+// or beside them, or take it out. One operation says and does it, whatever the thing is, and one
+// that waits in the inbox is sorted by it (`work.initiative_link`).
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import type { useChanges } from '../../changes'
@@ -11,7 +11,7 @@ import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { useKept } from '../../visits'
-import { type In, type Linked, nameOf, saidOfLink, saidOfUnlink } from './initiatives'
+import { type In, type Linked, listed, nameOf, saidOfLink, saidOfUnlink } from './initiatives'
 import PickOne from './PickOne.vue'
 
 const props = defineProps<{
@@ -37,8 +37,13 @@ async function close(): Promise<void> {
   await nextTick()
   button.value?.focus()
 }
-async function put(one: { id: string }): Promise<void> {
-  if (await props.change<Linked>(['initiatives', one.id, 'link'], { things: [props.id], instead: true }, saidOfLink)) await close()
+const picked = shallowRef<{ id: string; name: string; type: string; read_only: boolean } | null>(null)
+watch(picking, () => { picked.value = null })
+/** Those it would leave for the one that is picked: a tenant takes nothing out of Personal's. */
+const others = computed(() => (its.value ?? []).filter(({ id }) => id !== picked.value?.id && !id.startsWith('personal:')))
+const already = computed(() => ((its.value ?? []).some(({ id }) => id === picked.value?.id) ? 'It belongs to it already' : null))
+async function put(one: { id: string }, instead: boolean): Promise<void> {
+  if (await props.change<Linked>(['initiatives', one.id, 'link'], { things: [props.id], instead }, saidOfLink)) await close()
 }
 const takeOut = (one: In) => props.change<Linked>(['initiatives', one.id, 'unlink'], { things: [props.id] }, saidOfUnlink)
 followLost(its, () => box.value) // the button goes with its line
@@ -52,7 +57,12 @@ followLost(its, () => box.value) // the button goes with its line
       <KeyButton v-if="!fixed && !one.id.startsWith('personal:')" alike look="bare" :label="`Take it out of ${nameOf(one)}`" :unavailable="making" @press="takeOut(one)">×</KeyButton>
     </div>
     <span v-if="its && !its.length && !picking" class="muted">none</span>
-    <PickOne v-if="picking" :level="level" :making="making" label="Part of its name" act="Put it in" none="Pick an initiative" type="initiative" own @pick="put" @cancel="close" />
+    <PickOne
+      v-if="picking" v-model="picked" :level="level" :making="making" label="Part of its name" none="Pick an initiative" type="initiative" own
+      :act="others.length ? `In place of ${listed(others.map(nameOf))}` : 'Put it in'" :not="others.length ? null : already"
+      :other="others.length ? `Beside ${others.length > 1 ? 'them' : 'it'}` : undefined" :not-other="already"
+      @pick="put($event, true)" @other="put($event, false)" @cancel="close"
+    />
     <div v-else-if="its && !fixed"><KeyButton ref="button" keys="Alt+P" small @press="picking = true">{{ its.length ? 'Another one…' : 'Put it in one…' }}</KeyButton></div>
   </div>
 </template>

@@ -236,7 +236,18 @@ describe('the page of one', () => {
     await page.fill('Add a task to it', 'Too long')
     await page.press('Enter')
     expect((document.activeElement as HTMLInputElement).value).toBe('Too long')
-    expect(notice(page)).toContain('a title is one line')
+    expect(notice(page)).toContain('“Too long” was not added: a title is one line')
+  })
+  it('names a title that is refused once its reader has left', async () => {
+    const page = await show(billing, {
+      [`POST ${LEVEL}/tasks/create`]: () => new Promise((give) => { window.setTimeout(() => { give(refused(400, 'INVALID_PARAMS', 'a title is one line', 'Shorten it.')) }, 300) }),
+    })
+    await page.fill('Add a task to it', 'Pay the last one')
+    await page.press('Enter')
+    await page.click(page.the('.crumbs a', 'Initiatives'))
+    await later(500)
+    expect(window.location.pathname).toBe('/l/acme/initiatives')
+    expect(notice(page)).toContain('“Pay the last one” was not added: a title is one line')
   })
   it('sets its status, says what stays open, and Undo takes it back', async () => {
     const page = await show(billing, { [`POST ${LEVEL}/${its('status')}`]: REAL.initiatives.ended, [`POST ${LEVEL}/changes/${REAL.initiatives.ended.undo}/undo`]: {} })
@@ -448,10 +459,54 @@ describe('the initiatives of a thing, on its own page', () => {
     await page.press('Alt+P')
     expect(page.of('/artifacts').at(-1)?.query).toMatchObject({ type: 'initiative', level: 'tenant' })
     await page.press('Enter')
+    expect(page.button('In place of Move <b>billing</b>').getAttribute('aria-disabled')).toBeNull()
     await page.press('Enter')
     expect(did(page)).toEqual([[`initiatives/${audit.id}/link`, { things: [task.id], instead: true }]])
     expect(notice(page)).toContain('taken out of Move <b>billing</b>')
     expect(focused()).toContain('Another one…')
+  })
+  it('say before which ones it leaves, and take one beside them, by keyboard', async () => {
+    const two = [...its, { id: 'B', name: 'Autumn', link_id: 'L' }]
+    const page = await open(`/l/acme/tasks/${task.id}`, answers({
+      [`${AT}/of/${task.id}`]: { id: task.id, initiatives: two },
+      [`${LEVEL}/artifacts`]: { artifacts: [{ ...REAL.artifacts.artifacts[0], id: audit.id, name: 'Audit', type: 'initiative' }], more: false },
+      [`POST ${AT}/${audit.id}/link`]: REAL.initiatives.linked,
+    }))
+    await page.press('Alt+P')
+    for (const name of ['In place of Move <b>billing</b> and Autumn', 'Beside them']) expect(page.button(name).textContent).toContain('Pick an initiative')
+    await page.press('Enter')
+    await page.press('Alt+Enter')
+    expect(did(page)).toEqual([[`initiatives/${audit.id}/link`, { things: [task.id], instead: false }]])
+  })
+  it('that one is in already takes it out of the others alone', async () => {
+    const own = { ...REAL.artifacts.artifacts[0], id: its[0]?.id, name: its[0]?.name, type: 'initiative' }
+    let now = [...its, { id: 'B', name: 'Autumn', link_id: 'L' }]
+    const page = await open(`/l/acme/tasks/${task.id}`, answers({
+      [`${AT}/of/${task.id}`]: () => ({ id: task.id, initiatives: now }), [`${LEVEL}/artifacts`]: { artifacts: [own], more: false },
+      [`POST ${AT}/${own.id}/link`]: () => { now = its; return REAL.initiatives.linked },
+    }))
+    await page.press('Alt+P')
+    await page.press('Enter')
+    expect(page.button('Beside it').textContent).toContain('It belongs to it already')
+    await page.click(page.button('In place of Autumn'))
+    expect(did(page)).toHaveLength(1)
+    await later(500)
+    await page.press('Alt+P')
+    await page.press('Enter')
+    expect(page.button('Put it in').textContent).toContain('It belongs to it already')
+    await page.press('Enter')
+    expect(did(page)).toHaveLength(1)
+  })
+  it('stay to be picked again when the server refuses one', async () => {
+    const page = await open(`/l/acme/tasks/${task.id}`, answers({
+      [`${LEVEL}/artifacts`]: { artifacts: [{ ...REAL.artifacts.artifacts[0], id: audit.id, name: 'Audit', type: 'initiative' }], more: false },
+      [`POST ${AT}/${audit.id}/link`]: refused(409, 'INITIATIVE_ARCHIVED', 'it was put away', 'Bring it back.'),
+    }))
+    await page.press('Alt+P')
+    await page.press('Enter')
+    await page.press('Enter')
+    expect(notice(page)).toContain('it was put away')
+    expect(page.all('.picker')).toHaveLength(1)
   })
   it('are none before the answer is there', async () => {
     const page = await open(`/l/acme/tasks/${task.id}`, answers({ [`${AT}/of/${task.id}`]: () => new Promise(() => undefined) }))

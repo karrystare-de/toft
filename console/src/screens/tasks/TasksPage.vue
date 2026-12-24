@@ -164,7 +164,7 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
             <option value="">Any priority</option>
             <option v-for="each in PRIORITIES" :key="each" :value="each">{{ each }}</option>
           </select>
-          <select v-if="initiatives.length" v-model="initiative" class="narrow" aria-label="Initiative">
+          <select v-if="initiatives.length" v-model="initiative" class="of-initiative" aria-label="Initiative">
             <option value="">Any initiative</option>
             <option v-for="[id, called] in initiatives" :key="id" :value="id">{{ called }}</option>
           </select>
