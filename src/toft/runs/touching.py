@@ -87,8 +87,6 @@ class Histories:
 
     def read[T](self, personal: bool, read: Callable[[RunCatalog], T]) -> T | None:
         """What `read` gives of a level's history; None when it has none yet, or can't be read."""
-        if personal in self.left_out:
-            return None
         try:
             catalog = level_catalog(RunCatalog, self.tenant, UPGRADE, personal=personal)
             if catalog is None:

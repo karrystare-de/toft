@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import sys
 from collections.abc import Callable
+from datetime import timedelta
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -15,6 +16,7 @@ import pytest
 from toft.contracts import ExecutionResult
 from toft.modules import MODULES
 from toft.session import Session
+from toft_docs import clock
 from toft_work.moved import ASKED_FOR, UPKEEP
 
 from .conftest import artifact, initiative, initiatives, link, new, ok, start
@@ -47,6 +49,20 @@ def table(s: Session) -> str:
 def a_pipeline(s: Session) -> str:
     table(s)
     return ok(s.dispatch("pipeline.save", document=pipeline("id > 1")))["id"]
+
+
+def days_logs(s: Session) -> str:
+    """Yesterday's log, with two lines to carry over, and today's: its id."""
+    today = clock.now()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(clock, "now", lambda: today - timedelta(days=1))
+        before = ok(s.dispatch("docs.daily"))["id"]
+        ok(s.dispatch("docs.save", doc=before, text="- [ ] One\n- [ ] Two\n"))
+    return ok(s.dispatch("docs.daily"))["id"]
+
+
+def carry(**given) -> Call:
+    return lambda s: s.dispatch("docs.daily_carry", **given)
 
 
 def document(kind: str) -> Callable[[Session], str]:
@@ -135,6 +151,7 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
         lambda s: s.dispatch("docs.save", doc=ok(s.dispatch("docs.daily"))["id"], text="One"),
         call("docs.daily"),
     ),
+    "docs.daily_carry": (days_logs, carry(lines=[1]), carry(leave=True)),
     "artifacts.set_stage": (
         document("idea"),
         lambda s: s.dispatch("artifacts.set_stage", id=plan(s), stage="researching"),
@@ -164,8 +181,7 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
 }  # fmt: skip
 # What makes a new thing, which was in no initiative before.
 MAKES = {
-    "docs.add", "docs.daily_carry", "docs.new", "storage.create", "work.create",
-    "work.initiative_create",
+    "docs.add", "docs.new", "storage.create", "work.create", "work.initiative_create",
 }  # fmt: skip
 # What says of no artifact that it changed it.
 NAMES_NOTHING = (

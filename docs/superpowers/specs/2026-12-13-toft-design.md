@@ -7764,9 +7764,10 @@ starts that time again *(owner, ticket 56)*.
     undone since. A run that failed does. One that history has no longer moved when it was made.
   - **What changed nothing says so:** the report of an operation that may be asked for what is so
     already has `changed` (a query or a pipeline saved as it is, a field set to its value, a table
-    given the contract it has), a table's write has its rows, and `work.set_status` names only the tasks it changed.
-    An earlier text of a query made the latest again is a change. A connection, a runtime and a
-    notebook's registration are what the work is done with, so nothing done to one moves it.
+    given the contract it has), a table's write has its rows, and `work.set_status` names only
+    the tasks it changed. An earlier text of a query made the latest again is a change. A
+    connection, a runtime and a notebook's registration are what the work is done with, so
+    nothing done to one moves it.
   - **A run history that can't be read takes no list down**: personal's that is older than this
     toft, or one that is damaged, too new or busy. A warning names the level and the command that
     mends it, and what is left to tell when things moved are the days they were linked.

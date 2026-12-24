@@ -3,6 +3,8 @@ made."""
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 import toft_work
@@ -87,6 +89,14 @@ def test_a_link_made_by_hand_counts_the_same(s, billing):
     assert {key: len(each) for key, each in inside(s, billing).items()} == {
         "tasks": 1, "things": 1, "runs": 1,
     }  # fmt: skip
+
+
+def test_a_subtask_that_is_put_away_is_none_of_its_task(s, billing):
+    task = new(s, "Load erp")
+    new(s, "Ask for it", parent=task)
+    artifact(s, "set_status", id=new(s, "Look at it", parent=task), status="archived")
+    link(s, billing, task)
+    assert initiative(s, billing)["tasks"][0]["subtasks"] == 1
 
 
 def test_what_is_only_near_does_not_belong(s, billing):
@@ -382,7 +392,8 @@ def test_what_someone_else_took_out_meanwhile_is_not_called_an_undo(s, monkeypat
 
 @pytest.mark.parametrize("step", ["a link", "a goal"])
 def test_a_failure_nobody_foresaw_says_no_word_of_the_owner_s(s, monkeypatch, step):
-    """The names of what a thing is taken out of, and a goal, before anything is done with them."""
+    """The names of what a thing is taken out of, and a goal, before anything is done with them:
+    a run's log keeps what is written while it runs, by whatever fails in it."""
     marker = "hunter2-marker"
     former, task = start(s, f"{marker} former"), new(s, "a")
     link(s, former, task)
@@ -393,6 +404,7 @@ def test_a_failure_nobody_foresaw_says_no_word_of_the_owner_s(s, monkeypatch, st
         cls, method, said = WorkCatalog, "add", f"no row for {marker} goal"
 
     def fails(*args, **kwargs):
+        print(said, file=sys.stderr)
         raise RuntimeError(said)
 
     with monkeypatch.context() as patch:
@@ -404,5 +416,7 @@ def test_a_failure_nobody_foresaw_says_no_word_of_the_owner_s(s, monkeypatch, st
             failed = s.dispatch("work.initiative_create", name="New", goal=f"{marker} goal")
     assert not failed.ok and marker not in str(failed.errors)
     kept = rows("SELECT params_json || coalesce(result_json, '') FROM runs", module="runs")
-    kept += rows("SELECT text FROM logs", module="runs")
+    logs = rows("SELECT text FROM logs", module="runs")
+    assert any("<redacted>" in text for (text,) in logs)
+    kept += logs
     assert not any(marker in one for (one,) in kept)

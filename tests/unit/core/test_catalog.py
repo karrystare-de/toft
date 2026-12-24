@@ -251,11 +251,11 @@ def test_an_open_that_must_migrate_waits_for_the_write_lock(path, quick_busy):
 
 
 def test_an_open_waits_longer_than_any_write_for_a_process_that_migrates_the_file(
-    path, quick_busy, monkeypatch
+    path, monkeypatch
 ):
     """A long run history takes seconds to migrate. Whoever opens it meanwhile waits for it: an
     open that gave up would lose the record of its run."""
-    monkeypatch.setattr(catalog_module, "MIGRATE_WAIT_S", 30)
+    monkeypatch.setattr(catalog_module, "BUSY_TIMEOUT_MS", 50)
     with with_migrations(*Probe.MIGRATIONS[:1])(path):
         pass
     in_it, opened = threading.Event(), []
