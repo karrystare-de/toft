@@ -3,7 +3,7 @@ in the docs catalog with every version of it, written, compared, archived and de
 
 from __future__ import annotations
 
-from toft.dispatch import ModuleSpec, NameSource
+from toft.dispatch import ModuleSpec, NameSource, Staged
 from toft_docs.carrying import HANDLERS as CARRYING
 from toft_docs.catalog import DocsCatalog
 from toft_docs.configs import DocsConfig
@@ -13,6 +13,7 @@ from toft_docs.designs import HANDLERS as DESIGNS
 from toft_docs.doctor import Doctor
 from toft_docs.editing import Edit
 from toft_docs.handlers import HANDLERS
+from toft_docs.kinds import KINDS, STAGE
 from toft_docs.library_adding import HANDLERS as LIBRARY_ADDING
 from toft_docs.library_handlers import HANDLERS as LIBRARY
 from toft_docs.library_params import LIBRARY_FILE
@@ -25,6 +26,7 @@ from toft_docs.params import DOCUMENT, KIND, TEMPLATE
 from toft_docs.search import Search
 from toft_docs.trash import HANDLERS as TRASH
 from toft_docs.undoing import Undo
+from toft_docs.unfinished import Unfinished
 from toft_docs.unsaved import LIBRARY as SCOPE
 
 MODULE = ModuleSpec(
@@ -46,12 +48,19 @@ MODULE = ModuleSpec(
         *LIBRARY_SHOWN,
         *LIBRARY_TRASH,
         *LIBRARY_USES,
+        Unfinished,
         Undo,
         Doctor,
     ),
     owns_scope=True,
     scope=SCOPE,
     artifact_types=(DOCUMENT, LIBRARY_FILE),
+    stages={
+        DOCUMENT: Staged(
+            kinds=tuple(kind.name for kind in KINDS.values() if kind.field(STAGE) is not None),
+            unfinished=Unfinished.name,
+        )
+    },
     catalog=DocsCatalog,
     names={
         # the titles: the tenant's, then personal:TITLE

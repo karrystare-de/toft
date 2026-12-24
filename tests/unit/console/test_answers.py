@@ -129,9 +129,11 @@ def artifacts_of(browser: Browser, s: Session) -> dict[str, Any]:
         )
     )
     raw = next(a["id"] for a in get("artifacts?text=raw")["artifacts"])
+    with ArtifactCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as catalog:
+        catalog.change(sales, stage="building")  # as an earlier toft let a folder have one
     for operation, params in (
         ("tag", {"id": sales, "tags": ["orders", "orders/eu"]}),
-        ("set_stage", {"id": sales, "stage": "building"}),
+        ("describe", {"id": sales, "text": "What the <b>sales</b> reports are made of."}),
         ("link", {"source": sales, "type": "derived_from", "target": raw}),
         ("link", {"source": old, "type": "references", "target": sales}),
         ("set_status", {"id": old, "status": "superseded", "superseded_by": sales}),

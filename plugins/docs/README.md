@@ -25,7 +25,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.design_baseline` | main | S1 | Mark a version of a design as its baseline, the one agreed on; marking another moves it. |
 | `docs.design_list` | main | S0 | List the designs, each with its projects, its baseline and its review checklist's progress. |
 | `docs.design_remove_line` | main | S1 | Take a line away that was added to a design's checklist; its template's lines stay. |
-| `docs.design_show` | main | S0 | Show a design's template, its baseline, and its review checklist with what is ticked. |
+| `docs.design_show` | main | S0 | Show a design's template, its baseline, its review checklist and its open questions. |
 | `docs.design_tick` | main | S1 | Tick a line of a design's review checklist, or take the tick away again. |
 | `docs.diff` | main | S0 | Compare two versions of a document, or its last version with the one before it. |
 | `docs.doctor` | main | S0 | List what is out of step in the level's documents, each with its fix; --repair fixes it. |
@@ -61,6 +61,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
 | `docs.undo` | main | S1 | Undo one of your last changes: a design's tick, line or baseline, or a log's carried lines. |
+| `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
 
 ## Features
@@ -286,7 +287,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     counts the versions after it. A draft is no part of it: `docs save` it first.
   - **The checklist** is a copy of the template's, made with the design: another toft with other
     templates changes no design's. It is not in the text, so a tick makes no version, two pages that
-    tick at once lose nothing, and a `- [ ]` in a design's text is always an open question. A line
+    tick at once lose nothing, and a `- [ ]` under "Open questions" in a design's text is always an
+    open question: `design_show` lists them, and `artifacts.set_stage` warns of them. A line
     keeps its number, and no other line of that design ever gets it: not after one was taken away, nor
     after an Undo or a restore of the level. A design that was made without one (before toft had them,
     by `set-kind`, or of a file) has the system template's, and gets its copy with its first change.

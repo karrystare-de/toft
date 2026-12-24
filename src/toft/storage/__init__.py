@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from toft.dispatch import ModuleSpec, NameSource
+from toft.dispatch import ModuleSpec, NameSource, Staged
 from toft.storage import (
     browsing,
     copying,
@@ -59,5 +59,6 @@ MODULE = ModuleSpec(
     HANDLERS,
     catalog=StorageCatalog,
     artifact_types=tuple(ARTIFACT_TYPES.values()),  # each scope a person makes is an artifact
+    stages={ARTIFACT_TYPES["project"]: Staged()},
     names=NAMES,
 )

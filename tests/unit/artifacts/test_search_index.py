@@ -123,7 +123,7 @@ def test_a_failed_change_leaves_the_rows_and_the_index_as_they_were(s, home):
 
 def test_every_change_keeps_the_index_in_step(s, home):
     a = reg(s, "plum ledger", description="orchard figures", tags=["harvest", "oracle/perf"])
-    b = reg(s, "Café notes", "note")
+    b = reg(s, "Café notes")
     ok(s.dispatch("artifacts.tag", id=a, tags=["Straße"]))
     ok(s.dispatch("artifacts.untag", id=a, tags=["harvest"]))
     ok(s.dispatch("artifacts.describe", id=b, text="multi\nline text"))

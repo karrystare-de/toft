@@ -1183,7 +1183,7 @@
       },
       {
         "run_id": "01K00000000000000000000024",
-        "operation": "artifacts.set_stage",
+        "operation": "artifacts.describe",
         "level": "tenant",
         "status": "success",
         "started": "2026-12-22 14:00:00",
@@ -8957,6 +8957,7 @@
           "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
         }
       ],
+      "questions": [],
       "read_only": false,
       "warnings": []
     },
@@ -9119,6 +9120,7 @@
           "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
         }
       ],
+      "questions": [],
       "read_only": true,
       "warnings": []
     }
