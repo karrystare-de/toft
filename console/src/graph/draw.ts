@@ -176,6 +176,25 @@ export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed }
     pen.fillText(text, x, y)
   }
 
+  /** Show what stands out and which one is picked; `all`: also what is pale. */
+  function stand(all: boolean): void {
+    cy.batch(() => {
+      if (all) {
+        cy.nodes().forEach((node) => { node.toggleClass('pale', !!lit && !lit.nodes.has(node.id())) })
+        cy.edges().forEach((edge) => {
+          const on = !!lit?.links.has(edge.id().slice('link '.length))
+          edge.toggleClass('pale', !!lit && !on)
+          edge.toggleClass('lit', on)
+        })
+      }
+      cy.nodes('.picked').removeClass('picked')
+      if (picked !== null) cy.getElementById(picked).addClass('picked')
+    })
+    box.title = named.find(({ id }) => id === under)?.whole ?? ''
+    box.classList.toggle('over', under !== null)
+    write()
+  }
+
   let places: Places = new Map()
   return {
     show(nodes, links, where, middle, anew) {
@@ -211,26 +230,12 @@ export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed }
         ])
       })
       if (anew || !moved) fit()
-      this.light(lit, picked, under)
+      stand(true) // they are new to it, each one
     },
     light(now, at, mouse) {
       const same = now === lit
       ;[lit, picked, under] = [now, at, mouse]
-      cy.batch(() => {
-        if (!same || !now) {
-          cy.nodes().forEach((node) => { node.toggleClass('pale', !!now && !now.nodes.has(node.id())) })
-          cy.edges().forEach((edge) => {
-            const on = !!now?.links.has(edge.id().slice('link '.length))
-            edge.toggleClass('pale', !!now && !on)
-            edge.toggleClass('lit', on)
-          })
-        }
-        cy.nodes('.picked').removeClass('picked')
-        if (at !== null) cy.getElementById(at).addClass('picked')
-      })
-      box.title = named.find(({ id }) => id === mouse)?.whole ?? ''
-      box.classList.toggle('over', mouse !== null)
-      write()
+      stand(!same)
     },
     zoom(times) {
       moved = true

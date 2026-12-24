@@ -11,6 +11,7 @@ export interface Drawn {
   shown: { nodes: string[]; links: string[]; places: Places; middle: string | null; anew: boolean }[]
   lit: Lit | null
   picked: string | null
+  over: string | null
   calls: string[]
   closed: boolean
 }
@@ -22,11 +23,11 @@ export const drawing = (): Drawn => {
 }
 vi.doMock('../src/graph/draw', () => ({
   openDrawing(opening: Opening): Drawing {
-    const one: Drawn = { opening, shown: [], lit: null, picked: null, calls: [], closed: false }
+    const one: Drawn = { opening, shown: [], lit: null, picked: null, over: null, calls: [], closed: false }
     drawings.push(one)
     return {
       show: (nodes, links, places, middle, anew) => one.shown.push({ nodes: nodes.map(({ id }) => id), links: links.map(({ id }) => id), places, middle, anew }),
-      light: (lit, picked) => Object.assign(one, { lit, picked }),
+      light: (lit, picked, over) => Object.assign(one, { lit, picked, over }),
       zoom: (times) => one.calls.push(`zoom ${times}`),
       fit: () => one.calls.push('fit'),
       reveal: (id) => one.calls.push(`reveal ${id}`),

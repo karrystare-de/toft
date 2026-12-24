@@ -567,6 +567,25 @@ def test_a_cut_neighbourhood_has_those_nearest_and_of_them_those_linked_last(s):
     assert [n["id"] for n in graph(s, id=hub, depth=2, limit=3)["nodes"]] == [hub, c, d]
 
 
+def test_near_one_the_filters_are_asked_of_personal_s_too(personal_pair, home):
+    orders, source, _ = personal_pair
+    with Session("personal") as p:
+        ok(p.dispatch("artifacts.tag", id=source, tags=["finance"]))
+    with Session("acme") as s:
+        plan = reg(s, "plan", tags=["finance"])
+        for target in ("orders", "source"):
+            link(s, plan, "references", f"personal:{target}")
+        link(s, reg(s, "spare"), "explains", plan)
+        assert node_ids(graph(s, id=plan, tags=["finance"])) == {plan, f"personal:{source}"}
+        assert node_ids(graph(s, id=plan, level="personal")) == {
+            plan,
+            f"personal:{orders}",
+            f"personal:{source}",
+        }
+        found = graph(s, id=plan, tags=["finance"], counted=True)
+        assert counts_of(found, "level") == {"tenant": 1, "personal": 1}
+
+
 def test_counted_is_a_table_of_its_own_in_a_notebook(s):
     reg(s, "a")
     got = s.artifacts.graph(counted=True)

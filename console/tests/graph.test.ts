@@ -1,5 +1,6 @@
 // The graph: where things go and what stands out, by themselves; its drawing, with the real
 // Cytoscape.js; and screen 13 and an artifact's own graph as a person has them.
+import type { Core } from 'cytoscape'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Failure } from '../src/api'
 import { place, type Point } from '../src/graph/layout'
@@ -165,6 +166,7 @@ describe('the drawing', () => {
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400)
     const outer = document.createElement('div')
     const [box, names] = [document.createElement('div'), document.createElement('canvas')]
+    box.style.padding = '0px' // Cytoscape.js takes it off the size, and there is no style sheet here
     outer.append(box, names)
     document.body.replaceChildren(outer)
     const none = () => undefined
@@ -174,7 +176,12 @@ describe('the drawing', () => {
     drawn.show(NODES, LINKS, PLACES, 'A', true)
     written = []
     drawn.light(null, null, null)
-    return { drawn, box, outer }
+    // Cytoscape.js has no canvas to draw on here: what it was handed is asked of it, and it is told
+    // what a mouse would do
+    const { cy } = (box as unknown as { _cyreg: { cy: Core } })._cyreg
+    const one = (id: string) => cy.getElementById(id)
+    const line = (id: string) => one(`link ${id}`)
+    return { drawn, box, outer, cy, one, line }
   }
   it('puts no style in the page, which the console’s content rules would refuse', async () => {
     const add = vi.spyOn(document.head, 'insertBefore')
@@ -183,6 +190,99 @@ describe('the drawing', () => {
     expect(add).not.toHaveBeenCalled()
     drawn.close()
     await vi.advanceTimersByTimeAsync(1000) // Cytoscape says it was resized after it was closed
+  })
+  it('one that is pressed is picked, pressed twice it opens, and the ground between them lets go', async () => {
+    const [pressed, opened, over] = [vi.fn(), vi.fn(), vi.fn()]
+    const { drawn, cy, one, line } = await draw({ pressed, opened, over })
+    one('S').emit('tap')
+    one('personal:B').emit('tap')
+    line('A-explains-S').emit('tap') // a line is no artifact
+    cy.emit('tap')
+    expect(pressed.mock.calls).toEqual([['S'], ['personal:B'], [null], [null]])
+    expect(opened).not.toHaveBeenCalled()
+    one('S').emit('dbltap')
+    line('A-explains-S').emit('dbltap')
+    expect(opened.mock.calls).toEqual([['S']])
+    one('A').emit('mouseover')
+    one('A').emit('mouseout')
+    expect(over.mock.calls).toEqual([['A'], [null]])
+    drawn.close()
+  })
+  it('draws each with its shape, its colour, and an edge that says whose it is and what became of it', async () => {
+    const { drawn, one, line } = await draw()
+    const looks = (id: string) => ['shape', 'border-style', 'border-width'].map((name) => one(id).style(name))
+    drawn.show([...NODES, node('OLD', { status: 'superseded' }), node('D')], LINKS, PLACES, 'A', true)
+    expect(looks('D')).toEqual(['ellipse', 'solid', '2px']) // a document
+    expect(looks('S')).toEqual(['round-rectangle', 'solid', '2px']) // anything else
+    expect(looks('OLD')).toEqual(['ellipse', 'dashed', '2px'])
+    expect(looks('A')).toEqual(['ellipse', 'solid', '3px']) // the one in the middle
+    expect(one('OLD').style('background-opacity')).toBe('0.25')
+    drawn.show([node('personal:C'), node('D')], [], PLACES, null, true)
+    expect(looks('personal:C')).toEqual(['ellipse', 'double', '4px'])
+    drawn.show(NODES, LINKS, PLACES, 'A', true)
+    expect([one('S').data('colour'), one('A').data('colour')]).toEqual([colourOf('scope'), colourOf('design')])
+    expect([one('S').width(), one('A').width()]).toEqual([sizeOf(2), sizeOf(5)]) // a link to itself has two ends
+    expect(one('S').position()).toEqual(PLACES.get('S'))
+    expect(['A-explains-S', 'S-mentions-A', 'A-supports-A'].map((id) => line(id).style('line-style'))).toEqual(['solid', 'dashed', 'dotted'])
+    expect([line('S-mentions-A').source().id(), line('S-mentions-A').target().id()]).toEqual(['S', 'A'])
+    expect(line('S-mentions-A').style('target-arrow-shape')).toBe('triangle')
+    drawn.close()
+  })
+  it('makes all pale but what stands out, and marks the one that is picked', async () => {
+    const { drawn, one, line } = await draw()
+    const pale = () => ['A', 'personal:B', 'S'].filter((id) => Number(one(id).style('opacity')) < 0.5)
+    drawn.light(litOf(LINKS, 'S', null), 'S', null)
+    expect(pale()).toEqual(['personal:B'])
+    expect(Number(line('A-explains-personal:B').style('opacity'))).toBeLessThan(0.5)
+    expect(line('A-explains-S').style('opacity')).toBe('1')
+    expect([line('A-explains-S').style('width'), line('A-explains-personal:B').style('width')]).toEqual(['2.5px', '1.5px'])
+    expect(['S', 'A'].map((id) => one(id).style('outline-width'))).toEqual(['3px', '0px'])
+    drawn.light(litOf(LINKS, null, new Set(['A'])), null, null) // what was looked for by name
+    expect(pale()).toEqual(['personal:B', 'S'])
+    expect(one('S').style('outline-width')).toBe('0px')
+    drawn.show(NODES, LINKS, PLACES, 'A', false) // drawn again, the same stands out
+    expect(pale()).toEqual(['personal:B', 'S'])
+    drawn.light(null, null, null)
+    expect(pale()).toEqual([])
+    drawn.close()
+  })
+  it('has all of it in sight until its reader moves it, and then stays where that was', async () => {
+    const zoomed = vi.fn()
+    const { drawn, cy } = await draw({ zoomed })
+    const where = () => ({ ...cy.pan(), zoom: cy.zoom() })
+    const inSight = () => { const { x1, x2, y1, y2 } = cy.nodes().renderedBoundingBox(); return x1 >= 0 && y1 >= 0 && x2 <= 600 && y2 <= 400 }
+    const all = where()
+    expect(inSight()).toBe(true)
+    drawn.zoom(2)
+    expect(zoomed).toHaveBeenLastCalledWith(all.zoom * 2)
+    expect(inSight()).toBe(false)
+    const moved = where()
+    drawn.show(NODES, LINKS, PLACES, 'A', false) // a later answer to the same question
+    expect(where()).toEqual(moved)
+    drawn.show(NODES, LINKS, PLACES, 'A', true) // another question
+    expect(where()).toEqual(all)
+    cy.panBy({ x: 5000, y: 0 })
+    cy.emit('dragpan') // by the mouse
+    drawn.show(NODES, LINKS, PLACES, 'A', false)
+    expect(cy.pan().x).toBe(all.x + 5000)
+    drawn.fit()
+    expect(where()).toEqual(all)
+    drawn.show([node('A')], [], PLACES, null, true) // one alone is not blown up
+    expect(cy.zoom()).toBeLessThanOrEqual(1.25)
+    drawn.close()
+  })
+  it('moves as far as it takes to see one, and no further', async () => {
+    const { drawn, cy, one } = await draw()
+    const before = { ...cy.pan() }
+    drawn.reveal('S') // it is in sight
+    drawn.reveal('gone')
+    expect(cy.pan()).toEqual(before)
+    cy.panBy({ x: 0, y: 5000 })
+    drawn.reveal('S')
+    const { x, y } = one('S').renderedPosition()
+    expect([cy.pan().x, Math.round(y)]).toEqual([before.x, 400 - 44])
+    expect(x).toBeGreaterThan(0)
+    drawn.close()
   })
   it('writes names as text, with whose they are and what became of them', async () => {
     const { drawn, box } = await draw()
@@ -340,6 +440,46 @@ describe('screen 13', () => {
     await later(300)
     expect(location.pathname).toBe(`/l/acme/artifacts/${OLD}`)
   })
+  it('leaves Alt and Ctrl with a key to the browser and the page', async () => {
+    const page = await show(`?picked=${SALES}`)
+    await page.press('Alt+G')
+    const box = page.the('.graph', '')
+    for (const more of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+      for (const key of ['ArrowLeft', 'ArrowRight', '0', '-', 'End']) { // Back; how large the browser shows the page
+        const event = new KeyboardEvent('keydown', { key, cancelable: true, ...more }) // to the graph alone: Alt and an arrow is the page's Back
+        box.dispatchEvent(event)
+        expect(event.defaultPrevented).toBe(false)
+      }
+    }
+    expect(at(page)).toContain('sales')
+    expect(drawing().calls).toEqual([])
+  })
+  it('the mouse over one lights it up with its links, and what is picked again when it goes on', async () => {
+    const page = await show(`?picked=${SALES}`)
+    expect(drawing().lit?.nodes.size).toBe(3)
+    drawing().opening.over(SNIPPETS)
+    await settled()
+    expect([drawing().over, drawing().picked, drawing().lit?.nodes]).toEqual([SNIPPETS, SALES, new Set([SNIPPETS])])
+    expect(at(page)).toContain('sales')
+    drawing().opening.over(null)
+    await settled()
+    expect([drawing().over, drawing().lit?.nodes.size]).toEqual([null, 3])
+  })
+  it('of two answers only the later one is drawn, also when the first is still being laid out', async () => {
+    const page = await show()
+    let now = performance.now()
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 5)) // each step takes a while
+    page.answers[`${LEVEL}/graph`] = { ...GRAPH, nodes: [...GRAPH.nodes, node('FIRST')] }
+    vi.advanceTimersByTime(15_100)
+    await settled()
+    expect(drawing().shown).toHaveLength(1) // it is not laid out yet
+    page.answers[`${LEVEL}/graph`] = { ...GRAPH, nodes: [...GRAPH.nodes, node('SECOND')] }
+    await page.press('Alt+W')
+    await later(2000)
+    clock.mockRestore()
+    const drawn = drawing().shown.slice(1).map(({ nodes }) => nodes.filter((id) => ['FIRST', 'SECOND'].includes(id)))
+    expect(drawn).toEqual([['SECOND']])
+  })
   it('zooms and fits by its buttons, and says how large it is', async () => {
     const page = await show()
     await page.press('Alt+I')
@@ -371,6 +511,22 @@ describe('screen 13', () => {
     const counts = [['link_type', 'explains', 2], ['link_type', 'solves', 0], ['total', null, 4], ['links', null, 3]].map(([filter, value, count]) => ({ filter, value, count }))
     const page = await show(`?near=${SALES}`, { [`${LEVEL}/graph`]: { ...REAL.graph.near, counts } })
     expect(checks(page, 'Link type')).toEqual(['explains2', 'solves0'])
+  })
+  it('Back has the one picked that was, and another one’s neighbours begin one step away', async () => {
+    const page = await show(`?picked=${SALES}`, { [`${LEVEL}/graph`]: ({ query: q }: Asked) => (q.id ? { ...REAL.graph.near, nodes: GRAPH.nodes } : GRAPH) })
+    await page.press('Alt+N')
+    await page.click(page.the('[aria-label="Steps away"] input[value="3"]', ''))
+    drawing().opening.pressed(OLD)
+    await later(300)
+    expect(query()).toEqual({ near: SALES, depth: '3', picked: OLD })
+    await page.press('Alt+N')
+    expect(asked(page)).toEqual({ id: OLD, depth: '1', limit: '500' })
+    for (let back = 0; back < 3; back += 1) {
+      window.history.back()
+      await later(100)
+    }
+    expect(query()).toEqual({ picked: SALES })
+    expect(at(page)).toContain('sales')
   })
   it('gives the graph the focus on its own side of two pages', async () => {
     const page = await show(`?picked=${SALES}`)
@@ -428,6 +584,11 @@ describe('screen 13', () => {
     const counts = [{ filter: 'total', value: null, count: 602 }]
     const page = await show('?linked=true', { [`${LEVEL}/graph`]: { ...GRAPH, counts } })
     expect(page.the('.is-cut', '').textContent).toContain('4 artifacts that changed last, each with one it is linked to, of 602.')
+  })
+  it('names a run of Personal and leads to none: this level’s history does not have it', async () => {
+    const page = await show(`?picked=${SNIPPETS}`, { [`${LEVEL}/graph`]: { ...GRAPH, links: [link(SNIPPETS, 'personal:run:01K0000000000000000000RUN1', 'produced_by')] } })
+    expect(card(page).textContent).toContain('a run in Personal')
+    expect(card(page).querySelectorAll('a[href*="/runs/"]')).toHaveLength(0)
   })
   it('is drawn again only when it changed, and then has all where it was', async () => {
     const page = await show()
@@ -638,6 +799,14 @@ describe('an artifact’s own graph', () => {
     drawing().opening.opened(OLD)
     await settled()
     expect(location.pathname).toBe(`/l/acme/artifacts/${OLD}`)
+  })
+  it('is asked for again as soon as the page has other links, and not before its time else', async () => {
+    const page = await artifact()
+    await later(11_000) // the page was asked again, and has the same
+    expect(page.of('/graph')).toHaveLength(1)
+    page.answers[`${LEVEL}/artifacts/${linked.artifact.id}`] = { ...linked, links: linked.links.slice(1) }
+    await later(9500) // at 20 s; the graph's own time came at 15
+    expect(page.of('/graph')).toHaveLength(3)
   })
   it('gives the focus to the link under it when its last link goes, and the picture with that', async () => {
     const page = await artifact()
