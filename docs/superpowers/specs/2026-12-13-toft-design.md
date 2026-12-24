@@ -4340,7 +4340,8 @@ explain in `inline_session`.
   one `artifacts.find(type=lake_table, limit=10_000)`; when that list is cut at its limit, a
   table it missed is asked on its own, so a cut list never makes a table look unregistered.
   History keeps the params and the `tables` count, never the list. `lake=` takes an alias
-  (`LAKE_NOT_FOUND` with the closest one). A lake that is gone lists nothing.
+  (`LAKE_NOT_FOUND` with the closest one). A lake whose folder is gone lists nothing, and is a
+  warning, `LAKE_FOLDER_MISSING` as doctor has it *(ticket 69)*: it is no new lake.
 - **`dataset.drop(table, dry_run=False)`** (main, S1): finds the table as a read does
   (`TABLE_NOT_FOUND`, `LAKE_NOT_FOUND`; `@N` is `TABLE_VERSION_INVALID`), then
   `storage.trash(scope, path=table, lake_table=True)` as the owner, then `artifacts.tag`
@@ -7410,6 +7411,10 @@ once the owner has turned to something else.
   level's other requests take 0.03 to 0.15 s meanwhile. A restore needs the level to itself, so
   it waits for the looks that run, 30 s at most, and until it has ended no other begins
   (`Levels.give_way`): the page keeps what it shows, and asks again.
+- **A lake without its folder** says that it isn't there, with doctor's hint, and never that the lake
+  has no tables yet: its tables are lost, or they are where somebody moved it.
+- **Personal's table, from a tenant,** is no table of the tenant's: `mine.budget` finds none there. So
+  the page copies, and shows, the call that reads it: `s.personal.dataset.fetch_all(table=…)`.
 - **What is cut says so.** The list has 5,000 tables at most, 50 of a lake at first; a page 5,000
   columns, 500 of them shown at once, and a filter finds the others; the history 1,000 versions,
   then the command that lists more.
@@ -7448,8 +7453,10 @@ once the owner has turned to something else.
   showed (`was`, `replaces`). When it is another by then, nothing changes, what was typed stays, and
   the page says so. Undo is a second change, made the same way: it brings back what was there only
   while what it takes back is still in its place. So neither asks first *(call)*, except where a
-  contract that can't be read is replaced: nothing can bring that one back. A contract is edited as
-  the text of its rules, or given as a file of a scope, in the operation's own form.
+  contract that can't be read is replaced or cleared: nothing can bring that one back. A contract is
+  edited as the text of its rules, or given as a file of a scope, in the operation's own form. What
+  is typed there is kept as a note's text is, in the page's memory: Escape and another screen leave
+  it, a reload asks first, and the form says when the contract is another since.
 - **Jobs.** `dataset.stats` and `dataset.check` are started as any call the page doesn't wait for, and
   are recorded jobs. A second press while one runs starts none. Of personal's table a tenant starts
   none (`RUNS_IN_PERSONAL`): a job needs a runtime of the level it reads, and a tenant's session,

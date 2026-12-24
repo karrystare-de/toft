@@ -1,6 +1,10 @@
-// A change of a table's contract that no form asks for: Clear, and the Undo of either.
+// A change of a table's contract that no form asks for: Clear, and the Undo of either; and the
+// rules that were typed in the form and not set, in the page's memory.
+import { shallowReactive } from 'vue'
 import { Failure, inLevel, post } from '../../api'
-import type { Begun, Started } from '../search/form'
+import { askBeforeLosing } from '../../unsaved'
+import type { Begun, Started, Values } from '../search/form'
+import type { Left } from '../search/left'
 import { follow } from '../search/started'
 
 /** `replaces`: the id of the contract that was seen, or '' for none: another one is never lost. */
@@ -14,3 +18,21 @@ export async function setContract(level: string, table: string, change: Change):
   if (error) throw new Failure(error)
   return now
 }
+
+/** What was typed, and the id of the contract that was there when it was begun ('' for none). */
+interface Typed { values: Values; was: string }
+const typed = shallowReactive(new Map<string, Typed>())
+const keyOf = (level: string, table: string) => `${level} ${table}`
+export const typedOf = (level: string, table: string): Typed | undefined => typed.get(keyOf(level, table))
+/** Where the form of a table's contract keeps what is typed in it; `was`: the contract's id now. */
+export function keepTyped(level: string, table: string, was: string): Left {
+  const key = keyOf(level, table)
+  return {
+    now: () => typed.get(key)?.values ?? {},
+    keep: (values) => { typed.set(key, { values, was: typed.get(key)?.was ?? was }) },
+    drop: () => { typed.delete(key) },
+  }
+}
+askBeforeLosing(() => typed.size > 0)
+/** For a test: a page that starts anew has none. */
+export const forgetTyped = (): void => typed.clear()

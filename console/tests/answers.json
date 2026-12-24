@@ -4309,7 +4309,8 @@
               "table": "sales.returns",
               "artifact_id": "01K00000000000000000000068"
             }
-          ]
+          ],
+          "problem": null
         },
         {
           "alias": "spare",
@@ -4318,7 +4319,8 @@
           "archived": false,
           "classification": "internal",
           "purpose": null,
-          "tables": []
+          "tables": [],
+          "problem": null
         },
         {
           "alias": "personal:mine",
@@ -4332,7 +4334,8 @@
               "table": "personal:mine.budget",
               "artifact_id": "01K00000000000000000000062"
             }
-          ]
+          ],
+          "problem": null
         }
       ],
       "more": 0,
@@ -4349,7 +4352,7 @@
           "operation": "WRITE",
           "run_id": "01K00000000000000000000069",
           "outside": false,
-          "version_id": "8cf454adc591d984",
+          "version_id": "0000000000000001",
           "rows": 3,
           "files": 1,
           "bytes": 2048,
@@ -4362,7 +4365,7 @@
           "contract": {
             "count": 3,
             "id": "01K00000000000000000000080",
-            "checked_as": "01K00000000000000000000080@0.8cf454adc591d984",
+            "checked_as": "01K00000000000000000000080@0.0000000000000001",
             "tested": false,
             "broken": null,
             "fresh_for_s": null,
@@ -4379,7 +4382,7 @@
           "operation": "WRITE",
           "run_id": "01K00000000000000000000065",
           "outside": false,
-          "version_id": "ae6580c31807ec4c",
+          "version_id": "0000000000000002",
           "rows": 3,
           "files": 1,
           "bytes": 2048,
@@ -4392,7 +4395,7 @@
           "contract": {
             "count": 1,
             "id": "01K00000000000000000000076",
-            "checked_as": "01K00000000000000000000076@0.ae6580c31807ec4c",
+            "checked_as": "01K00000000000000000000076@0.0000000000000002",
             "tested": false,
             "broken": null,
             "fresh_for_s": null,
@@ -4409,7 +4412,7 @@
           "operation": "WRITE",
           "run_id": "01K00000000000000000000071",
           "outside": false,
-          "version_id": "1f1f52dbae1cb956",
+          "version_id": "0000000000000003",
           "rows": 3,
           "files": 1,
           "bytes": 2048,
@@ -4433,7 +4436,7 @@
           "operation": "WRITE",
           "run_id": null,
           "outside": true,
-          "version_id": "5ee20117a4bb3043",
+          "version_id": "0000000000000004",
           "rows": 4,
           "files": 2,
           "bytes": 2048,
@@ -4457,7 +4460,7 @@
           "operation": "WRITE",
           "run_id": "01K00000000000000000000078",
           "outside": false,
-          "version_id": "51ab049f36639690",
+          "version_id": "0000000000000005",
           "rows": 4,
           "files": 2,
           "bytes": 2048,
@@ -4470,7 +4473,7 @@
           "contract": {
             "count": 1,
             "id": "01K00000000000000000000075",
-            "checked_as": "01K00000000000000000000075@1.51ab049f36639690",
+            "checked_as": "01K00000000000000000000075@1.0000000000000005",
             "tested": true,
             "broken": null,
             "fresh_for_s": null,
@@ -4487,7 +4490,7 @@
           "operation": "WRITE",
           "run_id": "01K00000000000000000000067",
           "outside": false,
-          "version_id": "74c1c24e0d82539a",
+          "version_id": "0000000000000006",
           "rows": 3,
           "files": 1,
           "bytes": 2048,
@@ -4500,7 +4503,7 @@
           "contract": {
             "count": 1,
             "id": "01K00000000000000000000077",
-            "checked_as": "01K00000000000000000000077@0.74c1c24e0d82539a",
+            "checked_as": "01K00000000000000000000077@0.0000000000000006",
             "tested": false,
             "broken": null,
             "fresh_for_s": null,
@@ -4517,7 +4520,7 @@
           "operation": "WRITE",
           "run_id": "01K00000000000000000000061",
           "outside": false,
-          "version_id": "5e3c42ae98a885c2",
+          "version_id": "0000000000000007",
           "rows": 1,
           "files": 1,
           "bytes": 2048,
@@ -4613,7 +4616,7 @@
       },
       "named": {},
       "checks": {
-        "01K00000000000000000000080@0.8cf454adc591d984": {
+        "01K00000000000000000000080@0.0000000000000001": {
           "run_id": "01K00000000000000000000081",
           "operation": "dataset.check",
           "status": "success",
@@ -4642,7 +4645,7 @@
         "operation": "WRITE",
         "run_id": "01K00000000000000000000069",
         "outside": false,
-        "version_id": "8cf454adc591d984",
+        "version_id": "0000000000000001",
         "rows": 3,
         "files": 1,
         "bytes": 2048,
@@ -4662,7 +4665,7 @@
         "contract": {
           "count": 3,
           "id": "01K00000000000000000000080",
-          "checked_as": "01K00000000000000000000080@0.8cf454adc591d984",
+          "checked_as": "01K00000000000000000000080@0.0000000000000001",
           "tested": false,
           "broken": null,
           "fresh_for_s": null,
@@ -4707,7 +4710,7 @@
         "operation": "WRITE",
         "run_id": "01K00000000000000000000065",
         "outside": false,
-        "version_id": "ae6580c31807ec4c",
+        "version_id": "0000000000000002",
         "rows": 3,
         "files": 1,
         "bytes": 2048,
@@ -4727,7 +4730,7 @@
         "contract": {
           "count": 1,
           "id": "01K00000000000000000000076",
-          "checked_as": "01K00000000000000000000076@0.ae6580c31807ec4c",
+          "checked_as": "01K00000000000000000000076@0.0000000000000002",
           "tested": false,
           "broken": null,
           "fresh_for_s": null,
@@ -4758,7 +4761,7 @@
         "operation": "WRITE",
         "run_id": "01K00000000000000000000071",
         "outside": false,
-        "version_id": "1f1f52dbae1cb956",
+        "version_id": "0000000000000003",
         "rows": 3,
         "files": 1,
         "bytes": 2048,
@@ -4795,7 +4798,7 @@
         "operation": "WRITE",
         "run_id": null,
         "outside": true,
-        "version_id": "5ee20117a4bb3043",
+        "version_id": "0000000000000004",
         "rows": 4,
         "files": 2,
         "bytes": 2048,
@@ -4832,7 +4835,7 @@
         "operation": "WRITE",
         "run_id": "01K00000000000000000000078",
         "outside": false,
-        "version_id": "51ab049f36639690",
+        "version_id": "0000000000000005",
         "rows": 4,
         "files": 2,
         "bytes": 2048,
@@ -4852,7 +4855,7 @@
         "contract": {
           "count": 1,
           "id": "01K00000000000000000000075",
-          "checked_as": "01K00000000000000000000075@1.51ab049f36639690",
+          "checked_as": "01K00000000000000000000075@1.0000000000000005",
           "tested": true,
           "broken": null,
           "fresh_for_s": null,
@@ -4883,7 +4886,7 @@
         "operation": "WRITE",
         "run_id": "01K00000000000000000000067",
         "outside": false,
-        "version_id": "74c1c24e0d82539a",
+        "version_id": "0000000000000006",
         "rows": 3,
         "files": 1,
         "bytes": 2048,
@@ -4903,7 +4906,7 @@
         "contract": {
           "count": 1,
           "id": "01K00000000000000000000077",
-          "checked_as": "01K00000000000000000000077@0.74c1c24e0d82539a",
+          "checked_as": "01K00000000000000000000077@0.0000000000000006",
           "tested": false,
           "broken": null,
           "fresh_for_s": null,
@@ -4934,7 +4937,7 @@
         "operation": "WRITE",
         "run_id": "01K00000000000000000000061",
         "outside": false,
-        "version_id": "5e3c42ae98a885c2",
+        "version_id": "0000000000000007",
         "rows": 1,
         "files": 1,
         "bytes": 2048,
@@ -5023,7 +5026,7 @@
       "status": "success",
       "errors": [],
       "version": 1,
-      "version_id": "51ab049f36639690",
+      "version_id": "0000000000000005",
       "checked_as": null,
       "columns": [
         {
@@ -5057,7 +5060,7 @@
       "errors": [],
       "version": 0,
       "version_id": null,
-      "checked_as": "01K00000000000000000000080@0.8cf454adc591d984",
+      "checked_as": "01K00000000000000000000080@0.0000000000000001",
       "columns": null,
       "verdicts": [
         {

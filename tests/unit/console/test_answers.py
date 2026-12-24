@@ -76,6 +76,7 @@ CHECKOUT = Path(__file__).parents[3].as_posix()
 # a path in the command of a kit, which Windows gets in quotes and other systems without
 OF_A_KIT = re.compile(rf'(?:\\")?{re.escape(CHECKOUT)}(/[\w/.-]+)(?:\\")?')
 BACKUP = re.compile(r"personal-\d{4}-\d\d-\d\dT\d{4}")  # its name has when it was made
+VERSION_ID = re.compile(r'"version_id": "([0-9a-f]{16})"')  # of a lake table's version
 FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
 OF_BACKUPS = ("backup.create", "backup.restore", "backup.prune")
 
@@ -94,6 +95,8 @@ def settled(value: Any) -> Any:
     text = json.dumps(same(value), indent=2, ensure_ascii=False)
     text = OF_A_KIT.sub(r"/src/toft\1", CATALOG.sub("/home/me/toft/storage.sqlite", text))
     text = BACKUP.sub("personal-2026-12-22T1400", text)
+    for at, found in enumerate(dict.fromkeys(VERSION_ID.findall(text)), 1):
+        text = text.replace(found, f"{at:016x}")  # in what a check was of too
     ids = {found: f"01K{at:023d}" for at, found in enumerate(sorted(set(ID.findall(text))), 1)}
     return json.loads(ID.sub(lambda m: ids[m[0]], text))
 

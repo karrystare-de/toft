@@ -84,6 +84,23 @@ def test_tables_leaves_out_a_link_and_lists_the_rest(s, tmp_path, kind):
     assert e.code == "TABLE_NOT_FOUND" and "Did you mean `sales.orders`?" in e.hint
 
 
+def test_a_lake_whose_folder_is_gone_is_told_from_an_empty_one(s, tmp_path):
+    """Its tables are lost or moved away: nothing says that it has none yet."""
+    ok(write(s, "sales.orders", orders()))
+    ok(s.dispatch("storage.create", scope="work/hr", kind="lake"))
+    lake_folder(s).rename(tmp_path / "away")
+    res = ok(s.dispatch("dataset.tables"))
+    assert res.report["tables"] == []
+    (gone,) = res.warnings
+    assert (gone.code, gone.message) == (
+        "LAKE_FOLDER_MISSING", "the folder of lake sales (work/sales) is missing",
+    )  # fmt: skip
+    assert "toft storage show work/sales" in gone.hint and "storage trash work/sales" in gone.hint
+    assert ok(s.dispatch("dataset.tables", lake="hr")).warnings == ()
+    e = error(s.dispatch("dataset.show", table="sales.orders"))
+    assert e.code == "TABLE_NOT_FOUND" and gone.hint in e.hint and "no tables yet" not in e.hint
+
+
 def test_drop_and_restore(s):
     ok(write(s, "sales.orders", orders()))
     ok(write(s, "sales.orders", orders(3), mode="overwrite"))

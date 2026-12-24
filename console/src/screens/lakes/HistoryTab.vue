@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A table's versions, the newest first: when each was made, how, and by which run. Never what an
 // operation was given: that can hold values of the table.
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
@@ -11,7 +11,7 @@ import { MOST, useSortedList } from '../../list'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import type { Table, Versions } from './shapes'
-import { bare, number } from './words'
+import { bare, number, readInTenant } from './words'
 
 const props = defineProps<{ level: string; table: Table }>()
 const { rows, more, failure, loadingMore, full, loadMore, now } = useSortedList({
@@ -23,6 +23,11 @@ const { rows, more, failure, loadingMore, full, loadMore, now } = useSortedList(
   every: () => 60_000, // the page beside it sees a new version, and has it asked for at once
 })
 watch(() => props.table.version, () => void now())
+const theirs = computed(() => props.table.table !== bare(props.table.table))
+const earlier = computed(() => {
+  const name = `${bare(props.table.table)}@${Math.max(0, props.table.version - 1)}`
+  return theirs.value ? readInTenant(name) : name
+})
 </script>
 
 <template>
@@ -46,6 +51,6 @@ watch(() => props.table.version, () => void now())
       <KeyButton v-if="!full" keys="Alt+L" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">Older versions</KeyButton>
       <span v-else class="small"><b>The list stops at {{ number(MOST) }} versions.</b> <TypedCommand :command="`--tenant ${table.level} dataset history ${bare(table.table)} --limit N`" /> shows more.</span>
     </div>
-    <p v-if="rows.length" class="muted small">Read an earlier one by its number, in a notebook or on the command line: <code>{{ visible(bare(table.table)) }}@{{ Math.max(0, table.version - 1) }}</code></p>
+    <p v-if="rows.length" class="muted small">Read an earlier one by its number, in a notebook{{ theirs ? '' : ' or on the command line' }}: <code>{{ visible(earlier) }}</code></p>
   </div>
 </template>

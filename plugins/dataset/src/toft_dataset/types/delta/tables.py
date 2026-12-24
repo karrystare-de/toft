@@ -183,7 +183,7 @@ def open_table(found: Located) -> Any:
     ref = found.ref
     table = _latest(found, _read_form(found.path))
     if table is None:
-        raise _no_version(found) if is_there(found) else table_not_found(ref, found.lake_root)
+        raise _no_version(found) if is_there(found) else table_not_found(found)
     newest = table.version()
     if ref.version is None or ref.version == newest:
         damage.refuse_emptied(found, newest)

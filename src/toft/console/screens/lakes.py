@@ -38,6 +38,7 @@ from toft.core.personal import PERSONAL, PREFIX
 
 TABLES = 5000  # tables of a level in one answer
 ASKED = 500  # tables a page asks the facts of at once
+FOLDER_GONE = "LAKE_FOLDER_MISSING"  # dataset.tables' warning
 SKIPPED = 10  # entries of the lakes that are no table, each with a warning
 COLUMNS = 5000  # columns of a table's page
 HOLDS_MAX = 500  # characters of what a rule asks for, in words
@@ -52,9 +53,9 @@ JOBS = {"summary": "dataset.stats", "check": "dataset.check"}
 
 def lakes(asked: Asked) -> Report:
     """Every lake of the level with its tables' names, and personal's beside a tenant's."""
-    said = [*_lakes(asked.read, "")]
+    said = [*_lakes(asked, asked.read, "")]
     if asked.level != PERSONAL:
-        said += of_personal(asked, lambda read: _lakes(read, PREFIX))
+        said += of_personal(asked, lambda read: _lakes(asked, read, PREFIX))
     left, more = TABLES, 0
     for lake in said:
         tables = lake["tables"]
@@ -69,7 +70,7 @@ def lakes(asked: Asked) -> Report:
     return {"lakes": said, "more": more}
 
 
-def _lakes(read: Any, prefix: str) -> list[Report]:
+def _lakes(asked: Asked, read: Any, prefix: str) -> list[Report]:
     listed = read("storage.list", kind="lake")["scopes"]
     tables: dict[str, list[Report]] = {str(row["alias"]): [] for row in listed}
     levels = {}
@@ -77,6 +78,7 @@ def _lakes(read: Any, prefix: str) -> list[Report]:
         levels[row["lake"]] = row["level"]
         table = {"table": prefix + row["table"], "artifact_id": row["artifact_id"]}
         tables.setdefault(row["lake"], []).append(table)
+    gone = _gone(asked, read, [alias for alias, some in tables.items() if not some])
     return [
         {
             "alias": prefix + str(row["alias"]),
@@ -87,9 +89,31 @@ def _lakes(read: Any, prefix: str) -> list[Report]:
             "classification": levels.get(row["alias"]) or row["classification"] or "internal",
             "purpose": row["purpose"],
             "tables": tables[str(row["alias"])],
+            "problem": gone.get(str(row["alias"])),
         }
         for row in sorted(listed, key=lambda row: str(row["alias"]))
     ]
+
+
+def _gone(asked: Asked, read: Any, empty: Sequence[str]) -> dict[str, Report]:
+    """Of the lakes that list no table, what is wrong with each whose folder isn't there, so that
+    it shows in its place and not as a new lake. A warning names its lake in its words alone, so
+    each is asked for by itself."""
+
+    def told() -> list[Issue]:
+        found = [issue for issue in asked.warnings if issue.code == FOLDER_GONE]
+        asked.warnings[:] = [issue for issue in asked.warnings if issue.code != FOLDER_GONE]
+        return found
+
+    if not told():
+        return {}
+    others, gone = [*asked.warnings], {}
+    for alias in empty:
+        read("dataset.tables", lake=alias)
+        if found := told():
+            gone[alias] = problem_shown(found[0])
+    asked.warnings[:] = others  # what each lake has besides is in the first answer
+    return gone
 
 
 def count(asked: Asked) -> Report:

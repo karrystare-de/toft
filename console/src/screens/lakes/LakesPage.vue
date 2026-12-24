@@ -5,6 +5,7 @@ import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
+import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import LevelDot from '../../components/LevelDot.vue'
@@ -130,7 +131,7 @@ function goesBy({ fact, judged }: Line): string {
           <h2 class="mono">{{ visible(part.lake.alias) }}</h2>
           <span class="pill" :class="`class-${part.lake.classification}`">{{ part.lake.classification }}</span>
           <span v-if="part.lake.archived" class="pill is-quiet">archived</span>
-          <span class="muted small">{{ many(part.lake.tables.length, 'table') }}{{ part.lake.purpose ? ` · ${visible(part.lake.purpose)}` : '' }}</span>
+          <span class="muted small">{{ part.lake.problem ? 'its tables can’t be seen' : many(part.lake.tables.length, 'table') }}{{ part.lake.purpose ? ` · ${visible(part.lake.purpose)}` : '' }}</span>
         </div>
         <div v-if="part.rows.length" class="scroll">
           <table class="lake-tables" :aria-label="`Tables of ${visible(part.lake.alias)}`">
@@ -157,6 +158,10 @@ function goesBy({ fact, judged }: Line): string {
               </tr>
             </tbody>
           </table>
+        </div>
+        <div v-else-if="part.lake.problem" class="stack">
+          <b>Its folder isn’t there</b>
+          <ErrorBox :issue="part.lake.problem" />
         </div>
         <EmptyState v-else-if="!part.lake.personal" :title="`No tables in ${visible(part.lake.alias)} yet`">
           <span>The first write makes a table. Write one from a notebook, or let a pipeline do it:</span>

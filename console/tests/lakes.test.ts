@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { notice } from '../src/notices'
 import { start } from '../src/levels'
+import { forgetTyped } from '../src/screens/lakes/contract'
 import { forgetFacts } from '../src/screens/lakes/facts'
 import { forgetJobs } from '../src/screens/lakes/jobs'
 import { forgetNotes } from '../src/screens/lakes/notes'
@@ -15,6 +16,7 @@ afterEach(() => {
   forgetFacts()
   forgetJobs()
   forgetNotes()
+  forgetTyped()
 })
 const said = REAL.lakes
 const AT = '/api/levels/acme'
@@ -57,6 +59,7 @@ const write = (more: Partial<Write> = {}): Write => ({
 const lastOf = ({ table_id: id }: Table, one: Write): Last => ({ writes: { [id]: one }, named: {}, checks: {} })
 const NEVER: Last = { writes: {}, named: {}, checks: {} }
 const archived = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
+const rulesOf = (page: ShownPage) => page.all<HTMLInputElement>('.run-form :is(input, textarea)')[0]?.value
 const changes = (page: ShownPage) => page.asked.filter(({ method, path }) => method !== 'GET' && !path.endsWith('/lakes/facts'))
 
 // -- the list ------------------------------------------------------------------------------------
@@ -218,6 +221,15 @@ describe('the list', () => {
     expect(page.text).toContain('s.dataset.write("spare.my_table", value=rows)')
     expect(page.text).toContain('Its first table is written in Personal')
   })
+  it('says of a lake whose folder is gone that it is not there, and never that it is new', async () => {
+    const problem = { code: 'LAKE_FOLDER_MISSING', message: 'the folder of lake spare (work/spare) is missing', hint: 'Put it back where it was.' }
+    const page = await open('/l/acme/lakes', { ...LIST, [`${AT}/lakes`]: { lakes: [{ ...SPARE, problem }, { ...MINE, tables: [], problem }], more: 0 } })
+    for (const lake of page.all('.lake').map(textOf)) {
+      expect(lake).toContain('Its folder isn’t there')
+      expect(lake).toContain('Put it back where it was.')
+      expect(lake).not.toMatch(/yet|first table|0 tables|dataset\.write/)
+    }
+  })
   it('names no command for a lake in an archived tenant', async () => {
     const page = await open('/l/acme/lakes', { '/api/start': archived })
     expect(page.text).toContain('No lakes in acme yet')
@@ -290,12 +302,15 @@ describe('a table', () => {
     expect(textOf(side)).toContain('scope · depends on')
     expect(page.link(ORDERS.artifact_id ?? '').getAttribute('href')).toBe(`/l/acme/artifacts/${ORDERS.artifact_id}`)
   })
-  it('copies its name', async () => {
+  it('copies its name, or of personal’s, whose bare name is no table of the tenant’s, the call that reads it from here', async () => {
     const copied: string[] = []
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied.push(text) } } })
+    await (await show(ORDERS)).press('Alt+U')
+    close()
     const page = await show(BUDGET)
+    expect(page.all('button').map(textOf).join()).not.toContain('Copy name')
     await page.press('Alt+U')
-    expect(copied).toEqual(['mine.budget'])
+    expect(copied).toEqual(['sales.orders', 's.personal.dataset.fetch_all(table="mine.budget")'])
   })
   it('that is gone says so with the hint, and the way back', async () => {
     const page = await open(addressOf('sales.gone'), { [pathOf('sales.gone')]: refused(404, said.gone.error.code, said.gone.error.message, said.gone.error.hint ?? '') })
@@ -729,6 +744,62 @@ describe('the contract', () => {
     await page.press('Ctrl+Enter')
     expect(page.text).toContain('They are lost.') // no Undo brings back what nobody can read
   })
+  it('that can’t be read is cleared only after a yes, as no Undo brings it back', async () => {
+    const page = await show({ ...ORDERS, contract: { unreadable: true } }, { [contractOf(ORDERS.table)]: { started: 'S3' }, [`${AT}/started/S3`]: { ...said.set, report: { cleared: true } } }, '?tab=contract')
+    await page.press('Alt+X')
+    expect(page.text).toContain('no Undo brings them back')
+    await later(600)
+    await page.press('Escape')
+    expect(changes(page)).toEqual([])
+    await page.press('Alt+X')
+    await later(600)
+    await page.press('Enter')
+    await later(1000)
+    expect(changes(page).map(({ body }) => body)).toMatchObject([{ clear: true, replaces: '' }])
+    expect(notice.value?.undo).toBeUndefined()
+  })
+  it('keeps the rules that were typed and not run, over an Escape and another screen, and asks before a reload loses them', async () => {
+    const leaving = () => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented }
+    const page = await show(ORDERS, { [COMMAND]: form, [`${AT}/started/S2`]: said.set, [`POST ${COMMAND}/start`]: starts, ...LIST }, '?tab=contract')
+    await page.press('Alt+R')
+    await page.press('Escape')
+    expect(leaving()).toBe(false) // nothing was typed
+    await page.press('Alt+R')
+    await page.fill('rules', '[{"type": "un')
+    await page.press('Escape')
+    expect(page.all('textarea')).toHaveLength(0)
+    expect(page.text).toContain('The rules you typed are kept')
+    expect(leaving()).toBe(true)
+    await page.click(page.all('.crumbs a')[0] as HTMLElement)
+    window.history.back()
+    await later(100)
+    await page.press('Alt+R')
+    expect(rulesOf(page)).toBe('[{"type": "un')
+    expect(page.text).toContain('Filled in as you left it')
+    await page.press('Alt+E')
+    expect(rulesOf(page)).toBe(ORDERS.contract.text)
+    expect(leaving()).toBe(false)
+    await page.fill('rules', '[{"type": "unique", "columns": ["id"]}]')
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    expect(notice.value?.text).toContain('Set the contract')
+    expect(leaving()).toBe(false)
+    expect(page.text).not.toContain('The rules you typed are kept')
+  })
+  it('says that it was changed since the rules were typed, which then take the place of what is there now', async () => {
+    const page = await show(ORDERS, { [COMMAND]: form, [`POST ${COMMAND}/start`]: starts }, '?tab=contract')
+    await page.press('Alt+R')
+    await page.fill('rules', '[]')
+    expect(page.text).not.toContain('changed since')
+    await page.press('Escape')
+    page.answers[pathOf(ORDERS.table)] = { ...ORDERS, mark: 'another', contract: { ...ORDERS.contract, id: 'NEW', text: '[ ]' } }
+    await later(10_100)
+    await page.press('Alt+R')
+    expect(rulesOf(page)).toBe('[]')
+    expect(page.text).toContain('The contract was changed since you typed these')
+    await page.press('Ctrl+Enter')
+    expect((page.of('/commands/dataset.contract/start', 'POST')[0]?.body as { params: object }).params).toMatchObject({ replaces: 'NEW' })
+  })
 })
 
 // -- its history -----------------------------------------------------------------------------------
@@ -837,6 +908,7 @@ describe('personal’s, from a tenant', () => {
   it('has its runs in Personal, and its artifact under its name here', async () => {
     const page = await show(BUDGET, {}, '?tab=history')
     expect(page.link('Open the run').getAttribute('href')).toBe(`/l/personal/runs/${BUDGET.run_id}`)
+    expect(page.text).toContain('s.personal.dataset.fetch_all(table="mine.budget@0")') // its name alone is no table of acme's
     expect(page.all('.versions a')[0]?.getAttribute('href')).toMatch(/^\/l\/personal\/runs\//)
     expect(page.all('dd a').map((a) => a.getAttribute('href'))).toContain(`/l/acme/artifacts/personal%3A${BUDGET.artifact_id}`)
   })

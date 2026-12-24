@@ -225,9 +225,9 @@ def test_a_dry_run_writes_nothing_and_says_the_version_it_would_make(s):
 
 def test_write_then_read_exact_types(s):
     out = ok(write(s, "sales.orders", orders()))
+    assert out.report["table_id"] == f"{lake_id(s)}/orders"
     assert own(out.report) == {
         "table": "sales.orders",
-        "table_id": f"{lake_id(s)}/orders",
         "version": 0,
         "rows": 2,
         "mode": "append",

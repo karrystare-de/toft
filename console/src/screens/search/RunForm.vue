@@ -22,7 +22,7 @@ import {
   nothing, postForm, type Problem, shownOf, type Started, type Values,
 } from './form'
 import FormField from './FormField.vue'
-import { useLeft } from './left'
+import { type Left, useLeft } from './left'
 import { awaited } from './started'
 
 const props = defineProps<{
@@ -35,6 +35,8 @@ const props = defineProps<{
   waits?: boolean
   /** What a first try to start it said. */
   found?: Problem[]
+  /** Where a dialog keeps what is typed in it, for who opens it again; without it, nowhere. */
+  keeps?: Left
   /** What is filled in when it opens; `fixed`: it stays so, and does not show. */
   filled?: Values
   /** What goes with the call as it is: the form has no field for it. */
@@ -68,7 +70,7 @@ const others = computed(() => changeable.value.filter((field) => !shows(field)))
 
 // what is typed; what is typed hidden, or not kept by run history, is not kept for a reader who comes back
 const before = () => ({ ...emptyValues(props.form.fields), ...props.filled, ...made.value?.values })
-const left = props.inBox ? null : useLeft(props.level, props.at, made.value?.saved_at)
+const left = props.keeps ?? (props.inBox ? null : useLeft(props.level, props.at, made.value?.saved_at))
 const kept = shallowRef<Values>(left?.now() ?? {})
 if (!props.inBox) useKept(`form ${made.value?.saved_at ?? ''}`, kept) // this visit's own: a form may be open twice
 const values = ref<Values>({ ...before(), ...kept.value })
@@ -76,7 +78,8 @@ const asIs = () => JSON.stringify(keepable(fields.value, before(), dropped.value
 const asLeft = ref(Object.keys(kept.value).length > 0 && JSON.stringify(kept.value) !== asIs())
 watch(values, (now) => {
   kept.value = keepable(fields.value, now, dropped.value)
-  left?.keep(kept.value)
+  if (JSON.stringify(kept.value) === asIs()) left?.drop()
+  else left?.keep(kept.value)
 }, { deep: true })
 function startOver(): void {
   values.value = before()
@@ -242,7 +245,7 @@ const { failure: lost } = usePoll<Started | null>({
       <h2 v-if="!inBox">Params</h2>
       <p v-if="asLeft" class="small">
         Filled in as you left it{{ fields.some((field) => field.secret) ? ', but for what is typed hidden' : '' }}.
-        <KeyButton keys="Alt+E" small @press="startOver">{{ made ? 'As it was saved' : 'Empty the form' }}</KeyButton>
+        <KeyButton keys="Alt+E" small @press="startOver">{{ made ? 'As it was saved' : Object.keys(filled ?? {}).length ? 'Start over' : 'Empty the form' }}</KeyButton>
       </p>
       <p v-if="made?.added.length" class="muted small">
         New since then, with its default unless you give another: <code>{{ visible(made.added.join(', ')) }}</code>.

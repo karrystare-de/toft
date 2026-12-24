@@ -36,7 +36,6 @@ from .conftest import (
     error,
     history,
     lake_folder,
-    lake_id,
     lake_table_artifacts,
     ok,
     orders,
@@ -82,7 +81,6 @@ def test_a_merge_updates_the_rows_whose_key_matches_and_adds_the_rest(t):
     res = ok(merge(t, with_ids(1, 2, note="new")))
     assert own(res.report) == {
         "table": "sales.orders",
-        "table_id": f"{lake_id(t)}/orders",
         "version": 1,
         "rows": 2,
         "mode": "merge",

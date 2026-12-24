@@ -50,7 +50,8 @@ class Tables(DatasetHandler):
     """List the lakes' tables: each folder that holds a Delta log, its level and artifact.
 
     `registered` is false for a table folder with no active lake_table artifact (made by
-    hand, or its artifact was archived); its next write registers it."""
+    hand, or its artifact was archived); its next write registers it. A lake whose folder is
+    gone is a warning (LAKE_FOLDER_MISSING), as it is no empty lake."""
 
     name = "dataset.tables"
     params_cls = TablesParams
@@ -74,7 +75,10 @@ class Tables(DatasetHandler):
         rows = []
         warnings: list[Issue] = []
         for lake in sorted(lakes, key=lambda row: str(row["alias"])):
-            names, skipped = refs.scan(ask.path(str(lake["name"])))
+            root = ask.path(str(lake["name"]))
+            names, skipped = refs.scan(root)
+            if not names and not root.is_dir():
+                warnings.append(refs.folder_missing(str(lake["alias"]), str(lake["name"])))
             warnings += [
                 _not_listed(f"{lake['name']}/{name}", exc) for name, exc in skipped.items()
             ]

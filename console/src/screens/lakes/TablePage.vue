@@ -30,7 +30,7 @@ import type { Table } from './shapes'
 import TableSide from './TableSide.vue'
 import { trustOf } from './trust'
 import TrustCard from './TrustCard.vue'
-import { bare, many, number, writer } from './words'
+import { bare, many, number, readInTenant, writer } from './words'
 
 const props = defineProps<{ level: string; name: string }>()
 const levelName = computed(() => visible(labelOf(props.level)))
@@ -110,7 +110,8 @@ const tiles = computed((): [string, string, string, string?][] => {
   ]
 })
 async function copyName(): Promise<void> {
-  if (await attempt(() => copyText(bare(props.name), 'the name'))) tell(`Copied ${visible(bare(props.name))}.`)
+  const [text, what] = theirs.value ? [readInTenant(bare(props.name)), 'the call'] : [props.name, 'the name']
+  if (await attempt(() => copyText(text, what))) tell(`Copied ${visible(text)}.`)
 }
 const typed = computed(() => (gone.value ? draftOf(props.level, props.name) : undefined))
 async function copyNote(): Promise<void> {
@@ -147,7 +148,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
           </div>
           <NoteBox :level="level" :table="name" :note="table.note" :fixed="fixed" @now="noted" />
         </div>
-        <KeyButton keys="Alt+U" @press="copyName">Copy name</KeyButton>
+        <KeyButton keys="Alt+U" @press="copyName">{{ theirs ? 'Copy the call that reads it' : 'Copy name' }}</KeyButton>
       </div>
       <TrustCard :level="level" :table="table" :judged="judged">
         <KeyButton

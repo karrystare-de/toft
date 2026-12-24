@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, Protocol
 
+from toft.contracts import Issue
 from toft.core.classification import Classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import RESERVED_TEXT, TENANT_NAME_RULE, is_reserved
@@ -311,9 +312,20 @@ def refuse_link(path: ScopedPath, name: str) -> None:
             )
 
 
+def folder_missing(alias: str, scope: str) -> Issue:
+    """LAKE_FOLDER_MISSING: the lake is in the catalog, and its folder isn't there. It is no
+    empty lake: its tables are lost, or they are where the folder was moved to."""
+    return Issue(
+        "LAKE_FOLDER_MISSING",
+        f"the folder of lake {alias} ({scope}) is missing",
+        f"Put it back where it was (toft storage show {scope} shows where), or, if the lake is "
+        f"gone for good, trash it: toft storage trash {scope}.",
+    )
+
+
 def scan(lake_root: ScopedPath) -> tuple[list[str], dict[str, HandlerError | OSError]]:
     """The lake's tables, by name, and the entries toft can't tell of, each with why; none of
-    either when the lake's folder is not there."""
+    either when the lake's folder is not there (`folder_missing`)."""
     if not lake_root.is_dir():
         return [], {}
     found = entries(lake_root)
@@ -330,9 +342,15 @@ def listed(names: Sequence[str], most: int = 10) -> str:
     return ", ".join(names[:most]) + (", ..." if len(names) > most else "")
 
 
-def table_not_found(ref: TableRef, lake_root: ScopedPath) -> HandlerError:
-    """TABLE_NOT_FOUND, with the closest table names in the lake."""
-    return no_such_table(ref, table_names(lake_root))
+def table_not_found(found: Located) -> HandlerError:
+    """TABLE_NOT_FOUND, with the closest table names in the lake, or that its folder is gone."""
+    names = table_names(found.lake_root)
+    missing = no_such_table(found.ref, names)
+    if names or found.lake_root.is_dir():
+        return missing
+    gone = folder_missing(found.ref.alias, found.scope)
+    hint = f"T{gone.message.removeprefix('t')}. {gone.hint}"
+    return HandlerError(missing.category, missing.code, missing.message, hint)
 
 
 def no_such_table(ref: TableRef, names: Sequence[str]) -> HandlerError:
@@ -399,7 +417,7 @@ def require_table(found: Located) -> None:
     """TABLE_NOT_FOUND unless the folder holds a Delta table (checked while planning, so
     a wrong name fails before a runtime starts)."""
     if not is_there(found):
-        raise table_not_found(found.ref, found.lake_root)
+        raise table_not_found(found)
 
 
 def find_table(ask: Locator, ref: TableRef) -> Located:

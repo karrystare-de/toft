@@ -15,6 +15,7 @@ import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
 import { visible } from '../../text'
 import type { Form, Started, Values } from './form'
+import type { Left } from './left'
 import RunForm from './RunForm.vue'
 import { follow, make } from './started'
 
@@ -29,6 +30,8 @@ const props = defineProps<{
   /** The optional params that show at once; the others wait under Options. */
   shown?: string[]
   waits?: boolean
+  /** Where what is typed is kept, for who opens the box again. */
+  keeps?: Left
   /** The box stays until the call ended: what was typed is still there when it was refused. */
   stays?: boolean
   /** What its button says, for `Run`. */
@@ -121,7 +124,7 @@ function undoOf({ operation, report }: Started, level: string): (() => Promise<u
     <div v-if="waits" class="row ends"><KeyButton keys="Escape" @press="emit('done')">Cancel</KeyButton></div>
     <div v-else ref="box">
       <RunForm
-        :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :sent="sent" :undone="undone" :shown="shown" :act="act" :fixed="fixed" in-box :waits="going"
+        :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :sent="sent" :undone="undone" :shown="shown" :act="act" :fixed="fixed" :keeps="keeps" in-box :waits="going"
         @started="started" @cancel="emit('done')"
       />
     </div>

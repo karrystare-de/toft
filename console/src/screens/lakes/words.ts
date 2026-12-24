@@ -19,3 +19,5 @@ export const written = (of: Pick<Written, 'at' | 'outside' | 'run_id'>, write: R
 export const firstOf = (note: string): string => /^.*?[.!?](?=\s|$)/s.exec(note.trim())?.[0] ?? note.trim()
 /** A table of personal's, as a tenant names it, by its own name. */
 export const bare = (table: string): string => table.replace(/^personal:/, '')
+/** What reads a table of personal's from a tenant, where its name alone is none of the tenant's. */
+export const readInTenant = (table: string): string => `s.personal.dataset.fetch_all(table="${table}")`

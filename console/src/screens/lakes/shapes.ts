@@ -11,6 +11,8 @@ export interface Lake {
   classification: string
   purpose: string | null
   tables: Listed[]
+  /** Its folder isn't there, and so none of its tables. */
+  problem: Issue | null
 }
 /** `more`: tables that the answer had no room for. */
 export interface Lakes { lakes: Lake[]; more: number }

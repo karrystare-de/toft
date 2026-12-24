@@ -23,7 +23,9 @@ def no_runtime_made(main, capfd) -> None:
 def test_main_writes_and_reads_a_table_with_no_runtime(main, capfd):
     t = orders(3)
     out = ok(write(main, "sales.orders", t))
-    assert set(out.report) == {"table", "version", "rows", "mode", "created", "dry_run"}
+    assert set(out.report) == {
+        "table", "table_id", "version", "rows", "mode", "created", "dry_run",
+    }  # fmt: skip
     ok(write(main, "sales.orders", orders(1), mode="overwrite"))
     assert ok(read(main, "sales.orders@0")).value.equals(t)
     assert ok(main.dispatch("dataset.fetch_one", table="sales.orders")).value.num_rows == 1

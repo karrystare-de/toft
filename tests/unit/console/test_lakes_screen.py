@@ -16,11 +16,12 @@ import pytest
 
 from toft.console.screens import lakes
 from toft.console.starts import ENDED_KEPT
+from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
 from toft.testing import inline_session, ok
 
-from .conftest import Browser, failed, over_own_sessions, until
+from .conftest import Browser, failed, over_own_sessions, result, until
 
 ACME = "/api/levels/acme/"
 ORDERS = f"{ACME}lakes/table/sales.orders"
@@ -79,6 +80,34 @@ def test_personals_lakes_that_cant_be_read_are_a_warning_and_the_levels_own_stay
     assert [warning["code"] for warning in said["warnings"]] == ["CATALOG_OLD"]
 
 
+def test_a_lake_whose_folder_is_gone_says_so_in_its_own_place(start):
+    """An empty lake is a new one; this one had tables, or has them elsewhere."""
+
+    def tables(session: Any, lake: str | None = None) -> Any:
+        gone = [
+            Issue("LAKE_FOLDER_MISSING", f"the folder of lake {alias} is missing", f"Put {alias}.")
+            for alias in ("lost", "old")
+            if lake in (None, alias)
+        ]
+        odd = Issue("TABLE_SKIPPED", "'work/new/x' is not listed", "Look.")
+        some = [table("sales.a")] if lake is None else []
+        return result("dataset.tables", {"tables": some}, status=Status.SUCCESS,
+                      warnings=(*gone, odd) if lake in (None, "new") else gone)  # fmt: skip
+
+    listed = {"scopes": [lake(alias) for alias in ("sales", "old", "new", "lost")]}
+    up = start({"storage.list": listed, "dataset.tables": tables})
+    said = up.browser.get(ACME + "lakes").json()
+    assert {one["alias"]: one["problem"] for one in said["lakes"]} == {
+        "lost": {"code": "LAKE_FOLDER_MISSING", "message": "the folder of lake lost is missing",
+                 "hint": "Put lost."},
+        "new": None,
+        "old": {"code": "LAKE_FOLDER_MISSING", "message": "the folder of lake old is missing",
+                "hint": "Put old."},
+        "sales": None,
+    }  # fmt: skip
+    assert [warning["code"] for warning in said["warnings"]] == ["TABLE_SKIPPED"]
+
+
 def test_a_very_long_list_is_cut_and_says_so(start, monkeypatch):
     monkeypatch.setattr(lakes, "TABLES", 3)
     answers = {
@@ -90,10 +119,6 @@ def test_a_very_long_list_is_cut_and_says_so(start, monkeypatch):
 
 
 def test_global_counts_lakes_and_tables_and_names_none(start):
-    from toft.contracts import Issue, Status
-
-    from .conftest import result
-
     skipped = Issue("TABLE_SKIPPED", "'work/sales/secret-name' is not listed", "Look.")
     listed = result("dataset.tables", {"tables": [table("sales.a"), table("sales.b")]},
                     status=Status.SUCCESS, warnings=(skipped,))  # fmt: skip
@@ -570,10 +595,6 @@ def test_in_personal_its_lakes_are_its_own(page):
 
 
 def test_an_archived_tenant_says_why_a_job_cant_start(start):
-    from toft.contracts import Issue
-
-    from .conftest import result
-
     refusal = Issue("TENANT_ARCHIVED", "no runtime is ready, and tenant 'acme' is archived", "Hm.")
     asked: list[dict[str, Any]] = []
 

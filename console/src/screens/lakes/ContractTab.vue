@@ -2,9 +2,10 @@
 // A table's contract: its rules in words, how the last check of them went, and what sets, replaces
 // or clears it. A change takes the place of the contract that shows here and of no other, and its
 // Undo brings that one back.
-import { computed, onBeforeUnmount, shallowRef, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef } from 'vue'
 import { Failure, failureOf, type Issue } from '../../api'
 import { useOneAtATime, useRefused } from '../../changes'
+import ConfirmBox from '../../components/ConfirmBox.vue'
 import DataGrid from '../../components/DataGrid.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -15,7 +16,8 @@ import { visible } from '../../text'
 import { startedAt } from '../../time'
 import CallBox from '../search/CallBox.vue'
 import type { Started } from '../search/form'
-import { setContract } from './contract'
+import type { Left } from '../search/left'
+import { keepTyped, setContract, typedOf } from './contract'
 import JobCard from './JobCard.vue'
 import type { OneJob } from './jobs'
 import type { Table, Verdict } from './shapes'
@@ -43,17 +45,25 @@ onBeforeUnmount(() => { left = true })
 
 interface Setting {
   title: string; sent: Record<string, string>; filled: Record<string, string>
-  then: () => void; said: (report: Record<string, unknown>) => string; undo: (now: Started) => (() => Promise<unknown>) | null
+  /** What was typed is of a contract that is there no more. */
+  since: boolean; keeps: Left
+  then: (ended?: Started) => void; said: (report: Record<string, unknown>) => string; undo: (now: Started) => (() => Promise<unknown>) | null
 }
 const setting = shallowRef<Setting | null>(null)
 const setButton = useTemplateRef('setButton')
 function set(): void {
   const [level, table, was, unreadable] = [props.level, props.table.table, seen(), contract.value.unreadable]
+  const [typed, kept] = [typedOf(level, table), keepTyped(level, table, was.id)]
   setting.value = {
     title: `Contract of ${bare(table)}`,
     sent: { table: bare(table), replaces: was.id },
     filled: was.text ? { rules: was.text } : {},
-    then: () => { if (!left) emit('changed') },
+    since: !!typed && typed.was !== was.id,
+    keeps: kept,
+    then: (ended) => {
+      if (ended && !ended.errors?.length) kept.drop()
+      if (!left) emit('changed')
+    },
     said: ({ rules: count, cleared }) => (cleared ? saysCleared(table) : `Set the contract of ${visible(table)}: ${many(Number(count), 'rule')} (dataset.contract).`),
     undo: ({ report }) => {
       const replaces = report?.cleared ? '' : String(report?.id)
@@ -78,7 +88,15 @@ const clear = () => alone(async () => {
   }
   emit('changed')
 })
+/** One that can't be read is asked about first: it has no text for an Undo to bring back. */
+const asking = ref(false)
+const press = () => { if (contract.value.unreadable) asking.value = true; else void clear() }
+function yes(): void {
+  asking.value = false
+  void clear()
+}
 followLost(has, () => setButton.value) // another of the two is there now
+const typedNow = computed(() => !setting.value && !!typedOf(props.level, props.table.table))
 const why = computed(() => props.fixed ?? making.value)
 
 // -- the check of it ---------------------------------------------------------------------------
@@ -127,9 +145,13 @@ const said = computed(() => {
       <p class="muted small">{{ said }}</p>
       <div class="row">
         <KeyButton ref="setButton" keys="Alt+R" :unavailable="why" @press="set">Set other rules…</KeyButton>
-        <KeyButton keys="Alt+X" look="danger" :unavailable="why" @press="clear">Clear it</KeyButton>
+        <KeyButton keys="Alt+X" look="danger" :unavailable="why" @press="press">Clear it</KeyButton>
         <KeyButton ref="checkButton" keys="Alt+K" :unavailable="cannotCheck" @press="start">{{ now?.ended ? 'Check again' : 'Check now' }}</KeyButton>
       </div>
+      <p v-if="typedNow" class="small">The rules you typed are kept: “Set other rules” has them.</p>
+      <ConfirmBox v-if="asking && contract.unreadable" danger :title="`Clear the contract of ${visible(table.table)}?`" keep="Keep it" act="Yes, clear it" @keep="asking = false" @act="yes">
+        <span>What is kept of its rules can’t be read, so no Undo brings them back. Every write goes through then, with no rule.</span>
+      </ConfirmBox>
       <ErrorBox v-if="refused" :issue="refused" />
       <JobCard :level="level" :job="job" :does="`checks version ${table.version}`" :finds="['RULE_FAILED', 'RULE_WARNING']" />
       <p v-if="contract.unreadable" class="problem">What is kept of its rules can’t be read, so every write to the table is refused. Set the rules again, or clear them.</p>
@@ -164,11 +186,14 @@ const said = computed(() => {
         <span>A contract is a list of rules, such as “order_id is never null”. Once set, a write that breaks an error rule is refused, and the table stays as it was.</span>
         <KeyButton ref="setButton" keys="Alt+R" look="main" :unavailable="why" @press="set">Set a contract…</KeyButton>
       </EmptyState>
+      <p v-if="typedNow" class="small">The rules you typed are kept: “Set a contract” has them.</p>
       <ErrorBox v-if="refused" :issue="refused" />
     </template>
     <CallBox
       v-if="setting" :level="level" operation="dataset.contract" :title="setting.title" :undone="!contract.unreadable" :sent="setting.sent" :filled="setting.filled"
-      :shown="['rules', 'rules_scope', 'rules_file']" stays :then="setting.then" :said="setting.said" :undo="setting.undo" @done="setting = null"
-    />
+      :shown="['rules', 'rules_scope', 'rules_file']" stays :keeps="setting.keeps" :then="setting.then" :said="setting.said" :undo="setting.undo" @done="setting = null"
+    >
+      <p v-if="setting.since" class="small" role="alert"><b>The contract was changed since you typed these.</b> Run puts them in the place of what is there now; “Start over” shows that.</p>
+    </CallBox>
   </div>
 </template>
