@@ -2,7 +2,7 @@
 import { Text } from '@codemirror/state'
 import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { EditorView, keymap } from '@codemirror/view'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type Editor, openEditor } from '../src/editor/editor'
 import { sectionAt } from '../src/editor/sections'
 
@@ -40,6 +40,34 @@ it('changes no letter of a text that is read-only, whatever key is pressed', () 
     }
   }
 }, 20_000) // each of 100 keys has an editor of its own
+
+describe('what is typed over several lines', () => {
+  const lines = (n: number) => Array.from({ length: n }, (_, at) => `line ${at} of it`)
+  afterEach(() => { vi.restoreAllMocks() })
+  // Of a long text only a part is drawn, with a gap below. CodeMirror 6.44.4 went round for ever
+  // at that gap (for about 5 seconds, until a list could hold no more), and the letter was lost.
+  it.each([[20, 1], [20, 3], [400, 1], [400, 3], [400, 8]])('is taken: of %i lines, %i more than one', async (all, more) => {
+    const view = opened(lines(all).join('\n'))
+    const drawn = [...view.contentDOM.querySelectorAll('.cm-line')]
+    expect([drawn.length < all, view.contentDOM.querySelector('.cm-gap') !== null]).toEqual([all > 100, all > 100])
+    const next = Object.getOwnPropertyDescriptor(Node.prototype, 'nextSibling')?.get as () => ChildNode | null
+    let asked = 0
+    vi.spyOn(Node.prototype, 'nextSibling', 'get').mockImplementation(function (this: Node) {
+      if ((asked += 1) > 100_000) throw new Error('the editor goes round for ever as it reads the page')
+      return next.call(this)
+    })
+    // as Edge does it: in the page, where the editor finds it, with what is taken put for a moment
+    // behind all the rest
+    const first = drawn[5]?.firstChild as CharacterData
+    first.data = `linx ${5 + more} of it`
+    for (const gone of drawn.slice(6, 6 + more)) gone.remove()
+    view.contentDOM.appendChild(document.createElement('div')).remove()
+    await vi.waitFor(() => { expect(typed).toBe(1) })
+    const want = lines(all)
+    want.splice(5, more + 1, `linx ${5 + more} of it`)
+    expect(editor?.text()).toBe(want.join('\n'))
+  })
+})
 
 describe('the [[links]] of a text', () => {
   const marks = (view: EditorView) => [...view.contentDOM.querySelectorAll('.cm-mention')].map((one) => one.textContent)
