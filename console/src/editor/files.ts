@@ -23,17 +23,21 @@ export function files(takes: Takes): Extension {
     ranges.add(spot)
     return {
       put(text) {
+        const later = [...ranges].slice([...ranges].indexOf(spot) + 1)
         ranges.delete(spot)
         const { state } = view
         if (closed || state.readOnly) return null
         // what was typed there since is after it
         const from = Math.min(spot.from, spot.to)
+        const behind = later.filter((other) => other.to === from && other.from >= from)
         const { empty, head } = state.selection.main
         const here = empty && head === from
         view.dispatch({
           changes: { from, insert: text }, userEvent: 'input.paste', annotations: isolateHistory.of('full'),
           ...(here && { selection: { anchor: from + text.length }, scrollIntoView: true }),
         })
+        // what came to the same place after it is shown after it
+        for (const other of behind) other.to = from + text.length
         const held = { from, to: from + text.length }
         ranges.add(held)
         return () => {

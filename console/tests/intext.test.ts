@@ -284,6 +284,25 @@ describe('a file that comes into a text', () => {
     expect(notice.value).toMatchObject({ text: 'Stopped: nothing was added, and the text is as it was.' })
     expect(page.all('.adding-line')).toEqual([])
   })
+  it('pasted right after another is shown after it, and both before what is typed meanwhile', async () => {
+    const answers: (() => void)[] = []
+    const page = await show(served('One two.', {
+      [`POST ${LEVEL}/library/send`]: ({ body }: Asked) => new Promise((done) => {
+        const { name } = body as { name: string }
+        answers.push(() => done({ ...said.added, id: name, title: name, added: true, embed: `![[${name}]]` }))
+      }),
+    }))
+    cursor(page, 4)
+    for (const name of ['a.png', 'b.png', 'c.png']) await give(page, 'paste', [file(name)])
+    view(page).dispatch({ changes: { from: 4, insert: 'and ' }, selection: { anchor: 8 } })
+    for (const nth of [0, 1, 2]) {
+      answers[nth]?.()
+      await settled()
+    }
+    expect(textIn(page)).toBe('One ![[a.png]]![[b.png]]![[c.png]]and two.')
+    await undoNow()
+    expect(textIn(page)).toBe('One ![[a.png]]![[b.png]]and two.')
+  })
   it('stops when the page is left; what was added by then is said, and can be taken back', async () => {
     const answers: (() => void)[] = []
     const page = await show(served('x', {
