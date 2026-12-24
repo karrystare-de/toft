@@ -1,6 +1,7 @@
 // What the console says of library files (src/toft/console/screens/library.py).
 import type { Issue } from '../../api'
 import { near, shortDay } from '../../days'
+import { visible } from '../../text'
 import { midnight, wholeMoment } from '../../time'
 
 /** How a file is shown: by what is in it, whatever its name says. */
@@ -87,12 +88,20 @@ export interface Shown {
   id: string
   title: string
   is: string
+  /** The file's own name. */
+  name: string | null
   kind: string | null
   type: string | null
   size: string | null
   status: string
   restore_by: string | null
   missing: boolean
+}
+
+/** What stands in a text where a file is not there to show; '' for one that is. */
+export function inPlaceOf({ title, status, restore_by, missing }: Pick<Shown, 'title' | 'status' | 'restore_by' | 'missing'>): string {
+  if (status === 'trashed') return `${briefly(visible(title))} is in the trash until ${goneOn(restore_by)}.`
+  return missing ? `The file of ${briefly(visible(title))} is missing.` : ''
 }
 
 /** A title without the level it is of: a tenant's page says that beside it. */

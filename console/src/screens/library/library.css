@@ -6,13 +6,13 @@
 .lost { padding: 8px 14px; border: 1px solid #f3c9c5; border-radius: 8px; background: #fdecec; }
 .lost b { color: var(--bad); }
 .to-add progress { width: 100%; height: 8px; accent-color: var(--accent); }
-.library-files { min-width: 620px; table-layout: fixed; }
+.library-files { min-width: 500px; table-layout: fixed; }
 .library-files :is(th, td) { vertical-align: top; }
-.library-files .col-title { width: 45%; }
-.library-files .col-size { width: 13%; }
+.library-files .col-title { width: 42%; }
+.library-files .col-size { width: 15%; }
 .library-files .col-used { width: 25%; }
-.library-files .col-added { width: 17%; }
-.library-files :is(.col-size, .size) { padding-right: 20px; text-align: right; }
+.library-files .col-added { width: 18%; }
+.library-files :is(.col-size, .size) { text-align: right; }
 .library-files .is-new td { background: #f3f7ff; }
 .library-files td > .button { margin-top: 4px; }
 .library-files td .button.bare { color: var(--muted); white-space: normal; overflow-wrap: anywhere; text-align: left; }
@@ -74,6 +74,7 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
 .use { display: flex; flex-direction: column; gap: 3px; }
 .use > p { padding-left: 14px; color: #4a4c52; overflow-wrap: anywhere; }
 .uses mark { padding: 0 2px; background: #e3e9fb; color: var(--accent-dark); }
+.source-head > .muted { margin-right: auto; }
 .file-facts { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 6px 10px; margin: 0; }
 .file-facts dt { color: var(--muted); }
 .file-facts dd { margin: 0; overflow-wrap: anywhere; }

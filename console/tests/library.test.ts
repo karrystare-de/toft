@@ -586,7 +586,7 @@ describe('the page of a file', () => {
   it('shows a PDF at an address of its own, in the browser’s viewer', async () => {
     const page = await view(PDF)
     const [frame] = page.all<HTMLIFrameElement>('iframe')
-    expect(frame?.getAttribute('src')).toBe(`/pdf/acme/${PDF.id}`)
+    expect(frame?.getAttribute('src')).toBe(`/pdf/acme/${PDF.id}#view=FitH`)
     expect(frame?.hasAttribute('sandbox')).toBe(false) // it would switch the viewer off
     expect(page.text).toContain('A link in a PDF leaves the console, and the browser asks first.')
     await page.press('Alt+P')

@@ -22,8 +22,10 @@ type Said = dict[str, Any]
 
 
 class LibraryLook(LibraryRead):
-    """Look at a file outside toft that is to be added: its name and its size, and what it is known
-    by when the library has one of that size."""
+    """Look at a file outside toft that is to be added: its name, its size, and what is in it.
+
+    What is in it (its SHA-256) only when the library has a file of that size: it may be the
+    same."""
 
     name = "docs.library_look"
     params_cls = LibraryLookParams

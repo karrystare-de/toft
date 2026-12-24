@@ -25,15 +25,15 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.doctor` | main | S0 | List what is out of step in the level's documents, each with its fix; --repair fixes it. |
 | `docs.draft` | main | S1 | Autosave a document's text as its one draft; docs save keeps it as a version. |
 | `docs.edit` | main | S1 | Open a document in your own editor ($VISUAL, else $EDITOR); what you save is a version. |
-| `docs.gc` | main | S1 | Delete for good what has been in the trash for more than 30 days: documents, and files of |
+| `docs.gc` | main | S1 | Delete for good the documents and library files in the trash for more than 30 days. |
 | `docs.kinds` | main | S0 | List the kinds of document: what each is for, its template, and the fields it has. |
 | `docs.library_add` | main | S1 | Add a file to the library: a PDF, slides, a picture, any file you collect. |
 | `docs.library_delete` | main | S1 | Move a library file to the trash; docs library-restore brings it back within 30 days. |
-| `docs.library_list` | main | S0 | List the files of the library, the last changed first: this level's and, from a tenant, |
-| `docs.library_look` | main | S0 | Look at a file outside toft that is to be added: its name and its size, and what it is known |
+| `docs.library_list` | main | S0 | List the library's files, the last changed first: the tenant's and, from it, personal's. |
+| `docs.library_look` | main | S0 | Look at a file outside toft that is to be added: its name, its size, and what is in it. |
 | `docs.library_open` | main | S0 | Give a library file's own file, to read, with what its first bytes say it is. |
 | `docs.library_plan` | main | S0 | Say what adding these files would do, one by one, and add none. |
-| `docs.library_put` | main | S1 | Add a file that a program has or a page sends to the library, under the name it is given: a |
+| `docs.library_put` | main | S1 | Add a file to the library that a program has or a page sends, under the name it gives. |
 | `docs.library_put_back` | main | S1 | Give a library file its missing file again, from a copy you have of it. |
 | `docs.library_rename` | main | S1 | Give a library file another title, and write it in the documents that show or name it. |
 | `docs.library_restore` | main | S1 | Bring a library file back from the trash, within 30 days. |

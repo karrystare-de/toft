@@ -697,8 +697,10 @@ class LibraryPutBack(Adding):
 
 
 class LibraryPut(Adding):
-    """Add a file that a program has or a page sends to the library, under the name it is given: a
-    pasted picture, one dropped on a page. Or give a library file its missing file again."""
+    """Add a file to the library that a program has or a page sends, under the name it gives.
+
+    A pasted picture, say, or one dropped on a page. Or give a library file its missing file
+    again."""
 
     name = "docs.library_put"
     params_cls = LibraryPutParams

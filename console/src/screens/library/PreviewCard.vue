@@ -49,7 +49,7 @@ const words = computed(() => (broken.value
       <template v-if="kind === 'pdf' && viewer">
         <span>In the browser’s own viewer</span>
         <KeyButton keys="Alt+P" small @press="pdf?.focus()">Go into it</KeyButton>
-        <span class="muted" role="status">{{ inside ? 'The keys are the viewer’s now: click outside it, or press F6, to have the page’s again.' : '' }}</span>
+        <span class="muted" role="status">{{ inside ? 'The keys are the viewer’s now. Tab goes through its buttons and back to the page; a click outside it does so at once.' : '' }}</span>
       </template>
       <template v-else-if="kind === 'image'">
         <span v-if="size">{{ size }}</span>
@@ -60,7 +60,7 @@ const words = computed(() => (broken.value
       <KeyButton keys="Alt+W" small @press="wide = !wide">{{ wide ? 'Beside its details' : 'Wider' }}</KeyButton>
     </div>
     <template v-if="kind === 'pdf' && viewer">
-      <PdfView ref="pdf" :address="frameAt" :name="`${visible(file.name)}, in the browser’s viewer`" />
+      <PdfView ref="pdf" :address="`${frameAt}#view=FitH`" :name="`${visible(file.name)}, in the browser’s viewer`" />
       <p class="muted small preview-note">A link in a PDF leaves the console, and the browser asks first. Ctrl+click opens it in a tab of its own.</p>
     </template>
     <div v-else-if="kind === 'pdf'" class="no-preview">

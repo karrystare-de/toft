@@ -32,7 +32,7 @@ import MendForm from './MendForm.vue'
 import MissingCard from './MissingCard.vue'
 import PreviewCard from './PreviewCard.vue'
 import RenameFile from './RenameFile.vue'
-import { bareOf, briefly, counted, goneOn, type LibraryFile } from './shapes'
+import { bareOf, counted, goneOn, inPlaceOf, type LibraryFile } from './shapes'
 import TypeSign from './TypeSign.vue'
 import UsesCard from './UsesCard.vue'
 
@@ -205,8 +205,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
             <span>{{ shows === 1 ? 'The document that shows it has this in its place:' : `The ${counted(shows, 'document')} that show it have this in its place:` }}</span>
             <div class="in-place">
               <TypeSign :name="file.name" :kind="file.kind" />
-              <span v-if="trashed">{{ visible(briefly(file.title)) }} is in the trash until {{ goneOn(file.restore_by) }}. <span class="as-link">Open it</span></span>
-              <span v-else>The file of {{ visible(briefly(file.title)) }} is missing. <span class="as-link">Open it</span></span>
+              <span>{{ inPlaceOf(file) }} <span class="as-link">Open it</span></span>
             </div>
           </section>
           <UsesCard :level="level" :file="file" :links="artifact?.links ?? []" />

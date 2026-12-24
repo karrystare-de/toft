@@ -158,8 +158,7 @@ class Unarchive(DocsChange):
 
 
 class Gc(DocsChange):
-    """Delete for good what has been in the trash for more than 30 days: documents, and files of
-    the library."""
+    """Delete for good the documents and library files in the trash for more than 30 days."""
 
     name = "docs.gc"
     params_cls = GcParams

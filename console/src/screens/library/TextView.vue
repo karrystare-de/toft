@@ -18,6 +18,7 @@ onBeforeUnmount(() => { leaving.abort() })
 const lines = computed(() => found.value?.lines.slice(0, limit.value) ?? [])
 function say(): void {
   const { lines: all = [], whole } = found.value ?? {}
+  if (whole && all.length === 1) return emit('said', 'One line')
   emit('said', all.length ? `Lines 1 to ${lines.value.length.toLocaleString('en-US')}${whole ? ` of ${all.length.toLocaleString('en-US')}` : ''}` : 'It is empty')
 }
 void get<Lines>(inLevel(props.level, 'library', props.id, 'text'), {}, leaving.signal)

@@ -21,8 +21,8 @@ def test_a_link_shows_the_library_file_it_names(s):
     paper = put(s, "paper.pdf", PDF)["id"]
     said = shown(s, doc, "![[photo.png]]", "![[Paper.pdf|the paper]]", "![[nothing.png]]")
     assert said["![[photo.png]]"] == {
-        "id": photo, "title": "photo.png", "is": "library_file", "kind": "image",
-        "type": "PNG image", "size": f"{len(PNG)} B", "status": "active", "restore_by": None,
+        "id": photo, "title": "photo.png", "is": "library_file", "name": "photo.png",
+        "kind": "image", "type": "PNG image", "size": f"{len(PNG)} B", "status": "active", "restore_by": None,
         "missing": False,
     }  # fmt: skip
     assert (said["![[Paper.pdf|the paper]]"]["id"], said["![[nothing.png]]"]) == (paper, None)
@@ -44,8 +44,8 @@ def test_one_in_the_trash_says_until_when_and_a_missing_one_that_it_is(s):
 def test_what_is_no_library_file_is_named_and_not_shown(s):
     doc, other = new(s, "Plan"), new(s, "Notes")
     said = shown(s, doc, "![[Notes]]")["![[Notes]]"]
-    assert (said["id"], said["title"], said["is"], said["kind"]) == (
-        other, "Notes", "document", None,
+    assert (said["id"], said["title"], said["is"], said["name"], said["kind"]) == (
+        other, "Notes", "document", None, None,
     )  # fmt: skip
 
 

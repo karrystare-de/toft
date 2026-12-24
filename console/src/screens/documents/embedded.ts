@@ -9,7 +9,7 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { openIn } from '../artifacts/address'
 import { COLOURS, groupOf, signOf } from '../library/kinds'
-import { bareOf, briefly, goneOn, type Shown } from '../library/shapes'
+import { bareOf, briefly, inPlaceOf, type Shown } from '../library/shapes'
 
 const RESTED = 200 // ms without another change of the links in sight
 const EVERY = 15_000
@@ -55,20 +55,19 @@ const drawnAs = (level: string, link: string, shown: Shown | null, open: Open): 
   make: () => (shown ? showing(level, shown, open) : line(`No file of the library is called ${briefly(visible(link.slice(3, -2)))}.`)),
 })
 function showing(level: string, shown: Shown, open: Open): HTMLElement {
-  const { id, title, is, kind, type, size, status, restore_by: until, missing } = shown
+  const { id, title, is, kind, type, size, status } = shown
   const to = openIn(level, { id, type: is, name: title, status })
-  const page = (words: string) => link(to, open, '', words)
-  const name = briefly(visible(title))
-  if (is !== 'library_file') return line(`${name} is no file of the library, so nothing of it shows here. `, page('Open it'))
-  if (status === 'trashed') return line(`${name} is in the trash until ${goneOn(until)}: restore it, and it shows here again. `, page('Its page'))
-  if (missing) return line(`The file of ${name} is missing. `, page('Its page'))
-  const card = () => link(to, open, 'cm-shows-card', sign(bareOf(title), type, kind), part('b', visible(bareOf(title))), part('span', `${type} · ${size}`))
+  const page = link(to, open, '', 'Open it')
+  if (is !== 'library_file') return line(`${briefly(visible(title))} is no file of the library, so nothing of it shows here. `, page)
+  const out = inPlaceOf(shown)
+  if (out) return line(sign(shown), part('span', `${out} `, page))
+  const card = () => link(to, open, 'cm-shows-card', sign(shown), part('b', visible(bareOf(title))), part('span', `${type} · ${size}`))
   if (kind !== 'image') return card()
   const picture = Object.assign(document.createElement('img'), { alt: visible(bareOf(title)), src: inLevel(level, 'library', id, 'file') })
   const around = link(to, open, 'cm-shows-picture', picture)
   picture.addEventListener('error', () => {
     const other = card()
-    around.className = `${other.className} cm-shows`
+    around.className = other.className
     around.replaceChildren(...other.childNodes)
   })
   return around
@@ -96,10 +95,10 @@ function link(to: string, open: Open, look: string, ...inside: (Node | string)[]
   })
   return element
 }
-/** The sign of a file's type: its title rarely has the ending, so its type says it then. */
-function sign(title: string, type: string | null, kind: string | null): HTMLElement {
-  const [ground, ink] = COLOURS[groupOf(title, kind)]
-  const element = part('span', signOf(title))
+/** The sign of a file's type, as in the library (`TypeSign.vue`). */
+function sign({ name, type, kind }: Shown): HTMLElement {
+  const [ground, ink] = COLOURS[groupOf(name, kind)]
+  const element = part('span', signOf(name))
   element.className = 'cm-shows-sign'
   element.title = visible(type ?? '')
   Object.assign(element.style, { backgroundColor: ground, color: ink })

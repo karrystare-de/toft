@@ -65,7 +65,7 @@ async function give(page: ShownPage, what: 'paste' | 'drop', files: File[], fold
 }
 const cursor = (page: ShownPage, at: number) => view(page).dispatch({ selection: { anchor: at } })
 const textIn = (page: ShownPage) => view(page).state.doc.toString()
-const shownIn = (page: ShownPage) => [...root(page).querySelectorAll<HTMLElement>('.cm-shows')]
+const shownIn = (page: ShownPage) => [...root(page).querySelectorAll<HTMLElement>('.cm-shows > *')]
 const bodies = (page: ShownPage, path: string) => page.of(path, 'POST').map(({ body }) => body)
 
 beforeEach(() => { made = 0 })
@@ -98,13 +98,13 @@ describe('what a text shows', () => {
   })
   it('says what is not there: in the trash, missing, or nothing of that name', async () => {
     const text = '![[old.csv]]\n![[grants request]]\n![[Nobody]]\n![[A decision]]'
-    const decision: Shown = { id: 'DOC', title: 'A decision', is: 'document', kind: null, type: null, size: null, status: 'active', restore_by: null, missing: false }
+    const decision: Shown = { id: 'DOC', title: 'A decision', is: 'document', name: null, kind: null, type: null, size: null, status: 'active', restore_by: null, missing: false }
     const page = await show(served(text, {
       [`POST ${LEVEL}/documents/${ID}/shown`]: { shown: { ...SHOWN, '![[A decision]]': decision } },
     }))
     expect(shownIn(page).map((one) => one.textContent)).toEqual([
-      expect.stringMatching(/^“old.csv” is in the trash until \w+ \d+ Jan( \d+)?: restore it, and it shows here again\. Its page$/),
-      'The file of “Grants request” is missing. Its page',
+      expect.stringMatching(/^CSV“old.csv” is in the trash until \w+ \d+ Jan( \d+)?\. Open it$/),
+      'PDFThe file of “Grants request” is missing. Open it',
       'No file of the library is called “Nobody”.',
       '“A decision” is no file of the library, so nothing of it shows here. Open it',
     ])

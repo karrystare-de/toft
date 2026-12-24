@@ -27,8 +27,10 @@ class Widget extends WidgetType {
   }
   override eq({ drawn }: Widget): boolean { return drawn.same === this.drawn.same }
   override toDOM(view: EditorView): HTMLElement {
-    const element = this.drawn.make()
-    element.classList.add('cm-shows')
+    // the space around it is in it: the editor doesn't see a margin, and its line numbers would be off
+    const element = document.createElement('span')
+    element.className = 'cm-shows'
+    element.append(this.drawn.make())
     // a picture has its height once it is there
     for (const what of ['load', 'error']) element.addEventListener(what, () => view.requestMeasure(), true)
     return element

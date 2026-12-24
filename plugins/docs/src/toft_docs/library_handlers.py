@@ -56,8 +56,7 @@ type Line = dict[str, Any]
 
 
 class LibraryList(LibraryRead):
-    """List the files of the library, the last changed first: this level's and, from a tenant,
-    personal's."""
+    """List the library's files, the last changed first: the tenant's and, from it, personal's."""
 
     name = "docs.library_list"
     params_cls = LibraryListParams

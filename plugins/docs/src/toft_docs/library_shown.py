@@ -58,8 +58,8 @@ class LibraryShown(LibraryRead):
         if named is None:
             return None
         said = {
-            "id": named["id"], "title": named["name"], "is": named["type"], "kind": None,
-            "type": None, "size": None, "status": named["status"], "restore_by": None,
+            "id": named["id"], "title": named["name"], "is": named["type"], "name": None,
+            "kind": None, "type": None, "size": None, "status": named["status"], "restore_by": None,
             "missing": False,
         }  # fmt: skip
         if named["type"] != LIBRARY_FILE:
@@ -71,6 +71,7 @@ class LibraryShown(LibraryRead):
         if row.trashed_at is not None:
             said |= {"status": "trashed", "restore_by": stamp(restore_by(row.trashed_at))}
         return said | {
+            "name": row.name,
             "kind": row.type.kind,
             "type": row.type.words(row.name),
             "size": human_size(row.bytes),

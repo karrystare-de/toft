@@ -68,13 +68,14 @@ const tags = useTags(() => filters.value.tags, () => tagsUsed(files.value, filte
 
 const inUse = computed(() => files.value.filter((line) => line.status === 'active'))
 const own = computed(() => inUse.value.filter((line) => (line.level === 'personal') !== inTenant.value))
+const theirs = computed(() => inUse.value.length - own.value.length)
 const scope = computed(() => {
   if (!found.value) return `The files of ${name.value}.`
   const mine = own.value.length
     ? `${counted(own.value.length, 'file')} in ${name.value}, ${humanSize(own.value.reduce((sum, { bytes }) => sum + (bytes ?? 0), 0))}`
     : `No files in ${name.value} yet`
   if (!inTenant.value) return `${mine}.${own.value.length ? ' Every tenant can show them, and none can change them.' : ''}`
-  return `${mine}, and ${inUse.value.length - own.value.length} of Personal’s, read-only here.`
+  return `${mine}${theirs.value ? `, and ${theirs.value} of Personal’s, read-only here` : ''}.`
 })
 const lost = computed(() => own.value.filter((line) => line.missing))
 /** Nothing of the level's own, and nothing is looked for: say how it begins. */
@@ -205,7 +206,7 @@ async function begun(): Promise<void> {
         </div>
         <p v-if="found.more" class="small waits">There are more files than one page takes: the list has the {{ files.length.toLocaleString('en-US') }} that changed last. <TypedCommand :command="`--tenant ${level} docs library-list --title PART`" /> finds the others.</p>
         <p class="muted small">
-          <template v-if="inTenant">Personal’s files are read-only inside a tenant; a document here shows one with <code>![[personal:its title]]</code>.</template>
+          <template v-if="inTenant && theirs">Personal’s files are read-only inside a tenant; a document here shows one with <code>![[personal:its title]]</code>.</template>
           <template v-else>A document shows a file with <code>![[its title]]</code>. The file is kept once, however many show it.</template>
         </p>
       </div>
