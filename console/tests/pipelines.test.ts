@@ -334,6 +334,15 @@ describe('the page of a pipeline', () => {
     const page = await open(addressOf('by_regio'), { [pathOf('by_regio')]: refused(404, 'PIPELINE_NOT_FOUND', said.gone.error.message, said.gone.error.hint ?? ''), [pathOf('by_regio', 'runs')]: refused(404, 'PIPELINE_NOT_FOUND', 'x', 'y') })
     expect(page.text).toContain('This pipeline is not here any more')
     expect(page.text).toContain('Did you mean `by_region`?')
+    expect(page.text).not.toContain('PIPELINE_NOT_FOUND') // said once, in words
+    close()
+    // it goes while its page is open: the runs are asked for more often, so they hear of it first
+    const goes = await show(REGIONS)
+    const gone = refused(404, 'PIPELINE_NOT_FOUND', said.gone.error.message, said.gone.error.hint ?? '')
+    Object.assign(goes.answers, { [pathOf('by_region')]: gone, [pathOf('by_region', 'runs')]: gone.clone() })
+    await later(11_000)
+    expect(goes.text).toContain('This pipeline is not here any more')
+    expect(goes.text).not.toContain('PIPELINE_NOT_FOUND')
     close()
     const { code, message, hint } = said.no_rev.error
     const no = await show(REGIONS, { [pathOf('by_region')]: ({ query }: Asked) => (query.rev === '9' ? refused(404, code, message, hint ?? '') : REGIONS) }, '?rev=9')
@@ -866,6 +875,18 @@ describe('running it', () => {
     await page.press('Alt+R')
     await page.press('Alt+E') // the form's, not the log's behind it
     expect(page.all<HTMLInputElement>('dialog input')[0]?.value).toBe('')
+  })
+  it('gives the focus back to what had it, or to the button whose key opened the form', async () => {
+    const page = await show(REGIONS)
+    ;(document.activeElement as HTMLElement).blur()
+    await page.press('Alt+R')
+    expect(document.activeElement?.closest('dialog')).toBeTruthy()
+    await page.press('Escape')
+    expect(document.activeElement).toBe(page.button('RunAltR'))
+    page.link('Runs 3').focus()
+    await page.press('Alt+I')
+    await page.press('Escape')
+    expect(document.activeElement).toBe(page.link('Runs 3'))
   })
   it('to see the rows that broke a rule reads as many rows as the run did, and says that it may miss them', async () => {
     const id = idOf('nightly', 1)

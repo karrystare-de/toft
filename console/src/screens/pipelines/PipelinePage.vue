@@ -3,7 +3,7 @@
 // forms that run it. Looking records no run. Personal's is read-only in a tenant.
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { get, inLevel } from '../../api'
+import { failureOf, get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -56,12 +56,20 @@ const listed = shallowRef<Runs | null>(null)
 useKept('runs', listed)
 /** The call of this page that had ended as the list was asked last: the list has all of its run. */
 const listedSince = ref('')
-const { failure: noRuns, now: askRuns } = usePoll<{ answer: Runs; since: string }>({
+const { failure: noRuns, now: askRuns } = usePoll<{ answer: Runs; since: string } | null>({
   ask: async (signal) => {
     const since = mine.value?.answer?.ended ? mine.value.started : ''
-    return { answer: await get<Runs>(at('runs'), { limit: limit.value }, signal), since }
+    try {
+      return { answer: await get<Runs>(at('runs'), { limit: limit.value }, signal), since }
+    } catch (error) {
+      if (failureOf(error).code !== 'PIPELINE_NOT_FOUND') throw error
+      if (!gone.value) void askPage() // the page says so itself, once
+      return null
+    }
   },
-  got: ({ answer, since }) => {
+  got: (said) => {
+    if (!said) return
+    const { answer, since } = said
     listed.value = answer
     listedSince.value = since
     // one that an address names may be from long ago
@@ -123,7 +131,7 @@ const wanted = computed(() => {
   const rev = filters.value.rev || String(run.value?.rev ?? revInHistory.value ?? '')
   return rev === String(page.value?.latest) ? '' : rev
 })
-const { failure } = usePoll<Pipeline>({
+const { failure, now: askPage } = usePoll<Pipeline>({
   ask: (signal) => get(at(), { rev: wanted.value }, signal),
   got: (said) => { page.value = said },
   every: () => 15_000,
