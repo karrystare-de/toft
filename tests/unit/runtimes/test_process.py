@@ -16,6 +16,7 @@ from .executor_helpers import FakeProcess
 def test_ctrl_c_at_any_step_of_a_wait_for_the_worker_stays_one_and_leaves_no_thread():
     """Also in Python's own `threading`, where a lock left taken holds up the helper thread for
     good, and where Ctrl-C can come out as a RuntimeError."""
+    places: list[str] = []
     for step in itertools.count():
         process, steps = FakeProcess("until-killed"), itertools.count()
         worker = Worker(process, "default")
@@ -25,4 +26,5 @@ def test_ctrl_c_at_any_step_of_a_wait_for_the_worker_stays_one_and_leaves_no_thr
         assert got.stopped == bool(got.pressed) and process.gone, got.pressed
         if not got.pressed:
             break
-    assert step > 20
+        places += got.pressed
+    assert any(place.startswith("threading.py:") for place in places)

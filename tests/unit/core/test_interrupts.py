@@ -414,11 +414,17 @@ def in_a_thread(work: Callable[[], object]) -> bool:
     return not thread.is_alive()
 
 
+def in_threading(places: list[str]) -> bool:
+    """Whether a press came in Python's own `threading`, else the test proves nothing."""
+    return any(place.startswith("threading.py:") for place in places)
+
+
 @pytest.mark.parametrize("again", [False, True])
 @pytest.mark.parametrize("does", ["wait", "set"])
 def test_a_press_at_any_step_of_an_event_leaves_no_lock_of_it_taken(does, again):
     """Also in Python's own `threading`: a lock left taken there holds up whoever sets the event
     or waits for it next, for good."""
+    places: list[str] = []
     for step in itertools.count():
         event, steps = UnbrokenEvent(), itertools.count()
 
@@ -432,12 +438,14 @@ def test_a_press_at_any_step_of_an_event_leaves_no_lock_of_it_taken(does, again)
             break
         assert got.stopped, got.pressed
         assert in_a_thread(event.set) and in_a_thread(lambda e=event: e.wait(5)), got.pressed
-    assert step > 10
+        places += got.pressed
+    assert in_threading(places)
 
 
 def test_a_press_at_any_step_of_a_threads_start_lets_it_run():
     """`Thread.start` waits for an event of its own. A thread that never began can't be waited
     for either: `join` raises a RuntimeError."""
+    places: list[str] = []
     for step in itertools.count():
         steps, ran = itertools.count(), []
         thread = threading.Thread(target=ran.append, args=(1,), daemon=True)
@@ -449,4 +457,5 @@ def test_a_press_at_any_step_of_a_threads_start_lets_it_run():
         if thread.ident is not None:  # else the press came before it was started
             thread.join(10)
             assert ran and not thread.is_alive(), got.pressed
-    assert step > 10
+        places += got.pressed
+    assert in_threading(places)

@@ -588,7 +588,7 @@ for step in itertools.count():
     if not got.pressed:
         break
     places.add(got.pressed[0])
-print(len(places), flush=True)
+print(sum(place.startswith("threading.py:") for place in places), flush=True)
 """
 
 
@@ -604,7 +604,7 @@ def test_ctrl_c_at_any_step_of_the_wait_for_a_query_stops_it(presses):
         timeout=120,
     )
     assert done.returncode == 0, done.stderr
-    assert int(done.stdout) > 10
+    assert int(done.stdout) > 5  # so many places in `threading` were pressed at
 
 
 class Answers(FakeCursor):
