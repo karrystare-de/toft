@@ -637,7 +637,7 @@ def test_ctrl_c_at_any_step_of_telling_the_idle_watch_leaves_nothing_of_the_curs
                 frame = frame.f_back
             return frame is not None and frame.f_locals["self"] is ended and next(steps) == step
 
-        lets_go = threading.Timer(10, ended._cond.release)
+        lets_go = threading.Timer(WAIT_S, ended._cond.release)
         lets_go.start()
         with ctrl_c_at(at, threading) as got:
             closed = d.close_cursor(cursor)

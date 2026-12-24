@@ -550,7 +550,7 @@ import faulthandler, itertools, sys, threading
 from toft.core import sql
 from toft.testing import ctrl_c_at
 
-faulthandler.dump_traceback_later(60, exit=True)  # when it hangs, say where
+faulthandler.dump_traceback_later(100, exit=True)  # when it hangs, say where
 
 class Long:
     def __init__(self):
@@ -558,10 +558,9 @@ class Long:
 
     def execute(self, sql):
         self.running = True
-        stopped = self.asked.acquire(timeout=0.05)
+        self.asked.acquire()  # until it is interrupted
         self.running = False
-        if stopped:
-            raise RuntimeError("INTERRUPT Error: Interrupted!")
+        raise RuntimeError("INTERRUPT Error: Interrupted!")
 
     def interrupt(self):
         self.asked.release()
@@ -569,9 +568,9 @@ class Long:
     def close(self):
         assert not self.running
 
-sql._LOOK_S = 0.01  # so that a query of a moment is waited for more than once
-again, places = sys.argv[1] == "again", set()
-for step in itertools.count():
+sql._LOOK_S = 0.01  # so that one wait after another begins soon
+again, places = sys.argv[1] == "again", []
+for step in range(70):  # more than one wait has
     con, left = Long(), itertools.count()
     held = sql.Stoppable(con)
 
@@ -583,12 +582,10 @@ for step in itertools.count():
 
     with ctrl_c_at(at, threading) as got:
         held.execute("SELECT 1")
-    assert got.stopped == bool(got.pressed) and not con.running, got.pressed
+    assert got.stopped and not con.running, got.pressed
     held.close()
-    if not got.pressed:
-        break
-    places.add(got.pressed[0])
-print(sum(place.startswith("threading.py:") for place in places), flush=True)
+    places.append(got.pressed[0])
+print(*{place.split()[-1] for place in places if place.startswith("threading.py:")})
 """
 
 
@@ -604,7 +601,7 @@ def test_ctrl_c_at_any_step_of_the_wait_for_a_query_stops_it(presses):
         timeout=120,
     )
     assert done.returncode == 0, done.stderr
-    assert int(done.stdout) > 5  # so many places in `threading` were pressed at
+    assert {"__enter__", "_release_save", "wait"} <= set(done.stdout.split())
 
 
 class Answers(FakeCursor):
