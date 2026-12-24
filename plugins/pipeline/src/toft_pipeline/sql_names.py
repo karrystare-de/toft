@@ -36,6 +36,8 @@ _KEYWORDS = {
 # by a value (`rows :n preceding`, `at time zone :tz`, `[x for x in l if :all]`)
 _AFTER_A_VALUE = {"BETWEEN", "ESCAPE", "FIRST", "GROUPS", "IF", "NEXT", "RANGE", "ROWS", "ZONE"}
 
+_NOTHING = [""] * 4  # as many parts as are looked at before the `in` of a list
+
 
 def _tokens(sql: str) -> list[SqlToken]:
     try:
@@ -123,6 +125,27 @@ def _variables(sql: str) -> Iterator[_Colon]:
 def variables(sql: str) -> tuple[str, ...]:
     """The variables that `sql` names, each once, in the order it first does."""
     return tuple(dict.fromkeys(found.name for found in _variables(sql)))
+
+
+def loose_lists(sql: str, lists: Collection[str]) -> Iterator[str]:
+    """Those of `lists`, variables, that `sql` names anywhere but as all of what `in` or `not in`
+    matches against. In `in (:ids, 1)` and after `=` DuckDB would take one for a single value."""
+    if not lists or ":" not in sql:
+        return
+    tokens = _tokens(sql)
+    texts = [token.text if token.kind in ("word", "other") else "" for token in tokens]
+    texts = [*_NOTHING, *texts, *_NOTHING]  # so that each part has some before and after it
+    places = {token.start: n for n, token in enumerate(tokens, len(_NOTHING))}
+    for found in _variables(sql):
+        if found.name in lists:
+            before, after = places[found.start] - 1, places[found.start] + 2
+            while texts[before] == "(" and texts[after] == ")":
+                before, after = before - 1, after + 1
+            # [x for x in :ids] and [x for x, i in :ids] go through it
+            names = 4 if texts[before - 2] == "," else 2
+            each = texts[before - names] == "FOR"
+            if texts[before] != "IN" or each or texts[after] in ("[", ":", "."):
+                yield found.name
 
 
 def has_parameter(sql: str) -> bool:

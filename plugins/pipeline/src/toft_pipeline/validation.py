@@ -41,7 +41,7 @@ from toft_pipeline._common import (
 )
 from toft_pipeline.names import Names, expressions, own_sql, read_args
 from toft_pipeline.ops import BANNED_ARGS, OPS, OVERRIDES, Columns, Op, OpKind, names_given
-from toft_pipeline.sql_names import variables
+from toft_pipeline.sql_names import loose_lists, variables
 from toft_pipeline.values import OF_ONE_TYPE, list_column
 
 if TYPE_CHECKING:
@@ -389,6 +389,7 @@ class _StepValidator:
         for place, text in own_sql(self.op, self.step.args):
             try:
                 self._refuse_unknown(variables(text))
+                self._refuse_loose_list(text)
             except HandlerError as exc:
                 raise self._refused(f"{place}: {exc.message}", exc.hint) from None
 
@@ -407,6 +408,15 @@ class _StepValidator:
                     "it from rows with a `slice` step."
                 )
                 raise refused(f"`{name}` is no variable here", f"{near} {add}".lstrip())
+
+    def _refuse_loose_list(self, sql: str) -> None:
+        lists = {name for name, kind in self.kinds.items() if kind is VariableKind.LIST}
+        for name in loose_lists(sql, lists):
+            raise refused(
+                f"`:{name}` is a list, and stands where it is not all that `in` matches against",
+                f"Match against it alone: id in :{name}, or id not in :{name}. With a value more: "
+                f"id in :{name} or id = 1. For one value make a slice with scalar=True.",
+            )
 
     def _refuse_expression(self, text: str, columns: Columns) -> None:
         """Refuse `text` unless DuckDB SQL can be made from it. With `columns` not known yet,

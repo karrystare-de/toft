@@ -442,11 +442,35 @@ def test_a_value_given_to_a_query_is_never_sql(lakes):
     assert asked(lakes, query, table, r=odd[0], rs=odd[2:]) == {"id": [1, 3, 4]}
 
 
-def test_a_list_where_one_value_goes_is_one_value_or_an_error(lakes):
-    query = "select id from input where id = :few"
-    assert asked(lakes, query, few=[2]) == {"id": [2]}
-    steps = (("numbers", {"n": 3}), ("sql", {"query": query}))
-    refused(run(lakes, *steps, vars={"few": [1, 2]}), "SQL_ERROR")
+def test_a_list_is_matched_against_however_it_is_written(lakes):
+    """An empty one, so that anything but a test against all of it would be another answer."""
+    tests = {
+        "id in :few": False, "id not in :few": True, "id not in(:few)": True,
+        "id in ((:few))": False, "id in /* all */ ( :few ) or id = 1": True,
+        "not (id in :few)::int::boolean": True, "id in :few is null": False,
+        "(id in :few)": False, "substring('ab' for 1) not in :few": True,
+        "[1, id][1] not in :few and id in (1)": True,
+    }  # fmt: skip
+    queries = [f"select {test} as a from input where id = 1" for test in tests]
+    got = each_asked(lakes, queries, ORDERS, few=[])
+    assert got == [{"a": [found]} for found in tests.values()]
+
+
+@pytest.mark.parametrize(
+    "test",
+    [
+        "id not in (:few, 1)", "id in (1, :few)", "id in ((:few), 1)", "id in (:few + 1)",
+        "id = :few", "id > any(:few)", "id in [:few]", "id in array[:few]", "id in :few::int[]",
+        "id in :few[1]", "id in (:few union all select 1)", "exists(:few)", "list_sum(:few) > 1",
+        "id in (select v from :few)", "len([x for x in :few]) = 1", "len([x for x, i in :few]) = 1",
+    ],
+)  # fmt: skip
+def test_a_list_anywhere_else_is_refused_and_the_hint_says_how_to_write_it(test):
+    """`not in (:few, 1)` took it for one value: null when it is empty, and no row was kept."""
+    steps = (("lake", {"table": "sales.orders"}), ("sql", {"query": f"select {test} from input"}))
+    error = refusal(PipelineDocument.from_dict(chain(*steps, vars={"few": [1]})).validate)
+    assert error.code == "INVALID_PIPELINE" and "`:few` is a list" in error.message
+    assert "id in :few, or id not in :few" in error.hint and "id in :few or id = 1" in error.hint
 
 
 @pytest.mark.parametrize(

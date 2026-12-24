@@ -6579,6 +6579,10 @@ the args and an example.
   400,000 random texts of its keywords, of which it reads 36,000: no colon that DuckDB reads as its
   own was taken, but beside a bare `*` in a slice, which its binder refuses. DuckDB's own `$1` and
   `?` are refused.
+- **A list stands nowhere but as all of `in :ids` or `not in :ids`,** in brackets or not: anywhere
+  else is `INVALID_PIPELINE`, with how to write it. In a `sql` step DuckDB would take
+  `not in (:ids, 1)` and `= :ids` for one value: null when the list is empty, so no row was kept, and
+  an error with two.
 - **A step that reads a list puts its rows in order again:** DuckDB makes a join of `in` with a
   subquery, and gave even six rows in another order.
 - **No source names a variable.** One is refused as the pipeline is saved when it names `x`, a

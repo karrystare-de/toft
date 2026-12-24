@@ -578,6 +578,8 @@ skip     list    [3]          1
   so a new column of it goes on fitting its table. In a dry run
   that read only a part of the source, no row is a null and a `NO_VALUE_YET` warning. A list, a
   struct, or a time to the nanosecond is no such value (`VALUE_NOT_READ`): cast it first.
+- **A list is all that `in` matches against:** `id in :ids` or `id not in :ids`. With a value more it is
+  `id in :ids or id = 1`: `in (:ids, 1)`, `id = :ids` and `from :ids` are refused, in a `sql` step too.
 - **`in` compares values as they are:** a list of texts and a column of dates is `SQL_ERROR`, and the
   hint says to cast one of them. `==` converts the one value. Numbers are the same number or not,
   whatever their types: 1.2350 is not in a list with 1.24, also when that is a `DECIMAL(38,2)`, as
