@@ -329,6 +329,18 @@ def test_an_unknown_name_is_refused_with_the_close_one(s):
         assert "Did you mean `orders_daily`?" in error.hint and "customers" not in error.hint
 
 
+def test_an_unknown_name_says_how_to_list_the_level_it_was_looked_for_at(s, personal):
+    save(s)
+    lists = "List them: toft artifacts find --type pipeline"
+    for session, name, hint in (
+        (s, "zzz", lists),
+        (s, "personal:zzz", f"{lists} --name personal:"),
+        (personal, "zzz", lists),
+        (personal, "personal:zzz", lists),  # its own level: the command there needs no prefix
+    ):
+        assert refused(load(session, name), "PIPELINE_NOT_FOUND").hint == hint
+
+
 @pytest.mark.parametrize("rev", [0, -1, 4, 2**70])
 def test_an_unknown_revision_lists_those_there_are(s, rev):
     for n in (1, 2, 3):
@@ -380,6 +392,16 @@ def test_a_changed_sha256_is_corrupt_and_the_other_revisions_still_load(s):
     error = refused(load(s), "PIPELINE_CORRUPT")
     assert "1-2" in error.hint
     assert ok(load(s, rev=2))["rev"] == 2
+
+
+def test_a_changed_document_s_hint_ends_with_the_ways_out_there_are(s):
+    restore = "restore the level from a backup (toft backup restore NAME)."
+    save(s, expr="amount > 1")
+    edit("UPDATE revisions SET sha256 = 'x' WHERE rev = 1")
+    assert (refused(load(s), "PIPELINE_CORRUPT").hint or "").endswith(f"as a new one. Or {restore}")
+    save(s, expr="amount > 2")
+    hint = refused(load(s, rev=1), "PIPELINE_CORRUPT").hint or ""
+    assert hint.endswith(f"as a new one. Or load another by its number (2), or {restore}")
 
 
 @pytest.mark.parametrize("changed", ["document", "sha256", "document, then renamed"])

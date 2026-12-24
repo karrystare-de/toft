@@ -25,6 +25,7 @@ from typing import Any, Self
 from toft.core.ages import stamp
 from toft.core.catalog import Catalog
 from toft.core.level_copy import caught_running
+from toft.dispatch.named import RevNumbers, next_rev
 from toft_pipeline.document import PipelineDocument, digest
 
 DESCRIPTION_CHARS = 200  # of a description, in a listing; the document has all of it
@@ -146,6 +147,11 @@ class LastRun:
 
 _COLUMNS = ("pipeline_id", "rev", "sha256", "saved_at", "schema_version", "ops", "description")
 _REVISION = ", ".join(f"r.{name}" for name in _COLUMNS)
+_NUMBERS = (
+    RevNumbers("pipelines", "id", "latest"),
+    RevNumbers("revisions", "pipeline_id", "rev"),
+    RevNumbers("runs", "pipeline_id", "rev"),
+)
 
 
 class PipelineCatalog(Catalog):
@@ -169,7 +175,7 @@ class PipelineCatalog(Catalog):
         text = document.to_json()
         sha256 = digest(text.encode("utf-8"))
         held = self.holding(pipeline_id, sha256)
-        rev = held if held is not None else self.last(pipeline_id) + 1
+        rev = held if held is not None else self.next_rev(pipeline_id)
         now = stamp(datetime.now(UTC))
         self.execute(
             "INSERT INTO pipelines (id, latest, created_at) VALUES (?, ?, ?)"
@@ -202,18 +208,10 @@ class PipelineCatalog(Catalog):
         )
         return None if found is None else found["rev"]
 
-    def last(self, pipeline_id: str) -> int:
-        """The highest number a revision of the pipeline has had, as far as its latest, its
-        revisions and its runs tell; 0 when it never had one. The next is one more, so a
-        number whose row was lost never comes to mean another document."""
-        found = self.one(
-            "SELECT max("
-            "(SELECT coalesce(max(latest), 0) FROM pipelines WHERE id = ?),"
-            "(SELECT coalesce(max(rev), 0) FROM revisions WHERE pipeline_id = ?),"
-            "(SELECT coalesce(max(rev), 0) FROM runs WHERE pipeline_id = ?)) AS last",
-            (pipeline_id,) * 3,
-        )
-        return 0 if found is None else found["last"]
+    def next_rev(self, pipeline_id: str) -> int:
+        """The number a new revision of the pipeline takes, as far as its latest, its revisions
+        and its runs tell; 1 when it never had one."""
+        return next_rev(self, pipeline_id, _NUMBERS)
 
     def latest(self, pipeline_id: str) -> int | None:
         """The number of the revision saved last, or None for no such pipeline."""

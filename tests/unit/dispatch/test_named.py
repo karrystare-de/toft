@@ -5,8 +5,11 @@ module that keeps `note`s so."""
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,6 +24,9 @@ from toft.core.personal import level_name
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.dispatch.named import NamedArtifacts, ranges
 from toft.testing import act_before, failed, inline_session, ok
+from toft_pipeline.catalog import PipelineCatalog
+from toft_pipeline.document import PipelineDocument
+from toft_query.catalog import QueryCatalog, QueryRow, digest
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -29,6 +35,7 @@ class BoxParams(Params):
     name: str = ""
     to: str = ""
     text: str | None = None
+    theirs: str | None = None
 
 
 class Box(Handler):
@@ -39,7 +46,9 @@ class Box(Handler):
 
     def on_handle(self, request: Request[BoxParams]) -> Outcome:
         p = request.params
-        notes = NamedArtifacts(self.context, "note", "NOTE_NOT_FOUND", "toft box list")
+        notes = NamedArtifacts(
+            self.context, "note", "NOTE_NOT_FOUND", "toft box list", personal_listing=p.theirs
+        )
         if p.act == "register":
             made = self.context.dispatch(
                 "artifacts.register", type="note", name=p.name, description=p.text
@@ -266,6 +275,18 @@ def test_a_name_that_is_none_is_refused_with_the_closest(s, personal):
     assert hint == "List them: toft box list"  # personal reads no tenant
 
 
+def test_a_listing_of_personal_s_own_is_named_for_one_of_personal_s_alone(s, personal):
+    """For a plugin whose listing gives the call's own level only."""
+
+    def hint(session, name: str) -> str:
+        res = session.dispatch("box.do", act="found", name=name, theirs="toft box list --theirs")
+        return refusal(res)[1]
+
+    assert hint(s, "personal:orders") == "List them: toft box list --theirs"
+    assert hint(s, "orders") == "List them: toft box list"
+    assert hint(personal, "personal:orders") == "List them: toft box list"  # its own level
+
+
 def test_one_archived_or_superseded_says_what_became_of_it(s):
     old, new = do(s, "register", "old")["id"], do(s, "register", "new")["id"]
     ok(s.dispatch("artifacts.set_status", id=old, status="archived"))
@@ -283,3 +304,64 @@ def test_one_archived_or_superseded_says_what_became_of_it(s):
 )
 def test_numbers_are_said_as_ranges(numbers, said):
     assert ranges(numbers) == said
+
+
+# -- the number a new revision takes, with each plugin's own tables ---------------------------
+
+
+def saved_pipelines(path: Path, id_: str, revs: int) -> None:
+    """A pipeline with revisions 1 to `revs`, each with a run."""
+    with PipelineCatalog(path) as catalog, catalog.transaction():
+        for n in range(1, revs + 1):
+            step = {"id": "read", "op": "read", "args": {"table": f"raw.t{n}"}}
+            document = {"schema_version": 1, "name": id_, "steps": [step]}
+            catalog.keep(id_, PipelineDocument.from_dict(document))
+            catalog.start_run(f"{id_}-{n}", id_, n)
+
+
+def saved_queries(path: Path, id_: str, revs: int) -> None:
+    """A query with revisions 1 to `revs`."""
+    with QueryCatalog(path) as catalog, catalog.transaction():
+        for n in range(1, revs + 1):
+            row, sql = QueryRow(id=id_, engine="oracle", latest=n), f"SELECT {n}".encode()
+            catalog.keep(row, sha256=digest(sql), sql=sql)
+
+
+# what makes each place a plugin's catalog tells a number in tell of `a`'s revision 1 alone
+FORGET = {
+    "pipeline": {
+        "latest": "UPDATE pipelines SET latest = 1 WHERE id = 'a'",
+        "revisions": "DELETE FROM revisions WHERE pipeline_id = 'a' AND rev > 1",
+        "runs": "DELETE FROM runs WHERE pipeline_id = 'a' AND rev > 1",
+    },
+    "query": {
+        "latest": "UPDATE queries SET latest = 1 WHERE id = 'a'",
+        "revisions": "DELETE FROM revisions WHERE query_id = 'a' AND rev > 1",
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("kind", "left", "number"),
+    [
+        ("pipeline", "latest", 4), ("pipeline", "revisions", 4), ("pipeline", "runs", 4),
+        ("pipeline", None, 2), ("query", "latest", 4), ("query", "revisions", 4),
+        ("query", None, 2),
+    ],
+)  # fmt: skip
+def test_a_lost_revision_s_number_never_comes_to_mean_another_text(tmp_path, kind, left, number):
+    """Whatever alone still tells of `a`'s revision 3 (`left`), the next one is no revision 3.
+    `b` has had more, and that says nothing of `a`."""
+    catalog, save = {
+        "pipeline": (PipelineCatalog, saved_pipelines),
+        "query": (QueryCatalog, saved_queries),
+    }[kind]
+    path = tmp_path / "catalog.sqlite"
+    save(path, "a", 3), save(path, "b", 5)
+    with closing(sqlite3.connect(path)) as con, con:  # by hand, as something outside toft would
+        for told, forget in FORGET[kind].items():
+            if told != left:
+                assert con.execute(forget).rowcount > 0
+    with catalog(path) as found:
+        numbers = [found.next_rev(id_) for id_ in ("a", "b", "never saved")]
+    assert numbers == [number, 6, 1]
