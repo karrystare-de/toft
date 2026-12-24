@@ -554,7 +554,8 @@ skip     list    [3]          1
   it cut: `p.lake("sales.orders").slice(...).filter(...)` filters the orders. So `slice` and `var`
   return the handle they were called on, and a pipeline's own the handle of the rows it cut.
 - **What it cuts** is its input, `from_=handle`, or `from_="alias.table"`: a lake table, read as a
-  `lake` step reads one. A table that an earlier step of the same run writes is cut from that step.
+  `lake` step reads one. For a table that an earlier step of the same run makes, give that step's
+  handle: `from_=handle`.
 - **What it makes is told by its args,** before a row is read:
 
   | Args | It makes | Read as |

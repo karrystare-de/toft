@@ -236,6 +236,33 @@ def test_a_step_sees_only_the_inputs_it_declares(lakes):
     )
 
 
+@pytest.mark.parametrize("names", ["", "/* one */ WHERE id IN :few"])
+def test_a_step_reads_no_slice_that_it_does_not_name(lakes, names):
+    """A slice's level reaches the steps that name it, so no other may read what it made: not by a
+    name in a text, not by its file, and not when it reads another variable's."""
+    ok(lakes.dispatch("dataset.write", orders(3), table="hr.orders"))
+    slices = [
+        {"id": "ids", "op": "slice", "args": {"name": "ids", "columns": ["id"]}},
+        {"id": "all", "op": "slice", "args": {"name": "big"}},
+    ]
+    from_lake = {"name": "cuts", "from_": "hr.orders", "columns": ["id"]}
+    steps = (
+        FIRST,
+        *({**one, "inputs": ["first"]} for one in slices),
+        {"id": "lake", "op": "slice", "args": from_lake, "inputs": []},
+        {"id": "few", "op": "var", "args": {"name": "few", "value": [1]}, "inputs": []},
+        {"id": "ran", "op": "var", "args": {"name": "ran", "value": [1]}, "inputs": []},
+        OTHER,
+    )
+    files = ("ids", "all", "lake", "_lake.lake", "_ran")
+    reads = [f"read_parquet({RUN_FOLDER} || '/{file}.parquet')" for file in files]
+    for table in (*reads, "query_table('big')", "query('SELECT * FROM big')"):
+        asked = {"query": f"SELECT count(*) AS n FROM {table} {names}"}
+        res = run(lakes, *steps, {"id": "asks", "op": "sql", "args": asked, "inputs": ["other"]})
+        code = "SQL_SANDBOX_REFUSED" if table in reads else "SQL_ERROR"
+        assert refused(res, code).message.startswith("step `asks`"), table
+
+
 @pytest.mark.parametrize("kind", LINK_KINDS)
 def test_a_link_in_the_temp_scope_leads_nowhere(lakes, outside, kind):
     """Something else on the machine puts a link there while the run goes on: DuckDB reads and
