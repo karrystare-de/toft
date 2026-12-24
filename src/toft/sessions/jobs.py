@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import time
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -291,9 +292,10 @@ class JobsLeftParams(Params):
 
 
 class JobsLeft(_JobStep):
-    """The runs of the jobs that go on in a runtime though their main is gone. A main that lives
-    holds the runtime for its job (`toft.runtimes.locks`); its lock went with one that is gone. A
-    worker that can't be told of may still run, so it counts."""
+    """The runs of the jobs that go on in a runtime though their main is gone, going by their worker
+    and not by their record: a cancel takes a job's end while its worker still stops. A main that
+    lives holds the runtime for its job (`toft.runtimes.locks`); its lock went with one that is
+    gone. `unsure`: those whose worker this process can't tell of, which may still run."""
 
     name = "sessions.jobs_left"
     params_cls = JobsLeftParams
@@ -302,15 +304,16 @@ class JobsLeft(_JobStep):
         p: JobsLeftParams = request.params
         catalog = self.existing(request)
         if catalog is None:
-            return Outcome(report={"runs": []})
+            return Outcome(report={"runs": [], "unsure": []})
         with catalog:
-            jobs = [j for j in catalog.running_jobs() if j.runtime == p.runtime]
-        left = []
+            jobs = [j for j in catalog.untold_jobs() if j.runtime == p.runtime]
+        left: dict[Liveness, list[str]] = {state: [] for state in Liveness}
         for job in jobs:
             worker, main = job.lives
-            if worker is not Liveness.GONE and main is not Liveness.RUNNING:
-                left.append(job.run_id)
-        return Outcome(report={"runs": left})
+            if main is not Liveness.RUNNING:
+                left[worker].append(job.run_id)
+        report = {"runs": left[Liveness.RUNNING], "unsure": left[Liveness.UNKNOWN]}
+        return Outcome(report=report)
 
 
 class RunningJob(_JobStep):
@@ -334,7 +337,8 @@ class RunningJob(_JobStep):
 class CancelJob(_JobStep):
     """Cancel a running job: take its end (`cancelled`), tell its worker to stop, then end
     the worker and what it started (`toft.core.processes.end`) once it has had `STOP_WAIT_S`.
-    NOT_A_RUNNING_JOB for a run that is no running job."""
+    `still_runs`: it could not be ended, so not all of its end may be told, and its runtime stays
+    its own. NOT_A_RUNNING_JOB for a run that is no running job."""
 
     name = "sessions.cancel_job"
     params_cls = JobRunParams
@@ -353,10 +357,12 @@ class CancelJob(_JobStep):
         if claimed is None:
             raise not_a_running_job(p.run_id, being_finished=job is not None and job.tries > 0)
         told = ask_to_stop(claimed.temp_folder)
-        stopped = _gone_within(claimed, STOP_WAIT_S if told else 0.0)
+        lives = (Liveness.RUNNING, Liveness.UNKNOWN)
+        stopped = not _is_after(STOP_WAIT_S if told else 0.0, claimed, lives)
         ended = end(claimed.worker)  # what it started too, whether it stopped or not
-        report = {**job_report(claimed), "told": told, "stopped": stopped, "ended": ended}
-        return Outcome(report=report)
+        still = _is_after(STOP_WAIT_S, claimed, (Liveness.RUNNING,))  # it takes a moment to go
+        report = {"told": told, "stopped": stopped, "ended": ended, "still_runs": still}
+        return Outcome(report={**job_report(claimed), **report})
 
 
 class HeldJobs(Handler):
@@ -386,13 +392,14 @@ class HeldJobs(Handler):
         return Outcome(report={"jobs": runs})
 
 
-def _gone_within(job: JobRecord, seconds: float) -> bool:
+def _is_after(seconds: float, job: JobRecord, states: Collection[Liveness]) -> bool:
+    """Whether the job's worker is still one of `states` after `seconds`; False as soon as not."""
     deadline = time.monotonic() + seconds
-    while liveness(job.worker) is not Liveness.GONE:
+    while liveness(job.worker) in states:
         if time.monotonic() >= deadline:
-            return False
+            return True
         time.sleep(_POLL_S)
-    return True
+    return False
 
 
 def job_report(job: JobRecord) -> dict[str, Any]:

@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import http.server
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -98,6 +99,15 @@ def saved(create: Callable[..., Path], api: Api) -> Api:
         add_profile(s, "crm", "http", settings={"base_url": api.url, "login": "none"})
         ok(s.dispatch("pipeline.save", document=DOCUMENT))
     return api
+
+
+def never_ends(s: Any, folder: Path) -> dict[str, Any]:
+    """The pipeline `p` with a query of a SQLite database in its API's place, which never ends."""
+    sqlite3.connect(folder / "app.db").close()
+    ever = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n"
+    asks = {**STEPS[2], "op": "source", "args": {"profile": "app", "query": ever}}
+    add_profile(s, "app", "sqlite", settings={"path": str(folder / "app.db")})
+    return {**DOCUMENT, "steps": [*STEPS[:2], asks, STEPS[3]]}
 
 
 def in_the_api() -> list[Any]:
@@ -266,6 +276,55 @@ def test_its_runtime_is_not_changed_under_a_run_whose_kernel_is_gone(saved, proc
         assert "httpapi[http]" not in own["features"]
 
 
+def test_its_runtime_is_not_changed_while_a_cancelled_run_still_stops(
+    saved, process_watch, tmp_path
+):
+    """The kernel is gone, and the worker is in a query that hears no stop: the cancel takes the
+    job's end at once, and the worker runs on for up to 5 s."""
+    impatient = {"runtimes": RuntimesConfig(busy_wait_s=0.2)}
+    with session(configs=impatient) as s:
+        ok(s.dispatch("pipeline.save", document=never_ends(s, tmp_path)))
+        kernel = Kernel(process_watch, RUN, name="p")
+        (job,) = until(in_the_api, "the run never got to its query")
+        process_watch(job.pid)
+        kernel.kill()
+        done: list[Any] = []
+
+        def cancel() -> None:
+            with session() as another:
+                done.append(another.dispatch("runs.cancel", run_id=job.run_id))
+
+        cancelling = threading.Thread(target=cancel)
+        cancelling.start()
+        until(lambda: not jobs(), "the cancel never took the job's end")
+        busy = failed(s.dispatch("runtimes.remove", name="pipeline-p"), "RUNTIME_BUSY")
+        assert liveness(job.worker) is Liveness.RUNNING and job.run_id in busy.message
+        cancelling.join(WAIT_S)
+        ok(done[0])
+        assert liveness(job.worker) is Liveness.GONE
+        ok(s.dispatch("runtimes.remove", name="pipeline-p"))
+
+
+def test_a_run_that_can_t_be_told_of_is_freed_by_its_cancel(saved, process_watch):
+    """After the computer went off: the worker's process number is another program's now, one this
+    process can't look at."""
+    kernel = Kernel(process_watch, RUN, **GIVEN)
+    (job,) = until(in_the_api, "the run never got to its API")
+    worker = process_watch(job.pid)
+    kernel.kill()
+    worker.end()
+    with SessionsCatalog.for_tenant(tenant()) as catalog:
+        catalog.execute(
+            "UPDATE jobs SET pid = ?, process_started = '', job_object = NULL", (os.getpid(),)
+        )
+    impatient = {"runtimes": RuntimesConfig(busy_wait_s=0.2)}
+    with session(configs=impatient) as s:
+        busy = failed(s.dispatch("runtimes.remove", name="pipeline-p"), "RUNTIME_BUSY")
+        assert "may still" in busy.message and f"toft runs cancel {job.run_id}" in busy.hint
+        ok(s.dispatch("runs.cancel", run_id=job.run_id))
+        ok(s.dispatch("runtimes.remove", name="pipeline-p"))
+
+
 WRITES = [("sales.rates", 2), ("sales.orders", 2)]
 # how the run ends as its kernel goes on telling of it: its status, and what it wrote by then
 ENDS = {
@@ -411,16 +470,8 @@ def test_ctrl_c_in_a_query_that_can_t_be_stopped_ends_its_worker(
 ):
     """SQLite computes in C, where Python hears no Ctrl-C: the worker has its 5 s, and is killed;
     at once when one presses again."""
-    sqlite3.connect(tmp_path / "app.db").close()
-    ever = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n"
-    asks = {**STEPS[2], "op": "source", "args": {"profile": "app", "query": ever}}
     with session() as s:
-        add_profile(s, "app", "sqlite", settings={"path": str(tmp_path / "app.db")})
-        ok(
-            s.dispatch(
-                "pipeline.save", document={**DOCUMENT, "steps": [*STEPS[:2], asks, STEPS[3]]}
-            )
-        )
+        ok(s.dispatch("pipeline.save", document=never_ends(s, tmp_path)))
         with ctrl_c(lambda: bool(in_the_api()), presses=presses, apart=0.5) as stop:
             s.dispatch(RUN, name="p")
         assert stop.after < STOP_WAIT_S if presses == 2 else STOP_WAIT_S <= stop.after < 20

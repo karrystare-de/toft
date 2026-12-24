@@ -304,9 +304,9 @@ The jobs table is written only through hidden, child-only steps of other modules
 | `sessions.job_finishing` | runtimes | A session begins to finish a job: how it ended, if that was taken; one more try; and what was applied of it. From here the job can't be cancelled. |
 | `sessions.job_effect_applied` | runtimes | Keeps what one effect of the job gave. |
 | `sessions.job_temps` | storage | The temp scopes of the jobs that run or whose end is still to be told, which every sweep keeps. |
-| `sessions.jobs_left` | runtimes | The runs of the jobs that go on in a runtime though their session is gone: a change of the runtime waits for them. |
+| `sessions.jobs_left` | runtimes | The runs of the jobs that go on in a runtime though their session is gone: a change of the runtime waits for them. A cancelled one counts until its worker is gone. `unsure`: those whose worker this process can't tell of. |
 | `sessions.running_job` | runs | The running job of a run, or none: where `runs log` reads what it writes. |
-| `sessions.cancel_job` | runs | Takes the job's end (`cancelled`), writes its `stop` file, waits 5 s, then ends its worker and what it started. `NOT_A_RUNNING_JOB` for a run that is none. |
+| `sessions.cancel_job` | runs | Takes the job's end (`cancelled`), writes its `stop` file, waits 5 s, then ends its worker and what it started, and waits until that is gone. `NOT_A_RUNNING_JOB` for a run that is none. |
 
 Each refuses another caller before it reads anything. The session reads its own running jobs
 for `toft.current()` with `sessions.held_jobs` (its own hidden step, `SESSION_ONLY` for a

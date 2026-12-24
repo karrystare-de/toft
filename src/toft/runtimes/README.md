@@ -394,7 +394,9 @@ folder in the tenant's temp folder, `temp/runtimes/NAME/`: a change holds its ga
 Calls share a runtime; a change (`install`, `uninstall`, `reset`, or a call that installs or
 rebuilds) takes the gate, waits for the uses to end and says so on stderr, and after
 `busy_wait_s` fails with `RUNTIME_BUSY`, naming what holds it. It waits for a job whose notebook is
-gone as well, by its run (`toft runs cancel` stops one). Two first calls at once build
+gone as well, by its run (`toft runs cancel` stops one), until its worker is gone. After the computer
+went off, another program may have the worker's process number, and the system may not say which one
+runs: the hint says so, and `toft runs cancel` frees the runtime. Two first calls at once build
 `default` once: the second waits, then finds it ready. A lock folder that can't be written is
 `RUNTIME_LOCK_FAILED`.
 

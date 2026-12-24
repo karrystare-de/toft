@@ -1654,7 +1654,7 @@ after it.
   A running job's log is read as it is written. `runs.log` gives a log whole or a part at a
   time, so a long one is followed and read back quickly *(ticket 46)*.
 - **Cancel *(owner)*.** `runs.cancel(run_id)` stops a running job (its worker is told to stop,
-  then ended) and records it as `cancelled`, as Ctrl-C does. What its worker wrote is kept as
+  then ended, and gone when the cancel is done) and records it as `cancelled`, as Ctrl-C does. What its worker wrote is kept as
   its log, though its kernel is gone. The console's Runs and jobs screen has the button.
 - **Re-run *(owner)*.** `runs.rerun(run_id)` dispatches the same operation with the saved
   params, as a new run of that operation: `runs.rerun` leaves none itself, and the new run's
@@ -2541,7 +2541,10 @@ Choosing a runtime and making it ready; 15b runs the call.
   `toft.core.locks.wait_for`, which storage's session and store locks use too. A job goes on when
   its kernel is killed, and the kernel's use lock went with it: so a change waits for the jobs that
   run in the runtime without their main too (`sessions.jobs_left`), and its `RUNTIME_BUSY` names
-  their runs *(ticket 92)*.
+  their runs. It goes by whether the worker runs, not by the job's record: a cancel takes the job's
+  end first, and the worker has 5 s to stop after that. Where the system does not say whether a
+  worker runs (its process number is another program's now), the message says so and names the
+  `toft runs cancel` that frees the runtime *(ticket 92)*.
 - **`ensure_runtime(context, features, *, runtime=None, made_for=None, exact=False) -> Ready`**
   (`ensure.py`), which the executor calls with the module's context; `Ready` holds the row,
   the use lock, what was installed and the warnings. Ready rows past their expiry are marked

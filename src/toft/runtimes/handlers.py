@@ -237,7 +237,7 @@ class RuntimeChanges(Configured):
             where,
             wait_s=self.config.busy_wait_s,
             say=lambda what: progress(name, what),
-            left=lambda: self.context.dispatch(JOBS_LEFT, runtime=name).report["runs"],
+            left=lambda: locks.Jobs(**self.context.dispatch(JOBS_LEFT, runtime=name).report),
         )
 
     def change(

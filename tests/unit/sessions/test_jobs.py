@@ -19,7 +19,7 @@ import pytest
 from toft.contracts import ExecutionResult, Status
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
-from toft.core.processes import ProcessIdentity, start_or_empty
+from toft.core.processes import Liveness, ProcessIdentity, liveness, start_or_empty
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 from toft.sessions import MODULE
@@ -33,6 +33,7 @@ STEPS = {
     "sessions.job_told": ("runtimes", "runs"),
     "sessions.jobs_to_collect": ("runtimes", "storage"),
     "sessions.job_temps": ("storage",),
+    "sessions.jobs_left": ("runtimes",),
     "sessions.cancel_job": ("runs",),
 }
 # what each step is given, so the caller's refusal is all that can stop it
@@ -52,6 +53,7 @@ PARAMS: dict[str, dict[str, Any]] = {
     "sessions.job_told": {"ticket_id": "T"},
     "sessions.jobs_to_collect": {},
     "sessions.job_temps": {},
+    "sessions.jobs_left": {"runtime": "default"},
     "sessions.cancel_job": {"run_id": "R"},
 }
 
@@ -210,6 +212,69 @@ def test_a_main_that_lives_lets_go_of_a_job_it_could_not_tell_all_of(create, tmp
     said = step(d, "runtimes", "sessions.job_told", ticket_id=job.ticket_id, whole=False)
     assert said["report"] == {"told": False}
     assert [(j["run_id"], j["let_go"]) for j in _collected(d)] == [(job.run_id, True)]
+
+
+def test_the_jobs_left_in_a_runtime_are_those_whose_worker_may_run_and_whose_main_does_not(
+    create, tmp_path, gone
+):
+    """A change of the runtime waits for them. A main that runs holds the runtime itself."""
+    d = dispatcher(home := create("acme"))
+    this = ProcessIdentity(os.getpid(), start_or_empty(os.getpid()))
+    unknown = ProcessIdentity(os.getpid(), "")  # a process has the number, and may be another
+    lives = {
+        "running": (this, gone),
+        "main unknown": (this, unknown),
+        "worker unknown": (unknown, gone),
+        "main runs": (this, this),
+        "worker gone": (gone, gone),
+    }
+    run = {
+        name: recorded(home, job_record(temp=tmp_path, worker=worker, main=main)).run_id
+        for name, (worker, main) in lives.items()
+    }
+    other = recorded(home, job_record(temp=tmp_path, worker=this, main=gone, runtime="erp"))
+
+    def left(runtime: str) -> dict[str, Any]:
+        report = step(d, "runtimes", "sessions.jobs_left", runtime=runtime)["report"]
+        return {key: sorted(runs) for key, runs in report.items()}
+
+    assert left("default") == {
+        "runs": sorted([run["running"], run["main unknown"]]),
+        "unsure": [run["worker unknown"]],
+    }
+    assert left("erp") == {"runs": [other.run_id], "unsure": []}
+    assert left("none") == {"runs": [], "unsure": []}
+
+
+@pytest.fixture
+def worker(process_watch) -> ProcessIdentity:
+    """A job's worker that hears no stop."""
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    process_watch(proc.pid)
+    return ProcessIdentity(proc.pid, start_or_empty(proc.pid))
+
+
+def test_a_cancelled_job_is_left_until_its_worker_is_gone(
+    create, tmp_path, gone, worker, process_watch
+):
+    """The cancel takes the job's end first, and then its worker has 5 s to stop."""
+    d = dispatcher(home := create("acme"))
+    job = recorded(home, job_record(temp=tmp_path, worker=worker, main=gone))
+    step(d, "runtimes", "sessions.job_ended", ticket_id=job.ticket_id, status="cancelled")
+    left = ("runtimes", "sessions.jobs_left")
+    assert step(d, *left, runtime="default")["report"]["runs"] == [job.run_id]
+    process_watch(worker.pid).end()
+    assert step(d, *left, runtime="default")["report"]["runs"] == []
+
+
+def test_a_cancel_is_done_once_the_worker_it_ended_is_gone(create, tmp_path, gone, worker):
+    """So a change of the runtime that comes next finds none of its files in use."""
+    d = dispatcher(home := create("acme"))
+    missing = tmp_path / "gone"  # its temp scope: nothing there to tell it to stop with
+    job = recorded(home, job_record(temp=missing, worker=worker, main=gone))
+    got = step(d, "runs", "sessions.cancel_job", run_id=job.run_id)["report"]
+    assert (got["stopped"], got["still_runs"]) == (False, False)
+    assert liveness(worker) is Liveness.GONE
 
 
 def test_a_job_an_older_toft_ended_is_told_and_one_it_left_running_is_not(create, tmp_path, gone):
