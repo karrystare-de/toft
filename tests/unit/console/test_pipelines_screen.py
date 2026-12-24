@@ -1,0 +1,381 @@
+"""Screen 22, Pipelines (ticket 102), as its page asks for it: every look is no run, a run and a
+dry run are ones that say how each step went, and personal's pipelines are read-only from a
+tenant."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from collections.abc import Iterator
+from typing import Any
+
+import pyarrow as pa
+import pytest
+
+from toft.console.screens import pipelines
+from toft.contracts import Issue, Status
+from toft.core.errors import ErrorCategory
+from toft.core.ids import new_id
+from toft.core.tenant import toft_home
+from toft.testing import inline_session, ok
+
+from .conftest import Browser, failed, kept_under, over_own_sessions, result
+from .test_commands import begin, ended
+
+ACME = "/api/levels/acme/"
+DAILY = f"{ACME}pipelines/pipeline/daily"
+MARKER = "zq-marker-value-zq"  # in a rule of a document, which the level keeps
+GIVEN = "zq-given-for-one-run-zq"
+
+
+# -- over fake sessions ----------------------------------------------------------------------------
+
+
+def line(name: str, **fields: Any) -> dict[str, Any]:
+    return {"id": f"ID-{name}", "name": name, "rev": 1, "last": None, "before": [], **fields}
+
+
+def test_the_list_is_the_plugins_overview_and_a_very_long_one_is_cut_and_says_so(
+    start, monkeypatch
+):
+    up = start({"pipeline.overview": {"pipelines": [line("a"), line("b"), line("personal:c")]}})
+    said = up.browser.get(ACME + "pipelines").json()
+    assert [one["name"] for one in said["pipelines"]] == ["a", "b", "personal:c"]
+    assert said["more"] == 0 and {how for how, *_ in up.calls} == {"read"}
+    monkeypatch.setattr(pipelines, "MOST", 2)
+    said = up.browser.get(ACME + "pipelines").json()
+    assert (len(said["pipelines"]), said["more"]) == (2, 1)
+
+
+def test_global_counts_the_levels_own_and_those_that_failed_and_names_none(start):
+    ran = {"a": "failed", "b": "success", "c": None, "personal:d": "failed"}
+    listed = {"pipelines": [{"name": name, "last_status": last} for name, last in ran.items()]}
+    told = result("pipeline.list", listed, status=Status.SUCCESS,
+                  warnings=(Issue("CATALOG_OUTDATED", "secret-name", "Look."),))  # fmt: skip
+    reply = start({"pipeline.list": told}).browser.get(ACME + "pipelines/count")
+    assert reply.json() == {"pipelines": 3, "failed": 1, "warnings": []}
+
+
+SHOWN: dict[str, Any] = {
+    "id": "ID", "name": "daily", "rev": 2, "latest": 2, "count": 2, "description": None,
+    "runtime": None, "graph": "s1 lake", "variables": [], "revisions": [], "problem": None,
+}  # fmt: skip
+
+
+def test_an_arg_and_a_variable_are_text_that_loses_no_digit(start):
+    args = {"max_rows": 12345678901234567890, "on": ["a", "é"], "expr": "x" * 3000, "how": "left"}
+    none = {"sql_sha256": None, "reads": None, "writes": None, "query": None}
+    steps = [{"id": "s1", "op": "lake", "inputs": [], "args": args, **none},
+             {"id": "s2", "op": "newer", "inputs": ["s1"], "args": None, **none}]  # fmt: skip
+    given = {"since": "2026-03-01", "n": 98765432109876543210, "on": True, "none": None}
+    shown = {**SHOWN, "steps": steps, "variables": [
+        {"name": name, "kind": "scalar", "value": value, "required": value is None}
+        for name, value in given.items()
+    ]}  # fmt: skip
+    said = start({"pipeline.show": shown}).browser.get(DAILY).json()
+    first, second = said["steps"]
+    told = {arg["name"]: arg["text"] for arg in first["args"]}
+    assert told["max_rows"] == "12345678901234567890" and told["on"] == '["a", "é"]'
+    assert len(told["expr"]) == pipelines.ARG_MAX and told["expr"].endswith("…")
+    assert told["how"] == "left" and second["args"] is None and "graph" not in said
+    assert [(one["value"], one["is_text"], one["required"]) for one in said["variables"]] == [
+        ("2026-03-01", True, False), ("98765432109876543210", False, False),
+        ("true", False, False), (None, False, True),
+    ]  # fmt: skip
+
+
+LOOKS = ["pipelines", "pipelines/count", *(f"pipelines/pipeline/daily{rest}" for rest in (
+    "", "/runs", "/diff?a=1&b=2", "/sql?rev=1&step=s1&sha256=x",
+))]  # fmt: skip
+
+
+@pytest.mark.parametrize("look", LOOKS)
+def test_no_look_waits_for_a_call_of_the_level_nor_holds_one_up(start, look):
+    making, go = threading.Event(), threading.Event()
+
+    def slow(session: Any, **params: Any) -> dict[str, Any]:
+        making.set()
+        assert go.wait(30)
+        return {"notes": []}
+
+    up = start({
+        "sessions.list": slow,
+        "pipeline.overview": {"pipelines": []},
+        "pipeline.list": {"pipelines": []},
+        "pipeline.show": {**SHOWN, "steps": []},
+        "pipeline.runs": {"id": "ID", "name": "daily", "runs": []},
+        "pipeline.diff": {"changes": []},
+        "pipeline.load": {"document": {"steps": []}},
+    })  # fmt: skip
+    call = threading.Thread(target=up.browser.get, args=(ACME + "sessions",))
+    call.start()
+    try:
+        assert making.wait(30)
+        began = time.monotonic()
+        reply = up.browser.get(ACME + look)
+        assert reply.status == 200 or reply.error["code"] == "STEP_SQL_NOT_FOUND"
+        assert time.monotonic() - began < 20 and not go.is_set()
+    finally:
+        go.set()
+        call.join(30)
+    assert not call.is_alive()
+
+
+def kept_run(run_id: str, **fields: Any) -> dict[str, Any]:
+    return {"run_id": run_id, "rev": 1, "status": "success", "started_at": f"at {run_id}",
+            "finished_at": f"end {run_id}", "steps": [], "writes": [], "error": None,
+            **fields}  # fmt: skip
+
+
+def ran(run_id: str, **fields: Any) -> dict[str, Any]:
+    return {"run_id": run_id, "operation": "pipeline.run", "status": "failed",
+            "started_at": f"at {run_id}", "finished_at": None, "opened_by": "cli",
+            "notebook": None, **fields}  # fmt: skip
+
+
+def test_a_dry_run_is_among_the_runs_and_one_the_index_lacks_is_no_dry_run(start):
+    """The index holds real runs alone. What history has besides is a dry run, unless it says
+    that it was none: a real run of before the index."""
+
+    def history(session: Any, where: str, limit: int, **params: Any) -> dict[str, Any]:
+        assert params["operation"] == "pipeline.run" and params["exact"] and params["wide"]
+        if where == "dry_run=true":  # those of every pipeline, but none older than need be
+            assert params["since"] == ("at R4" if limit_asked == 2 else "at R1")
+            return {"runs": [ran("R9"), ran("R4")]}
+        assert where == "id=ID"
+        return {"runs": [ran("R5"), ran("R4"), ran("R2"), ran("R1")][:limit]}
+
+    limit_asked = 50
+    index = {"id": "ID", "name": "daily", "runs": [kept_run("R5"), kept_run("R3"), kept_run("R2")]}
+    up = start({"pipeline.runs": index, "runs.list": history})
+    said = up.browser.get(f"{DAILY}/runs").json()
+    told = [(run["run_id"], run["dry_run"], run["status"], run["steps"]) for run in said["runs"]]
+    assert told == [
+        ("R5", False, "success", []), ("R4", True, "failed", None), ("R3", False, "success", []),
+        ("R2", False, "success", []), ("R1", False, "failed", None),
+    ]  # fmt: skip
+    assert [run["opened_by"] for run in said["runs"]] == ["cli", "cli", None, "cli", "cli"]
+    assert said["more"] is False
+    limit_asked = 2
+    two = up.browser.get(f"{DAILY}/runs?limit={limit_asked}").json()
+    assert [run["run_id"] for run in two["runs"]] == ["R5", "R4"] and two["more"] is True
+
+
+def test_the_level_has_no_history_of_personals_runs(start):
+    index = {"id": "personal:ID", "name": "personal:year", "runs": [kept_run("R1")]}
+    up = start({"pipeline.runs": index})
+    said = up.browser.get(f"{ACME}pipelines/pipeline/personal:year/runs").json()
+    assert [(run["run_id"], run["opened_by"]) for run in said["runs"]] == [("R1", None)]
+    assert "runs.list" not in {operation for _, operation, _ in up.calls}
+
+
+def test_what_changed_is_said_as_text_with_its_line_breaks(start):
+    changes = [
+        {"step": "s1", "what": "args.query", "before": json.dumps("select 1"),
+         "after": json.dumps("select\n  2")},
+        {"step": None, "what": "vars.n", "before": None, "after": "12345678901234567890"},
+        {"step": "s2", "what": "step", "before": '{"op":"lake"}', "after": None},
+    ]  # fmt: skip
+    answer = {"id": "ID", "name": "daily", "a": 1, "b": 2, "changes": changes, "changed": True}
+    said = start({"pipeline.diff": answer}).browser.get(f"{DAILY}/diff?a=1&b=2").json()
+    assert [(one["before"], one["after"]) for one in said["changes"]] == [
+        ("select 1", "select\n  2"), (None, "12345678901234567890"), ('{"op":"lake"}', None),
+    ]  # fmt: skip
+
+
+# -- over toft's own sessions ----------------------------------------------------------------------
+
+
+def rows(n: int = 6, **more: Any) -> pa.Table:
+    return pa.table({"id": list(range(n)), "name": [f"name {i}" for i in range(n)], **more})
+
+
+def document(name: str, *steps: tuple[str, dict[str, Any]], **fields: Any) -> dict[str, Any]:
+    made = [
+        {"id": f"s{n}", "op": op, "args": args, "inputs": [f"s{n - 1}"] if n > 1 else []}
+        for n, (op, args) in enumerate(steps, 1)
+    ]
+    return {"schema_version": 1, "name": name, "vars": {}, "steps": made, **fields}
+
+
+READ = ("lake", {"table": "sales.orders"})
+KEEP = ("filter", {"expr": "id >= :low"})
+WRITE = ("write", {"table": "sales.kept", "mode": "overwrite"})
+CHECK = ("check", {"rules": [
+    {"type": "range", "column": "id", "max": 2, "level": "warn"},
+    {"type": "accepted_values", "column": "name", "values": [MARKER]},
+]})  # fmt: skip
+
+
+def session(level: str, environment: str | None = None) -> Any:
+    return inline_session(level, environment=environment)
+
+
+@pytest.fixture
+def page() -> Iterator[Browser]:
+    """A browser in a console over tenant acme, whose pipelines `daily` and `strict` read its lake
+    `sales`, beside personal's `year`."""
+    with session("acme") as s:
+        ok(s.dispatch("storage.create", scope="work/sales", kind="lake", alias="sales"))
+        ok(s.dispatch("dataset.write", rows(), table="sales.orders"))
+        for made in (document("daily", READ, KEEP, WRITE, vars={"low": 2}),
+                     document("strict", READ, WRITE, CHECK, WRITE)):  # fmt: skip
+            ok(s.dispatch("pipeline.save", document=made))
+    with session("personal") as s:
+        ok(s.dispatch("storage.create", scope="mine", kind="lake"))
+        ok(s.dispatch("dataset.write", rows(2), table="mine.days"))
+        write = ("write", {"table": "mine.year"})
+        ok(s.dispatch("pipeline.save", document=document("year", ("lake", {"table": "mine.days"}),
+                                                         write)))  # fmt: skip
+        ok(s.dispatch("pipeline.run", name="year"))
+    with over_own_sessions(session, open_in=session) as browser:
+        yield browser
+
+
+def runs(level: str = "acme") -> list[dict[str, Any]]:
+    with inline_session(level) as s:
+        return s.read("runs.list", all=True, limit=200).report["runs"]
+
+
+def listed(page: Browser) -> dict[str, dict[str, Any]]:
+    return {one["name"]: one for one in page.get(ACME + "pipelines").json()["pipelines"]}
+
+
+def run(page: Browser, name: str, **params: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Run it as the page does: how the call went, and what the page's own answer says."""
+    begun = begin(page, "pipeline.run", new_id(), None, name=name, **params).json()
+    assert begun["started"], begun
+    said = ended(page, begun["started"])
+    return said, page.get(f"{ACME}pipelines/answer/{begun['started']}").json()
+
+
+def test_looking_is_no_run_and_says_nothing_of_the_owners_folders(page):
+    before = len(runs())
+    found = listed(page)
+    assert [*found] == ["daily", "strict", "personal:year"]
+    said = [found]
+    for name in found:
+        at = f"{ACME}pipelines/pipeline/{name}"
+        said += [page.get(at).json(), page.get(f"{at}/runs").json()]
+        said += [page.get(f"{at}/diff?a=1&b=1").json(), page.get(f"{at}?rev=1").json()]
+    said.append(page.get(ACME + "pipelines/count").json())
+    assert not [one for one in said if "error" in one]
+    assert said[-1]["pipelines"] == 2
+    assert len(runs()) == before and str(toft_home()) not in json.dumps(said)
+
+
+def test_a_page_shows_the_steps_of_the_revision_it_asks_for(page):
+    with session("acme") as s:
+        ok(s.dispatch("pipeline.save", document=document("daily", READ, WRITE)))
+    now, before = page.get(DAILY).json(), page.get(f"{DAILY}?rev=1").json()
+    assert (now["rev"], now["latest"], len(now["steps"])) == (2, 2, 2)
+    assert (before["rev"], before["latest"], len(before["steps"])) == (1, 2, 3)
+    assert [one["steps"] for one in now["revisions"]] == [2, 3]
+    assert before["variables"] == [
+        {"name": "low", "kind": "scalar", "required": False, "value": "2", "is_text": False}
+    ]
+    assert page.get(f"{DAILY}?rev=9").error["code"] == "PIPELINE_NOT_FOUND"
+    gone = page.get(f"{ACME}pipelines/pipeline/dialy").error
+    assert gone["code"] == "PIPELINE_NOT_FOUND" and "daily" in gone["hint"]
+
+
+def test_a_run_from_the_page_says_what_each_step_did(page):
+    said, _ = run(page, "daily", rev="1", vars=["low=4"])
+    assert said["status"] == "success", said
+    (made,) = page.get(f"{DAILY}/runs").json()["runs"]
+    assert (made["run_id"], made["dry_run"]) == (said["run_id"], False)
+    assert made["opened_by"] == "script"  # what these sessions say that they are
+    assert [(step["id"], step["rows"]) for step in made["steps"]] == [
+        ("s1", 6),
+        ("s2", 2),
+        ("s3", 2),
+    ]
+    assert [(one["table"], one["rows"]) for one in made["writes"]] == [("sales.kept", 2)]
+    assert listed(page)["daily"]["last"]["run_id"] == said["run_id"]
+
+
+def test_a_dry_run_shows_the_first_rows_and_history_keeps_none(page):
+    said, told = run(page, "strict", dry_run=True, rows="5")
+    assert (said["status"], told["failed"], told["dry_run"]) == ("failed", "s3", True)
+    assert [(step["id"], step["rows"], step["first_rows"]) for step in told["steps"]] == [
+        ("s1", 5, 5), ("s2", 5, 5), ("s3", 5, 5), ("s4", 5, 5),
+    ]  # fmt: skip
+    assert told["steps"][0]["columns"][0]["name"] == "id"
+    assert told["samples"]["s1"]["columns"] == ["id", "name"]
+    assert told["samples"]["s1"]["rows"][1] == ["1", "name 1"]
+    assert [(rule["step"], rule["place"], rule["passed"], rule["level"], rule["violations"])
+            for rule in told["verdicts"]] == [
+        ("s3", 1, False, "warn", 2), ("s3", 2, False, "error", 5),
+    ]  # fmt: skip
+    assert told["verdicts"][1]["sample"]["rows"][0] == ["0", "name 0"]
+    assert told["errors"][0]["code"] == "CHECK_FAILED"
+    (kept,) = page.get(f"{ACME}pipelines/pipeline/strict/runs").json()["runs"]
+    assert (kept["dry_run"], kept["steps"], kept["status"]) == (True, None, "failed")
+    assert listed(page)["strict"]["last"] is None  # a dry run is no run of it
+
+
+def test_a_value_given_for_a_run_is_kept_nowhere(page):
+    with session("acme") as s:
+        keep = ("filter", {"expr": "name != :who"})
+        ok(s.dispatch("pipeline.save", document=document("who", READ, keep, WRITE,
+                                                         vars={"who": None})))  # fmt: skip
+    said, told = run(page, "who", vars=[f'who="{GIVEN}"'])
+    assert said["status"] == "success", said
+    dry, _ = run(page, "who", vars=[f'who="{GIVEN}"'], dry_run=True)
+    shown = page.get(f"{ACME}pipelines/pipeline/who/runs").json()
+    assert GIVEN not in json.dumps([said, told, dry, shown])
+    assert GIVEN.encode() not in kept_under(toft_home())
+
+
+def test_the_sql_of_a_step_is_found_by_its_sha256(page):
+    query = "select id from orders\nwhere id > 1"
+    steps = [{"id": "s1", "op": "lake", "args": READ[1], "inputs": []},
+             {"id": "s2", "op": "sql", "args": {"query": query}, "inputs": ["s1"]},
+             {"id": "s3", "op": "write", "args": WRITE[1], "inputs": ["s2"]}]  # fmt: skip
+    with session("acme") as s:
+        made = {**document("asked"), "steps": steps}
+        done = s.dispatch("pipeline.save", document=made)
+        assert done.ok, done.errors
+    at = f"{ACME}pipelines/pipeline/asked"
+    step = page.get(at).json()["steps"][1]
+    assert query not in json.dumps(step)
+    asked = f"{at}/sql?rev=1&step=s2&sha256={step['sql_sha256']}"
+    assert page.get(asked).json() == {"sql": query, "more": 0, "warnings": []}
+    gone = page.get(f"{at}/sql?rev=1&step=s1&sha256={step['sql_sha256']}").error
+    assert gone["code"] == "STEP_SQL_NOT_FOUND" and gone["hint"]
+
+
+def test_personals_pipeline_is_read_from_a_tenant_and_not_run_there(page):
+    year = f"{ACME}pipelines/pipeline/personal:year"
+    shown = page.get(year).json()
+    assert (shown["name"], shown["rev"]) == ("personal:year", 1)
+    assert [(step["reads"], step["writes"]) for step in shown["steps"]] == [
+        ("personal:mine.days", None), (None, "personal:mine.year"),
+    ]  # fmt: skip
+    (made,) = page.get(f"{year}/runs").json()["runs"]
+    assert made["status"] == "success" and len(made["steps"]) == 2
+    before = len(runs("personal"))
+    said, _ = run(page, "personal:year")
+    assert said["errors"][0]["code"] == "PERSONAL_NOT_COPIED" and said["errors"][0]["hint"]
+    assert len(runs("personal")) == before
+
+
+def test_an_archived_tenant_shows_its_pipelines_and_runs_none_dry_or_not(page):
+    ok_ = page.post("/api/tenants/acme/archive", {})
+    assert ok_.status == 200, ok_.text
+    assert listed(page)["daily"]["writes"] == ["sales.kept"]
+    for dry in ({}, {"dry_run": True}):
+        said, _ = run(page, "daily", **dry)
+        assert said["errors"][0]["code"] == "TENANT_ARCHIVED", said
+
+
+def test_the_answer_of_a_run_that_the_console_let_go_of_says_where_its_run_is(start):
+    error = start({}).browser.get(f"{ACME}pipelines/answer/{'0' * 26}").error
+    assert error["code"] == "STARTED_NOT_FOUND" and error["hint"]
+
+
+def test_a_pipeline_that_cant_be_read_says_why(start):
+    answer = failed("pipeline.show", "PIPELINE_CORRUPT", ErrorCategory.RESOURCE)
+    error = start({"pipeline.show": answer}).browser.get(DAILY).error
+    assert (error["code"], error["hint"]) == ("PIPELINE_CORRUPT", "Do this.")
