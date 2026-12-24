@@ -199,7 +199,7 @@ def table(asked: Asked) -> Report:
     `mark` that the page knows, as a long log takes long to read again."""
     read, level, name = reached(asked, asked.path["table"])
     if mark := str(asked.given.get("mark", "")):
-        (told,) = read("dataset.facts", tables=[name], marks=[mark])["tables"]
+        (told,) = read("dataset.facts", tables=[name], marks=[mark], compare=True)["tables"]
         if told.get("same"):
             return {"same": True}
     shown = read("dataset.show", table=name)

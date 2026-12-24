@@ -10,8 +10,8 @@ reason to know nothing of the others."""
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping, Sequence
-from typing import Any
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, NamedTuple
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
@@ -26,6 +26,7 @@ from toft_dataset.catalog import (
     table_id,
 )
 from toft_dataset.handlers import DatasetHandler, Reading, delta_engine
+from toft_dataset.manage import active_artifacts
 from toft_dataset.params import FactsParams
 
 LOOKS_S = 0.3  # how long a call goes on opening tables, one at least
@@ -52,6 +53,7 @@ class Facts(DatasetHandler):
                 "nothing of, or no marks at all.",
             )
         lakes = _Lakes(Reading(self.context))
+        artifacts = active_artifacts(Reading(self.context))
         catalog = DatasetCatalog.existing(self.context.tenant)
         told: list[dict[str, Any]] = []
         until = time.monotonic() + LOOKS_S
@@ -59,7 +61,7 @@ class Facts(DatasetHandler):
             if catalog is not None:
                 catalog.open()
             for table, mark in zip(p.tables, p.marks or [""] * len(p.tables), strict=True):
-                told.append(_told(lakes, catalog, table, mark))
+                told.append(_told(_Beside(lakes, artifacts, catalog), table, mark, p.compare))
                 if time.monotonic() >= until:
                     break
         finally:
@@ -83,17 +85,26 @@ class _Lakes:
         return self._seen[ref.alias].table(ref.table)
 
 
-def _told(lakes: _Lakes, catalog: DatasetCatalog | None, table: str, mark: str) -> dict[str, Any]:
-    """What there is to say of `table`; only that it is the `same` when `mark` is still its."""
+class _Beside(NamedTuple):
+    """What a table is told by, besides its own log."""
+
+    lakes: _Lakes
+    artifacts: Callable[[refs.TableRef], str | None]
+    catalog: DatasetCatalog | None
+
+
+def _told(beside: _Beside, table: str, mark: str, compare: bool) -> dict[str, Any]:
+    """What there is to say of `table`; only that it is the `same` when `mark` is still its, and
+    that alone, or that it is not, when its caller just wants to `compare`."""
     found = None
     try:
         ref = refs.parse_table(table)
         refs.no_version(ref, "a list tells of a table as it is now")
-        found = lakes.table(ref)
-        entry = None if catalog is None else catalog.entry(key_of(found))
-        now = mark_of(delta_engine().stamp(found), entry)
-        if mark and mark == now:
-            return {"table": table, "mark": mark, "same": True}
+        found = beside.lakes.table(ref)
+        entry = None if beside.catalog is None else beside.catalog.entry(key_of(found))
+        now = mark_of(delta_engine().stamp(found), found, beside.artifacts(ref), entry)
+        if compare or (mark and mark == now):
+            return {"table": table, "mark": now, "same": mark == now}
         refs.refuse_link(found.path, ref.name)
         facts = delta_engine().describe(found)
         said = {"table_id": table_id(found), **_facts(facts, entry or NO_ENTRY)}

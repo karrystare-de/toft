@@ -51,6 +51,10 @@ class FactsParams(Params):
             "told to be the same, and is not opened."
         },
     )
+    compare: bool = field(
+        default=False,
+        metadata={"help": "Tell only whether each still has its mark, and open none."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

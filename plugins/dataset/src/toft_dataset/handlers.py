@@ -789,6 +789,7 @@ class Show(DatasetHandler):
             warnings = (Issue.from_error(contract_unreadable(found.ref.name)),)
         else:
             contract["rules"] = [] if entry is None or entry.rules is None else entry.rules
+        artifact = refs.artifact_id(ask, found.ref)
         return Outcome(
             report={
                 "table": found.ref.name,
@@ -797,10 +798,10 @@ class Show(DatasetHandler):
                 "scope": found.scope,
                 **facts,
                 "level": str(found.level),
-                "artifact_id": refs.artifact_id(ask, found.ref),
+                "artifact_id": artifact,
                 "note": None if entry is None else entry.note,
                 "contract": contract,
-                "mark": mark_of(stamp, entry),
+                "mark": mark_of(stamp, found, artifact, entry),
             },
             warnings=warnings,
         )

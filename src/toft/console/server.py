@@ -408,6 +408,13 @@ class _Handler(RequestHandler):
         self.console = console
         self._body = bytearray()
         self._read: dict[str, Any] | HandlerError | None = None  # what it gives, once read
+        self._gone: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+
+    def on_connection_close(self) -> None:
+        """The page that asked is gone: what has not begun for it does not."""
+        if not self._gone.done():
+            self._gone.set_result(None)
+        super().on_connection_close()
 
     def set_default_headers(self) -> None:
         self.clear_header("Server")
@@ -570,8 +577,10 @@ class _Handler(RequestHandler):
         elif level is None:
             return await levels.command(work)
         else:
-            asks = levels.apart if route.apart else levels.ask if route.opens else levels.look
-            said = await asks(level, work)
+            if route.apart:
+                said = await levels.apart(level, work, self._gone)
+            else:
+                said = await (levels.ask if route.opens else levels.look)(level, work)
         if route.exact and any(map(self.console.guard.holds_token, map(str, said.values()))):
             raise SAYS_LINK
         return said

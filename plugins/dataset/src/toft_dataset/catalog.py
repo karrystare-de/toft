@@ -118,9 +118,17 @@ def checked_as(contract_id: str | None, version: int, version_id: str) -> str | 
     return None if contract_id is None else f"{contract_id}@{version}.{version_id}"
 
 
-def mark_of(stamp: str, entry: Entry | None) -> str:
-    """What is another once the table (its log's `stamp`), its note or its contract is."""
-    return f"{stamp}.{entry.digest}" if entry is not None else stamp
+def mark_of(stamp: str, found: Located, artifact_id: str | None, entry: Entry | None) -> str:
+    """What is another once anything is that `dataset.show` says of the table: its log (by its
+    `stamp`), its name, its lake's scope and level, its artifact, its note or its contract."""
+    beside = [found.ref.name, found.scope, found.lake_id, str(found.level), artifact_id]
+    parts = [stamp, digest_of(beside)[:8], *([] if entry is None else [entry.digest])]
+    return ".".join(parts)
+
+
+def digest_of(value: Any) -> str:
+    """The same for what is the same: short, and no text of `value` is in it."""
+    return hashlib.sha256(json.dumps(value).encode()).hexdigest()[:16]
 
 
 @dataclass(frozen=True)
@@ -256,7 +264,7 @@ def _read(row: Row) -> Entry:
     other text (not JSON, `null`, a rule no contract keeps) is `unreadable`, never no
     contract. A lake that is missing from `lakes` is no lake's: its rule finds no table."""
     note, stored, at = row["note"], row["rules_json"], row["updated_at"]
-    digest = hashlib.sha256(json.dumps([note, stored]).encode()).hexdigest()[:16]
+    digest = digest_of([note, stored])
     if stored is None:
         return Entry(note, None, at, digest=digest)
     try:

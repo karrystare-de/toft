@@ -71,7 +71,7 @@ class Tables(DatasetHandler):
         lakes: Sequence[Mapping[str, Any]] = refs.lakes(ask)
         if p.lake is not None:
             lakes = [refs.find_lake(lakes, p.lake)]
-        artifacts = _active_artifacts(ask)
+        artifacts = active_artifacts(ask)
         rows = []
         warnings: list[Issue] = []
         for lake in sorted(lakes, key=lambda row: str(row["alias"])):
@@ -110,7 +110,7 @@ def _not_listed(where: str, exc: HandlerError | OSError) -> Issue:
     )
 
 
-def _active_artifacts(ask: Ask) -> Callable[[refs.TableRef], str | None]:
+def active_artifacts(ask: Ask) -> Callable[[refs.TableRef], str | None]:
     """The active lake_table artifact of a table, by its name: one `artifacts.find` for all,
     and, when that list is cut at its limit, an exact ask for a table it missed."""
     found = ask("artifacts.find", type=LAKE_TABLE, limit=FIND_LIMIT)["artifacts"]

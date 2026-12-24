@@ -3916,11 +3916,12 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
   contract's `stamp` (see "Contracts") *(ticket 34's review)*.
 - `show` reads the note and the contract from the catalog itself, as it runs in main
   *(ticket 34: debox planned a hidden `entry` operation, which nothing needs here)*.
-- `facts(tables, marks=[])`: S0, hidden, reads only. What a list of tables shows of each: what
+- `facts(tables, marks=[], compare=False)`: S0, hidden, reads only. What a list of tables shows of each: what
   `show` does, with the columns' names alone, the note's first 300 characters and the number of
   the contract's rules. It opens a table's log only when its `mark` is another than the one
   given, stops after 0.3 s with what is `left` to ask for, and gives a table it can't tell of its
-  own error *(ticket 69)*.
+  own error. With `compare` it opens none, and tells only whether each still has its mark: a page
+  that then asks `show` reads a long log once *(ticket 69)*.
 - **Which contract was checked** *(ticket 69)*. A contract has an id of its own each time it is
   set; one that an older toft stored has none, and goes by a digest of its text, which a note's
   edit doesn't change. Whether a write tested a version's rows by the contract is said by that
@@ -4315,8 +4316,9 @@ docs.
   `outside` when its commit names no run of toft's), its `version_id`, whether that write tested
   the contract the table has now (`contract.tested`, `broken`), what holds of such a test for a
   while only (`fresh_for_s`, by its strictest freshness rule; `others`, the tables that its
-  relationship rules name), and a `mark` that is another once the table, its note or
-  its contract is, so a page asks for it all again only then *(ticket 69)*.
+  relationship rules name), and a `mark` that is another once anything it reports is: the table,
+  its note, its contract, its lake's scope or level, its artifact. So a page asks for it all again
+  only then *(ticket 69)*.
   `dataset.history(table, limit=50)` reports `versions` (`version`, `at`, `operation`, `rows`
   written, `run_id`), newest first, never an operation's parameters, which can hold values.
 - **In core and storage.** `FetchHandler.source_classification(params)` sets the level of what
@@ -7404,13 +7406,16 @@ once the owner has turned to something else.
   all levels. The list gives the lakes and the names of their tables first. What it says of each
   table comes after, 200 tables at a time (`dataset.facts`), and later only of those whose `mark` is
   another by then. A table's page asks with its mark too, so a log that takes seconds to read is read
-  once, and again only when the table, its note or its contract changed. Measured with a thousand
+  once, and again only when something that the page says of it changed. Measured with a thousand
   tables in five lakes: the list shows after 0.5 s, all that it says of them has come after 30 s,
   and 200 that did not change are asked again in 0.25 s. A table of 10,000 versions takes 0.3 s,
   or 10 s when its log has no checkpoint (toft's own writes leave one each hundred versions); the
   level's other requests take 0.03 to 0.15 s meanwhile. A restore needs the level to itself, so
-  it waits for the looks that run, 30 s at most, and until it has ended no other begins
-  (`Levels.give_way`): the page keeps what it shows, and asks again.
+  it waits for the looks that run, until their sessions are closed, 30 s at most, and until it has
+  ended no other begins (`Levels.give_way`): the page keeps what it shows, and asks again.
+  Of the six looks, four at most are of one level, so none has them all (`levels.Turns`). One whose page has gone by its turn does not begin, and one that waited 30 s
+  is `LEVEL_BUSY`. Measured: a page of 10,000 versions without a checkpoint, left 12 times, kept
+  another level's list waiting for 40 s before, and 0.1 s since.
 - **A lake without its folder** says that it isn't there, with doctor's hint, and never that the lake
   has no tables yet: its tables are lost, or they are where somebody moved it.
 - **Personal's table, from a tenant,** is no table of the tenant's: `mine.budget` finds none there. So

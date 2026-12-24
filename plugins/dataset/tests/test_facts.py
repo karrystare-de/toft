@@ -19,12 +19,14 @@ from toft_dataset.rulesets import UNABLE, broken
 
 from .conftest import (
     UNIQUE,
+    artifact_ids,
     as_json,
     contract_rules,
     dataset_catalog,
     history,
     lake_folder,
     orders,
+    shown,
     with_ids,
     write,
 )
@@ -93,6 +95,46 @@ def test_a_change_of_the_table_its_note_or_its_contract_makes_another_mark(t, ch
     ok(change(t))
     (found,) = facts(t, marks=(before["mark"],))["tables"]
     assert found["mark"] != before["mark"] and found["rows"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda s: s.dispatch("storage.mark", scope="work/sales", classification="restricted"),
+        lambda s: s.dispatch("storage.rename", scope="work/sales", new="shop"),
+        lambda s: s.dispatch(
+            "artifacts.set_status", id=artifact_ids(s)["sales.orders"], status="archived"
+        ),
+    ],
+    ids=["its lake's level", "its lake's scope", "its artifact"],
+)
+def test_what_a_page_shows_of_its_lake_and_its_artifact_is_in_the_mark(t, change):
+    """An open page asks with its mark, and showed `internal` of a lake that is restricted."""
+    before = shown(t)
+    assert before["mark"] == fact(t)["mark"]
+    ok(change(t))
+    after = shown(t)
+    assert after["mark"] == fact(t)["mark"] != before["mark"]
+    changed = {key for key in after if after[key] != before[key]}
+    assert changed > {"mark"} and changed <= {"mark", "level", "scope", "artifact_id"}
+
+
+def test_a_page_that_only_compares_a_mark_opens_no_table(t, monkeypatch):
+    """It asks for the whole table afterwards, whose long log would be read twice."""
+    before = fact(t)
+    ok(t.dispatch("dataset.annotate", table="sales.orders", note="new"))
+
+    def opened(*_: Any) -> Any:
+        raise AssertionError("it was opened")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(facts_module.delta_engine(), "describe", opened)
+        (other,) = facts(t, marks=(before["mark"],), compare=True)["tables"]
+        (same,) = facts(t, marks=(other["mark"],), compare=True)["tables"]
+        (gone,) = facts(t, "sales.none", marks=("",), compare=True)["tables"]
+    assert other == {"table": "sales.orders", "mark": other["mark"], "same": False}
+    assert same == {**other, "same": True}
+    assert not gone.get("same")
 
 
 def test_a_table_made_anew_in_the_place_of_a_dropped_one_has_another_mark(t):

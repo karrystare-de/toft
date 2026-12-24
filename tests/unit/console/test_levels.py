@@ -5,10 +5,11 @@ process's current one."""
 from __future__ import annotations
 
 import asyncio
+import http.client
 import json
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -16,6 +17,7 @@ import pytest
 
 import toft
 from toft.cli.main import main
+from toft.console.levels import APART, APART_OF_ONE
 from toft.console.pages import Pages
 from toft.console.server import Console, Limits
 from toft.core.errors import ErrorCategory, HandlerError
@@ -395,6 +397,122 @@ def test_a_level_with_a_session_is_counted_through_it(start):
     assert up.browser.get(COUNTS).status == 200
     assert len(readers) == 1 and [c[1] for c in up.calls] == ["runs.list", "runs.counts"]
     assert up.browser.get("/api/levels/acne/runs/counts").error["code"] == "LEVEL_NOT_FOUND"
+
+
+# -- reads beside a level's session ----------------------------------------------------------------
+
+BESIDE = "lakes/count"  # a route that is answered `apart`, with the one call `storage.list`
+
+
+class Held:
+    """Reads that go on until they may end, and how many of each level do."""
+
+    def __init__(self) -> None:
+        self.go = threading.Event()
+        self.now: list[str] = []
+        self.ever: list[str] = []
+        self.sessions: list[FakeSession] = []
+
+    def answer(self, session: FakeSession, **params: Any) -> dict[str, Any]:
+        self.now.append(session.level)
+        self.ever.append(session.level)
+        assert self.go.wait(START_S)
+        self.now.remove(session.level)
+        return {"scopes": []}
+
+    def reader(self, level: str) -> FakeSession:
+        self.sessions.append(FakeSession(level, {"storage.list": self.answer}))
+        return self.sessions[-1]
+
+
+@pytest.fixture
+def held() -> Iterator[Held]:
+    held = Held()
+    yield held
+    held.go.set()
+
+
+def test_one_level_leaves_turns_to_the_others_and_all_have_so_many(start, held):
+    """A page that is opened again and again, of a table whose log takes long to read, had every
+    turn there was: another level's Lakes waited for all of them."""
+    up = start(open_reader=held.reader)
+    with ThreadPoolExecutor(16) as pool:
+        asked = [pool.submit(up.browser.get, f"/api/levels/acme/{BESIDE}") for _ in range(8)]
+        assert until(lambda: held.now == ["acme"] * APART_OF_ONE)
+        asked += [pool.submit(up.browser.get, f"/api/levels/beta/{BESIDE}") for _ in range(4)]
+        assert until(lambda: held.now.count("beta") == APART - APART_OF_ONE > 0)
+        time.sleep(0.1)
+        assert len(held.now) == APART  # and no more begin, of any level
+        held.go.set()
+        assert [one.result(START_S).status for one in asked] == [200] * 12
+    assert until(lambda: all(session.closed for session in held.sessions))
+
+
+def test_a_read_whose_page_is_gone_does_not_start(start, held):
+    up = start(open_reader=held.reader)
+    target = f"/api/levels/acme/{BESIDE}"
+    with ThreadPoolExecutor(APART_OF_ONE) as pool:
+        first = [pool.submit(up.browser.get, target) for _ in range(APART_OF_ONE)]
+        assert until(lambda: len(held.now) == APART_OF_ONE)
+        for _ in range(5):
+            left = http.client.HTTPConnection("127.0.0.1", up.browser.console.port)
+            left.request("GET", target, headers={"cookie": up.browser.cookie or ""})
+            time.sleep(0.05)  # it waits for its turn
+            left.close()
+        time.sleep(0.1)
+        held.go.set()
+        assert [one.result(START_S).status for one in first] == [200] * APART_OF_ONE
+        assert up.browser.get(target).status == 200  # the next one has its turn at once
+    assert len(held.ever) == APART_OF_ONE + 1
+
+
+def test_a_read_that_waits_too_long_for_its_turn_says_so_and_does_not_start(start, held):
+    up = start(open_reader=held.reader, limits=Limits(busy_s=0.2))
+    target = f"/api/levels/acme/{BESIDE}"
+    with ThreadPoolExecutor(APART_OF_ONE) as pool:
+        first = [pool.submit(up.browser.get, target) for _ in range(APART_OF_ONE)]
+        assert until(lambda: len(held.now) == APART_OF_ONE)
+        late = up.browser.get(target)
+        assert (late.status, late.error["code"]) == (503, "LEVEL_BUSY")
+        assert "other reads" in late.error["message"] and late.error["hint"]
+        held.go.set()
+        assert [one.result(START_S).status for one in first] == [200] * APART_OF_ONE
+        assert up.browser.get(target).status == 200
+    assert len(held.ever) == APART_OF_ONE + 1
+
+
+def test_the_readers_are_closed_as_the_console_stops(start, held):
+    up = start(open_reader=held.reader, limits=Limits(close_s=0.2))
+    with ThreadPoolExecutor(1) as pool:
+        asked = pool.submit(up.browser.get, f"/api/levels/acme/{BESIDE}")
+        assert until(lambda: held.now == ["acme"])
+        up.stop()
+        assert held.sessions[0].closed and not held.go.is_set()
+        held.go.set()
+        asked.exception(START_S)
+
+
+def test_a_call_that_has_the_level_alone_waits_until_its_readers_are_closed(start):
+    """Not until they have answered: a session that closes still has the level's files open."""
+    closing = threading.Event()
+
+    class Slow(FakeSession):
+        def close(self) -> None:
+            closing.set()
+            time.sleep(0.3)
+            super().close()
+
+    readers: list[Slow] = []
+
+    def open_reader(level: str) -> Slow:
+        readers.append(Slow(level, {}))
+        return readers[-1]
+
+    up = start(open_reader=open_reader)
+    assert up.browser.get(f"/api/levels/acme/{BESIDE}").status == 200
+    assert closing.wait(START_S) and not readers[0].closed
+    up.browser.console.levels.give_way("acme")
+    assert readers[0].closed
 
 
 def test_pages_come_from_a_folder_read_once(web):

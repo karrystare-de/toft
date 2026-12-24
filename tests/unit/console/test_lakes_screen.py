@@ -281,6 +281,17 @@ def test_a_table_shows_what_it_holds_and_looking_is_no_run(page):
     assert str(toft_home()) not in json.dumps([listed, told, said, versions])
 
 
+def test_a_page_with_an_old_mark_reads_the_tables_log_once(page, monkeypatch):
+    """The log of ten thousand versions takes seconds, and was read to compare the mark too."""
+    from toft_dataset.types.delta import tables as engine
+
+    mark, read, really = shown(page)["mark"], [], engine.describe
+    with monkeypatch.context() as patch:
+        patch.setattr(engine, "describe", lambda found: read.append(1) or really(found))
+        assert page.get(f"{ORDERS}?mark=old").json()["mark"] == mark and read == [1]
+        assert page.get(f"{ORDERS}?mark={mark}").json()["same"] and read == [1]
+
+
 def test_no_value_of_a_table_is_in_what_a_look_says(page):
     with inline_session("acme") as s:
         ok(s.dispatch("dataset.write", rows(9), table="sales.orders", mode="merge", keys=["id"]))
