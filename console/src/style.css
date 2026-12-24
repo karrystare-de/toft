@@ -243,7 +243,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .page > .error, .stack > .error { padding: 12px 14px; border: 1px solid #f3c9c4; border-radius: 8px; background: #fff6f5; }
 .error-said { display: flex; flex-wrap: wrap; gap: 8px; }
 .fix { padding: 8px 10px; border-radius: 6px; background: #f3f5fb; font-size: 12.5px; }
-.warnings { margin: 0; padding: 8px 12px 8px 26px; border-radius: 8px; background: #fcf6ea; font-size: 12.5px; overflow-wrap: anywhere; }
+.warnings { margin: 0; padding: 8px 12px 8px 26px; border-radius: 8px; background: #fcf6ea; color: var(--ink); font-size: 12.5px; overflow-wrap: anywhere; }
 .warnings .fix { padding: 2px 0 0; background: none; }
 .warnings .code { background: #fcf1e1; color: #8a4b00; }
 
