@@ -106,14 +106,22 @@ class LibraryFiles(Titled[LibraryFile]):
         with catalog:
             return catalog.library_file(id_)
 
-    def of_size(self, size: int) -> list[LibraryFile]:
-        """The library files of this size, those in use first. One in the trash only while it can
-        come back, and has its file."""
+    def of_size(self, size: int) -> bool:
+        """Whether a library file has this size: only then may another one hold the same."""
+        catalog = self.catalog()
+        if catalog is None:
+            return False
+        with catalog:
+            return catalog.has_library_size(size)
+
+    def with_contents(self, size: int, sha256: str) -> list[LibraryFile]:
+        """The library files that held this when they were added, those in use first. One in the
+        trash only while it can come back, and has its file."""
         catalog = self.catalog()
         if catalog is None:
             return []
         with catalog:
-            rows = catalog.library_files("bytes = ?", size)
+            rows = catalog.library_files("bytes = ? AND sha256 = ?", size, sha256)
         shelf, found = Shelf(self.context), []
         for row in sorted(rows, key=lambda row: row.trashed_at or ""):
             if (gone := row.trashed_at) is not None and (
@@ -225,16 +233,21 @@ class Shelf:
         except (OSError, HandlerError):
             return None
 
-    def files(self) -> Iterator[tuple[str, ScopedPath]]:
-        """Each stored file, as `new_place` names them: what else is in the folder is not the
-        library's."""
-        key: ScopedPath
-        for key in entries(self.folder):
-            if not is_id(key.name) or key.is_link() or not key.is_dir():
-                continue
-            for file in entries(key):
-                if file.note is None and self.file(f"{key.name}/{file.name}") is not None:
-                    yield f"{key.name}/{file.name}", file
+    def there(self, stored: Iterable[str]) -> set[str]:
+        """Those of the stored files that are there, as `file` says it of one."""
+        try:
+            return set() if self.folder is None else set(self.folder.files_at(stored))
+        except (OSError, HandlerError):
+            return set()
+
+    def files(self) -> dict[str, int]:
+        """Every stored file, as `new_place` names them, with its size: what else is in the folder
+        is not the library's."""
+        try:
+            there = [] if self.folder is None else list(self.folder.files_in_folders())
+        except (OSError, HandlerError):
+            return {}
+        return {place: its.st_size for place, its in there if is_id(place.partition("/")[0])}
 
     def changed(self, row: LibraryRow) -> bool:
         """Whether the stored file is there and no longer the one that was added: somebody edited
@@ -243,9 +256,10 @@ class Shelf:
         return file is not None and file.stat().st_size != row.bytes
 
     def shown(self, stored: str) -> str | None:
-        """Where the file is on disk, for people."""
+        """Where the file is on disk, for people: its name stays out of the call's run history."""
         if self._folder is None:
             return None
+        self.context.mark_secret(stored.partition("/")[2])
         return os.sep.join((self._folder[1], *stored.split("/")))
 
     def remove(self, stored: str) -> str | None:
@@ -264,14 +278,6 @@ class Shelf:
         with contextlib.suppress(OSError, HandlerError):  # something else is in it: that stays
             folder.rmdir()
         return None
-
-
-def entries(folder: ScopedPath | None) -> list[ScopedPath]:
-    """What is in the folder; nothing when it is gone, or goes just now."""
-    try:
-        return [] if folder is None else list(folder.iterdir())
-    except (FileNotFoundError, NotADirectoryError):
-        return []
 
 
 def new_place(name: str) -> str:

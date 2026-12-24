@@ -19,7 +19,7 @@ import re
 import stat
 import sys
 import unicodedata
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, Self
@@ -171,6 +171,24 @@ def unservable(name: str) -> str | None:
     if why is None and unicodedata.normalize("NFC", name) != name:
         why = "is not in composed form (NFC), the form toft spells every name in"
     return why
+
+
+def _itself(path: str, is_kind: Callable[[int], bool]) -> os.stat_result | None:
+    """What is at `path` itself, when it is of that kind (`stat.S_ISREG`); None for a link or a
+    junction, and for what is not there or can't be looked at."""
+    try:
+        found = os.lstat(path)
+    except OSError:
+        return None
+    return found if is_kind(found.st_mode) and not getattr(found, "st_reparse_tag", 0) else None
+
+
+def _names_in(folder: str) -> list[str]:
+    """The names in a folder; none when it is gone, or can't be read."""
+    try:
+        return sorted(os.listdir(folder))
+    except OSError:
+        return []
 
 
 def _within(path: str, folder: str) -> bool:
@@ -723,6 +741,39 @@ class _Guarded:
             child = self._below((entry,))
             object.__setattr__(child, "note", unservable(entry))  # a ScopedPath is fixed
             yield child
+
+    def files_at(self, names: Iterable[str]) -> dict[str, os.stat_result]:
+        """Which of the paths `names` below this folder are a file, each with its stat. For many
+        of them: this folder is looked at once, and not again for each as `self / name` is. What
+        is at a link, or in a folder that is one, is left out."""
+        real = os.fspath(self._real())
+        folders: dict[str, bool] = {}
+        found = {}
+        for name in names:
+            at, (*way, last) = real, relative_parts(name)
+            for part in way:
+                at = os.path.join(at, part)
+                if at not in folders:
+                    folders[at] = _itself(at, stat.S_ISDIR) is not None
+                if not folders[at]:
+                    break
+            else:
+                if (its := _itself(os.path.join(at, last), stat.S_ISREG)) is not None:
+                    found[name] = its
+        return found
+
+    def files_in_folders(self) -> Iterator[tuple[str, os.stat_result]]:
+        """Every file in a folder of this one, as `folder/name`, with its stat; as `files_at`,
+        with one look at this folder. A name toft can't serve is left out."""
+        real = os.fspath(self._real())
+        for folder in _names_in(real):
+            at = os.path.join(real, folder)
+            if unservable(folder) or _itself(at, stat.S_ISDIR) is None:
+                continue
+            for name in _names_in(at):
+                its = None if unservable(name) else _itself(os.path.join(at, name), stat.S_ISREG)
+                if its is not None:
+                    yield f"{folder}/{name}", its
 
     def open(self, mode: str = "r", *, encoding: str = "utf-8", shared: bool = False) -> IO[Any]:
         """Open the file to read (`r`, `rb`), or to write it whole (`w`, `wb`): written to a

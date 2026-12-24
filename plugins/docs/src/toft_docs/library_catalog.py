@@ -64,6 +64,12 @@ class LibraryTable(Catalog):
         sql = f"SELECT {_COLUMNS} FROM library_files WHERE {where} ORDER BY id"
         return self.query(sql, args, row=LibraryRow)
 
+    def has_library_size(self, size: int) -> bool:
+        return (
+            self.one("SELECT 1 AS one FROM library_files WHERE bytes = ? LIMIT 1", (size,))
+            is not None
+        )
+
     def library_trash(self, ids: Collection[str]) -> set[str]:
         """Those of `ids` that are in the trash."""
         gone = self.library_files("trashed_at IS NOT NULL")

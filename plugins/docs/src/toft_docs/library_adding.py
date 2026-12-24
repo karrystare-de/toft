@@ -159,10 +159,11 @@ class Adding(LibraryChange):
         details = self.details(p)
         self.library.unsaid(incoming.name)
         looked = None
-        for twin in self.library.of_size(incoming.bytes):
-            looked = looked or incoming.look()
-            if twin.whole.sha256 == looked.sha256 and not shelf.changed(twin.whole):
-                return self.there_already(shelf, incoming, twin, details, dry_run=dry_run)
+        if self.library.of_size(incoming.bytes):  # it is read through only then
+            looked = incoming.look()
+            for twin in self.library.with_contents(incoming.bytes, looked.sha256):
+                if not shelf.changed(twin.whole):
+                    return self.there_already(shelf, incoming, twin, details, dry_run=dry_run)
         titles, title = self.titles, details.title
         if title is not None:
             titles.refuse_taken(title)

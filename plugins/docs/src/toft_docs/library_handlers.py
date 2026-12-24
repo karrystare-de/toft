@@ -4,6 +4,7 @@ from. Its tags, its description and its links are its artifact's, changed as any
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import replace
 from typing import Any
 
@@ -96,8 +97,10 @@ class LibraryList(LibraryRead):
         else:
             here = self.artifacts(p, personal, p.status, None, warnings, more=len(gone))
             found = [one for one in here if own_part(one["id"]) not in gone]
+        lines = [(one, rows.get(own_part(one["id"]))) for one in found[: p.limit]]
         shelf = Shelf(self.context, personal=personal)
-        return [line(one, rows.get(own_part(one["id"])), shelf) for one in found[: p.limit]]
+        there = shelf.there([row.stored for _, row in lines if row is not None])
+        return [line(one, row, there) for one, row in lines]
 
     def artifacts(
         self,
@@ -124,8 +127,9 @@ class LibraryList(LibraryRead):
         return list(found.report["artifacts"])
 
 
-def line(one: dict[str, Any], row: LibraryRow | None, shelf: Shelf) -> Line:
-    """A library file as a list shows it. With no row, adding it stopped halfway: it has no file."""
+def line(one: dict[str, Any], row: LibraryRow | None, there: Collection[str]) -> Line:
+    """A library file as a list shows it. With no row, adding it stopped halfway: it has no file.
+    `there`: the stored files that are."""
     trashed = row.trashed_at if row is not None else None
     return {
         "title": one["name"],
@@ -138,7 +142,7 @@ def line(one: dict[str, Any], row: LibraryRow | None, shelf: Shelf) -> Line:
         "added_at": row.added_at if row is not None else None,
         "updated": one["updated_at"],
         "restore_by": stamp(restore_by(trashed)) if trashed is not None else None,
-        "missing": row is None or shelf.file(row.stored) is None,
+        "missing": row is None or row.stored not in there,
         "bytes": row.bytes if row is not None else None,
         "name": row.name if row is not None else None,
         "source": row.source if row is not None else None,

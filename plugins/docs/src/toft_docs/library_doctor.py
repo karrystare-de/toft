@@ -8,6 +8,7 @@ Every finding but one is mended from what is left. A missing file only its owner
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
@@ -63,8 +64,8 @@ def findings(documents: Documents) -> Iterator[Finding]:
                 f"artifacts get {id_}",
                 mends(partial(take_off, documents, id_, artifacts[id_]["name"])),
             )
-    stored = {row.stored for row in rows}
-    for place, size in left_over(shelf, stored):
+    files = shelf.files()
+    for place, size in left_over(shelf, files, rows):
         yield Finding(
             "LIBRARY_FILE_UNLISTED",
             f"a file in the library's folder is in no list ({human_size(size)}): adding it "
@@ -93,10 +94,12 @@ def findings(documents: Documents) -> Iterator[Finding]:
                     mends(partial(put_away, documents, row.id, its["name"], trashed=True)),
                 )
             continue
-        if shelf.file(row.stored) is None and not waited and not left_halfway(row.added_at):
+        there = row.stored in files or shelf.file(row.stored) is not None
+        if not there and not waited and not left_halfway(row.added_at):
             time.sleep(COMING_S)
             waited = True
-        if shelf.file(row.stored) is None:
+            there = shelf.file(row.stored) is not None
+        if not there:
             yield Finding(
                 "LIBRARY_FILE_MISSING",
                 f"the file of the library file {row.id} is missing ({human_size(row.bytes)}). It "
@@ -105,7 +108,7 @@ def findings(documents: Documents) -> Iterator[Finding]:
                 "Without one, restore a backup of the level, or delete it: toft docs "
                 f"library-delete {row.id}",
             )
-        elif shelf.changed(row):
+        elif files.get(row.stored) != row.bytes and shelf.changed(row):
             yield Finding(
                 "LIBRARY_FILE_CHANGED",
                 f"the file of the library file {row.id} is not the one that was added: something "
@@ -116,19 +119,30 @@ def findings(documents: Documents) -> Iterator[Finding]:
             )
 
 
-def left_over(shelf: Shelf, stored: set[str]) -> Iterator[tuple[str, int]]:
-    """The stored files that no row has, and their sizes: but for one that a call may still be
-    at, which reads it through before it writes its row."""
-    for place, file in shelf.files():
-        if place in stored:
+def left_over(
+    shelf: Shelf, files: dict[str, int], rows: list[LibraryRow]
+) -> Iterator[tuple[str, int]]:
+    """Those of the stored `files` that no row has, and their sizes: but for one that a call may
+    still be at, which reads it through before it writes its row."""
+    stored = {row.stored for row in rows}
+    in_folder = {key_of(row.stored): row.stored for row in rows}
+    for place, size in files.items():
+        file = None if place in stored else shelf.file(place)
+        if file is None:
             continue
+        its = shelf.file(in_folder[key_of(place)]) if key_of(place) in in_folder else None
         try:
-            size = file.stat().st_size
+            if its is not None and os.path.samestat(its.stat(), file.stat()):
+                continue  # a row's own, whose name has another case on a disk that ignores that
             put = file.parent.stat().st_mtime  # as old as the adding is; the file may be older
         except FileNotFoundError:  # it goes just now
             continue
         if left_halfway(stamp(datetime.fromtimestamp(put + size / SLOWEST, UTC))):
             yield place, size
+
+
+def key_of(stored: str) -> str:
+    return stored.partition("/")[0]
 
 
 # -- mending ---------------------------------------------------------------------------------

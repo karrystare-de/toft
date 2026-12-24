@@ -195,6 +195,50 @@ def test_a_second_one_of_a_file_that_is_listed_goes(s):
     assert shown(s, "paper.pdf")["id"] == kept["id"]
 
 
+@pytest.mark.parametrize("bad", ["changed", "missing"])
+def test_the_only_good_one_of_a_file_is_never_taken_for_a_second_one(s, bad):
+    """The bytes of the listed one tell, not what the catalog says it held."""
+    listed = Path(put(s, "paper.pdf", PDF)["path"])
+    if bad == "changed":
+        listed.write_bytes(PDF.swapcase())  # its size is as it was
+    else:
+        listed.unlink()
+    left(PDF)
+    s.dispatch("docs.doctor", repair=True)
+    assert PDF in stored()
+    assert Path(shown(s, "paper (2).pdf")["path"]).read_bytes() == PDF
+
+
+def test_a_link_where_a_stored_file_was_is_not_that_file(s, tmp_path):
+    """What it leads to is somebody's own, inside the library or not: it is not opened, nor made
+    the library's."""
+    path = Path(put(s, "paper.pdf", PDF)["path"])
+    other = Path(put(s, "other.pdf", PDF * 2)["path"])
+    path.unlink()
+    try:
+        path.symlink_to(other)
+    except OSError:
+        pytest.skip("this user may make no link")
+    assert found(s) == ["LIBRARY_FILE_MISSING"]
+    assert shown(s, "paper.pdf")["missing"] is True
+    listed = ok(s.dispatch("docs.library_list"))["files"]
+    assert {one["title"]: one["missing"] for one in listed} == {
+        "paper.pdf": True, "other.pdf": False,
+    }  # fmt: skip
+    refused(s.dispatch("docs.library_text", file="paper.pdf"), "LIBRARY_FILE_MISSING")
+
+
+def test_a_stored_file_whose_name_got_another_case_is_the_one_that_is_listed(s):
+    path = Path(put(s, "Paper.pdf", PDF)["path"])
+    path.rename(path.with_name("paper.PDF"))
+    if not path.exists():
+        pytest.skip("this disk tells names by their case")
+    os.utime(path.parent, (0, 0))
+    assert found(s) == []
+    ok(s.dispatch("docs.doctor", repair=True))
+    assert stored() == [PDF] and shown(s, "Paper.pdf")["missing"] is False
+
+
 def test_one_of_a_file_in_the_trash_is_listed_all_the_same(s):
     ok(s.dispatch("docs.library_delete", file=put(s, "paper.pdf", PDF)["id"]))
     left(PDF)
@@ -203,8 +247,16 @@ def test_one_of_a_file_in_the_trash_is_listed_all_the_same(s):
 
 
 def test_a_file_that_is_being_added_now_is_no_finding(s):
+    """One in no list may be a call's that is not done, so a repair leaves it: for a minute, and
+    for as long as a file of its size takes to be read."""
     left(PDF, ago_s=5)
+    large = left(b"", "large.bin", ago_s=300)
+    with large.open("r+b") as file:
+        file.truncate(4 * 1024**3)  # 4 GB take over six minutes at 10 MB/s
+    os.utime(large.parent, (time.time() - 300,) * 2)
     assert found(s) == []
+    ok(s.dispatch("docs.doctor", repair=True))
+    assert large.exists() and titles(s) == []
 
 
 def test_a_library_file_with_no_file_leaves_the_list(s, monkeypatch):

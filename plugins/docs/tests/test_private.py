@@ -116,6 +116,78 @@ def test_no_run_log_or_error_holds_what_the_owner_wrote(tmp_path, caplog, capfd)
     assert kept[TEXT] == kept[DRAFT] == kept[LINK] == {"docs"}  # the text is in the one catalog
 
 
+def test_no_run_log_or_error_holds_what_the_library_was_told(tmp_path, caplog, capfd):
+    caplog.set_level(logging.DEBUG)
+    results: list[ExecutionResult] = []
+    outside = tmp_path / f"{FILE}.txt"
+    outside.write_text(TEXT, encoding="utf-8")
+    with inline_session(modules=MODULES) as s:
+
+        def call(operation: str, **params) -> ExecutionResult:
+            results.append(s.dispatch(f"docs.library_{operation}", **params))
+            return results[-1]
+
+        told = {"tags": [TAG], "description": ABOUT, "source": LINK}
+        ok(s.dispatch("docs.new", title="Plan", text=f"![[{TITLE}]] ![[{SHORT}]] ![[{NAME}]]"))
+        ok(call("add", file=str(outside), title=TITLE, **told))
+        ok(call("put", value=DRAFT.encode(), name=f"{FILE}.pdf", title=SHORT, **told))
+        ok(call("put", value=b"other", name=f"{FILE}2.pdf"))
+        call("add", file=str(outside), title=f"{TITLE}-2", **told)  # it is there
+        call("add", file=str(tmp_path / f"{FILE}-none"), title=f"{TITLE}-2", **told)
+        (tmp_path / f"{FILE}-folder").mkdir()
+        call("add", file=str(tmp_path / f"{FILE}-folder"), title=TITLE, **told)
+        call("add", file=str(outside), title=f"@{TITLE}", **told)
+        call("put", value=b"a", name=f"{FILE}.pdf", title=TITLE)  # its title is taken
+        call("put", value=b"b", name=FILE, title=f"{TITLE}\n", tags=[f"{TAG}//{TAG}"])
+        call("put", value=b"c", name=f"{FILE}\udcff")
+        call("put", value=b"d", name=FILE, file=f"{TITLE}-no")
+        for file in (TITLE, SHORT, f"{TITLE}-no", f"personal:{TITLE}"):
+            for operation, params in (
+                ("show", {}),
+                ("text", {}),
+                ("open", {}),
+                ("put_back", {"path": str(outside)}),
+                ("set_source", {"source": f"{LINK} two"}),
+                ("set_source", {"source": f"{LINK}\n{LINK}"}),
+                ("rename", {"to": f"{SHORT}\t{SHORT}"}),
+                ("rename", {"to": NAME, "dry_run": True}),
+                ("rename", {"to": file}),
+                ("delete", {}),
+                ("delete", {}),
+                ("rename", {"to": NAME}),
+                ("restore", {"as_": f"@{TITLE}"}),
+                ("restore", {"as_": file}),
+                ("restore", {}),
+            ):
+                call(operation, file=file, **params)
+        ok(call("rename", file=TITLE, to=f"{NAME} two"))
+        call("list", title=TITLE, tags=[TAG])
+        call("plan", files=[{"name": f"{FILE}.pdf", "bytes": 1, "title": TITLE}])
+        call("look", path=str(outside))
+        stored = next((catalog_file().parents[1] / "files/library").rglob(f"{FILE}2*"))
+        stored.write_bytes(b"changed")
+        assert s.dispatch("docs.doctor").report["findings"]
+        s.dispatch("docs.doctor", repair=True)
+        results.append(s.dispatch("docs.gc"))
+        runs = json.dumps(
+            [rows(f"SELECT * FROM {table}", module="runs") for table in ("runs", "logs")],
+            default=str,
+        ).lower()
+    kept = {word: holding(word) for word in WORDS}
+    assert {r.errors[0].code for r in results if not r.ok} >= {
+        "FILE_NOT_FOUND", "NOT_A_FILE", "LIBRARY_FILE_EXISTS", "INVALID_PARAMS", "INVALID_NAME",
+        "LIBRARY_FILE_NOT_FOUND", "LIBRARY_FILE_NOT_MISSING", "LIBRARY_FILE_TRASHED",
+        "PERSONAL_READ_ONLY",
+    }, {r.errors[0].code for r in results if not r.ok}  # fmt: skip
+    out, err = capfd.readouterr()
+    for word in WORDS:
+        assert word.lower() not in runs, word
+        assert word.lower() not in f"{caplog.text}{out}{err}".lower(), word
+        # a file is stored as it is, under its own name; storage has the name while it copies it
+        there = {"docs", "artifacts", FILE, f"{FILE}2"} | ({"storage"} if word == FILE else set())
+        assert kept[word] <= there, (word, kept[word])
+
+
 def test_a_document_deleted_for_good_leaves_no_text_behind(s):
     id_ = new(s, "Going", TEXT * 5000)
     new(s, "Staying", "other text")

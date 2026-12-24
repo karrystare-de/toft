@@ -34,7 +34,7 @@ class LibraryLook(LibraryRead):
     def on_handle(self, request: Request[LibraryLookParams]) -> Outcome:
         file = request.params.path
         given = OnDisk(self.context, file, "path")
-        same_size = bool(self.library.of_size(given.bytes))
+        same_size = self.library.of_size(given.bytes)
         report = {
             "name": given.name,
             "path": str(file.absolute),
@@ -78,11 +78,11 @@ class LibraryPlan(LibraryRead):
             "asks": size > limits["asks_above"], "refused": None, "title_refused": None,
             "takes_over": None,
         }  # fmt: skip
-        twins = self.library.of_size(size)
-        out["same_size"] = bool(twins)
+        out["same_size"] = self.library.of_size(size)
         shelf = Shelf(self.context)
+        twins = self.library.with_contents(size, sha256) if sha256 and out["same_size"] else []
         for twin in twins:
-            if twin.whole.sha256 != sha256 or shelf.changed(twin.whole):
+            if shelf.changed(twin.whole):
                 continue
             out["there"] = {
                 "id": twin.id,
