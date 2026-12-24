@@ -529,6 +529,10 @@ class Broken:
         raise OSError("no press")
 
 
+def drops_an_error() -> None:
+    Broken()
+
+
 def in_a_del() -> None:
     Pressed()
 
@@ -671,44 +675,87 @@ def test_a_dropped_press_is_answered_once(told):
     assert not pressed_again()
 
 
-def test_a_dropped_press_cuts_short_nothing_that_python_runs_next(told):
-    """What a list held is cleaned up in one step of the code that drops the list. Raised at
-    once, the press would be dropped again and again, and cost each of them its clean-up."""
-    done: list[int] = []
+def test_what_python_drops_a_second_time_is_no_second_press(told):
+    """The exception that a press raised, kept, and raised again by what failed with it."""
+    kept: list[BaseException] = []
 
-    class Kept:
-        def __init__(self, at: int) -> None:
-            self.at = at
-
+    class Keeps:
         def __del__(self) -> None:
-            if self.at == 1:
+            try:
                 press()
-            done.append(self.at)
+            except KeyboardInterrupt as exc:
+                kept.append(exc)
+                raise
+
+    class FailsAgain:
+        def __del__(self) -> None:
+            raise kept[0]
+
+    done = []
 
     @interruptible
     def work() -> None:
-        held = [Kept(at) for at in range(1, 101)]
+        with contextlib.suppress(KeyboardInterrupt):
+            Keeps()
+            go_on(done)
+        FailsAgain()
+        done.append("worked")
+
+    finishes(work)()
+    assert done == ["worked"] and told == ["KeyboardInterrupt"]
+
+
+def test_a_dropped_press_cuts_short_nothing_that_python_runs_next(told):
+    """What a list held is cleaned up in one step of the code that drops the list. Raised at
+    once, the press would be dropped again and again, and cost each of them its clean-up."""
+    begun, done = [], []
+
+    class Kept:
+        def __del__(self) -> None:
+            begun.append(self)
+            if len(begun) == 1:
+                press()
+            done.append(self)
+
+    @interruptible
+    def work() -> None:
+        held = [Kept() for _ in range(100)]
         del held
-        go_on([])
-        done.append(0)
+        go_on(done)
 
     with pytest.raises(KeyboardInterrupt):
         finishes(work)()
-    assert sorted(done) == list(range(2, 101)) and told == []
+    assert len(begun) == 100 and done == begun[1:] and told == []
+
+
+def test_a_dropped_press_is_raised_as_that_step_ends(told):
+    """Before the next one, such as a commit in C."""
+    done = []
+
+    @interruptible
+    def work() -> None:
+        repr([Pressed()])
+        done.append("went on")
+
+    with pytest.raises(KeyboardInterrupt):
+        finishes(work)()
+    assert done == [] and told == []
 
 
 def test_a_dropped_press_stops_a_step_that_never_ends(told):
     """One call in C that runs Python code for good, and drops what that gives."""
+    done = []
 
     def endless() -> Iterator[Pressed | None]:
         yield Pressed()
         ends = time.monotonic() + 5  # else a press that is lost would hang the test
         while time.monotonic() < ends:
             yield None
+        done.append("ended by itself")
 
     with pytest.raises(KeyboardInterrupt):
         finishes(interruptible(collections.deque))(endless(), maxlen=0)
-    assert told == []
+    assert done == [] and told == []
 
 
 def test_a_dropped_press_waits_for_what_finishes(told):
@@ -720,8 +767,12 @@ def test_a_dropped_press_waits_for_what_finishes(told):
         def __del__(self) -> None:
             finishes(interruptible(press))()
 
+    held: list[weakref.ref] = []
+
     @finishes
     def record() -> None:
+        connection = threading.Event()  # anything that can be referred to
+        held.append(weakref.ref(connection))
         Calls()
         done.append("recorded")
 
@@ -729,6 +780,91 @@ def test_a_dropped_press_waits_for_what_finishes(told):
         finishes(interruptible(record))()
         go_on(done)
     assert done == ["recorded"] and told == []
+    assert held[0]() is None  # the marks let go of the code that the press broke into
+
+
+def test_what_a_dropped_press_stopped_is_let_go_of_at_once(told):
+    """A file that the marks held open could not be removed by who cleans up, on Windows."""
+    held: list[weakref.ref] = []
+
+    def reads() -> None:
+        file = threading.Event()  # anything that can be referred to
+        held.append(weakref.ref(file))
+        Pressed()
+        go_on([])
+
+    @interruptible
+    def work() -> None:
+        with contextlib.suppress(KeyboardInterrupt):
+            reads()
+        held.append(held[0]())
+
+    finishes(work)()
+    assert held[1] is None
+
+
+def test_a_call_that_ends_before_the_dropped_press_is_raised_holds_nothing(told):
+    held: list[weakref.ref] = []
+
+    class Calls:
+        def __del__(self) -> None:
+            finishes(interruptible(press))()
+
+    def gives_up() -> None:
+        file = threading.Event()  # anything that can be referred to
+        held.append(weakref.ref(file))
+        Calls()  # its press waits, as this finishes
+        raise SystemExit
+
+    with contextlib.suppress(SystemExit):
+        finishes(gives_up)()
+    assert held[0]() is None and told == []
+
+
+def test_what_another_thread_drops_is_no_press(told):
+    """The exception that a press raised in the main thread, handed to one that waited for it."""
+    done, kept = [], []
+
+    class Fails:
+        def __del__(self) -> None:
+            raise kept[0]
+
+    def waits() -> None:
+        Fails()
+
+    @interruptible
+    def work() -> None:
+        try:
+            press()
+        except KeyboardInterrupt as exc:
+            kept.append(exc)
+        thread = threading.Thread(target=waits)
+        thread.start()
+        thread.join()
+        done.append("worked")
+
+    finishes(work)()
+    assert done == ["worked"] and told == ["KeyboardInterrupt"]
+
+
+def test_a_press_while_the_program_s_own_answer_runs_is_answered_at_once():
+    """One that asks whether to stop, say: who presses again there wants no question."""
+    asked = []
+
+    def asks(_signum: int, _frame: object) -> None:
+        asked.append("stop?")
+        if len(asked) == 2:
+            raise KeyboardInterrupt
+        press()
+        asked.append("waited")
+
+    before = signal.signal(signal.SIGINT, asks)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            finishes(interruptible(press))()
+    finally:
+        signal.signal(signal.SIGINT, before)
+    assert asked == ["stop?", "stop?"]
 
 
 def test_the_next_presses_wait_for_the_clean_up_after_a_dropped_one(told):
@@ -756,7 +892,7 @@ def test_the_hook_that_was_there_is_told_of_all_else_and_put_back(told):
     def work() -> None:
         assert sys.unraisablehook is not there
         Broken()
-        thread = threading.Thread(target=lambda: (Broken(), None)[1])  # in another one, too
+        thread = threading.Thread(target=drops_an_error)  # in another one, too
         thread.start()
         thread.join()
 
@@ -779,8 +915,8 @@ def test_a_hook_that_the_work_sets_stays(told):
         sys.unraisablehook = hook
 
     finishes(work)()
-    Broken()
-    finishes(interruptible(Broken))()
+    drops_an_error()
+    finishes(interruptible(drops_an_error))()
     assert more == ["OSError"] * 2 and told == ["OSError"] * 2
     with pytest.raises(KeyboardInterrupt):
         finishes(interruptible(in_a_del))()
@@ -803,8 +939,10 @@ def test_a_press_while_that_hook_is_told_stops_the_call(monkeypatch):
 
 def test_without_a_hook_python_tells_of_an_error_itself(monkeypatch, capsys):
     monkeypatch.setattr(sys, "unraisablehook", None)
-    finishes(interruptible(Broken))()
-    assert "OSError: no press" in capsys.readouterr().err and sys.unraisablehook is None
+    finishes(interruptible(drops_an_error))()
+    err = capsys.readouterr().err
+    assert err.startswith("Exception ignored in: <function Broken.__del__")
+    assert "OSError: no press" in err and sys.unraisablehook is None
 
 
 @pytest.mark.parametrize("again", [False, True])
