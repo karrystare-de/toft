@@ -10,7 +10,7 @@ changes a tenant's results.
 plugin, 85 Pipeline: handlers, run plan and CLI, 100 The Queries screen, 101 The Tools screen,
 102 The Pipelines screen
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Personal, tenant and global", "Artifacts (module `artifacts`)", "Settled while
 writing the tickets"
