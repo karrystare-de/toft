@@ -248,17 +248,22 @@ class Shelf:
             return None
         return os.sep.join((self._folder[1], *stored.split("/")))
 
-    def remove(self, stored: str) -> bool:
-        """Delete a stored file and its folder; False when it could not go."""
+    def remove(self, stored: str) -> str | None:
+        """Delete a stored file and its folder, also a read-only one: it is a copy of toft's own.
+        Why it could not go, else None: also when it is gone already."""
         path: ScopedPath = self.to_write(stored)
         try:
-            path.unlink(missing_ok=True)
-        except (OSError, HandlerError):
-            return False
+            path.unlink(missing_ok=True, read_only_too=True)
+        except (FileNotFoundError, NotADirectoryError):  # its folder is gone too
+            return None
+        except HandlerError as exc:
+            return exc.message
+        except OSError:
+            return "it is in use, or you may not change it"
         folder: ScopedPath = path.parent
         with contextlib.suppress(OSError, HandlerError):  # something else is in it: that stays
             folder.rmdir()
-        return True
+        return None
 
 
 def entries(folder: ScopedPath | None) -> list[ScopedPath]:

@@ -175,20 +175,20 @@ class Doctor(DocsHandler):
             return []
         with catalog:
             before = past_restoring()
+            files = [row.id for row in catalog.library_trashed_before(before)]
             past = {
-                "DOCUMENTS_PAST_RESTORING": (len(catalog.trashed_before(before)), "document(s)"),
-                "LIBRARY_FILES_PAST_RESTORING": (
-                    len(catalog.library_trashed_before(before)), "library file(s)",
-                ),
-            }  # fmt: skip
+                "DOCUMENTS_PAST_RESTORING": (list(catalog.trashed_before(before)), "document(s)"),
+                "LIBRARY_FILES_PAST_RESTORING": (files, "library file(s)"),
+            }
         return [
             {
                 "code": code,
-                "message": f"{many} {what} were deleted more than {TRASH_DAYS} days ago",
+                "message": f"{len(ids)} {what} were deleted more than {TRASH_DAYS} days ago: "
+                f"{', '.join(ids[:SHOWN])}{', ...' if len(ids) > SHOWN else ''}",
                 "hint": "Delete them for good: toft docs gc",
             }
-            for code, (many, what) in past.items()
-            if many
+            for code, (ids, what) in past.items()
+            if ids
         ]
 
 

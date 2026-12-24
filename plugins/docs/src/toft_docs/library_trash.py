@@ -113,13 +113,15 @@ def empty(documents: Documents, before: str, warnings: list[Issue]) -> tuple[int
             now = catalog.library_file(row.id)
         if now is None or now.trashed_at != row.trashed_at:  # it is back meanwhile
             continue
-        if shelf.folder is not None and not shelf.remove(row.stored):
+        why = shelf.remove(row.stored) if shelf.folder is not None else None
+        if why is not None:
             warnings.append(
                 Issue(
                     "LIBRARY_FILE_KEPT",
                     f"the file of the library file {row.id} could not be deleted "
-                    f"({human_size(row.bytes)}): it is in use, or read-only",
-                    "Close the program that has it open, then: toft docs gc",
+                    f"({human_size(row.bytes)}): {why}",
+                    "Close the program that has it open, then: toft docs gc. It is "
+                    f"{shelf.shown(row.stored)}",
                     ErrorCategory.RESOURCE,
                 )
             )

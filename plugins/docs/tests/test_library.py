@@ -3,7 +3,9 @@ and brought back; from a tenant, personal's to read only; and nobody else's scop
 
 from __future__ import annotations
 
+import shutil
 import sqlite3
+import stat
 from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
@@ -286,6 +288,31 @@ def test_gc_leaves_a_file_that_is_in_use_and_says_so(s, old, monkeypatch):
     assert result.status is Status.SUCCESS and result.report["files"] == 0
     assert [w.code for w in result.warnings] == ["LIBRARY_FILE_KEPT"] and result.warnings[0].hint
     assert ok(s.dispatch("docs.gc"))["files"] == 1 and stored() == [PNG]
+
+
+@pytest.mark.parametrize("gone", ["file", "folder", "files"])
+def test_gc_forgets_a_file_whose_stored_file_is_gone(s, old, gone):
+    path = Path(ok(s.dispatch("docs.library_show", file=old))["path"])
+    if gone == "file":
+        path.unlink()
+    else:
+        shutil.rmtree(path.parent if gone == "folder" else path.parent.parent)
+    assert ok(s.dispatch("docs.gc"))["files"] == 1
+    refused(s.dispatch("docs.library_show", file=old), "LIBRARY_FILE_NOT_FOUND")
+
+
+def test_gc_deletes_a_read_only_file(s, old):
+    Path(ok(s.dispatch("docs.library_show", file=old))["path"]).chmod(stat.S_IREAD)
+    assert ok(s.dispatch("docs.gc"))["files"] == 1 and stored() == [PNG]
+
+
+def test_doctor_names_what_gc_did_not_delete(s, old):
+    (note,) = [
+        note
+        for note in ok(s.dispatch("docs.doctor"))["notes"]
+        if note["code"] == "LIBRARY_FILES_PAST_RESTORING"
+    ]
+    assert old in note["message"] and note["message"].startswith("1 library file(s)")
 
 
 def test_gc_leaves_a_file_that_somebody_restores_just_then(s, old, monkeypatch):
