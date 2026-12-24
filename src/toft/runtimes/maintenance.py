@@ -18,7 +18,6 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from functools import cached_property
 from typing import Any
 
 from toft.contracts import Issue, Status
@@ -359,7 +358,7 @@ class GcRules:
             return self.orphaned(row)  # rebuilt when it expires, as long as its pipeline is
         draft = is_draft(row.made_for)  # one's own as well: nothing says when it is gone
         if expired(row, now) and not draft:
-            if row.made_by == "manual" and row.name in self.named:
+            if row.made_by == "manual" and row.name in self.named():
                 return None  # rebuilt when it expires, as long as a pipeline runs in it
             return f"expired ({row.expires_at})" if row.expires_at else "expired"
         if draft or (row.made_by == "auto" and row.name.startswith(AUTO)):
@@ -370,10 +369,10 @@ class GcRules:
                 return f"unused for {days} days (keep_unused_days {keep})"
         return None
 
-    @cached_property
     def named(self) -> frozenset[str]:
-        """The runtimes that this level's pipelines name, in the documents their runs take.
-        Raises when one can't be read: it may name any."""
+        """The runtimes that this level's pipelines name now, in the documents their runs take:
+        asked each time, as a session keeps its handler, and one may be saved meanwhile. Raises
+        when one can't be read: it may name any."""
         listed = self.context.dispatch("pipeline.list", check=False)
         if not listed.ok:
             if listed.errors[0].code == "UNKNOWN_OPERATION":  # this toft has no pipelines

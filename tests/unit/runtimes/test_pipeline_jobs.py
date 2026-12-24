@@ -6,6 +6,7 @@ test stops the run at the same place: after its first write, in the middle of it
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import http.server
 import json
 import os
@@ -27,6 +28,8 @@ from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.process import Worker
 from toft.sessions.catalog import SessionsCatalog
 from toft.testing import add_profile, ctrl_c, failed, finish_dead_sessions, ok
+from toft_pipeline.catalog import PipelineCatalog
+from toft_pipeline.document import PipelineDocument, digest
 
 from .conftest import ago, set_row
 from .executor_helpers import WAIT_S
@@ -264,10 +267,51 @@ def test_gc_leaves_one_that_a_pipeline_s_document_names(saved):
         fixes = {f["runtime"]: f["fix"] for f in found if f["code"] == "RUNTIME_EXPIRED"}
         assert "reset mine" in fixes["mine"] and "gc" not in fixes["mine"]
         assert "gc" in fixes["other"]
-        ok(s.dispatch("pipeline.save", document=DOCUMENT))
-    with session() as s:  # no document names it any more
+        ok(s.dispatch("pipeline.save", document=DOCUMENT))  # no document names it any more
         doomed = ok(s.dispatch("runtimes.gc", **listed)).report["items"]
         assert {i["name"] for i in doomed if i["kind"] == "runtime"} == {"mine", "other"}
+
+
+def saved_before(document: dict[str, Any]) -> None:
+    """The latest revision of `p` is `document`, as a toft saved it that had not every rule of
+    this one."""
+    text = PipelineDocument.from_dict(document).to_json()
+    with PipelineCatalog.for_tenant(tenant()) as catalog:
+        catalog.execute(
+            "UPDATE revisions SET document = ?, sha256 = ? WHERE rev = "
+            "(SELECT max(rev) FROM revisions)",
+            (text, digest(text.encode())),
+        )
+
+
+def test_a_document_that_does_not_validate_any_more_keeps_its_runtime(saved):
+    """It can't run, and may be mended: nothing is taken from its runtime meanwhile, gc leaves
+    one it names alone, and its owner can remove either."""
+    unknown = {"id": "few", "op": "filter", "args": {"expr": "id > :gone"}, "inputs": ["rates"]}
+    old = {**DOCUMENT, "steps": [STEPS[0], unknown, {**STEPS[1], "inputs": ["few"]}]}
+    with session() as s:
+        ok(s.dispatch("pipeline.prepare", name="p"))
+        ok(s.dispatch("runtimes.create", name="mine", expires_after=1))
+        set_row("mine", expires_at=ago(1))
+        for document in (old, old | {"runtime": "mine"}):
+            ok(s.dispatch("pipeline.save", document=DOCUMENT | {"description": str(len(document))}))
+            saved_before(document)
+            assert ok(s.dispatch("pipeline.show", name="p")).report["runs_in"] == "runtime"
+            failed(s.dispatch(RUN, name="p"), "INVALID_PIPELINE")
+            gone = ok(s.dispatch("runtimes.gc", dry_run=True))
+            assert gone.warnings == () and [i["name"] for i in gone.report["items"]] == (
+                [] if "runtime" in document else ["mine"]
+            )
+            found = ok(s.dispatch("runtimes.doctor")).report["findings"]
+            assert {f["runtime"]: f["code"] for f in found} == {"mine": "RUNTIME_EXPIRED"}
+            if "runtime" not in document:
+                done = ok(s.dispatch("pipeline.prepare", name="p"))
+                assert [w.code for w in done.warnings] == ["INVALID_PIPELINE"]
+                assert done.report["removed"] == []
+        listed = {r["name"]: r for r in ok(s.dispatch("runtimes.list")).report["runtimes"]}
+        assert "httpapi[http]" in listed["pipeline-p"]["features"]
+        for name in ("pipeline-p", "mine"):
+            ok(s.dispatch("runtimes.remove", name=name))
 
 
 def test_a_run_goes_on_when_its_kernel_is_killed_and_the_next_session_finishes_it(
@@ -495,6 +539,101 @@ def test_a_run_whose_worker_is_killed_too_keeps_what_it_wrote_and_is_lost(saved,
         run = past(s)
         assert (run["status"], run["error"]["code"]) == ("failed", "JOB_LOST")
         half_kept(s, job.run_id)
+    assert left_in_temp() == NOTHING and jobs() == [] and kept_nowhere()
+
+
+# -- slices and variables ----------------------------------------------------------------------
+
+DAYS = [dt.date(2026, 3, 1), dt.date(2026, 3, 2)]
+CUTS = [
+    STEPS[0],
+    {"id": "most", "op": "var", "args": {"name": "most", "value": None}, "inputs": []},
+    {
+        "id": "cut",
+        "op": "slice",
+        "args": {"name": "ids", "columns": ["id"], "where": "rate < :most"},
+        "inputs": ["rates"],
+    },
+    {
+        "id": "top",
+        "op": "slice",
+        "args": {"name": "least", "columns": ["id"], "length": 1, "scalar": True},
+        "inputs": ["rates"],
+    },
+    {"id": "both", "op": "slice", "args": {"name": "big"}, "inputs": ["rates"]},
+    {
+        "id": "read",
+        "op": "sql",
+        "args": {
+            "query": "select i.id, i.day in :days as seen, i.rate = b.rate as same from input i "
+            "join big b using (id) where i.id in :ids and i.id > :least"
+        },
+        "inputs": ["dated"],
+    },
+    {
+        "id": "dated",
+        "op": "add",
+        "args": {"columns": {"day": "cast('2026-03-02', 'date')"}},
+        "inputs": ["rates"],
+    },
+    {"id": "kept", "op": "write", "args": {"table": "sales.rates"}, "inputs": ["read"]},
+    *STEPS[2:],
+]
+CUTTING = {**DOCUMENT, "vars": {"days": []}, "steps": CUTS}
+
+
+def test_slices_and_lists_are_read_in_its_runtime_and_a_dry_run_shows_them(saved):
+    """The worker makes their files and the temporary table in the job's own temp folder. The days
+    come to it as days; what a run was given is `<redacted>` in all a job answers."""
+    saved.go.set()
+    given = {"branch": MARKER, "days": DAYS, "most": 0.3}
+    with session() as s:
+        ok(s.dispatch("pipeline.save", document=CUTTING))
+        assert ok(s.dispatch("pipeline.prepare", name="p")).warnings == ()
+        res = ok(s.dispatch(RUN, name="p", vars=given, dry_run=True))
+        assert res.report["runtime"] == "pipeline-p"
+        shown = {line["name"]: line for line in res.report["variable_values"]}
+        assert shown["ids"] == {"name": "ids", "kind": "list", "value": [2], "count": 1}
+        assert shown["least"]["value"] == 1 and shown["days"]["count"] == 2
+        assert res.report["samples"]["read"] == [{"id": 2, "seen": True, "same": True}]
+        assert "big" not in shown and MARKER not in json.dumps(res.report["variable_values"])
+        assert left_in_temp() == NOTHING and kept_nowhere()
+        done = ok(s.dispatch(RUN, name="p", vars=given))
+        assert done.report["variable_values"] == []
+        read = ok(s.dispatch("dataset.fetch_all", table="sales.rates"))
+        assert read.value.to_pylist() == [{"id": 2, "seen": True, "same": True}]
+        for run in (res, done):
+            kept = ok(s.dispatch("runs.show", run_id=run.run_id)).report["result"]["report"]
+            assert "variable_values" not in kept and "samples" not in kept
+    assert left_in_temp() == NOTHING and kept_nowhere()
+
+
+@pytest.mark.parametrize("worker_lives", [True, False], ids=["worker lives", "worker gone"])
+def test_a_killed_dry_run_leaves_no_value_of_a_variable(worker_lives, saved, process_watch):
+    """While it goes, a list it was given is a file of its temp folder. Whoever finishes it is told
+    of no value, and history has none."""
+    with session() as s:
+        ok(s.dispatch("pipeline.save", document=CUTTING))
+    given = {"branch": f"{MARKER}-1", "days": [f"{MARKER}-2"], "most": 0.3}
+    document = {**CUTTING, "steps": [step for step in CUTS if step["id"] not in ("read", "kept")]}
+    kernel = Kernel(process_watch, RUN, document=document, vars=given, dry_run=True)
+    until(saved.asked.is_set, "the run never got to its API")
+    (job,) = jobs()
+    worker = process_watch(job.pid)
+    kernel.kill()
+    elsewhere = [p for p in toft_home().rglob("*") if p.is_file() and p.suffix != ".lock"]
+    elsewhere = [p for p in elsewhere if Path(job.temp_folder) not in p.parents]
+    assert elsewhere and not any(MARKER.encode() in p.read_bytes() for p in elsewhere)
+    if worker_lives:
+        saved.go.set()
+    else:
+        worker.end()
+        until(lambda: liveness(job.worker) is Liveness.GONE, "the worker never ended")
+    with session() as s:
+        run = run_of(s, job)
+        assert run["status"] == ("success" if worker_lives else "failed")
+        assert "variable_values" not in json.dumps(run) and MARKER not in json.dumps(run)
+        assert ok(s.dispatch("pipeline.runs", name="p")).report["runs"] == []
     assert left_in_temp() == NOTHING and jobs() == [] and kept_nowhere()
 
 
