@@ -11,7 +11,9 @@ sleeps for a fixed time: each waits on a signal, bounded."""
 from __future__ import annotations
 
 import gc
+import itertools
 import os
+import sys
 import threading
 
 import pytest
@@ -26,6 +28,7 @@ from toft.runtimes import process as process_module
 from toft.runtimes.configs import RuntimesConfig
 from toft.storage import procs
 from toft.storage.temp_folders import SCOPES
+from toft.testing import ctrl_c_at
 
 from .conftest import acme, err, free, ok
 from .executor_helpers import WAIT_S, after, held, shown, temps
@@ -619,6 +622,34 @@ def test_ctrl_c_just_after_the_idle_watch_starts_ends_it(d, spawns, monkeypatch)
     (proc,) = spawns.started
     assert proc.gone
     after()
+
+
+def test_ctrl_c_at_any_step_of_telling_the_idle_watch_leaves_nothing_of_the_cursor(d, spawns):
+    """As its close ends the watch. A lock left taken in that event holds up the clean-up after
+    this very Ctrl-C, for good: `lets_go` keeps the test from that."""
+    for step in itertools.count():
+        cursor = opened(d)
+        ended, steps = open_record(d, cursor).ended, itertools.count()
+
+        def at(ended=ended, steps=steps, step=step) -> bool:
+            frame = sys._getframe()
+            while frame is not None and frame.f_code is not threading.Event.set.__code__:
+                frame = frame.f_back
+            return frame is not None and frame.f_locals["self"] is ended and next(steps) == step
+
+        lets_go = threading.Timer(10, ended._cond.release)
+        lets_go.start()
+        with ctrl_c_at(at, threading) as got:
+            closed = d.close_cursor(cursor)
+        assert lets_go.is_alive(), f"it hung after a press at {got.pressed}"
+        lets_go.cancel()
+        assert got.stopped == bool(got.pressed) and spawns.started[-1].gone, got.pressed
+        assert shown(d, cursor)["status"] == ("cancelled" if got.pressed else "success")
+        after()
+        if not got.pressed:
+            assert ok(closed)["done"] is True
+            break
+    assert step > 5
 
 
 def test_an_idle_cursor_frees_its_runtime_and_closes_at_the_next_safe_point(

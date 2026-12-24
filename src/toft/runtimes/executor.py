@@ -107,7 +107,7 @@ from typing import Any, cast
 
 from toft.contracts import BatchRequest, ExecutionResult, Issue, RuntimeResult, Status, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.interrupts import unbroken
+from toft.core.interrupts import UnbrokenEvent, start_thread, unbroken
 from toft.dispatch import (
     HISTORY_TEXT_MAX,
     HandlerContext,
@@ -160,7 +160,7 @@ class _OpenCursor:
     watch: threading.Thread | None = None
     last_request: float = 0.0
     kept: RuntimeResult | Issue | None = None
-    ended: threading.Event = field(default_factory=threading.Event)
+    ended: UnbrokenEvent = field(default_factory=UnbrokenEvent)
 
 
 class RuntimeExecutor:
@@ -452,12 +452,14 @@ class RuntimeExecutor:
     ) -> Outcome:
         """The main side of a close, once its worker side is done: the final result applied
         here, then the temp scope let go."""
-        record.ended.set()  # its idle watch ends
-        self._cursors.pop(record.cursor_id, None)
+        problem = None
         try:
+            record.ended.set()  # its idle watch ends
+            self._cursors.pop(record.cursor_id, None)
             outcome = self._outcome(record, got, failure)
         finally:
-            problem = self._temps.let_go(record.temp)
+            if record.ended.is_set():  # else a Ctrl-C came first, and `_drop` lets it all go
+                problem = self._temps.let_go(record.temp)
         return with_issue(with_issue(outcome, warning), problem)
 
     def _outcome(
@@ -530,7 +532,7 @@ class RuntimeExecutor:
             target=self._watch, args=(record,), name="toft-cursor-idle", daemon=True
         )
         record.watch = watch
-        watch.start()
+        start_thread(watch)
 
     def _watch(self, record: _OpenCursor) -> None:
         """The idle watch's thread: sleep until the cursor's deadline, wake, look, and sleep

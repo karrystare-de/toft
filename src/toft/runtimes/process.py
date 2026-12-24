@@ -24,7 +24,7 @@ from typing import IO, Any
 
 from toft.contracts import BatchMessage, BatchRequest, RuntimeResult, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.interrupts import pressed_again
+from toft.core.interrupts import UnbrokenEvent, pressed_again, start_thread
 from toft.dispatch.channel import WorkerChannel, WorkerProcess, close_quietly, doctor_hint
 
 JOIN_S = 5.0  # how long main waits for its own helper threads once the worker is gone
@@ -74,7 +74,7 @@ class Worker:
         """Send the ticket and receive its first message: the result, or a cursor's first
         batch (a cursor ticket's first message may be its result)."""
         if self._stderr is not None:
-            self._stderr.start()
+            start_thread(self._stderr)
 
         def exchange() -> BatchMessage | RuntimeResult:
             self.channel.send_ticket(ticket)
@@ -123,7 +123,7 @@ class Worker:
         seconds the worker is killed, which ends the step: an answer that came all the same
         counts (only its exit was slow), otherwise it is `_NoAnswer`."""
         box: dict[str, Any] = {}
-        done = threading.Event()
+        done = UnbrokenEvent()
 
         def target() -> None:
             try:
@@ -134,7 +134,7 @@ class Worker:
                 done.set()
 
         self._step = threading.Thread(target=target, name="toft-worker-channel", daemon=True)
-        self._step.start()
+        start_thread(self._step)
         deadline = None if limit is None else time.monotonic() + limit
         while not done.wait(POLL_S):
             if self._interrupted.is_set():
@@ -200,7 +200,7 @@ class _Follow(threading.Thread):
     def __init__(self, log: Callable[[], IO[bytes]]) -> None:
         super().__init__(name="toft-worker-log", daemon=True)
         self.log = log
-        self._done = threading.Event()
+        self._done = UnbrokenEvent()
         self._call = contextvars.copy_context()
 
     def run(self) -> None:
