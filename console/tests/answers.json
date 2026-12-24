@@ -7621,6 +7621,13 @@
         "hint": "Did you mean `by_region`? List them: toft artifacts find --type pipeline"
       }
     },
+    "no_rev": {
+      "error": {
+        "code": "REVISION_NOT_FOUND",
+        "message": "the pipeline `by_region` has no revision 9",
+        "hint": "Its revisions: 1-2."
+      }
+    },
     "runs": {
       "by_region": {
         "runs": [

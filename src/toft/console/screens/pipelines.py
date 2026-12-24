@@ -61,8 +61,7 @@ def count(asked: Asked) -> Report:
 
 def pipeline(asked: Asked) -> Report:
     """A pipeline at its latest revision, or at `rev`: its steps, its variables, its revisions."""
-    rev = {"rev": asked.given["rev"]} if asked.given.get("rev") else {}
-    shown = asked.read("pipeline.show", name=asked.path["name"], limit=REVISIONS, **rev)
+    shown = _shown(asked, asked.given.get("rev"), limit=REVISIONS)
     prefix = _prefix(asked)
     return {
         **{key: value for key, value in shown.items() if key != "graph"},
@@ -73,6 +72,20 @@ def pipeline(asked: Asked) -> Report:
             for one in shown["revisions"]
         ],
     }
+
+
+def _shown(asked: Asked, rev: str | None, *, limit: int) -> Report:
+    """The pipeline at `rev`, or at its latest. One that is there without such a revision is
+    REVISION_NOT_FOUND: the operation says PIPELINE_NOT_FOUND of both, and the page shows the
+    latest of the one, and nothing of the other."""
+    name = asked.path["name"]
+    try:
+        return asked.read("pipeline.show", name=name, limit=limit, **({"rev": rev} if rev else {}))
+    except HandlerError as exc:
+        if not rev or exc.code != "PIPELINE_NOT_FOUND":
+            raise
+        asked.read("pipeline.show", name=name, limit=1)  # raises too when the pipeline is gone
+        raise HandlerError(exc.category, "REVISION_NOT_FOUND", exc.message, exc.hint) from None
 
 
 def _prefix(asked: Asked) -> str:

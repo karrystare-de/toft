@@ -179,6 +179,7 @@ interface Real {
     one: Record<keyof typeof answers.pipelines.one, Pipeline & Warned>
     earlier: Pipeline & Warned
     gone: { error: Issue }
+    no_rev: { error: Issue }
     runs: Record<keyof typeof answers.pipelines.runs, PipelineRuns & Warned>
     diff: PipelineDiff & Warned
     sql: { sql: string; more: number } & Warned

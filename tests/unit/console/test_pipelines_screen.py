@@ -309,9 +309,11 @@ def test_a_page_shows_the_steps_of_the_revision_it_asks_for(page):
     assert before["variables"] == [
         {"name": "low", "kind": "scalar", "required": False, "value": "2", "is_text": False}
     ]
-    assert page.get(f"{DAILY}?rev=9").error["code"] == "PIPELINE_NOT_FOUND"
-    gone = page.get(f"{ACME}pipelines/pipeline/dialy").error
-    assert gone["code"] == "PIPELINE_NOT_FOUND" and "daily" in gone["hint"]
+    none = page.get(f"{DAILY}?rev=9").error
+    assert none["code"] == "REVISION_NOT_FOUND" and none["hint"] == "Its revisions: 1-2."
+    for rev in ("", "?rev=9"):
+        gone = page.get(f"{ACME}pipelines/pipeline/dialy{rev}").error
+        assert gone["code"] == "PIPELINE_NOT_FOUND" and "daily" in gone["hint"]
 
 
 def test_a_run_from_the_page_says_what_each_step_did(page):

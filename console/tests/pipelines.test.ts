@@ -258,6 +258,20 @@ describe('the page of a pipeline', () => {
     expect(stepsOf(page)[2]).toBe('failed: sane, check, failed')
     expect(page.of(`/runs/${id}`)).toHaveLength(1)
   })
+  it('of a dry run does not say where it failed until history does, nor when history can’t', async () => {
+    const id = idOf('nightly')
+    let tell: (run: object) => void = () => undefined
+    const HISTORY = `${AT}/runs/${id}`
+    const page = await show(NIGHTLY, { [HISTORY]: () => new Promise((ok) => { tell = ok }) }, `?run=${id}`)
+    expect(toldOf(page)).toMatch(/^failed It failed\. Dry run of TIME.* Nothing was written\. Open the run$/)
+    tell({ ...REAL.run.failed, run_id: id, result: { ...REAL.run.failed.result, report: { rev: 1, failed: 'sane', dry_run: true } } })
+    await settled()
+    expect(toldOf(page)).toContain('Step sane failed. Dry run of TIME')
+    close()
+    const lost = await show(NIGHTLY, { [HISTORY]: refused(500, 'LOST', 'no answer', '') }, `?run=${id}`)
+    expect(toldOf(lost)).toContain('failed It failed. Dry run of TIME')
+    expect(lost.text).toContain('LOST') // the shell says why, and asks again by a key
+  })
   it('that never ran draws what its document says, and how to begin', async () => {
     const page = await show(NEW)
     expect(toldOf(page)).toContain('It has never run in acme. Start with a dry run')
@@ -298,9 +312,14 @@ describe('the page of a pipeline', () => {
     expect(page.text).toContain('This pipeline is not here any more')
     expect(page.text).toContain('Did you mean `by_region`?')
     close()
-    const no = await show(REGIONS, { [pathOf('by_region')]: refused(404, 'REVISION_NOT_FOUND', 'there is no revision 9', 'It has 1 to 2.') }, '?rev=9')
-    expect(no.text).toContain('there is no revision 9')
-    expect(no.link('Show its latest revision').getAttribute('href')).toBe('/l/acme/pipelines/by_region')
+    const { code, message, hint } = said.no_rev.error
+    const no = await show(REGIONS, { [pathOf('by_region')]: ({ query }: Asked) => (query.rev === '9' ? refused(404, code, message, hint ?? '') : REGIONS) }, '?rev=9')
+    expect(no.text).toContain('the pipeline `by_region` has no revision 9')
+    expect(no.text).toContain('Its revisions: 1-2.')
+    expect(no.text).not.toContain('not here any more')
+    await no.click(no.link('Show its latest revision'))
+    expect(location.pathname + location.search).toBe('/l/acme/pipelines/by_region')
+    expect(stepsOf(no)).toHaveLength(5)
   })
   it('of Personal’s is read-only in a tenant: it runs and is changed there', async () => {
     const page = await show(YEAR)
