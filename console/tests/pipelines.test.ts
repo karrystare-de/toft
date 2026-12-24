@@ -195,6 +195,8 @@ describe('the page of a pipeline', () => {
     expect(on()).toBe('done')
     await page.press('Home')
     expect(on()).toBe('orders')
+    await page.press('Ctrl+End') // the browser's own
+    expect(on()).toBe('orders')
   })
   it('of an earlier run draws the revision that it ran, and says so', async () => {
     const page = await show(REGIONS)
@@ -286,6 +288,14 @@ describe('the page of a pipeline', () => {
     await page.press('Alt+O') // its run is in Personal's history
     expect(location.pathname).toBe(`/l/personal/runs/${idOf('personal:year')}`)
   })
+  it('of Personal’s shows how a run of it goes, but not its log, which is in Personal', async () => {
+    const [last] = runsOf('personal:year').runs
+    const goes = { ...last, status: 'running', finished_at: null, steps: [] } as unknown as Run
+    const page = await show(YEAR, { [pathOf('personal:year', 'runs')]: { runs: [goes], more: false } })
+    expect(toldOf(page)).toContain('running')
+    expect(page.all('.log-card')).toEqual([])
+    expect(page.of('/log')).toEqual([])
+  })
   it('of an archived tenant runs nothing', async () => {
     const page = await show(REGIONS, { '/api/start': archived })
     expect(tipOf(page.button('Dry run'))).toContain('archived')
@@ -332,6 +342,7 @@ describe('the runs and the revisions', () => {
     await page.click(page.link('Draw rev 1'))
     expect(location.search).toBe('?rev=1')
     expect(toldOf(page)).toContain('Started TIME') // the last run of that revision
+    expect(page.all('.chip').map((chip) => chip.hasAttribute('aria-current'))).toEqual([false, false, true])
     expect(stepsOf(page)).toHaveLength(3)
   })
   it('has the older revisions behind a key', async () => {
@@ -389,6 +400,19 @@ describe('running it', () => {
     await page.press('Ctrl+Enter')
     expect(starts(page)).toEqual([expect.objectContaining({ vars: ['low=-1.5', 'since=null', 'region="12"', 'note=""'] })])
   })
+  it('has a variable that is called rows beside how many rows a dry run reads', async () => {
+    const [low] = REGIONS.variables
+    const page = await show({ ...REGIONS, variables: [{ ...low, name: 'rows' }] as Pipeline['variables'] }, running())
+    await page.press('Alt+I')
+    expect(fieldsOf(page)).toEqual([':rows', 'rows'])
+    await page.fill(':rows', '7')
+    await page.fill('rows', '50')
+    await page.press('Ctrl+Enter')
+    await page.press('Alt+R')
+    expect(fieldsOf(page)).toEqual([':rows'])
+    await page.press('Ctrl+Enter')
+    expect(starts(page)).toEqual([expect.objectContaining({ vars: ['rows=7'], rows: '50' }), { name: 'by_region', id: REGIONS.id, rev: '2', vars: ['rows=7'] }])
+  })
   it('keeps what was typed for the next time, in the page alone, and never in an address', async () => {
     const page = await show(REGIONS, running())
     const seen = addressesSeen()
@@ -436,6 +460,7 @@ describe('running it', () => {
     expect(toldOf(page)).not.toContain('Run history keeps no rows')
     await page.click(page.the('.step', 'copy'))
     expect(cardOf(page)).toContain('nothing: a dry run writes nothing')
+    expect(cardOf(page)).not.toContain('Rows that break rule') // those are another step's
     expect(cardOf(page)).toContain('The first 3 rows after it')
     expect(cardOf(page)).toContain('id BIGINT')
     // it asks no more, and has them still when the reader comes back; a reload has not
@@ -446,6 +471,19 @@ describe('running it', () => {
     window.history.back()
     await later(100)
     expect(cardOf(page)).toContain('The first 3 rows after it')
+    await page.press('Alt+S')
+    await page.click(page.all('.tabs a')[1] as HTMLElement)
+    expect(rowsOf(page, 'Runs')[0]).toContain('failed in sane')
+    expect(rowsOf(page, 'Runs')[0]).not.toContain('wrote')
+  })
+  it('tells the console to keep no rows for a page that is closed while the dry run goes on', async () => {
+    const page = await show(NIGHTLY, running())
+    await page.press('Alt+I')
+    await page.press('Ctrl+Enter')
+    await page.click(page.all('.crumbs a')[0] as HTMLElement) // whichever page is open by then
+    window.dispatchEvent(new Event('pagehide'))
+    await settled()
+    expect(page.of('/started/S1/left', 'POST')).toHaveLength(1)
   })
   it('says so when the console tells no more of a dry run', async () => {
     const page = await show(NIGHTLY, running({ [ANSWER]: refused(500, 'LOST', 'no answer', '') }))

@@ -55,6 +55,10 @@ it('steps that follow each other stand under each other, with a straight line be
 it('a branch has a lane of its own, and a join stands under its first input', () => {
   expect(places(steps('a', 'b', 'j<a,b', 'x<j', 'y<j'))).toEqual({ a: [0, 0], b: [0, 1], j: [1, 0], x: [2, 0], y: [2, 1] })
 })
+it('the lines into a step come from the left to the right as its inputs stand, however it names them', () => {
+  const at = Object.fromEntries(drawingOf(steps('a', 'b', 'c', 'j<c,a,b')).lines.map(({ from, end }) => [from, end.x]))
+  expect(Object.keys(at).sort((one, other) => (at[one] ?? 0) - (at[other] ?? 0))).toEqual(['a', 'b', 'c'])
+})
 it('a step stands under the last of its inputs, and its line goes round what is between', () => {
   const of = steps('a', 'b<a', 'c<b', 'd<c', 'late<a,d')
   expect(places(of)).toEqual({ a: [0, 0], b: [1, 0], c: [2, 0], d: [3, 0], late: [4, 0] })
