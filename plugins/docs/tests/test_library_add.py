@@ -14,6 +14,7 @@ from toft.core.scoped_paths import OutsidePath
 from toft.storage import copying
 from toft.storage.configs import StorageConfig
 from toft.testing import inline_session
+from toft_docs import library_incoming
 
 from .conftest import MODULES, new, ok, refused, rows, runs
 from .library import PDF, PNG, SLIDES, add, files, folder, stored
@@ -91,14 +92,13 @@ def small(monkeypatch):
 def answer(monkeypatch, said):
     asked = []
     monkeypatch.setattr(copying, "interactive", lambda: True)
-    monkeypatch.setattr(copying, "ask", lambda text: asked.append(text) or said)
+    monkeypatch.setattr(library_incoming, "ask", lambda text: asked.append(text) or said)
     return asked
 
 
 @pytest.mark.parametrize("mode", ["copy", "move"])
 def test_a_large_copy_asks_first_and_no_adds_nothing(small, pdf, monkeypatch, mode):
-    monkeypatch.setattr(copying, "same_disk", lambda *_: False)
-    monkeypatch.setattr(copying, "renamed", lambda *_: False)
+    monkeypatch.setattr(library_incoming, "same_disk", lambda *_: False)
     asked = answer(monkeypatch, "n")
     add(small, _beside(pdf, "tiny.txt", b"tiny"))  # not asked for
     assert asked == []
@@ -108,6 +108,8 @@ def test_a_large_copy_asks_first_and_no_adds_nothing(small, pdf, monkeypatch, mo
     e = refused(small.dispatch("docs.library_add", file=str(pdf), mode=mode), "COPY_NOT_CONFIRMED")
     assert "--confirm" in e.hint and "--dry-run" in e.hint and "copy-in" not in e.hint
     assert len(asked) == 1 and pdf.exists() and len(files()) == 1 and stored() == [b"tiny"]
+    verb = "Move" if mode == "move" else "Copy"
+    assert asked[0].startswith(f"{verb} {len(PDF)} B from ") and "into the library?" in asked[0]
     assert not list(folder().glob("*/Kafka*"))
     add(small, pdf, mode=mode, confirm=True)
     assert len(asked) == 1 and len(files()) == 2
@@ -317,7 +319,7 @@ def test_one_that_was_edited_in_its_folder_is_no_longer_the_same_file(s, pdf):
 
 @pytest.mark.parametrize("at", ["artifacts.register", "row"])
 @pytest.mark.parametrize("mode", ["copy", "move"])
-def test_a_copy_that_is_not_listed_goes_and_a_moved_file_stays(s, pdf, monkeypatch, at, mode):
+def test_a_file_that_can_not_be_listed_stays_where_it_is(s, pdf, monkeypatch, at, mode):
     from toft.artifacts.owners import Register
     from toft.core.errors import ErrorCategory, HandlerError
     from toft_docs.catalog import DocsCatalog
@@ -331,10 +333,7 @@ def test_a_copy_that_is_not_listed_goes_and_a_moved_file_stays(s, pdf, monkeypat
         monkeypatch.setattr(Register, "run", fails)
     e = refused(s.dispatch("docs.library_add", file=str(pdf), mode=mode), "CATALOG_LOCKED")
     assert ok(s.dispatch("artifacts.find", type="library_file"))["artifacts"] == []
-    if mode == "copy":
-        assert pdf.exists() and stored() == [] and "Try again" in e.hint
-    else:
-        assert not pdf.exists() and stored() == [PDF] and "toft docs doctor --repair" in e.hint
+    assert pdf.exists() and stored() == [] and "Try again" in e.hint
 
 
 def test_a_file_that_changes_while_it_is_copied_is_not_kept(s, pdf, monkeypatch):
@@ -351,15 +350,12 @@ def test_a_file_that_changes_while_it_is_copied_is_not_kept(s, pdf, monkeypatch)
 
 
 def test_a_move_whose_original_stays_says_so(s, pdf, monkeypatch):
-    monkeypatch.setattr(copying, "same_disk", lambda *_: False)
-    real = OutsidePath.unlink
+    monkeypatch.setattr(library_incoming, "same_disk", lambda *_: False)
 
-    def held(self, *args, **kwargs):
-        if self.name == pdf.name:
-            raise PermissionError
-        return real(self, *args, **kwargs)
+    def held(self, same):
+        raise PermissionError
 
-    monkeypatch.setattr(OutsidePath, "unlink", held)
+    monkeypatch.setattr(OutsidePath, "unlink_if", held)
     result = s.dispatch("docs.library_add", file=str(pdf), mode="move")
     assert result.status is Status.PARTIAL, result.errors
     (left,) = result.errors

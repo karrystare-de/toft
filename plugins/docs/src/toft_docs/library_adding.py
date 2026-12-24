@@ -1,38 +1,28 @@
-"""Adding a file to the library: everything that would refuse it first, then the file, then its
-artifact, then its row.
-
-The file comes before its artifact, so no library file is ever listed that has nothing behind it.
-One that stops between the two leaves a stored file that no list has. A copy is deleted again. A
-file that was *moved* in is the only one there is, so it stays, whatever happens after it:
-`docs.doctor --repair` lists it (LIBRARY_FILE_UNLISTED).
+"""Adding a file to the library: everything that would refuse it first, then its bytes, its artifact
+and its row, and last the file itself, by one rename (`toft_docs.library_incoming` has the order,
+and why).
 
 The same bytes are stored once: a file that is in the library already is not added again, and the
 answer is the one that is there. When that one's stored file is gone, this one takes its place."""
 
 from __future__ import annotations
 
+import contextlib
 import io
-import os
-from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field, replace
-from typing import Any, Protocol
+from dataclasses import dataclass, field
+from typing import Any
 
-from toft.contracts import ExecutionResult, Issue, Status
+from toft.contracts import Issue, Status
 from toft.core.ages import stamp
 from toft.core.descriptions import checked_tags, description, refuse_secret
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.paths import home_hidden, seen
-from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.sizes import human_size
-from toft.dispatch import HandlerContext, Outcome, Request
-from toft.dispatch.files import onto_disk
+from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.documents import Documents
 from toft_docs.library import (
-    CHUNK,
-    FILES,
     WORDS,
     LibraryChange,
     LibraryFile,
@@ -41,10 +31,18 @@ from toft_docs.library import (
     checked_source,
     look_at,
     new_place,
-    read_through,
     seen_of,
 )
 from toft_docs.library_catalog import LibraryRow
+from toft_docs.library_incoming import (
+    Incoming,
+    OnDisk,
+    Sent,
+    changed_meanwhile,
+    confirmed,
+    refuse_name,
+    said,
+)
 from toft_docs.library_params import (
     DetailsParams,
     LibraryAddParams,
@@ -52,274 +50,6 @@ from toft_docs.library_params import (
     LibraryPutParams,
 )
 from toft_docs.library_titles import LibraryTitles, own_title
-from toft_docs.titled import REPAIR
-from toft_docs.unsaved import LIBRARY
-
-# what storage says of a copy names its own command: here the file is added by docs'
-_HINTS = {
-    "COPY_NOT_CONFIRMED": "Nothing was added. Run it again with --confirm (confirm=True), or "
-    "--dry-run to see the size first.",
-    "RESOURCE_BUSY": "Close the program that has the file open, or leave out --mode move to add "
-    "a copy.",
-    "MOVE_NOT_PERMITTED": "Leave out --mode move to add a copy, or move it as a user who may "
-    "change that folder.",
-    "MOVE_SOURCE_HAS_LINKS": "Pass the file itself, or leave out --mode move to add a copy.",
-    "HARD_LINKED_FILE": "Make a copy of the file, and add that.",
-}
-
-
-def said(error: Issue) -> HandlerError:
-    """What refused a copy into the library, in this operation's own words."""
-    return HandlerError(
-        error.category, error.code, error.message, _HINTS.get(error.code, error.hint)
-    )
-
-
-# -- what is added ---------------------------------------------------------------------------
-
-
-@dataclass
-class Placed:
-    """How a file got into the library: whether it was moved there, why its original is still
-    where it was (a move that could not delete it), and what else is to be said."""
-
-    moved: bool = False
-    kept: Issue | None = None
-    warnings: tuple[Issue, ...] = ()
-    looked: Seen | None = None  # what the stored file holds, when that is known already
-
-
-class Incoming(ABC):
-    """A file on its way into the library."""
-
-    name: str  # its name, as it was
-    bytes: int
-    came_from: str | None  # where it was, when the owner names no source
-
-    @abstractmethod
-    def look(self) -> Seen:
-        """What it holds, read through."""
-
-    @abstractmethod
-    def refuse(self, shelf: Shelf) -> bool:
-        """Raise what storing it would refuse, storing nothing; whether it would ask first."""
-
-    @abstractmethod
-    def store(self, stored: str) -> Placed:
-        """Put it at `stored` in the library."""
-
-    def only_there(self) -> bool:
-        """Whether the library has the only one there is now: it was moved in."""
-        return False
-
-
-class Source(Protocol):
-    """Where a file's bytes are read from as they come, `b""` at their end."""
-
-    def read(self, size: int, /) -> bytes: ...
-
-
-class Sent(Incoming):
-    """A file that a program has, or a page sends: a pasted picture, one dropped on a page. It
-    comes into a temp scope, a part at a time, and moves into the library once it is whole and
-    nothing refuses it; so one that stops on its way leaves nothing."""
-
-    came_from = None
-
-    def __init__(self, context: HandlerContext, name: str, source: Source, size: int) -> None:
-        self.context, self.name, self.source, self.bytes = context, name, source, size
-        self._came: tuple[ScopedPath, Seen] | None = None
-
-    @contextmanager
-    def received(self) -> Iterator[None]:
-        """Take the file in; what the block did not store is deleted as it ends."""
-        session = self.context.dispatcher.session_id
-        made = self.context.dispatch("storage.temp_create", purpose="library", session=session)
-        try:
-            staged: ScopedPath = made.value / "file"
-            with onto_disk(staged, "the file") as sink:
-                looked = read_through(self._parts(), sink)
-            if looked.bytes != self.bytes:
-                raise HandlerError(
-                    ErrorCategory.RESOURCE,
-                    "FILE_NOT_WHOLE",
-                    f"the file did not come whole: {looked.bytes:,} of {self.bytes:,} bytes",
-                    "Nothing was added. Send it again.",
-                )
-            self._came = staged, looked
-            yield
-        finally:
-            self.context.dispatch("storage.temp_discard", check=False, scope=made.report["scope"])
-
-    def _parts(self) -> Iterator[bytes]:
-        left = self.bytes + 1  # one more would be another file than was said
-        while left > 0 and (part := self.source.read(min(left, CHUNK))):
-            left -= len(part)
-            yield part
-
-    @property
-    def _whole(self) -> tuple[ScopedPath, Seen]:
-        assert self._came is not None, "the file is looked at once it was received"
-        return self._came
-
-    def look(self) -> Seen:
-        return self._whole[1]
-
-    def refuse(self, shelf: Shelf) -> bool:
-        return False  # its size was asked about before it came
-
-    def store(self, stored: str) -> Placed:
-        staged, looked = self._whole
-        self.context.dispatch(
-            "storage.write_file",
-            scope=LIBRARY,
-            path=f"{FILES}/{stored}",
-            staged=str(staged.os_path_to_read()),
-        )
-        return Placed(looked=looked)
-
-
-class OnDisk(Incoming):
-    """A file outside toft, copied, or moved when the owner says so."""
-
-    def __init__(
-        self,
-        context: HandlerContext,
-        file: OutsidePath,
-        given: str,
-        *,
-        move: bool = False,
-        confirm: bool = False,
-    ) -> None:
-        """`given`: the name of the param that has the path."""
-        self.context, self.file, self.given = context, file, f"`{given}`"
-        self.move, self.confirm = move, confirm
-        try:
-            if file.is_dir():
-                raise HandlerError(
-                    ErrorCategory.INVALID_INPUT,
-                    "NOT_A_FILE",
-                    f"{self.given} is a folder, and the library takes files",
-                    "Add its files one by one, or keep the folder in a scope: "
-                    "toft storage copy-in SCOPE FOLDER",
-                )
-            if not file.is_file():
-                raise HandlerError(
-                    ErrorCategory.NOT_FOUND,
-                    "FILE_NOT_FOUND",
-                    f"{self.given} names no file",
-                    "Check the path; a relative one is taken from the folder you run toft in.",
-                )
-            self.bytes = file.stat().st_size
-        except OSError as exc:  # its text names the file, and so the title: its type only
-            raise self.unread(exc) from None
-        self.name = file.name
-        self.came_from = home_hidden(file.absolute)
-        for secret in (self.name, file.absolute, self.came_from):
-            context.mark_secret(secret)  # storage's runs name the file it copies
-
-    def look(self) -> Seen:
-        try:
-            return look_at(self.file)
-        except OSError as exc:
-            raise self.unread(exc) from None
-
-    def refuse(self, shelf: Shelf) -> bool:
-        if self.move and self.file.is_link():
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "MOVE_SOURCE_HAS_LINKS",
-                f"{self.given} is a link, so moving it would leave the file it leads to",
-                _HINTS["MOVE_SOURCE_HAS_LINKS"],
-            )
-        if shelf.folder is not None:
-            return bool(self._copy(LIBRARY, f"{FILES}/{new_place(self.name)}", dry_run=True))
-        # the scope is made by the first file: until then a temp scope, on the same disk, stands
-        # for it. A move there is a rename, which asks nothing and has no limit
-        session = self.context.dispatcher.session_id
-        made = self.context.dispatch("storage.temp_create", purpose="library", session=session)
-        try:
-            if self.move and self._on_disk_of(made.value):
-                return False
-            return bool(self._copy(made.report["scope"], "file", dry_run=True, move=False))
-        finally:
-            self.context.dispatch("storage.temp_discard", check=False, scope=made.report["scope"])
-
-    def _on_disk_of(self, folder: ScopedPath) -> bool:
-        ours, theirs = self.file.os_path_to_read(), folder.os_path_to_read()
-        return os.stat(ours).st_dev == os.stat(theirs).st_dev
-
-    def store(self, stored: str) -> Placed:
-        before = self._now()
-        done = self._copied(LIBRARY, f"{FILES}/{stored}", confirm=self.confirm)
-        if not self.move:
-            if before.moved(self._now()):
-                raise changed_meanwhile()
-            return Placed(warnings=done.warnings)
-        kept = next((e for e in done.errors if e.code == "ORIGINAL_KEPT"), None)
-        if kept is not None:
-            kept = replace(
-                kept,
-                message="the file is in the library, but it could not be deleted where it was: "
-                "it is in use, or read-only",
-                hint="Delete it yourself once it is free.",
-            )
-        return Placed(moved=kept is None, kept=kept, warnings=done.warnings)
-
-    def only_there(self) -> bool:
-        return self.move and not self.file.lexists()
-
-    def _now(self) -> Any:
-        try:
-            return seen(self.file.stat, rests_s=0)
-        except OSError as exc:
-            raise self.unread(exc) from None
-
-    def _copy(self, scope: str, path: str, *, dry_run: bool, move: bool | None = None) -> Any:
-        done = self._copied(scope, path, confirm=self.confirm, dry_run=dry_run, move=move)
-        return done.report.get("would_prompt")
-
-    def _copied(
-        self,
-        scope: str,
-        path: str,
-        *,
-        confirm: bool,
-        dry_run: bool = False,
-        move: bool | None = None,
-    ) -> ExecutionResult:
-        done = self.context.dispatch(
-            "storage.copy_in",
-            check=False,
-            scope=scope,
-            # the bound, absolute path: one named like SCOPE:PATH is never read in a scope
-            source=self.file.absolute,
-            path=path,
-            mode="move" if (self.move if move is None else move) else "copy",
-            confirm=confirm,
-            dry_run=dry_run,
-        )
-        if done.status not in (Status.SUCCESS, Status.PARTIAL):
-            raise said(done.errors[0]) from None
-        return done
-
-    def unread(self, exc: OSError) -> HandlerError:
-        return HandlerError(
-            ErrorCategory.RESOURCE,
-            "FILE_NOT_READ",
-            f"could not read {self.given} ({type(exc).__name__})",
-            "Check that you can read it: a file another program holds open can refuse it.",
-        )
-
-
-def changed_meanwhile() -> HandlerError:
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "SOURCE_CHANGED",
-        "the file changed while it was copied, so the copy was not kept",
-        "Something wrote to it meanwhile: run this again once it is finished. The file itself is "
-        "untouched.",
-    )
 
 
 def other_file(id_: str, row: LibraryRow, looked: Seen) -> HandlerError:
@@ -373,6 +103,35 @@ class Report:
         return Outcome(status, self.values, tuple(self.warnings), errors, artifacts=ids)
 
 
+@dataclass
+class Put:
+    """What came of putting a file in its place: what it holds there, whether it is gone from where
+    it was, why not when it was to be moved, and what else is to be said."""
+
+    holds: Seen
+    moved: bool = False
+    kept: Issue | None = None
+    warnings: tuple[Issue, ...] = ()
+
+
+@contextmanager
+def is_there(id_: str) -> Iterator[None]:
+    """What fails in the block fails once the library has the file, and says that."""
+    where = f"The file is in the library: {WORDS.show} {id_}"
+    try:
+        yield
+    except HandlerError as exc:
+        exc.hint = f"{exc.hint} {where}" if exc.hint else where
+        raise
+    except OSError as exc:  # its text names the file
+        raise HandlerError(
+            ErrorCategory.RESOURCE,
+            "FILE_NOT_READ",
+            f"could not read the file again after it was moved ({type(exc).__name__})",
+            where,
+        ) from None
+
+
 class Adding(LibraryChange):
     """Base of what adds a file to the library."""
 
@@ -413,26 +172,26 @@ class Adding(LibraryChange):
         self.library.unsaid(title)
         shared = self.shared(title)
         shelf.refuse_owners()
-        would_ask = incoming.refuse(shelf)
+        question = incoming.refuse(shelf)
         if dry_run:
             looked = looked or incoming.look()
             values = self.report(None, title, incoming.name, looked, added=True)
-            values |= {"would_prompt": would_ask, "dry_run": True}
+            values |= {"would_prompt": question is not None, "dry_run": True}
             return Report(values, [*shared]).outcome()
+        confirmed(question)
         shelf.make()
         stored = new_place(incoming.name)
         self.library.unsaid(stored.partition("/")[2])
-        with self.undone(shelf, stored, incoming):
-            placed = incoming.store(stored)
-            looked = placed.looked or look_at(shelf.to_write(stored))
+        with incoming.ready() as looked:
             id_, title, numbered = titles.register(
                 title, looked.type.kind, tags=details.tags, description=details.description,
                 take_over=p.take_over,
             )  # fmt: skip
             source = details.source if details.source is not None else incoming.came_from
             keep(self.documents, id_, stored, incoming.name, looked, source)
-        report = Report(self.report(id_, title, incoming.name, looked, added=True))
-        report.warnings, report.kept = [*placed.warnings, *shared], placed.kept
+            put = self.put(incoming, id_, stored, looked, new=True)
+        report = Report(self.report(id_, title, incoming.name, put.holds, added=True))
+        report.warnings, report.kept = [*put.warnings, *shared], put.kept
         if numbered and details.title is not None:
             report.warnings.append(
                 Issue(
@@ -442,12 +201,10 @@ class Adding(LibraryChange):
                     ErrorCategory.CONFLICT,
                 )
             )
-        report.values |= {
-            "moved": placed.moved,
-            "path": Shelf(self.context).shown(stored),
-            "embed": self.library.embed(id_, title),
-            "dry_run": False,
-        }
+        report.values |= {"moved": put.moved, "dry_run": False}
+        with is_there(id_):
+            report.values["path"] = Shelf(self.context).shown(stored)
+            report.values["embed"] = self.library.embed(id_, title)
         return report.outcome()
 
     # -- the same file, there already ----------------------------------------------------------
@@ -463,25 +220,25 @@ class Adding(LibraryChange):
     ) -> Outcome:
         """The same file is in the library, or in its trash: nothing is added, and the one it is
         stays as it is. One whose stored file is gone gets this one."""
-        row, placed = twin.whole, Placed()
+        row, put = twin.whole, Put(seen_of(twin.whole))
         gone = shelf.file(row.stored) is None
-        would_ask = incoming.refuse(shelf) if gone else False
+        question = incoming.refuse(shelf) if gone else None
         if gone and not dry_run:
-            placed = self.give_back(shelf, incoming, row)
+            put = self.give_back(shelf, incoming, row, question)
             shelf = Shelf(self.context)
         looked = seen_of(row)
         report = Report(self.report(twin.id, twin.title, row.name, looked, added=False))
-        report.kept = placed.kept
-        report.warnings += placed.warnings
+        report.kept = put.kept
+        report.warnings += put.warnings
         report.values |= {
-            "moved": placed.moved,
+            "moved": put.moved,
             "path": shelf.shown(row.stored),
             "embed": self.library.embed(twin.id, twin.title),
             "status": "trashed" if twin.trashed else twin.about["status"],
             "dry_run": dry_run,
         }
         if dry_run:
-            report.values["would_prompt"] = would_ask
+            report.values["would_prompt"] = question is not None
         would = "would be" if dry_run else "is"
         what = (
             f"the same file is in the library already, and its stored file was gone: it {would} "
@@ -510,15 +267,17 @@ class Adding(LibraryChange):
 
     # -- one whose stored file is gone ---------------------------------------------------------
 
-    def give_back(self, shelf: Shelf, incoming: Incoming, row: LibraryRow) -> Placed:
-        """Store a file where the one of `row` is missing: what is there then holds the same."""
+    def give_back(
+        self, shelf: Shelf, incoming: Incoming, row: LibraryRow, question: str | None
+    ) -> Put:
+        """Put a file that holds the same where the one of `row` is missing."""
+        confirmed(question)
         shelf.make()
         self.library.unsaid(row.stored.partition("/")[2])
-        with self.undone(shelf, row.stored, incoming, back=True):
-            placed = incoming.store(row.stored)
-            if look_at(shelf.to_write(row.stored)).sha256 != row.sha256:
+        with incoming.ready() as looked:
+            if looked.sha256 != row.sha256:
                 raise changed_meanwhile()
-        return placed
+            return self.put(incoming, row.id, row.stored, looked, new=False)
 
     def put_back(self, incoming: Incoming, ref: str, *, dry_run: bool = False) -> Outcome:
         """Give a library file its missing file again. Only the same one: it is known by its
@@ -529,13 +288,15 @@ class Adding(LibraryChange):
         looked = incoming.look()
         if looked.sha256 != row.sha256:
             raise other_file(found.id, row, looked)
-        would_ask = incoming.refuse(shelf)
-        placed = Placed() if dry_run else self.give_back(shelf, incoming, row)
+        question = incoming.refuse(shelf)
+        put = Put(looked)
+        if not dry_run:
+            put = self.give_back(shelf, incoming, row, question)
         report = Report(self.report(found.id, found.title, row.name, looked, added=False))
         del report.values["added"]
-        report.warnings, report.kept = [*placed.warnings], placed.kept
+        report.warnings, report.kept = [*put.warnings], put.kept
         report.values |= {"path": Shelf(self.context).shown(row.stored), "dry_run": dry_run}
-        report.values |= {"would_prompt": would_ask} if dry_run else {"moved": placed.moved}
+        report.values |= {"would_prompt": question is not None} if dry_run else {"moved": put.moved}
         return report.outcome()
 
     def missing(self, ref: str) -> tuple[LibraryFile, Shelf]:
@@ -552,33 +313,39 @@ class Adding(LibraryChange):
             )
         return found, shelf
 
-    # -- its artifact and its row --------------------------------------------------------------
+    # -- into its place ------------------------------------------------------------------------
 
-    @contextmanager
-    def undone(
-        self, shelf: Shelf, stored: str, incoming: Incoming, *, back: bool = False
-    ) -> Iterator[None]:
-        """What fails in the block leaves no copy in the library. A file that was moved there is
-        the only one there is: it stays, and the error says so. `back`: it is the missing one of
-        a library file, not one of its own."""
+    def put(self, incoming: Incoming, id_: str, stored: str, looked: Seen, *, new: bool) -> Put:
+        """Put the file of the library file `id_` in its place, which is the last step. When that
+        fails the file is where it was, and one that was listed for it (`new`) is listed no more.
+        After it the library has the file, and nothing that fails takes it away again."""
         try:
-            yield
+            put = Put(looked, warnings=incoming.place(stored))
         except BaseException as exc:
-            if not back and self.is_listed(stored):  # the doctor of another process was here
-                pass
-            elif not incoming.only_there():
-                shelf.remove(stored)
-            elif isinstance(exc, HandlerError):
-                exc.hint = f"{exc.hint} The file is in the library, in no list yet: {REPAIR}"
-            raise
-
-    def is_listed(self, stored: str) -> bool:
-        """Whether a library file has this stored one."""
-        catalog = self.documents.catalog()
-        if catalog is None:
-            return False
-        with catalog:
-            return bool(catalog.library_files("stored = ? AND trashed_at IS NULL", stored))
+            file = Shelf(self.context).file(stored)
+            if file is None:
+                if new:
+                    unlist(self.documents, id_)
+                raise
+            if not isinstance(exc, Exception):  # stopped (Ctrl-C) as it was there
+                raise
+            put = Put(looked)  # what failed came after the rename, or another call gave it back
+        with is_there(id_):
+            file = Shelf(self.context).to_write(stored)
+            if not incoming.is_sure(file) and (holds := look_at(file)) != looked:
+                # written to as it was moved: it is that now, and there is no other
+                if not new:
+                    raise WORDS.error(
+                        ErrorCategory.CONFLICT,
+                        "CHANGED",
+                        "something wrote to the file as it was moved, so it is not the one that "
+                        "was missing any more",
+                        "If you did, toft docs doctor --repair notes what it holds now.",
+                    )
+                keep_contents(self.documents, id_, holds, was=looked)
+                put.holds = holds
+            put.moved, put.kept = incoming.leave(id_, put.holds)
+        return put
 
     @staticmethod
     def report(
@@ -614,8 +381,24 @@ def keep(
         with documents.to_write() as catalog:
             catalog.add_library_file(row)
     except BaseException:
-        documents.context.dispatch("artifacts.remove", check=False, id=id_)
+        unlist(documents, id_)
         raise
+
+
+def unlist(documents: Documents, id_: str) -> None:
+    """Have it be no library file, as its file did not come. What can't go now the doctor finds:
+    the call says why the file did not come, which matters more."""
+    with contextlib.suppress(HandlerError), documents.to_write() as catalog:
+        catalog.forget_library_file(id_)
+    documents.context.dispatch("artifacts.remove", check=False, id=id_)
+
+
+def keep_contents(documents: Documents, id_: str, holds: Seen, *, was: Seen) -> None:
+    """Note what the file of a library file holds, when that is not what it held."""
+    with documents.to_write() as catalog:
+        catalog.set_library_contents(id_, holds.type.media, holds.bytes, holds.sha256)
+    if holds.type.kind != was.type.kind:
+        documents.context.dispatch("artifacts.update", id=id_, kind=holds.type.kind)
 
 
 class LibraryAdd(Adding):
@@ -677,6 +460,7 @@ class LibraryPut(Adding):
         else:
             size = p.bytes
         self.library.unsaid(p.name)
+        refuse_name(p.name)
         self.refuse_size(size, confirm=p.confirm)
         incoming = Sent(self.context, p.name, given, size)
         if p.file is not None:

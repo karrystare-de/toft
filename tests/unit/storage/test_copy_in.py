@@ -22,6 +22,7 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
 from toft.storage import copying
 from toft.storage.configs import StorageConfig
+from toft.testing import fill_disk
 
 from .conftest import ARTIFACTS, DATASET, NOTES, as_, err, ok
 from .test_runtime_scopes import RUNTIMES, make_sealed
@@ -415,6 +416,27 @@ def test_a_copy_past_the_cap_is_too_large_with_sizes_people_read(with_config, wo
     e = err(copy(d, big), "COPY_TOO_LARGE")  # both would read 2.0 KiB: bytes instead
     assert "holds 2,049 B, over the 2,048 B copy limit" in e.message
     assert os.listdir(work) == []
+
+
+@pytest.mark.parametrize("mode", ["copy", "move"])
+def test_a_full_disk_is_said_and_nothing_of_the_copy_stays(d, work, outside, monkeypatch, mode):
+    monkeypatch.setattr(copying, "same_disk", lambda *_: False)  # a move copies then
+    before = tree(outside)
+    fill_disk(monkeypatch, "b.csv")
+    e = err(copy(d, outside, mode=mode), "DISK_FULL")
+    assert "b.csv" in e.message and "Free space" in e.hint
+    assert tree(work) == {} and tree(outside) == before
+
+
+def test_a_source_in_a_folder_whose_name_is_no_text_is_copied(d, work, tmp_path):
+    folder = tmp_path / "caf\udce9"  # Linux takes any bytes as a name
+    try:
+        folder.mkdir()
+    except (OSError, UnicodeError):
+        pytest.skip("this disk takes no such name")
+    (folder / "a.csv").write_bytes(b"a")
+    ok(copy(d, folder / "a.csv"))
+    assert tree(work) == {"a.csv": b"a"}
 
 
 @pytest.fixture

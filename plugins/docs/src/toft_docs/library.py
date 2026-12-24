@@ -37,7 +37,7 @@ from toft_docs.documents import restore_by
 from toft_docs.library_catalog import LibraryRow
 from toft_docs.library_params import LIBRARY_FILE, SOURCE_MAX
 from toft_docs.library_types import HEAD, FileType, ending_of, type_of
-from toft_docs.titled import EVERY, REPAIR, Named, Titled, Words
+from toft_docs.titled import EVERY, Named, Titled, Words
 from toft_docs.unsaved import LIBRARY
 
 FILES = "files"  # the library's folder of the scope
@@ -76,8 +76,8 @@ class LibraryFile(Named):
                 ErrorCategory.CONFLICT,
                 "UNFINISHED",
                 "that library file has no file: adding it stopped halfway",
-                f"Clear it away, and list the file if it got that far: {REPAIR}. Or add the file "
-                "again: toft docs library-add FILE",
+                "The file is where it was: add it again with toft docs library-add FILE. This one "
+                f"leaves the list with: toft docs library-delete {self.id}",
             )
         return self.row
 

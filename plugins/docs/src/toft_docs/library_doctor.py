@@ -8,6 +8,7 @@ Every finding but one is mended from what is left. A missing file only its owner
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from functools import partial
@@ -17,14 +18,15 @@ from toft.core.personal import from_tenant
 from toft.core.sizes import human_size
 from toft.dispatch.doctor import Finding
 from toft_docs.documents import EVERY, Documents, left_halfway, past_restoring
-from toft_docs.library import LibraryFiles, Shelf, look_at, title_of
-from toft_docs.library_adding import keep
+from toft_docs.library import LibraryFiles, Shelf, look_at, seen_of, title_of
+from toft_docs.library_adding import keep, keep_contents
 from toft_docs.library_catalog import LibraryRow
 from toft_docs.library_params import LIBRARY_FILE
 from toft_docs.library_titles import LibraryTitles
 from toft_docs.linking import settle
 from toft_docs.titles import put_away
 
+COMING_S = 0.5  # a file that is being added comes right after its row: one is given so long
 SLOWEST = 10 * 1024 * 1024  # bytes a second that a new file is read at, at least, to be listed
 
 
@@ -55,8 +57,10 @@ def findings(documents: Documents) -> Iterator[Finding]:
         if left_halfway(artifacts[id_]["created_at"]):
             yield Finding(
                 "LIBRARY_FILE_UNFINISHED",
-                f"the library file {id_} has no file: adding it stopped halfway",
-                f"{repair} takes it off the list. A file that got as far as the library is listed",
+                f"the library file {id_} has no file: adding it stopped before the file came. The "
+                "file is where it was, as it was",
+                f"{repair} takes this one off the list. Its title, to add the file again: toft "
+                f"artifacts get {id_}",
                 mends(partial(take_off, documents, id_, artifacts[id_]["name"])),
             )
     stored = {row.stored for row in rows}
@@ -68,6 +72,7 @@ def findings(documents: Documents) -> Iterator[Finding]:
             f"{repair} lists it, or deletes it when the library has the same file already",
             mends(partial(take_in, documents, library, place)),
         )
+    waited = False
     for row in rows:
         its = artifacts.get(row.id)
         if its is None:
@@ -88,6 +93,9 @@ def findings(documents: Documents) -> Iterator[Finding]:
                     mends(partial(put_away, documents, row.id, its["name"], trashed=True)),
                 )
             continue
+        if shelf.file(row.stored) is None and not waited and not left_halfway(row.added_at):
+            time.sleep(COMING_S)
+            waited = True
         if shelf.file(row.stored) is None:
             yield Finding(
                 "LIBRARY_FILE_MISSING",
@@ -171,7 +179,4 @@ def read_again(documents: Documents, shelf: Shelf, row: LibraryRow) -> None:
     if file is None:
         return
     looked = look_at(file)
-    with documents.to_write() as catalog:
-        catalog.set_library_contents(row.id, looked.type.media, looked.bytes, looked.sha256)
-    if looked.type.kind != row.type.kind:
-        documents.context.dispatch("artifacts.update", id=row.id, kind=looked.type.kind)
+    keep_contents(documents, row.id, looked, was=seen_of(row))

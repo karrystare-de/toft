@@ -9,11 +9,10 @@ from __future__ import annotations
 from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.paths import home_hidden
 from toft.core.sizes import human_size
 from toft.dispatch import Outcome, Request
 from toft_docs.library import LibraryRead, Shelf
-from toft_docs.library_adding import OnDisk, said
+from toft_docs.library_incoming import OnDisk, refuse_name, said
 from toft_docs.library_params import LibraryLookParams, LibraryPlanParams
 from toft_docs.library_titles import LibraryTitles, own_title
 
@@ -39,7 +38,7 @@ class LibraryLook(LibraryRead):
         report = {
             "name": given.name,
             "path": str(file.absolute),
-            "source": home_hidden(file.absolute),
+            "source": given.came_from,
             "bytes": given.bytes,
             "size": human_size(given.bytes),
             "sha256": given.look().sha256 if same_size else None,
@@ -96,6 +95,11 @@ class LibraryPlan(LibraryRead):
         limited = self.context.dispatch("storage.copy_limits", check=False, bytes=size)
         if not limited.ok:
             out["refused"] = shown(said(limited.errors[0]))
+            return out
+        try:
+            refuse_name(name)
+        except HandlerError as exc:
+            out["refused"] = shown(exc)
             return out
         try:
             self.titled(out, name, title, titles)

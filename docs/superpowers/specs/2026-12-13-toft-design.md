@@ -7597,9 +7597,15 @@ How it does that *(calls, ticket 53)*:
 
 - **Where a file is.** `library/files/KEY/NAME`: a folder of its own, and the file's own name as far
   as every disk takes it. The `docs` catalog has a row for each: type, size, SHA-256, source, when it
-  was added and since when it is in the trash. Whatever can be refused is refused before a byte is
-  copied; then come the file, the artifact and the row, and `docs.doctor` ends what stopped between
-  two of them.
+  was added and since when it is in the trash.
+- **One whole copy at every moment.** Whatever can be refused is refused before a byte is copied. The
+  file is then copied beside the library, on its disk, and read there; one that is moved on one disk
+  stays where it is until its own rename. Then come the artifact and the row, then the file at its
+  place, by one rename. Only then is a file that was moved from another disk deleted where it was,
+  and only while it is still what the library has. So a failure or a kill at any point leaves the
+  file where it was, or in the library, and says which; `docs.doctor` takes off the list what never
+  got its file. One that is saved again meanwhile is newer work: it stays, and the owner is told
+  (`ORIGINAL_KEPT`).
 - **The type is what the first bytes say,** never the name's ending, and it is read again each time
   the file is shown.
 - **Titles are unique among a level's library files.** A title belongs to its file until that is in the

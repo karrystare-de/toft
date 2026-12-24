@@ -344,6 +344,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     copy asks first (`COPY_NOT_CONFIRMED`; `--confirm` in a script), and above 10 GiB it is refused, as
     any copy into toft (`StorageConfig.copy_warn_bytes`, `max_copy_bytes`). `--dry-run` says what would
     happen, and adds nothing.
+  - **A move never costs you the file.** It leaves its place last, once the library has it: whatever
+    stops the call before that, a full disk or a kill, the file is where it was, and you add it again.
+    When another program saves it meanwhile, what it saved stays there, and the answer says so
+    (`ORIGINAL_KEPT`): it is newer than the library's, so add it as a file of its own.
   - **The same file twice is one.** toft knows a file by its SHA-256: a second one adds nothing, and the
     answer is the file that is there (`LIBRARY_FILE_THERE`), also when it is in the trash. What
     you say of the second one (a title, tags) is not taken over; the warning says so.
