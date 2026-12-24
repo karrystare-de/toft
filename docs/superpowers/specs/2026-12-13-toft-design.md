@@ -6476,8 +6476,9 @@ recorded run.
     next to it. `coalesce`, `case` and `concat` of lists make a type with the most places of any,
     within 38 digits, or a DOUBLE beside one; a number it has not is `VALUE_NOT_TAKEN`, whose hint
     is the cast to write. Comparisons, `in`, `between`, `nullif`, `list_contains`, `contains` and the
-    rules `accepted_values`, `range` and `relationship` compare the numbers as they are. The
-    pieces are in `toft.core.sql`, and the steps that make one column of two use the same. SQL that
+    rules `accepted_values`, `range` and `relationship` compare the numbers as they are. So do
+    they with the numbers inside lists, structs and maps. A HUGEINT, which DuckDB makes of a UBIGINT
+    and a BIGINT, would go to a file as a DOUBLE, so those two are a DECIMAL(20,0). The pieces are in `toft.core.sql`, and the steps that make one column of two use the same. SQL that
     a person wrote (a `sql` step or rule, `pl.sql`) stays DuckDB's own.
   - **DuckDB says the type of each part** (`DESCRIBE SELECT`), and only where a digit may be lost
     is the SQL another than before: the rest keeps its text, its type and its speed. A save has no

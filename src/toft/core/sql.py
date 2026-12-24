@@ -640,10 +640,12 @@ WHOLE = {  # the most digits of a whole number's type
     "UTINYINT": 3, "USMALLINT": 5, "UINTEGER": 10, "UBIGINT": 20, "UHUGEINT": 39,
 }  # fmt: skip
 SIGNED = frozenset({"TINYINT", "SMALLINT", "INTEGER", "BIGINT"})
+UNSIGNED = frozenset({"UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT"})
 FLOATS = {"FLOAT": 6, "DOUBLE": 15}  # a number of so many digits is the same one there and back
 _NUMBER = re.compile(rf"DECIMAL\((\d+),(\d+)\)|\b(?:{'|'.join([*WHOLE, *FLOATS])})\b")
 TEXTS = frozenset({"VARCHAR", "JSON"})
-_LIST_OF = re.compile(r"\[\d*\]$")
+NO_TYPE = '"NULL"'  # what DuckDB calls the type of NULL
+_WITH_ANY = frozenset({NO_TYPE, "BOOLEAN"})  # what DuckDB makes one of any number's type
 _FLIPPED = {"=": "=", "<>": "<>", "<": ">", "<=": ">=", ">": "<", ">=": "<="}
 
 
@@ -693,6 +695,43 @@ def digits_of(type_: str) -> tuple[int, int]:
     return int(found[1]) - int(found[2]), int(found[2])
 
 
+_LIST_OF = re.compile(r"\[\d*\]$")
+_PIECE = re.compile(r"""[(),]|"(?:[^"]|"")*"|'(?:[^']|'')*'|[^"'(),]+""")
+_FIELD = re.compile(r'(?:"((?:[^"]|"")+)"|([^\s("]+)) (.+)', re.DOTALL)
+
+
+def _inside(type_: str) -> tuple[str, dict[str, str]]:
+    """What a type is, `[]`, `STRUCT` or `MAP`, and the types it holds: a list's under no name, a
+    struct's under its fields' and a map's under `key` and `value`. "" for one that holds none."""
+    if _LIST_OF.search(type_):
+        return "[]", {"": _LIST_OF.sub("", type_)}
+    kind, _, held = type_.partition("(")
+    if kind not in ("STRUCT", "MAP"):
+        return "", {}
+    parts, depth = [""], 0
+    for piece in _PIECE.findall(held[:-1]):
+        depth += (piece == "(") - (piece == ")")
+        if piece == "," and not depth:
+            parts.append("")
+        else:
+            parts[-1] += piece
+    parts = [part.strip() for part in parts]
+    if kind == "MAP":
+        return kind, dict(zip(("key", "value"), parts, strict=True))
+    fields = [found for part in parts if (found := _FIELD.fullmatch(part))]
+    return kind, {(f[1] or "").replace('""', '"') or f[2]: f[3] for f in fields}
+
+
+def _by_name(types: Iterable[str]) -> dict[str, list[str]]:
+    """The types that several of one kind hold under each name, which DuckDB reads in any case."""
+    held: dict[str, list[str]] = {}
+    names: dict[str, str] = {}
+    for type_ in types:
+        for name, of in _inside(type_)[1].items():
+            held.setdefault(names.setdefault(name.lower(), name), []).append(of)
+    return held
+
+
 def one_type(types: Iterable[str]) -> str:
     """The type for numbers of all these types: with a FLOAT or a DOUBLE a DOUBLE, else a decimal
     with the most places of any and, before them, as many digits as 38 leave. `fitted` refuses a
@@ -724,6 +763,42 @@ def as_number(value: str, held: str, made: str) -> str:
     return f"TRY_CAST({value} AS {made})"
 
 
+def _converted(value: str, held: str, made: str, depth: int = 0) -> str:
+    """`as_number`, and the same for each number inside a list, a struct or a map. In a DOUBLE too,
+    the fraction in a FLOAT is the one it is written as: 19.99, and not 19.989999771118164."""
+    if held == made:
+        return value
+    if is_number(held) and is_number(made):
+        cast = as_number(value, held, made)
+        if (held, made) != ("FLOAT", "DOUBLE"):
+            return cast
+        written = f"CAST(CAST({value} AS VARCHAR) AS DOUBLE)"
+        return f"CASE WHEN {value} = trunc({value}) THEN {cast} ELSE {written} END"
+    (kind, parts), (other, to) = _inside(held), _inside(made)
+    if not kind or kind != other:
+        return f"TRY_CAST({value} AS {made})"
+    one = f"_in{depth}"
+    if kind == "[]":
+        return (
+            f"list_transform({value}, "
+            f"lambda {one}: {_converted(one, parts[''], to[''], depth + 1)})"
+        )
+    names = {name.lower(): name for name in parts}
+    fields = []
+    for name, type_ in to.items():
+        part, mine = "NULL", names.get(name.lower())
+        if mine is not None:
+            part = f"struct_extract({one}, {literal(mine)})"
+            part = _converted(part, parts[mine], type_, depth + 1)
+        fields.append(f"{ident(name)} := CAST({part} AS {type_})")
+    struct = f"struct_pack({', '.join(fields)})"
+    if kind == "MAP":  # one whose keys are not all kept is none
+        entries = f"list_transform(map_entries({value}), lambda {one}: {struct})"
+        return f"TRY(map_from_entries({entries}))"
+    whole = f"CASE WHEN {one} IS NOT NULL THEN {struct} END"
+    return f"list_transform([{value}], lambda {one}: {whole})[1]"
+
+
 def fitted(value: str, held: str, made: str, error: str) -> str:
     """The SQL of `value`, of the type `held`, as one of `made` (`one_type` of it and others): the
     same number, or `error`, the SQL of one."""
@@ -744,10 +819,9 @@ def _cast_and_same(value: str, held: str, made: str) -> tuple[str, str]:
     """The SQL of `value` as one of `made`, and of whether it is the same one there."""
     if held in TEXTS:
         return f"CAST({value} AS {made})", f"({_loses(value, made)}) IS NOT TRUE"
-    if not is_number(held):  # numbers inside lists or structs
-        cast = f"TRY_CAST({value} AS {made})"
-        return cast, f"TRY_CAST({cast} AS {held}) IS NOT DISTINCT FROM {value}"
-    cast = as_number(value, held, made)
+    cast = _converted(value, held, made)
+    if not (is_number(held) and is_number(made)):
+        return cast, f"{_converted(cast, made, held)} IS NOT DISTINCT FROM {value}"
     if not {held, made} & FLOATS.keys() and digits_of(held)[1] <= digits_of(made)[1]:
         return cast, f"{cast} IS NOT NULL"
     return cast, f"{as_number(cast, made, held)} = {value}"
@@ -756,56 +830,80 @@ def _cast_and_same(value: str, held: str, made: str) -> tuple[str, str]:
 def _loses(text: str, made: str) -> str:
     """The SQL of whether a text says a number with more digits than `made` keeps of it; null for
     one that says none. It is the digits that are compared, as nothing else changes: `1.50` is
-    `1.5`, and `1e3` is `1000`. A number in another base, `0x1F`, is whole and has none to lose."""
+    `1.5`, and `1e3` is `1000`. A number in another base, `0x1F`, is whole and has none to lose. A
+    whole DOUBLE is written with fewer digits than it has, and has both: `3.602879701896397e+16`."""
     text = f"CAST({text} AS VARCHAR)"
-    said, kept = (
-        f"trim(regexp_replace({one}, '[eE].*$|[^0-9]', '', 'g'), '0')"
-        for one in (text, f"CAST(TRY_CAST({text} AS {made}) AS VARCHAR)")
+    there = f"TRY_CAST({text} AS {made})"
+    kept = f"CAST({there} AS VARCHAR)"
+    both = [text, kept]
+    if made in FLOATS:
+        both.append(f"coalesce(CAST(TRY_CAST({there} AS HUGEINT) AS VARCHAR), {kept})")
+    said, *kept_too = (
+        f"trim(regexp_replace({one}, '[eE].*$|[^0-9]', '', 'g'), '0')" for one in both
     )
-    return f"{said} <> {kept} AND NOT regexp_matches({text}, '^\\s*[-+]?0[xXbB]')"
+    return (
+        f"{said} NOT IN ({', '.join(kept_too)}) AND NOT regexp_matches({text}, '^\\s*[-+]?0[xXbB]')"
+    )
 
 
 def _always_fits(held: str, made: str) -> bool:
-    """Whether every value of the type `held` is one of `made`, `one_type` of it and others: the
-    numbers inside a list or a struct each are."""
-    if held in TEXTS:
-        return False
-    return all(map(_number_fits, _numbers_in(held), _numbers_in(made)))
-
-
-def _number_fits(held: str, made: str) -> bool:
-    if held in FLOATS or held == made:
+    """Whether every value of the type `held` is one of `made`, `one_type` of it and others."""
+    if held in (made, NO_TYPE):
         return True
-    before, after = digits_of(held)
-    return before + after <= FLOATS[made] if made in FLOATS else before <= digits_of(made)[0]
-
-
-def _numbers_in(type_: str) -> list[str]:
-    """The types of the numbers that a value of `type_` is, or has inside it."""
-    return [found[0] for found in _NUMBER.finditer(type_)]
+    if is_number(held) and is_number(made):
+        if held in FLOATS:
+            return True
+        before, after = digits_of(held)
+        return before + after <= FLOATS[made] if made in FLOATS else before <= digits_of(made)[0]
+    (kind, parts), (other, to) = _inside(held), _inside(made)
+    if not kind or kind != other:
+        return False
+    fields = {name.lower(): type_ for name, type_ in to.items()}
+    return all(_always_fits(type_, fields[name.lower()]) for name, type_ in parts.items())
 
 
 def _one_type_of(types: Sequence[str]) -> str:
-    """`one_type`, of lists or structs of one shape too: for each number inside them."""
-    each = iter([one_type(held) for held in zip(*map(_numbers_in, types), strict=True)])
-    return _NUMBER.sub(lambda _: next(each), types[0])
+    """`one_type`, of lists, structs or maps too: for the numbers that they have in one place."""
+    of = [type_ for type_ in dict.fromkeys(types) if type_ not in _WITH_ANY] or [*types]
+    if len(of) == 1:
+        return of[0]
+    if all(map(is_number, of)):
+        of_a_kind = set(of) <= SIGNED or set(of) <= UNSIGNED
+        return max(of, key=lambda type_: WHOLE[type_]) if of_a_kind else one_type(of)
+    kind = _inside(of[0])[0]
+    made = {name: _one_type_of(held) for name, held in _by_name(of).items()}
+    if kind == "[]":
+        return f"{made['']}[]"
+    if kind == "MAP":
+        return f"MAP({made['key']}, {made['value']})"
+    if kind == "STRUCT":
+        return f"STRUCT({', '.join(f'{ident(name)} {type_}' for name, type_ in made.items())})"
+    return of[0]  # two dates and the like: a value it has not is found when it is made one
 
 
 def loses_digits(values: Iterable[Value]) -> bool:
-    """Whether the type that DuckDB makes of all these, to compare them or to take one, may round
-    one of them. Types that don't go together it refuses itself."""
+    """Whether the type that DuckDB makes of all these to compare them may round one of them. Types
+    that don't go together it refuses itself."""
     types = {value.digits for value in values}
-    numbers = [type_ for type_ in types if _numbers_in(type_)]
-    if types & TEXTS and any(map(is_number, numbers)):
+    if types & TEXTS and any(map(is_number, types)):
         return True
-    if len(numbers) < 2 or len({_NUMBER.sub("#", type_) for type_ in numbers}) > 1:
+    return _rounds(types, _kept)
+
+
+def _rounds(types: Iterable[str], kept: Callable[[set[str]], bool]) -> bool:
+    """Whether DuckDB's one type of these, or of what they hold in one place, has not all that
+    `kept` says."""
+    of = {type_ for type_ in types if type_ not in _WITH_ANY}
+    if all(map(is_number, of)):
+        return len(of) > 1 and not kept(of)
+    kinds = {_inside(type_)[0] for type_ in of}
+    if len(kinds) > 1 or "" in kinds:
         return False
-    return not all(map(_kept, zip(*map(_numbers_in, numbers), strict=True)))
+    return any(_rounds(held, kept) for held in _by_name(of).values())
 
 
-def _kept(types: Iterable[str]) -> bool:
+def _kept(held: set[str]) -> bool:
     """Whether DuckDB's one type for numbers of these types has every digit of each."""
-    held = set(types)
     if held <= WHOLE.keys():
         return True
     digits = [digits_of(type_) for type_ in held - FLOATS.keys()]
@@ -815,38 +913,46 @@ def _kept(types: Iterable[str]) -> bool:
     return max(before for before, _ in digits) + max(after for _, after in digits) <= DECIMAL_DIGITS
 
 
+def _kept_in_a_file(held: set[str]) -> bool:
+    """`_kept`, also once it is written: a file has no HUGEINT, which DuckDB makes of a UBIGINT and
+    a number that may be negative, and writes as a DOUBLE."""
+    huge = held <= WHOLE.keys() and ("HUGEINT" in held or ("UBIGINT" in held and held & SIGNED))
+    return _kept(held) and not huge
+
+
 def in_one_type(values: Sequence[Value], error: Callable[[Value, str], str]) -> list[str]:
     """The SQL of each of `values`, of which one is taken, with all its digits: of their one type
     where DuckDB's own would lose some. `error` gives the SQL of the error for a value that the type
     has not."""
-    numbers = [value for value in values if _numbers_in(value.type)]
     texts = [value for value in values if value.type in TEXTS]
-    scalar = all(is_number(value.type) for value in numbers)
-    made = None
-    if not numbers or (texts and not (scalar and all(text.given for text in texts))):
-        taken: list[Value] = []  # no number, or what DuckDB refuses to mix
-    elif loses_digits(numbers) or (scalar and _mix_signs(numbers)):
-        made = _one_type_of([value.digits for value in numbers])
-        taken = [*numbers, *texts]
-    else:
-        taken = texts  # each made one of the numbers' type, which it would be rounded to
-    to = made or (_type_beside(numbers) if taken else "")
+    others = [value for value in values if value.type not in TEXTS | _WITH_ANY]
+    if texts and not (others and all(is_number(value.type) for value in others)):
+        return [value.sql for value in values]  # no number, or what DuckDB refuses to mix
+    if texts and not all(text.given for text in texts):
+        return [value.sql for value in values]
+    if loses_digits(others) or _rounds({_whole_type(value) for value in others}, _kept_in_a_file):
+        to, taken = _one_type_of([value.digits for value in others]), [*others, *texts]
+    else:  # each text made one of the numbers' type, which it would be rounded to
+        to, taken = _type_beside(others) if texts else "", texts
     return [
-        fitted(value.sql, value.digits, to, error(value, to))
-        if value in taken and value.type != to
-        else value.sql
+        _taken(value, to, error) if value in taken and value.type != to else value.sql
         for value in values
     ]
 
 
-def _mix_signs(numbers: Sequence[Value]) -> bool:
-    """Whether a UBIGINT is beside a whole number that may be negative, and nothing else: DuckDB
-    makes a HUGEINT of them, which it writes to a file as a DOUBLE."""
-    types = {value.type for value in numbers}
-    signed = any(
-        value.type in SIGNED and (not value.held or value.sql.startswith("-")) for value in numbers
-    )
-    return "UBIGINT" in types and signed and types <= WHOLE.keys()
+def _taken(value: Value, to: str, error: Callable[[Value, str], str]) -> str:
+    """The SQL of `value` as one of `to`. A step keeps a FLOAT's own digits in a DOUBLE (`fitted`),
+    and an expression those it is written with, as it compares it."""
+    if "FLOAT" in value.type and _always_fits(value.type, to):
+        return _converted(value.sql, value.type, to)
+    return fitted(value.sql, value.digits, to, error(value, to))
+
+
+def _whole_type(value: Value) -> str:
+    """The type of a value; of a whole number that is written out and not negative, the smallest,
+    which goes with an unsigned one as it is."""
+    literal_ = value.held and value.type in SIGNED and not value.sql.startswith("-")
+    return "UTINYINT" if literal_ else value.type
 
 
 def _type_beside(numbers: Sequence[Value]) -> str:
@@ -933,23 +1039,31 @@ def _of_decimals(one: Value, op: str, other: Value) -> str:
 
 def among(one: Value, values: Sequence[Value], unsure: Callable[[Value, Value], str]) -> str:
     """The SQL of whether `one` is one of `values`, as `compared` has two of them equal. Those that
-    DuckDB compares without a loss are in one `IN`."""
+    DuckDB compares without a loss are in one `IN`. So are the others beside a number, each as the
+    same number of its type: a value written out is made one once, and not for each row."""
     kept: dict[str, Value] = {one.digits: one}  # a value of each type of theirs
     together, alone = [], []
     for value in values:
         if loses_digits([*kept.values(), value]):
-            alone.append(f"({compared(one, '=', value, unsure)})")
+            alone.append(value)
         else:
             kept.setdefault(value.digits, value)
             together.append(value.sql)
-    first = [f"{one.sql} IN ({', '.join(together)})"] if together else []
-    return " OR ".join([*first, *alone])
+    tests = [f"{one.sql} IN ({', '.join(together)})"] if together else []
+    if alone and is_number(one.type):
+        same = ", ".join(the_same(value.sql, value.digits, one.type) for value in alone)
+        null = " OR ".join(f"{value.sql} IS NULL" for value in (one, *alone))
+        tests.append(
+            f"CASE WHEN {one.sql} IN ({same}) THEN true WHEN {null} THEN NULL ELSE false END"
+        )
+    else:
+        tests += [f"({compared(one, '=', value, unsure)})" for value in alone]
+    return " OR ".join(tests)
 
 
 def item_of(type_: str) -> str | None:
     """The type of a list's items; None for a type that is no list."""
-    of = _LIST_OF.sub("", type_)
-    return None if of == type_ else of
+    return _inside(type_)[1].get("") if _LIST_OF.search(type_) else None
 
 
 def list_has(function: str, values: Value, of: str, one: Value) -> str:

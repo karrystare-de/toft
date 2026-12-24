@@ -906,13 +906,16 @@ would make 1.2350 into 1.24. In a step and in a rule no digit is lost:
   `DOUBLE` when one of them is a `DOUBLE`. A number that this type has not fails
   (`VALUE_NOT_TAKEN`), and the hint has the cast to write: `coalesce(n, f)` with 9007199254740993 in
   a `BIGINT` beside a `DOUBLE`, which keeps some 15 digits. A value that is not taken fails nothing.
+  A `UBIGINT` beside a number that may be negative makes a `DECIMAL(20,0)`, as a file has no `HUGEINT`.
 - **`==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `between`, `nullif`, `list_contains` and `contains`
   compare the numbers as they are:** 1.2350 is not 1.24, and 9007199254740993 is more than the
-  `DOUBLE` 9007199254740992. A fraction in a `DOUBLE` is the one it is written as, `19.99`.
+  `DOUBLE` 9007199254740992. A fraction in a `DOUBLE` or a `FLOAT` is the one it is written as,
+  `19.99`.
 - **A text beside a number is read as one,** as DuckDB does it, but with all its digits:
   `total == '1.2350'` is false for 1.24. When the two differ only past the 38 digits of a decimal,
-  `<` and the like can't tell which comes first, and fail (`VALUE_NOT_TAKEN`). So they do for two
-  lists that differ only in digits that one of them has not.
+  `<` and the like can't tell which comes first, and fail (`VALUE_NOT_TAKEN`).
+- **Numbers inside lists, structs and maps go the same way,** each with the one in its place. `<` of
+  two that differ only in digits that one of them has not fails too.
 
 To round, say so: `coalesce(cast(price, 'decimal(38,2)'), total)`. Where nothing can be lost, the
 SQL and its type are DuckDB's own, as for `coalesce(price, 0)`. A calculation has rules of its own,

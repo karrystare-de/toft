@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import operator
 import time
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pyarrow as pa
@@ -19,7 +19,7 @@ from toft.core.errors import HandlerError
 from toft.core.rules import compile_rule, evaluate, load_rules
 
 from .every_number import FLOATS, TYPES, D, as_written, f32, held
-from .stepping import both_refuse, refusal, same
+from .stepping import both_refuse, same
 from .test_in_a_list import seen, step
 
 BIG = 2**53 + 1  # the first whole number that no DOUBLE holds
@@ -207,14 +207,16 @@ def test_each_type_of_number_is_kept_by_coalesce_or_refused(lakes, of):
     for other in kinds:
         expr = {"y": f"coalesce(no_{other}, x)"}
         try:
-            got = lakes.pipeline.map(table, columns=expr)["y"].to_pylist()
+            made = lakes.pipeline.map(table, columns=expr)["y"]
         except Exception as error:
             assert error.code == "VALUE_NOT_TAKEN", (of, other)  # type: ignore[attr-defined]
             assert any(not _one_type_has(v, of, other) for v in values), (of, other)
             continue
         assert all(_one_type_has(v, of, other) for v in values), (of, other)
-        for x, y in zip(values, got, strict=True):
-            if isinstance(y, float) and of not in FLOATS:
+        for x, y in zip(values, made.to_pylist(), strict=True):
+            if of == "f32" and other not in FLOATS:  # its fraction is the one it is written as
+                x, y = as_written(x, of), as_written(y, "f32" if made.type == TYPES[of] else "f64")
+            elif isinstance(y, float) and of not in FLOATS:
                 y = as_written(y, "f32" if y == f32(float(x)) else "f64")
             assert x == y, (of, other, x)
 
@@ -441,10 +443,141 @@ def test_long_and_nested_ones_are_made_and_run_in_time(lakes):
     assert time.perf_counter() - started < 20  # some two seconds alone
 
 
-def test_an_expression_that_duckdb_refuses_says_what_it_said(lakes):
-    for expr in ("coalesce(prices, 1)", "trim(price) == 1", "coalesce(code, n)", "nope(1)"):
-        error = refusal(lambda expr=expr: lakes.pipeline.add(ROW, columns={"x": expr}))
-        assert error.code in ("SQL_ERROR", "EXPRESSION_INVALID", "INVALID_PARAMS") and error.hint
+@pytest.mark.parametrize(
+    ("expr", "says"),
+    [
+        ("coalesce(prices, 1)", ("DECIMAL(12,4)[]", "INTEGER")),
+        ("trim(price) == 1", ("trim(DECIMAL(12,4))",)),
+        ("coalesce(code, n)", ("VARCHAR", "BIGINT")),
+        # numbers that would lose digits, and beside them what goes with no number
+        ("coalesce(price, total, day)", ("DECIMAL(38,2)", "DATE")),
+        ("coalesce(day, '2.5', n)", ("DATE", "BIGINT")),
+        ("list_contains(codes, 5)", ("list_contains",)),
+        ("contains(codes, price)", ("contains",)),
+        ("list_contains(split(code, '.'), 5)", ("list_contains",)),
+        ("list_contains(prices, code)", ("list_contains",)),
+    ],
+)
+def test_an_expression_that_duckdb_refuses_says_what_it_said(lakes, expr, says):
+    table = ROW.append_column("codes", pa.array([["5", "7"]]))
+    table = table.append_column("day", pa.array([date(2026, 3, 1)]))
+    for error in both_refuse(lakes, table, "add", columns={"x": expr}):
+        assert error.code == "SQL_ERROR" and error.hint
+        for words in says:
+            assert words in error.message
+
+
+# -- numbers inside others, whole ones in a DOUBLE, and a FLOAT -------------------------------
+
+LONG, POINT = 2**55, 1234567890.12  # 3.602879701896397e+16 as it is written shortest
+_ID_K = pa.struct([("id", pa.int64()), ("k", pa.int32())])
+_K_ID = pa.struct([("K", pa.int64()), ("Id", pa.float64())])
+_NOTE = pa.struct([("id", pa.int64()), ("a note, (b)", pa.string())])
+_MAP = pa.map_(pa.string(), pa.decimal128(38, 10))
+INSIDE = one(
+    a=pa.array([[D("1234567890.12"), None]], pa.list_(pa.decimal128(38, 10))),
+    b=pa.array([[POINT, None]], pa.list_(pa.float64())),
+    no_b=pa.array([None], pa.list_(pa.float64())),
+    tenth=pa.array([[D("0.1")]], pa.list_(pa.decimal128(12, 4))),
+    tenth32=pa.array([[0.1]], pa.list_(pa.float32())),
+    deep=pa.array(
+        [[[{"x": D("0.07")}]]], pa.list_(pa.list_(pa.struct([("x", pa.decimal128(38, 20))])))
+    ),
+    deep64=pa.array([[[{"x": 0.07}]]], pa.list_(pa.list_(pa.struct([("x", pa.float64())])))),
+    s=pa.array([{"id": BIG, "k": 1}], _ID_K),
+    no_s=pa.array([None], _ID_K),
+    small=pa.array([{"id": 5, "k": 1}], _ID_K),
+    r=pa.array([{"K": 1, "Id": float(BIG)}], _K_ID),
+    no_r=pa.array([None], _K_ID),
+    five=pa.array([{"K": 1, "Id": 5.0}], _K_ID),
+    note=pa.array([{"id": BIG, "a note, (b)": 'it"s'}], _NOTE),
+    m=pa.array([[("a", D("1234567890.12"))]], _MAP),
+    m64=pa.array([[("a", POINT)]], pa.map_(pa.string(), pa.float64())),
+    keys=pa.array([[(BIG, 1), (BIG - 1, 2)]], pa.map_(pa.int64(), pa.int32())),
+    keys64=pa.array([[(float(BIG), 1)]], pa.map_(pa.float64(), pa.int32())),
+    maps=pa.array([[[("a", D("1234567890.12"))]]], pa.list_(_MAP)),
+    maps64=pa.array([[[("a", POINT)]]], pa.list_(pa.map_(pa.string(), pa.float64()))),
+    ul=pa.array([[BIG]], pa.list_(pa.uint64())),
+    nl=pa.array([[-BIG]], pa.list_(pa.int64())),
+    n=pa.array([BIG], pa.int64()),
+    u=pa.array([1], pa.uint64()),
+    f=[float(LONG)],
+    no_f=pa.array([None], pa.float64()),
+    huge=[1e23],
+    f32=pa.array([19.99], pa.float32()),
+    no_f32=pa.array([None], pa.float32()),
+    k=pa.array([5], pa.int32()),
+    text=[str(LONG)],
+)
+INSIDE_ARE = {
+    # the same number in a decimal and in a DOUBLE, in a list, a struct or a map
+    "a == b": True,
+    "a != b": False,
+    "a <= b": True,
+    "nullif(a, b)": None,
+    "a in (b, tenth)": True,
+    "coalesce(no_b, a)": [POINT, None],
+    "concat(b, a)": [POINT, None, POINT, None],
+    "tenth == tenth32": True,
+    "concat(tenth, tenth32)": [0.1, 0.1],
+    "deep == deep64": True,
+    "coalesce(deep, deep64)": [[{"x": 0.07}]],
+    "m == m64": True,
+    "case(k > 5, m64, m)": [("a", POINT)],
+    "keys == keys64": False,
+    "maps == maps64": True,
+    # a struct's fields go by their names, in any order and case
+    "s == r": False,
+    "no_s == r": None,
+    "small == five": True,
+    "coalesce(no_r, small)": {"K": 1, "Id": 5.0},
+    "coalesce(no_s, five)": {"id": 5.0, "k": 1},
+    "note == r": False,
+    # a file has no HUGEINT: DuckDB writes one as a DOUBLE
+    "concat(ul, nl)": [D(BIG), D(-BIG)],
+    "coalesce(n, 99999999999999999999)": D(BIG),
+    "coalesce(u + k, 0)": D(6),
+    "coalesce(n + u + u, u)": D(BIG + 2),
+    # a whole DOUBLE is the number it is, and the one it is written as
+    "f == '36028797018963968'": True,
+    "f == '3.602879701896397e+16'": True,
+    "f == '36028797018963969'": False,
+    "f < '36028797018963969'": True,
+    "f == text": True,
+    "f in ('1', '36028797018963968')": True,
+    "coalesce(no_f, '36028797018963968')": float(LONG),
+    "huge == '99999999999999991611392'": True,
+    "huge == '1e23'": True,
+    # a FLOAT that becomes a DOUBLE is the number it is written as
+    "coalesce(f32, k)": 19.99,
+    "coalesce(f32, k) == 19.99": True,
+    "case(k > 5, k, f32)": 19.99,
+}
+
+
+def test_numbers_inside_others_are_the_numbers_they_are(lakes):
+    got = worked(lakes, list(INSIDE_ARE), INSIDE)
+    assert {expr: value for expr, (value, _) in got.items()} == INSIDE_ARE
+
+
+@pytest.mark.parametrize(
+    ("expr", "says"),
+    [
+        ("coalesce(s, r)", ("`s` (STRUCT)", "their one type", "decimal(38,6)")),
+        ("coalesce(no_r, note)", ("`note` (STRUCT)", "their one type")),
+        ("coalesce(keys, keys64)", ("`keys` (MAP)", "their one type")),
+        # the cast to write is one that `cast` knows
+        ("case(k > 5, u, '5.7')", ("a text", "UBIGINT", "cast(x, 'decimal(38,0)')")),
+        ("case(k > 5, k, '5.7')", ("a text", "INTEGER", "cast(x, 'bigint')")),
+        ("coalesce(no_f32, '16777217')", ("a text", "FLOAT", "cast(x, 'double')")),
+    ],
+)
+def test_a_refusal_names_what_can_be_written(lakes, expr, says):
+    for error in both_refuse(lakes, INSIDE, "add", columns={"x": expr}):
+        assert error.code == "VALUE_NOT_TAKEN" and error.hint
+        for words in says:
+            assert words in error.message + error.hint
+        assert "it" + '"s' not in error.message + error.hint
 
 
 # -- rules ------------------------------------------------------------------------------------
@@ -494,6 +627,8 @@ def broken(con: Any, **rule: Any) -> list[int]:
         ({"column": "f", "values": [BIG]}, [1, 2]),
         ({"column": "price", "values": [1.24, 7]}, [1]),
         ({"column": "price", "values": ["1.2350", "1.23999"]}, [2]),
+        ({"column": "f", "values": [str(BIG - 1), "0.1"]}, []),
+        ({"column": "f", "values": [str(BIG), "0.1"]}, [1, 2]),
         ({"column": "word", "values": ["a", "b"]}, []),
         ({"column": "n", "max": float(BIG - 1)}, [1]),
         ({"column": "n", "min": float(BIG - 1)}, []),
@@ -526,6 +661,20 @@ def test_a_rule_that_would_round_a_number_can_t_run_and_says_what_to_write(con):
         assert e.value.code == "VALUE_NOT_TAKEN" and e.value.hint
         assert all(words in e.value.message for words in says)
         assert "9007199" not in e.value.message + e.value.hint
+
+
+def test_a_rule_of_many_values_is_as_quick_as_one_of_few(sandboxed):
+    """Each value is made one of the column's type once, and not beside each row."""
+    sandboxed.execute("""
+        CREATE VIEW t AS SELECT range AS id, (range % 400 / 4)::DECIMAL(38,2) AS price,
+        range % 1500 AS n FROM range(200000)
+    """)
+    started = time.perf_counter()
+    assert broken(sandboxed, type="accepted_values", column="price",
+                  values=[n / 4 for n in range(400)] + [0.123]) == []  # fmt: skip
+    assert broken(sandboxed, type="accepted_values", column="n",
+                  values=[f"{n}.0" for n in range(1500)]) == []  # fmt: skip
+    assert time.perf_counter() - started < 10  # some two seconds alone; 35 with a test for each row
 
 
 def test_a_rule_matches_no_text_with_a_number(con):

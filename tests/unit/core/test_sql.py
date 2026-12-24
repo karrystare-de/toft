@@ -26,6 +26,7 @@ from toft.core.sql import (
     Value,
     among,
     compared,
+    fitted,
     ident,
     in_one_type,
     item_of,
@@ -940,7 +941,31 @@ def test_values_made_one_type_name_the_one_that_may_not_fit_it():
     assert "error('b DECIMAL(38,4)')" in sqls[1]
 
 
+def test_a_boolean_and_a_null_go_with_numbers_that_may_lose_digits():
+    for with_any in ("BOOLEAN", '"NULL"'):
+        for of in ("", "[]"):
+            types = [f"{with_any}{of}", f"BIGINT{of}", f"DOUBLE{of}"]
+            assert loses_digits(Value("x", type_) for type_ in types)
+            assert not loses_digits(Value("x", type_) for type_ in types[:2])
+    _, whole, _ = in_one_type([Value(n, t) for n, t in zip("abc", types, strict=True)], fails)
+    assert "TRY_CAST(CAST(_in0 AS VARCHAR) AS DOUBLE)" in whole and "'told'" in whole
+    assert fitted("a", '"NULL"', "DOUBLE", "error('told')") == "CAST(a AS DOUBLE)"
+
+
+def test_what_a_struct_holds_becomes_one_type_field_by_field():
+    one, other = (
+        Value("a", "STRUCT(n INTEGER, m BIGINT)"),
+        Value("b", 'STRUCT("M" DOUBLE, N BIGINT)'),
+    )
+    first, second = in_one_type([one, other], fails)
+    assert "\"n\" := CAST(TRY_CAST(struct_extract(_in0, 'n') AS BIGINT) AS BIGINT)" in first
+    assert second == 'CAST(b AS STRUCT("n" BIGINT, "m" DOUBLE))'  # each number of it fits
+
+
 def test_types_that_do_not_go_together_are_left_to_duckdb():
+    assert not loses_digits([
+        Value("a", "MAP(BIGINT, BIGINT)"), Value("b", 'STRUCT("key" DOUBLE, "value" BIGINT)')
+    ])  # fmt: skip
     number = Value("a", "DOUBLE")
     for type_ in (
         "BIGINT[]",

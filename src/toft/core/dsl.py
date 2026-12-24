@@ -47,9 +47,11 @@ from toft.core.errors import ErrorCategory, HandlerError, close_names
 from toft.core.sql import (
     DECIMAL_DIGITS,
     FLOATS,
+    NO_TYPE,
     NUMBER_OVERFLOW,
     TEXTS,
     VALUE_NOT_TAKEN,
+    WHOLE,
     RaisedError,
     Value,
     among,
@@ -981,8 +983,10 @@ class _Compiler:
                 lambda x, y: f"(CASE WHEN {self.compared(x, '=', y)} THEN NULL ELSE {x.sql} END)",
             )
         if name in ("list_contains", "contains"):
-            of = item_of(self.value(nodes[0], args[0]).type)
-            if of is not None and loses_digits([Value("", of), self.value(nodes[1], args[1])]):
+            of, one = item_of(self.value(nodes[0], args[0]).type), self.value(nodes[1], args[1])
+            if of is None or of in TEXTS or (one.type in TEXTS and not one.given):
+                return None  # no list, or a text and a number, which DuckDB refuses
+            if loses_digits([Value("", of), one]):
                 return self.of_held(nodes, args, lambda held, one: list_has(name, held, of, one))
         return None
 
@@ -1029,7 +1033,7 @@ class _Compiler:
         last = len(nodes) - 1
         places = [n for n in range(len(nodes)) if name != "case" or n % 2 or n == last]
         values = {n: self.value(nodes[n], args[n]) for n in places}
-        kinds = {value.type for value in values.values()} - {_NO_TYPE}
+        kinds = {value.type for value in values.values()} - {NO_TYPE}
         if len(kinds) < 2 or (name == "concat" and not all(map(item_of, kinds))):
             return None  # of one type, or texts to join
         held: dict[int, list[str]] = {n: [] for n in places}
@@ -1048,7 +1052,7 @@ class _Compiler:
         if _is_number(node):
             return number_value(text, ast.literal_eval(node))
         if isinstance(node, ast.Constant):
-            return Value(text, _NO_TYPE if node.value is None else "VARCHAR", given=True)
+            return Value(text, NO_TYPE if node.value is None else "VARCHAR", given=True)
         column = isinstance(node, ast.Name) and self.expression.variable(node) is None
         name = node.id if isinstance(node, ast.Name) and column else None
         given = _is_plain(node) and not column
@@ -1095,7 +1099,8 @@ class _Compiler:
             RaisedError(
                 VALUE_NOT_TAKEN,
                 f"{self.at}{function} makes one type of its values, and {_said(value)} has a "
-                f"number with more digits than {_type_words(made)} keeps",
+                f"number with more digits than {made if _has_no_names(made) else 'their one type'} "
+                "keeps",
                 _way_out(value, made),
             )
         )
@@ -1177,7 +1182,6 @@ def _finite_sql(value: str) -> str:
     return f"coalesce(isfinite(TRY_CAST({value} AS DOUBLE)), true)"
 
 
-_NO_TYPE = '"NULL"'  # what DuckDB calls the type of NULL
 _A_TEXT = "a text"
 
 
@@ -1195,17 +1199,28 @@ def _said(value: Value) -> str:
 
 def _type_words(type_: str) -> str:
     """A type as an error names it: without the names inside a struct, which a person wrote."""
-    is_plain = re.fullmatch(r"\w+(\(\d+,\d+\))?(\[\d*\])*", type_)
-    return type_ if is_plain else type_.partition("(")[0]
+    return type_ if _has_no_names(type_) else type_.partition("(")[0]
+
+
+def _has_no_names(type_: str) -> bool:
+    return re.fullmatch(r"\w+(\(\d+,\d+\))?(\[\d*\])*", type_) is not None
 
 
 def _way_out(value: Value, made: str) -> str:
     """The cast to write when `value` has more digits than `made` keeps."""
     if not is_number(made):
-        return "Make them lists of one type in SQL first, such as CAST(a AS DECIMAL(38,6)[])."
-    keep = "cast the others to a decimal, which keeps every digit: cast(y, 'decimal(38,6)')."
+        return (
+            "Make their numbers one type in SQL first, such as CAST(a AS DECIMAL(38,6)[]) for a "
+            "list: each `cast` of an expression is of one number, cast(x, 'decimal(38,6)')."
+        )
     if made in FLOATS or value.type in TEXTS:
-        return f"Write cast({value.name or 'x'}, '{made.lower()}') to have it rounded, or {keep}"
+        # a type that `cast` knows, and that DuckDB makes `made` or a wider one of
+        known = {"FLOAT": "double", "UBIGINT": "decimal(38,0)", "HUGEINT": "decimal(38,0)"}
+        to = known.get(made) or ("bigint" if made in WHOLE else made.lower())
+        return (
+            f"Write cast({value.name or 'x'}, '{to}') to have it rounded, or cast the others to a "
+            "decimal, which keeps every digit: cast(y, 'decimal(38,6)')."
+        )
     places = digits_of(value.digits)[1]
     return (
         f"A decimal has {DECIMAL_DIGITS} digits, and another value has more of them after the "
