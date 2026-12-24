@@ -140,9 +140,11 @@ as open until they expire, or until **Finish now**.
   number beside each is what picking it would leave. Press an artifact to light it up with its links,
   and twice to open its page. **Only its neighbours** (`Alt`+`N`) draws what is linked to it, 1 to 5
   steps away. **Light up by name** (`Alt`+`Q`) finds one in the picture. The wheel zooms.
-  Without a mouse, `Alt`+`G` goes to the graph: the arrows follow the links, `PgUp` and `PgDn` go
-  through all of it by name, `Enter` opens the page, `Esc` lets go, and a screen reader hears each
-  one's kind, state and number of links. An artifact is always in the same place, also after a filter,
+  Under the mouse one says its whole name, its kind and its level.
+  Without a mouse, `Alt`+`G` goes to the graph: the arrows follow the links, and one with no link
+  that way stays and says so; `Shift` and an arrow goes to the nearest one, linked or not. `PgUp` and
+  `PgDn` go through all of it by name, `Enter` opens the page, `Esc` lets go, and a screen reader hears
+  each one's kind, state and number of links. An artifact is always in the same place, also after a filter,
   until you reload the page (or have seen 1,500 others there since), and none lies on another. It draws the 500 artifacts that changed last and the newest
   4,000 links between them, and says what it left out and how to see it. While a backup is restored, it waits as every page of the level
   does, and then draws the level as restored. A name that has no room is left out until you zoom in.

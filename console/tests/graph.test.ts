@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Failure } from '../src/api'
 import { place, type Point } from '../src/graph/layout'
 import { litOf } from '../src/graph/lit'
-import { besideName, colourOf, isRound, lineOf, nameOf, sizeOf, WIDEST } from '../src/graph/look'
+import { besideName, colourOf, isRound, lineOf, nameOf, sizeOf, tipOf, WIDEST } from '../src/graph/look'
 import { directionOf, fitting, shortened } from '../src/graph/names'
 import { forgetPlaces, keepPlaces, placesOf, REMEMBERED } from '../src/graph/places'
 import type { GraphAnswer, GraphLink, GraphNode } from '../src/graph/shapes'
@@ -108,13 +108,14 @@ describe('what stands out', () => {
     expect(litOf(links, null, new Set(['b']))).toEqual({ nodes: new Set(['b']), links: new Set() })
     expect(litOf(links, null, null)).toBeNull()
   })
-  it('an arrow goes to the nearest that way that is linked to it, else to any', () => {
+  it('an arrow goes to the nearest that way, of those it may go to', () => {
     const places = new Map([['a', { x: 0, y: 0 }], ['near', { x: 10, y: 2 }], ['far', { x: 90, y: 30 }], ['up', { x: 5, y: -40 }]])
     expect(toward('a', 'ArrowRight', places, new Set(['far']))).toBe('far')
-    expect(toward('a', 'ArrowRight', places, new Set())).toBe('near')
-    expect(toward('a', 'ArrowUp', places, new Set(['far']))).toBe('up')
-    expect(toward('a', 'ArrowLeft', places, new Set())).toBeNull()
-    expect(toward('gone', 'ArrowLeft', places, new Set())).toBeNull()
+    expect(toward('a', 'ArrowRight', places, new Set())).toBeNull()
+    expect(toward('a', 'ArrowUp', places, new Set(['far']))).toBeNull()
+    expect([toward('a', 'ArrowRight', places, null), toward('a', 'ArrowUp', places, null)]).toEqual(['near', 'up'])
+    expect(toward('a', 'ArrowLeft', places, null)).toBeNull()
+    expect(toward('gone', 'ArrowLeft', places, null)).toBeNull()
   })
   it('a document is round and all else is square, and no colour is the only sign', () => {
     expect([isRound(node('a')), isRound(node('a', { type: 'scope', kind: null }))]).toEqual([true, false])
@@ -126,6 +127,8 @@ describe('what stands out', () => {
     expect(besideName(node('A'))).toEqual([])
     expect(nameOf(node('personal:A', { name: 'personal:personal:x' }))).toBe('personal:x')
     expect(nameOf(node('A', { name: 'personal:x' }))).toBe('personal:x') // its own name
+    expect(tipOf(node('A', { name: 'x'.repeat(60) }), 'acme')).toBe(`${'x'.repeat(60)} · design · acme`)
+    expect(tipOf(node('personal:A', { name: 'personal:orders', kind: null, type: 'scope', status: 'archived' }), 'acme')).toBe('orders · scope · Personal · archived')
   })
 })
 
@@ -141,12 +144,14 @@ describe('the names on it', () => {
     const at = (name: string, x: number, y: number) => ({ name, x, y, width: 50, height: 14 })
     const said = fitting([[at('a', 0, 0)], [at('b', 20, 5), at('b above', 20, -20)], [at('c', 30, 10), at('c above', 30, -25)], [at('d', 50, 0)]])
     expect(said.map(({ name }) => name)).toEqual(['a', 'b above', 'd'])
+    expect(fitting([[at('a', 0, 0), at('a above', 0, -20)]], [at('a sign', 10, 5)]).map(({ name }) => name)).toEqual(['a above'])
   })
 })
 
 describe('the drawing', () => {
-  /** What was written on a canvas of the test's own. */
+  /** What was written on a canvas of the test's own, and where: its middle, and its top. */
   let written: string[]
+  let spots: Map<string, [number, number]>
   const NODES = [
     node('A', { name: '<b>Bold</b>' }), node('personal:B', { name: 'personal:orders', status: 'archived' }),
     node('S', { type: 'scope', kind: null, name: 'sales' }),
@@ -155,9 +160,10 @@ describe('the drawing', () => {
   const PLACES = new Map([['A', { x: 0, y: 0 }], ['personal:B', { x: 200, y: 0 }], ['S', { x: 0, y: 200 }]])
   async function draw(more = {}) {
     written = []
+    spots = new Map()
     const pen: object = new Proxy({}, {
       get: (_, name) => name === 'measureText' ? (text: string) => ({ width: text.length * 6 })
-        : name === 'fillText' ? (text: string) => { written.push(text) }
+        : name === 'fillText' ? (text: string, x: number, y: number) => { written.push(text); spots.set(text, [x, y]) }
           : name === 'canvas' ? document.createElement('canvas') : () => pen,
       set: () => true,
     })
@@ -172,7 +178,7 @@ describe('the drawing', () => {
     const none = () => undefined
     vi.useFakeTimers() // no frame is drawn: none could be
     const { openDrawing } = await vi.importActual<typeof import('../src/graph/draw')>('../src/graph/draw')
-    const drawn = openDrawing({ box, names, wheel: true, pressed: none, opened: none, over: none, zoomed: none, ...more })
+    const drawn = openDrawing({ box, names, wheel: true, pressed: none, opened: none, over: none, zoomed: none, tip: (id) => `all of ${id}`, ...more })
     drawn.show(NODES, LINKS, PLACES, 'A', true)
     written = []
     drawn.light(null, null, null)
@@ -286,12 +292,48 @@ describe('the drawing', () => {
   })
   it('writes names as text, with whose they are and what became of them', async () => {
     const { drawn, box } = await draw()
-    expect(written).toEqual(['<b>Bold</b>', 'this one', 'sales', 'orders', 'personal, archived'])
+    expect(written).toEqual(['<b>Bold</b>', 'design, this one', 'sales', 'orders', 'design, personal, archived', 'scope'])
     written = []
     drawn.light(litOf(LINKS, 'S', null), 'S', 'S') // with what its links mean, and no other name
     expect(written).toEqual(expect.arrayContaining(['sales', '<b>Bold</b>', 'explains']))
     expect(written).not.toContain('orders')
-    expect(box.title).toBe('sales') // the whole of a name that is cut
+    expect(box.title).toBe('all of S') // under the mouse
+    drawn.light(null, null, null)
+    expect(box.title).toBe('')
+    drawn.close()
+  })
+  it('says what kind each is in words, once every name that fits has its room', async () => {
+    const { drawn } = await draw()
+    // two beside each other: the kind of the first would lie on the name of the second
+    const places = new Map([['A', { x: 0, y: 0 }], ['S', { x: 10, y: 46 }]])
+    drawn.show([node('A', { name: 'above' }), node('S', { type: 'scope', kind: null, name: 'below' })], [link('A', 'S')], places, null, true)
+    written = []
+    drawn.light(null, null, null)
+    expect(written.slice(0, 2)).toEqual(['above', 'below'])
+    drawn.close()
+  })
+  it('has the picked one on top, its sign and its name, also while the mouse is over another', async () => {
+    const { drawn, cy, one } = await draw()
+    // the name of the one above it would lie on it
+    const places = new Map([['A', { x: 0, y: 0 }], ['S', { x: 0, y: 22 }]])
+    drawn.show([node('A', { name: 'first' }), node('S', { name: 'second' })], [], places, null, true)
+    const nearly = (name: string) => Math.abs((spots.get(name)?.[1] ?? 0) + 7 - one('S').renderedPosition().y)
+    drawn.light(null, null, null)
+    expect(nearly('first')).toBeLessThan(20)
+    written = []
+    drawn.light(litOf([], 'S', null), 'S', null)
+    drawn.light(null, 'S', null)
+    expect(nearly('first')).toBeGreaterThan(20)
+    written = []
+    drawn.light(litOf([], 'A', null), 'S', 'A')
+    expect(written).toEqual(expect.arrayContaining(['second', 'first']))
+    expect([one('S').style('opacity'), Number(one('S').style('z-index'))]).toEqual(['1', 1])
+    for (let n = 1; n <= 40; n += 1) { // its own sign never takes the room under it
+      cy.zoom(0.31 + n * 0.017)
+      cy.panBy({ x: 0.37, y: 0.83 })
+      drawn.light(litOf([], 'S', null), 'S', null)
+      expect((spots.get('second') ?? [0, 0])[1]).toBeGreaterThan(one('S').renderedPosition().y)
+    }
     drawn.close()
   })
   it('leaves Ctrl and the wheel to the browser, which zooms the page', async () => {
@@ -336,6 +378,28 @@ describe('screen 13', () => {
     // and the same as a list, for who does not see it
     const options = page.all('.graph [role=option]').map((e) => e.textContent)
     expect(options).toEqual(['old, scope, superseded, 2 links', 'raw, scope, 1 link', 'sales, scope, 3 links', 'snippets, scope, personal, 0 links'])
+  })
+  it('says to a screen reader what it has now: how many, what was cut, that it asks, that nothing matches', async () => {
+    const said = (page: Page) => page.all('main [role=status]').map((e) => e.textContent?.replace(/\s+/g, ' ').trim()).filter(Boolean)
+    let answer: (value: unknown) => void = () => undefined
+    const page = await show('', { [`${LEVEL}/graph`]: () => new Promise((resolve) => { answer = resolve }) })
+    expect(said(page)).toContain('Asking for the graph of acme…')
+    const there = page.all('main [role=status]')
+    answer({ ...GRAPH, counts: [{ filter: 'total', value: null, count: 5005 }] })
+    await settled()
+    expect(said(page)[0]).toContain('4 of 5,005 artifacts')
+    expect(said(page).join()).toContain('Pick a filter to see the others')
+    page.answers[`${LEVEL}/graph`] = { ...EMPTY, counts: GRAPH.counts }
+    await page.press('Alt+W')
+    expect(said(page).join()).toContain('Nothing matches these filters')
+    for (const region of there) expect(region.isConnected).toBe(true) // one that is made with its words is not heard
+  })
+  it('says whose artifacts these are', async () => {
+    expect(headed(await show())).toMatch(/^acme and Personal · /)
+    close()
+    expect(headed(await show('?level=tenant'))).toMatch(/^acme · /)
+    close()
+    expect(headed(await show('?level=personal'))).toMatch(/^Personal · /)
   })
   it('narrows by level, kind, tag and type of link, each in the address and each a step back', async () => {
     const page = await show()
@@ -423,6 +487,7 @@ describe('screen 13', () => {
       seen.add(at(page))
     }
     expect([...seen].join()).toMatch(/old|raw/)
+    expect([...seen].join()).not.toContain('snippets') // nothing links the two
     await page.press('Home')
     expect(at(page)).toContain('old')
     await page.press('PageDown')
@@ -439,6 +504,39 @@ describe('screen 13', () => {
     await page.press('Enter')
     await later(300)
     expect(location.pathname).toBe(`/l/acme/artifacts/${OLD}`)
+  })
+  it('an arrow follows a link or stays and says so, and Shift with it goes to the nearest', async () => {
+    const [a, b, c] = [node('A'), node('B'), node('C')]
+    const page = await show('?picked=A', { [`${LEVEL}/graph`]: { ...GRAPH, nodes: [a, b, c], links: [link('A', 'B')] } })
+    const { places } = drawing().shown[0] ?? { places: new Map<string, Point>() }
+    /** The arrow that goes from A to this one. */
+    const to = (id: string) => {
+      const [from, there] = [places.get('A') ?? { x: 0, y: 0 }, places.get(id) ?? { x: 0, y: 0 }]
+      const [x, y] = [there.x - from.x, there.y - from.y]
+      return Math.abs(x) > Math.abs(y) ? (x > 0 ? 'ArrowRight' : 'ArrowLeft') : y > 0 ? 'ArrowDown' : 'ArrowUp'
+    }
+    const says = () => page.the('.graph-says[role=status]', '').textContent
+    expect(says()).toBe('')
+    await page.press('Alt+G')
+    const none = ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].filter((key) => key !== to('B'))
+    for (const key of none) {
+      await page.press(key)
+      expect(at(page)).toContain('the A')
+      expect(says()).toMatch(/^the A is linked to nothing (on its (right|left)|above it|below it)\. Shift and the same arrow goes to the nearest one\.$/)
+    }
+    await page.press(to('B'))
+    expect([at(page)?.includes('the B'), says()]).toEqual([true, ''])
+    drawing().opening.pressed('A')
+    await settled()
+    await page.press(`Shift+${to('C')}`)
+    expect(at(page)).not.toContain('the A')
+    drawing().opening.pressed('A')
+    await settled()
+    const empty = none.find((key) => key !== to('C')) ?? ''
+    await page.press(`Shift+${empty}`)
+    expect(at(page)).toContain('the A')
+    expect(says()).toMatch(/^Nothing is /)
+    expect(page.text).toContain('Shift and an arrow goes to the nearest one, linked or not')
   })
   it('leaves Alt and Ctrl with a key to the browser and the page', async () => {
     const page = await show(`?picked=${SALES}`)
@@ -549,14 +647,14 @@ describe('screen 13', () => {
     const seen = addressesSeen()
     await page.type('Light up by name', 'S') // in any case
     expect(drawing().lit?.nodes).toEqual(new Set([SALES, SNIPPETS]))
-    expect(page.the('main [role=status]', '').textContent).toContain('“S” is in 2 names here')
+    page.the('main [role=status]', '“S” is in 2 names here')
     expect(page.of('/graph')).toHaveLength(1)
     await page.press('Enter', page.the('input[type=search]', 'Light up'))
     expect([at(page), document.activeElement?.className]).toEqual(['sales, scope, 3 links', 'graph'])
     await page.press('PageDown') // the next of them, not of all
     expect(at(page)).toContain('snippets')
     await page.type('Light up by name', 'zebra')
-    expect(page.the('main [role=status]', '').textContent).toContain('“zebra” is in no name here')
+    page.the('main [role=status]', '“zebra” is in no name here')
     expect(drawing().lit?.nodes.size).toBe(0)
     expect(seen()).not.toContain('zebra')
   })

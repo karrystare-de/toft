@@ -265,7 +265,7 @@ mark { padding: 0 1px; border-radius: 2px; background: #ffe9a8; color: inherit; 
 .graph-side { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
 .graph-main { flex: 1000 1 480px; min-width: 0; }
 .graph-picked { flex: 1 1 260px; min-width: 0; }
-.graph-box { height: max(420px, calc(100vh - 290px)); border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
+.graph-box { position: relative; height: max(420px, calc(100vh - 290px)); border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
 .graph-box.is-local { height: 290px; }
 .graph { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 7px; }
 .graph:focus-visible { outline-offset: 1px; }
@@ -273,6 +273,9 @@ mark { padding: 0 1px; border-radius: 2px; background: #ffe9a8; color: inherit; 
 .graph-drawn.over { cursor: pointer; }
 .graph-names { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; font-family: Inter, system-ui, 'Segoe UI', sans-serif; }
 .graph-wait { position: absolute; top: 12px; left: 14px; }
+.graph-says { position: absolute; bottom: 10px; left: 10px; max-width: calc(100% - 20px); margin: 0; padding: 6px 10px; border-radius: 6px; background: #1d1f22; color: #fff; pointer-events: none; overflow-wrap: anywhere; }
+.graph-says:empty { padding: 0; }
+.graph-told:empty { margin-top: -10px; } /* it is there before its words, or they are not read out */
 .graph-sign { flex: none; vertical-align: -1px; }
 .graph-scale { min-width: 44px; text-align: center; font-size: 12px; color: var(--muted); }
 .graph-types { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 11.5px/1.6 var(--mono); color: var(--ink-2); }

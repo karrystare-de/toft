@@ -12,11 +12,11 @@ export function shortened(name: string): string {
 const apart = (a: Box, b: Box) =>
   a.x >= b.x + b.width || b.x >= a.x + a.width || a.y >= b.y + b.height || b.y >= a.y + a.height
 /** For each of `wanted`, in their order, the first of its boxes that has room: none lies on one
- * before it. One whose boxes have none is left out. */
-export function fitting<B extends Box>(wanted: Iterable<readonly B[]>): B[] {
+ * before it, or on what is `taken`. One whose boxes have none is left out. */
+export function fitting<B extends Box>(wanted: Iterable<readonly B[]>, taken: readonly Box[] = []): B[] {
   const placed: B[] = []
   for (const boxes of wanted) {
-    const free = boxes.find((box) => placed.every((other) => apart(box, other)))
+    const free = boxes.find((box) => taken.every((other) => apart(box, other)) && placed.every((other) => apart(box, other)))
     if (free) placed.push(free)
   }
   return placed

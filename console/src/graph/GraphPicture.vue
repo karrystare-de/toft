@@ -2,22 +2,24 @@
 // A graph: the picture, and the same as a list that a keyboard and a screen reader go through. The
 // one that both the knowledge graph and an artifact's page show. One of its artifacts is picked at
 // most: the arrows go from it along its links.
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { type Failure, failureOf } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import type { Drawing } from './draw'
 import { place } from './layout'
 import { degreesOf, litOf } from './lit'
 import { drawWhenLoaded } from './load'
-import { besideName, calledOf, nameOf } from './look'
+import { besideName, calledOf, nameOf, tipOf } from './look'
 import { keepPlaces, placesOf } from './places'
 import type { GraphLink, GraphNode } from './shapes'
-import { isArrow, toward } from './walk'
+import { type Arrow, isArrow, toward, WHERE } from './walk'
+import { labelOf } from '../levels'
 import { visible } from '../text'
 
 const props = defineProps<{
   /** What it is of, for who does not see it. */
   label: string
+  level: string
   nodes: readonly GraphNode[]
   links: readonly GraphLink[]
   /** Which picture it is: one of the same name has its artifacts where they were. */
@@ -84,6 +86,7 @@ onMounted(async () => {
       ? {
           box: drawn.value, names: names.value, wheel: !!props.wheel,
           pressed: (id) => { picked.value = id }, opened: open, over: (id) => { over.value = id }, zoomed: (now) => { scale.value = now },
+          tip: (id) => { const node = byId.value.get(id); return node ? tipOf(node, visible(labelOf(props.level))) : '' },
         }
       : null))
     if (!opened) return
@@ -126,13 +129,30 @@ const first = () => props.middle && byId.value.has(props.middle)
   ? props.middle
   : listed.value.reduce<GraphNode | null>((best, node) => (best && (degrees.value.get(best.id) ?? 0) >= (degrees.value.get(node.id) ?? 0) ? best : node), null)?.id
 const neighbours = (id: string) => litOf(joins.value, id, null)?.nodes ?? new Set<string>()
+/** Why an arrow went nowhere, for eyes and ears; said again when it is pressed again. */
+const told = ref('')
+watch(at, () => { told.value = '' })
+async function tell(what: string): Promise<void> {
+  told.value = ''
+  await nextTick()
+  told.value = what
+}
+/** An arrow follows a link; `any`: it goes to the nearest one, linked or not. */
+function follow(here: string, arrow: Arrow, any: boolean): void {
+  const to = toward(here, arrow, shown.places, any ? null : neighbours(here))
+  const node = byId.value.get(here)
+  if (to !== null) go(to)
+  else if (any) void tell(`Nothing is ${WHERE[arrow]}.`)
+  else if (node) void tell(`${nameOf(node)} is linked to nothing ${WHERE[arrow]}. Shift and the same arrow goes to the nearest one.`)
+}
 function keyed(event: KeyboardEvent): void {
   if (event.altKey || event.ctrlKey || event.metaKey) return
   const { key } = event
   const here = at.value
   const all = through.value
   const where = all.findIndex(({ id }) => id === here)
-  if (isArrow(key)) go(here === null ? first() : toward(here, key, shown.places, neighbours(here)))
+  if (isArrow(key) && here !== null) follow(here, key, event.shiftKey)
+  else if (isArrow(key)) go(first())
   else if (key === ' ') go(here ?? first())
   else if (key === 'Home') go(all[0]?.id)
   else if (key === 'End') go(all.at(-1)?.id)
@@ -157,8 +177,9 @@ defineExpose({
 <template>
   <ErrorBox v-if="failure" :issue="failure" />
   <!-- Cytoscape takes the focus from the page as it is pressed: it goes to the list -->
+  <template v-else>
   <div
-    v-else ref="box" class="graph" role="listbox" tabindex="0" :aria-label="label" :aria-busy="!ready || undefined"
+    ref="box" class="graph" role="listbox" tabindex="0" :aria-label="label" :aria-busy="!ready || undefined"
     :aria-activedescendant="at === null ? undefined : optionOf(at)" @keydown="keyed" @mousedown="focus" @touchend="focus"
   >
     <div ref="drawn" class="graph-drawn" aria-hidden="true" />
@@ -168,4 +189,6 @@ defineExpose({
     </ul>
     <span v-if="!ready" class="graph-wait muted">Drawing it…</span>
   </div>
+  <p class="graph-says small" role="status">{{ told }}</p>
+  </template>
 </template>

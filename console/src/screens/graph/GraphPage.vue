@@ -88,11 +88,12 @@ const runs = computed(() => countOf(counts.value, 'runs'))
 const many = (count: number, what: string) => `${count.toLocaleString('en')} ${what}${count === 1 ? '' : 's'}`
 const says = computed(() => {
   if (!answer.value) return `The artifacts of ${name.value} and the links between them.`
+  const whose = !inTenant.value || chosenLevel.value === 'personal' ? 'Personal' : chosenLevel.value === 'tenant' ? name.value : `${name.value} and Personal`
   const [shown, all] = [nodes.value.length, total.value]
   const which = shown < all ? `${shown.toLocaleString('en')} of ${many(all, 'artifact')}` : many(all, 'artifact')
   const [lines, joins] = [drawnLinks.value.length, countOf(counts.value, 'links')]
   const joined = lines < joins ? `${lines.toLocaleString('en')} of ${many(joins, 'link')}` : many(lines, 'link')
-  return `${inTenant.value ? `${name.value} and Personal` : 'Personal'} · ${which} · ${joined}`
+  return `${whose} · ${which} · ${joined}`
 })
 /** What of it is not in the picture, and the way to see it. */
 const isCut = computed(() => nodes.value.length < total.value || !!answer.value?.more_links
@@ -210,7 +211,7 @@ async function open(at: GraphNode): Promise<void> {
     <div class="row">
       <div class="grow">
         <h1>Knowledge graph</h1>
-        <div class="muted">{{ says }}</div>
+        <div class="muted" role="status">{{ says }}</div>
       </div>
       <label class="field find">
         <ShapeIcon shape="search" />
@@ -242,16 +243,18 @@ async function open(at: GraphNode): Promise<void> {
             <ChoiceRow v-model="depth" name="Steps away" keys="Alt+S" :choices="DEPTHS" chips named />
             <KeyButton keys="Alt+E" @press="everything">Show everything</KeyButton>
           </div>
+          <div class="graph-told" role="status">
+            <span v-if="!answer && !gone && !wrong" class="muted">Asking for the graph of {{ name }}…</span>
+            <EmptyState v-else-if="answer && !nodes.length && !isNew" title="Nothing matches these filters">
+              <span>Clear filters shows the whole graph again.</span>
+            </EmptyState>
+          </div>
           <EmptyState v-if="gone" title="This artifact is not here any more">
             <span>It was deleted, or it is of another level.</span>
             <KeyButton keys="Alt+E" look="main" @press="everything">Show everything</KeyButton>
           </EmptyState>
           <ErrorBox v-else-if="wrong && !answer" :issue="wrong" />
-          <p v-else-if="!answer" class="muted">Asking for the graph of {{ name }}…</p>
-          <EmptyState v-else-if="!nodes.length && !isNew" title="Nothing matches these filters">
-            <span>Clear filters shows the whole graph again.</span>
-          </EmptyState>
-          <EmptyState v-else-if="!nodes.length" :title="`No artifacts in ${name} yet`">
+          <EmptyState v-else-if="isNew && !nodes.length" :title="`No artifacts in ${name} yet`">
             <span v-if="fixed">{{ fixed }}.</span>
             <span v-else>
               Write a document, and type another one’s title between two brackets, [[title]]: the two are linked, and this is where it
@@ -262,7 +265,7 @@ async function open(at: GraphNode): Promise<void> {
               <RouterLink class="button" :to="pageIn(level, 'commands', 'storage.create')">Create a scope</RouterLink>
             </span>
           </EmptyState>
-          <template v-else>
+          <template v-else-if="nodes.length">
             <ErrorBox v-if="wrong" :issue="wrong" />
             <div v-if="isNew" class="personal-note">
               <span class="grow"><b>{{ name }} has no artifacts yet: these are Personal’s.</b> <template v-if="fixed">{{ fixed }}.</template><template v-else>Write a document and type another one’s title between two brackets, [[title]]: it shows here, linked.</template></span>
@@ -279,20 +282,21 @@ async function open(at: GraphNode): Promise<void> {
                 <GraphSign kind="" round /> a document <GraphSign kind="" /> any other artifact<template v-if="inTenant"> · a double edge: Personal’s</template> · pale with a dashed edge: archived or superseded
               </span>
             </div>
-            <p v-if="matches" class="small" role="status">
-              <template v-if="matches.size">“{{ visible(wanted) }}” is in {{ many(matches.size, 'name') }} here. Enter goes to the first, and then PgDn to the next.</template>
-              <template v-else>“{{ visible(wanted) }}” is in no name here. <RouterLink :to="lookingFor(pageIn(level, 'search'), wanted)">Search the whole level</RouterLink></template>
-            </p>
+            <div class="graph-told small" role="status">
+              <template v-if="matches?.size">“{{ visible(wanted) }}” is in {{ many(matches.size, 'name') }} here. Enter goes to the first, and then PgDn to the next.</template>
+              <template v-else-if="matches">“{{ visible(wanted) }}” is in no name here. <RouterLink :to="lookingFor(pageIn(level, 'search'), wanted)">Search the whole level</RouterLink></template>
+            </div>
             <div class="graph-box">
               <GraphPicture
-                ref="graph" v-model:picked="picked" :label="`Knowledge graph of ${name}`" :nodes="nodes" :links="answer.links" :middle="middle?.id"
+                ref="graph" v-model:picked="picked" :level="level" :label="`Knowledge graph of ${name}`" :nodes="nodes" :links="answer?.links ?? []" :middle="middle?.id"
                 :picture="near ? `${level}/${near}/${depth}` : level" :asked="found?.asked" :matches="matches" wheel @open="open"
               />
             </div>
-            <p v-for="note in cut" :key="note" class="note is-cut">{{ note }}</p>
+            <div class="graph-told stack" role="status"><p v-for="note in cut" :key="note" class="note is-cut">{{ note }}</p></div>
             <p class="muted small">
               Press an artifact to see its links, and twice to open its page. By keyboard, <KeyHint keys="Alt+G" /> goes to the graph: the
-              arrows follow the links, PgUp and PgDn go through all of them by name, Enter opens the page and Esc lets go.
+              arrows follow the links, Shift and an arrow goes to the nearest one, linked or not, PgUp and PgDn go through all of them by
+              name, Enter opens the page and Esc lets go.
             </p>
           </template>
         </div>

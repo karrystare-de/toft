@@ -7403,10 +7403,14 @@ the unchecked lines of the most recent earlier log are offered for carry-over *(
   1,500 that a picture showed; one from before them finds a new place.
 - **A colour is never the only sign.** The shape says document or not; an artifact of personal has a
   double edge and the word, one that is archived or superseded a dashed edge and the word; a link's
-  type stands beside it, and in the list of what is picked. A name is as large at any zoom, none lies
-  on another, and what has no room is left out until there is some.
+  type stands beside it, and in the list of what is picked. Its kind stands by its name where there is
+  room once every name has its own, and under the mouse, with its whole name and its level. A name is
+  as large at any zoom, none lies on another, and what has no room is left out until there is some; the
+  picked one has the first room, and nothing on its sign.
 - **Without a mouse** the graph is a list that the arrows go through along the links, and that a screen
-  reader reads: kind, state, number of links. Nothing in it moves by itself.
+  reader reads: kind, state, number of links. An arrow with no link that way stays and says so, on the
+  page and to a screen reader: going to the nearest one instead read as a link that is not there.
+  `Shift` and an arrow does that. Nothing in it moves by itself.
 - **It is asked for again** every 15 seconds while it is seen, 5 after it got no answer, and drawn
   again only when it changed. A restore has the level to itself: the page says so and waits, asks as
   soon as it is over, and then shows the level as restored, with nothing of before.

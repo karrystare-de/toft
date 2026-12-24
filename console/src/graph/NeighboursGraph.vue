@@ -57,7 +57,7 @@ followLost(shown, () => wholeLink.value?.$el) // the last link was taken away el
   <template v-else-if="shown">
     <div class="graph-box is-local">
       <GraphPicture
-        v-model:picked="picked" :label="`${visible(name)} and its neighbours`" :nodes="shown.nodes" :links="shown.links" :middle="middle"
+        v-model:picked="picked" :level="level" :label="`${visible(name)} and its neighbours`" :nodes="shown.nodes" :links="shown.links" :middle="middle"
         :picture="`${level}/${id}/page`" @open="(node) => node.id === middle || router.push(openIn(level, node))"
       />
     </div>
@@ -65,7 +65,7 @@ followLost(shown, () => wholeLink.value?.$el) // the last link was taken away el
       <span v-for="type in types" :key="type"><GraphSign :link="type" /> {{ visible(type) }}</span>
     </div>
     <p class="muted small">
-      <template v-if="near < all">{{ near }} of its {{ all }} neighbours show here. </template>Press one twice to open it; with the keyboard, the arrows go to one and Enter opens it.
+      <template v-if="near < all">{{ near }} of its {{ all }} neighbours show here. </template>Press one twice to open it; with the keyboard, the arrows follow the links and Enter opens one.
     </p>
   </template>
   <RouterLink ref="wholeLink" class="small" :to="whole">Open in the knowledge graph</RouterLink>

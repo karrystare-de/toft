@@ -42,3 +42,8 @@ export const nameOf = (node: Pick<GraphNode, 'id' | 'name'>): string =>
 export const besideName = (node: Pick<GraphNode, 'id' | 'status'>): string[] => [
   ...(node.id.startsWith('personal:') ? ['personal'] : []), ...(node.status === 'active' ? [] : [visible(node.status)]),
 ]
+/** What shows beside the mouse: its whole name, its kind, whose it is (`level`, or Personal's) and a
+ * status other than active. */
+export const tipOf = (node: Pick<GraphNode, 'id' | 'name' | 'kind' | 'type' | 'status'>, level: string): string => [
+  nameOf(node), visible(calledOf(node)), node.id.startsWith('personal:') ? 'Personal' : level, ...(node.status === 'active' ? [] : [visible(node.status)]),
+].join(' · ')

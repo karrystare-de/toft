@@ -7,12 +7,14 @@ import { degreesOf, type Lit } from './lit'
 import { besideName, calledOf, colourOf, isRound, lineOf, nameOf, sizeOf } from './look'
 import { type Box, directionOf, fitting, shortened } from './names'
 import type { GraphLink, GraphNode } from './shapes'
+import { visible } from '../text'
 
 const INK = '#1d1f22'
 const MUTED = '#5e6066'
 const PALE = 0.25
 const LINE = 14 // px between two lines of a name
 const AROUND = 44 // px left free around a picture that is all in sight
+const RING = 8 // what its border and its ring add around the sign of the picked one
 const CLOSEST = 1.25 // how large a small picture is shown, at most
 
 const STYLE: StylesheetJson = [
@@ -40,7 +42,7 @@ const STYLE: StylesheetJson = [
   { selector: 'node.pale', style: { opacity: PALE } },
   { selector: 'edge.pale', style: { opacity: 0.12 } },
   { selector: 'edge.lit', style: { width: 2.5 } },
-  { selector: '.picked', style: { 'border-width': 4, 'border-style': 'solid', 'border-color': INK, 'outline-width': 3, 'outline-color': '#9db2ee', 'outline-offset': 2 } },
+  { selector: 'node.picked', style: { opacity: 1, 'z-index': 1, 'border-width': 4, 'border-style': 'solid', 'border-color': INK, 'outline-width': 3, 'outline-color': '#9db2ee', 'outline-offset': 2 } },
 ]
 
 export interface Opening {
@@ -55,6 +57,8 @@ export interface Opening {
   /** The mouse is over one, or over none any more. */
   over: (id: string | null) => void
   zoomed: (scale: number) => void
+  /** What the mouse is told of the one it is over. */
+  tip: (id: string) => string
 }
 export interface Drawing {
   /** Draw these, all in sight when it is `anew` or its reader has not moved it. */
@@ -70,7 +74,9 @@ export interface Drawing {
   close: () => void
 }
 
-interface Named { id: string; text: string; under: string; direction: 'rtl' | 'ltr'; at: Point; below: number; width: number; whole: string }
+/** A name with what has to be said `under` it, and the `kind` that is said there too when there is room. */
+interface Named { id: string; text: string; under: string; kind: string; direction: 'rtl' | 'ltr'; at: Point; below: number; width: number; kindWidth: number }
+interface Said extends Box { say: () => void; more?: Said }
 
 /** Cytoscape writes a `<style>` in the page when there is no element with this id, and the console's
  * Content-Security-Policy refuses one. All it says is in style.css (`.graph-drawn`). */
@@ -82,7 +88,7 @@ function keepItsStyleOut(): void {
   document.head.append(there)
 }
 
-export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed }: Opening): Drawing {
+export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed, tip }: Opening): Drawing {
   keepItsStyleOut()
   const cy = cytoscape({
     container: box, style: STYLE, layout: { name: 'preset' }, minZoom: 0.05, maxZoom: 3, autoungrabify: true, autounselectify: true,
@@ -120,7 +126,8 @@ export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed }
     }
   }
 
-  /** The names that have room now, those that stand out first, then those with the most links. */
+  /** The names that have room now, that of the picked one first and none on its sign, then those that
+   * stand out and those with the most links; and with the room that is left what kind each is. */
   function write(): void {
     if (!pen) return
     const [width, height, dots] = [box.clientWidth, box.clientHeight, window.devicePixelRatio || 1]
@@ -135,22 +142,23 @@ export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed }
     pen.lineJoin = 'round'
     const [scale, pan] = [cy.zoom(), cy.pan()]
     const seen = (at: Point): Point => ({ x: at.x * scale + pan.x, y: at.y * scale + pan.y })
-    const rank = ({ id }: Named) => (id === under ? 0 : id === picked ? 1 : 2)
-    const boxes = (function* (): Generator<(Box & { say: () => void })[]> {
+    const rank = ({ id }: Named) => (id === picked ? 0 : id === under ? 1 : 2)
+    const boxes = (function* (): Generator<Said[]> {
       for (const one of [...named].sort((a, b) => rank(a) - rank(b))) {
-        if (lit && !lit.nodes.has(one.id)) continue
+        if (lit && !lit.nodes.has(one.id) && one.id !== picked) continue
         const at = seen(one.at)
         if (at.x < -100 || at.y < -40 || at.x > width + 100 || at.y > height + 10) continue
         // one near the side is whole: its name moves in
         if (at.x > 0 && at.x < width) at.x = Math.max(one.width / 2 + 4, Math.min(at.x, width - one.width / 2 - 4))
         const tall = one.under ? LINE * 2 : LINE
-        const below = one.below * scale + 4
+        const below = one.id === picked ? (one.below + RING) * scale : one.below * scale + 4
         yield [at.y + below, at.y - below - tall].map((y) => ({ // under it; or over it
           x: at.x - one.width / 2 - 4, y, width: one.width + 8, height: tall,
           say: () => {
             say(one.text, at.x, y, INK, one.id === picked ? 600 : 500, one.direction)
             if (one.under) say(one.under, at.x, y + LINE, MUTED, 400)
           },
+          ...(one.under ? {} : { more: kindOf(one, at.x, y > at.y ? y + LINE : y - LINE) }),
         }))
       }
       if (picked === null && under === null) return
@@ -163,7 +171,16 @@ export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed }
         yield [{ x: at.x - long / 2, y: at.y - LINE / 2, width: long, height: LINE, say: () => say(text, at.x, at.y - LINE / 2, MUTED, 500) }]
       }
     })()
-    for (const name of fitting(boxes)) name.say()
+    const on = named.find(({ id }) => id === picked)
+    const wide = on ? (on.below + RING) * scale : 0
+    const [x, y] = on ? [seen(on.at).x, seen(on.at).y] : [0, 0]
+    const sign = on ? [{ x: x - wide + 1, y: y - wide + 1, width: wide * 2 - 2, height: wide * 2 - 2 }] : [] // its own name is right beside it
+    const written = fitting(boxes, sign)
+    for (const words of [...written, ...fitting(written.flatMap(({ more }) => (more ? [[more]] : [])), [...sign, ...written])]) words.say()
+  }
+  /** What kind it is, in words, as a line of its own by its name. */
+  function kindOf({ kind, kindWidth }: Named, x: number, y: number): Said {
+    return { x: x - kindWidth / 2 - 4, y, width: kindWidth + 8, height: LINE, say: () => say(kind, x, y, MUTED, 400) }
   }
   function say(text: string, x: number, y: number, colour: string, weight: number, direction: 'rtl' | 'ltr' = 'ltr'): void {
     if (!pen) return
@@ -190,7 +207,7 @@ export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed }
       cy.nodes('.picked').removeClass('picked')
       if (picked !== null) cy.getElementById(picked).addClass('picked')
     })
-    box.title = named.find(({ id }) => id === under)?.whole ?? ''
+    box.title = under === null ? '' : tip(under)
     box.classList.toggle('over', under !== null)
     write()
   }
@@ -203,11 +220,13 @@ export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed }
       const wide = (id: string) => sizeOf(degrees.get(id) ?? 0)
       if (pen) pen.font = `500 11.5px ${font}`
       named = nodes.map((node) => {
-        const [text, beside] = [shortened(nameOf(node)), node.id === middle ? 'this one' : besideName(node).join(', ')]
-        const width = Math.max(...[text, beside].map((line) => pen?.measureText(line).width ?? 0))
+        const [text, kind] = [shortened(nameOf(node)), shortened(visible(calledOf(node)))]
+        const its = [...(node.id === middle ? ['this one'] : []), ...besideName(node)]
+        const beside = its.length ? [kind, ...its].join(', ') : ''
+        const [width = 0, second = 0, kindWidth = 0] = [text, beside, kind].map((line) => pen?.measureText(line).width)
         return {
-          id: node.id, text, under: beside, direction: directionOf(text), at: places.get(node.id) ?? { x: 0, y: 0 },
-          below: wide(node.id) / 2, width, whole: nameOf(node),
+          id: node.id, text, under: beside, kind, direction: directionOf(text), at: places.get(node.id) ?? { x: 0, y: 0 },
+          below: wide(node.id) / 2, width: Math.max(width, second), kindWidth,
         }
       }).sort((a, b) => Number(b.id === middle) - Number(a.id === middle) || (degrees.get(b.id) ?? 0) - (degrees.get(a.id) ?? 0))
       types = new Map(links.map((link) => [link.id, { link, text: link.type }]))
