@@ -22,7 +22,7 @@ import JobCard from './JobCard.vue'
 import type { OneJob } from './jobs'
 import type { Table, Verdict } from './shapes'
 import { type Judged, type Went, wentOf } from './trust'
-import { bare, many, number } from './words'
+import { many, number } from './words'
 
 const props = defineProps<{
   level: string; table: Table; judged: Judged; job: OneJob
@@ -55,8 +55,8 @@ function set(): void {
   const [level, table, was, unreadable] = [props.level, props.table.table, seen(), contract.value.unreadable]
   const [typed, kept] = [typedOf(level, table), keepTyped(level, table, was.id)]
   setting.value = {
-    title: `Contract of ${bare(table)}`,
-    sent: { table: bare(table), replaces: was.id },
+    title: `Contract of ${table}`,
+    sent: { table, replaces: was.id },
     filled: was.text ? { rules: was.text } : {},
     since: !!typed && typed.was !== was.id,
     keeps: kept,

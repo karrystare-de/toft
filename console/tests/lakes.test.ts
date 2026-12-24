@@ -200,6 +200,28 @@ describe('the list', () => {
     expect(page.of('/lakes/facts', 'POST')).toHaveLength(2)
     expect(rowsOf(page, 'Tables of sales').join(' ')).not.toContain('…')
   })
+  it('asks no more at once when an answer told of no table', async () => {
+    const page = await open('/l/acme/lakes', { ...LIST, [`POST ${AT}/lakes/facts`]: { tables: [], left: all.map(({ table }) => table) } })
+    expect(page.of('/lakes/facts', 'POST')).toHaveLength(1)
+    await later(15_100)
+    expect(page.of('/lakes/facts', 'POST')).toHaveLength(2)
+  })
+  it('knows nothing of a table that went, so one that is made anew by its name is asked for whole', async () => {
+    const page = await open('/l/acme/lakes', LIST)
+    const marksOf = () => (page.of('/lakes/facts', 'POST').at(-1)?.body as { tables: string[]; marks: string[] })
+    page.answers[`${AT}/lakes`] = { ...said.list, lakes: [{ ...LAKE, tables: LAKE.tables.filter(({ table }) => table !== 'sales.orders') }] }
+    await later(30_000)
+    expect(marksOf().tables).not.toContain('sales.orders')
+    page.answers[`${AT}/lakes`] = said.list
+    page.answers[`POST ${AT}/lakes/facts`] = () => new Promise(() => undefined)
+    await later(30_000)
+    expect(marksOf().marks[marksOf().tables.indexOf('sales.orders')]).toBe('')
+    expect(rowsOf(page, 'Tables of sales').find((row) => row.startsWith('sales.orders'))).toMatch(/^sales\.orders…/)
+  })
+  it('names no writer of a version when the last run is of another write', async () => {
+    const page = await open('/l/acme/lakes', { ...LIST, [`${AT}/lakes/last`]: lastOf(ORDERS, write({ status: 'success', refused: false, broken: null, opened_by: 'notebook' })) })
+    expect(rowsOf(page, 'Tables of sales').find((row) => row.startsWith('sales.orders'))).not.toMatch(/notebook|script/)
+  })
   it('shows a table that can’t be read with why, and the others as they are', async () => {
     const broke = { table: 'sales.odd', mark: 'x', problem: { code: 'LOG_BROKEN', message: 'its newest log entry is empty', hint: 'Restore it.' } }
     const page = await open('/l/acme/lakes', { ...LIST, [`POST ${AT}/lakes/facts`]: { tables: [...all.filter(({ table }) => table !== 'sales.odd'), broke], left: [] } })
@@ -516,6 +538,38 @@ describe('the columns', () => {
     await end()
     expect(page.text).toContain('from version 0. The table is at version 1 now.')
   })
+  it('say of an earlier version’s summary which type each column had then, and of nulls that are few that there are some', async () => {
+    const { more, end } = jobs(ORDERS.table, 'summary', { ...said.summary, version: 0, version_id: 'before', columns: [{ ...ID, rows: 9000, nulls: 2 }] })
+    const page = await show({ ...ORDERS, columns: [{ name: 'id', type: 'decimal(38,10)' }] }, more)
+    await page.press('Alt+S')
+    await end()
+    expect(rowsOf(page, 'Columns')[0]).toMatch(/^idBIGINT2 \(<0\.1%\)/)
+  })
+  it('do not show the answer before as that of the job that is started now', async () => {
+    const { more, end } = jobs(ORDERS.table, 'summary', said.summary)
+    const page = await show(ORDERS, more)
+    await page.press('Alt+S')
+    await end()
+    page.answers[`POST ${pathOf(ORDERS.table)}/job/summary`] = { ...said.begun, started: 'S9' }
+    page.answers[`${AT}/lakes/answer/S9`] = () => new Promise(() => undefined)
+    await page.press('Alt+S')
+    expect(page.text).toContain('A summary of each column is on its way.')
+    expect(rowsOf(page, 'Columns')).toEqual(['idint64', 'statusstring'])
+    await later(1000)
+    await page.press('Alt+S')
+    expect(page.of('/job/summary', 'POST')).toHaveLength(2)
+  })
+  it('have the job of their own level only, though another has a table of the same name', async () => {
+    const { more, end } = jobs(ORDERS.table, 'summary', said.summary)
+    await (await show(ORDERS, more)).press('Alt+S')
+    await end()
+    close()
+    const other = Object.fromEntries(Object.entries(pageOf(ORDERS)).map(([path, answer]) => [path.replace('/acme/', '/borealis/'), answer]))
+    const page = await open(addressOf(ORDERS.table).replace('/acme/', '/borealis/'), other)
+    expect(textOf(page.the('h1', ''))).toBe('sales.orders')
+    expect(page.of('/lakes/answer/S1')).toHaveLength(0)
+    expect(page.button('Summarize columns')).toBeTruthy()
+  })
   it('say that a summary is of other rows than another version of the same number', async () => {
     const { more, end } = jobs(ORDERS.table, 'summary', said.summary)
     const page = await show(ORDERS, more)
@@ -609,6 +663,14 @@ describe('the contract', () => {
     expect(rowsOf(page, 'Rules')[2]).toContain('1 violation3 rows, max 2')
     expect(page.the('section[aria-label^=Rows]', 'rule 3').querySelector('[role=grid]')).toBeTruthy()
     expect(page.text).toContain('run history keeps the counts, never the rows')
+  })
+  it('says how many of the rows that break a rule it shows', async () => {
+    const of = said.checked.verdicts?.[2]
+    const { more, end } = jobs(CHECKED.table, 'check', { ...said.checked, verdicts: [{ ...of, violations: 1200 }] })
+    const page = await show(CHECKED, more, '?tab=contract')
+    await page.press('Alt+K')
+    await end()
+    expect(textOf(page.the('section[aria-label^=Rows] h2', ''))).toBe(`Rows that break rule 3 the first ${of?.sample.rows.length} of 1,200`)
   })
   it.each([
     ['its rules are others', { id: 'NEW', checked_as: `NEW@0.${CHECKED.version_id}` }],
@@ -765,6 +827,16 @@ describe('the contract', () => {
     await page.fill('rules', '[]')
     await page.press('Ctrl+Enter')
     expect(page.text).toContain('They are lost.') // no Undo brings back what nobody can read
+    expect(textOf(page.the('[role=alertdialog]', 'They are lost.'))).toContain('sales.orders') // whose
+  })
+  it('is set by one call, however often it is pressed while that goes on', async () => {
+    const page = await show(LOOSE, { [COMMAND]: form, [`POST ${COMMAND}/start`]: { problems: [], asks: [], started: 'S2' }, [`${AT}/started/S2`]: { ...said.set, ended: false } }, '?tab=contract')
+    await page.press('Alt+R')
+    await page.fill('rules', '[{"type": "unique", "columns": ["id"]}]')
+    await page.press('Ctrl+Enter')
+    await later(1500)
+    await page.press('Ctrl+Enter')
+    expect(page.of('/commands/dataset.contract/start', 'POST')).toHaveLength(1)
   })
   it('that can’t be read is cleared only after a yes, as no Undo brings it back', async () => {
     const page = await show({ ...ORDERS, contract: { unreadable: true } }, { [contractOf(ORDERS.table)]: { started: 'S3' }, [`${AT}/started/S3`]: { ...said.set, report: { cleared: true } } }, '?tab=contract')
@@ -888,6 +960,13 @@ describe('the rows', () => {
     expect(page.of('/rows', 'POST')).toHaveLength(1)
     expect(page.the('[role=grid]', 'sales.orders').textContent).toContain('9007199254740993')
   })
+  it('that take long say nothing of a runtime, as reading a table needs none', async () => {
+    const page = await show(ORDERS, { ...served, [CURSOR]: () => new Promise(() => undefined) }, '?tab=rows')
+    await page.press('Ctrl+Enter')
+    await later(10_000)
+    expect(page.text).toContain('Reading the first 50 rows from sales.orders.')
+    expect(page.text).not.toContain('makes its runtime')
+  })
   it('stay while its reader looks at another tab, where their keys do nothing, and end with the page', async () => {
     const page = await show(ORDERS, { ...LIST, ...served }, '?tab=rows')
     await page.press('Ctrl+Enter')
@@ -950,6 +1029,7 @@ describe('personal’s, from a tenant', () => {
     expect(page.text).toContain('s.personal.dataset.fetch_all(table="mine.budget@0")') // its name alone is no table of acme's
     expect(page.all('.versions a')[0]?.getAttribute('href')).toMatch(/^\/l\/personal\/runs\//)
     expect(page.all('dd a').map((a) => a.getAttribute('href'))).toContain(`/l/acme/artifacts/personal%3A${BUDGET.artifact_id}`)
+    expect(page.the('section', 'Links and place').querySelector('ul a')?.getAttribute('href')).toBe(`/l/acme/artifacts/personal%3A${said.links.links[0]?.id}`)
   })
   it('an archived tenant’s own is read-only too, and is not called personal’s', async () => {
     const page = await show(ORDERS, { '/api/start': archived }, '?tab=contract')

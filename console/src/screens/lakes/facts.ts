@@ -44,7 +44,6 @@ export function useFacts(level: string, names: () => readonly string[]) {
         const part = wanted.slice(0, PART)
         const marks = part.map((name) => facts.value.get(name)?.mark ?? '')
         const told = await post<Facts>(inLevel(level, 'lakes', 'facts'), { tables: part, marks }, { signal })
-        if (signal.aborted) return
         const all = new Map(facts.value)
         for (const one of told.tables) {
           const fact = factOf(one, all.get(one.table))
