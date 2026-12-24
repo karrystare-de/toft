@@ -85,7 +85,7 @@ export function lineOf(live: readonly Profile[], level: string): string {
   const count = (is: (one: Profile) => boolean) => live.filter(is).length
   const prods = count(isProd)
   const tags = live.length === 1 ? (prods ? 'for production' : 'not for production') : prods ? `${number(prods)} of them for production` : 'none of them for production'
-  const say = (n: number, one: string, several: string) => (n ? `${number(n)} ${n === 1 ? one : several}` : '')
+  const say = (n: number, one: string, several: string) => (!n ? '' : live.length === 1 ? one : `${number(n)} ${n === 1 ? one : several}`)
   const said = [
     say(count(failedLast), 'failed its last test', 'failed their last test'),
     say(count(({ secret }) => secret === 'not_set'), 'has no secret', 'have no secret'),
@@ -93,7 +93,7 @@ export function lineOf(live: readonly Profile[], level: string): string {
     say(count(({ last_test: last }) => !last), 'was never tested', 'were never tested'),
   ].filter(Boolean)
   const all = live.length === 1 ? 'It answered its last test.' : 'Every one answered its last test.'
-  return `${many(live.length, 'profile')} in ${level}, ${tags}. ${said.length ? `${said.join(', ')}.` : count(isBeingTested) ? '' : all}`.trim()
+  return `${many(live.length, 'profile')} in ${level}, ${tags}. ${said.length ? `${live.length === 1 ? 'It ' : ''}${said.join(', ')}.` : count(isBeingTested) ? '' : all}`.trim()
 }
 
 /** `pipeline orders, preset nightly and 3 more`: the first of what names a profile. */

@@ -418,6 +418,16 @@ describe('the form of a new one', () => {
 })
 
 describe('the page of one', () => {
+  it('closes its form as soon as it is saved, and not when it has asked what there is now', async () => {
+    const page = await show('vault/partner', server())
+    await page.press('Alt+E')
+    await page.fill('host', 'files2.example')
+    await page.press('Ctrl+Enter')
+    page.answers[`${LEVEL}/vault/profile/partner`] = () => new Promise(() => undefined)
+    await page.click(page.the('dialog[role=alertdialog] button', 'Save'))
+    expect(notice(page)).toContain('Saved partner')
+    expect(page.all('dialog')).toEqual([])
+  })
   it('says when it last answered, what it is, and what names it, with the way there', async () => {
     const page = await show('vault/shop', server())
     expect(page.the('h1', '').textContent).toBe('shop')
@@ -542,6 +552,19 @@ describe('the page of one', () => {
     await page.press('Escape')
     expect(focused()).toContain('Archive')
   })
+  it('gives it back too when the server had to say first that it asks', async () => {
+    const { answers } = server()
+    const start = answers[`POST ${LEVEL}/commands/vault.test/start`] as (asked: Asked) => object
+    const page = await show('vault/shop', { answers }, {
+      [`POST ${LEVEL}/commands/vault.test/start`]: async (asked: Asked) => { await new Promise((ok) => { setTimeout(ok, 300) }); return start(asked) },
+    })
+    ;(document.activeElement as HTMLElement).blur()
+    await page.press('Alt+K')
+    await later(1000)
+    expect(dialog(page)).toContain('Test the production profile?')
+    await page.press('Escape')
+    expect(focused()).toContain('Test in production')
+  })
   it('asks nothing more once it is left', async () => {
     const page = await show('vault/partner', server())
     await page.click(page.the('nav a', 'Tools'))
@@ -564,7 +587,8 @@ describe('in words', () => {
     expect(lineOf([], 'acme')).toBe('Where acme’s systems are, and who logs in to them.')
     expect(lineOf([well], 'acme')).toBe('1 profile in acme, for production. It answered its last test.')
     expect(lineOf([well, { ...well, environment: null }], 'acme')).toBe('2 profiles in acme, 1 of them for production. Every one answered its last test.')
-    expect(lineOf([like('partner')], 'acme')).toBe('1 profile in acme, not for production. 1 was never tested.')
+    expect(lineOf([like('partner')], 'acme')).toBe('1 profile in acme, not for production. It was never tested.')
+    expect(lineOf([like('dwh', { secret: 'not_set' })], 'acme')).toBe('1 profile in acme, for production. It failed its last test, has no secret.')
   })
   it('a profile says where it is by its settings, whatever its platform', () => {
     expect(aboutOf(like('api', { platform: 'postgres', settings: { host: 'db2', database: 'shop', user: 'me' } }))).toBe('postgres · db2/shop · me')

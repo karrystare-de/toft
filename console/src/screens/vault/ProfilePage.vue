@@ -44,7 +44,7 @@ const one = computed(() => (gone.value ? null : page.value?.profile ?? null))
 useTitle(() => one.value?.name)
 const { forms } = useForms(level)
 useClipboard(level)
-const { test, asking, copy, archive, keep, making } = useActs(level, now)
+const { test, asking, unask, copy, archive, keep, making } = useActs(level, now)
 
 const fixed = computed(() => notActive(props.level))
 const prod = computed(() => !!one.value && isProd(one.value))
@@ -68,7 +68,7 @@ const head = computed((): { said: string; more: string } => {
   if (!last) return { said: 'Never tested.', more: 'A test logs in, runs one trivial call and reads no row.' }
   if (one.value?.changed) return { said: 'Changed since its last test.', more: 'Test it to see that it still answers.' }
   const when = startedAt(last.started_at)
-  if (last.status !== 'success') return { said: 'It did not answer.', more: `Tested ${when}.` }
+  if (last.status !== 'success') return { said: 'It failed its last test.', more: `Tested ${when}.` }
   const took = last.finished_at ? (Date.parse(last.finished_at) - Date.parse(last.started_at)) / 1000 : null
   return {
     said: `It answered ${when}.`,
@@ -102,7 +102,7 @@ const start = () => box.value?.querySelector<HTMLElement>('h1')
 async function kept({ name }: Changed): Promise<void> {
   const again = !!form.value?.like
   form.value = null
-  if (again) await router.push(pageIn(props.level, 'vault', name))
+  await (again ? router.push(pageIn(props.level, 'vault', name)) : now())
 }
 async function putAway(): Promise<void> {
   const was = one.value
@@ -211,6 +211,6 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
       v-if="form && forms" :level="level()" :forms="forms" :was="form.was" :like="form.like" :secret="form.secret" :named="untold ? undefined : page?.total"
       :keep="keep" @cancel="form = null" @kept="kept"
     />
-    <TestBox v-if="asking" :one="asking.one" :asks="asking.asks" @keep="asking = null" @act="asking && test(asking.one, asking.asks)" />
+    <TestBox v-if="asking" :one="asking.one" :asks="asking.asks" @keep="unask" @act="asking && test(asking.one, asking.asks)" />
   </section>
 </template>

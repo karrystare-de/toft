@@ -1,9 +1,11 @@
 // What the vault's pages do: ask what there is, and add, change, archive and test a profile, or copy
 // its secret. Each is a run of its own, and a notice says what came of it, wherever its reader is.
-import { shallowReactive, shallowRef } from 'vue'
+import { nextTick, shallowReactive, shallowRef } from 'vue'
 import { type Router, useRouter } from 'vue-router'
 import { type Failure, failureOf, get, inLevel, post, warningsIn } from '../../api'
 import { useOneAtATime } from '../../changes'
+import { focusIfLost } from '../../focus'
+import { openedBy } from '../../keys'
 import { pageIn } from '../../levels'
 import { attempt, changed, tell, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
@@ -49,11 +51,18 @@ export const isTesting = (level: string, name: string): boolean => testing.has(k
 export function useActs(level: () => string, then: () => Promise<unknown>) {
   const router = useRouter()
   const { alone, making } = useOneAtATime()
-  /** A test that uses production is asked about, with what the server says it uses. */
-  const asking = shallowRef<{ one: Profile; asks: string[] } | null>(null)
+  /** A test that uses production is asked about, with what the server says it uses. That takes a
+   * moment, after which nobody knows any more what was pressed (`by`): it has the focus after. */
+  const asking = shallowRef<{ one: Profile; asks: string[]; by: HTMLElement | null } | null>(null)
+  function unask(): void {
+    const by = asking.value?.by
+    asking.value = null
+    void nextTick(() => { focusIfLost(by) })
+  }
 
   async function test(one: Profile, confirmed?: string[]): Promise<void> {
-    asking.value = null
+    const by = asking.value?.by ?? openedBy()
+    unask()
     const there = level()
     const key = keyOf(there, one.name)
     if (testing.has(key)) return
@@ -62,7 +71,7 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
       const body = { params: { name: one.name }, once: crypto.randomUUID(), confirmed }
       const { asks, problems: [problem], started } = await post<Begun>(inLevel(there, 'commands', 'vault.test', 'start'), body)
       if (asks.length) {
-        asking.value = { one, asks }
+        asking.value = { one, asks, by }
         return
       }
       if (problem || !started) return tellFailure({ code: 'INVALID_PARAMS', message: problem?.message ?? 'the test was not started', hint: problem?.hint })
@@ -105,7 +114,8 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
     return done
   })
 
-  /** Add a profile, or change one (`was`); says so, and gives why it was not done. */
+  /** Add a profile, or change one (`was`); says so, and gives why it was not done. Its form shows what
+   * there is now, as it closes first. */
   async function keep(given: object, was: Profile | null): Promise<Changed | Failure> {
     const there = level()
     let said: Changed
@@ -119,8 +129,7 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
     const warnings = warningsIn(said)
     if (was) tell(`Saved ${name}. Test it to see that it still answers`, { act, warnings })
     else tell(`Added ${name}${said.has_secret === false ? ', with no secret: give it one if it needs one' : '. Test it to see that it answers'}`, { act, warnings })
-    await then()
     return said
   }
-  return { test, asking, copy, archive, keep, making }
+  return { test, asking, unask, copy, archive, keep, making }
 }

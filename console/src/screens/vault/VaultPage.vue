@@ -38,7 +38,7 @@ const { failure, now } = usePoll<Listed>({
 })
 const { forms } = useForms(level)
 useClipboard(level)
-const { test, asking, copy, keep, making } = useActs(level, now)
+const { test, asking, unask, copy, keep, making } = useActs(level, now)
 const live = computed(() => all.value.filter(isLive))
 /** Why nothing here can be changed: the tenant is archived, say. */
 const fixed = computed(() => notActive(props.level))
@@ -65,6 +65,7 @@ const box = useTemplateRef('box')
 const rowOf = (id: string) => box.value?.querySelector<HTMLElement>(`[data-profile="${CSS.escape(id)}"] a`)
 async function kept({ id }: Changed): Promise<void> {
   form.value = null
+  await now()
   await nextTick()
   focusIfLost(rowOf(id)) // the first of a level takes away the button it was added with
 }
@@ -129,6 +130,6 @@ followLost(rows, (had) => {
       A secret is only ever “set” or “not set” here. Reading this page records no run.
     </p>
     <ProfileForm v-if="form && forms" :level="level()" :forms="forms" :was="form.was" :like="form.like" :secret="form.secret" :keep="keep" @cancel="form = null" @kept="kept" />
-    <TestBox v-if="asking" :one="asking.one" :asks="asking.asks" @keep="asking = null" @act="asking && test(asking.one, asking.asks)" />
+    <TestBox v-if="asking" :one="asking.one" :asks="asking.asks" @keep="unask" @act="asking && test(asking.one, asking.asks)" />
   </section>
 </template>

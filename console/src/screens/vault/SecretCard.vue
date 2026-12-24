@@ -25,7 +25,7 @@ const mine = computed(() => (held.value?.level === props.level && held.value.pro
 
 <template>
   <section class="card" aria-label="Secret">
-    <div class="row"><h2 class="grow">Secret</h2><span class="vault-secret" :class="SECRETS[one.secret].look">{{ SECRETS[one.secret].said }}</span></div>
+    <div class="row vault-head"><h2 class="grow">Secret</h2><span class="vault-secret" :class="SECRETS[one.secret].look">{{ SECRETS[one.secret].said }}</span></div>
     <p class="small">{{ said }}</p>
     <div v-if="mine" class="vault-clip">
       <template v-if="mine.state === 'on'">

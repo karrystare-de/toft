@@ -20,7 +20,7 @@ const id = useId()
     <div class="param-value">
       <slot :id="id" :described="wrong ? `${id}-wrong ${id}-help` : `${id}-help`" :invalid="!!wrong" />
       <div v-if="wrong" :id="`${id}-wrong`" class="problem" role="alert">{{ visible(wrong.message) }}. <span class="vault-fix"><b>How to fix:</b> {{ visible(wrong.hint) }}</span></div>
-      <div :id="`${id}-help`" class="muted small">{{ visible(help ?? '') }}</div>
+      <div :id="`${id}-help`" class="muted small">{{ visible((help ?? '').replaceAll('`', '')) }}</div>
     </div>
   </div>
 </template>
