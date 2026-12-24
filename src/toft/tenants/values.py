@@ -265,8 +265,9 @@ def says_nothing(value: str, kind: Kind) -> bool:
 
 def _jumbled(value: str) -> bool:
     """Whether letters are a random token's, though no digit is among them: one of 43 letters,
-    digits and `_` has none about once in 1,500 times. The case of a name changes less often."""
-    runs = _RUNS.findall(value)
+    digits and `_` has none about once in 1,500 times. The case of a name changes less often. What
+    a name is called with (`f(a, b, c)`) is no part of it."""
+    runs = _RUNS.findall(re.split(r"[(\[]", value, maxsplit=1)[0])
     letters = sum(map(len, runs))
     longest = next((most for least, most in _JUMBLE if letters >= least), 0)
     return letters < longest * len(runs)

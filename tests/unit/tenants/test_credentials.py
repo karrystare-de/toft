@@ -129,6 +129,8 @@ def test_one_that_is_url_encoded_is_found() -> None:
         "https://example.com:8080/a@b",
         "token_url = 'https://x.example.com'",
         "f'postgresql://{user}:{password}@{host}/{db}'",
+        "token = f(a,b,c,d,e,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u)",
+        "https://x.internal/a?token=f(a,b,c,d,e,g,h,i,j,k,l,m,n,o,p,q,r,s,t,u)",
     ],
 )
 def test_what_holds_none_is_left(text: str) -> None:
