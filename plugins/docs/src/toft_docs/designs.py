@@ -26,15 +26,13 @@ from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.catalog import DesignChange, DesignRow, DocsCatalog, LineRow
+from toft_docs.design_lines import LINE_MAX, LINES_MAX, OWN_TOPIC, TOPIC_MAX
 from toft_docs.design_templates import DESIGN, SYSTEM, Template
 from toft_docs.documents import Document, trashed_error
 from toft_docs.handlers import reading, text_of
 from toft_docs.params import DocParams, invalid
 from toft_docs.templates import design_template, lines_of
 
-LINES_MAX = 200  # of a design's checklist: far more than anybody goes through
-LINE_MAX, TOPIC_MAX = 200, 100  # characters
-OWN_TOPIC = "This design"  # what a line that was added without a topic stands under
 LINE = {"line": int, "topic": str, "text": str, "ticked_at": str, "own": bool}
 type Report = dict[str, Any]
 

@@ -101,6 +101,15 @@ class NewParams(Params):
             "piped": True,
         },
     )
+    checklist: str | None = field(
+        default=None,
+        metadata={
+            "help": "For a design that goes on from another: lines of its review checklist, "
+            "`- [x] TEXT` or `- [ ] TEXT` each, under `## TOPIC`. One the template has is ticked, "
+            "or not; any other is added.",
+            "unrecorded": True,
+        },
+    )
     derived_from: str | None = field(
         default=None,
         metadata={

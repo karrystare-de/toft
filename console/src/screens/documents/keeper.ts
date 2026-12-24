@@ -102,8 +102,9 @@ export interface Keeper {
   /** Of two texts that were written at once, go on with this one, or the other. */
   takeMine: () => Promise<void>
   takeTheirs: () => Promise<void>
-  /** Go on as the text of a new document, and what is typed while that is made too; its id. */
-  keepAsNew: (title: string, kind: string) => Promise<string>
+  /** Go on as the text of a new document, and what is typed while that is made too; its id.
+   * `besides`: what else it is given, as `docs.new` takes it. */
+  keepAsNew: (title: string, kind: string, besides?: object) => Promise<string>
   /** The page is left: keep a version, and end once all is kept. */
   leave: () => void
   /** Let the text go. */
@@ -490,9 +491,9 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
         return
       }
     }),
-    keepAsNew: (called, kind) => inTurn(async () => {
+    keepAsNew: (called, kind, besides) => inTurn(async () => {
       const [its, no] = taken()
-      const made = await asked<Made>('new', { title: called, kind, text: its }, inLevel(level, 'documents', 'new'))
+      const made = await asked<Made>('new', { title: called, kind, text: its, ...besides }, inLevel(level, 'documents', 'new'))
       ;({ id, title } = made)
       follows({ edit: made.edit, latest: made.version }, its)
       goesOn(no)

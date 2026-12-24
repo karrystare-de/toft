@@ -7,7 +7,7 @@ import { useChanges } from '../../changes'
 import { usePoll } from '../../poll'
 import type { Keeper } from '../documents/keeper'
 import type { Document } from '../documents/shapes'
-import type { ChecklistLine, Design } from './shapes'
+import { asTasks, type ChecklistLine, type Design } from './shapes'
 
 /** What a change of the baseline says. */
 interface Marked { undo?: string | null; baseline: number; note?: string }
@@ -66,5 +66,11 @@ export function useDesign(level: () => string, document: ShallowRef<Document | n
     return version
   })
   const unmark = () => change(['designs', id(), 'baseline'], { clear: true }, 'It has no baseline now (docs.design_baseline).')
-  return { isDesign, design, making, isTicked, tick, add, remove, unversioned, latest, since, markNow, mark, unmark }
+  /** What a new design gets that goes on with this one's text. Its baseline is a version of this
+   * one, and those stay here. */
+  const asNew = () => design.value && {
+    given: { template: design.value.template, checklist: asTasks(design.value.checklist, isTicked) },
+    said: `Its template, its ticks and its own lines came along${design.value.baseline ? '; its baseline did not, as its versions stay with the old one' : ''}.`,
+  }
+  return { isDesign, design, making, isTicked, asNew, tick, add, remove, unversioned, latest, since, markNow, mark, unmark }
 }

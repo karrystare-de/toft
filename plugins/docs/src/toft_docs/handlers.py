@@ -27,7 +27,8 @@ from toft.dispatch import Outcome, Request
 from toft_docs import outside
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.catalog import DocsCatalog
-from toft_docs.design_templates import DESIGN
+from toft_docs.design_lines import checklist_of
+from toft_docs.design_templates import DESIGN, EARLIER
 from toft_docs.documents import EXAMPLE, REPAIR, Document, Documents, restore_by
 from toft_docs.kinds import KINDS, STAGE, Kind, kind_named
 from toft_docs.listing import LINE, listed
@@ -95,6 +96,12 @@ class New(DocsChange):
         template = template_for(p.template, p.kind)
         kind = KINDS[template.kind]
         title = documents.new_title(p.title, self.name)
+        if p.checklist is not None and kind.name != DESIGN:
+            raise invalid(
+                "only a design has a review checklist",
+                "Leave `checklist` out, or make a design: --kind design.",
+            )
+        checklist = None if p.checklist is None else checklist_of(template, p.checklist)
         start = None if p.derived_from is None else start_named(documents, p.derived_from)
         text = p.text
         if text is None:
@@ -106,6 +113,7 @@ class New(DocsChange):
             tags=p.tags,
             description=p.description,
             template=template,
+            checklist=checklist,
         )
         of: Report = {"template": template.name}
         if start is not None:
@@ -578,7 +586,8 @@ class SetKind(DocsChange):
         with documents.to_write() as catalog:
             held = catalog.current(found.id)
             before, after = (template_text(catalog, found.id, one) for one in (was, kind))
-            if kind != was and held is not None and held.text == before:
+            untouched = (before, EARLIER) if was.name == DESIGN else (before,)
+            if kind != was and held is not None and held.text in untouched:
                 new = Text(text=after, base=held.row.edit)
                 try:
                     done = cut(catalog, found.id, new, None)

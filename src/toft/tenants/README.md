@@ -244,6 +244,9 @@ scan looks for the tenant's name alone, and says so (`NO_PROMOTE_WORDS`).
   stays a link, `[[MERGE notes]]`. A link in the copy means what personal has of that name, so the dry
   run says which will name nothing there: `Personal has nothing that this link names: [[Gone]].` The
   tenant's name or a word of the list between the brackets is a finding like any other.
+- **A design** keeps its template, its stage, its ticks and the lines that were added to its review
+  checklist. Those lines are a part of their own, `checklist`: they are scanned, and you can edit
+  them. Its baseline stays, as only the last version of a document is copied; the dry run says so.
 - **Tasks stay.** They are the plan of the work there, so none is promoted, and a document goes without
   the tasks that are linked with it. The dry run says how many there are of those, and of anything
   else it is linked with.

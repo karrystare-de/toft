@@ -31,8 +31,9 @@ class UndoParams(Params):
 
 
 class Undo(DocsChange):
-    """Undo one of your last changes: lines carried over into a daily log, or a design's tick,
-    checklist line or baseline. For an hour, and only while it is still as you left it."""
+    """Undo one of your last changes: a design's tick, line or baseline, or a log's carried lines.
+
+    Once, for an hour, and only while what it changed is still as it left it."""
 
     name = "docs.undo"
     params_cls = UndoParams

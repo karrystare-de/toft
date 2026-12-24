@@ -45,7 +45,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.show` | main | S0 | Show a document: its text (the draft, when it has one), its kind, fields and tags. |
 | `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
-| `docs.undo` | main | S1 | Undo one of your last changes: lines carried over into a daily log, or a design's tick, |
+| `docs.undo` | main | S1 | Undo one of your last changes: a design's tick, line or baseline, or a log's carried lines. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
 
 ## Features
@@ -256,6 +256,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     Decision, Interfaces and contracts, Diagrams, Risks and failure modes, Open questions), some of
     its own between them, its diagrams begun in Mermaid, and a review checklist. `--kind design` alone
     is `system`. A text of your own (`--text`) goes with a template too: then you get its checklist.
+  - **One that goes on from another design** can have its checklist too: `--checklist` takes lines as
+    `- [x] Ask Ana`, under `## Security`. One the template has is ticked, or not; any other is added.
+    So a design that you promote keeps its template, ticks and added lines, and so does a text that
+    the console keeps as a new document. A baseline is a version, and those stay where they are.
   - **Made of an idea.** `--derived-from` links the new document to the one it comes from
     (`derived_from`, written by `docs`). When the template has a Context, and you give no text, what
     that one says before its first heading or under it is put there. Not when it is longer than 10,000

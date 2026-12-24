@@ -88,6 +88,9 @@ export const many = (n: number, what: string): string => `${n.toLocaleString('en
 export const aOf = (template: string): string => `${/^[aeiou]/.test(template) ? 'an' : 'a'} ${template}`
 export const allOf = ({ counts }: Counts): number =>
   counts.reduce((sum, { stage, designs }) => (stage === ARCHIVED ? sum : sum + designs), 0)
+/** A checklist as `docs.new` takes one. */
+export const asTasks = (lines: readonly ChecklistLine[], isTicked: (line: ChecklistLine) => boolean): string =>
+  byTopic(lines).map(([topic, its]) => `## ${topic}\n${its.map((one) => `- [${isTicked(one) ? 'x' : ' '}] ${one.text}\n`).join('')}`).join('')
 /** The topics of a checklist with their lines, in its order. */
 export function byTopic<One extends { topic: string }>(lines: readonly One[]): [topic: string, lines: One[]][] {
   const topics = new Map<string, One[]>()

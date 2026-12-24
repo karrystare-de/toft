@@ -101,6 +101,67 @@ def test_what_marks_nothing_new_says_so_and_offers_no_undo(s, id_):
     assert "undo" not in none and "nothing changed" in none["note"]
 
 
+GIVEN = "- [x] Ask Ana\n## Security\n- [X] Who can write is said\n- [ ] Ask Bo\n"
+
+
+def lines(s, id_: str) -> list[tuple[int, str, str, bool, bool]]:
+    return [(o["line"], o["topic"], o["text"], o["ticked_at"] is not None, o["own"])
+            for o in design(s, id_)["checklist"]]  # fmt: skip
+
+
+def test_a_new_design_can_have_lines_and_ticks_of_another(s, id_):
+    """What the template has too is ticked, or not; every other line is one of this design's own."""
+    theirs = [one for one in lines(s, id_) if one[1] == "Security"]
+    first = theirs[0]
+    text = f"- [x] Ask Ana\n\n## security\n- [X] {first[2]}\n- [ ] Ask Bo\n- [ ] {first[2]}\n"
+    new = ok(s.dispatch("docs.new", title="Copy", template="system", checklist=text))
+    made = lines(s, new["id"])
+    last = max(one[0] for one in lines(s, id_))
+    assert (first[0], "Security", first[2], True, False) in made
+    assert [one for one in made if one[4]] == [
+        (last + 2, "Security", "Ask Bo", False, True),
+        (last + 3, "Security", first[2], False, True),
+        (last + 1, "This design", "Ask Ana", True, True),
+    ]
+    assert design(s, new["id"])["ticked"] == 2 and len(made) == last + 3
+    assert add(s, new["id"], "Later")["line"] == last + 4
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("Ask Ana 7731", "line 1"),
+        ("## Security\n- [y] 7731", "line 2"),
+        ("- [ ] 7731\n- [ ]  ", "line 2"),
+        ("## \n- [ ] 7731", "line 1"),
+        ("- [ ] " + "7731" * 60, "line 1"),
+        ("- [ ] 7731\n" * 200, "200"),
+    ],
+)
+def test_a_checklist_that_can_not_be_read_makes_nothing(s, text, said):
+    for dry_run in (True, False):
+        result = s.dispatch("docs.new", title="T", template="api", checklist=text, dry_run=dry_run)
+        (error,) = result.errors
+        assert not result.ok and said in error.message + str(error.hint)
+        assert "7731" not in error.message + str(error.hint)
+    secret = f"- [ ] password={MARKER}"
+    e = refused(
+        s.dispatch("docs.new", title="T", template="api", checklist=secret), "SECRET_IN_TEXT"
+    )
+    assert MARKER not in f"{e.message} {e.hint}"
+    assert titles(s.dispatch("docs.list")) == []
+
+
+def test_only_a_design_has_a_checklist(s):
+    refused(s.dispatch("docs.new", title="T", checklist=GIVEN), "INVALID_PARAMS")
+    refused(s.dispatch("docs.new", title="T", kind="idea", checklist=GIVEN), "INVALID_PARAMS")
+
+
+def test_the_lines_of_a_new_design_are_in_no_run(s):
+    ok(s.dispatch("docs.new", title="T", template="api", checklist="- [ ] marker-7731\n"))
+    assert "marker-7731" not in str(ok(s.dispatch("runs.list", limit=20)))
+
+
 def test_a_baseline_is_a_version_there_is(s, id_):
     for version in (0, 2, -1, 2**70):
         none = s.dispatch("docs.design_baseline", doc=id_, to_version=version)

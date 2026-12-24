@@ -114,3 +114,18 @@ def test_an_untouched_template_of_a_design_becomes_the_new_kinds(s):
     other = new(s, "Y", text=None)
     ok(s.dispatch("docs.set_kind", doc=other, kind="design"))
     assert show(s, other)["text"] == TEMPLATES["system"].text
+
+
+def test_an_untouched_design_of_before_there_were_templates_becomes_the_new_kinds_too(s):
+    sections = ("Context", "Goals and non-goals", "Options", "Decision", "Interfaces and contracts",
+                "Diagrams", "Risks and failure modes", "Open questions")  # fmt: skip
+    earlier = "\n\n".join(f"## {one}" for one in sections) + "\n"
+    id_ = new(s, "X", text=earlier, kind="design")
+    ok(s.dispatch("docs.set_kind", doc=id_, kind="idea"))
+    assert show(s, id_)["text"] == KINDS["idea"].template
+    written = new(s, "Y", text=earlier.replace("Context\n", "Context\n\nMine.\n"), kind="design")
+    note = new(s, "Z", text=earlier)
+    for one in (written, note):
+        was = show(s, one)["text"]
+        ok(s.dispatch("docs.set_kind", doc=one, kind="idea"))
+        assert show(s, one)["text"] == was

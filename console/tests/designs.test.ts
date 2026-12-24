@@ -517,6 +517,24 @@ it('says what the server says of a draft that is no part of the version marked',
   expect(page.the('.notice', '').textContent).toContain('Its draft is no part of that version')
 })
 
+it('keeps a text its design no longer takes as a new design, with its template, its ticks and its lines', async () => {
+  const two = { ...REALS.design.checklist[0], topic: 'Security' } as Design['checklist'][number]
+  const checklist = [{ ...two, text: 'One', ticked_at: '2026-12-22T15:00:00.000+00:00' }, { ...two, line: 2, text: 'Two', ticked_at: null }, { ...two, line: 90, topic: 'This design', text: 'Ask Ana', own: true, ticked_at: null }]
+  const page = await design({
+    ...ofDesign({ template: 'api', baseline: 2, checklist }),
+    [`POST ${TEXTS}/${ID}/draft`]: refused(409, 'DOCUMENT_TRASHED', 'that document is in the trash', 'Restore it first.'),
+    [`POST ${TEXTS}/new`]: { ...DOCS.made, id: ID },
+  })
+  await type(page, ' More.')
+  await later(2500)
+  await page.press('Alt+N')
+  expect(page.of('/new', 'POST').map(({ body }) => body)).toEqual([{
+    title: expect.stringMatching(/\(kept /), kind: 'design', text: expect.stringMatching(/ More\.$/),
+    template: 'api', checklist: '## Security\n- [x] One\n- [ ] Two\n## This design\n- [ ] Ask Ana\n',
+  }])
+  expect(page.the('.notice', '').textContent).toMatch(/template, its ticks and its own lines came along.*baseline did not/)
+})
+
 it('leads from a section to its place in the text, and says which are written', async () => {
   const text = `${REALS.document.text ?? ''}`.replace('## Decision', '## Decision\n\nRead by SCN.').replace('## Diagrams', '## Drawings')
   const page = await design(ofDesign({}, { text }))

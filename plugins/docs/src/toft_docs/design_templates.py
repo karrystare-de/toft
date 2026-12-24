@@ -281,4 +281,6 @@ DESIGNS = (
         },
     ),
 )
+# What a design started as before it had templates: one that is still this was never written in.
+EARLIER = "\n\n".join(f"## {title}" for title in SECTIONS) + "\n"
 SYSTEM = DESIGNS[0]  # a design that was not made of a template has this one's
