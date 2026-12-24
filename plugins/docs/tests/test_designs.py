@@ -195,6 +195,15 @@ def test_a_line_is_one_line_that_says_something(s, id_, text):
     refused(s.dispatch("docs.design_add_line", doc=id_, text="x", topic=text), "INVALID_PARAMS")
 
 
+def test_a_line_may_start_as_a_name_does_but_holds_no_secret(s, id_):
+    ok(s.dispatch("docs.design_add_line", doc=id_, text="@Ana signs it off"))
+    assert design(s, id_)["checklist"][-1]["text"] == "@Ana signs it off"
+    for field in ("text", "topic"):
+        given = {"text": "x", field: "password=Hunter2-Zx91!"}
+        e = refused(s.dispatch("docs.design_add_line", doc=id_, **given), "SECRET_IN_TEXT")
+        assert "Hunter2" not in f"{e.message} {e.hint}"
+
+
 def test_a_checklist_has_an_end(s, id_):
     with closing(sqlite3.connect(catalog_file())) as con, con:
         con.executemany(

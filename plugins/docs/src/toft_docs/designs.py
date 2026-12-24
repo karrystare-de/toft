@@ -19,8 +19,8 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from toft.core.ages import stamp
+from toft.core.descriptions import one_line
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.titles import checked_title
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange, DocsRead
@@ -32,6 +32,7 @@ from toft_docs.params import DocParams, invalid
 from toft_docs.templates import design_template, lines_of
 
 LINES_MAX = 200  # of a design's checklist: far more than anybody goes through
+LINE_MAX, TOPIC_MAX = 200, 100  # characters
 OWN_TOPIC = "This design"  # what a line that was added without a topic stands under
 LINE = {"line": int, "topic": str, "text": str, "ticked_at": str, "own": bool}
 type Report = dict[str, Any]
@@ -320,9 +321,8 @@ class AddLine(DesignChanging):
 
     def change(self, request: Request[AddLineParams]) -> Outcome:
         p, line = request.params, None
-        example = 'toft docs design-add-line DOC "Ask the security team"'
-        text = checked_title(p.text, "text", example)
-        topic = OWN_TOPIC if p.topic is None else checked_title(p.topic, "topic", example)
+        text = one_line(p.text, "text", LINE_MAX)
+        topic = OWN_TOPIC if p.topic is None else one_line(p.topic, "topic", TOPIC_MAX)
         found = self.to_change(p.doc)
 
         def add(catalog: DocsCatalog, design: Design) -> int:
