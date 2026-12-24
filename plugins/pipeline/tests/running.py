@@ -64,8 +64,9 @@ def run(
     s: Session, *steps: Any, dry_run: bool = False, vars: Mapping[str, Any] = {}, **more: Any
 ) -> ExecutionResult:
     """Run `chain(*steps)`, a dry run as it is and a real one once it is saved, by its name. The
-    run is given `vars`, which the document only names, but for a list, and all of `more`."""
-    lists = {name: value for name, value in vars.items() if isinstance(value, list)}
+    run is given `vars`, which the document only names (a list's by an empty one), and all of
+    `more`."""
+    lists = {name: [] for name, value in vars.items() if isinstance(value, list)}
     document = chain(*steps, vars={**dict.fromkeys(vars), **lists})
     if dry_run:
         return s.dispatch("pipeline.run", document=document, dry_run=True, vars=vars, **more)

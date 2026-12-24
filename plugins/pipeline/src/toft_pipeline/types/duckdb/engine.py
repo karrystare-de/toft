@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from toft.core.arrow import structs
-from toft.core.dsl import Compiled
+from toft.core.dsl import LIST_COLUMN, Compiled
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import needs
 from toft.core.rules import Verdict, evaluate, json_safe
@@ -40,6 +40,7 @@ from toft.core.sql import (
 )
 from toft_pipeline._common import views
 from toft_pipeline.ops import Check
+from toft_pipeline.values import list_column
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -54,6 +55,14 @@ IN_MAIN_OR_A_RUNTIME = (
 _AS_PARQUET = "(FORMAT parquet, ROW_GROUP_SIZE_BYTES '16MiB')"
 _WORK = "sql"  # a folder of the run's own for a step's spill files; no step's file is called so
 
+
+# How DuckDB says that the values after `in` are of another type, which it converts for `=` alone
+_OTHER_TYPE = "in IN/ANY/ALL clause"
+_AS_THEY_ARE = (
+    "`in` compares values as they are, and a text is no date and no number. Make the column text "
+    "in a `cast` step before this one, or give the list values of the column's type: a document "
+    "holds no date, and p.run(days=[datetime.date(2026, 3, 1)]) gives one."
+)
 
 # How DuckDB says that it could not delete a spill file it was done with. On Windows a file that
 # another program holds open (a virus scanner, a backup) can't be deleted, and DuckDB then fails
@@ -112,6 +121,7 @@ class StepFiles:
         self._alone = alone  # a connection that may open the files it is given, and no other
         self._folder = folder
         self._files: dict[str, str] = {}  # by the step's id
+        self._lists: dict[str, Path] = {}  # by the variable's name
 
     def make(
         self, query: Compiled, values: Mapping[str, Any], file: str, inputs: Sequence[str]
@@ -119,19 +129,22 @@ class StepFiles:
         """Run a step's SELECT over `inputs`, the steps it declares, into the new file `file`;
         how many rows it has. Each is a view called as its step, and as `views` calls it.
         `values` holds every parameter's (a variable's, a lookup's): only those `query` names are
-        bound. Its SQL is read as exactly one SELECT first, so no text a step takes from its owner
-        ends the COPY round it."""
+        bound, and of the lists' files (`keep_list`) it may open the ones it names. Its SQL is read
+        as exactly one SELECT first, so no text a step takes from its owner ends the COPY round
+        it."""
         target = (self._folder / file).os_path_to_write()
         # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
         copy = f"COPY (\n{query.sql}\n) TO {literal(str(target))} {_AS_PARQUET}"
+        lists = {name: self._lists[name] for name in query.lists}
         bound = {name: values[name] for name in query.values}
+        bound |= {name: str(file) for name, file in lists.items()}
 
         def copied(con: Stoppable[Any]) -> int:
             columns_of(con, query, bound)
             _, rows = ran(con, copy, bound, query.raises)
             return int(rows[0][0])
 
-        return self._over(inputs, copied, target)
+        return self._over(inputs, copied, target, *lists.values())
 
     def _over[T](
         self, inputs: Sequence[str], work: Callable[[Stoppable[Any]], T], *files: Path
@@ -158,6 +171,16 @@ class StepFiles:
     def verdicts(self, check: Check, inputs: Sequence[str]) -> list[Verdict]:
         """Whether the rows of a check's one input keep each of its rules."""
         return self._over(inputs, lambda con: verdicts(con, check))
+
+    def keep_list(self, name: str, values: Sequence[Any]) -> None:
+        """Write the values of the list variable `name` to a file of its own, whose one column is
+        what an expression reads. No step's file has its name: an id starts with a letter."""
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        file = self._folder / f"_{name}.parquet"
+        pq.write_table(pa.table({LIST_COLUMN: list_column(values)}), file.os_path_to_write())
+        self._lists[name] = file.os_path_to_read()
 
     def show(self, step: str, file: str) -> dict[str, str]:
         """Take `file` as `step`'s; its columns with their DuckDB types, in order."""
@@ -337,7 +360,10 @@ def ran(
             cursor = con.execute(sql, dict(bound))
             return [column[0] for column in cursor.description or ()], list(cursor.fetchall())
     except duckdb.Error as exc:
-        raise sql_error(exc, sql, bound.values(), raises) from None
+        error = sql_error(exc, sql, bound.values(), raises)
+        if _OTHER_TYPE in str(exc):
+            error.hint = _AS_THEY_ARE
+        raise error from None
 
 
 def read_names(schema: pa.Schema, whose: str) -> list[str]:

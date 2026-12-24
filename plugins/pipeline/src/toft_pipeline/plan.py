@@ -24,11 +24,9 @@ Light: no driver."""
 from __future__ import annotations
 
 import dataclasses
-import datetime as dt
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from decimal import Decimal
 from typing import Any
 
 from toft.contracts import Issue
@@ -54,12 +52,11 @@ from toft_pipeline.ops import (
 from toft_pipeline.params import RunParams
 from toft_pipeline.saved import ignored
 from toft_pipeline.validation import expressions, read_args, source_binds, variable_kinds
+from toft_pipeline.values import OF_ONE_TYPE, ONE_VALUE, list_column
 
 LAKE_WRITE = "dataset.write"
 _NO_TABLE = ("TABLE_NOT_FOUND", "TABLE_VERSION_NOT_FOUND")
-# what a variable may be given: what JSON has for one value, and what a notebook has beside it
-_ONE_VALUE = (str, bool, int, float, Decimal, dt.date, dt.time, type(None))
-_BOUND = (str, bool, int, float, type(None))  # and a bind: what a source's operation takes
+_BOUND = (str, bool, int, float, type(None))  # what a bind takes: what a source's operation does
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -241,6 +238,7 @@ def _values(
     if missing or unbound:
         raise _not_given(missing, unbound, dry_run)
     warnings = [_null(name) for name in kinds if name in given and given[name] is None]
+    warnings += [_null_in(name) for name, kind in kinds.items() if _has_null(kind, variables[name])]
     warnings += [_null_bind(name) for name in held if name in given and given[name] is None]
     return variables, {name: given[name] for name in held if name in given}, warnings
 
@@ -285,9 +283,11 @@ def _refuse_kind(name: str, value: Any, kind: VariableKind) -> None:
             f"Give it one value. For text that reads as JSON, put it in quotes: "
             f"--var '{name}=\"[1,2]\"'. A list needs a variable whose value in the document is one."
         )
-    elif not all(isinstance(one, _ONE_VALUE) for one in each):
+    elif not all(isinstance(one, ONE_VALUE) for one in each):
         what = "was given what is no value of a variable"
         hint = "Give it text, a number, true, false, null, a date or a time."
+    elif many and list_column(value) is None:
+        what, hint = "was given values that are not of one type", OF_ONE_TYPE
     else:
         return
     raise HandlerError(
@@ -327,6 +327,19 @@ def _null(name: str) -> Issue:
     )
 
 
+def _has_null(kind: VariableKind, value: Any) -> bool:
+    return kind is VariableKind.LIST and any(one is None for one in value)
+
+
+def _null_in(name: str) -> Issue:
+    return Issue(
+        "NULL_VARIABLE",
+        f"the list `{name}` has a null in it in this run",
+        f"`not in :{name}` is never true then, so a filter with it keeps no rows. Leave the null "
+        "out of the list; `in` finds the same rows without it.",
+    )
+
+
 def _null_bind(name: str) -> Issue:
     return Issue(
         "NULL_VARIABLE",
@@ -355,14 +368,6 @@ def ready(run: Asked, ask: Ask) -> Ready:
             f"the pipeline names the runtime `{document.runtime}`, and nothing uses it yet: every "
             "step would run in main",
             "Leave the runtime out and save it: p.runtime = None, then p.save().",
-        )
-    lists = [name for name, kind in run.kinds.items() if kind is VariableKind.LIST]
-    if lists:
-        raise HandlerError(
-            ErrorCategory.UNSUPPORTED,
-            "LIST_VARIABLE_NOT_RUNNABLE",
-            f"the variable `{lists[0]}` is a list: this toft can save it, and not run it yet",
-            "Name each value in the expression instead, as in status in ('new', 'paid').",
         )
     steps = tuple(_runnable(step) for step in document.order())
     steps = tuple(_resolved(step, run, ask) for step in steps)

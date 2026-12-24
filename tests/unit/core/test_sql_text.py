@@ -10,7 +10,15 @@ import time
 import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.sql_text import ORACLE, POSTGRES, SQL_UNREADABLE, SQLITE, bind_names, sql_tokens
+from toft.core.sql_text import (
+    DUCKDB,
+    ORACLE,
+    POSTGRES,
+    SQL_UNREADABLE,
+    SQLITE,
+    bind_names,
+    sql_tokens,
+)
 
 MARKER = "hunter2_Marker"
 
@@ -116,4 +124,42 @@ def test_tokens_say_where_each_part_stands():
         ("comment", " why", "-- why"),
         ("word", "FROM", "FROM"),
         ("word", "T", "t"),
+    ]
+
+
+DUCKDB_TEXTS = [
+    "select 'it''s' as a, E'it\\'s' as b, e'\\\\' as c",
+    "select $$it's$$, $t$ 'x $$ $t$, a$b$ from x",
+    'select "a""\'b", `c\'d` from input -- it\'s\n where a > 1',
+    "select /* 'a /* b' */ 'c */ 1",
+    "select é, née$1 from input where a::int = 1 and s[1:2] = {'k': 1}",
+    "select 'a'\n'b', 1.5e3, n: 2",
+]
+
+
+@pytest.mark.parametrize("sql", DUCKDB_TEXTS)
+def test_duckdb_s_text_is_split_as_duckdb_splits_it(sql):
+    """Its strings and comments, which hide what stands in them, start where its own tokenizer
+    says."""
+    duckdb = pytest.importorskip("duckdb")
+    hidden = (duckdb.token_type.string_const, duckdb.token_type.comment)
+    theirs = [start for start, kind in duckdb.tokenize(sql) if kind in hidden]
+    raw = sql.encode("utf-8")
+    theirs = [len(raw[:start].decode("utf-8")) for start in theirs]
+    ours = [t.start for t in sql_tokens(sql, DUCKDB) if t.kind in ("string", "comment")]
+    assert ours == theirs
+
+
+def test_duckdb_s_names_are_words_or_quoted():
+    tokens = [(t.kind, t.text) for t in sql_tokens('from née, "a""b", `c d`, $x', DUCKDB)]
+    assert tokens == [
+        ("word", "FROM"),
+        ("word", "NÉE"),
+        ("other", ","),
+        ("name", 'a"b'),
+        ("other", ","),
+        ("name", "c d"),
+        ("other", ","),
+        ("other", "$"),
+        ("word", "X"),
     ]

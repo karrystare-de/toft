@@ -183,8 +183,10 @@ def test_a_variable_takes_what_a_notebook_and_json_have_and_a_table_none(lakes):
     assert res.status == "failed" and res.errors[0].hint
 
 
-def test_a_list_variable_is_refused_by_kind_and_not_run_yet(lakes):
+def test_a_list_variable_has_the_document_s_values_or_a_list_of_the_run_s(lakes):
     kept_as(lakes, "x", "id in :few", few=[1, 2])
     one = lakes.dispatch("pipeline.run", name="x", vars={"few": 1})
     assert "`few` takes a list" in refused(one, "INVALID_VARIABLE").message
-    refused(lakes.dispatch("pipeline.run", name="x"), "LIST_VARIABLE_NOT_RUNNABLE")
+    assert ok(lakes.dispatch("pipeline.run", name="x"))["steps"][1]["rows"] == 2
+    given = {"few": [3]}
+    assert ok(lakes.dispatch("pipeline.run", name="x", vars=given))["steps"][1]["rows"] == 1

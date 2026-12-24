@@ -619,16 +619,11 @@ def test_the_whole_call_of_a_step_is_made_in_one_place():
 def test_what_cannot_run_is_refused_before_a_row_is_read(lakes):
     before = lake_files(lakes)
     numbers = ("numbers", {"n": 5})
-    for steps, more, code in (
-        ((numbers, ("filter", {"expr": "id >"})), {}, "INVALID_PIPELINE"),
-        ((numbers, ("later", {})), {}, "STEP_NOT_RUNNABLE"),
-        (
-            (numbers, ("filter", {"expr": "id in :few"})),
-            {"vars": {"few": [1]}},
-            "LIST_VARIABLE_NOT_RUNNABLE",
-        ),
+    for steps, code in (
+        ((numbers, ("filter", {"expr": "id >"})), "INVALID_PIPELINE"),
+        ((numbers, ("later", {})), "STEP_NOT_RUNNABLE"),
     ):
-        error = refused(run(lakes, *steps, **more), code)
+        error = refused(run(lakes, *steps), code)
         assert error.hint
     assert Numbers.given == [] and lake_files(lakes) == before and temp_scopes(lakes) == []
 

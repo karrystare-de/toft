@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 from toft.contracts import ExecutionResult, Issue, Status, json_value
 from toft.core.classification import Classification, strictest
+from toft.core.dsl import VariableKind
 from toft.core.errors import HandlerError
 from toft.core.interrupts import committed, finishes, interruptible, unbroken
 from toft.core.rules import RuleNotRun
@@ -138,6 +139,9 @@ class _Run:
         self.levels: list[Classification] = []  # of everything the report may show
 
     def outcome(self) -> Outcome:
+        for name, kind in self.asked.kinds.items():
+            if kind is VariableKind.LIST:
+                self.db.keep_list(name, self.values[name])
         for ready in self.run.steps:
             if not self._step(ready):
                 break

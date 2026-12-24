@@ -1,9 +1,10 @@
 """A caller's own SQL as text: how a platform's parser splits it, and the binds it declares.
 
 `sql_tokens` splits a text into words, quoted names, strings and comments the way `platform`
-(`ORACLE`, `POSTGRES`; SQLite's rules for any other) does, so a word in a string is never
-taken for SQL. The db plugin reads it to refuse what is no query; `bind_names` reads it to say
-which binds a text needs, outside strings, comments and quoted names:
+(`ORACLE`, `POSTGRES`, `DUCKDB`; SQLite's rules for any other) does, so a word in a string is
+never taken for SQL. The db plugin reads it to refuse what is no query, and the pipeline's `sql`
+step to find its variables; `bind_names` reads it to say which binds a text needs on a server's
+platform, outside strings, comments and quoted names:
 
 | Platform | A bind | Not a bind |
 |---|---|---|
@@ -37,6 +38,7 @@ from toft.core.redact import redact
 ORACLE = "oracle"
 POSTGRES = "postgres"
 SQLITE = "sqlite"
+DUCKDB = "duckdb"  # the SQL toft runs itself; no server's
 SQL_UNREADABLE = "SQL_UNREADABLE"
 
 BIND_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
@@ -72,10 +74,10 @@ class _Dialect:
     word: re.Pattern[str]
     names: Mapping[str, str]  # a quoted name's opening character, and its closing one
     bind: re.Pattern[str] | None = None  # a bind that starts with a character of its own
-    nested_comments: bool = False  # PostgreSQL: /* /* */ */ is one comment
+    nested_comments: bool = False  # PostgreSQL, DuckDB: /* /* */ */ is one comment
     q_quotes: bool = False  # Oracle: q'[...]', nq'{...}'
-    e_strings: bool = False  # PostgreSQL: E'it\'s'
-    dollar_quotes: bool = False  # PostgreSQL: $$ ... $$, $tag$ ... $tag$
+    e_strings: bool = False  # PostgreSQL, DuckDB: E'it\'s'
+    dollar_quotes: bool = False  # PostgreSQL, DuckDB: $$ ... $$, $tag$ ... $tag$
 
 
 _DIALECTS = {
@@ -88,6 +90,13 @@ _DIALECTS = {
     POSTGRES: _Dialect(
         re.compile(r"[A-Za-z_][A-Za-z0-9_$]*"),
         {'"': '"'},
+        nested_comments=True,
+        e_strings=True,
+        dollar_quotes=True,
+    ),
+    DUCKDB: _Dialect(  # PostgreSQL's parser once, with quoted names of its own
+        re.compile(r"[^\W\d][\w$]*"),
+        {'"': '"', "`": "`"},
         nested_comments=True,
         e_strings=True,
         dollar_quotes=True,

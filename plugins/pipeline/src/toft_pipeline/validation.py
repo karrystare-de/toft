@@ -41,6 +41,7 @@ from toft_pipeline._common import (
     views,
 )
 from toft_pipeline.ops import BANNED_ARGS, OPS, OVERRIDES, Columns, Op, OpKind, names_given
+from toft_pipeline.values import OF_ONE_TYPE, list_column
 
 if TYPE_CHECKING:
     from toft_pipeline.document import PipelineDocument, Step
@@ -182,6 +183,10 @@ def variable_kinds(vars: Mapping[str, object]) -> dict[str, VariableKind]:
                 "is named after a credential and holds a text",
                 " A variable given only when the pipeline runs is null here; one that is no "
                 "secret needs another name.",
+            )
+        if isinstance(value, tuple) and list_column(value) is None:
+            raise refused(
+                f"the variable `{name}` holds values that are not of one type", OF_ONE_TYPE
             )
         kinds[name] = VariableKind.LIST if isinstance(value, tuple) else VariableKind.SCALAR
     return kinds

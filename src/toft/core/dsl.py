@@ -338,6 +338,15 @@ LOOKUP = "lookup"
 _LOOKUP_HINT = "Write lookup('vat_rate'), with the lookup's name as a text literal."
 
 
+def variable_sql(name: str, kind: VariableKind) -> str:
+    """The SQL that stands for the variable `name`, in an expression and in a person's own SELECT:
+    the parameter `$name`, or for a list the subquery over the file whose path is bound so."""
+    if kind is VariableKind.SCALAR:
+        return f"${name}"
+    alias = ident(_LIST_ALIAS)
+    return f"(SELECT {alias}.{ident(LIST_COLUMN)} FROM read_parquet(${name}) AS {alias})"
+
+
 def lookup_parameter(name: str) -> str:
     """The DuckDB parameter a lookup's value is bound to. No variable has its name: that starts
     with a letter."""
@@ -837,7 +846,7 @@ class _Compiler:
                 f"Match against it with in: x in :{variable}.",
             )
         self.used.setdefault(variable)
-        return f"${variable}"
+        return variable_sql(variable, VariableKind.SCALAR)
 
     def kind(self, variable: str) -> VariableKind:
         if variable not in self.kinds:
@@ -876,8 +885,7 @@ class _Compiler:
                 f"Compare with it instead: {shown} == :{variable}.",
             )
         self.used.setdefault(variable)
-        alias = ident(_LIST_ALIAS)
-        return f"(SELECT {alias}.{ident(LIST_COLUMN)} FROM read_parquet(${variable}) AS {alias})"
+        return variable_sql(variable, VariableKind.LIST)
 
     def call(self, node: ast.Call) -> str:
         if _is_lookup(node):
