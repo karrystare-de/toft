@@ -1,0 +1,220 @@
+"""The links of many artifacts at once, for a module that gathers things by them (the work
+plugin's initiatives): `artifacts.linked` reads them, `artifacts.relink` changes them. Both are
+hidden: a person has `artifacts.related`, `link` and `unlink`.
+
+What `relink` writes is the owner's own link (`written_by`), as they asked the module for it, so
+nothing but another call of theirs takes it away. It makes all of the change or none of it, and
+its report holds what it replaced, which is what a second `relink` takes to put it back: the
+module's own undo is that (`artifacts.undo` takes back what the owner asked artifacts for)."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterator
+from dataclasses import asdict, dataclass, field, replace
+from typing import Any, Literal, get_args
+
+from toft.artifacts import fields
+from toft.artifacts.base import ArtifactsHandler, Report, change
+from toft.artifacts.catalog import OWNER, ArtifactCatalog, LinkRow, LinkType, now
+from toft.artifacts.changes import self_link
+from toft.artifacts.levels import RUN, UNREAD, Levels, as_seen, is_run
+from toft.artifacts.reads import Read, link_ref
+from toft.artifacts.undo import changed_since
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
+from toft.core.params import Params
+from toft.dispatch import Request
+
+LINKED = tuple(kind for kind in get_args(LinkType) if kind != "supersedes")
+ENDS = {"source", "type", "target"}
+
+
+@dataclass(frozen=True, kw_only=True)
+class LinkedParams(Params):
+    ids: list[str] = field(metadata={"help": "The artifacts, each by its whole id."})
+    direction: Literal["out", "in", "both"] = field(
+        default="both", metadata={"help": "The links from them, to them, or both."}
+    )
+    type: LinkType | None = field(default=None, metadata={"help": "Only links of this type."})
+
+
+class Linked(Read):
+    """The links of several artifacts, each with what its other end is (modules only)."""
+
+    name = "artifacts.linked"
+    params_cls = LinkedParams
+    hidden = True
+    recorded = False
+
+    def run(self, levels: Levels, p: LinkedParams, r: Request) -> Report:
+        lines = [
+            line
+            for line in links_at(levels, p.ids, p.direction)
+            if p.type is None or line["type"] == p.type
+        ]
+        ends = ends_of(levels, {line["id"] for line in lines})
+        return {"links": [line | ends[line["id"]] for line in lines]}
+
+
+def links_at(levels: Levels, ids: Collection[str], direction: str) -> Iterator[dict[str, Any]]:
+    """Each link of the artifacts `ids`, as seen from each of them, the first made first."""
+    own: dict[str, str] = {}  # the id in its catalog, and as it was given
+    personal: dict[str, str] = {}
+    for ref in ids:
+        at = levels.where(ref)
+        levels.stop_if_left_out(at)
+        (personal if at.personal else own)[at.key] = ref
+    # the call's own level also keeps its links to personal's
+    seen_here = own | {ref: ref for ref in personal.values()}
+    for cat, keys, targets, mine in (
+        (levels.own, own, seen_here, False),
+        (levels.personal() if personal else None, personal, personal, True),
+    ):
+        if cat is None:
+            continue
+        if direction != "in":
+            for link in cat.links_at(keys):
+                yield said(link, "->", keys[link.source_id], link.target, mine)
+        if direction != "out":
+            for link in cat.links_at((), targets):
+                yield said(link, "<-", targets[link.target], link.source_id, mine)
+
+
+def said(link: LinkRow, arrow: str, of: str, other: str, personal: bool) -> dict[str, Any]:
+    return {
+        "of": of,
+        "direction": arrow,
+        "type": link.type,
+        "id": as_seen(other, personal),
+        "link_id": link_ref(link, personal),
+        "written_by": link.written_by,
+        "created_at": link.created_at,
+    }
+
+
+def ends_of(levels: Levels, refs: Collection[str]) -> dict[str, dict[str, Any]]:
+    """What each end of a link is. A run has its type alone: `runs.named` says the rest."""
+    keys: dict[bool, dict[str, str]] = {False: {}, True: {}}
+    found: dict[str, dict[str, Any]] = {}
+    for ref in refs:
+        found[ref] = {"end_type": "-", "kind": None, "name": "", "stage": None, "status": "missing"}
+        if is_run(ref):
+            found[ref] |= {"end_type": "run", "status": None}
+        elif levels.unread(ref):
+            found[ref]["status"] = UNREAD
+        else:
+            at = levels.where(ref)
+            keys[at.personal][at.key] = ref
+    for personal, wanted in keys.items():
+        cat = (levels.personal() if personal else levels.own) if wanted else None
+        for id_, row in ({} if cat is None else cat.ends(wanted)).items():
+            found[wanted[id_]] = {
+                "end_type": row["type"],
+                "kind": row["kind"],
+                "name": as_seen(row["name"], personal),
+                "stage": row["stage"],
+                "status": row["status"],
+            }
+    return found
+
+
+@dataclass(frozen=True, kw_only=True)
+class RelinkParams(Params):
+    add: list[dict[str, str]] = field(
+        default_factory=list,
+        metadata={"help": "Links to make: the source, the type and the target of each."},
+    )
+    drop: list[str] = field(
+        default_factory=list, metadata={"help": "Links to take away, each by its whole id."}
+    )
+    restore: list[dict[str, str]] = field(
+        default_factory=list,
+        metadata={"help": "Links to make again as they were: `dropped` of an earlier report."},
+    )
+    sort: list[str] = field(
+        default_factory=list, metadata={"help": "Artifacts to take out of the inbox."}
+    )
+    unsort: list[str] = field(
+        default_factory=list, metadata={"help": "Artifacts to put back into it."}
+    )
+
+
+class Relink(ArtifactsHandler):
+    """Make and take away several links in one change, all or none (modules only)."""
+
+    name = "artifacts.relink"
+    params_cls = RelinkParams
+    hidden = True
+    touches = False
+    history_keys = ("links_added", "links_dropped")
+
+    def run(self, levels: Levels, p: RelinkParams, r: Request) -> Report:
+        if r.caller is None:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "NOT_OWNER",
+                "several links at once are for a module's operation to change",
+                "Make one with toft artifacts link SOURCE TYPE TARGET, and take one away with "
+                "toft artifacts unlink LINK_ID.",
+            )
+        cat, moment = self.catalog(levels), now()
+        added: list[LinkRow] = []
+        dropped: list[LinkRow] = []
+        with cat.transaction():
+            for id_ in p.drop:
+                link = cat.link(id_)
+                if link is None:
+                    raise changed_since("a link of it is gone already")
+                cat.drop_link(id_)
+                dropped.append(link)
+            for given in p.add:
+                link = self.wanted(levels, given, moment)
+                same = cat.link_between(link.source_id, link.type, link.target)
+                if same is not None and same.written_by == OWNER:
+                    continue
+                if same is not None:  # its module would drop it one day; the owner's nobody does
+                    cat.drop_link(same.id)
+                    dropped.append(same)
+                    link = replace(same, written_by=OWNER)
+                cat.add_link(link)
+                added.append(link)
+            for given in p.restore:
+                old = LinkRow(**given)
+                same = cat.link_between(old.source_id, old.type, old.target)
+                if same is None and cat.artifact(old.source_id) is not None:
+                    cat.add_link(old)
+            sorted_ = [id_ for id_ in p.sort if self.in_inbox(cat, levels, id_, False)]
+            for id_ in p.unsort:
+                self.in_inbox(cat, levels, id_, True)
+        return {
+            "links_added": len(added),
+            "links_dropped": len(dropped),
+            "added": [asdict(link) for link in added],
+            "dropped": [asdict(link) for link in dropped],
+            "sorted": sorted_,
+        }
+
+    def wanted(self, levels: Levels, given: dict[str, str], moment: str) -> LinkRow:
+        if set(given) != ENDS or given["type"] not in LINKED:
+            raise fields.invalid(
+                "`add` holds no link: each is a source, a type and a target",
+                f"The type is one of {', '.join(LINKED)}.",
+            )
+        source = self.changeable(levels, given["source"]).ref
+        target = given["target"]
+        if not target.startswith(RUN):  # its caller looked the run up
+            target = levels.resolve(target).ref
+        if source == target:
+            raise self_link("an artifact can't link to itself", "Pick another target.")
+        return LinkRow(new_id(), source, given["type"], target, moment, OWNER)
+
+    def in_inbox(self, cat: ArtifactCatalog, levels: Levels, id_: str, wanted: bool) -> bool:
+        """Put the artifact into the inbox or take it out; whether it was the other way."""
+        row = self.changeable(levels, id_).row
+        if row.unsorted == wanted:
+            return False
+        change(cat, row, unsorted=wanted)
+        return True
+
+
+HANDLERS = (Linked, Relink)

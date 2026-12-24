@@ -33,6 +33,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.get": {"id": "{artifact}"},
     "artifacts.graph": {"id": "{artifact}", "depth": 2},
     "artifacts.graph_filters": {},
+    "artifacts.linked": {"ids": ["{artifact}"]},
     "artifacts.mentioned": {
         "texts": {"{document}": ["raw", "Plan#x"]},
         "as_if": {"{artifact}": "x"},

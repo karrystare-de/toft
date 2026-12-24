@@ -1,0 +1,118 @@
+"""`artifacts.linked` and `artifacts.relink`: what a module that groups artifacts (the work
+plugin's initiatives) asks of links, many at once."""
+
+from __future__ import annotations
+
+import pytest
+
+from toft.session import Session
+
+from .conftest import as_, err, ok, reg
+
+RUN = "run:01ARZ3NDEKTSV4RRFFQ69G5FAV"
+
+
+def part(source: str, target: str) -> dict[str, str]:
+    return {"source": source, "type": "part_of", "target": target}
+
+
+def relink(s, **params):
+    return as_(s, "maker", "artifacts.relink", **params)
+
+
+def linked(s, *ids: str, **params) -> list[tuple[str, str, str, str]]:
+    found = ok(s.read("artifacts.linked", ids=list(ids), **params))["links"]
+    return [(one["of"], one["direction"], one["type"], one["id"]) for one in found]
+
+
+def test_the_links_of_several_artifacts_come_in_one_read(s):
+    a, b, c = reg(s, "a"), reg(s, "b"), reg(s, "c")
+    ok(relink(s, add=[part(a, c), part(b, c), {"source": c, "type": "related_to", "target": RUN}]))
+    assert sorted(linked(s, c, a)) == sorted([
+        (c, "<-", "part_of", a), (c, "<-", "part_of", b), (c, "->", "related_to", RUN),
+        (a, "->", "part_of", c),
+    ])  # fmt: skip
+    assert linked(s, c, type="part_of", direction="out") == []
+    (one, *_) = ok(s.read("artifacts.linked", ids=[a]))["links"]
+    assert (one["end_type"], one["name"], one["status"]) == ("report", "c", "active")
+    assert one["link_id"] and one["created_at"] and one["written_by"] == "owner"
+    run = ok(s.read("artifacts.linked", ids=[c], direction="out"))["links"][0]
+    assert (run["end_type"], run["name"], run["status"]) == ("run", "", None)
+
+
+def test_what_is_gone_or_in_the_trash_says_so(s):
+    a, b, c = reg(s, "a"), reg(s, "b"), reg(s, "c")
+    ok(relink(s, add=[part(a, c), {"source": c, "type": "related_to", "target": b}]))
+    ok(as_(s, "maker", "artifacts.set_status", id=a, status="archived", because="gone"))
+    ok(as_(s, "maker", "artifacts.remove", id=b))
+    found = {one["id"]: one["status"] for one in ok(s.read("artifacts.linked", ids=[c]))["links"]}
+    assert found == {a: "trashed", b: "missing"}
+
+
+def test_personal_s_links_are_read_from_a_tenant_as_the_tenant_names_them(home):
+    with Session("personal") as mine:
+        whole, one = reg(mine, "whole"), reg(mine, "one")
+        ok(relink(mine, add=[part(one, whole)]))
+        assert linked(mine, f"personal:{whole}") == [(f"personal:{whole}", "<-", "part_of", one)]
+    ref = f"personal:{whole}"
+    with Session("acme") as s:
+        a = reg(s, "a")
+        ok(relink(s, add=[{"source": a, "type": "related_to", "target": ref}]))
+        assert sorted(linked(s, ref)) == sorted([
+            (ref, "<-", "part_of", f"personal:{one}"), (ref, "<-", "related_to", a),
+        ])  # fmt: skip
+        (found,) = ok(s.read("artifacts.linked", ids=[a]))["links"]
+        assert (found["id"], found["name"]) == (ref, "personal:whole")
+        err(relink(s, add=[part(ref, a)]), "PERSONAL_READ_ONLY")
+
+
+def test_links_and_the_inbox_change_together_and_go_back(s):
+    a, b, c = reg(s, "a", unsorted=True), reg(s, "b"), reg(s, "c")
+    old = ok(s.dispatch("artifacts.link", source=a, type="part_of", target=b))["link_id"]
+    done = ok(relink(s, add=[part(a, c), part(b, c)], drop=[old], sort=[a, b]))
+    assert [one["id"] for one in done["dropped"]] == [old] and done["sorted"] == [a]
+    assert sorted(linked(s, c)) == sorted([(c, "<-", "part_of", a), (c, "<-", "part_of", b)])
+    assert ok(s.dispatch("artifacts.get", id=a))["unsorted"] is False
+    ok(relink(s, drop=[one["id"] for one in done["added"]], restore=done["dropped"], unsort=[a]))
+    assert linked(s, c) == [] and linked(s, a) == [(a, "->", "part_of", b)]
+    (back,) = ok(s.read("artifacts.linked", ids=[a]))["links"]
+    assert (back["link_id"], back["created_at"]) == (old, done["dropped"][0]["created_at"])
+    assert ok(s.dispatch("artifacts.get", id=a))["unsorted"] is True
+
+
+def test_a_link_that_is_there_is_not_made_twice(s):
+    a, c = reg(s, "a"), reg(s, "c")
+    first = ok(relink(s, add=[part(a, c)]))["added"][0]
+    again = ok(relink(s, add=[part(a, c)]))
+    assert again["added"] == [] and len(linked(s, c)) == 1
+    assert ok(s.dispatch("artifacts.unlink", link_id=first["id"]))["link_id"] == first["id"]
+
+
+@pytest.mark.parametrize(
+    ("wrong", "code"),
+    [
+        ({"add": [{"source": "{a}", "type": "part_of", "target": "GONE"}]}, "ARTIFACT_NOT_FOUND"),
+        ({"add": [{"source": "{a}", "type": "supersedes", "target": "{c}"}]}, "INVALID_PARAMS"),
+        ({"add": [{"source": "{a}", "type": "about", "target": "{c}"}]}, "INVALID_PARAMS"),
+        ({"add": [{"source": "{a}", "target": "{c}"}]}, "INVALID_PARAMS"),
+        ({"add": [{"source": "{a}", "type": "part_of", "target": "{a}"}]}, "SELF_LINK"),
+        ({"drop": ["GONE"]}, "CHANGED_SINCE"),
+    ],
+)
+def test_what_can_t_be_done_changes_nothing(s, wrong, code):
+    a, b, c = reg(s, "a", unsorted=True), reg(s, "b"), reg(s, "c")
+    ids = {"a": a, "c": c}
+    wrong = {
+        key: [
+            {k: v.format(**ids) for k, v in one.items()} if isinstance(one, dict) else one
+            for one in each
+        ]
+        for key, each in wrong.items()
+    }
+    given = {"sort": [a], **wrong, "add": [part(b, c), *wrong.get("add", [])]}
+    err(relink(s, **given), code)
+    assert linked(s, c) == [] and ok(s.dispatch("artifacts.get", id=a))["unsorted"] is True
+
+
+def test_only_a_module_relinks(s):
+    err(s.dispatch("artifacts.relink", add=[]), "NOT_OWNER")
