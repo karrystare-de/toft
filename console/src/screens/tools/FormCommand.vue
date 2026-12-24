@@ -10,12 +10,18 @@ import { copyCommand } from '../runs/again'
 import type { Command } from '../runs/shapes'
 import { postForm, type Problem } from '../search/form'
 
-const props = defineProps<{ level: string; operation: string; usage: string; typed: () => Record<string, unknown>; show: (found: Problem[]) => Promise<void> }>()
+const props = defineProps<{
+  level: string; operation: string; usage: string; typed: () => Record<string, unknown>; show: (found: Problem[]) => Promise<void>
+  /** What is wrong with it that the server can't tell: it is said on its field, and nothing is copied. */
+  wrong?: () => Problem[]
+}>()
 const made = shallowRef<{ of: string; command: string } | null>(null)
 const now = computed(() => JSON.stringify(props.typed()))
 const copying = shallowRef(false)
 async function copy(): Promise<void> {
   if (copying.value) return
+  const wrong = props.wrong?.() ?? []
+  if (wrong.length) return props.show(wrong)
   copying.value = true
   const of = now.value
   try {

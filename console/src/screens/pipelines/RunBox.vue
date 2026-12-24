@@ -91,7 +91,7 @@ const asCommand = (typed: Record<string, unknown>) =>
     >
       <template #command="{ typed, show }">
         <p class="muted small">{{ form.fields.length ? 'A field left empty has the document’s own value. ' : '' }}Values are used and never recorded: neither run history nor a log has one.</p>
-        <FormCommand :level="level" operation="pipeline.run" :usage="usage" :typed="() => asCommand(typed())" :show="show" />
+        <FormCommand :level="level" operation="pipeline.run" :usage="usage" :typed="() => asCommand(typed())" :show="show" :wrong="() => (pipeline ? wrongIn(pipeline, typed(), false) : [])" />
       </template>
     </RunForm>
     <template v-else>

@@ -683,9 +683,13 @@ describe('running it', () => {
   it('copies as a command what is typed, without a revision when it is the latest', async () => {
     const page = await show(REGIONS, running({ [`POST ${AT}/commands/pipeline.run/command`]: { problems: [], command: 'toft --tenant acme pipeline run by_region' } }))
     await page.press('Alt+R')
-    await page.fill('low', '3')
+    await page.fill('low', '1.2.3')
     await page.press('Alt+G')
-    expect(page.of('/pipeline.run/command', 'POST').at(-1)?.body).toEqual({ params: { name: 'by_region', vars: ['low=3'] } })
+    expect(page.of('/pipeline.run/command', 'POST')).toEqual([])
+    expect(textOf(page.all('dialog .param.wrong')[0])).toContain('This is a number in the document')
+    await page.fill('low', '3.50')
+    await page.press('Alt+G') // `since` is still to be typed, in the terminal
+    expect(page.of('/pipeline.run/command', 'POST').at(-1)?.body).toEqual({ params: { name: 'by_region', vars: ['low=3.5'] } })
   })
   it('warns of a run that goes on, and offers a dry run to see the rows that broke a rule', async () => {
     const now = { ...runsOf('nightly').runs[1], run_id: 'NOW', status: 'running', finished_at: null, steps: [] }
