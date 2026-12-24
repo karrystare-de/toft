@@ -52,7 +52,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -793,20 +793,27 @@ def tenant_command(
     return done
 
 
-def plan_of(session: Session, operation: str, *, dry_run: bool = False, **params: Any) -> Plan:
+def plan_of(
+    session: Session,
+    operation: str,
+    given: Mapping[str, Any] | None = None,
+    /,
+    *,
+    dry_run: bool = False,
+    **params: Any,
+) -> Plan:
     """The plan main makes of runtime call `operation` with `params` in `session` (an
     `inline_session`), as its executor plans one: its answers, children and deferred writes,
     granted as the call would be. A call of main's that is a job (`Plan.as_job`) gives the plan
-    of that job. `dry_run`: the call is one, and is told so when it has such a param. Nothing
-    runs. A plugin's tests read a plan here, never through the session's Dispatcher."""
+    of that job. `dry_run` is the planner's; `given` is for a param of the call by that name:
+    `plan_of(s, "pipeline.run", {"dry_run": True}, dry_run=True, name="p")`. Nothing runs. A
+    plugin's tests read a plan here, never through the session's Dispatcher."""
     dispatcher = session._own  # toft's own seam: the executor's module plans, and only it
     handler = dispatcher.handler_for(operation)
     planner = dispatcher.planner_for(
         dispatcher._context(EXECUTOR_MODULE), handler.module, run_id="R", dry_run=dry_run
     )
-    if dry_run and any(f.name == "dry_run" for f in fields(handler.params_cls)):
-        params["dry_run"] = True
-    call = handler.params_cls(**params)
+    call = handler.params_cls(**(given or {}), **params)
     plan = planner.plan(handler, call)
     return planner.for_job(tempfile.gettempdir()).plan(handler, call) if plan.as_job else plan
 

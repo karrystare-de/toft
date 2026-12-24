@@ -39,6 +39,7 @@ from toft.runtimes.catalog import RuntimeCatalog
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.select import auto_name
 from toft.session import Session
+from toft.sessions import MODULE as SESSIONS
 from toft.storage import MODULE as STORAGE
 from toft.storage import wheels
 
@@ -270,7 +271,7 @@ PROBE = ModuleSpec("probe", ModuleConfig, (Ran,))
 
 
 def test_show_lists_recent_runs_of_that_runtime_only(tenant, storage, checkout):
-    specs = (fake_storage(storage), RUNS, ARTIFACTS, RUNTIMES, PROBE)
+    specs = (fake_storage(storage), RUNS, ARTIFACTS, RUNTIMES, SESSIONS, PROBE)
     with Session("acme", specs=specs, record=False) as s:
         ok(s.dispatch("runtimes.create", name="dev"))
         assert ok(s.dispatch("runtimes.show", name="dev"))["recent_runs"] == []

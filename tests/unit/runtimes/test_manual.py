@@ -33,6 +33,7 @@ from toft.runtimes import locks
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
+from toft.sessions import MODULE as SESSIONS
 from toft.storage import MODULE as STORAGE
 
 from .conftest import (
@@ -424,7 +425,7 @@ def test_a_changes_own_warnings_are_passed_on(d, storage):
         tuple(WarnedAdd if h is add else h for h in original.handlers),
     )
     with Dispatcher(acme(), {}, NullRunStore()) as other:
-        for s in (spec, RUNTIMES, ARTIFACTS):
+        for s in (spec, RUNTIMES, SESSIONS, ARTIFACTS):
             other.register(s)
         res = other.dispatch("runtimes.install", name="dev", package=["requests"])
     ok(res)
@@ -819,7 +820,7 @@ def test_params_are_typed(d, op, args):
 
 
 def test_show_at_last_is_the_runtime_last_made_or_changed(tenant, storage, checkout):
-    specs = (fake_storage(storage), RUNS, ARTIFACTS, RUNTIMES)
+    specs = (fake_storage(storage), RUNS, ARTIFACTS, RUNTIMES, SESSIONS)
     with Session("acme", specs=specs, record=False) as s:
         ok(s.dispatch("runtimes.create", name="dev"))
         ok(s.dispatch("runtimes.create", name="erp"))
@@ -891,7 +892,7 @@ def test_a_refused_package_spec_leaves_no_trace(tenant, storage, checkout, op, s
     with Dispatcher(
         tenant, {}, RunHistory(tenant, RunsConfig())
     ) as d:  # a store that really records
-        for module in (fake_storage(storage), RUNTIMES, ARTIFACTS, RUNS):
+        for module in (fake_storage(storage), RUNTIMES, ARTIFACTS, RUNS, SESSIONS):
             d.register(module)
         ok(d.dispatch("runtimes.create", name="dev"))
         calls = len(storage.calls)

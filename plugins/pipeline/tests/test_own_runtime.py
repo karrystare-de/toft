@@ -28,8 +28,8 @@ def save(s: Any, *steps: Any, name: str = "p", **more: Any) -> dict[str, Any]:
     return ok(s.dispatch("pipeline.save", document={**chain(*steps, name=name), **more}))
 
 
-def runtime(s: Any, **params: Any) -> tuple[str | None, str | None, bool]:
-    plan = plan_of(s, "pipeline.run", **params)
+def runtime(s: Any, *, dry_run: bool = False, **params: Any) -> tuple[str | None, str | None, bool]:
+    plan = plan_of(s, "pipeline.run", {"dry_run": dry_run}, dry_run=dry_run, **params)
     return plan.runtime, plan.made_for, plan.exact
 
 
