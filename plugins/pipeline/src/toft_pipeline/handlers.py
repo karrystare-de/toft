@@ -408,10 +408,11 @@ def _linked(
     link = produced_by(table, run_id)
     done = context.dispatch("artifacts.link", check=False, **link)
     if job and any(error.code == "ARTIFACT_NOT_FOUND" for error in done.errors):
-        done = context.dispatch("dataset.register", check=False, table=table)
+        done, unnamed = context.dispatch("dataset.register", check=False, table=table), True
         done = context.dispatch("artifacts.link", check=False, **link) if done.ok else done
-    elif unnamed and done.ok and "note" not in done.report:  # else who made the link named it
-        context.dispatch("dataset.register", check=False, table=table)
+    # a cancel and its kernel may tell of one end at once, and one of them makes the link
+    if unnamed and done.ok and "note" not in done.report:
+        context.dispatch("dataset.register", check=False, table=table, written=True)
     if done.ok:
         return ()
     return (_not_linked(table, ", ".join(dict.fromkeys(error.code for error in done.errors))),)

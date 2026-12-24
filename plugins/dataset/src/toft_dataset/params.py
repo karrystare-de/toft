@@ -42,6 +42,14 @@ class TableParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class RegisterParams(TableParams):
+    written: bool = field(
+        default=False,
+        metadata={"help": "Name the table in this run as changed: no run of a write does."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class FactsParams(Params):
     tables: list[str] = field(metadata={"help": "Lake tables, each as alias.table."})
     marks: list[str] = field(

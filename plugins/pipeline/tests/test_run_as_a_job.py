@@ -15,7 +15,8 @@ import pytest
 
 from toft.contracts import Status
 from toft.dispatch.progress import write_progress
-from toft.testing import ctrl_c, plan_of
+from toft.testing import act_before, ctrl_c, plan_of
+from toft_dataset.handlers import RegisterTable
 
 from .conftest import ok, refused
 from .running import DAY, Look, Numbers, chain, ids, lake_files, run, temp_scopes
@@ -214,6 +215,34 @@ def test_the_links_of_a_job_are_not_in_what_it_may_ask_for(jobs, tickets):
     ok(run(jobs, FAR, write("sales.a")))
     asked = [grant.call.operation for grant in tickets[0].deferred]
     assert asked == ["artifacts.ensure"] and linked(jobs, "sales.a")
+
+
+@pytest.mark.parametrize("other", [False, True], ids=["alone", "another links it meanwhile"])
+def test_a_table_of_a_stopped_job_is_named_as_written_by_who_links_it(other, jobs, monkeypatch):
+    """A cancel and the kernel of the job tell of its end at once: one of them makes the link, and
+    names the table in run history, which no write there does."""
+
+    def link_it() -> None:
+        rows = jobs.dispatch("dataset.fetch_all", table="sales.new").value
+        ok(jobs.dispatch("dataset.write", rows, table="sales.new", mode="overwrite"))
+        target = f"run:{past(jobs)[0]['run_id']}"
+        ok(jobs.dispatch("artifacts.link", source="sales.new", type="produced_by", target=target))
+
+    forever = {"op": "far", "args": {"n": 10**9}, "inputs": [], "id": "s9"}
+    ok(jobs.dispatch("pipeline.save", document=chain(FAR, write("sales.new"), forever)))
+    if other:
+        act_before(monkeypatch, RegisterTable, "on_handle", link_it)
+    with ctrl_c(lambda: len(Numbers.given) > 3):
+        ended_by_itself(jobs.dispatch("pipeline.run", name="p"))
+    run_id = past(jobs)[0]["run_id"]
+    assert linked(jobs, "sales.new") == [f"run:{run_id}"]
+    named = [
+        ok(jobs.dispatch("runs.show", run_id=child["run_id"]))["artifacts"]
+        for child in ok(jobs.dispatch("runs.show", run_id=run_id))["children"]
+        if child["operation"].strip() == "dataset.register"
+    ]
+    table = ok(jobs.dispatch("artifacts.get", id="sales.new"))["id"]
+    assert named == ([[]] if other else [[], [table]])  # it is registered, then named
 
 
 def test_a_revision_changed_meanwhile_names_no_table_to_link(jobs, monkeypatch):
