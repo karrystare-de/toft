@@ -83,3 +83,8 @@ setting is there).
 - 2026-12-24, with ticket 100 (Queries): a call that has a level to itself closes the console's
   cursors that wait there (`Cursors.give_way`). Whatever else opens sessions of its own in the
   console needs an answer to that call too (`Console._held`).
+- 2026-12-24, after a fault on main: a backup could hold the first of two saves of a file with the
+  same size within one tick of the disk's clock, and call itself whole, as `Copying` compared size
+  and time only. A file that was not at rest is read again now (`toft.core.paths.seen`). The move
+  from outside across disks and `files.pack` had the same mistake and follow the same rule. A round
+  now also counts a file that went since it was listed as moved.

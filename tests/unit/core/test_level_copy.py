@@ -391,6 +391,36 @@ def test_a_file_saved_again_while_it_is_read_is_never_taken_torn(level, tmp_path
         assert (tmp_path / "copy/a.bin").read_bytes() == second
 
 
+def test_a_file_that_was_at_rest_only_once_it_was_read_is_read_again(level, tmp_path, monkeypatch):
+    """A large one takes longer to read than its time needs to grow old: what counts is how old it
+    was as the reading began."""
+    first, second = (letter * 2 * level_copy.CHUNK for letter in (b"1", b"2"))
+    path, read, real = write(level / "a.bin", first), [], time.time_ns
+
+    def report(size: int) -> None:
+        read.append(size)
+        if len(read) == 1:
+            save_at_once(path, second)
+            monkeypatch.setattr(time, "time_ns", lambda: real() + 3600 * 1_000_000_000)
+
+    copying = Copying(level, tmp_path / "copy", NONE, report)
+    assert copying.round() and copying.round() and not copying.round()
+    assert (tmp_path / "copy/a.bin").read_bytes() == second
+
+
+def test_a_file_that_only_got_a_new_time_has_it_in_the_copy(level, tmp_path):
+    path = write(level / "a.txt")
+    copying = Copying(level, tmp_path / "copy", NONE)
+    copying.round()
+    then = path.stat().st_mtime_ns - 7200 * 1_000_000_000
+    os.utime(path, ns=(then, then))
+    assert copying.round()
+    listing = io.StringIO()
+    copying.write(listing)
+    assert json.loads(listing.getvalue())["modified_ns"] == then
+    assert (tmp_path / "copy/a.txt").stat().st_mtime_ns == then
+
+
 def test_a_file_at_rest_is_read_once_and_one_of_another_day_costs_no_more_than_that(
     level, tmp_path, opened, at_rest
 ):
@@ -641,6 +671,20 @@ def test_a_table_whose_log_was_cleaned_up_is_read_from_its_checkpoint(level, tmp
     copy = files_in(tmp_path / "copy/lake/sales")
     assert held.left_out == []
     assert (f"_delta_log/{12:020}.json" in copy) and {"v11.parquet", "v12.parquet"} <= set(copy)
+
+
+def test_a_table_whose_old_commit_was_cleaned_up_meanwhile_is_not_copied_again(level, tmp_path):
+    """The copy has a version of it whole, and what that is made of may be gone by now."""
+    table = level / "lake/sales"
+    commit(table, 0, add=["v0.parquet"])
+    commit(table, 1, add=["v1.parquet"], gone=["v0.parquet"])
+    copying = Copying(level, tmp_path / "copy", NONE)
+    copying.round()
+    (table / f"_delta_log/{0:020}.json").unlink()
+    assert not copying.round()
+    copying.look()
+    assert copying.files().left_out == []
+    assert made_of(tmp_path / "copy/lake/sales") == {"v1.parquet": b"v1.parquet"}
 
 
 @pytest.mark.parametrize("log", [b"", b"nonsense", b'{"add": 7}', b"[" * 100_000])

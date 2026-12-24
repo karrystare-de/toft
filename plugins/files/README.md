@@ -115,7 +115,7 @@ makes zips only. Tab completes the folder, then the names in it.
   case, more than 10,000 files or more than `max_unpack_bytes` are refused before a file is
   read. A file that shrinks more than 100 times is stored, not compressed.
 - A file that changes while it is packed is `FILE_CHANGED`, and no zip is written. Its size
-  and modified time say so: a program that writes through a memory map may not move that time
+  and modified time say so, and a file saved in the last seconds is read once more: a program that writes through a memory map may not move that time
   until it is done, and pack can't notice it before.
 
 ### Unpacking an archive
