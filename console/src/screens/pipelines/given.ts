@@ -56,9 +56,9 @@ export function varsOf({ variables }: Pipeline, typed: Record<string, unknown>):
 /** What is wrong with it that the page can tell: the server says the rest. */
 export const wrongIn = (pipeline: Pipeline, typed: Record<string, unknown>): Problem[] => named(pipeline).flatMap(({ one }): Problem[] => {
   const [field, value] = [fieldOf(one.name), typed[fieldOf(one.name)]]
-  if (value === undefined) return one.required ? [{ field, message: 'it has no value', hint: 'The document has none for it, so each run gives one' }] : []
+  if (value === undefined) return one.required ? [{ field, message: 'This is required', hint: 'The document has no value for it, so each run gives one' }] : []
   if (isNumber(one) && typeof value === 'string' && !/^(-?\d[\d.eE+-]*|null)$/.test(value.trim())) {
-    return [{ field, message: 'it is a number in the document', hint: 'Type a number, or null for no value' }]
+    return [{ field, message: 'This is a number in the document', hint: 'Type a number, or null for no value' }]
   }
   return []
 })

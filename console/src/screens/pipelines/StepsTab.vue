@@ -52,6 +52,7 @@ const does = (id: string) => {
   const of = props.pipeline.steps.find((step) => step.id === id)
   return (of?.args ?? []).map(({ name, text }) => `${name}: ${text}`).join('; ') || (of?.sql_sha256 ? 'its SQL' : '')
 }
+const found = (id: string) => visible(shown.value.get(id)?.found || (shown.value.get(id)?.state === 'running' ? 'running' : ''))
 const went = (id: string) => props.run?.steps?.find((step) => step.id === id)
 const rows = (id: string) => (went(id)?.error ? 'none' : went(id)?.rows?.toLocaleString('en') ?? '')
 const took = (id: string) => { const of = went(id)?.seconds; return of == null ? '' : seconds(of) }
@@ -84,10 +85,10 @@ const took = (id: string) => { const of = went(id)?.seconds; return of == null ?
               <thead><tr><th scope="col">Step</th><th scope="col" class="amount">Rows</th><th scope="col" class="amount">Took</th><th scope="col">Findings</th></tr></thead>
               <tbody>
                 <tr v-for="each in pipeline.steps" :key="each.id">
-                  <td><KeyButton alike look="head" class="mono" @press="emit('pick', each.id)">{{ visible(each.id) }}</KeyButton> <span class="muted small">{{ visible(each.op) }}</span></td>
+                  <td><KeyButton alike look="head" class="mono" @press="emit('pick', each.id)">{{ visible(each.id) }}</KeyButton> <span class="muted small">{{ visible(each.op) }}</span><div class="small narrow" :class="`says-${shown.get(each.id)?.state}`">{{ found(each.id) }}</div></td>
                   <td class="amount">{{ rows(each.id) }}</td>
                   <td class="amount">{{ took(each.id) }}</td>
-                  <td class="small" :class="`says-${shown.get(each.id)?.state}`">{{ visible(shown.get(each.id)?.found || (shown.get(each.id)?.state === 'running' ? 'running' : '')) }}</td>
+                  <td class="small" :class="`says-${shown.get(each.id)?.state}`">{{ found(each.id) }}</td>
                 </tr>
               </tbody>
             </table>

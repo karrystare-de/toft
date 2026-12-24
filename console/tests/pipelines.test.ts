@@ -21,7 +21,7 @@ const show = (page: Pipeline, more: Answers = {}, query = '') => open(addressOf(
 /** What an element says, but for the key that each button shows with the focus; TIME for the moment of every run. */
 const textOf = (element: Element | undefined | null) => {
   const copy = element?.cloneNode(true) as Element | undefined
-  for (const key of copy?.querySelectorAll('.focused, .keys') ?? []) key.remove()
+  for (const key of copy?.querySelectorAll('.focused, .keys, .narrow') ?? []) key.remove()
   for (const cell of copy?.querySelectorAll('td, th, dt, dd, div, p, li, .pill, code, h2, h3, button, .strong') ?? []) cell.append(' ')
   return (copy?.textContent ?? '').replace(/\d\d:00:00/g, 'TIME').replace(/\s+/g, ' ').trim()
 }
@@ -38,7 +38,12 @@ const toldOf = (page: ShownPage) => textOf(page.all('.run-told')[0])
 const cardOf = (page: ShownPage) => textOf(page.all('.step-card')[0])
 const lastOf = (page: ShownPage, path: string) => page.of(path).at(-1)?.query
 const idOf = (name: string, at = 0) => runsOf(name).runs[at]?.run_id ?? ''
-const starts = (page: ShownPage) => page.of('/commands/pipeline.run/start', 'POST').map(({ body }) => (body as { params: object }).params)
+/** What was started, each in the only shapes that the server takes: a text, some texts, or yes. */
+const starts = (page: ShownPage) => page.of('/commands/pipeline.run/start', 'POST').map(({ body }) => {
+  const { params } = body as { params: Record<string, unknown> }
+  for (const one of Object.values(params).flat()) expect(one === true || typeof one === 'string', JSON.stringify(params)).toBe(true)
+  return params
+})
 const archived = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
 
 // -- the list ------------------------------------------------------------------------------------
@@ -309,6 +314,9 @@ describe('the runs and the revisions', () => {
     expect(lastOf(page, 'nightly/runs')).toEqual({ limit: '70' })
     close()
     expect((await show(NEW, {}, '?tab=runs')).text).toContain('It has never run in acme')
+    close()
+    const theirs = await show(YEAR, { [pathOf('personal:year', 'runs')]: { runs: [], more: false } })
+    expect(toldOf(theirs)).toContain('It has never run in Personal.')
   })
   it('says what changed between two revisions, step by step, and draws either', async () => {
     const page = await show(REGIONS, {}, '?tab=revisions')
@@ -355,10 +363,10 @@ describe('running it', () => {
     expect(fieldsOf(page)).toEqual(['low', 'since'])
     await page.press('Ctrl+Enter')
     expect(starts(page)).toEqual([]) // `since` has no value in the document
-    expect(page.text).toContain('it has no value')
+    expect(page.text).toContain('This is required. The document has no value for it')
     await page.fill('since', '2026-12-01')
     await page.press('Ctrl+Enter')
-    expect(starts(page)).toEqual([{ name: 'by_region', id: REGIONS.id, rev: 2, vars: ['since=2026-12-01'] }])
+    expect(starts(page)).toEqual([{ name: 'by_region', id: REGIONS.id, rev: '2', vars: ['since=2026-12-01'] }])
     expect(page.all('dialog')).toEqual([])
     expect(notice.value?.text).toContain('Started a run of by_region.')
     expect(location.search).toBe('?run=NEW')
@@ -376,7 +384,7 @@ describe('running it', () => {
     await page.fill('region', '12')
     await page.fill('note', "''")
     await page.press('Ctrl+Enter')
-    expect(page.text).toContain('it is a number in the document')
+    expect(page.text).toContain('This is a number in the document')
     await page.fill('low', '-1.5')
     await page.press('Ctrl+Enter')
     expect(starts(page)).toEqual([expect.objectContaining({ vars: ['low=-1.5', 'since=null', 'region="12"', 'note=""'] })])
@@ -392,6 +400,18 @@ describe('running it', () => {
     expect(page.all<HTMLInputElement>('dialog input').map(({ value }) => value)).toEqual(['', 'zq-marker', ''])
     await page.press('Ctrl+Enter')
     expect(starts(page)).toHaveLength(1)
+    await page.press('Alt+I')
+    await page.fill('rows', '50')
+    await page.press('Escape')
+    await page.press('Alt+R') // which has no `rows`
+    await page.press('Alt+E')
+    expect(page.the('dialog', '').textContent).not.toContain('Filled in as you left it')
+    await page.press('Escape')
+    await page.press('Alt+R')
+    expect(page.the('dialog', '').textContent).not.toContain('Filled in as you left it')
+    await page.press('Escape')
+    await page.press('Alt+I')
+    expect(page.all<HTMLInputElement>('dialog input').map(({ value }) => value)).toEqual(['', '', '50'])
     expect(seen()).not.toContain('zq-marker')
     expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain('zq-marker')
   })
@@ -401,13 +421,14 @@ describe('running it', () => {
     expect(fieldsOf(page)).toEqual(['rows'])
     await page.fill('rows', '500')
     await page.press('Ctrl+Enter')
-    expect(starts(page)).toEqual([{ name: 'nightly', id: NIGHTLY.id, rev: 1, dry_run: true, rows: '500' }])
+    expect(starts(page)).toEqual([{ name: 'nightly', id: NIGHTLY.id, rev: '1', dry_run: true, rows: '500' }])
     expect(toldOf(page)).toContain('running')
     expect(page.of('/started/S1/left', 'POST')).toEqual([])
     page.answers[ANSWER] = said.dry.failed
     await later(800)
     expect(page.of('/started/S1/left', 'POST')).toHaveLength(1)
     expect(toldOf(page)).toContain('Step sane failed. Dry run of')
+    expect(page.text.split('CHECK_WARNING')).toHaveLength(2) // once, where the reader is
     expect(stepsOf(page)).toEqual(['done: orders, lake, 3 rows, 1.5 s', 'done: copy, write, 3 rows, 1.5 s', 'failed: sane, check, failed, 1.5 s', 'done: done, write, 3 rows, 1.5 s'])
     expect(cardOf(page)).toContain('Rows that break rule 1')
     expect(cellsOf(page, 'Rows that break rule 1')).toEqual([['2', 'null', 's']])
@@ -425,6 +446,13 @@ describe('running it', () => {
     window.history.back()
     await later(100)
     expect(cardOf(page)).toContain('The first 3 rows after it')
+  })
+  it('says so when the console tells no more of a dry run', async () => {
+    const page = await show(NIGHTLY, running({ [ANSWER]: refused(500, 'LOST', 'no answer', '') }))
+    await page.press('Alt+I')
+    await page.press('Ctrl+Enter')
+    expect(page.the('.page .error', 'LOST')).toBeTruthy()
+    expect(stepsOf(page)).toHaveLength(4)
   })
   it('of a call the console has forgotten shows what the lists have', async () => {
     const page = await show(NIGHTLY, running({ [ANSWER]: refused(404, 'STARTED_NOT_FOUND', said.forgotten.error.message, '') }))
@@ -449,7 +477,7 @@ describe('running it', () => {
     await page.press('Alt+R')
     expect(page.the('dialog', '').textContent).toContain('Rev 1, not the latest (rev 2). Writes sales.big.')
     await page.press('Ctrl+Enter')
-    expect(starts(page)).toEqual([expect.objectContaining({ rev: 1 })])
+    expect(starts(page)).toEqual([expect.objectContaining({ rev: '1' })])
     close()
     const other = await show(REGIONS, running(), `?run=${idOf('by_region', 2)}`)
     await other.press('Alt+R')
@@ -464,9 +492,17 @@ describe('running it', () => {
     expect(page.of('/pipeline.run/command', 'POST').at(-1)?.body).toEqual({ params: { name: 'by_region', vars: ['low=3'] } })
   })
   it('warns of a run that goes on, and offers a dry run to see the rows that broke a rule', async () => {
-    const page = await show(NIGHTLY, { [pathOf('nightly', 'runs')]: { runs: [{ ...runsOf('nightly').runs[1], run_id: 'NOW', status: 'running', finished_at: null, steps: [] }, ...runsOf('nightly').runs], more: false } })
+    const now = { ...runsOf('nightly').runs[1], run_id: 'NOW', status: 'running', finished_at: null, steps: [] }
+    const page = await show({ ...NIGHTLY, variables: REGIONS.variables }, {
+      [pathOf('nightly', 'runs')]: { runs: [now, ...runsOf('nightly').runs], more: false }, [`${AT}/runs/NOW/log`]: { log: 'one\n', start: 5, end: 9, size: 9, live: true },
+    })
     await page.press('Alt+R')
     expect(page.the('dialog', '').textContent).toContain('A run of it goes on now.')
+    await page.fill('low', '7')
+    await page.press('Escape')
+    await page.press('Alt+R')
+    await page.press('Alt+E') // the form's, not the log's behind it
+    expect(page.all<HTMLInputElement>('dialog input')[0]?.value).toBe('')
     close()
     const failed = await show(NIGHTLY)
     expect(toldOf(failed)).toContain('Run history keeps no rows')

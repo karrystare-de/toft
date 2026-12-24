@@ -8,7 +8,7 @@ import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { useLeft } from '../search/left'
+import { type Left, useLeft } from '../search/left'
 import RunForm from '../search/RunForm.vue'
 import FormCommand from '../tools/FormCommand.vue'
 import { formOf, varsOf, wrongIn } from './given'
@@ -43,13 +43,17 @@ const lead = computed(() => {
     : writes.value.length ? `Writes ${writes.value.join(' and ')}.` : 'It has no step that writes a table.'
   return `Rev ${props.rev}${latest.value ? '' : `, not the latest (rev ${props.pipeline.latest})`}. ${what}`
 })
-const kept = useLeft(props.level, ['pipelines', props.pipeline.name])
+// what is typed for a dry run is there for the run after it; the form tells of its own fields alone
+const all = useLeft(props.level, ['pipelines', props.pipeline.name])
+const names = computed(() => form.value?.fields.map(({ name }) => name) ?? [])
+const ofForm = (own: boolean) => Object.fromEntries(Object.entries(all.now()).filter(([name]) => names.value.includes(name) === own))
+const kept: Left = { now: () => ofForm(true), keep: (values) => all.keep({ ...all.now(), ...values }), drop: () => all.keep(ofForm(false)) }
 const dryRun = () => (props.dry ? { dry_run: true } : {})
 /** What runs is what the form says: the revision, and by its id the pipeline, whatever is saved or renamed meanwhile. */
 const sends = (typed: Record<string, unknown>) =>
-  ({ name: props.pipeline.name, id: props.pipeline.id, rev: props.rev, ...(pipeline.value ? varsOf(pipeline.value, typed) : {}), ...dryRun() })
+  ({ name: props.pipeline.name, id: props.pipeline.id, rev: String(props.rev), ...(pipeline.value ? varsOf(pipeline.value, typed) : {}), ...dryRun() })
 const asCommand = (typed: Record<string, unknown>) =>
-  ({ name: props.pipeline.name, ...(latest.value ? {} : { rev: props.rev }), ...(pipeline.value ? varsOf(pipeline.value, typed) : {}), ...dryRun() })
+  ({ name: props.pipeline.name, ...(latest.value ? {} : { rev: String(props.rev) }), ...(pipeline.value ? varsOf(pipeline.value, typed) : {}), ...dryRun() })
 </script>
 
 <template>
@@ -57,7 +61,7 @@ const asCommand = (typed: Record<string, unknown>) =>
     <p class="muted">{{ visible(lead) }}</p>
     <p v-if="going && !dry" class="small" role="alert"><b>A run of it goes on now.</b> This one would write beside it.</p>
     <RunForm
-      v-if="pipeline && form" :key="pipeline.rev" :level="level" :form="form" :at="['commands', 'pipeline.run', 'start']" :keeps="kept" :shown="form.fields.map(({ name }) => name)" :sends="sends"
+      v-if="pipeline && form" :key="pipeline.rev" :level="level" :form="form" :at="['commands', 'pipeline.run', 'start']" :keeps="kept" :shown="names" :sends="sends"
       :checks="(typed) => (pipeline ? wrongIn(pipeline, typed) : [])" :act="dry ? 'Start the dry run' : 'Run'" in-box @started="emit('started', $event, rev)" @cancel="emit('cancel')"
     >
       <template #command="{ typed, show }">

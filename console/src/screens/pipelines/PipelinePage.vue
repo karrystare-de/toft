@@ -33,6 +33,7 @@ const personal = computed(() => props.level !== 'personal' && props.name.startsW
 const bare = computed(() => props.name.replace(/^personal:/, ''))
 /** The level whose run history has its runs. */
 const runsIn = computed(() => (personal.value ? 'personal' : props.level))
+const ranIn = computed(() => visible(labelOf(runsIn.value)))
 const at = (...path: string[]) => inLevel(props.level, 'pipelines', 'pipeline', props.name, ...path)
 const here = computed(() => pageIn(props.level, 'pipelines', props.name))
 
@@ -63,7 +64,7 @@ const { failure: noRuns, now: askRuns } = usePoll<Runs>({
   every: () => (runs.value.some(isRunning) ? 1000 : 10_000),
   key: () => limit.value,
 })
-const { mine, begin } = useMine(() => props.level, () => void askRuns())
+const { mine, begin, failure: untold } = useMine(() => props.level, () => void askRuns())
 const mineRun = computed(() => {
   const of = mine.value
   return of && runOf(of, of.answer?.run_id ? listed.value?.runs.find(({ run_id: id }) => id === of.answer?.run_id) : undefined)
@@ -127,7 +128,7 @@ const errors = computed(() => answer.value?.errors ?? (run.value?.error ? [run.v
 /** Why the step failed: the run index keeps only the code of it at the step, and the rest at the run. */
 const failedWith = computed(() => errors.value[0] ?? null)
 const warnings = computed(() => answer.value?.warnings ?? inHistory.value?.result?.warnings ?? (run.value ? warningsOf(run.value) : []))
-const told = computed(() => toldOf(run.value, { steps: page.value?.steps ?? [], rev: filters.value.rev ? page.value?.rev ?? 0 : 0, level: levelName.value }, {
+const told = computed(() => toldOf(run.value, { steps: page.value?.steps ?? [], rev: filters.value.rev ? page.value?.rev ?? 0 : 0, level: ranIn.value }, {
   errors: errors.value, warnings: warnings.value, failed: failedIn.value, rows: !!answer.value?.verdicts.some(({ passed, sample }) => !passed && sample.rows.length),
 }))
 const step = computed(() => {
@@ -190,7 +191,7 @@ async function copyLines(): Promise<void> {
     </div>
     <template v-if="page && !gone">
       <div v-if="personal" class="personal-note">
-        <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> It runs and is changed at the Personal level. To have one of your own here, save it under a name of this level, in a notebook.</span>
+        <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> It runs and is changed at the Personal level. To have one of your own here, save it under a name of this level, in a notebook: its steps then read and write the tables that {{ levelName }} has by those names.</span>
         <RouterLink class="button" :to="pageIn('personal', 'pipelines', bare)">Open in Personal</RouterLink>
         <KeyButton keys="Alt+C" @press="copyLines">Copy the lines that do</KeyButton>
         <KeyButton keys="Alt+U" unavailable="Not built yet: take a copy of it into this level">Use here</KeyButton>
@@ -219,6 +220,7 @@ async function copyLines(): Promise<void> {
         <p v-if="filters.rev || page.rev !== page.latest" class="small">
           This is rev {{ filters.rev || page.rev }}; rev {{ page.latest }} is the latest{{ filters.rev ? '' : ', and what Run runs' }}. <RouterLink :to="withQuery(here, { rev: page.latest })">Draw rev {{ page.latest }}</RouterLink>
         </p>
+        <ErrorBox v-if="untold && isMine" :issue="untold" />
         <EmptyState v-if="noSuchRun" title="This run is not among those of the pipeline">
           <span>It is of another pipeline, or from before its last {{ number(MOST) }} runs.</span>
           <span class="row"><RouterLink class="button" :to="here">Show the last run</RouterLink><RouterLink class="button" :to="pageIn(runsIn, 'runs', filters.run)">Open the run</RouterLink></span>
@@ -229,7 +231,7 @@ async function copyLines(): Promise<void> {
         />
         <p v-else-if="!failure" class="muted" role="status">{{ settled && wanted ? `Asking for rev ${visible(wanted)}…` : 'Asking for its runs…' }}</p>
       </template>
-      <RunsTab v-else-if="tab === 'runs'" :level="level" :level-name="levelName" :runs-in="runsIn" :runs="runs" :more="!!listed?.more && limit < MOST" @show="showRun" @older="limit = Math.min(MOST, limit + MORE)" />
+      <RunsTab v-else-if="tab === 'runs'" :level-name="ranIn" :runs-in="runsIn" :runs="runs" :more="!!listed?.more && limit < MOST" @show="showRun" @older="limit = Math.min(MOST, limit + MORE)" />
       <RevisionsTab v-else v-model:from="from" v-model:to="to" :level="level" :name="name" :pipeline="page" @compare="(a, b) => pick({ from: a, to: b })" />
       <RunBox v-if="form" :level="level" :pipeline="page" :rev="target" :dry="form === 'dry'" :going="runs.some((each) => isRunning(each) && !each.dry_run)" @started="started" @cancel="form = null" />
     </template>

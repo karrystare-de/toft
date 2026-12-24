@@ -9,12 +9,12 @@ afterEach(() => { app?.unmount(); vi.useRealTimers() })
 function place(load: () => Promise<Component>): () => string | null {
   vi.useFakeTimers()
   const box = document.createElement('div')
-  app = createApp(lazily(load), { name: 'nightly' })
+  app = createApp(lazily(load), { of: 'nightly' })
   app.mount(box)
   return () => box.textContent
 }
-const Page: FunctionalComponent<{ name: string }> = ({ name }) => h('p', `the page of ${name}`)
-Page.props = ['name']
+const Page: FunctionalComponent<{ of: string }> = ({ of }) => h('p', `the page of ${of}`)
+Page.props = ['of']
 
 it('says that it is on its way only when that takes a moment, and then is the page, with its props', async () => {
   let done: (page: Component) => void = () => undefined

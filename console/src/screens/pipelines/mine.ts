@@ -10,13 +10,13 @@ import type { Answer, Run } from './shapes'
 
 export interface Mine { started: string; dry: boolean; rev: number; at: string; answer: Answer | null }
 
-/** `went`: told when more is known of it: which run it is, or that it ended. */
+/** The run, how to begin one, and why the console tells no more of it. `went`: told when more is known of it: which run it is, or that it ended. */
 export function useMine(level: () => string, went: () => void) {
   const mine = shallowRef<Mine | null>(null)
   useKept('the run this page started', mine, true)
   const callOf = ({ started }: Mine) => inLevel(level(), 'started', started)
 
-  usePoll<{ of: Mine; answer: Answer } | null>({
+  const { failure } = usePoll<{ of: Mine; answer: Answer } | null>({
     ask: async (signal) => {
       const of = mine.value
       if (!of || of.answer?.ended) return null
@@ -42,13 +42,14 @@ export function useMine(level: () => string, went: () => void) {
     every: () => (mine.value && !mine.value.answer?.ended ? 700 : null),
     soon: () => true,
     key: () => mine.value?.started,
+    own: 'all', // the run's warnings stand with how it went
   })
   function begin(started: string, dry: boolean, rev: number): void {
     const now: Mine = { started, dry, rev, at: new Date().toISOString(), answer: null }
     mine.value = now
     awaited.add(callOf(now))
   }
-  return { mine, begin }
+  return { mine, begin, failure }
 }
 /** That run as the list of runs would have it: until it is there, or has its steps, which the list
  * never has of a dry one. */

@@ -12,10 +12,9 @@ import type { Run } from './shapes'
 import { isRunning, resultOf, tookOf } from './words'
 
 defineProps<{
-  level: string
-  levelName: string
-  /** The level whose history has the runs: Personal, of a pipeline of Personal's. */
+  /** The level whose history has the runs: Personal, of a pipeline of Personal's; and its name. */
   runsIn: string
+  levelName: string
   runs: readonly Run[]
   more: boolean
 }>()

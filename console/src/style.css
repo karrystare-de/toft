@@ -743,16 +743,24 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .button.step.is-skipped { border-style: dashed; border-left-style: solid; border-left-color: #c9c9c2; background: var(--soft); }
 .button.step[aria-current=true] { box-shadow: 0 0 0 2px var(--accent); }
 .step-card h3 { margin: 4px 0 0; font-size: 12.5px; }
-.every-step { min-width: 320px; table-layout: fixed; }
+.step-card { container-type: inline-size; }
+.every-step { table-layout: fixed; }
 .every-step th:nth-child(1) { width: 38%; }
 .every-step th:nth-child(2) { width: 17%; }
 .every-step th:nth-child(3) { width: 17%; }
+.narrow { display: none; }
+@container (max-width: 400px) { /* what was found stands under the step's name */
+  .every-step :is(th, td):nth-child(4) { display: none; }
+  .every-step th:nth-child(1) { width: 56%; }
+  .every-step th:is(:nth-child(2), :nth-child(3)) { width: 22%; }
+  .narrow { display: block; }
+}
 .what-steps { table-layout: fixed; }
 .what-steps th:nth-child(1) { width: 38%; }
 .every-step .button, .what-steps .button { white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .step-card dl { grid-template-columns: minmax(56px, max-content) minmax(0, 1fr); }
 .step-columns { display: flex; flex-wrap: wrap; gap: 4px 14px; max-height: 180px; margin: 0; padding: 0; overflow: auto; list-style: none; overflow-wrap: anywhere; }
-.pipeline-runs { min-width: 760px; table-layout: fixed; }
+.pipeline-runs { min-width: 700px; table-layout: fixed; }
 .pipeline-runs td { vertical-align: top; }
 .pipeline-runs th:nth-child(1) { width: 11%; }
 .pipeline-runs th:nth-child(2) { width: 19%; }
@@ -814,7 +822,6 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 
 @media (max-width: 1000px) {
   #app { flex-direction: column; }
-  .steps-side { grid-template-columns: minmax(0, 1fr); }
   nav { width: auto; border-right: 0; border-bottom: 1px solid #deded8; }
 }
 @container (max-width: 760px) {
@@ -822,6 +829,7 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
   aside, aside:is(.commands, .of-operation) { width: auto; }
   aside:not(.commands, .of-operation) { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); max-height: 270px; overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
   .param, .tool-groups > section { grid-template-columns: minmax(0, 1fr); }
+  .steps-side { grid-template-columns: minmax(0, 1fr); }
   .document { flex-direction: column; }
   aside.document-panel { width: auto; display: flex; max-height: none; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
 }
