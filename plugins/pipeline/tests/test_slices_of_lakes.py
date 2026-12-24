@@ -8,6 +8,8 @@ from typing import Any
 import pyarrow.parquet as pq
 import pytest
 
+from toft.testing import plan_of
+
 from .conftest import ok, refused
 from .running import Look, chain, lake_files, orders, run
 from .test_personal_names import personal  # noqa: F401
@@ -59,6 +61,32 @@ def test_a_slice_of_a_lake_table_is_planned_as_a_lake_read(lakes):
         ("_cut.lake.parquet", ["id", "amount", "day", "note"]),
         ("cut.parquet", ["v"]),
     ]
+
+
+def test_the_plan_names_the_lake_read_of_a_slice_with_all_its_params(s):
+    """And the level of what reads it, so that the write it feeds is the one that is planned."""
+    ok(s.dispatch("storage.create", scope="work/sales", kind="lake", classification="internal"))
+    ok(s.dispatch("dataset.write", orders(6), table="sales.orders"))
+    steps = (
+        cut(from_="sales.orders@0", columns=["id"]),
+        step("sql", {"query": "select id from input where id in :ids"}, "far"),
+        {"id": "far", "op": "lake", "args": {"table": "sales.orders"}, "inputs": []},
+        {"id": "w", "op": "write", "args": {"table": "sales.x"}, "inputs": ["made"]},
+    )
+    ok(s.dispatch("pipeline.save", document=chain(*steps)))
+    reads, writes = (
+        [dict(c.params) for c in plan_of(s, "pipeline.run", name="p").children if c.operation == op]
+        for op in ("dataset.fetch_all", "dataset.write")
+    )
+    slices = {"table": "sales.orders@0", "to_parquet": "_cut.lake.parquet", "max_rows": None}
+    assert [read["to_parquet"] for read in reads] == ["_cut.lake.parquet", "far.parquet"]
+    assert slices.items() <= reads[0].items()
+    assert [(write["parquet"], write["classification"]) for write in writes] == [
+        ("made.parquet", "internal")
+    ]
+    explained = s.dispatch("runtimes.explain", operation="pipeline.run", params={"name": "p"})
+    assert ok(explained)["children"] == ["dataset.fetch_all", "dataset.write"]
+    ok(s.dispatch("pipeline.run", name="p"))
 
 
 def test_a_table_and_one_value_are_cut_from_a_lake_too(lakes):

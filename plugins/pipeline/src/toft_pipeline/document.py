@@ -22,7 +22,7 @@ import hashlib
 import heapq
 import json
 import math
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from functools import cached_property
@@ -111,12 +111,13 @@ class Step(_AsJson):
         return variables_read(self)
 
     @cached_property
-    def _words(self) -> frozenset[str]:
+    def _words(self) -> tuple[str, ...]:
         return words_of(self)
 
-    def tables(self, names: Collection[str]) -> tuple[str, ...]:
-        """Those of the temporary tables `names` that its own SQL reads."""
-        return tuple(name for name in names if name.upper() in self._words) if names else ()
+    def tables(self, names: Mapping[str, str]) -> tuple[str, ...]:
+        """The temporary tables its own SQL reads, of `names`: each one's name, by that in upper
+        case."""
+        return tuple(names[word] for word in self._words if word in names) if names else ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -240,20 +241,18 @@ class PipelineDocument(_AsJson):
         """For each step the index of each one it needs, and what it reads of that one: `:ids`, or
         the name of a table; "" for its rows, as its `inputs` say so. Every id and input is a
         step's by then."""
-        places = self._places()
-        makers = {
-            step.made.name: place for place, step in enumerate(self.steps) if step.made is not None
-        }
-        tables = {
-            step.made.name: places[str(step.id)]
-            for step in self.steps
-            if step.made is not None and step.made.kind is None
-        }
+        places = self.places()
+        variables: dict[str, int] = {}
+        tables: dict[str, int] = {}
+        for place, step in enumerate(self.steps):
+            if step.made is not None:
+                (tables if step.made.kind is None else variables)[step.made.name] = place
+        by_word = {name.upper(): name for name in tables}
         needs: list[dict[int, str]] = []
         for step in self.steps:
             needed = {
-                **{makers[name]: f"`:{name}`" for name in step.variables if name in makers},
-                **{tables[name]: f"`{name}`" for name in step.tables(tables)},
+                **{variables[name]: f"`:{name}`" for name in step.variables if name in variables},
+                **{tables[name]: f"`{name}`" for name in step.tables(by_word)},
             }
             for n, name in enumerate(step.inputs, 1):
                 if name in places:
@@ -284,7 +283,7 @@ class PipelineDocument(_AsJson):
             f"step `{step.id}`",
         )
 
-    def _places(self) -> dict[str, int]:
+    def places(self) -> dict[str, int]:
         """Each step's id and its index, once every id is one, and no other step's."""
         places: dict[str, int] = {}
         for place, step in enumerate(self.steps):

@@ -122,14 +122,14 @@ def validate(document: PipelineDocument) -> None:
 def validate_steps(document: PipelineDocument) -> dict[str, Columns]:
     """`validate_step` for each step, in the order they run: the columns of each one's output, by
     its id, and of a temporary table by its name."""
-    columns: dict[str, Columns] = {}
-    ordered = document.order()
-    for step in ordered:
+    document.places()  # each id is one, so what is wrong may name its step
+    for step in document.steps:
         op = OPS.get(step.op)
         if step.made is None and op is not None and op.makes is not None:
             # its args are wrong: that is told first, and not that what it makes is not there
             validate_step(step, Names(), [None] * len(step.inputs))
-    for step in ordered:
+    columns: dict[str, Columns] = {}
+    for step in document.order():
         made = validate_step(step, document.names, [columns[i] for i in step.inputs])
         is_table = step.made is not None and step.made.kind is None
         columns[step.made.name if is_table else step.id] = made

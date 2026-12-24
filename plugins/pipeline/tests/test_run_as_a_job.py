@@ -275,6 +275,23 @@ def test_a_variable_reaches_its_expressions_as_what_it_is(value, expr, jobs):
     assert [row["id"] for row in Look.seen[-1].rows] == [1]
 
 
+def test_a_job_cuts_slices_of_its_source_and_of_a_lake_table(jobs, tickets):
+    steps = (
+        FAR,
+        {"op": "slice", "args": {"name": "ids", "columns": ["id"], "where": "id < 9"}},
+        {"op": "slice", "args": {"name": "big", "from_": "sales.orders"}, "inputs": []},
+        {"op": "slice", "args": {"name": "top", "columns": ["id"], "length": 1, "offset": 3,
+                                 "scalar": True}, "inputs": ["big"]},
+        {"op": "var", "args": {"name": "skip", "value": [5]}, "inputs": []},
+        {"op": "sql", "args": {"query": "select i.* from input i join big using (id) where id in "
+                                        ":ids and id not in :skip and id >= :top"},
+         "inputs": ["s1"]},
+        write("sales.a"),
+    )  # fmt: skip
+    ok(run(jobs, *steps))
+    assert sorted(ids(jobs, "sales.a")) == [3, 4] and len(tickets) == 1
+
+
 def test_no_value_of_a_variable_is_kept_anywhere(jobs):
     marker = "vk-Marker-Value-88"
     ok(run(jobs, FAR, ("filter", {"expr": "note != :v"}), write("sales.a"), vars={"v": marker}))

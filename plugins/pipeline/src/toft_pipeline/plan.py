@@ -421,7 +421,7 @@ def ready(run: Asked, ask: Ask) -> Ready:
 
 def _runnable(step: Step, names: Names) -> Runnable:
     op = OPS[step.op]
-    made = Runnable(step, op, read_args(op, step.args), tables=step.tables(names.tables))
+    made = Runnable(step, op, read_args(op, step.args), tables=step.tables(names.by_word))
     if not op.can_run:
         raise HandlerError(
             ErrorCategory.UNSUPPORTED,

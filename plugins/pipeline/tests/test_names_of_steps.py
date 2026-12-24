@@ -3,13 +3,13 @@ its own, the order the steps then run in, and what no source may read."""
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import pytest
 
 from toft_pipeline.document import PipelineDocument
 
-from .conftest import fake_ops  # noqa: F401
 from .running import chain
 from .stepping import refusal
 
@@ -248,3 +248,35 @@ def test_text_that_names_no_variable_is_sent_as_it_is():
     made = document({"id": "far", "op": "api", "args": args, "inputs": []}, x=1)
     made.validate()
     assert made.steps[0].to_dict()["args"]["params"] == params
+
+
+# -- a slice that is wrong itself ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "reader",
+    [
+        step("last", "union", {}, "orders", "big"),
+        step("last", "filter", {"expr": "id in :big"}, "orders"),
+        step("last", "sql", {"query": "select * from big"}, "orders"),
+    ],
+)
+def test_a_slice_with_a_wrong_arg_is_told_of_before_what_reads_it(reader):
+    """What it makes is not known then, so the step after it would seem to name nothing."""
+    wrong = {**BIG, "args": {"name": "big", "colums": ["id"]}, "inputs": ["orders"]}
+    message = said(ORDERS, reader, wrong)
+    assert message.startswith("step `cut` (slice): unknown parameter `colums`"), message
+
+
+def test_a_document_with_many_names_is_read_in_good_time():
+    """2,000 tables, and as many queries that each name one."""
+    tables = [step(f"c{n}", "slice", {"name": f"t{n}"}, "orders") for n in range(2_000)]
+    queries = [
+        step(f"q{n}", "sql", {"query": f"select * from orders, t{n}"}, "orders")
+        for n in range(2_000)
+    ]
+    made = document(ORDERS, *queries, *tables)
+    started = time.perf_counter()
+    made.validate()
+    assert time.perf_counter() - started < 20  # some two seconds alone
+    assert str(made.order()[1].id) == "c0"

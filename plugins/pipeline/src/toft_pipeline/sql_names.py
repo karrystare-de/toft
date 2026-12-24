@@ -34,15 +34,14 @@ def _outside(sql: str, marks: str) -> Iterator[SqlToken]:
         yield from (token for token in _tokens(sql) if token.kind == "other")
 
 
-def words(sql: str) -> frozenset[str]:
+def words(sql: str) -> Iterator[str]:
     """Each word and quoted name of `sql` in upper case, but one after a dot: that is a column's
     or a field's (`o.total`), and no table's."""
-    found, after_dot = set(), False
+    after_dot = False
     for token in _tokens(sql):
         if token.kind in ("word", "name") and not after_dot:
-            found.add(token.text.upper())
+            yield token.text.upper()
         after_dot = token.kind == "other" and token.text == "."
-    return frozenset(found)
 
 
 def _variables(sql: str) -> Iterator[re.Match[str]]:

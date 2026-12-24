@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import json_value
@@ -38,6 +39,11 @@ class Names:
     kinds: Mapping[str, VariableKind] = field(default_factory=dict)
     constants: Mapping[str, Any] = field(default_factory=dict, repr=False)
     tables: Mapping[str, str] = field(default_factory=dict)
+
+    @cached_property
+    def by_word(self) -> dict[str, str]:
+        """Each temporary table by its name in upper case, as SQL names one (`Step.tables`)."""
+        return {name.upper(): name for name in self.tables}
 
 
 # -- in an op's args --------------------------------------------------------------------------
@@ -106,8 +112,9 @@ def variables_read(step: Step) -> tuple[str, ...]:
         return ()
 
 
-def words_of(step: Step) -> frozenset[str]:
-    """Each word of a step's own SQL, in upper case: a temporary table may be called so."""
+def words_of(step: Step) -> tuple[str, ...]:
+    """Each word of a step's own SQL once, in upper case and in the order they stand there: a
+    temporary table may be called so."""
     op = OPS.get(step.op)
     held = () if op is None else (words(text) for _, text in own_sql(op, step.args))
-    return frozenset().union(*held)
+    return tuple(dict.fromkeys(word for found in held for word in found))

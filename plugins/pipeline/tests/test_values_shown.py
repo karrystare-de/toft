@@ -12,10 +12,9 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from toft.core.tenant import toft_home
-
 from .conftest import ok, refused
 from .running import Look, Numbers, chain, orders, run, temp_scopes
+from .test_run_values import everywhere
 
 ORDERS = ("numbers", {"n": 25})
 HELD = ("numbers", {"n": 1})  # the table a test gives the source
@@ -123,22 +122,13 @@ FAILING = {
 }
 
 
-def everywhere(s: Any, res: Any, capfd: Any) -> str:
+def left(s: Any, res: Any, capfd: Any) -> str:
     """All that is left of a run, but the answer to whoever ran it."""
-    history = [
-        s.dispatch("runs.show", run_id=res.run_id),
-        s.dispatch("runs.list", limit=50),
-        s.dispatch("pipeline.runs", name="p") if "p" in _names(s) else None,
-    ]
-    out, err = capfd.readouterr()
-    found = (p for p in toft_home().rglob("*") if p.is_file() and p.suffix != ".lock")
-    held = [str(p) for p in found if MARKER.encode() in p.read_bytes()]
-    told = [json.dumps(one.to_dict(), default=str) for one in history if one is not None]
-    return "".join([*told, out, err, *held])
-
-
-def _names(s: Any) -> list[str]:
-    return [line["name"] for line in ok(s.dispatch("pipeline.list"))["pipelines"]]
+    kept = [s.dispatch("runs.show", run_id=res.run_id), s.dispatch("runs.list", limit=50)]
+    if ok(s.dispatch("pipeline.list"))["pipelines"]:
+        kept.append(s.dispatch("pipeline.runs", name="p"))
+    told = [json.dumps(one.to_dict(), default=str) for one in kept]
+    return "".join([*told, *capfd.readouterr(), *everywhere(MARKER)])
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
@@ -146,7 +136,7 @@ def _names(s: Any) -> list[str]:
 def test_no_value_of_a_slice_is_left_anywhere(marked, what, dry_run, capfd):
     res = run(marked, HELD, *CUTS, FAILING[what], dry_run=dry_run)
     assert res.ok == (what is None), res.errors
-    assert MARKER not in everywhere(marked, res, capfd)
+    assert MARKER not in left(marked, res, capfd)
     said = json.dumps(
         [issue.message + (issue.hint or "") for issue in (*res.errors, *res.warnings)]
     )
@@ -178,7 +168,7 @@ def test_no_value_is_left_anywhere_by_a_job(jobs, dry_run, capfd):
         given = {"name": "p"}
     res = jobs.dispatch("pipeline.run", vars={"given": f"{MARKER}-2"}, **given)
     assert res.ok, res.errors
-    assert MARKER not in everywhere(jobs, res, capfd)
+    assert MARKER not in left(jobs, res, capfd)
     if dry_run:
         shown = {line["name"]: line["value"] for line in res.report["variable_values"]}
         assert shown["ids"] == [MARKER] and shown["one"] == MARKER
@@ -196,7 +186,7 @@ def test_a_refused_value_is_not_in_the_refusal(lakes, capfd):
         res = lakes.dispatch("pipeline.run", name="p", vars=vars)
         refused(res, code)
         assert MARKER not in json.dumps(res.to_dict(), default=str)
-        assert MARKER not in everywhere(lakes, res, capfd)
+        assert MARKER not in left(lakes, res, capfd)
 
 
 def test_a_step_s_file_is_all_that_holds_a_value_while_the_run_goes(marked):

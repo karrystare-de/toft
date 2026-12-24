@@ -277,6 +277,9 @@ def test_names_revisions_and_variables_complete(cli):
     assert complete(cli, "pipeline", "run", "daily", "--var", "") == ["least="]
     assert complete(cli, "pipeline", "run", "daily", "--var", "le") == ["least="]
     assert complete(cli, "pipeline", "run", "gone", "--var", "") == []
+    big, few = ({"name": "big"}, {"name": "few", "columns": ["id"]})
+    save(LAKE, ("slice", big), {"op": "slice", "args": few, "inputs": ["s1"]}, name="customers")
+    assert complete(cli, "pipeline", "run", "customers", "--var", "") == ["few="]
     assert complete(cli, "pipeline", "") == [
         "diff",
         "list",
