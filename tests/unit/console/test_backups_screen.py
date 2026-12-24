@@ -367,7 +367,8 @@ def test_a_restore_has_a_text_tried_again_at_once_that_rests_long_by_now(start, 
 
 def test_a_restore_that_would_give_up_a_text_is_not_made(start, soon, monkeypatch):
     monkeypatch.setattr(leaving, "HOLD_S", 0.2)
-    up = start({"docs.draft": BUSY, "docs.save": SAVED, "backup.restore": {}})
+    answers = {"docs.draft": BUSY, "docs.save": SAVED, "backup.restore": {}}
+    up = start(answers, limits=Limits(close_s=0.2))  # the text waits as the console stops too
     assert up.browser.post(f"{AT}/left", LEFT).json()["kept"] == "later"
     params = {"name": "acme-1", "passphrase": PASSPHRASE}
     asks = begin(up.browser, "backup.restore", params)["asks"]
