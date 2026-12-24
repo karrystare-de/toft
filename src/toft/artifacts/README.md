@@ -108,7 +108,7 @@ has, and `--sort=-COLUMN` the last first; what has no value there goes last both
 stage goes by its place in the list above. `--wide` adds the kind, the level, the classification,
 how many links it has and whether one of its own is broken. `counts` says how many artifacts each
 value of each filter would leave, given the other filters: what the console's Artifacts screen
-shows beside its list.
+shows beside its list. `--no-trash` leaves out what is in the trash, as `graph` does.
 
 **`@last`** in a field that takes an artifact names the last artifact the tenant's runs touched
 (its id); in a scope field, the last scope, project or lake (its name); in a project field
@@ -271,6 +271,7 @@ The filters are search's (every status), and those of a picture:
   artifact that has no kind.
 - `--link-types explains,part_of`: only links of these types, and with an artifact only the
   neighbours they lead to.
+  The Tab key completes both.
 - `--linked`: only artifacts that a link shown joins to another one. A cut keeps them so: it goes
   through them in their order (below), and takes one that is linked to one it has, or else that one
   and the first of those it is linked to, while there is room for both.
@@ -278,7 +279,8 @@ The filters are search's (every status), and those of a picture:
 `--counted` adds **counts** (filter, value, count): how many artifacts each level, kind,
 type (of those with no kind) and tag has and how many links each type of link, each with every
 other filter but `--linked` as it is given, and how many artifacts (`total`), `links` between them
-and links to `runs` all the filters keep, before a limit cuts. With an artifact, each type of link
+and links to `runs` all the filters keep, before a limit cuts. The artifact asked for is always
+among them, as it is in the graph, whatever the filters are. With an artifact, each type of link
 near it is counted, also when another is picked: how many links of that type there would be with
 it picked beside those that are. That is 0 for one that leads nowhere from the artifact, such as a
 `solves` between two of its neighbours.

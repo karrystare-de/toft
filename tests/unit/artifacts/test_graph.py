@@ -370,6 +370,18 @@ def test_link_types_narrow_the_links_and_the_neighbours_followed(s):
     assert "Did you mean `explains`?" in e.hint and "--link-types" in e.hint
 
 
+@pytest.mark.parametrize("given", ["", "design,", ",", " "])
+@pytest.mark.parametrize("field", ["kinds", "link_types"])
+def test_an_empty_kind_or_type_of_link_is_refused_by_its_own_flag(s, field, given):
+    flag = f"--{field.replace('_', '-')}"
+    given = given.replace("design", "explains") if field == "link_types" else given
+    e = err(s.dispatch("artifacts.graph", **{field: [given]}), "INVALID_PARAMS")
+    assert flag in e.message and flag in e.hint
+    assert "--kind " not in e.hint and "`kind`" not in e.message
+    long = err(s.dispatch("artifacts.graph", kinds=["x" * 60]), "INVALID_PARAMS")
+    assert "`kinds`" in long.message
+
+
 def test_linked_leaves_out_what_no_link_shown_joins(s):
     a, b, alone, made = (reg(s, n) for n in ("a", "b", "alone", "made"))
     link(s, a, "explains", b)
@@ -466,6 +478,20 @@ def test_what_is_in_the_trash_is_in_no_graph(s):
     assert {(n["id"], n["status"]) for n in graph(s)["nodes"]} == {(a, "active"), (b, "archived")}
 
 
+def test_counts_leave_the_trash_out_as_a_graph_does(s):
+    for scope in ("kept", "old"):
+        ok(s.dispatch("storage.create", scope=scope))
+    ok(s.dispatch("artifacts.set_status", id=reg(s, "a"), status="archived"))
+    ok(s.dispatch("storage.trash", scope="old"))
+
+    def total(**more) -> int:
+        said = ok(s.dispatch("artifacts.counts", status="all", **more))["counts"]
+        return next(c["artifacts"] for c in said if c["filter"] == "total")
+
+    assert (total(), total(trash=False)) == (3, 2)
+    assert len(graph(s)["nodes"]) == 2
+
+
 def test_a_node_says_its_tags(s):
     a = reg(s, "a", tags=["oracle/performance", "q3"])
     assert graph(s)["nodes"][0]["tags"] == ["oracle/performance", "q3"]
@@ -515,6 +541,18 @@ def test_counts_of_a_neighbourhood_are_of_what_was_reached(s):
     found = graph(s, id=a, depth=2, counted=True)
     assert counts_of(found, "total") == {None: 3} and counts_of(found, "type") == {"report": 3}
     assert counts_of(found, "link_type") == {"explains": 1, "part_of": 0}  # alone it leads nowhere
+
+
+def test_counts_near_one_that_the_filters_leave_out_are_of_what_is_drawn(s):
+    a, b, c = reg(s, "a", kind="design"), reg(s, "b", "note"), reg(s, "c", "note")
+    link(s, a, "explains", b)
+    link(s, a, "supports", c)
+    run_id = as_(s, "maker", "artifacts.register", type="note", name="by a run").run_id
+    link(s, a, "produced_by", f"run:{run_id}")
+    found = graph(s, id=a, kinds=["note"], counted=True)
+    assert node_ids(found) == {a, b, c}  # the one asked for is always there
+    assert [counts_of(found, name)[None] for name in ("total", "links", "runs")] == [3, 2, 1]
+    assert counts_of(found, "link_type") == {"explains": 1, "supports": 1}
 
 
 def test_near_one_each_type_of_link_stays_with_what_picking_it_would_leave(s):

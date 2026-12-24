@@ -31,6 +31,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.find": {"text": "raw", "status": "all", "level": "all", "wide": True},
     "artifacts.get": {"id": "{artifact}"},
     "artifacts.graph": {"id": "{artifact}", "depth": 2},
+    "artifacts.graph_filters": {},
     "artifacts.mentioned": {
         "texts": {"{document}": ["raw", "Plan#x"]},
         "as_if": {"{artifact}": "x"},

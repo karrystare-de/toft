@@ -77,6 +77,14 @@ class FindFilters(FilterParams):
 
 
 @dataclass(frozen=True, kw_only=True)
+class CountParams(FindFilters):
+    trash: bool = field(
+        default=True,
+        metadata={"help": "--no-trash leaves out what is in the trash, as a graph does."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class FindParams(FindFilters):
     sort: str | None = field(
         default=None,
@@ -321,9 +329,9 @@ class Counts(Finding):
     its values would show. A tag counts the artifacts with one nested under it too."""
 
     name = "artifacts.counts"
-    params_cls = FindFilters
+    params_cls = CountParams
 
-    def run(self, levels: Levels, p: FindFilters, r: Request) -> Report:
+    def run(self, levels: Levels, p: CountParams, r: Request) -> Report:
         total, by = 0, {name: Counter[str]() for name in (*TOLD_APART, "level", "tag")}
         # the filters that are counted are left out here, and asked of each group below
         wanted = {
@@ -336,6 +344,7 @@ class Counts(Finding):
         every = p if p.level is None else replace(p, level="all")
         for at, narrowed in self.looked_in(levels, every):
             assert at.catalog is not None  # only those there are
+            narrowed = replace(narrowed, trash=p.trash)
             apart = replace(narrowed, type=None, kind=None, stage=None, status=None)
             level = self.level(levels, at)
             for group in at.catalog.told_apart(apart):

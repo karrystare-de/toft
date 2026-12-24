@@ -21,6 +21,7 @@ from toft.artifacts.levels import Found, Levels, as_seen, is_run
 from toft.artifacts.reads import (
     DEPTH_MAX,
     TAGS_MAX,
+    NoParams,
     Read,
     above,
     check_depth,
@@ -53,14 +54,16 @@ class GraphParams(FilterParams):
         default_factory=list,
         metadata={
             "help": "Only these, in any case: a document's kind (design), or the type of an "
-            "artifact that has no kind (scope)."
+            "artifact that has no kind (scope).",
+            "complete": "artifact_kind",
         },
     )
     link_types: list[str] = field(
         default_factory=list,
         metadata={
             "help": "Only links of these types (explains), and with an artifact, only the "
-            "neighbours they lead to."
+            "neighbours they lead to.",
+            "complete": "link_type",
         },
     )
     linked: bool = field(
@@ -127,8 +130,11 @@ class Picked:
     @classmethod
     def of(cls, p: GraphParams) -> Picked:
         """INVALID_PARAMS for a kind off its rules, or a type no link has (with the closest)."""
-        kinds = (fields.name_key(fields.kind(one) or "") for one in _split(p.kinds))
-        types = list(_split(p.link_types))
+        kinds = {
+            fields.name_key(fields.one_line(one, "kinds", fields.KIND_MAX))
+            for one in _split(p.kinds, "--kinds", "design,scope")
+        }
+        types = _split(p.link_types, "--link-types", "explains,part_of")
         for one in types:
             if one not in LINK_TYPES:
                 raise fields.invalid(
@@ -145,9 +151,17 @@ class Picked:
         return self.link_types is None or link_type in self.link_types
 
 
-def _split(given: Iterable[str]) -> list[str]:
-    """Each value given may hold several, split by commas, as `--tags` takes them."""
-    return [part.strip() for one in given for part in one.split(",")]
+def _split(given: Iterable[str], flag: str, example: str) -> list[str]:
+    """Each value given may hold several, split by commas, as `--tags` takes them; INVALID_PARAMS
+    for an empty one."""
+    parts = [part.strip() for one in given for part in one.split(",")]
+    if not all(parts):
+        raise fields.invalid(
+            f"a value of {flag} is empty",
+            f"Pass {flag} with one or more, split by commas and with none at the end: "
+            f"{flag} {example}. Leave it out for any.",
+        )
+    return parts
 
 
 class Graph(Read):
@@ -198,7 +212,7 @@ class Graph(Read):
             kept = joined(kept, shown, start)
         total = len(kept)
         if p.counted:
-            report["counts"] = counts(levels, found, links, narrow, picked, total, types)
+            report["counts"] = counts(levels, found, links, narrow, picked, total, start, types)
         if total > p.limit:
             kept = linked_first(kept, shown, start, p.limit) if p.linked else kept[: p.limit]
             which = "changed last" if start is None else "nearest"
@@ -400,6 +414,7 @@ def counts(
     narrow: Narrow,
     picked: Picked,
     total: int,
+    start: Found | None,
     types: Counter[str] | None,
 ) -> list[Report]:
     """How many artifacts each level, kind, type (of those with no kind) and tag has, and how many
@@ -408,7 +423,7 @@ def counts(
     links to `runs` are what all the filters keep, before a limit cuts. Near one artifact, picking a
     type of link changes who is there: `types` is what each leaves then."""
     by = {name: Counter[str]() for name in ("level", "kind", "type", "tag", "link_type")}
-    kept: set[str] = set()
+    kept = set() if start is None else {start.ref}  # it is there whatever the filters are
     for one in found:
         in_level, in_kind = narrow.keeps(levels, one), picked.keeps(one)
         if in_kind:
@@ -436,4 +451,21 @@ def counts(
     ]
 
 
-HANDLERS = (Graph,)
+class GraphFilters(Read):
+    """What `--kinds` and `--link-types` take, for completion: what each artifact the call reads is
+    called, and the types there are of a link."""
+
+    name = "artifacts.graph_filters"
+    params_cls = NoParams
+    hidden = True
+    recorded = False
+
+    def run(self, levels: Levels, p: NoParams, r: Request) -> Report:
+        kinds = {kind for at in levels.readable() for kind in at.catalog.kinds()}
+        return {
+            "kinds": [{"kind": one} for one in sorted(kinds)],
+            "link_types": [{"type": one} for one in LINK_TYPES],
+        }
+
+
+HANDLERS = (Graph, GraphFilters)

@@ -647,6 +647,17 @@ class ArtifactCatalog(IndexedCatalog):
     def active(self) -> list[ArtifactRow]:
         return self._rows("status = 'active'")
 
+    def kinds(self) -> list[str]:
+        """What a graph calls the artifacts: each one's kind, or its type when it has none; without
+        those in the trash."""
+        return [
+            r["called"]
+            for r in self.query(
+                "SELECT DISTINCT coalesce(kind, type) AS called FROM artifacts "
+                "WHERE archived_because IS NOT 'gone'"
+            )
+        ]
+
     def superseded_by_nothing(self) -> list[ArtifactRow]:
         """The superseded artifacts whose `superseded_by` names no artifact here."""
         return self._rows(

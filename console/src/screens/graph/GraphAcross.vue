@@ -7,8 +7,9 @@ import { countIn } from '../artifacts/filters'
 import type { ArtifactCount } from '../artifacts/shapes'
 
 async function count(level: string, signal: AbortSignal): Promise<string> {
-  // of every status, as its graph draws them; and it opens no session in each level, as `graph` does
-  const { counts } = await get<{ counts: ArtifactCount[] }>(inLevel(level, 'artifacts', 'counts'), { status: 'all' }, signal)
+  // of every status, and none that is in the trash, as its graph draws them; and it opens no session
+  // in each level, as `graph` does
+  const { counts } = await get<{ counts: ArtifactCount[] }>(inLevel(level, 'artifacts', 'counts'), { status: 'all', trash: false }, signal)
   const own = countIn(counts, 'total')
   return `${own.toLocaleString('en')} artifact${own === 1 ? '' : 's'}`
 }

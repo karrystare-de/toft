@@ -873,7 +873,7 @@ it('Global has no graph: it says why, and each level is a way to one', async () 
   expect(page.the('a.level', 'acme').textContent).toContain(`${all} artifacts`)
   expect(page.the('a.level', 'Personal').getAttribute('href')).toBe('/l/personal/graph')
   expect(page.text).not.toContain('sales')
-  expect(page.of('/artifacts/counts').map(({ query: q }) => q)).toEqual([{ status: 'all' }, { status: 'all' }, { status: 'all' }])
+  expect(page.of('/artifacts/counts').map(({ query: q }) => q)).toEqual(Array(3).fill({ status: 'all', trash: 'false' })) // as each one's graph
   expect(page.of('/graph')).toEqual([]) // which would open a session in every level
   expect(drawings).toEqual([])
 })
