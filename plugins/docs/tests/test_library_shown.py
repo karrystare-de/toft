@@ -54,9 +54,16 @@ def test_personals_text_and_personals_file_are_read_from_a_tenant(s, personal):
     photo = put(personal, "photo.png", PNG)["id"]
     mine = new(personal, "Mine")
     doc = new(s, "Plan")
-    named = f"personal:{photo}"
-    assert shown(s, doc, "![[personal:photo.png]]")["![[personal:photo.png]]"]["id"] == named
-    assert shown(s, f"personal:{mine}", "![[photo.png]]")["![[photo.png]]"]["id"] == named
+    ours = put(s, "paper.pdf", PDF)["id"]
+    named = (f"personal:{photo}", "photo.png", "image", False)
+
+    def what(doc: str, link: str) -> tuple:
+        said = shown(s, doc, link, "![[paper.pdf]]")[link]
+        return said["id"], said["name"], said["kind"], said["missing"]
+
+    assert what(doc, "![[personal:photo.png]]") == named
+    assert what(f"personal:{mine}", "![[photo.png]]") == named
+    assert what(doc, "![[paper.pdf]]") == (ours, "paper.pdf", "pdf", False)
 
 
 def test_a_text_that_is_gone_shows_nothing_and_a_plain_link_is_none_of_these(s):
