@@ -63,7 +63,7 @@ export function runOf({ dry, rev, at, answer }: Mine, listed: Run | undefined, l
   }
   if (!answer?.ended || (listing === 'asking' && !dry && !answer.steps)) return run
   const status = listed && !isRunning(listed) ? listed.status : answer.status ?? 'failed'
-  const ended = { ...run, rev, status, error: answer.errors?.[0] ?? run.error }
+  const ended = { ...run, status, error: answer.errors?.[0] ?? run.error }
   if (dry) return { ...ended, steps: answer.steps, writes: null }
   // it is in the index as soon as it is known which pipeline it is of: before that nothing ran
   if (listing === 'asked' && !listed) return { ...ended, steps: answer.steps ?? [], writes: answer.writes ?? [], refused: !answer.steps }

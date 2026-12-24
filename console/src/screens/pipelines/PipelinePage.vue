@@ -257,7 +257,7 @@ async function copyLines(): Promise<void> {
           <span class="row"><RouterLink class="button" :to="here">Show the last run</RouterLink><RouterLink class="button" :to="pageIn(runsIn, 'runs', filters.run)">Open the run</RouterLink></span>
         </EmptyState>
         <StepsTab
-          v-else-if="drawn && settled" :level="level" :pipeline="page" :runs="runs" :older="!!listed?.more" :to-runs="withQuery(here, { tab: 'runs' })" :run="run" :told="told" :answer="answer" :issue="failedWith"
+          v-else-if="drawn && settled" :level="level" :pipeline="page" :runs="runs" :older="!!listed?.more" :to-runs="withQuery(here, { tab: 'runs', ...shownNow })" :run="run" :told="told" :answer="answer" :issue="failedWith"
           :failed="failedIn" :step="step" :can-run="!cannot" :logs="!personal" @show="showRun" @pick="pickStep" @open="openRun" @dry="openForm('dry', true)"
         />
         <p v-else-if="!failure" class="muted" role="status">{{ settled && wanted ? `Asking for rev ${visible(wanted)}…` : 'Asking for its runs…' }}</p>

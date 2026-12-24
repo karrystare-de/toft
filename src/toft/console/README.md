@@ -296,14 +296,18 @@ as open until they expire, or until **Finish now**.
 - **A pipeline's page** draws the steps of a revision as a diagram, as the last run left them: the rows
   of each step, how long it took, and the rules that rows broke. Pick another run above it, or a step in
   it for all there is to say of that step; the arrows go through the diagram. A run that failed opens
-  at the step that did, with why and what was already written. **Runs** has every run, dry ones too, and
-  **Revisions** what changed between any two.
+  at the step that did, with why and what was already written. One that was stopped shows the step it
+  was in, and the page says when it is not known whether that one wrote. **Runs** has every run, dry
+  ones too, and **Revisions** what changed between any two.
 - **Run** (`Alt`+`R`) and **Dry run** (`Alt`+`I`) open a form of the pipeline's variables; one left
-  empty has the document's own value. They run the latest revision, or the one that you picked. The page
-  follows the run, and **Open the run** (`Alt`+`O`) shows it on Runs and jobs, where you can cancel it.
+  empty has the document's own value, and a number stays one. They run the latest revision, or the one
+  that you picked. When another is saved while the form is open, it still runs the one it says, and
+  offers the new one (`Alt`+`N`). The page follows the run, and **Open the run** (`Alt`+`O`) shows it on
+  Runs and jobs, where you can cancel it.
   A dry run shows the first rows of each step and the rows that broke a rule. **Those rows are in this
   page only**: they are gone when you reload or close it, and run history has none. Nor has it a value
-  that you gave a variable.
+  that you gave a variable. **Dry run to see them** (`Alt`+`M`), beside a run that a rule stopped, reads
+  as many rows as that run did: a dry run reads the first 1,000 unless `rows` says more.
 - **Storage, Doctor and backups** (screen 33) lists the level's scopes, each with its kind, status,
   classification, owner and size; filter by those, or by part of a name or a purpose. A module's
   scope, a lake and a temp scope are read-only here, and in a tenant so are personal's, which show
@@ -631,7 +635,8 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/lakes/answer/ID` | how that job goes, and what it found |
 | `POST …/lakes/table/TABLE/rows` | `dataset.fetch_many`, in a session and a thread of its own |
 | `GET …/pipelines`, `…/pipelines/count` | `pipeline.overview`: each pipeline with its last runs, personal's too; `pipeline.list`: how many, and how many failed, for Global |
-| `GET …/pipelines/pipeline/NAME` | `pipeline.show`, at the revision `rev`. Personal's is `personal:NAME` |
+| `GET …/pipelines/pipeline/NAME` | `pipeline.show`, at the revision `rev`: `REVISION_NOT_FOUND` when the pipeline has no such one. Personal's is `personal:NAME` |
+| `GET …/pipelines/pipeline/NAME/revisions` | its newest revisions, `limit` of them |
 | `GET …/pipelines/pipeline/NAME/runs` | `pipeline.runs`, and `runs.list` for the dry ones, the newest first: `limit` of them |
 | `GET …/pipelines/pipeline/NAME/diff`, `…/sql` | `pipeline.diff` of `a` and `b`; `pipeline.load`: the SQL of one step |
 | `GET …/pipelines/answer/ID` | how a run that was started from the page goes, and what it found |

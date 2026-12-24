@@ -2,7 +2,7 @@
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { notice } from '../src/notices'
-import type { Answer, Line, Listed, Pipeline, Revision, Revisions, Run, Runs, Went } from '../src/screens/pipelines/shapes'
+import type { Answer, Line, Listed, Pipeline, Revision, Revisions, Run, Runs, Step, Went } from '../src/screens/pipelines/shapes'
 import { REAL } from './answers'
 import { addressesSeen, type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
 
@@ -79,6 +79,22 @@ describe('the list', () => {
     close()
     const theirs = await open('/l/acme/pipelines', listOf(lineOf('new_one'), { ...bad, name: 'personal:x' }))
     expect(theirs.all('.run-told')).toEqual([]) // that is for Personal to mend
+  })
+  it('shows the runs before the last with the newest at the right, and what stopped when something did', async () => {
+    const before = ['success', 'failed', 'success'].map((status, at) => ({ run_id: `R${at}`, status, started_at: '2025-03-04T05:06:07+00:00' }))
+    const page = await open('/l/acme/pipelines', listOf(lineOf('by_region', { before })))
+    expect(page.all('.bar').map((bar) => bar.className)).toEqual(['bar ran-success', 'bar ran-failed', 'bar ran-success'])
+    page.answers[`${AT}/pipelines`] = { pipelines: [lineOf('by_region', { before: before.slice(1) })], more: 0 }
+    await later(16_000)
+    expect(page.all('.bar').map((bar) => bar.className)).toEqual(['bar ran-success', 'bar ran-failed'])
+    expect(page.all('button.chip').map(textOf).join()).not.toContain('Stopped')
+    close()
+    const { last } = lineOf('nightly')
+    const stopped = await open('/l/acme/pipelines', listOf(lineOf('nightly', { last: last && { ...last, status: 'cancelled' } })))
+    expect(textOf(stopped.the('button.chip', 'Stopped'))).toBe('Stopped1')
+    close()
+    const none = await open('/l/acme/pipelines?show=stopped', LIST) // its chip is there to be taken back
+    expect(none.the('button.chip', 'Stopped').getAttribute('aria-current')).toBe('true')
   })
   it('is filtered by a word of its name, its text or a table, and by how the last run went', async () => {
     const page = await open('/l/acme/pipelines', LIST)
@@ -258,6 +274,19 @@ describe('the page of a pipeline', () => {
     expect(stepsOf(page)[2]).toBe('failed: sane, check, failed')
     expect(page.of(`/runs/${id}`)).toHaveLength(1)
   })
+  it('takes what history says of a run for that run alone', async () => {
+    const [one, two] = [idOf('nightly'), 'ANOTHER']
+    const runs = [...runsOf('nightly').runs, { ...runsOf('nightly').runs[0] as Run, run_id: two }]
+    const of = (id: string) => ({ ...REAL.run.failed, run_id: id, result: { ...REAL.run.failed.result, report: { rev: 1, failed: 'sane', dry_run: true } } })
+    const page = await show(NIGHTLY, {
+      [pathOf('nightly', 'runs')]: { runs, more: false }, [`${AT}/runs/${one}`]: of(one), [`${AT}/runs/${two}`]: () => new Promise(() => undefined),
+    }, `?run=${one}`)
+    expect(toldOf(page)).toContain('Step sane failed.')
+    await page.click(page.all('.chip').at(-1) as HTMLElement)
+    expect(location.search).toBe(`?run=${two}`)
+    expect(toldOf(page)).toContain('It failed.')
+    expect(stepsOf(page).join()).not.toContain('failed')
+  })
   it('of a dry run does not say where it failed until history does, nor when history can’t', async () => {
     const id = idOf('nightly')
     let tell: (run: object) => void = () => undefined
@@ -284,6 +313,31 @@ describe('the page of a pipeline', () => {
     const page = await show(NIGHTLY, { ...more, [HISTORY]: { ...REAL.run.failed, run_id: id, params: { dry_run: true }, result: null } }, `?run=${id}`)
     expect(toldOf(page)).toMatch(/It failed\. Dry run of TIME.* Nothing was written\./)
     expect(page.all('.chip').map((chip) => chip.hasAttribute('aria-current'))).toEqual(old.map((_, at) => at === 0))
+  })
+  it('says of a step what it can’t tell: an op this toft lacks, a rule that could not run, only the first rows', async () => {
+    const [orders, big, ...others] = REGIONS.steps as [Step, Step, ...Step[]]
+    const steps = [{ ...orders, reads: null, query: 'orders_of' }, { ...big, op: 'teleport', args: null }, ...others]
+    const [dry, last] = runsOf('by_region').runs as [Run, Run]
+    const findings = [{ rule: 1, type: 'range', level: 'warn', violations: null }, { rule: 2, type: 'unique', level: 'warn', violations: 0 }]
+    const ran = { ...last, steps: (last.steps ?? []).map((step) => (step.id === 'orders' ? { ...step, rows: 1000, first_rows: 1000 } : step.id === 'sane' ? { ...step, findings } : step)) }
+    const page = await show({ ...REGIONS, steps }, { [pathOf('by_region', 'runs')]: { runs: [dry, ran], more: false } }, '?step=orders')
+    expect(page.link('orders_of').getAttribute('href')).toBe('/l/acme/queries/orders_of')
+    expect(cardOf(page)).toContain('Rows 1,000 (from the first 1,000 of a source)')
+    await page.click(page.the('.step', 'big'))
+    expect(cardOf(page)).toContain('This toft has no op teleport, so it can’t tell them.')
+    await page.click(page.the('.step', 'sane'))
+    expect(rowsOf(page, 'Findings')).toEqual(['1 range warn could not run', '2 unique warn 0'])
+  })
+  it('lights up the lines of the step that is picked, and scrolls the diagram to it, not the page', async () => {
+    const page = await show(REGIONS)
+    expect(page.all('.lit')).toHaveLength(0)
+    const box = page.the('.steps-box', '')
+    Object.defineProperty(page.the('.step', 'store'), 'offsetTop', { value: 900 })
+    await page.click(page.the('button.head', 'store'))
+    expect(page.all('.lit')).toHaveLength(1)
+    expect(box.scrollTop).toBe(912)
+    await page.click(page.the('.step', 'sane'))
+    expect(page.all('.lit')).toHaveLength(2)
   })
   it('that never ran draws what its document says, and how to begin', async () => {
     const page = await show(NEW)
@@ -318,6 +372,37 @@ describe('the page of a pipeline', () => {
     expect(stepsOf(page).slice(2, 4)).toEqual([expect.stringMatching(/^skipped: sane, check, stopped, /), 'skipped: regions, sql, did not run'])
     expect(cardOf(page)).toMatch(/^sane check stopped /)
     expect(page.text).not.toContain('SQL_ERROR')
+  })
+  it('has the last five runs above the steps, and the one that shows when it is older', async () => {
+    const [first] = runsOf('by_region').runs.slice(1) as [Run]
+    const runs = Array.from({ length: 8 }, (_, at) => ({ ...first, run_id: `R${at}` }))
+    const page = await show(REGIONS, { [pathOf('by_region', 'runs')]: { runs, more: false } }, '?run=R6')
+    expect(page.all('.chip').map((chip) => chip.hasAttribute('aria-current'))).toEqual([false, false, false, false, false, true])
+    await page.click(page.all('.chip')[1] as HTMLElement)
+    expect(page.all('.chip')).toHaveLength(5)
+    // the link to the older ones is gone as its tab opens: that tab has the focus then
+    page.link('Older runs').focus()
+    await page.click(page.link('Older runs'))
+    expect(textOf(document.activeElement)).toBe('Runs 8')
+    // what is shown stays from tab to tab
+    await page.click(page.link('Steps 5'))
+    expect(location.search).toBe('?run=R1')
+    expect(page.all('.chip')[1]?.getAttribute('aria-current')).toBe('true')
+  })
+  it('is there at once for who comes back to it, as it was left', async () => {
+    const page = await show(REGIONS)
+    const steps = stepsOf(page)
+    await page.click(page.the('.crumbs a', 'Pipelines'))
+    for (const what of [[], ['runs']]) page.answers[pathOf('by_region', ...what)] = () => new Promise(() => undefined)
+    history.back()
+    await later(50)
+    expect(location.pathname).toBe('/l/acme/pipelines/by_region')
+    expect([page.the('h1', '').textContent, stepsOf(page)]).toEqual(['by_region', steps])
+    expect(document.title).toContain('by_region')
+  })
+  it('that can’t be had says why once', async () => {
+    const page = await show(REGIONS, { [pathOf('by_region')]: refused(500, 'LOST', 'the catalog is away', 'Wait.') })
+    expect(page.text.split('the catalog is away')).toHaveLength(2)
   })
   it('looks further back for the run that its address names, once, and says when it has none', async () => {
     const id = idOf('by_region', 2)
@@ -356,6 +441,14 @@ describe('the page of a pipeline', () => {
   it('of Personal’s is read-only in a tenant: it runs and is changed there', async () => {
     const page = await show(YEAR)
     expect(page.the('h1', '').textContent).toBe('personal:year')
+    // what Personal's run index lacks, Personal's own history has
+    const theirs = runsOf('personal:year').runs.map((each) => ({ ...each, run_id: 'P', status: 'failed', steps: null, writes: null }))
+    page.answers[pathOf('personal:year', 'runs')] = { runs: theirs, more: false }
+    page.answers['/api/levels/personal/runs/P'] = { ...REAL.run.failed, run_id: 'P' }
+    await later(11_000)
+    expect([page.of('/personal/runs/P').length, page.of('/acme/runs/P').length]).toEqual([1, 0])
+    page.answers[pathOf('personal:year', 'runs')] = runsOf('personal:year')
+    await later(11_000)
     expect(page.text).toContain('Personal · read-only in acme.')
     expect(tipOf(page.button('Dry run'))).toBe('Personal’s runs in Personal: open it there')
     expect(tipOf(page.button('Use here'))).toContain('Not built yet')
