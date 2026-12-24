@@ -18,12 +18,13 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core.descriptions import one_line
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.mentions import escaped
 from toft.core.names import MAX_NAME_BYTES
-from toft.core.personal import PREFIX, from_tenant
+from toft.core.personal import PREFIX, from_tenant, own_part
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.sizes import Progress
 from toft.core.titles import TITLE_MAX
@@ -122,15 +123,16 @@ class LibraryFiles(Titled[LibraryFile]):
             free = stem[: TITLE_MAX - len(after)] + after
         return free
 
-    def embed(self, id_: str, title: str) -> str:
-        """What a document says between `![[` and `]]` to show the file: its title, with its type
-        before it where the title alone names something else, a document of that name say."""
-        target = escaped(title)
-        said = self.context.dispatch("artifacts.mentioned", texts={id_: [target]}).report["texts"]
-        means = said[0]["means"].get(target) if said else None
-        if means is not None and means["id"] == id_:
-            return target
-        return f"{LIBRARY_FILE}:{target}"
+    def embed(self, id_: str, title: str, *, personal: bool = False) -> str | None:
+        """What a document says to show the file: `![[its title]]`. None when no text can: the
+        title of one that is put away is another's by now."""
+        ref = PREFIX + id_ if personal else id_
+        link = f"![[{escaped(own_part(title))}]]"  # as a text of its own level says it
+        said = self.context.dispatch("artifacts.mentioned", texts={ref: [link]}).report["texts"]
+        means = said[0]["means"].get(link) if said else None
+        if means is None or means["id"] != ref:
+            return None
+        return link.replace("![[", f"![[{PREFIX}", 1) if personal else link
 
 
 # -- where they are stored -------------------------------------------------------------------
@@ -303,3 +305,17 @@ class LibraryChange(DocsChange):
     @cached_property
     def library(self) -> LibraryFiles:
         return LibraryFiles(self.context)
+
+    def shared(self, title: str) -> tuple[Issue, ...]:
+        """TITLE_SHARED when a document has the title a library file gets. It may: a text tells
+        the two apart."""
+        if self.documents.active_with(title) is None:
+            return ()
+        return (
+            Issue(
+                "TITLE_SHARED",
+                "a document has the same title: [[TITLE]] in a text names the document, and "
+                "![[TITLE]] shows this file",
+                "It works as it is. To name the file too, give one of the two another title.",
+            ),
+        )

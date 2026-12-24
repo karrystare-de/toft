@@ -78,7 +78,8 @@ class LibraryRestore(LibraryChange):
         back = library.by_id(found.id)
         assert back is not None  # it was just brought back
         report = {"id": back.id, "title": back.title, "status": back.about["status"]}
-        return Outcome(report=report, artifacts=(back.id,))
+        shared = self.shared(back.title) if back.about["status"] == "active" else ()
+        return Outcome(report=report, warnings=shared, artifacts=(back.id,))
 
     def bring_back(self, found: LibraryFile, title: str | None) -> None:
         """Make its artifact active again, under `title` when one is given; one archived on

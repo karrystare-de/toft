@@ -4,6 +4,7 @@ from. Its tags, its description and its links are its artifact's, changed as any
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from toft.contracts import Issue
@@ -173,6 +174,7 @@ def details(library: LibraryFiles, found: LibraryFile) -> dict[str, Any]:
         "source": row.source,
         "tags": list(about["tags"]),
         "description": about["description"],
+        "embed": library.embed(found.id, found.title, personal=found.personal),
         "path": shelf.shown(row.stored),
         "missing": missing,
         "changed": not missing and shelf.changed(row),
@@ -200,7 +202,9 @@ class LibraryRename(LibraryChange):
         p = request.params
         title = self.library.new_title(p.to, self.name, "to")
         found = self.library.to_change(p.file, self.name)
-        return renamed(self.documents, self.library, found, title, dry_run=p.dry_run)
+        done = renamed(self.documents, self.library, found, title, dry_run=p.dry_run)
+        shared = self.shared(title) if found.about["status"] == "active" else ()
+        return replace(done, warnings=(*done.warnings, *shared))
 
 
 class LibrarySetSource(LibraryChange):

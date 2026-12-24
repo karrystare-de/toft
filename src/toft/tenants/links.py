@@ -41,7 +41,7 @@ def unlinked(text: str) -> Unlinked:
             places.append((one.start, one.end, theirs))
             continue
         start = one.start - len("[[")
-        if text[start - 1 : start] == "!":
+        if one.shows:
             start -= 1
             shown += 1
         else:

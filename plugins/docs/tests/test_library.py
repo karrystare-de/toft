@@ -3,6 +3,8 @@ and brought back; from a tenant, personal's to read only; and nobody else's scop
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
 
@@ -13,7 +15,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.testing import inline_session, tenant_command
 from toft_docs import clock
 
-from .conftest import MODULES, new, ok, refused, runs, show
+from .conftest import MODULES, catalog_file, new, ok, refused, runs, show
 from .library import PDF, PNG, SLIDES, files, put, stored
 
 WRITES = [
@@ -151,7 +153,45 @@ def test_a_rename_to_a_title_another_has_is_refused_and_a_documents_title_is_not
             "LIBRARY_FILE_EXISTS",
         )
         assert "toft docs library-show" in e.hint
-    assert ok(s.dispatch("docs.library_rename", file="paper.pdf", to="Plan"))["title"] == "Plan"
+    done = s.dispatch("docs.library_rename", file="paper.pdf", to="Plan")
+    assert done.ok and done.report["title"] == "Plan"
+    assert [w.code for w in done.warnings] == ["TITLE_SHARED"]
+
+
+def test_a_rename_changes_what_shows_the_file_and_not_what_names_the_document(s):
+    paper, note = put(s, "paper.pdf", PDF)["id"], new(s, "Paper.pdf")
+    doc = new(s, "Plan", text="![[paper.pdf]] of [[paper.pdf]] and ![[paper.pdf]]")
+    done = ok(s.dispatch("docs.library_rename", file=paper, to="Kafka.pdf"))
+    assert [(one["title"], one["links"]) for one in done["documents"]] == [("Plan", 2)]
+    assert show(s, doc)["text"] == "![[Kafka.pdf]] of [[paper.pdf]] and ![[Kafka.pdf]]"
+    ok(s.dispatch("docs.rename", doc=note, to="Notes on it"))
+    assert show(s, doc)["text"] == "![[Kafka.pdf]] of [[Notes on it]] and ![[Kafka.pdf]]"
+    assert links(s, doc) == sorted([("mentions", "->", paper), ("mentions", "->", note)])
+
+
+def test_the_embed_of_a_file_is_what_a_text_here_shows_it_with(s, personal):
+    mine = put(personal, "mine.pdf", PDF)["id"]
+    assert shown(personal, mine)["embed"] == "![[mine.pdf]]"
+    assert shown(s, f"personal:{mine}")["embed"] == "![[personal:mine.pdf]]"
+    old = put(s, "paper.pdf", PDF)["id"]
+    ok(s.dispatch("artifacts.set_status", id=old, status="archived"))
+    assert shown(s, old)["embed"] == "![[paper.pdf]]"
+    put(s, "paper.pdf", PDF * 2)
+    assert shown(s, old)["embed"] is None  # its title is another's
+
+
+def test_what_documents_of_an_older_home_show_is_told_from_what_they_name(s):
+    new(s, "Paper.pdf")
+    doc = new(s, "Plan", text="![[paper.pdf]] of [[Paper.pdf]]")
+    s.close()
+    with closing(sqlite3.connect(catalog_file())) as con, con:  # as ticket 55 left it
+        con.execute("DROP TABLE library_files")
+        con.execute("UPDATE mentions SET target = 'paper.pdf' WHERE target LIKE '!%'")
+        con.execute("PRAGMA user_version = 3")
+    with inline_session("t", modules=MODULES) as later:
+        paper = later.dispatch("docs.library_put", value=PDF, name="paper.pdf").report["id"]
+        assert ("mentions", "->", paper) in links(later, doc)
+        assert ok(later.dispatch("docs.doctor"))["findings"] == []
 
 
 def test_the_source_is_set_and_taken_off(s):

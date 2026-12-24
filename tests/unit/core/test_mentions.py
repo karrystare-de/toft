@@ -7,11 +7,20 @@ import json
 import os
 import random
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from toft.core.mentions import LONGEST, MOST_CUTS, escaped, mentions_in, readings, reworded
+from toft.core.mentions import (
+    LONGEST,
+    MOST_CUTS,
+    escaped,
+    mentions_in,
+    readings,
+    renames,
+    reworded,
+)
 
 
 def targets(text: str) -> list[str]:
@@ -173,6 +182,35 @@ def test_a_mention_says_where_its_target_is():
     assert text[one.start : one.end] == one.target == "Orders|x"
 
 
+@pytest.mark.parametrize(
+    ("text", "links"),
+    [
+        ("![[a.png]] and [[a.png]]", ["![[a.png]]", "a.png"]),
+        ("!![[a]] ! [[b]] [[!c]]", ["![[a]]", "b", "!c"]),
+        (r"\![[a]] \\![[b]]", ["a", "![[b]]"]),  # an escaped `!` is a mark of the text
+        ("![[[a]]", ["a"]),  # its `!` is before a bracket of the text
+        (r"![[a \[draft\].pdf#page=2|the plan]]", [r"![[a \[draft\].pdf#page=2|the plan]]"]),
+        ("`!`[[a]] `![[b]]`", ["a"]),
+    ],
+)
+def test_what_a_text_shows_is_told_apart_from_what_it_names(text, links):
+    assert [one.link for one in mentions_in(text)] == links
+    assert [one.shows for one in mentions_in(text)] == [one[:3] == "![[" for one in links]
+
+
+def test_what_is_shown_means_what_its_target_does():
+    for target in ("Orders", " query: orders #top|x", r"a \[b\].pdf", "personal:C#", "#", "  "):
+        named, shown = list(readings(target)), list(readings(f"![[{target}]]"))
+        assert [replace(one, start=one.start - 3, end=one.end - 3) for one in shown] == named
+
+
+def test_a_link_and_what_is_shown_are_changed_each_for_itself():
+    text = "[[a]] ![[a]] ![[b]]"
+    assert reworded(text, {"a": "x"}) == "[[x]] ![[a]] ![[b]]"
+    assert reworded(text, {"![[a]]": "![[x]]"}) == "[[a]] ![[x]] ![[b]]"
+    assert [renames(text, {one: one}) for one in ("a", "![[a]]", "b", "![[b]]")] == [1, 1, 0, 1]
+
+
 def read(target: str) -> list[tuple[str | None, str, str | None]]:
     return [(one.type, one.name, one.heading) for one in readings(target)]
 
@@ -245,8 +283,8 @@ def test_a_reading_says_where_the_name_is():
 
 
 def test_another_target_takes_the_place_of_each_mention_and_of_nothing_else():
-    text = "[[a]] `[[a]]` [[a|x]] a\n```\n[[a]]\n```\n![[a]]"
-    assert reworded(text, {"a": "b c"}) == "[[b c]] `[[a]]` [[a|x]] a\n```\n[[a]]\n```\n![[b c]]"
+    text = "[[a]] `[[a]]` [[a|x]] a\n```\n[[a]]\n```\n[[a]]"
+    assert reworded(text, {"a": "b c"}) == "[[b c]] `[[a]]` [[a|x]] a\n```\n[[a]]\n```\n[[b c]]"
     assert reworded(text, {}) == text
     assert reworded(text, {"zz": "y"}) == text
     # what comes after a name that ends in a backslash is no part of it

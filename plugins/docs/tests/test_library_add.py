@@ -41,7 +41,7 @@ def test_a_file_becomes_a_library_file_and_stays_where_it_is(s, pdf):
     made = ok(result)
     assert (made["title"], made["type"], made["kind"]) == ("Kafka paper.pdf", "PDF", "pdf")
     assert (made["bytes"], made["added"], made["moved"]) == (len(PDF), True, False)
-    assert made["embed"] == "Kafka paper.pdf" and result.artifacts == (made["id"],)
+    assert made["embed"] == "![[Kafka paper.pdf]]" and result.artifacts == (made["id"],)
     about = artifact(s, made["id"])
     assert (about["type"], about["name"], about["kind"]) == (
         "library_file", "Kafka paper.pdf", "pdf",
@@ -160,18 +160,24 @@ def test_a_title_another_one_has_is_refused_and_a_name_gets_a_number(s, pdf, tmp
     assert titles == ["Kafka paper (2).pdf", "Kafka paper (3).pdf", "Kafka paper (4).pdf"]
 
 
-def test_a_document_may_have_the_title_and_the_embed_says_which_is_meant(s, pdf):
-    new(s, "Kafka paper.pdf")
-    made = add(s, pdf)
-    assert made["title"] == "Kafka paper.pdf"
-    assert made["embed"] == "library_file:Kafka paper.pdf"
-    asked = ok(s.dispatch("artifacts.mentioned", texts={made["id"]: [made["embed"]]}))
-    assert asked["texts"][0]["means"][made["embed"]]["id"] == made["id"]
+def test_a_document_may_have_the_title_which_is_a_warning(s, pdf):
+    note = new(s, "Kafka paper.pdf")
+    doc = new(s, "Plan", text="![[Kafka paper.pdf]] of [[Kafka paper.pdf]]")
+    for dry_run in (True, False):
+        done = s.dispatch("docs.library_add", file=str(pdf), dry_run=dry_run)
+        assert done.ok and done.report["title"] == "Kafka paper.pdf"
+        assert [w.code for w in done.warnings] == ["TITLE_SHARED"] and done.warnings[0].hint
+    assert done.report["embed"] == "![[Kafka paper.pdf]]"
+    found = ok(s.dispatch("artifacts.related", id=doc, direction="out"))["links"]
+    assert {one["id"] for one in found} == {note, done.report["id"]}
 
 
 def test_an_embed_of_a_name_with_brackets_still_names_it(s, pdf):
     made = add(s, _beside(pdf, "a [draft].pdf", PDF))
-    assert made["embed"] == r"a \[draft\].pdf"
+    assert made["embed"] == r"![[a \[draft\].pdf]]"
+    doc = new(s, "Plan", text=made["embed"])
+    (link,) = ok(s.dispatch("artifacts.related", id=doc, direction="out"))["links"]
+    assert link["id"] == made["id"]
 
 
 @pytest.mark.parametrize(

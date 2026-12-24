@@ -19,7 +19,8 @@ version, in its transaction (`left` says what that leaves to be done outside it)
 - the search index (`documents_search`, FTS5) holds the words of it, under its document's rowid,
   and reads the text itself from `last_texts`, so no text is kept twice. A version is kept also
   when the index is broken: `docs.doctor` makes it again;
-- `mentions` has a row for each thing a `[[link]]` of it can mean (`names_in`): which documents
+- `mentions` has a row for each thing a `[[link]]` or `![[link]]` of it can mean (`names_in`; its
+  `target` is the link's, or the whole `![[link]]`): which documents
   say a name is asked there, and what a text links to is known without reading it again.
 
 `renamings` holds, for each document whose text a rename changes, the targets it changes: until that
@@ -50,7 +51,7 @@ from pathlib import Path
 from typing import Any, Self
 
 from toft.core.errors import HandlerError
-from toft.core.mentions import mentions_in, readings
+from toft.core.mentions import SHOWS, mentions_in, readings
 from toft.core.names import same_name_key
 from toft.core.search import INDEX_STALE, IndexedCatalog, SearchIndex
 from toft_docs.library_catalog import MIGRATION as LIBRARY_FILES
@@ -316,7 +317,7 @@ def size(text: str) -> int:
 
 @dataclass(frozen=True)
 class Names:
-    """What the links of a text name: each target with the names it can mean, compared in any
+    """What the links of a text name: each one (`Mention.link`) with the names it can mean, in any
     case, and whether there were more than `MOST_NAMES`."""
 
     rows: list[tuple[str, str]]
@@ -331,13 +332,13 @@ def names_in(text: str) -> Names:
     rows: list[tuple[str, str]] = []
     seen = set()
     for one in mentions_in(text):
-        if one.target in seen:
+        if one.link in seen:
             continue
-        seen.add(one.target)
-        keys = {same_name_key(reading.name) for reading in readings(one.target)}
+        seen.add(one.link)
+        keys = {same_name_key(reading.name) for reading in readings(one.link)}
         if len(rows) + len(keys) > MOST_NAMES:
             return Names(rows, left_out=True)
-        rows += [(one.target, key) for key in sorted(keys)]
+        rows += [(one.link, key) for key in sorted(keys)]
     return Names(rows)
 
 
@@ -363,10 +364,14 @@ class DocsCatalog(LibraryTable, IndexedCatalog):
         self.left = Left()
 
     def migrated(self, version: int) -> None:
-        """For the documents made before: their words, and the names they mention."""
-        if version == 2 and self.one("SELECT 1 AS one FROM documents LIMIT 1") is not None:
-            for id_, text in self.last_texts():
+        """For the documents made before: their words, and the names they mention; and what they
+        show, which was kept as if they named it."""
+        if version not in (2, 4) or self.one("SELECT 1 AS one FROM documents LIMIT 1") is None:
+            return
+        for id_, text in self.last_texts():
+            if version == 2:
                 self._add_words(id_, text)
+            if version == 2 or SHOWS in text:
                 self._put_names(id_, names_in(text))
 
     # -- reads -------------------------------------------------------------------------------

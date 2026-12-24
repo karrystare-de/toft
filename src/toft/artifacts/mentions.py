@@ -1,12 +1,14 @@
 """The `mentions` links of the texts modules keep: what each `[[name]]` names
 (`artifacts.mentioned`), and the links kept in step with it (`artifacts.mention`). Both are
-hidden: a document's module runs them, with the targets it found in its text
-(`toft.core.mentions`).
+hidden: a document's module runs them, with the links it found in its text
+(`toft.core.mentions.Mention.link`).
 
 **What a name names.** The longest start of the target that is an artifact's name, or, after a
 type (`query:orders`), one of that type's: also of one put away, or the links to `C# notes` would
 be `C`'s once it is archived. Of several with that name: an active artifact before one put away, a
 document before any other type, then the one made first, so one made later takes nobody's links.
+`![[name]]` shows a file, and only the library has those: so what it names is a library file that
+has the name, or had it, also one that is put away, before anything else.
 A plain name is one of the text's own level; from a tenant, `personal:` names one of personal's,
 and a text of personal's names personal's only.
 
@@ -28,21 +30,22 @@ from toft.artifacts.fields import name_key
 from toft.artifacts.levels import Found, Levels
 from toft.artifacts.reads import Read
 from toft.core.ids import new_id
-from toft.core.mentions import Reading, readings
+from toft.core.mentions import Reading, readings, shows
 from toft.core.params import Params
 from toft.core.personal import PREFIX, personal_part, refuse_change
 from toft.dispatch import Request
 
 MENTIONS = "mentions"
 DOCUMENT = "document"  # the type whose names come before those of every other
+SHOWN = "library_file"  # but for what a text shows: these come first
 
 
 @dataclass(frozen=True, kw_only=True)
 class TextsParams(Params):
     texts: dict[str, list[str]] = field(
         metadata={
-            "help": "The artifact of each text, by its id, and the targets of the text's "
-            "[[links]], as it has them.",
+            "help": "The artifact of each text, by its id, and the text's links, as it has "
+            "them: the target of each [[target]], and the whole of each ![[target]].",
             "unrecorded": True,
         }
     )
@@ -61,7 +64,7 @@ class MentionedParams(TextsParams):
 
 @dataclass(frozen=True)
 class Text:
-    """A text: its artifact, the links it has that mention, and what its targets name (None:
+    """A text: its artifact, the links it has that mention, and what its own links name (None:
     nothing; `unread`: one may name what can't be read now)."""
 
     found: Found
@@ -101,15 +104,13 @@ def texts_of(
     given: Mapping[str, Sequence[str]],
     as_if: Mapping[str, str] | None = None,
 ) -> Iterator[Text]:
-    """Each text there is an artifact of, with what its targets name."""
+    """Each text there is an artifact of, with what its links name."""
     rows: list[tuple[Found, Sequence[str]]] = []
-    for id_, targets in given.items():
+    for id_, says in given.items():
         found = levels.find(id_)
         if found is not None:
-            rows.append((found, targets))
-    asked = {
-        (target, found.personal): list(readings(target)) for found, ts in rows for target in ts
-    }
+            rows.append((found, says))
+    asked = {(link, found.personal): list(readings(link)) for found, says in rows for link in says}
     names = Names(levels, asked, as_if or {})
     links: dict[str, list[LinkRow]] = {}
     for personal in {found.personal for found, _ in rows}:
@@ -118,12 +119,12 @@ def texts_of(
         assert cat is not None  # its row was read from it
         for link in cat.links_of_type(MENTIONS, ids):
             links.setdefault(link.source_id, []).append(link)
-    for found, targets in rows:
+    for found, says in rows:
         yield Text(
             found,
             links.get(found.row.id, []),
-            {target: names.means(asked[target, found.personal], found.personal)
-             for target in targets},
+            {link: names.means(asked[link, found.personal], found.personal, shown=shows(link))
+             for link in says},
             unread=levels.left_out is not None,
         )  # fmt: skip
 
@@ -166,16 +167,26 @@ class Names:
         """Whether it names one of personal's, read from a tenant."""
         return self.from_tenant and (reading.personal or personal)
 
-    def means(self, each: Sequence[Reading], personal: bool) -> tuple[Found, Reading] | None:
-        """What a target that can be read so names."""
+    def means(
+        self, each: Sequence[Reading], personal: bool, *, shown: bool = False
+    ) -> tuple[Found, Reading] | None:
+        """What a link that can be read so names, or shows when `shown`."""
         for reading in each:  # the longest name first
             at = self.at_personal(reading, personal)
             called = self.called.get(at, {}).get(name_key(reading.name), [])
             its = [one for one in called if reading.type in (None, one.row.type)]
             if its:
-                one = min(its, key=lambda one: (rank_of(one), one.row.type != DOCUMENT))
+                one = min(its, key=shown_rank if shown else named_rank)
                 return Found(one.row, personal=at), reading
         return None
+
+
+def named_rank(one: Called) -> tuple[int, bool]:
+    return rank_of(one), one.row.type != DOCUMENT
+
+
+def shown_rank(one: Called) -> tuple[bool, int, bool]:
+    return one.row.type != SHOWN, *named_rank(one)
 
 
 def rank_of(one: Called) -> int:

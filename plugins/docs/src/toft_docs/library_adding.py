@@ -327,14 +327,14 @@ class Adding(LibraryChange):
         else:
             title = self.library.free_title(self.own_title(incoming.name))
         self.library.unsaid(title)
+        shared = self.shared(title)
         shelf.refuse_owners()
         would_ask = incoming.refuse(shelf)
         if dry_run:
             looked = looked or incoming.look()
-            return Report(
-                self.report(None, title, incoming.name, looked, added=True)
-                | {"would_prompt": would_ask, "dry_run": True}
-            ).outcome()
+            values = self.report(None, title, incoming.name, looked, added=True)
+            values |= {"would_prompt": would_ask, "dry_run": True}
+            return Report(values, [*shared]).outcome()
         shelf.make()
         stored = new_place(incoming.name)
         self.library.unsaid(stored.partition("/")[2])
@@ -345,7 +345,7 @@ class Adding(LibraryChange):
             id_, title, numbered = self.register(title, looked, details)
             self.keep(id_, stored, incoming, looked, details)
         report = Report(self.report(id_, title, incoming.name, looked, added=True))
-        report.warnings, report.kept = [*placed.warnings], placed.kept
+        report.warnings, report.kept = [*placed.warnings, *shared], placed.kept
         if numbered and details.title is not None:
             report.warnings.append(
                 Issue(

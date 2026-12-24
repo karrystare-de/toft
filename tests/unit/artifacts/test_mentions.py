@@ -112,6 +112,23 @@ def test_a_name_is_a_documents_first_then_the_first_made_of_another_type(s, a):
     assert named(s, a, "table:Orders") is None
 
 
+def test_what_a_text_shows_is_a_library_file_first(s, a):
+    orders = doc(s, "Orders.png")
+    assert named(s, a, "![[Orders.png]]") == orders  # nothing else has the name
+    file = reg(s, "orders.png", "library_file", "writer")
+    assert named(s, a, "![[Orders.png]]") == file
+    assert means(s, a, "![[Orders.png|the plan]]")["start"] == 3
+    assert named(s, a, "Orders.png") == orders
+    assert named(s, a, "![[document:Orders.png]]") == orders
+    assert mention(s, a, "Orders.png", "![[Orders.png]]") == {"added": 2, "removed": 0}
+    assert {id_ for _, id_, _ in links(s, a)} == {orders, file}
+    # also one that is put away: only the library has files to show
+    ok(as_(s, "writer", "artifacts.set_status", id=file, status="archived", because="gone"))
+    assert named(s, a, "![[Orders.png]]") == file
+    newer = reg(s, "Orders.png", "library_file", "writer")
+    assert named(s, a, "![[Orders.png]]") == newer
+
+
 def test_the_longest_start_that_is_a_name_is_what_is_named(s, a):
     c = doc(s, "C")
     assert named(s, a, "C# notes") == c
