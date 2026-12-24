@@ -86,6 +86,16 @@ class Made:
     constant: bool = False
     value: Any = field(default=None, repr=False)
 
+    @property
+    def is_table(self) -> bool:
+        """Whether it is a temporary table, and no variable."""
+        return self.kind is None
+
+    @property
+    def shown(self) -> str:
+        """Its name in a message, as a step reads it: `:ids`, or `big` for a table."""
+        return f"`{self.name}`" if self.is_table else f"`:{self.name}`"
+
 
 @dataclass(frozen=True)
 class Input:

@@ -681,6 +681,10 @@ def test_a_slice_of_a_table_is_the_rows_and_columns_it_cuts(lakes):
         "n": [4],
     }
     assert pl.slice(rows, "t").num_rows == 4 and pl.slice(rows, "t", distinct=False).equals(rows)
+    for where, said in (("n > 1", "the slice has 3 rows"), ("n > 9", "no row with a value")):
+        error = refusal(lambda w=where: pl.slice(rows, "top", columns=["n"], where=w, scalar=True))
+        assert error.code == "NOT_ONE_VALUE" and said in error.message
+        assert "p.run(" not in error.hint  # there is no run to give one
     top = pl.slice(rows, "top", columns=["n"], where="n > 4", scalar=True)
     assert top.to_pydict() == {"n": [5]}
 

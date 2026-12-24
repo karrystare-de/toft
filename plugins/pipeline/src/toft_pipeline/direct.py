@@ -17,6 +17,7 @@ from collections.abc import Callable, Mapping
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from toft.core.dsl import VariableKind
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import describe
 from toft.core.rules import VERDICT_COLUMNS
@@ -38,6 +39,7 @@ from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import Step
 from toft_pipeline.names import read_args, variables_named
 from toft_pipeline.ops import Op, OpKind
+from toft_pipeline.report import not_one_value
 from toft_pipeline.validation import has_both
 
 if TYPE_CHECKING:
@@ -130,7 +132,11 @@ def _run(op: Op, asked: OpCall, config: PipelineConfig, operations: Operations) 
         if op.columns is not None:  # what it refuses, as a pipeline is refused before it runs
             op.columns(args, tuple(frozenset(given.columns) for given in db.inputs))
         if op.check is None:
-            return db.select(op.select(args, db.inputs, {}))
+            made = db.select(op.select(args, db.inputs, {}))
+            kept = None if op.makes is None else op.makes(args)
+            if kept is not None and kept.kind is VariableKind.SCALAR and made.num_rows != 1:
+                raise not_one_value(kept.name, made.num_rows, in_a_run=False)
+            return made
         found = [verdict.to_dict() for verdict in db.verdicts(op.check(args))]
     return operations.as_rows(found, VERDICT_COLUMNS)
 

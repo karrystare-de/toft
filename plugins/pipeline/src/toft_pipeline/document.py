@@ -246,7 +246,7 @@ class PipelineDocument(_AsJson):
         tables: dict[str, int] = {}
         for place, step in enumerate(self.steps):
             if step.made is not None:
-                (tables if step.made.kind is None else variables)[step.made.name] = place
+                (tables if step.made.is_table else variables)[step.made.name] = place
         by_word = {name.upper(): name for name in tables}
         needs: list[dict[int, str]] = []
         for step in self.steps:
@@ -271,14 +271,13 @@ class PipelineDocument(_AsJson):
         made = given.made
         if made is None:
             return
-        shown = f"`{made.name}`" if made.kind is None else f"`:{made.name}`"
         cut = f", and take the rows of `{given.inputs[0]}`" if given.inputs else ""
-        how = f"Name {shown} in the step's expression{cut}."
-        if made.kind is None:
-            how = f"To take them, name the table in `inputs`: {shown}."
+        how = f"Name {made.shown} in the step's expression{cut}."
+        if made.is_table:
+            how = f"To take them, name the table in `inputs`: {made.shown}."
         raise refused(
-            f"its input `{given.id}` keeps its {'value' if made.constant else 'rows'} as {shown}, "
-            "beside the chain",
+            f"its input `{given.id}` keeps its {'value' if made.constant else 'rows'} as "
+            f"{made.shown}, beside the chain",
             how,
             f"step `{step.id}`",
         )

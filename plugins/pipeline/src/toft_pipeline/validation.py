@@ -138,7 +138,7 @@ def validate_steps(document: PipelineDocument) -> dict[str, Columns]:
     columns: dict[str, Columns] = {}
     for step in document.order():
         made = validate_step(step, document.names, [columns[i] for i in step.inputs])
-        is_table = step.made is not None and step.made.kind is None
+        is_table = step.made is not None and step.made.is_table
         columns[step.made.name if is_table else step.id] = made
     return columns
 
@@ -166,7 +166,7 @@ def names_of(document: PipelineDocument) -> Names:
                 "Give one of them another name, one that differs by more than its case.",
                 who,
             )
-        if made.kind is None:
+        if made.is_table:
             if made.name.lower() in ids:
                 raise refused(
                     f"its table `{made.name}` is called as step `{made.name.lower()}` is",

@@ -73,7 +73,7 @@ def test_a_sql_step_reads_a_list_as_a_subquery(lakes):
     steps = (
         ORDERS,
         cut(where="amount < 3", inputs=["s1"]),
-        after("sql", {"query": "select id from s1 where id in :ids or id = any(:ids)"}, "s1"),
+        after("sql", {"query": "select id from s1 where id in :ids"}, "s1"),
         ("look", {}),
     )
     ok(run(lakes, *steps))
@@ -434,6 +434,36 @@ def test_a_constant_is_read_as_a_variable_of_the_document_is(lakes):
 
 
 # -- a value given to the run --------------------------------------------------------------------
+
+
+def test_a_show_says_which_values_each_run_has_to_give(lakes):
+    """A null of `vars` or of a `var`. A slice has none in the document either, and its rows are
+    what gives it one."""
+    var = {"op": "var", "inputs": []}
+    steps = (
+        ORDERS,
+        cut("ids", inputs=["s1"]),
+        {**cut("top", scalar=True, inputs=["s1"]), "id": "cut_2"},
+        {**cut("big", columns=None, inputs=["s1"]), "id": "cut_3"},
+        {**var, "id": "v1", "args": {"name": "least", "value": 0}},
+        {**var, "id": "v2", "args": {"name": "most", "value": None}},
+        {**var, "id": "v3", "args": {"name": "few", "value": []}},
+        after("filter", {"expr": "id in :ids"}, "s1"),
+    )
+    document = chain(*steps, vars={"since": None, "until": False})
+    ok(lakes.dispatch("pipeline.save", document=document))
+    shown = ok(lakes.dispatch("pipeline.show", name="p"))["variables"]
+    assert [tuple(line.values()) for line in shown] == [
+        ("since", "scalar", None, True),
+        ("until", "scalar", False, False),
+        ("ids", "list", None, False),
+        ("top", "scalar", None, False),
+        ("least", "scalar", 0, False),
+        ("most", "scalar", None, True),
+        ("few", "list", [], False),
+    ]
+    error = refused(lakes.dispatch("pipeline.run", name="p"), "VARIABLE_NOT_GIVEN")
+    assert "`most`" in error.message and "`since`" in error.message and "`ids`" not in error.message
 
 
 def test_a_run_gives_a_slice_or_a_constant_another_value(lakes):

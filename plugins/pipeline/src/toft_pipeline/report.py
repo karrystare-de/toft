@@ -281,7 +281,7 @@ def no_value_yet(name: str, rows: int) -> Issue:
     )
 
 
-def not_one_value(name: str, count: int) -> HandlerError:
+def not_one_value(name: str, count: int, *, in_a_run: bool = True) -> HandlerError:
     """The error of a slice with `scalar` that has no row, or several."""
     has = f"{count:,} rows" if count else "no row with a value"
     hint = (
@@ -289,10 +289,9 @@ def not_one_value(name: str, count: int) -> HandlerError:
         "or keep one with length=1. Without `scalar` the values are a list, for `in`."
     )
     if not count:
-        hint = (
-            "Look at the slice's `where`, and at the rows it cuts: a null is no value. Or give "
-            f"this run the value: p.run({name}=...)."
-        )
+        hint = "Look at the slice's `where`, and at the rows it cuts: a null is no value."
+        if in_a_run:
+            hint += f" Or give this run the value: p.run({name}=...)."
     message = f"`{name}` is one value, and the slice has {has}"
     return HandlerError(ErrorCategory.CONFLICT, "NOT_ONE_VALUE", message, hint)
 

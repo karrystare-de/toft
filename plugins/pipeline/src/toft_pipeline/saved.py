@@ -779,7 +779,7 @@ def _variables(document: PipelineDocument) -> tuple[VariableLine, ...]:
         for name, value in json_value(document.vars).items()
     ]
     for made in (step.made for step in document.steps):
-        if made is not None and made.kind is not None:
+        if made is not None and not made.is_table:
             value = json_value(made.value)
             found.append((made.name, str(made.kind), value, made.constant and value is None))
     for name, values in json_value(source_binds(document.steps)).items():

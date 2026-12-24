@@ -111,13 +111,13 @@ class Runnable:
     def variable(self) -> str | None:
         """The variable it makes, if it does."""
         made = self.step.made
-        return made.name if made is not None and made.kind is not None else None
+        return None if made is None or made.is_table else made.name
 
     @property
     def output(self) -> str:
         """What the steps after it call its rows: its id, or the name of its temporary table."""
         made = self.step.made
-        return made.name if made is not None and made.kind is None else self.id
+        return made.name if made is not None and made.is_table else self.id
 
     @property
     def name(self) -> str:
