@@ -23,6 +23,7 @@ from toft.artifacts.undo import changed_since
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.params import Params
+from toft.core.personal import personal_part
 from toft.dispatch import Request
 
 LINKED = tuple(kind for kind in get_args(LinkType) if kind != "supersedes")
@@ -78,6 +79,11 @@ def links_at(levels: Levels, ids: Collection[str], direction: str) -> Iterator[d
         if direction != "out":
             for link in cat.links_at((), targets):
                 yield said(link, "<-", targets[link.target], link.source_id, mine)
+
+
+def is_away(end: str) -> bool:
+    """Whether an end of a link is no artifact of its level: a run, or one of personal's."""
+    return is_run(end) or personal_part(end) is not None
 
 
 def said(link: LinkRow, arrow: str, of: str, other: str, personal: bool) -> dict[str, Any]:
@@ -180,9 +186,12 @@ class Relink(ArtifactsHandler):
                 added.append(link)
             for given in p.restore:
                 old = LinkRow(**given)
-                same = cat.link_between(old.source_id, old.type, old.target)
-                if same is None and cat.artifact(old.source_id) is not None:
-                    cat.add_link(old)
+                if cat.link_between(old.source_id, old.type, old.target) is not None:
+                    continue
+                ends = [end for end in (old.source_id, old.target) if not is_away(end)]
+                if any(cat.artifact(end) is None for end in ends):
+                    raise changed_since("what a link of it was to is gone")
+                cat.add_link(old)
             sorted_ = [id_ for id_ in p.sort if self.in_inbox(cat, levels, id_, False)]
             for id_ in p.unsort:
                 self.in_inbox(cat, levels, id_, True)

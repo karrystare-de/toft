@@ -23,6 +23,7 @@ from .conftest import (
     set_status,
     show,
     start,
+    unlink,
 )
 
 MARKER = "hunter2-marker"
@@ -219,6 +220,46 @@ def test_undo_is_refused_once_something_later_changed_the_same(s):
     ended = ok(set_status(s, id_, "done"))["undo"]
     artifact(s, "set_status", id=id_, status="archived")
     refused(s.dispatch("work.undo", run_id=ended), "INITIATIVE_ARCHIVED")
+
+
+@pytest.mark.parametrize("way", ["link", "instead", "unlink"])
+def test_undo_changes_no_links_of_one_that_was_put_away(s, way):
+    """An archived initiative takes no change, by undo either: the one a thing was linked to, and
+    the one it was taken out of."""
+    id_, former, task = start(s, "Billing"), start(s, "Payroll"), new(s, "a")
+    if way == "unlink":
+        link(s, id_, task)
+        run = unlink(s, id_, task)["undo"]
+    else:
+        if way == "instead":
+            link(s, former, task)
+        run = link(s, id_, task, instead=way == "instead")["undo"]
+    before = state(s)
+    away = former if way == "instead" else id_
+    artifact(s, "set_status", id=away, status="archived")
+    error = refused(s.dispatch("work.undo", run_id=run), "INITIATIVE_ARCHIVED")
+    assert f"toft artifacts set-status {away} active" in error.hint
+    artifact(s, "set_status", id=away, status="active")
+    assert state(s) == before
+    ok(s.dispatch("work.undo", run_id=run))  # and now it goes
+
+
+@pytest.mark.parametrize("lost", ["the former initiative", "the thing"])
+def test_undo_links_nothing_to_what_is_gone(s, lost):
+    id_, task = start(s, "Billing"), new(s, "a")
+    if lost == "the thing":
+        link(s, id_, task)
+        run = unlink(s, id_, task)["undo"]
+        rows("DELETE FROM artifacts WHERE id = ?", task, module="artifacts")
+    else:
+        short = ok(s.dispatch("work.initiative_create", name="Short", goal=GOAL))
+        link(s, short["id"], task)
+        run = link(s, id_, task, instead=True)["undo"]
+        ok(s.dispatch("work.undo", run_id=short["undo"]))
+    before = state(s), rows("SELECT * FROM links", module="artifacts")
+    error = refused(s.dispatch("work.undo", run_id=run), "CHANGED_SINCE")
+    assert "is gone" in error.message and "nothing was changed" in error.hint
+    assert (state(s), rows("SELECT * FROM links", module="artifacts")) == before
 
 
 @pytest.mark.parametrize("door", ["a goal", "a link", "a tag", "a task"])

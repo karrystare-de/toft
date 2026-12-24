@@ -24,6 +24,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkChange
+from toft_work.belonging import initiative_in
 from toft_work.catalog import (
     CHANGES_KEPT,
     ChangeRow,
@@ -91,6 +92,7 @@ class Undo(WorkChange):
                 refuse_retitled(its, its.about(changed), before.titles)
             marks = tasks.marks(before.made)
             if any(before.links.values()):  # its only change, and all of it in the other catalog
+                self.refuse_links((*before.links["added"], *before.links["dropped"]))
                 self.context.dispatch(
                     "artifacts.relink", drop=[link["id"] for link in before.links["added"]],
                     restore=before.links["dropped"], unsort=before.links["sorted"],
@@ -115,6 +117,22 @@ class Undo(WorkChange):
                   "tasks": [id_ for id_ in back if id_ not in initiatives],
                   "initiatives": initiatives, "removed": list(what.made)}  # fmt: skip
         return Outcome(report=report, warnings=warnings, artifacts=tuple(back))
+
+    def refuse_links(self, links: Collection[Mapping[str, Any]]) -> None:
+        """Refuse to undo a change of links when an initiative of one was put away since, or its
+        making was undone: the one the things were linked to, or one they were taken out of."""
+        its = self.initiatives
+        ids = {initiative_in(link) for link in links}
+        about = its.about(ids)
+        if ids - about.keys():
+            exc = changed_since("an initiative that a thing was taken out of is gone")
+            exc.hint = (
+                "To link it there would leave it in none, so nothing was changed. Take it out "
+                "where it is now (toft work initiative-unlink), or link it where you want it."
+            )
+            raise exc
+        for one in about.values():
+            refuse_archived(one, its.words)
 
 
 def refuse_retitled(

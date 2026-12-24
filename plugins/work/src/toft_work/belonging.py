@@ -74,6 +74,11 @@ def link_of(initiative: str, thing: str) -> dict[str, str]:
     return {"source": thing, "type": PART, "target": initiative}
 
 
+def initiative_in(link: Mapping[str, Any]) -> str:
+    """The level's own initiative in a link that `link_of` made."""
+    return str(link["source_id"] if link["type"] == NEAR else link["target"])
+
+
 def gather(
     context: HandlerContext, initiatives: Collection[str]
 ) -> tuple[dict[str, Gathered], tuple[Issue, ...]]:
