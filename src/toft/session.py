@@ -827,18 +827,23 @@ class Session(_Facades):
         return used
 
     def _ended(self, used: tuple[Dispatcher, ...]) -> None:
-        """A call that uses these ended: close each the session left meanwhile."""
-        left: list[tuple[Dispatcher, bool]] = []
-        with self._lock:
-            for dispatcher in used:
+        """A call that uses these ended: close each the session left meanwhile. One at a time,
+        so that personal's is closed before another thread's call can end the tenant's, whose
+        temp scope its cursors hold; and the tenant's is closed whatever stops that (a Ctrl-C)."""
+        dispatcher, *others = used
+        try:
+            with self._lock:
                 self._running[dispatcher] -= 1
                 if self._running[dispatcher]:
-                    continue
+                    return
                 del self._running[dispatcher]
-                if dispatcher in self._retired:
-                    left.append((dispatcher, self._retired.pop(dispatcher)))
-        for dispatcher, sweep in left:
+                if dispatcher not in self._retired:
+                    return
+                sweep = self._retired.pop(dispatcher)
             self._end(dispatcher, sweep=sweep)
+        finally:
+            if others:
+                self._ended(tuple(others))
 
     def _retire(self, dispatcher: Dispatcher | None, *, sweep: bool = False) -> None:
         """Close a Dispatcher the session left, now or when its last running call ends; sweep
@@ -1063,7 +1068,9 @@ class Session(_Facades):
                 read_only=True,
                 temp_home=self.context,
             )
-            self._reader = self._build(reader, self.token, self._store, own=self._own)
+            # the own one's id, which a session without a token has too: they share temp scopes
+            session_id = self._own.session_id
+            self._reader = self._build(reader, session_id, self._store, own=self._own)
         return self._reader
 
     def close(self) -> None:

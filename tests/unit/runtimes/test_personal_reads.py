@@ -4,6 +4,7 @@ is written, used by the job or named in its ticket."""
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -12,11 +13,13 @@ from typing import Any
 
 import pytest
 
+from toft import session as session_module
 from toft.contracts import ExecutionResult
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher
 from toft.dispatch.jobs import UNSENT_FILE
+from toft.runtimes import executor
 from toft.session import Session
 from toft.sessions.catalog import JobRecord
 from toft.testing import add_profile, ok, tenant_command
@@ -119,10 +122,12 @@ def test_explain_names_the_tenant_s_runtime(personal):
         assert seen["would"] == "use runtime default"
 
 
-def test_an_outside_file_is_staged_in_the_tenant_s_temp_scope(personal, tmp_path):
-    """toft's scratch for a call is no write to personal."""
+@pytest.mark.parametrize("record", [True, False])
+def test_an_outside_file_is_staged_in_the_tenant_s_temp_scope(personal, tmp_path, record):
+    """toft's scratch for a call is no write to personal, in a session that keeps no record of
+    itself too: both of its levels use one temp scope."""
     (tmp_path / "rows.csv").write_text("id\n1\n2\n", encoding="utf-8")
-    with session() as s:
+    with session(record=record) as s:
         got = s.personal.dispatch("files.fetch_all", outside=str(tmp_path / "rows.csv"))
         assert ok(got).value.num_rows == 2
 
@@ -241,13 +246,16 @@ def test_an_archived_tenant_makes_no_runtime_for_it(personal):
 
 
 @contextmanager
-def slow_read(s: Session) -> Iterator[list[ExecutionResult]]:
+def slow_read(
+    s: Session, ends: type[BaseException] | None = None
+) -> Iterator[list[ExecutionResult]]:
     """A read at personal, in another thread, whose worker waits as the block runs; its result
-    once the block is done."""
+    once the block is done, or none when it `ends` with that error."""
     said: list[ExecutionResult] = []
 
     def read() -> None:
-        said.append(s.personal.dispatch("echo.say", text="hi"))
+        with pytest.raises(ends) if ends else contextlib.nullcontext():
+            said.append(s.personal.dispatch("echo.say", text="hi"))
 
     call = threading.Thread(target=read)
     call.start()
@@ -268,6 +276,53 @@ def test_a_session_left_as_one_runs_waits_for_it(personal, change):
         assert len(left_in_temp()[0]) == 1
     assert ok(said[0]).report["text"] == "hi"
     s.close()
+    assert left_in_temp() == NOTHING and jobs() == []
+
+
+@pytest.mark.parametrize("change", ["environment", "close"])
+def test_a_session_left_as_the_runtime_is_made_for_one_waits_for_it(personal, monkeypatch, change):
+    """Before there is a job to be seen: the call uses the tenant's Dispatcher meanwhile."""
+    making, go = threading.Event(), threading.Event()
+    ensure = executor.ensure_runtime
+
+    def held_back(*args: Any, **kwargs: Any) -> Any:
+        making.set()
+        assert go.wait(WAIT_S)
+        return ensure(*args, **kwargs)
+
+    monkeypatch.setattr(executor, "ensure_runtime", held_back)
+    s, said = session(), list[ExecutionResult]()
+    call = threading.Thread(target=lambda: said.append(s.personal.dispatch("echo.say", text="hi")))
+    call.start()
+    try:
+        assert making.wait(WAIT_S)
+        s.close() if change == "close" else s.use(environment="uat")
+    finally:
+        go.set()
+        call.join(WAIT_S)
+    assert ok(said[0]).report["text"] == "hi"
+    s.close()
+    assert left_in_temp() == NOTHING and jobs() == []
+
+
+def test_a_closed_session_ends_its_tenant_s_part_last_and_whatever_happens(personal, monkeypatch):
+    """What personal's Dispatcher closes still uses the tenant's temp scope; and a Ctrl-C there
+    leaves no part of the session open."""
+    s = session(worker=SLOW_WORKER)
+    own, close_cursors, still_open = s._own, session_module._close_cursors, list[bool]()
+
+    def pressed(dispatcher: Dispatcher) -> None:
+        close_cursors(dispatcher)
+        if dispatcher is not own:
+            still_open.append(own in s._running)
+            raise KeyboardInterrupt
+
+    with slow_read(s, ends=KeyboardInterrupt):
+        ok(s.personal.dispatch("storage.list"))
+        s.close()
+        monkeypatch.setattr(session_module, "_close_cursors", pressed)
+    assert still_open == [True]
+    assert not s._running and not s._retired
     assert left_in_temp() == NOTHING and jobs() == []
 
 
