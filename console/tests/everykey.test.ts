@@ -6,6 +6,7 @@ import readme from '../README.md?raw'
 import { useKey } from '../src/keys'
 import { changed } from '../src/notices'
 import { GLOBAL, GROUPS } from '../src/screens'
+import '../src/screens/library/pages' // loaded before the page asks for it
 import { artifactOf, formOf, LOOK, madeOf, REAL, taskOf, TASKS } from './answers'
 import './drawing'
 import { addressesSeen, type Answers, close, later, open, refused, row, settled } from './page'
@@ -29,6 +30,16 @@ const LAKES: Answers = {
   '/api/levels/acme/lakes': REAL.lakes.list, 'POST /api/levels/acme/lakes/facts': REAL.lakes.facts, '/api/levels/acme/lakes/last': REAL.lakes.last,
   [TABLE]: returns, [`${TABLE}/history`]: { ...REAL.lakes.history, more: true }, [`${TABLE}/links`]: REAL.lakes.links,
 }
+const LIBRARY = REAL.library
+const [paper] = LIBRARY.list.files
+const papers = { ...LIBRARY.list, files: Array.from({ length: 120 }, (_, at) => ({ ...paper, id: `L${at}`, tags: ['orders'], missing: at < 2 })), more: true }
+const FILES = (['pdf', 'image', 'text', 'other', 'missing', 'trashed', 'personal'] as const).map((name) => LIBRARY.page[name])
+const uses = Array.from({ length: 30 }, (_, at) => ({ ...LIBRARY.page.pdf.uses[0], id: `U${at}` }))
+const ofLibrary: Answers = Object.fromEntries(FILES.flatMap((file) => [
+  [`/api/levels/acme/library/${encodeURIComponent(file.id)}`, { ...file, uses }],
+  [`/api/levels/acme/library/${encodeURIComponent(file.id)}/text`, LIBRARY.text],
+  [`/api/levels/acme/artifacts/${encodeURIComponent(file.id)}`, LIBRARY.artifact],
+]))
 /** What each page is shown with: its address after the level, and what the server says there, so
  * that every button it can have is there. */
 const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answers: Answers }> = {
@@ -97,6 +108,8 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
   },
   lakes: { at: 'lakes?show=kept', answers: LAKES },
   'lakes/:name': { at: 'lakes/sales.returns', answers: LAKES },
+  library: { at: 'library?type=pdf', answers: { '/api/levels/acme/library': papers } },
+  'library/:id': { at: `library/${LIBRARY.page.pdf.id}`, answers: ofLibrary },
   promote: {
     at: 'promote?type=preset', // its dry run has no address of its own: promote.test.ts opens it
     answers: { '/api/levels/acme/promote': { things: [], counts: [{ type: 'preset', things: 0 }], words: 0 } },
@@ -131,6 +144,7 @@ const addresses = [
     path, address: `/l/acme/${SAMPLES[path]?.at ?? path}`, typed: SAMPLES[path]?.typed, answers: SAMPLES[path]?.answers ?? {},
   }))),
   ...['contract', 'history', 'rows'].map((tab) => ({ path: 'lakes/:name', address: `/l/acme/lakes/sales.returns?tab=${tab}`, typed: undefined, answers: LAKES })),
+  ...FILES.slice(1).map(({ id }) => ({ path: 'library/:id', address: `/l/acme/library/${encodeURIComponent(id)}`, typed: undefined, answers: ofLibrary })),
   { path: GLOBAL.path, address: '/global', typed: undefined, answers: {} },
 ]
 
@@ -161,7 +175,7 @@ it('what is typed in a field of any screen is in no address', async () => {
     close()
   }
   // with these among them, so that this has looked
-  expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'graph', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'tasks']))
+  expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'graph', 'library', 'library/:id', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'tasks']))
 }, 30_000)
 const keysOf = (page: Awaited<ReturnType<typeof open>>) =>
   page.all('.keys:not(.focused)').map((hint) => [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'))

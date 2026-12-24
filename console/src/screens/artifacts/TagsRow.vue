@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // The tags of an artifact, on one line: each can be taken off, and one more put on.
 import { nextTick, ref, shallowRef, useTemplateRef } from 'vue'
+import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import type { Change } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
@@ -9,7 +10,11 @@ import { visible } from '../../text'
 import NameForm from './NameForm.vue'
 import type { ArtifactCount } from './shapes'
 
-const props = defineProps<{ level: string; id: string; tags: string[]; fixed: string | null; change: Change }>()
+const props = defineProps<{
+  level: string; id: string; tags: string[]; fixed: string | null; change: Change
+  /** The address of all there is with a tag, where a page has one. */
+  of?: (tag: string) => string
+}>()
 const tagging = ref(false)
 const tagButton = useTemplateRef('tagButton')
 const known = shallowRef<string[]>([])
@@ -40,7 +45,7 @@ async function untag(name: string): Promise<void> {
   <div class="row tight">
     <span class="muted">Tags</span>
     <span v-for="name in tags" :key="name" class="tag">
-      #{{ visible(name) }}
+      {{ of ? '' : `#${visible(name)}` }}<RouterLink v-if="of" :to="of(name)">#{{ visible(name) }}<span class="hidden">: every file with this tag</span></RouterLink>
       <KeyButton v-if="!fixed" alike look="bare" :label="`Remove the tag ${visible(name)}`" @press="untag(name)">×</KeyButton>
     </span>
     <span v-if="!tags.length && !tagging" class="muted">none</span>

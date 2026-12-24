@@ -94,10 +94,13 @@ async function ask<T>(path: string, init: RequestInit): Promise<T> {
     init.signal?.throwIfAborted()
     throw new Failure(UNREADABLE)
   }
-  if (answer.ok) {
-    if (init.signal) besides.set(init.signal, [...warningsOf(init.signal), ...warningsIn(said)])
-    return said as T
-  }
+  if (answer.ok && init.signal) besides.set(init.signal, [...warningsOf(init.signal), ...warningsIn(said)])
+  return heard<T>(answer.ok, said)
+}
+
+/** What the server said, or why it did not do it. */
+export function heard<T>(ok: boolean, said: unknown): T {
+  if (ok) return said as T
   const error = (said as { error?: Issue } | null)?.error
   throw new Failure(error?.code ? error : UNREADABLE)
 }

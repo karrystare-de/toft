@@ -485,6 +485,7 @@ aside.activity { width: 240px; }
 .editor-side > .muted { padding: 8px 14px; }
 .editor { height: max(420px, calc(100vh - 330px)); }
 .editor:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: 8px 0 0 0; }
+.adding-line { padding: 8px 14px; border-top: 1px solid var(--line-soft); background: #f6f8ff; font-size: 12.5px; }
 .editor-foot { border-top: 1px solid var(--line-soft); }
 aside.document-panel { width: 320px; padding: 12px; gap: 10px; border-left: 1px solid var(--line); background: var(--ground); border-radius: 0 8px 8px 0; }
 .document-panel .segments { align-self: flex-start; }
@@ -739,6 +740,8 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .log pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; content-visibility: auto; }
 .log-note { color: #f0b56a; }
 .log a { color: #9db8ff; }
+/* a file on its way into the library, on any page */
+.copying progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .log-foot { padding: 6px 12px; border-top: 1px solid var(--line-soft); font-size: 11.5px; }
 
 @media (max-width: 1000px) {

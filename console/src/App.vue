@@ -4,6 +4,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import EmptyState from './components/EmptyState.vue'
 import NoticeBar from './components/NoticeBar.vue'
 import TypedCommand from './components/TypedCommand.vue'
+import { guardDrops } from './drops'
 import { followFocus } from './focus'
 import { firstLevel, labelOf, loadStart, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
@@ -28,6 +29,7 @@ const router = useRouter()
 const main = useTemplateRef('main')
 const side = useTemplateRef('side')
 provide(LEFT, new Map())
+guardDrops()
 const inGlobal = computed(() => route.path.startsWith('/global'))
 /** The level this page is in; null in Global. */
 const level = computed(() => {

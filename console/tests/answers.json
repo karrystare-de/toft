@@ -7594,7 +7594,8 @@
             "id": "01K00000000000000000000117",
             "title": "Number <b>types</b>",
             "status": "active",
-            "missing": false
+            "missing": false,
+            "embed": "![[Number <b>types</b>]]"
           },
           "same_size": true,
           "asks": false,
@@ -7617,7 +7618,8 @@
             "id": "01K00000000000000000000127",
             "title": "old.csv",
             "status": "trashed",
-            "missing": false
+            "missing": false,
+            "embed": "![[old.csv]]"
           },
           "same_size": true,
           "asks": false,

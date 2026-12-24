@@ -220,9 +220,27 @@ def test_a_form_is_told_which_file_is_here_already(s):
     asked = [(f"{at}.x", len(data), sha(data)) for at, data in enumerate((PDF, PNG, SLIDES))]
     said = [one["there"] for one in plan(s, *asked)]
     assert said == [
-        {"id": paper, "title": "paper.pdf", "status": "active", "missing": False},
-        {"id": photo, "title": "photo.png", "status": "trashed", "missing": False},
-        {"id": slides, "title": "slides.pptx", "status": "active", "missing": True},
+        {
+            "id": paper,
+            "title": "paper.pdf",
+            "status": "active",
+            "missing": False,
+            "embed": "![[paper.pdf]]",
+        },
+        {
+            "id": photo,
+            "title": "photo.png",
+            "status": "trashed",
+            "missing": False,
+            "embed": "![[photo.png]]",
+        },
+        {
+            "id": slides,
+            "title": "slides.pptx",
+            "status": "active",
+            "missing": True,
+            "embed": "![[slides.pptx]]",
+        },
     ]
     (unread, other, none) = plan(
         s, ("a", len(PDF)), ("b", len(PDF), sha(b"")), ("c", len(PDF) + 1, sha(PDF))

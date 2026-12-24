@@ -16,6 +16,8 @@ import GraphPage from './screens/graph/GraphPage.vue'
 import LakesAcross from './screens/lakes/LakesAcross.vue'
 import LakesPage from './screens/lakes/LakesPage.vue'
 import TablePage from './screens/lakes/TablePage.vue'
+import LibraryAcross from './screens/library/LibraryAcross.vue'
+import { FilePage, LibraryPage } from './screens/library/load'
 import PromoteAcross from './screens/promote/PromoteAcross.vue'
 import PromotePage from './screens/promote/PromotePage.vue'
 import QueriesAcross from './screens/queries/QueriesAcross.vue'
@@ -121,6 +123,18 @@ const TASKS: Screen = {
     { path: 'tasks/:id', view: TaskPage, title: 'Task' },
   ],
   across: TasksAcross,
+}
+
+const LIBRARY: Screen = {
+  number: 12,
+  label: 'Library',
+  path: 'library',
+  about: 'Papers, pictures and exports that were kept, and the documents that show them.',
+  pages: [
+    { path: 'library', view: LibraryPage, title: 'Library' },
+    { path: 'library/:id', view: FilePage, title: 'Library file' },
+  ],
+  across: LibraryAcross,
 }
 
 const ARTIFACTS: Screen = {
@@ -269,7 +283,7 @@ export const GROUPS: Group[] = [
       KNOWLEDGE,
       DOCUMENTS,
       DAILY,
-      later(12, 'Library', 'library', 'Books, papers and files that were kept.'),
+      LIBRARY,
       GRAPH,
       later(14, 'Templates', 'templates', 'What a new document of each kind starts from.'),
       later(15, 'Review queue', 'review-queue', 'Documents to sort, finish or read again.'),

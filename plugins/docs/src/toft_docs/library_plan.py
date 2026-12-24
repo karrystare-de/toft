@@ -86,6 +86,7 @@ class LibraryPlan(LibraryRead):
                 "title": twin.title,
                 "status": "trashed" if twin.trashed else twin.about["status"],
                 "missing": shelf.file(twin.whole.stored) is None,
+                "embed": self.library.embed(twin.id, twin.title),
             }
             return out
         limited = self.context.dispatch("storage.copy_limits", check=False, bytes=size)
