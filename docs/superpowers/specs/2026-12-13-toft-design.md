@@ -7674,6 +7674,11 @@ starts that time again *(owner, ticket 56)*.
 - **Diagrams** are Mermaid text inside the design (context, component, sequence, data flow,
   ER, state), drawn live in the console. Because they are text, versions diff cleanly. There
   is no PlantUML and no freehand board.
+  - **Settled when they were built** *(calls, ticket 62)*: Mermaid 13 draws them, in every Markdown
+    document. Its other kinds (gantt, pie, ...) are not in the page: their text stays, and a line
+    under it says so. It runs in a worker, which is ended after 4 seconds of one diagram, so the
+    typing never waits. What shows is a picture whose address holds all of it: a link, a script or
+    another host's address in a diagram does nothing, and the Content-Security-Policy stays as it is.
 - **Design library:** every design, filtered by stage, initiative, project and level, showing
   each design's baseline and its checklist progress.
 - **Versions:** every version is kept, any two can be diffed, and the owner marks the version

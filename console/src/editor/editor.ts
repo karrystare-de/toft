@@ -13,6 +13,7 @@ import { Compartment, EditorState, type Extension, StateEffect, StateField, type
 import {
   EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers,
 } from '@codemirror/view'
+import { diagrams } from './diagrams'
 import { exact, opening, showing, textOf } from './exact'
 import { links } from './links'
 import { look, marked } from './look'
@@ -117,7 +118,7 @@ export function openEditor({ box, text, name, language = 'markdown', readOnly, p
       doc,
       selection: { anchor: within(place?.cursor ?? 0) },
       extensions: [
-        exact(ends), history(), language === 'sql' ? sql : [follow ? links(follow) : [], colours(doc), EditorView.lineWrapping], keys, look,
+        exact(ends), history(), language === 'sql' ? sql : [follow ? links(follow) : [], colours(doc), diagrams(), EditorView.lineWrapping], keys, look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), forNobody,
         EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': 'Tab leaves the text' }),
@@ -145,7 +146,7 @@ export function openEditor({ box, text, name, language = 'markdown', readOnly, p
       top: view.lineBlockAtHeight(view.scrollDOM.getBoundingClientRect().top - view.documentTop).from,
     }),
     goTo(heading) {
-      const at = sectionAt(view.state.doc, heading)
+      const at = sectionAt(view.state.doc.iterLines(), heading)
       if (at === null) return false
       view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 0 }) })
       view.focus()

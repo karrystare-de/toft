@@ -21,6 +21,11 @@
     "@codemirror/view": "6.44.4",
     "@lezer/highlight": "1.2.5",
     "@lezer/markdown": "1.8.3",
+    "@mermaid-js/diagram-er": "13.0.0",
+    "@mermaid-js/diagram-flowchart": "13.0.0",
+    "@mermaid-js/diagram-sequence": "13.0.0",
+    "@mermaid-js/diagram-state": "13.0.0",
+    "@mermaid-js/mermaid-base": "13.0.0",
     "cytoscape": "3.35.1",
     "vue": "3.5.48",
     "vue-router": "4.6.5"

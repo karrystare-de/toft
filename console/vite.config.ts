@@ -1,10 +1,51 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import vue from '@vitejs/plugin-vue'
+import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
+
+const LICENCES = 'licences.md'
+
+/** The packages in a worker, by their folders: it is built apart from the page, whose licence file
+ * knows nothing of them. */
+const inWorkers = new Set<string>()
+const packagesOfWorkers = (): Plugin => ({
+  name: 'packages-of-workers',
+  generateBundle(_options, bundle) {
+    for (const file of Object.values(bundle)) {
+      for (const id of file.type === 'chunk' ? file.moduleIds : []) {
+        const [folder] = /^.*\/node_modules\/(?:@[^/]+\/)?[^/]+/.exec(id.replaceAll('\\', '/')) ?? []
+        if (folder) inWorkers.add(folder)
+      }
+    }
+  },
+})
+/** Their notices, after those of the page, and what they say themselves of code they took over. */
+const licencesOfWorkers = (): Plugin => ({
+  name: 'licences-of-workers',
+  enforce: 'post',
+  generateBundle: {
+    order: 'post',
+    handler(_options, bundle) {
+      const file = bundle[LICENCES]
+      if (file?.type !== 'asset') throw new Error(`the build wrote no ${LICENCES}`)
+      const read = (folder: string, name: string) => (existsSync(join(folder, name)) ? readFileSync(join(folder, name), 'utf-8').replaceAll('\r\n', '\n').trim() : '')
+      const texts = [...inWorkers].sort().map((folder) => {
+        const { name, version, license } = JSON.parse(read(folder, 'package.json')) as Record<string, string>
+        const notice = read(folder, 'LICENSE')
+        if (!notice) throw new Error(`${name} has no LICENSE`)
+        return [`## ${name} - ${version} (${license})`, notice, read(folder, 'THIRD_PARTY_NOTICES')].filter(Boolean).join('\n\n')
+      })
+      file.source = `${[String(file.source).trimEnd(), ...texts].join('\n\n')}\n`
+    },
+  },
+})
 
 // The built page is committed: toft serves it from src/toft/console/web, and the owner needs
 // no Node. CI builds it again and compares, so the build must come out the same everywhere.
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), licencesOfWorkers()],
+  worker: { plugins: () => [packagesOfWorkers()] },
   build: {
     outDir: '../src/toft/console/web',
     emptyOutDir: true,
@@ -13,7 +54,7 @@ export default defineConfig({
     assetsInlineLimit: 0,
     reportCompressedSize: false,
     // the notices of the packages in it, which their licences ask for in every copy
-    license: { fileName: 'licences.md' },
+    license: { fileName: LICENCES },
   },
   test: { environment: 'happy-dom', include: ['tests/**/*.test.ts'], restoreMocks: true },
 })

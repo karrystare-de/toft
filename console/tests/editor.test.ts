@@ -79,7 +79,7 @@ describe('the [[links]] of a text', () => {
 
 describe('a section of a text', () => {
   const at = (text: string, heading: string) => {
-    const place = sectionAt(Text.of(text.split('\n')), heading)
+    const place = sectionAt(Text.of(text.split('\n')).iterLines(), heading)
     return place === null ? null : text.slice(place).split('\n')[0]
   }
   it.each([
