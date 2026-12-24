@@ -6899,8 +6899,8 @@ whatever ends it.
 
 - **The tab** lists the level's backups, and makes, restores, prunes and deletes them. Each
   button makes a dry run, shows what it says in two lists, and only then the operation's own
-  form below it: the passphrase, and the question an S2 operation asks. What the dry run was
-  about can't be changed in that form. A dry run that fails, or that finds nothing to do, has
+  form below it: the passphrase, and the two questions an S2 operation asks (ticket 101). What
+  the dry run was about can't be changed in that form. A dry run that fails, or that finds nothing to do, has
   no form.
 - **Against the mockup** *(call)*: the restore's text said that what was made since is lost; it
   is kept as a replaced level, so it says that, the table marks such a level, and it can be
@@ -6913,7 +6913,9 @@ whatever ends it.
   counted there are dropped, and what else is asked of the level is `LEVEL_BUSY` after two
   seconds, not thirty: a browser has six connections to a site, and the other levels need them.
   How the restore goes is answered without the session: the page that started it says so on every
-  page of the level, and there its own wait is no error.
+  page of the level, and there its own wait is no error. So does one that is started from the
+  operation's form in Tools, from a preset or by making its run again (ticket 101): each is made
+  in the level's own session too, and what a page could not ask meanwhile it asks again at the end.
 - **An open cursor of the Queries screen** *(call, with ticket 100)* has a session of its own, so
   it would be in the way. A: the restore is refused until the owner has closed each. B: the
   restore closes them all, a batch on its way too. C: it closes those that wait for their page,
