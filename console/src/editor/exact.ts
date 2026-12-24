@@ -59,20 +59,24 @@ const marksToo = invertedEffects.of(({ changes, startState }) => {
   return gone.length ? [again.of(gone)] : []
 })
 
-/** A text of several lines that comes in one piece (dictation, a program that types for you) is put
- * in here. The browser would make the lines in the page, and CodeMirror 6.44 loses a line break
- * when it reads them back from a text that is scrolled. */
-const inOnePiece = EditorView.domEventHandlers({
-  beforeinput(event, view) {
-    if (event.inputType !== 'insertText' || !/[\r\n]/.test(event.data ?? '') || !event.cancelable || view.state.readOnly) return false
-    event.preventDefault()
-    view.dispatch(view.state.replaceSelection(event.data ?? ''), { userEvent: 'input.type', scrollIntoView: true })
-    return true
-  },
+/** Of a long text only a part is drawn, with a gap above it. When the browser adds several lines at
+ * once (an IME, dictation, a program that types for you), CodeMirror 6.44.5 reads all of the page
+ * back, and forgets the line break behind that gap: here it is put back. No browser can take that
+ * one away, as the gap is no text to it; only what is typed over a selection from above it does. */
+const breakOfTheGap = EditorView.inputHandler.of((view, from, to, text, insert) => {
+  const { state, viewport } = view
+  const { main } = state.selection
+  const its = viewport.from - 1
+  if (its < 0 || from < its || to === from || /[^\n]/.test(state.sliceDoc(its, from + 1)) || (!main.empty && main.from <= from)) return false
+  const now = `\n${text.replaceAll(/\r\n?/g, '\n')}`
+  const changes = state.changes(changesOf(state.sliceDoc(from, to), now).map((one) => ({ from: from + one.from, to: from + one.to, insert: state.toText(now.slice(one.start, one.end)) })))
+  const head = Math.min(insert().newSelection.main.head + 1, changes.newLength)
+  view.dispatch({ changes, selection: { anchor: head }, scrollIntoView: true, userEvent: 'input.type' })
+  return true
 })
 
 /** Keeps how each line ends, from what `opening` found. */
-export const exact = (own: Ends): Extension => [field.init(() => own), marksToo, inOnePiece]
+export const exact = (own: Ends): Extension => [field.init(() => own), marksToo, breakOfTheGap]
 
 /** The lines of `text`, and how they end. */
 export function opening(text: string): { doc: Text; own: Ends } {

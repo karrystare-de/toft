@@ -187,11 +187,12 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   (`data:`), so nothing a text says runs, is a link or asks another host. Its text stays above it,
   which is also what it says to a screen reader, and a fault shows under the last picture there was.
   A new Mermaid version, which `package.json` pins, is looked at again with `tests/diagrams.test.ts`.
-- **CodeMirror reads a typed letter back from the page**, and 6.44 loses a line break when a block
-  (`block: true`) stands between two lines, or when several lines come in one piece into a text that
-  is scrolled. So a drawing stands in its fence's last line, and `exact.ts` puts such a piece in
-  itself. What stands in a line has no margin of its own, or a click lands beside its place. Look at
-  this again in a real browser with another version: happy-dom shows only the first of the three.
+- **CodeMirror reads a typed letter back from the page**, and 6.44.5 still forgets the line break
+  behind a block (`block: true`) that stands between two lines. So a drawing stands in its fence's
+  last line. The gap above the drawn part of a long text is such a block as well: when several lines
+  come at once (an IME, dictation), all that is drawn is read back, and `exact.ts` puts that break
+  back. What stands in a line has no margin of its own, or a click lands beside its place. Look at
+  this again in a real browser with another version, composing several lines in a scrolled text.
 - **A text that is being typed is never replaced, nor dropped, without a word**: ask the keeper
   (`flush`) before a change that is about the text, and have it show another one (`seen`). Only
   toft's own changes are made in it: the new title of what it links to (`State.renames`), and the

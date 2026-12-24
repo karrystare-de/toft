@@ -41,19 +41,42 @@ it('changes no letter of a text that is read-only, whatever key is pressed', () 
   }
 }, 20_000) // each of 100 keys has an editor of its own
 
-it('puts a text of several lines in itself when it comes in one piece, as from dictation', () => {
-  const view = opened('one two\r\nthree\r\n')
-  const comes = (data: string) => {
-    const event = new InputEvent('beforeinput', { inputType: 'insertText', data, bubbles: true, cancelable: true })
-    view.contentDOM.dispatchEvent(event)
-    return event.defaultPrevented
+// Of a long text only a part is drawn, with a gap above it. When a browser puts several lines in at
+// once, CodeMirror 6.44 reads all of the page back, and forgets the line break behind that gap.
+describe('several lines that come in one piece', () => {
+  const START = 700
+  /** The page as Edge leaves it: the first line in the line of the cursor, each other in a new one. */
+  function comes(view: EditorView, lines: string[]): void {
+    const { node, offset } = view.domAtPos(view.state.selection.main.head)
+    const text = (node.nodeType === Node.TEXT_NODE ? node : node.childNodes[Math.max(offset - 1, 0)]) as CharacterData
+    text.data += lines[0]
+    let last = text.parentElement as HTMLElement
+    for (const one of lines.slice(1)) {
+      const line = document.createElement('div')
+      line.className = 'cm-line'
+      line.append(one || document.createElement('br'))
+      last.after(line)
+      last = line
+    }
   }
-  view.dispatch({ selection: { anchor: 3, head: 7 } })
-  expect([comes('\n- a\n- b'), editor?.text(), typed]).toEqual([true, 'one\r\n- a\r\n- b\r\nthree\r\n', 1])
-  expect(view.state.selection.main.head).toBe(11)
-  expect(comes('of one line')).toBe(false) // the browser's, as each letter is
-  editor?.fix(true)
-  expect([comes('\nx'), typed]).toEqual([false, 1])
+  const all = (blank: boolean) => Array.from({ length: 1500 }, (_, at) => (blank && at % 2 ? '' : `line ${at}`))
+  it.each([['', '\n', false], ['with blank lines', '\n', true], ['that ends its lines as Windows does', '\r\n', false]])('are taken as they are, and nothing else changes: a text %s', async (_, end, blank) => {
+    const lines = all(blank)
+    // one line of it ends as no other does, and stays so
+    const text = lines.join(end).replace(`line ${START - 2}${end}`, `line ${START - 2}${end === '\n' ? '\r\n' : '\n'}`)
+    const view = opened(text)
+    const at = view.state.doc.line(START + 1).to
+    view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at) })
+    expect(view.viewport.from).toBeGreaterThan(1000)
+    expect(view.contentDOM.firstElementChild?.className).toBe('cm-gap')
+    for (const piece of [['say', '', 'more'], ['x', '']]) {
+      typed = 0
+      comes(view, piece)
+      await vi.waitFor(() => { expect(typed).toBe(1) })
+    }
+    expect(editor?.text()).toBe(text.replace(`line ${START}${end}`, `line ${START}say${end}${end}morex${end}${end}`))
+    expect(view.state.sliceDoc(0, view.state.selection.main.head)).toMatch(/morex\n$/)
+  })
 })
 
 describe('what is typed over several lines', () => {
