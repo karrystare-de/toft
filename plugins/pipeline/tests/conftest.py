@@ -84,12 +84,12 @@ def personal(s: Session) -> Iterator[Session]:
 
 
 @pytest.fixture(scope="session")
-def made(tmp_path_factory: pytest.TempPathFactory) -> Made:
+def made_homes(tmp_path_factory: pytest.TempPathFactory) -> Made:
     return Made(tmp_path_factory.mktemp("made"))
 
 
 @pytest.fixture
-def lakes_home(made: Made) -> Path:
+def lakes_home(made_homes: Made) -> Path:
     """TOFT_HOME with tenant t (and personal), the lakes `sales` and `hr` (confidential), and
     `sales.orders` with ids 0 to 5: a copy, which no session has open."""
 
@@ -103,7 +103,7 @@ def lakes_home(made: Made) -> Path:
                 ok(session.dispatch("storage.create", **new))
             ok(session.dispatch("dataset.write", orders(6), table="sales.orders"))
 
-    return made.copy("lakes", make)
+    return made_homes.copy("lakes", make)
 
 
 @pytest.fixture
