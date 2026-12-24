@@ -28,11 +28,13 @@ def counts(asked: Asked) -> Report:
 
 def about(asked: Asked) -> Report:
     """The last runs of a module's operations about one thing (a project, a runtime), whoever
-    started them: what a page of that thing shows of them, and how it finds one that still runs."""
-    module, name = asked.given.get("module"), asked.given.get("name")
-    if not module or not name:
-        raise invalid("the runs about a thing need its `module` and its `name`", "Reload the page.")
-    found = asked.read("runs.list", module=module, find=name, wide=True, limit=LOOKED_AT)["runs"]
+    started them: what a page of that thing shows of them, and how it finds one that still runs.
+    Without a `name`, those about no one of them, as `runtimes.gc`."""
+    module, name = asked.given.get("module"), asked.given.get("name") or None
+    if not module:
+        raise invalid("the runs about a thing need its `module`", "Reload the page.")
+    find = {"find": name} if name else {}
+    found = asked.read("runs.list", module=module, wide=True, limit=LOOKED_AT, **find)["runs"]
     mine = [row for row in found if row["about"] == name]
     return {"runs": mine[:ABOUT], "more": len(mine) > ABOUT}
 

@@ -67,10 +67,23 @@ def test_a_level_without_a_store_says_so(start):
     assert got == {"runtimes": {}, "store": None, "left": 0, "warnings": []}
 
 
-def test_global_gets_how_many_there_are_and_no_name(start):
-    up = start(overview(runtime("default"), runtime("dev", findings=[STALE])))
-    reply = up.browser.get(f"{ACME}runtimes/count")
-    assert reply.json() == {"runtimes": 2, "found": 1, "warnings": []}
+def test_global_gets_how_many_there_are_and_what_they_take_and_no_name(start):
+    def listed(session: Any, kind: str | None = None, **_: Any) -> dict[str, Any]:
+        rows = {"runtime": [("S1", "runtimes/default"), ("S2", "runtimes/dev")]}
+        store = [("S3", "runtimes/store")]
+        return {"scopes": [{"id": i, "name": n} for i, n in rows.get(kind or "", store)]}
+
+    up = start({
+        "storage.list": listed, "storage.show": SIZED,
+        **overview(runtime("default"), runtime("dev", findings=[STALE])),
+    })  # fmt: skip
+
+    def counted() -> Any:
+        reply = up.browser.get(f"{ACME}runtimes/count")
+        return reply if reply.json()["left"] == 0 else None
+
+    reply = until(counted)
+    assert reply.json() == {"runtimes": 2, "found": 1, "bytes": 120, "left": 0, "warnings": []}
     assert "dev" not in reply.text
 
 

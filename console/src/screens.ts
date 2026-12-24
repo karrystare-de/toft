@@ -20,6 +20,7 @@ import LakesPage from './screens/lakes/LakesPage.vue'
 import TablePage from './screens/lakes/TablePage.vue'
 import { FilePage, LibraryAcross, LibraryPage as FilesPage } from './screens/library/load'
 import { PipelinePage, PipelinesAcross, PipelinesPage } from './screens/pipelines/load'
+import { ProjectPage, ProjectsAcross, ProjectsPage } from './screens/projects/load'
 import PromoteAcross from './screens/promote/PromoteAcross.vue'
 import PromotePage from './screens/promote/PromotePage.vue'
 import QueriesAcross from './screens/queries/QueriesAcross.vue'
@@ -30,6 +31,7 @@ import PresetsPage from './screens/runs/PresetsPage.vue'
 import RunPage from './screens/runs/RunPage.vue'
 import RunsPage from './screens/runs/RunsPage.vue'
 import SessionsPage from './screens/runs/SessionsPage.vue'
+import { RuntimePage, RuntimesAcross, RuntimesPage } from './screens/runtimes/load'
 import SearchAcross from './screens/search/SearchAcross.vue'
 import SearchPage from './screens/search/SearchPage.vue'
 import BackupsPage from './screens/storage/BackupsPage.vue'
@@ -199,6 +201,30 @@ const PIPELINES: Screen = {
   across: PipelinesAcross,
 }
 
+const PROJECTS: Screen = {
+  number: 24,
+  label: 'Projects',
+  path: 'projects',
+  about: 'Projects, their state, and a page for each.',
+  pages: [
+    { path: 'projects', view: ProjectsPage, title: 'Projects' },
+    { path: 'projects/:name', view: ProjectPage, title: 'Project' },
+  ],
+  across: ProjectsAcross,
+}
+
+const RUNTIMES: Screen = {
+  number: 27,
+  label: 'Runtimes',
+  path: 'runtimes',
+  about: 'The runtimes, what is installed in them, and their health.',
+  pages: [
+    { path: 'runtimes', view: RuntimesPage, title: 'Runtimes' },
+    { path: 'runtimes/:name', view: RuntimePage, title: 'Runtime' },
+  ],
+  across: RuntimesAcross,
+}
+
 const TENANTS: Screen = {
   number: 32,
   label: 'Tenants and settings',
@@ -363,10 +389,10 @@ export const GROUPS: Group[] = [
     name: 'Build',
     open: true,
     screens: [
-      later(24, 'Projects', 'projects', 'Projects, their state, and a page for each.'),
+      PROJECTS,
       later(25, 'Notebooks', 'notebooks', 'JupyterLab, with the jobs of its notebooks beside it.'),
       TOOLS,
-      later(27, 'Runtimes', 'runtimes', 'The runtimes, what is installed in them, and their health.'),
+      RUNTIMES,
     ],
   },
   {

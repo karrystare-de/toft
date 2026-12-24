@@ -18,6 +18,8 @@ import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told a
 import type { Answer as JobAnswer, Fact, Lakes, Last, Link, Table, Versions as TableVersions } from '../src/screens/lakes/shapes'
 import type { Added, Found as LibraryFound, LibraryFile, Lines, Looked, Plan, Shown } from '../src/screens/library/shapes'
 import type { Answer as PipelineAnswer, Diff as PipelineDiff, Listed as Pipelines, Pipeline, Revisions, Runs as PipelineRuns } from '../src/screens/pipelines/shapes'
+import type { Folder as Files, GitLine, Listed as Projects, Project } from '../src/screens/projects/shapes'
+import type { Listed as Runtimes, Runtime, Sizes } from '../src/screens/runtimes/shapes'
 import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Counts as TaskCounts, Found as Tasks, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
@@ -226,6 +228,30 @@ interface Real {
     unlinked: Linked & Warned
     refused: { error: Issue }
   }
+  projects: {
+    list: Projects & Warned
+    git: { projects: GitLine[] } & Warned
+    count: { projects: number; failing: number } & Warned
+    form: Told<Omit<Form, 'fields'>> & { fields: object[] }
+    one: Told<Project> & Warned
+    bare: Told<Project> & Warned
+    torn: Told<Project> & Warned
+    gone: { error: Issue }
+    files: Told<Files> & Warned
+    inner: Told<Files> & Warned
+    runs: RunPage & Warned
+    reset: Started
+    update: Started
+    failed: Started
+    refused: Started
+  }
+  runtimes: {
+    list: Told<Omit<Runtimes, 'runtimes'>> & { runtimes: object[] } & Warned
+    count: { runtimes: number; found: number; bytes: number; left: number } & Warned
+    one: Record<keyof typeof answers.runtimes.one, Told<Omit<Runtime, 'findings'>> & { findings: object[] } & Warned>
+    gone: { error: Issue }
+    sizes: Sizes & Warned
+  }
   pipelines: {
     list: Pipelines & Warned
     count: { pipelines: number; failed: number } & Warned
@@ -252,5 +278,8 @@ export const taskOf = (name: keyof typeof answers.tasks.page): Whole => REAL.tas
 export const setOf = (name: 'waits' | 'dry' | 'done'): StatusSet => REAL.tasks[name] as StatusSet
 export const INITIATIVES = REAL.initiatives.found as Initiatives
 export const initiativeOf = (name: keyof typeof answers.initiatives.page): Initiative => REAL.initiatives.page[name] as Initiative
+export const projectOf = (name: 'one' | 'bare' | 'torn'): Project => REAL.projects[name] as Project
+export const RUNTIMES = REAL.runtimes.list as Runtimes
+export const runtimeOf = (name: keyof typeof answers.runtimes.one): Runtime => REAL.runtimes.one[name] as Runtime
 export const LOOK = REAL.storage.doctor.look as Look
 export const artifactOf = (name: keyof typeof answers.artifact): ArtifactPage => REAL.artifact[name] as ArtifactPage

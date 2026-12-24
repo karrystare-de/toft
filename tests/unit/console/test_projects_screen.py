@@ -99,7 +99,16 @@ def test_a_project_is_its_look_its_files_and_its_own_runs(start):
     assert "storage.outdated" not in asked and {how for how, _, _ in up.calls} == {"read"}
 
 
-@pytest.mark.parametrize("asks", ["", "?module=storage", "?name=fx"])
+def test_runs_about_no_one_thing_are_those_of_the_whole_level(start):
+    runs = [run("R3", None), run("R2", "dev"), run("R1", None)]
+    up = start({"runs.list": {"runs": runs}})
+    said = up.browser.get(f"{ACME}runs/about?module=runtimes").json()["runs"]
+    assert [r["run_id"] for r in said] == ["R3", "R1"]
+    ((_, _, params),) = up.calls
+    assert params["module"] == "runtimes" and "find" not in params
+
+
+@pytest.mark.parametrize("asks", ["", "?name=fx"])
 def test_runs_about_nothing_are_refused(start, asks):
     reply = start().browser.get(f"{ACME}runs/about{asks}")
     assert reply.status == 400 and reply.error["hint"]

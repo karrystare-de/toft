@@ -226,7 +226,7 @@ describe('a run again', () => {
     expect(page.of('/command')).toEqual([])
   })
   it('is offered after a job was cancelled', async () => {
-    const page = await show({ [`POST ${AT}/cancel`]: {} }, { ...RUN, status: 'running', job: true })
+    const page = await show({ [`POST ${AT}/cancel`]: {} }, { ...RUN, status: 'running', job: true, can_cancel: true })
     await page.press('Alt+C')
     await later(600)
     await page.press('Enter')

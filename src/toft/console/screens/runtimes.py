@@ -34,11 +34,18 @@ def _with_fixes(asked: Asked, row: Mapping[str, Any]) -> Report:
 
 
 def count(asked: Asked) -> Report:
-    """How many runtimes the level has, and with how many something is wrong: all that Global
-    shows of them."""
+    """How many runtimes the level has, with how many something is wrong, and the bytes they and
+    the package store take, as far as they are counted: all that Global shows of them."""
     found = asked.read("runtimes.overview")["runtimes"]
+    known = sizes(asked)
     asked.warnings.clear()  # they may name a runtime
-    return {"runtimes": len(found), "found": sum(1 for row in found if row["findings"])}
+    each = [*known["runtimes"].values(), known["store"] or {}]
+    return {
+        "runtimes": len(found),
+        "found": sum(1 for row in found if row["findings"]),
+        "bytes": sum(size.get("bytes") or 0 for size in each),
+        "left": known["left"],
+    }
 
 
 def sizes(asked: Asked) -> Report:

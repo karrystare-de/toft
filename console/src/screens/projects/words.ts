@@ -1,0 +1,57 @@
+// How the pages of the projects say what they show.
+import { ago } from '../../time'
+import type { Call } from '../calls/calls'
+import { many, number } from '../lakes/words'
+import type { Git, GitLine, Went } from './shapes'
+
+/** What the template does for a kind, as the form of a new project says it. */
+export const KINDS: Record<string, string> = {
+  library: 'A library is ready to build and to version; its CHANGELOG is used from the first release.',
+  component: 'A component is a part for other projects: Build makes its wheel.',
+  prototype: 'A prototype gets a first notebook.',
+  experiment: 'An experiment gets a first notebook.',
+  benchmark: 'A benchmark gets a benchmarks/ folder and a bench task.',
+  script: 'A script gets a command of its own for its package.',
+}
+export const MADE_WITH = 'Every project gets src/, tests/ with one passing test, notebooks/, inputs/, outputs/, .vscode/ and the agent files, then git init with one first commit.'
+
+/** `passed`, `failed`: how the last lint or test went. */
+export const wentOf = (went: Went): string => (went.passed ? 'passed' : 'failed')
+/** `main · 3 changed`, `main · clean`, `no branch · a merge goes on`. */
+export function gitOf({ branch, doing, changed }: Pick<GitLine | Git, 'branch' | 'doing' | 'changed'>): string {
+  return [branch ?? 'no branch', doing && `a ${doing} goes on`, changed ? `${number(changed)} changed` : changed === 0 && !doing ? 'clean' : ''].filter(Boolean).join(' · ')
+}
+export const outdatedOf = (packages: readonly unknown[]): string => (packages.length ? `${number(packages.length)} outdated` : 'none outdated')
+/** `2 outdated, asked 3 h ago`. */
+export const askedOf = (outdated: { asked_at: string; packages: readonly unknown[] }): string => `${outdatedOf(outdated.packages)}, asked ${ago(outdated.asked_at)}`
+
+/** The words that are typed for a command, as a shell takes them: quotes keep a space in a word.
+ * Null when a quote is not closed. */
+export function wordsOf(text: string): string[] | null {
+  const words: string[] = []
+  let [word, quote] = ['', '']
+  let within = false // a word, though it may be empty: ''
+  for (const letter of text) {
+    if (quote) {
+      if (letter === quote) quote = ''
+      else word += letter
+    } else if (letter === '"' || letter === "'") [quote, within] = [letter, true]
+    else if (/\s/.test(letter)) {
+      if (within) words.push(word);
+      [word, within] = ['', false]
+    } else [word, within] = [word + letter, true]
+  }
+  if (quote) return null
+  return within ? [...words, word] : words
+}
+
+/** What a call that ended well did, where its log does not say it. */
+export function toldOf({ operation, ended }: Call): string {
+  const report = ended?.report ?? {}
+  if (operation === 'storage.open') return 'VS Code has it.'
+  if (operation === 'storage.approve_secrets') return 'A run gets them from now on: approve again after a change of what it asks for.'
+  if (operation === 'storage.outdated' && Array.isArray(report.packages)) return `${many(report.packages.length, 'package')} with a newer release.`
+  if (operation === 'storage.project_update' && Array.isArray(report.added)) return `${many(report.added.length, 'part')} added. Look at git’s changes before you commit them.`
+  if (operation === 'storage.project_reset' && Array.isArray(report.removed)) return `${many(report.removed.length, 'cache')} removed, and its venv made again.`
+  return ''
+}
