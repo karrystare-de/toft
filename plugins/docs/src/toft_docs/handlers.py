@@ -30,7 +30,7 @@ from toft_docs.catalog import DocsCatalog
 from toft_docs.documents import EXAMPLE, REPAIR, Document, Documents, restore_by
 from toft_docs.kinds import KINDS, STAGE, kind_named
 from toft_docs.listing import LINE, listed
-from toft_docs.making import NewDocument, make
+from toft_docs.making import NewDocument, look, make
 from toft_docs.params import (
     AddParams,
     DiffParams,
@@ -82,7 +82,7 @@ class New(DocsChange):
 
     name = "docs.new"
     params_cls = NewParams
-    history_keys = ("id", "kind", "version", "bytes")
+    history_keys = ("id", "kind", "version", "bytes", "dry_run")
 
     def change(self, request: Request[NewParams]) -> Outcome:
         p, documents = request.params, self.documents
@@ -95,6 +95,11 @@ class New(DocsChange):
             tags=p.tags,
             description=p.description,
         )
+        if p.dry_run:
+            look(documents, new)
+            size = len(new.text.encode())
+            about = {"title": new.title, "kind": kind.name, "bytes": size, "dry_run": True}
+            return Outcome(report=about)
         id_ = make(documents, new)
         return Outcome(report=made(documents, id_), artifacts=(id_,))
 

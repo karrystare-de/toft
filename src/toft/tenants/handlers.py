@@ -1,4 +1,5 @@
-"""The tenant commands: the only operations without a tenant context. They run on a
+"""The tenant commands, and promote (`toft.tenants.promote`), which runs in the tenant it takes
+from. The commands are the only operations without a tenant context. They run on a
 Dispatcher with no tenant (`needs_tenant = False`) and are refused on a tenant's, so a session
 in one tenant cannot see, archive or make another. Only a tenant's own settings can be read and
 changed in its session too: the console does it there, so that no other level's session ever
@@ -8,14 +9,20 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.personal import PERSONAL
 from toft.core.tenant import toft_home
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_caller
 from toft.tenants import service, settings
 from toft.tenants.configs import TenantConfig
+from toft.tenants.picked import WHAT_QUALIFIES
+from toft.tenants.promote import Promote
+from toft.tenants.reported import FINDINGS, NOTES, THINGS
+from toft.tenants.written import KINDS
 
 # what archiving warns of
 RUNS_GO_ON = "RUNS_GO_ON"
@@ -59,6 +66,9 @@ class SetPromoteWordsParams(NameParams):
             "piped": True,
         }
     )
+    add: bool = field(
+        default=False, metadata={"help": "Keep the words there are too, and add these to them."}
+    )
     base: int | None = field(
         default=None,
         metadata={
@@ -79,6 +89,52 @@ class UndoSettingsParams(NameParams):
             "or in the change's report).",
             "positional": True,
         }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class PromoteParams(Params):
+    items: list[str] = field(
+        metadata={
+            "help": "What to take with you: document:TITLE, query:NAME, pipeline:NAME, "
+            "preset:NAME, project:SCOPE, or an artifact's id.",
+            "positional": True,
+            "unrecorded": True,  # a title may say anything
+        }
+    )
+    rename: Mapping[str, str] = field(
+        default_factory=dict,
+        metadata={
+            "help": "What a copy is called in personal, by the thing as you named it: "
+            "query:orders=orders_by_day.",
+            "unrecorded": True,
+        },
+    )
+    replace: Mapping[str, str] = field(
+        default_factory=dict,
+        metadata={
+            "help": "What to put in place of a text, everywhere in the copies: Contoso=shop.",
+            "unrecorded": True,
+        },
+    )
+    copies: Mapping[str, Any] = field(
+        default_factory=dict,
+        metadata={
+            "help": "Copies as you edited them, by thing: {name, parts: {PART: its whole text}, "
+            "leave_out, seen}. `texts` gives the parts.",
+            "unrecorded": True,
+        },
+    )
+    texts: bool = field(
+        default=False,
+        metadata={
+            "help": "Give each copy whole too, as `copies` takes it: its parts with their texts, "
+            "credentials covered."
+        },
+    )
+    confirm: bool = field(
+        default=False,
+        metadata={"help": "Make the copies, once nothing is found. Without it nothing is copied."},
     )
 
 
@@ -267,6 +323,7 @@ class SetPromoteWords(_SettingsHandler):
             toft_home(),
             p.name,
             p.words,
+            add=p.add,
             base=p.base,
             dry_run=p.dry_run,
             run_id=request.run_id,
@@ -293,6 +350,66 @@ class UndoSettings(_SettingsHandler):
             toft_home(), p.name, undone, run_id=request.run_id, operation=self.name
         )
         return Outcome(report=report)
+
+
+class PromoteHere(Handler):
+    """Copy what you wrote here to personal, once nothing in it gives this tenant away.
+
+    It looks for the tenant's names and word list, credentials, email and IP addresses, and
+    hostnames. By default it only says what it found, and copies nothing. Change the copies until
+    it finds nothing (the originals stay as they are), then run it again with confirm."""
+
+    name = "tenant.promote"
+    module = "tenant"
+    full_help = True
+    params_cls = PromoteParams
+    safety_tier = "S1"
+    changes_tenant = False  # what it changes is in personal, so an archived tenant can be left
+    history_keys = ("picked", "found", "open", "copied")
+    tables = {"things": THINGS, "findings": FINDINGS, "notes": NOTES}
+
+    def on_handle(self, request: Request) -> Outcome:
+        p, here = request.params, self.context.tenant
+        assert here is not None  # the operation needs a tenant
+        if request.caller is not None:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "PROMOTE_IS_YOURS",
+                "only you promote: no module, plugin or job does",
+                "Run it yourself: toft --tenant NAME tenant promote THING",
+            )
+        if here.name == PERSONAL:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "PROMOTE_FROM_TENANT",
+                "this is personal, where promote takes things",
+                f"Run it in the tenant that has them: toft --tenant NAME tenant promote THING. "
+                f"{WHAT_QUALIFIES}",
+            )
+        return Promote(self.context).run(
+            p.items,
+            rename=p.rename,
+            replace=p.replace,
+            copies=p.copies,
+            texts=p.texts,
+            confirm=p.confirm,
+        )
+
+
+class PromoteKinds(Handler):
+    """List the kinds of things that promote takes, for a page that shows them (hidden)."""
+
+    name = "tenant.promote_kinds"
+    module = "tenant"
+    safety_tier = "S0"
+    reads_only = True
+    recorded = False
+    hidden = True
+    tables = {"kinds": {"type": str, "many": str, "makes": str}}
+
+    def on_handle(self, request: Request) -> Outcome:
+        kinds = [{"type": k.type, "many": k.many, "makes": k.makes} for k in KINDS.values()]
+        return Outcome(report={"kinds": kinds})
 
 
 class CopySettings(_SettingsHandler):
@@ -359,6 +476,8 @@ HANDLERS = (
     Settings,
     SetPromoteWords,
     UndoSettings,
+    PromoteHere,
+    PromoteKinds,
     CopySettings,
     RestoreSettings,
 )

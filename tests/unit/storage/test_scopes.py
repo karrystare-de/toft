@@ -62,6 +62,46 @@ def test_a_name_in_use_is_scope_exists_with_free_names(d):
     assert "work-2, work-3, work-4" in e.hint and "toft storage show work" in e.hint
 
 
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"scope": "work"},
+        {"scope": "work/q3"},
+        {"scope": "runtimes"},
+        {"scope": "Raw"},
+        {"scope": "file/x"},
+        {"scope": "x", "kind": "temp"},
+        {"scope": "x", "alias": "x"},
+        {"scope": "x", "project": {"kind": "script"}},
+        {"scope": "x", "purpose": "a\ud800b"},
+        {"scope": "x", "purpose": "password: Zk4mTz9wQx1"},
+        {"scope": "x/lake", "kind": "lake"},
+        {"scope": "full", "kind": "lake"},
+    ],
+)
+def test_a_dry_run_of_create_refuses_what_create_does_and_makes_nothing(d, home, files, asked):
+    ok(d.dispatch("storage.create", scope="work"))
+    ok(d.dispatch("storage.create", scope="lake", kind="lake"))
+    (files / "file").write_bytes(b"x")
+    (files / "full").mkdir()
+    (files / "full/a.csv").write_bytes(b"x")
+    before = rows(home)
+    asked_first = d.dispatch("storage.create", dry_run=True, **asked)
+    assert rows(home) == before and not (files / "x").exists()
+    done = d.dispatch("storage.create", **asked)
+    assert [(e.code, e.message) for e in asked_first.errors] == [
+        (e.code, e.message) for e in done.errors
+    ]
+    assert done.errors
+
+
+def test_a_dry_run_of_create_says_what_the_scope_would_be(d, home, files):
+    report = ok(d.dispatch("storage.create", scope="work/raw", purpose="Rates", dry_run=True))
+    assert report["dry_run"] is True and "id" not in report
+    assert (report["name"], report["kind"], report["purpose"]) == ("work/raw", "folder", "Rates")
+    assert rows(home) == [] and list(files.iterdir()) == []
+
+
 def test_an_existing_folder_is_adopted_and_said_so(d, files):
     (files / "old").mkdir()
     (files / "old/a.csv").write_bytes(b"x")

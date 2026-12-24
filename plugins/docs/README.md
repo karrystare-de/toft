@@ -83,6 +83,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   diff = s.docs.diff(doc="kafka naming")["diff"]  # one line out, one line in
   ```
 
+- **`toft docs new ... --dry-run`** makes nothing: it says whether the document would be made, or
+  why not.
 - **A title** names a document in any case. Two active documents never share one
   (`DOCUMENT_EXISTS`); an archived one may have the title of an active one, which the title then
   names, so give the other's id. A title is one line of 1-200 characters and starts with neither

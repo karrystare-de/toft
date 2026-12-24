@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -230,11 +231,14 @@ def test_the_words_are_in_no_file_but_the_tenant_list(commands):
     for operation, params in calls:
         result = commands.dispatch(operation, **params)
         assert outside_the_list(home, WORD) == [], (operation, params)
+        told = dict(result.report)
+        if operation == "tenant.undo_settings":  # which words went, to whoever took them away
+            assert told.pop("taken_away") == given
         if operation != "tenant.settings":
-            assert WORD not in repr(result), (operation, params)
+            assert WORD not in repr(replace(result, report=told)), (operation, params)
     kept = [r for r in runs("acme") if r["operation"] == "tenant.set_promote_words"]
     assert kept[0]["params"] == {
-        "name": "acme", "words": "<3 not recorded>", "base": None, "dry_run": False,
+        "name": "acme", "words": "<3 not recorded>", "base": None, "add": False, "dry_run": False,
     }  # fmt: skip
 
 

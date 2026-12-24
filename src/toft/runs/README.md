@@ -232,7 +232,7 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `runs.recent` | S0 | The latest runs, child runs too, with the artifacts they touched (`--top-level` leaves child runs out). What `@last-run` and completion read. |
 | `runs.cancel RUN_ID` | S1 | Cancels a running job, from any session or a terminal: its worker is told to stop (the call is interrupted), ended with what it started after 5 s, and the run is recorded `cancelled`, keeping where it ran (`runtime`, `installed`, `ticket_id` under `result.report`, as `--where` reads them) and what its worker wrote, though its kernel is gone; nothing it would have written is applied. |
 | `runs.rerun RUN_ID` | its operation's | Makes a run's call again as a new run (see "Run it again"). `--confirm` says yes to what the call deletes, stops or replaces; the operation's own flags after RUN_ID give or change a param. |
-| `runs.preset_save NAME OPERATION` | S1 | Keeps a call under a name; the operation's own flags after OPERATION. `--description`, `--if-exists overwrite`. |
+| `runs.preset_save NAME OPERATION` | S1 | Keeps a call under a name; the operation's own flags after OPERATION. `--description`, `--if-exists overwrite`; `--dry-run` only says whether it would be kept, and what it asks. |
 | `runs.preset_run NAME` | its operation's | Runs a preset; the operation's own flags after NAME take the place of what it saved. `--saved-at` refuses one that was saved again since. |
 | `runs.presets` | S0 | The presets by name: the tenant's, then personal's, each with its operation and what it is about. |
 | `runs.preset_show NAME` | S0 | One preset: its params, and those it asks for each time, with why. |

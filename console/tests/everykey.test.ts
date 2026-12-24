@@ -76,6 +76,10 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
     at: `artifacts/personal%3AA`,
     answers: { '/api/levels/acme/artifacts/personal%3AA': personal },
   },
+  promote: {
+    at: 'promote?type=preset', // its dry run has no address of its own: promote.test.ts opens it
+    answers: { '/api/levels/acme/promote': { things: [], counts: [{ type: 'preset', things: 0 }], words: 0 } },
+  },
   queries: {
     at: 'queries?tag=sales',
     answers: { '/api/levels/acme/queries': { ...REAL.queries.library, found: 120 } },

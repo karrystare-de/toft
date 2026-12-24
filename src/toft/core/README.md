@@ -290,9 +290,13 @@ value `sanitize` leaves out) and what a handler marked secret. One pass replaces
   never kept, at a cost: a bound `7` hides the 7 in `row 7`, a bound `2026` the year in
   `2026-12-17`;
 - the value after a secret's name: `PGPASSWORD=x`, `DB_PASSWORD: x`, `"client_secret": "x"`,
-  `?sig=x`, `Authorization: Bearer x`, and a bearer or basic credential anywhere;
-- a token known by its shape, anywhere: GitHub's (`ghp_...`, `github_pat_...`), Slack's
-  (`xoxb-...`), an AWS access key id (`AKIA...`), a JWT (`eyJ...`) and an `sk-...` API key;
+  `?sig=x`, `Authorization: Bearer x`, and a bearer or basic credential anywhere. A name with
+  a number or an age behind it is one too (`password1`, `DB_PASSWORD_PROD`, `PASSWORD_OLD`),
+  and `dbpass`;
+- a token known by its shape, anywhere: GitHub's (`ghp_...`, `github_pat_...`), GitLab's,
+  Slack's (`xoxb-...`, and the URL of a hook), an AWS access key id (`AKIA...`), npm's, PyPI's,
+  Stripe's, Google's, Databricks', SendGrid's, Hugging Face's, a JWT (`eyJ...`) and an `sk-...`
+  API key. They are one table, `redact.TOKENS`: a new one is a line there;
 - a private key's block, from its `-----BEGIN` line to its `-----END` line;
 - a connection string, whole, by `<connection string>`: a URL with user info (to the last `@`
   before the host, so a password holding `@`, `/` or `:` goes too), Oracle's

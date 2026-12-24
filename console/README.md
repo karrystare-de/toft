@@ -192,6 +192,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   its profile.
 - **What a level alone may show is in the memory of the component that shows it**: a tenant's promote
   words are not given to `useKept`, which would hold them for Back in another level.
+- **Work that outlives its page is a store of its level** (`screens/promote/store.ts`): what is picked
+  and changed for a promote, one store for each tenant, in the tab's memory and nowhere in the
+  browser. Only that tenant's page asks for it, and `beforeunload` asks before a reload loses it.
 - **A secret is typed in a `HiddenInput`** (`screens/search/`), and goes nowhere but the request's
   body. Bind it with `v-model`: Vue writes a bound `:value` into the page's HTML too. It is never
   given to `useKept`, an address or a `GET`, and is dropped once the call has started.

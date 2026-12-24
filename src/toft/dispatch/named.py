@@ -155,6 +155,17 @@ class NamedArtifacts:
                 )
             raise
 
+    def look(self, name: LevelName, text: str | None = None) -> NamedArtifact | None:
+        """What `for_save` would find, for a save that is only tried: the active one called
+        `name`, or None for a name it would register. It registers none, and refuses the same."""
+        refuse_change(name.personal, f"{self.context.module}.save")
+        said, found = description(text), self.active(name)
+        if found is None:
+            self.context.dispatch(
+                "artifacts.register", type=self.type, name=name.name, description=said, dry_run=True
+            )
+        return found
+
     def _find_or_register(self, name: LevelName, text: str | None) -> tuple[NamedArtifact, bool]:
         """The active one called `name`, and whether this call registered it. When another call
         takes the name between the two steps (a save, a rename), that one is it."""

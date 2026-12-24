@@ -20,7 +20,7 @@ from toft.artifacts.catalog import (
     now,
 )
 from toft.artifacts.levels import RUN, Levels
-from toft.core.descriptions import description
+from toft.core.descriptions import checked_tags, description
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.params import Params
@@ -138,7 +138,7 @@ class Tag(Change):
         row = self.changeable(levels, p.id).row
         tags = list(row.tags)
         have = {t.casefold() for t in tags}
-        tags += [t for t in fields.tags(p.tags) if t.casefold() not in have]
+        tags += [t for t in checked_tags(p.tags) if t.casefold() not in have]
         change(self.catalog(levels), row, tags=tags)
         return {"id": row.id, "tags": tags}
 
@@ -151,7 +151,7 @@ class Untag(Change):
 
     def run(self, levels: Levels, p: TagParams, r: Request) -> Report:
         row = self.changeable(levels, p.id).row
-        drop = {t.casefold() for t in fields.tags(p.tags)}
+        drop = {t.casefold() for t in checked_tags(p.tags)}
         tags = [t for t in row.tags if t.casefold() not in drop]
         change(self.catalog(levels), row, tags=tags)
         return {"id": row.id, "tags": tags}

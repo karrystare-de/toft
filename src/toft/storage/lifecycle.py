@@ -379,12 +379,14 @@ class ProjectStatus(ProjectHandler):
         try:
             git = git_command()
             env = git_variables(self.tenant, row, root)
-            refuse_config_commands(git, root, env, row.name)
+            refuse_config_commands(git, root, env, row.name, submodules=False)
         except HandlerError as e:
             problems.append(issue_of(e))
             return None
         branch = git_output(git, root, env, "branch", "--show-current")
-        listed = git_output(git, root, env, "status", "--porcelain", "--untracked-files=all")
+        # `dirty`: to look for changes in a submodule, git would run what its own config names
+        looked = ("--untracked-files=all", "--ignore-submodules=dirty")
+        listed = git_output(git, root, env, "status", "--porcelain", *looked)
         if branch is None or listed is None:
             problems.append(
                 Issue(

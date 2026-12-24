@@ -547,6 +547,15 @@ def checked_folder(tenant: TenantContext, name: str) -> Path:
     return folder
 
 
+def refuse_a_file_in_the_way(files: Path, folder: Path) -> None:
+    """FILE_IN_THE_WAY where `make_folders` would meet a file."""
+    for path in (folder, *folder.parents):
+        if path == files:
+            return
+        if os.path.lexists(path) and not path.is_dir():
+            raise folder_error(FileExistsError(path), folder)
+
+
 def make_folders(files: Path, folder: Path) -> list[Path]:
     """Make `folder` and the folders on the way from `files` (mode 0700); returns what it
     made, outermost first. One that can't be made leaves none of them behind."""
@@ -765,6 +774,58 @@ def write_lake_toml(tenant: TenantContext, row: ScopeRow) -> None:
 # -- operations ------------------------------------------------------------------------------
 
 
+def planned(
+    cat: StorageCatalog,
+    tenant: TenantContext,
+    name: str,
+    kind: Kind,
+    *,
+    alias: str | None,
+    classification: Classification | None,
+    purpose: str | None,
+    who: Requester,
+) -> tuple[ScopeRow, Path]:
+    """The row of a new scope `name` of `kind`, and its folder, once everything about them that
+    `create` refuses is refused. It makes neither."""
+    validate_scope_name(name)
+    refuse_reserved_kind(kind, name, who)
+    if alias is not None and kind != "lake":
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            f"`alias` is only for a lake, not a {kind}",
+            "Add --kind lake, or drop --alias.",
+        )
+    validate_text(purpose, "purpose")
+    files = tenant.files_root
+    refuse_placement(cat, files, name, who, kind=kind)
+    if cat.scope(name) is not None:
+        free = free_places(cat, files, name, who, kind=kind)
+        raise exists_error(
+            name,
+            f"See it: toft storage show {name}"
+            + (f", or pick a free name: {', '.join(free)}." if free else "."),
+        )
+    folder = folder_to_change(tenant, name, who, "making a scope")
+    refuse_a_file_in_the_way(files, folder)
+    if kind == "lake":
+        alias = validate_alias(cat, alias or default_alias(name), name)
+        if holds_anything(folder):
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "LAKE_FOLDER_NOT_EMPTY",
+                f"{name}'s folder already holds files; a lake holds only its tables",
+                "Create the lake under another name and write its tables with toft dataset write.",
+            )
+    moment = now()
+    row = ScopeRow(
+        id=new_id(), name=name, kind=kind, status="open", alias=alias,
+        classification=classification, purpose=purpose,
+        owner=_OWNERS.get(kind), created_at=moment, updated_at=moment,
+    )  # fmt: skip
+    return row, folder
+
+
 def create(
     cat: StorageCatalog,
     tenant: TenantContext,
@@ -782,49 +843,17 @@ def create(
     `setup` fills the new folder (a project's template) while the row is not committed yet;
     it gives what it adds to the report and how to undo it, which runs if the commit fails.
     `made` gets what it made, for a caller that may undo it (`undo_create`)."""
-    validate_scope_name(name)
-    refuse_reserved_kind(kind, name, who)
-    if alias is not None and kind != "lake":
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "INVALID_PARAMS",
-            f"`alias` is only for a lake, not a {kind}",
-            "Add --kind lake, or drop --alias.",
-        )
-    validate_text(purpose, "purpose")
-    files = tenant.files_root
     new: list[Path] = []
     filled: Filled | None = None
     try:
         with cat.transaction():
-            refuse_placement(cat, files, name, who, kind=kind)
-            if cat.scope(name) is not None:
-                free = free_places(cat, files, name, who, kind=kind)
-                raise exists_error(
-                    name,
-                    f"See it: toft storage show {name}"
-                    + (f", or pick a free name: {', '.join(free)}." if free else "."),
-                )
-            folder = folder_to_change(tenant, name, who, "making a scope")
-            if kind == "lake":
-                alias = validate_alias(cat, alias or default_alias(name), name)
-                if _holds_anything(folder):
-                    raise HandlerError(
-                        ErrorCategory.CONFLICT,
-                        "LAKE_FOLDER_NOT_EMPTY",
-                        f"{name}'s folder already holds files; a lake holds only its tables",
-                        "Create the lake under another name and write its tables with toft "
-                        "dataset write.",
-                    )
-            moment = now()
-            row = ScopeRow(
-                id=new_id(), name=name, kind=kind, status="open", alias=alias,
-                classification=classification, purpose=purpose,
-                owner=_OWNERS.get(kind), created_at=moment, updated_at=moment,
+            row, folder = planned(
+                cat, tenant, name, kind, alias=alias, classification=classification,
+                purpose=purpose, who=who,
             )  # fmt: skip
             cat.add(row)
             adopted = folder.is_dir()
-            new = make_folders(files, folder)
+            new = make_folders(tenant.files_root, folder)
             if kind == "lake":
                 write_lake_toml(tenant, row)
             if setup is not None:
@@ -858,7 +887,8 @@ def undo_create(cat: StorageCatalog, tenant: TenantContext, row: ScopeRow, made:
     undo_folders(made.folders)
 
 
-def _holds_anything(folder: Path) -> bool:
+def holds_anything(folder: Path) -> bool:
+    """Whether a file or folder is in `folder`, which may not be there."""
     if not folder.is_dir():
         return False
     with os.scandir(folder) as entries:
