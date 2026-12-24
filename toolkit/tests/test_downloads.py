@@ -164,6 +164,16 @@ def test_python_dir_uses_uv_python_install(tmp_path, monkeypatch):
     assert len(run.calls) == 1  # cached
 
 
+@pytest.mark.parametrize("target", ["linux", "windows"])
+def test_python_dir_leaves_the_users_own_python_alone(tmp_path, monkeypatch, target):
+    """Without these flags uv links python3.12 into the user's bin folder and, on Windows,
+    registers the interpreter, both pointing into a staging folder that is gone a moment later."""
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/uv")
+    run = RecordRun()
+    CachedDownloads(tmp_path, fetch=no_fetch, run=run).python_dir(target)
+    assert {"--no-bin", "--no-registry"} <= set(run.calls[0])
+
+
 def test_wheels_resolve_for_target_platform(tmp_path, oracle_kit, monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
     run = RecordRun()
