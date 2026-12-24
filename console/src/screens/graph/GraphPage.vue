@@ -27,6 +27,8 @@ import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import TagChips from '../artifacts/TagChips.vue'
 import { useTags } from '../artifacts/tags'
+import { wrongIn } from '../storage/backups'
+import { touched } from '../storage/scopes'
 import PickedCard from './PickedCard.vue'
 
 const props = defineProps<{ level: string }>()
@@ -65,16 +67,18 @@ const { failure } = usePoll({
     return { asked, answer: await get<GraphAnswer>(inLevel(props.level, 'graph'), question.value, signal) }
   },
   got: (now) => { if (JSON.stringify(now) !== JSON.stringify(found.value)) found.value = now }, // the same is not drawn again
-  every: () => 15_000,
-  key: () => JSON.stringify(question.value),
+  every: (): number => (failure.value ? 5000 : 15_000),
+  key: () => `${JSON.stringify(question.value)} ${touched.value}`, // after a restore too
   own: 'failure',
 })
-const answer = computed(() => found.value?.answer ?? null)
+const wrong = computed(() => wrongIn(props.level, failure.value))
+/** The one whose neighbours were asked for is not here any more: nor is what was said of it. */
+const gone = computed(() => near.value && failure.value?.code === 'ARTIFACT_NOT_FOUND')
+const answer = computed(() => (gone.value ? null : found.value?.answer ?? null))
 const nodes = computed(() => answer.value?.nodes ?? [])
 const counts = computed(() => answer.value?.counts ?? [])
 const total = computed(() => countOf(counts.value, 'total'))
 const middle = computed(() => (near.value && nodes.value[0]) || null) // the one asked for comes first
-const gone = computed(() => near.value && failure.value?.code === 'ARTIFACT_NOT_FOUND')
 const drawnLinks = computed(() => {
   const here = new Set(nodes.value.map(({ id }) => id))
   return (answer.value?.links ?? []).filter(({ target }) => here.has(target))
@@ -237,7 +241,7 @@ async function open(at: GraphNode): Promise<void> {
             <span>It was deleted, or it is of another level.</span>
             <KeyButton keys="Alt+E" look="main" @press="everything">Show everything</KeyButton>
           </EmptyState>
-          <ErrorBox v-else-if="failure && !answer" :issue="failure" />
+          <ErrorBox v-else-if="wrong && !answer" :issue="wrong" />
           <p v-else-if="!answer" class="muted">Asking for the graph of {{ name }}…</p>
           <EmptyState v-else-if="!nodes.length && !isNew" title="Nothing matches these filters">
             <span>Clear filters shows the whole graph again.</span>
@@ -254,7 +258,7 @@ async function open(at: GraphNode): Promise<void> {
             </span>
           </EmptyState>
           <template v-else>
-            <ErrorBox v-if="failure" :issue="failure" />
+            <ErrorBox v-if="wrong" :issue="wrong" />
             <div v-if="isNew" class="personal-note">
               <span class="grow"><b>{{ name }} has no artifacts yet: these are Personal’s.</b> <template v-if="fixed">{{ fixed }}.</template><template v-else>Write a document and type another one’s title between two brackets, [[title]]: it shows here, linked.</template></span>
               <RouterLink v-if="!fixed" class="button" :to="pageIn(level, 'knowledge')">Write a document</RouterLink>

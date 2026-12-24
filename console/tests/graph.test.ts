@@ -9,12 +9,15 @@ import { directionOf, fitting, shortened } from '../src/graph/names'
 import { forgetPlaces } from '../src/graph/places'
 import type { GraphAnswer, GraphLink, GraphNode } from '../src/graph/shapes'
 import { toward } from '../src/graph/walk'
+import type { Started } from '../src/screens/search/form'
+import { underWay } from '../src/screens/storage/backups'
+import { touch } from '../src/screens/storage/scopes'
 import { artifactOf, REAL, taskOf } from './answers'
 import { drawing, drawings } from './drawing'
 import { addressesSeen, type Answers, type Asked, close, later, open, refused, settled, START } from './page'
 
 beforeEach(() => { drawings.length = 0; forgetPlaces() })
-afterEach(close)
+afterEach(() => { underWay.clear(); close() })
 const node = (id: string, more: Partial<GraphNode> = {}): GraphNode =>
   ({ id, type: 'document', kind: 'design', name: `the ${id}`, level: 'tenant', stage: null, status: 'active', tags: [], ...more })
 const link = (source: string, target: string, type = 'explains'): GraphLink => ({ id: `${source}-${type}-${target}`, source, type, target, written_by: 'owner' })
@@ -392,6 +395,61 @@ describe('screen 13', () => {
     await later(16_000)
     expect(page.the('.graph-box .error', '').textContent).toContain('PAGE_FAILED')
   })
+  describe('while a backup is restored, which has the level to itself', () => {
+    const BUSY = refused(503, 'LEVEL_BUSY', 'backup.restore has this level to itself', 'Try again when it has ended.')
+    const BEFORE = { ...GRAPH, nodes: [...GRAPH.nodes, node('OF-LATER')] }
+    const begins = () => underWay.set('acme', { what: 'backup.restore', now: { ended: false, progress: { done: 1024, total: 4096 } } as Started })
+    const ends = () => { underWay.delete('acme'); touch() } // as the page of the backups says it
+    it('says so as every page does, with no error, and then is asked at once and draws the level as restored', async () => {
+      const page = await show('', { [`${LEVEL}/graph`]: BEFORE })
+      expect(drawing().shown.at(-1)?.nodes).toContain('OF-LATER')
+      begins()
+      page.answers[`${LEVEL}/graph`] = BUSY
+      await later(16_000)
+      expect(page.of('/graph').length).toBeGreaterThan(1)
+      expect(page.the('.note', '').textContent).toMatch(/Restoring acme: 1.0 KiB of 4.0 KiB.*The pages of acme wait/)
+      expect(page.all('[role=alert]')).toEqual([])
+      page.answers[`${LEVEL}/graph`] = GRAPH
+      ends()
+      await settled() // not in 5 seconds, or 15
+      expect(drawing().shown.at(-1)?.nodes).toEqual(GRAPH.nodes.map(({ id }) => id))
+      expect(page.text).not.toContain('OF-LATER')
+      expect(page.all('.note')).toEqual([])
+    })
+    it('opened meanwhile, waits and says no error', async () => {
+      begins()
+      const page = await show('', { [`${LEVEL}/graph`]: BUSY })
+      expect(page.text).toContain('Asking for the graph of acme')
+      expect(page.all('[role=alert]')).toEqual([])
+      page.answers[`${LEVEL}/graph`] = GRAPH
+      ends()
+      await settled()
+      expect(drawing().shown).toHaveLength(1)
+    })
+    it('leaves nothing of before beside an artifact that is not in the level as restored', async () => {
+      const page = await show(`?near=${SALES}&picked=${SALES}`)
+      expect(card(page).textContent).toContain('sales')
+      page.answers[`${LEVEL}/graph`] = refused(404, 'ARTIFACT_NOT_FOUND', 'no artifact has this id', 'Look.')
+      ends()
+      await settled()
+      const main = page.the('main', '').textContent
+      expect(main).toContain('This artifact is not here any more')
+      expect(main).not.toMatch(/sales|\d+ artifacts/)
+      page.answers[`${LEVEL}/graph`] = GRAPH
+      await page.press('Alt+E')
+      expect(drawing().shown.at(-1)?.nodes).toEqual(GRAPH.nodes.map(({ id }) => id))
+    })
+    it('one that was begun elsewhere is said with what the server says, and is asked for again', async () => {
+      const page = await show('', { [`${LEVEL}/graph`]: BEFORE })
+      page.answers[`${LEVEL}/graph`] = refused(503, 'LEVEL_BEING_RESTORED', 'this level is being restored from a backup', 'Try again when it is over.')
+      await later(15_000)
+      expect(page.the('[role=alert]', '').textContent).toMatch(/LEVEL_BEING_RESTORED.*being restored from a backup/)
+      page.answers[`${LEVEL}/graph`] = GRAPH
+      await later(5_100)
+      expect(page.all('[role=alert]')).toEqual([])
+      expect(drawing().shown.at(-1)?.nodes).not.toContain('OF-LATER')
+    })
+  })
   it('what was picked and is gone meanwhile is said, and nothing breaks', async () => {
     const page = await show(`?picked=${SALES}`)
     expect(at(page)).toContain('sales')
@@ -522,6 +580,29 @@ describe('an artifact’s own graph', () => {
     const counts = [{ filter: 'total', value: null, count: 301 }]
     const page = await artifact({ [`${LEVEL}/graph`]: { ...REAL.graph.near, counts } })
     expect(page.the('section[aria-label=Graph]', '').textContent).toContain('2 of its 300 neighbours show here')
+  })
+  it('is asked for again after a restore, and shows nothing of before when the artifact is not in it', async () => {
+    const page = await artifact()
+    underWay.set('acme', { what: 'backup.restore', now: { ended: false } as Started })
+    page.answers[`${LEVEL}/graph`] = refused(503, 'LEVEL_BUSY', 'backup.restore has this level to itself', 'Wait.')
+    await later(16_000)
+    expect(page.all('[role=alert]')).toEqual([])
+    expect(page.the('.note', '').textContent).toContain('Restoring acme')
+    expect(page.all('section[aria-label=Graph] .graph')).toHaveLength(1)
+    page.answers[`${LEVEL}/graph`] = refused(404, 'ARTIFACT_NOT_FOUND', 'no artifact has this id', 'Look.')
+    underWay.clear()
+    touch()
+    await settled()
+    expect(page.all('section[aria-label=Graph] .graph')).toEqual([])
+    expect(page.the('section[aria-label=Graph]', '').textContent).not.toContain('Asking')
+    expect(page.the('[role=alert]', '').textContent).toContain('ARTIFACT_NOT_FOUND')
+  })
+  it('says that it could not be asked for again, over the last picture there was', async () => {
+    const page = await artifact()
+    page.answers[`${LEVEL}/graph`] = refused(500, 'BROKEN', 'no graph', 'Look.')
+    await later(16_000)
+    expect(page.the('[role=alert]', '').textContent).toContain('BROKEN')
+    expect(page.all('section[aria-label=Graph] .graph')).toHaveLength(1)
   })
   it('is on a task’s page too', async () => {
     const task = taskOf('waiting')

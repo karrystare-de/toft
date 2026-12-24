@@ -7251,7 +7251,9 @@ the unchecked lines of the most recent earlier log are offered for carry-over *(
   on another, and what has no room is left out until there is some.
 - **Without a mouse** the graph is a list that the arrows go through along the links, and that a screen
   reader reads: kind, state, number of links. Nothing in it moves by itself.
-- **It is asked for again** every 15 seconds while it is seen, and drawn again only when it changed.
+- **It is asked for again** every 15 seconds while it is seen, 5 after it got no answer, and drawn
+  again only when it changed. A restore has the level to itself: the page says so and waits, asks as
+  soon as it is over, and then shows the level as restored, with nothing of before.
   What is typed to light up a name asks for nothing and is in no address.
 - **The content rules hold as they are:** Cytoscape.js's one `<style>` is kept out of the page, and it
   is loaded with the first graph, in a file of its own.

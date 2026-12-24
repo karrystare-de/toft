@@ -144,8 +144,9 @@ as open until they expire, or until **Finish now**.
   through all of it by name, `Enter` opens the page, `Esc` lets go, and a screen reader hears each
   one's kind, state and number of links. An artifact is always in the same place, also after a filter,
   until you reload the page. It draws the 500 artifacts that changed last and 4,000 links, and says
-  what it left out and how to see it. A name that has no room is left out until you zoom in. What is
-  in the trash is in no graph, nor is a run: a link to one shows when you pick its artifact.
+  what it left out and how to see it. While a backup is restored, it waits as every page of the level
+  does, and then draws the level as restored. A name that has no room is left out until you zoom in.
+  What is in the trash is in no graph, nor is a run: a link to one shows when you pick its artifact.
 - **The graph on an artifact's page** has what is linked to it, up to 60, and leads to the same on
   screen 13. It is asked for once the page is there; on a document's page, when you open its panel
   (**Graph**, `Alt`+`O`).

@@ -1,6 +1,6 @@
 // The level's backups, and what a dry run says that making, restoring or pruning one would do.
 import { shallowReactive, shallowRef } from 'vue'
-import { get, inLevel } from '../../api'
+import { type Failure, get, inLevel } from '../../api'
 import { usePoll } from '../../poll'
 import { humanSize } from '../../size'
 import { useKept } from '../../visits'
@@ -26,6 +26,11 @@ export function useBackups(level: string, quiet = false) {
 /** How the call goes that was started here, by level: it goes on when its reader leaves the page,
  * and shows when they come back. */
 export const underWay = shallowReactive(new Map<string, { what: string; now: Started }>())
+/** Whether a restore that was started here has the level to itself. */
+export const isRestoring = (level: string): boolean => underWay.get(level)?.what === 'backup.restore'
+/** What went wrong: not that the level is busy with its own restore, which the shell tells of. */
+export const wrongIn = (level: string, failure: Failure | null): Failure | null =>
+  (failure?.code === 'LEVEL_BUSY' && isRestoring(level) ? null : failure)
 const VERBS: Record<string, string> = { create: 'Backing up', restore: 'Restoring', prune: 'Pruning the backups of', delete: 'Deleting a backup of' }
 /** `Restoring acme: 1.2 GiB of 3.4 GiB (35%)`. */
 export function goingOn(level: string, name: string): string | null {

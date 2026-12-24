@@ -8,6 +8,8 @@ import ErrorBox from '../components/ErrorBox.vue'
 import { pageIn, withQuery } from '../levels'
 import { usePoll } from '../poll'
 import { openIn } from '../screens/artifacts/address'
+import { wrongIn } from '../screens/storage/backups'
+import { touched } from '../screens/storage/scopes'
 import { visible } from '../text'
 import { useKept } from '../visits'
 import GraphPicture from './GraphPicture.vue'
@@ -27,29 +29,32 @@ useKept('graph', found)
 const { failure } = usePoll<GraphAnswer>({
   ask: (signal) => get(inLevel(props.level, 'graph'), { id: props.id, limit: MOST }, signal),
   got: (answer) => { if (JSON.stringify(answer) !== JSON.stringify(found.value)) found.value = answer }, // the same is not drawn again
-  every: () => 15_000,
-  key: () => JSON.stringify(props.links),
+  every: (): number => (failure.value ? 5000 : 15_000),
+  key: () => `${JSON.stringify(props.links)} ${touched.value}`, // after a restore too
   own: 'failure',
 })
-const near = computed(() => Math.max((found.value?.nodes.length ?? 0) - 1, 0))
-const all = computed(() => countOf(found.value?.counts ?? [], 'total') - 1)
-const middle = computed(() => found.value?.nodes[0]?.id ?? null) // the one asked for comes first
-const types = computed(() => (found.value?.counts ?? []).flatMap(({ filter, value }) => (filter === 'link_type' && value !== null ? [value] : [])))
+const wrong = computed(() => wrongIn(props.level, failure.value))
+/** The last there was, but for an artifact that is not here any more. */
+const shown = computed(() => (failure.value?.code === 'ARTIFACT_NOT_FOUND' ? null : found.value))
+const near = computed(() => Math.max((shown.value?.nodes.length ?? 0) - 1, 0))
+const all = computed(() => countOf(shown.value?.counts ?? [], 'total') - 1)
+const middle = computed(() => shown.value?.nodes[0]?.id ?? null) // the one asked for comes first
+const types = computed(() => (shown.value?.counts ?? []).flatMap(({ filter, value }) => (filter === 'link_type' && value !== null ? [value] : [])))
 const picked = ref<string | null>(null)
 const router = useRouter()
 const whole = computed(() => withQuery(pageIn(props.level, 'graph'), { near: props.id }))
 </script>
 
 <template>
-  <ErrorBox v-if="failure && !found" :issue="failure" />
-  <p v-else-if="!found" class="muted small">Asking for what is linked to it…</p>
-  <p v-else-if="!near" class="muted small">
+  <ErrorBox v-if="wrong" :issue="wrong" />
+  <p v-if="!shown && !wrong" class="muted small">Asking for what is linked to it…</p>
+  <p v-else-if="shown && !near" class="muted small">
     No other artifact is linked to it yet. Add a link, or type its name between two brackets in a document: [[{{ visible(name) }}]].
   </p>
-  <template v-else>
+  <template v-else-if="shown">
     <div class="graph-box is-local">
       <GraphPicture
-        v-model:picked="picked" :label="`${visible(name)} and its neighbours`" :nodes="found.nodes" :links="found.links" :middle="middle"
+        v-model:picked="picked" :label="`${visible(name)} and its neighbours`" :nodes="shown.nodes" :links="shown.links" :middle="middle"
         :picture="`${level}/${id}/page`" @open="(node) => node.id === middle || router.push(openIn(level, node))"
       />
     </div>

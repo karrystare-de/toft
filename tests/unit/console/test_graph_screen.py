@@ -4,15 +4,19 @@ nothing of a tenant in personal or in another one."""
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 import pytest
 
 from toft.console.screens import graph
 from toft.contracts import Issue
+from toft.core.sizes import Progress
 from toft.session import Session, TenantCommands
+from toft.vault import portable
 
-from .conftest import result
+from .conftest import START_S, result
+from .test_backups_screen import PASSPHRASE, back_up, begin, call, ended
 
 ACME = "/api/levels/acme/graph"
 A = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
@@ -115,3 +119,70 @@ def test_a_filter_it_does_not_take_and_an_artifact_that_is_gone_say_so(real, mad
     wrong = real.get(f"{ACME}?link_types=explain").error
     assert wrong["code"] == "INVALID_PARAMS" and "explains" in wrong["hint"]
     assert real.get(f"{ACME}?id={A}").error["code"] == "ARTIFACT_NOT_FOUND"
+
+
+# -- a restore, which puts another level in the place of this one ----------------------------------
+
+
+@pytest.fixture
+def fast_exports(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))
+
+
+def add_and_link(level: str, name: str, target: str) -> str:
+    """A scope of `level` that explains `target`: its id."""
+    with Session(level) as s:
+        (new,) = s.dispatch("storage.create", scope=name).raise_for_error().artifacts
+        s.dispatch("artifacts.link", source=new, type="explains", target=target).raise_for_error()
+    return new
+
+
+@pytest.mark.parametrize("level", ["acme", "personal"])
+def test_after_a_restore_the_graph_is_the_level_as_restored(real, made, fast_exports, level):
+    """Also personal's in the graph of a tenant, which has read them before."""
+    near = f"?id={'personal:' if level == 'personal' else ''}{made[level]}"
+    name = back_up(real, level)
+    before = ok(real.get(ACME)), ok(real.get(ACME + near))
+    gone = add_and_link(level, "of-later", made[level])
+    for more in ("", near):
+        assert gone in real.get(ACME + more).text
+    done = call(real, "backup.restore", level, name=name, passphrase=PASSPHRASE)
+    assert done["status"] == "success", done
+    after = ok(real.get(ACME)), ok(real.get(ACME + near))
+    for old, now in zip(before, after, strict=True):
+        assert {n["id"] for n in now["nodes"]} == {n["id"] for n in old["nodes"]}
+        assert now["links"] == old["links"] and gone not in str(now)
+    prefix = "personal:" if level == "personal" else ""
+    assert real.get(f"{ACME}?id={prefix}{gone}").error["code"] == "ARTIFACT_NOT_FOUND"
+
+
+@pytest.mark.parametrize("level", ["acme", "personal"])
+def test_while_a_level_is_restored_its_graph_says_so_and_a_tenants_goes_on_with_personals(
+    real, made, fast_exports, monkeypatch, level
+):
+    name = back_up(real, level)
+    began, go = threading.Event(), threading.Event()
+    adds = Progress.add
+
+    def add(self: Progress, count: int) -> None:
+        began.set()
+        assert go.wait(START_S)
+        adds(self, count)
+
+    params = {"name": name, "passphrase": PASSPHRASE}
+    asks = begin(real, "backup.restore", params, level=level)["asks"]
+    with monkeypatch.context() as patch:
+        patch.setattr(Progress, "add", add)
+        try:
+            run = begin(real, "backup.restore", params, level=level, confirmed=asks)["started"]
+            assert began.wait(START_S)
+            said = real.get(ACME)
+        finally:
+            go.set()
+    assert ended(real, run, level=level)["status"] == "success"
+    drawn = {made["acme"], f"personal:{made['personal']}"}
+    if level == "acme":
+        assert said.error["code"] == "LEVEL_BUSY" and "backup.restore" in said.error["message"]
+    else:  # until the last moment it is all there
+        assert {n["id"] for n in ok(said)["nodes"]} == drawn
+    assert {n["id"] for n in ok(real.get(ACME))["nodes"]} == drawn
