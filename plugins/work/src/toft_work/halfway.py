@@ -1,10 +1,10 @@
 """A change that is written in two catalogs, and what becomes of one that stops in between.
 
-A task's title is its artifact's, in artifacts' catalog, and its row is in the work catalog: no
-transaction covers both. So the work catalog says first what a change does in the other one
-(`begun`), and only the rows say whether the change was made:
+The title of a task or an initiative is its artifact's, in artifacts' catalog, and its row is in
+the work catalog: no transaction covers both. So the work catalog says first what a change does in
+the other one (`begun`), and only the rows say whether the change was made:
 
-- one that makes tasks, or gives one a title, keeps that in `begun` before it does it, and ends the
+- one that makes some, or gives one a title, keeps that in `begun` before it does it, and ends the
   record in the transaction that writes its rows. While the record is there, nothing was made;
 - an undo writes its rows first, and with them what is still to be done with their artifacts.
 
@@ -23,27 +23,32 @@ from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft_work import clock
 from toft_work.catalog import BegunRow, Left, WorkCatalog
-from toft_work.tasks import REPAIR, Tasks, left_halfway
+from toft_work.titled import REPAIR, Titled, Words, left_halfway
 
-# why artifacts need not be asked again: someone else gave the task a title, or it is gone
-OVER = ("TASK_RENAMED", "ARTIFACT_NOT_FOUND")
+# why artifacts need not be asked again: someone else gave it a title, or gave its old one to
+# another, or it is gone
+OVER = (
+    "TASK_RENAMED", "INITIATIVE_RENAMED", "INITIATIVE_EXISTS", "ARTIFACT_EXISTS",
+    "ARTIFACT_NOT_FOUND",
+)  # fmt: skip
 
 
-def busy() -> HandlerError:
+def busy(words: Words) -> HandlerError:
     return HandlerError(
         ErrorCategory.CONFLICT,
-        "TASK_BUSY",
-        "something else keeps changing the same tasks, so nothing was changed",
+        f"{words.code}_BUSY",
+        f"something else keeps changing the same {words.noun}s, so nothing was changed",
         "Try it again in a moment.",
     )
 
 
 @dataclass
 class Making:
-    """What the call `run_id` does in artifacts' catalog for a change: the tasks it makes there,
-    and the titles it gives. All of it is taken back unless the change's rows are written."""
+    """What the call `run_id` does in artifacts' catalog for a change: the tasks or the initiatives
+    it makes there, and the titles it gives. All of it is taken back unless the change's rows are
+    written."""
 
-    tasks: Tasks
+    its: Titled[Any]
     run_id: str
     ids: list[str] = field(default_factory=list)
     begun: bool = False
@@ -54,17 +59,17 @@ class Making:
     def begin(
         self, titles: Iterable[str] = (), renaming: Mapping[str, list[str]] | None = None
     ) -> None:
-        """Say what is to come: tasks with these titles, and per task its title from now on, and
-        the one to give it back."""
+        """Say what is to come: new ones with these titles, and per old one its title from now on,
+        and the one to give it back."""
         self.begun = True
-        left = Left(making=list(titles), titles=dict(renaming or {}))
-        with self.tasks.to_write() as catalog, catalog.transaction():
+        left = Left(making=list(titles), titles=dict(renaming or {}), of=self.its.TYPE)
+        with self.its.to_write() as catalog, catalog.transaction():
             catalog.begin(self.run_id, stamp(clock.now()), left)
 
     def one(self, title: str, tags: str = "") -> str:
-        """The id of a new task's artifact."""
+        """The id of a new one's artifact."""
         try:
-            id_ = self.tasks.register(title, tags)
+            id_ = self.its.register(title, tags)
         except Exception:
             raise
         except BaseException:
@@ -77,7 +82,7 @@ class Making:
         """The change is made, once the transaction that writes its rows ends: call it there."""
         if self.begun and not catalog.end(self.run_id):
             self.refused = True
-            raise busy()
+            raise busy(self.its.words)
 
     def take_back(self) -> None:
         """Take back what was begun. Nothing when its rows are written by now: then the change is
@@ -85,43 +90,43 @@ class Making:
         ids, self.ids = self.ids, []
         if not self.begun:
             return
-        with self.tasks.to_write() as catalog, catalog.transaction():
+        with self.its.to_write() as catalog, catalog.transaction():
             row = catalog.take_back(self.run_id)
         if row is not None or self.refused:
             left = Left() if row is None else row.left
-            settle(self.tasks, self.run_id, replace(left, gone=[*left.gone, *ids]),
+            settle(self.its, self.run_id, replace(left, gone=[*left.gone, *ids]),
                    all_=not self.stopped_making)  # fmt: skip
 
 
-def settle(tasks: Tasks, run_id: str, left: Left, *, all_: bool = True) -> tuple[Issue, ...]:
+def settle(its: Titled[Any], run_id: str, left: Left, *, all_: bool = True) -> tuple[Issue, ...]:
     """Do what is left to do with artifacts for `run_id`, whose rows say already how it ended; what
     could not be done. Its record is forgotten when nothing is (`all_`: that is known)."""
     issues = []
     for id_, (has, back) in left.titles.items():
         try:
-            tasks.rename(id_, back, has)
+            its.rename(id_, back, has)
         except HandlerError as exc:
             issues.append(Issue.from_error(exc))
-    issues += tasks.unregister(left.gone)
+    issues += its.unregister(left.gone)
     if all_ and all(issue.code in OVER for issue in issues):
-        with tasks.to_write() as catalog, catalog.transaction():
+        with its.to_write() as catalog, catalog.transaction():
             catalog.forget_begun(run_id)
     return tuple(issue for issue in issues if issue.code != "ARTIFACT_NOT_FOUND")
 
 
 @dataclass(frozen=True)
 class Stopped:
-    """A change that stopped halfway, and the artifacts of its tasks that have no row."""
+    """A change that stopped halfway, and the artifacts it made that have no row."""
 
     row: BegunRow
     ids: tuple[str, ...]
 
-    def put_right(self, tasks: Tasks) -> None:
-        with tasks.to_write() as catalog, catalog.transaction():
+    def put_right(self, its: Titled[Any]) -> None:
+        with its.to_write() as catalog, catalog.transaction():
             row = catalog.take_back(self.row.run_id)
         if row is None:  # it was slow, not killed: its rows are written by now
             return
-        left = settle(tasks, row.run_id, replace(row.left, gone=[*row.left.gone, *self.ids]))
+        left = settle(its, row.run_id, replace(row.left, gone=[*row.left.gone, *self.ids]))
         for issue in left:
             if issue.code not in OVER:
                 raise HandlerError(

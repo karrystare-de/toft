@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 
 import pytest
 
+import toft_work
 from toft.testing import answer_prompts
 
-from .conftest import new, ok, show
+from .conftest import initiatives, new, ok, show, start
 
 
 def test_a_missing_title_is_asked_for_in_a_terminal(cli, monkeypatch):
@@ -63,6 +65,65 @@ def test_the_titles_complete(cli):
     assert out.strip() == "waiting"
 
 
+def test_an_initiative_from_the_command_line(cli, monkeypatch):
+    asked = answer_prompts(monkeypatch, "Migrate billing", "All of it")
+    code, _, err = cli("work", "initiative-create", tty=True)
+    assert code == 0, err
+    assert ["name" in asked[0], "goal" in asked[1]] == [True, True]
+    code, _, err = cli("work", "create", "Load erp", "--initiative", "migrate billing")
+    assert code == 0, err
+    # @last is the last of what the field takes: an initiative here, a task there
+    code, out, _ = cli("--json", "work", "initiative-show", "@last")
+    assert code == 0 and json.loads(out)["report"]["name"] == "Migrate billing"
+    code, _, err = cli("work", "initiative-set-status", "paused", "@last")
+    assert code == 0, err
+    code, out, _ = cli("--json", "work", "show", "@last")
+    assert code == 0 and json.loads(out)["report"]["title"] == "Load erp"
+    code, _, err = cli("work", "initiative-link", "@last", "@last", "--dry-run")
+    code, out, _ = cli("--json", "work", "initiatives", "--status", "paused")
+    (line,) = json.loads(out)["report"]["initiatives"]
+    assert (line["goal"], line["next"], line["tasks_open"]) == ("All of it", "Load erp", 1)
+    code, out, _ = cli("work", "initiatives")
+    assert code == 0 and "Migrate billing" in out and "paused" in out
+    code, out, _ = cli("work", "initiative-show", "Migrate billing")
+    assert code == 0 and "Load erp" in out
+
+
+def test_a_missing_name_or_goal_is_refused_out_of_a_terminal(cli):
+    for argv, missing in ((("--goal", "x"), "NAME"), (("x",), "--goal")):
+        code, _, err = cli("work", "initiative-create", *argv)
+        assert code != 0 and missing in err
+
+
+def test_the_names_of_initiatives_complete(cli):
+    cli("work", "initiative-create", "Migrate billing", "--goal", "x")
+    cli("work", "create", "Migrate a table")
+    for argv in ("initiative-show", "initiative-set-status done", "list --initiative",
+                 "create x --initiative"):  # fmt: skip
+        _, out, _ = cli("_complete", "--tenant", "acme", "work", *argv.split(), "Mi")
+        assert out.split("\n")[0] == "Migrate billing" and "table" not in out
+
+
+def test_a_name_is_found_however_its_letters_are_written(s):
+    """macOS gives a letter and its accent apart, and Vietnamese has two on one letter."""
+    name = "Chuyển hoá đơn"
+    start(s, name)
+    apart = unicodedata.normalize("NFD", name)
+    assert apart != name
+    for part in (apart, unicodedata.normalize("NFD", "HOÁ"), "hoá"):
+        assert [one["name"] for one in initiatives(s, name=part)] == [name]
+    said = ok(s.read("work.initiative_names", typed=unicodedata.normalize("NFD", "chuyể")))
+    assert [one["name"] for one in said["initiatives"]] == [name]
+
+
+@pytest.mark.parametrize("handler", [one for one in toft_work.MODULE.handlers if not one.hidden],
+                         ids=lambda one: one.name)  # fmt: skip
+def test_the_help_is_a_whole_sentence(handler):
+    """A command's help is the first line of what its operation says of itself."""
+    first = handler.__doc__.strip().partition("\n")[0]
+    assert first.endswith("."), first
+
+
 def helped(cli, capsys, *argv) -> str:
     with pytest.raises(SystemExit) as left:
         cli(*argv)
@@ -74,7 +135,9 @@ def test_the_help_says_what_each_command_is_for(cli, capsys):
     out = helped(cli, capsys, "work", "--help")
     for command in ("create", "list", "show", "update", "set-status", "undo", "doctor"):
         assert command in out
-    assert "names" not in out
+    for command in ("initiatives", "initiative-create", "initiative-link", "initiative-unlink"):
+        assert command in out
+    assert "names" not in out and "initiative-things" not in out and "initiatives-of" not in out
     out = helped(cli, capsys, "work", "create", "--help")
     assert "tomorrow" in out and "FREQ=WEEKLY" in out
 

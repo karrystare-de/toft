@@ -12,9 +12,10 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 
 interface One { id: string; name: string; type: string; read_only: boolean }
-const props = defineProps<{ level: string; label: string; type?: string; own?: boolean; except: string }>()
+const props = defineProps<{ level: string; label: string; type?: string; own?: boolean; except: string; without?: string }>()
 const picked = defineModel<One | null>({ required: true })
 
+const SHOWN = 9
 const typed = ref('')
 const asked = ref('')
 let pause: number | undefined
@@ -30,11 +31,11 @@ const { failure } = usePoll({
   ask: async (signal) => {
     const of = asked.value
     const own = props.own && props.level !== 'personal' ? 'tenant' : null
-    const narrow = { type: props.type, limit: 9 }
+    const narrow = { type: props.type, limit: props.without ? 5 * SHOWN : SHOWN } // some of them are left out here
     const { artifacts } = of
       ? await get<{ artifacts: One[] }>(inLevel(props.level, 'search'), { ...narrow, level: own, text: of, part: true }, signal)
       : await get<{ artifacts: One[] }>(inLevel(props.level, 'artifacts'), { ...narrow, level: own ?? 'all' }, signal)
-    return { of, all: artifacts.filter((one) => one.id !== props.except) }
+    return { of, all: artifacts.filter((one) => one.id !== props.except && one.type !== props.without).slice(0, SHOWN) }
   },
   got: (answer) => { found.value = answer },
   every: () => null,

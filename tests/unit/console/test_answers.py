@@ -59,6 +59,7 @@ SAME = {
     "closed_at": "2026-12-22T14:00:00.000+00:00",
     "saved_at": "2026-12-22T14:00:00.000+00:00",
     "last_run_at": "2026-12-22T14:00:00.000+00:00",
+    "moved_at": "2026-12-22T14:00:00.000+00:00",
     "made_at": "2026-12-22T14:00:00.000+00:00",
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "changed_at": "2026-12-22T14:00:00.000+00:00",
@@ -644,6 +645,63 @@ def tasks_of(browser: Browser) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def initiatives_of(browser: Browser) -> dict[str, Any]:
+    """What is said of initiatives: one with a task, a document, a project, a query and a run, one
+    that is paused, one that is archived and one of personal's, and each change of one."""
+    at = "/api/levels/acme"
+
+    def get(path: str) -> Any:
+        return browser.get(f"{at}/{path}").json()
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"{at}/{path}", body).json()
+
+    with Session("personal", opened_by="script") as mine:
+        ours = mine.dispatch(
+            "work.initiative_create",
+            name="Learn Rust",
+            goal="Read one book of it.",
+            start="2026-12-01",
+        ).report["id"]
+    with Session("acme", opened_by="script") as s:
+
+        def made(name: str, goal: str, **more: Any) -> str:
+            more = {"start": "2026-12-01", "name": name, "goal": goal, **more}
+            return s.dispatch("work.initiative_create", **more).report["id"]
+
+        moving = made("Move <b>billing</b>", "Every invoice comes from ORA7.")
+        audit = made("Audit", "The auditors find what they ask for.", end="2031-03-31")
+        put_off = made("New warehouse", "Its racks are counted by scanners.")
+        paused = s.dispatch("work.initiative_set_status", initiative=audit, status="paused")
+        gone = s.dispatch("artifacts.set_status", id=put_off, status="archived")
+        for each in (paused, gone):
+            each.raise_for_error()
+        design = s.dispatch("docs.new", title="Billing on ORA7", kind="design").report["id"]
+        query = s.dispatch("query.save", name="invoices", sql="SELECT 1", engine="sqlite")
+        things = [design, query.report["id"], f"run:{query.run_id}"]
+        s.dispatch("work.initiative_link", initiative=moving, things=things).raise_for_error()
+    task = post("tasks/create", title="Copy the invoices", due="2031-01-06", initiative=moving)
+    waits = post("tasks/create", title="Ask for the keys", initiative=moving)["id"]
+    post("tasks/status", status="waiting", tasks=[waits], waiting_for="Ana")
+    done = post("tasks/create", title="Count them", initiative=moving)["id"]
+    post("tasks/status", status="done", tasks=[done])
+    return {
+        "found": get("initiatives"),
+        "with_archived": get("initiatives?archived=true"),
+        "counts": get("initiatives/counts"),
+        "page": {name: get(f"initiatives/{one}") for name, one in (
+            ("moving", moving), ("paused", audit), ("archived", put_off),
+            ("personal", f"personal:{ours}"),
+        )},
+        "form": {what: get(f"commands/work.initiative_{what}") for what in ("create", "update")},
+        "of_a_task": get(f"initiatives/of/{task['id']}"),
+        "ended": post(f"initiatives/{moving}/status", status="done"),
+        "linked": post(f"initiatives/{audit}/link", things=[task["id"]], instead=True),
+        "unlinked": post(f"initiatives/{audit}/unlink", things=[task["id"]]),
+        "refused": post(f"initiatives/{moving}/link", things=[audit]),
+    }  # fmt: skip
+
+
 def pipelines_of() -> dict[str, Any]:
     """What is said of pipelines: one whose last run a check stopped after a write, one that went
     well with a warning, one that never ran, one that can't be read, and personal's; in a tenant of
@@ -845,6 +903,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
                 "queries": queries_of(tmp_path),
                 "lakes": lakes_of(),
                 "tasks": tasks_of(browser),
+                "initiatives": initiatives_of(browser),
                 "daily": daily_of(browser, monkeypatch),
                 "due": get("levels/acme/daily/due"),
                 **tenants_of(browser),

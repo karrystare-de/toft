@@ -671,7 +671,9 @@ def test_a_history_of_an_older_toft_keeps_its_runs_and_says_when_its_presets_run
     order(s)
     before = [r["run_id"] for r in runs(s)]
     s.close()
-    undone = ["DROP INDEX runs_of_preset", "ALTER TABLE runs DROP COLUMN preset"]
+    undone = ["DROP TRIGGER runs_touched_new", "DROP TRIGGER runs_touched_ended"]
+    undone += ["DROP TABLE touched"]
+    undone += ["DROP INDEX runs_of_preset", "ALTER TABLE runs DROP COLUMN preset"]
     undone += ["DROP INDEX runs_by_operation"] if version < 6 else []
     history = home / "tenants" / "acme" / "catalogs" / "runs.sqlite"
     with closing(sqlite3.connect(history)) as con:
@@ -683,6 +685,6 @@ def test_a_history_of_an_older_toft_keeps_its_runs_and_says_when_its_presets_run
         made = ok(run(again))["new_run"]
         assert listed(again)[0]["last_run"] == made
     with closing(sqlite3.connect(history)) as con:
-        assert con.execute("PRAGMA user_version").fetchone() == (7,)
+        assert con.execute("PRAGMA user_version").fetchone() == (8,)
         indexes = {name for (name,) in con.execute("SELECT name FROM pragma_index_list('runs')")}
         assert {"runs_by_operation", "runs_of_preset"} <= indexes

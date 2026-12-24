@@ -981,6 +981,10 @@
       {
         "type": "task",
         "module": "work"
+      },
+      {
+        "type": "initiative",
+        "module": "work"
       }
     ],
     "stages": [
@@ -2446,6 +2450,7 @@
       },
       "state": "accepted",
       "status": "active",
+      "changed": true,
       "warnings": []
     },
     "kinded": {
@@ -2453,6 +2458,7 @@
       "title": "Old plan",
       "kind": "idea",
       "was": "note",
+      "changed": true,
       "fields": {
         "stage": "captured"
       },
@@ -4359,6 +4365,7 @@
       "rev": 2,
       "latest": 2,
       "new": true,
+      "changed": true,
       "restored": false,
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "bytes": 79,
@@ -5502,6 +5509,7 @@
         "rules": 1,
         "replaced": false,
         "cleared": false,
+        "changed": true,
         "id": "01K00000000000000000000084"
       },
       "cut": {},
@@ -5542,6 +5550,8 @@
           "subtasks_done": 0,
           "part_of": null,
           "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "01K00000000000000000000086",
@@ -5560,6 +5570,8 @@
           "subtasks_done": 0,
           "part_of": null,
           "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "01K00000000000000000000094",
@@ -5578,6 +5590,8 @@
           "subtasks_done": 1,
           "part_of": null,
           "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "01K00000000000000000000089",
@@ -5596,6 +5610,8 @@
           "subtasks_done": 0,
           "part_of": null,
           "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "personal:01K00000000000000000000095",
@@ -5614,6 +5630,8 @@
           "subtasks_done": 0,
           "part_of": "Compare the engines",
           "parent_id": "01K00000000000000000000089",
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "01K00000000000000000000091",
@@ -5632,6 +5650,8 @@
           "subtasks_done": 0,
           "part_of": "personal:Buy a gift",
           "parent_id": "personal:01K00000000000000000000095",
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "personal:01K00000000000000000000096",
@@ -5650,6 +5670,8 @@
           "subtasks_done": 0,
           "part_of": null,
           "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
           "id": "01K00000000000000000000088",
@@ -5668,6 +5690,8 @@
           "subtasks_done": 0,
           "part_of": "Compare the engines",
           "parent_id": "01K00000000000000000000089",
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
           "id": "01K00000000000000000000090",
@@ -5725,6 +5749,7 @@
         "previous": null,
         "next": null,
         "links": [],
+        "initiatives": [],
         "tags": [],
         "closed_at": null,
         "archived": false,
@@ -5760,6 +5785,7 @@
           "status": "open"
         },
         "links": [],
+        "initiatives": [],
         "tags": [],
         "closed_at": "2026-12-22T14:00:00.000+00:00",
         "archived": false,
@@ -5817,6 +5843,7 @@
             "created_at": "2026-12-22T14:00:00.000+00:00"
           }
         ],
+        "initiatives": [],
         "tags": [],
         "closed_at": null,
         "archived": false,
@@ -5846,6 +5873,7 @@
         "previous": null,
         "next": null,
         "links": [],
+        "initiatives": [],
         "tags": [],
         "closed_at": "2026-12-22T14:00:00.000+00:00",
         "archived": false,
@@ -5881,6 +5909,7 @@
         "previous": null,
         "next": null,
         "links": [],
+        "initiatives": [],
         "tags": [],
         "closed_at": null,
         "archived": false,
@@ -5910,6 +5939,7 @@
         "previous": null,
         "next": null,
         "links": [],
+        "initiatives": [],
         "tags": [],
         "closed_at": null,
         "archived": false,
@@ -6002,6 +6032,7 @@
       "repeats": null,
       "waiting_for": null,
       "changed": true,
+      "only_name": true,
       "undo": "01K00000000000000000000097",
       "warnings": []
     },
@@ -6010,6 +6041,700 @@
         "code": "INVALID_PARAMS",
         "message": "`due` is no day",
         "hint": "Write it as 24 Dec, 2026-12-24, fri, tomorrow or next week."
+      }
+    }
+  },
+  "initiatives": {
+    "found": {
+      "initiatives": [
+        {
+          "name": "Move <b>billing</b>",
+          "goal": "Every invoice comes from ORA7.",
+          "status": "active",
+          "moved_at": "2026-12-22T14:00:00.000+00:00",
+          "moved": "“Count them” is done",
+          "quiet_days": 0,
+          "quiet": false,
+          "next": "Copy the invoices",
+          "next_id": "01K00000000000000000000113",
+          "next_status": "open",
+          "next_due": "2031-01-06",
+          "next_late": false,
+          "waiting_for": null,
+          "tasks_open": 2,
+          "tasks_waiting": 1,
+          "tasks_late": 0,
+          "things": 6,
+          "start": "2026-12-01",
+          "end": null,
+          "closed_at": null,
+          "archived": false,
+          "level": "tenant",
+          "read_only": false,
+          "id": "01K00000000000000000000100"
+        },
+        {
+          "name": "personal:Learn Rust",
+          "goal": "Read one book of it.",
+          "status": "active",
+          "moved_at": "2026-12-22T14:00:00.000+00:00",
+          "moved": "Made",
+          "quiet_days": 0,
+          "quiet": false,
+          "next": null,
+          "next_id": null,
+          "next_status": null,
+          "next_due": null,
+          "next_late": false,
+          "waiting_for": null,
+          "tasks_open": 0,
+          "tasks_waiting": 0,
+          "tasks_late": 0,
+          "things": 0,
+          "start": "2026-12-01",
+          "end": null,
+          "closed_at": null,
+          "archived": false,
+          "level": "personal",
+          "read_only": true,
+          "id": "personal:01K00000000000000000000099"
+        },
+        {
+          "name": "Audit",
+          "goal": "The auditors find what they ask for.",
+          "status": "paused",
+          "moved_at": "2026-12-22T14:00:00.000+00:00",
+          "moved": "Set to paused",
+          "quiet_days": 0,
+          "quiet": false,
+          "next": null,
+          "next_id": null,
+          "next_status": null,
+          "next_due": null,
+          "next_late": false,
+          "waiting_for": null,
+          "tasks_open": 0,
+          "tasks_waiting": 0,
+          "tasks_late": 0,
+          "things": 0,
+          "start": "2026-12-01",
+          "end": "2031-03-31",
+          "closed_at": null,
+          "archived": false,
+          "level": "tenant",
+          "read_only": false,
+          "id": "01K00000000000000000000102"
+        }
+      ],
+      "total": 3,
+      "counts": {
+        "active": 2,
+        "paused": 1,
+        "done": 0,
+        "dropped": 0,
+        "archived": 1
+      },
+      "warnings": []
+    },
+    "with_archived": {
+      "initiatives": [
+        {
+          "name": "Move <b>billing</b>",
+          "goal": "Every invoice comes from ORA7.",
+          "status": "active",
+          "moved_at": "2026-12-22T14:00:00.000+00:00",
+          "moved": "“Count them” is done",
+          "quiet_days": 0,
+          "quiet": false,
+          "next": "Copy the invoices",
+          "next_id": "01K00000000000000000000113",
+          "next_status": "open",
+          "next_due": "2031-01-06",
+          "next_late": false,
+          "waiting_for": null,
+          "tasks_open": 2,
+          "tasks_waiting": 1,
+          "tasks_late": 0,
+          "things": 6,
+          "start": "2026-12-01",
+          "end": null,
+          "closed_at": null,
+          "archived": false,
+          "level": "tenant",
+          "read_only": false,
+          "id": "01K00000000000000000000100"
+        },
+        {
+          "name": "New warehouse",
+          "goal": "Its racks are counted by scanners.",
+          "status": "active",
+          "moved_at": "2026-12-22T14:00:00.000+00:00",
+          "moved": "Made",
+          "quiet_days": 0,
+          "quiet": false,
+          "next": null,
+          "next_id": null,
+          "next_status": null,
+          "next_due": null,
+          "next_late": false,
+          "waiting_for": null,
+          "tasks_open": 0,
+          "tasks_waiting": 0,
+          "tasks_late": 0,
+          "things": 0,
+          "start": "2026-12-01",
+          "end": null,
+          "closed_at": null,
+          "archived": true,
+          "level": "tenant",
+          "read_only": false,
+          "id": "01K00000000000000000000104"
+        },
+        {
+          "name": "personal:Learn Rust",
+          "goal": "Read one book of it.",
+          "status": "active",
+          "moved_at": "2026-12-22T14:00:00.000+00:00",
+          "moved": "Made",
+          "quiet_days": 0,
+          "quiet": false,
+          "next": null,
+          "next_id": null,
+          "next_status": null,
+          "next_due": null,
+          "next_late": false,
+          "waiting_for": null,
+          "tasks_open": 0,
+          "tasks_waiting": 0,
+          "tasks_late": 0,
+          "things": 0,
+          "start": "2026-12-01",
+          "end": null,
+          "closed_at": null,
+          "archived": false,
+          "level": "personal",
+          "read_only": true,
+          "id": "personal:01K00000000000000000000099"
+        },
+        {
+          "name": "Audit",
+          "goal": "The auditors find what they ask for.",
+          "status": "paused",
+          "moved_at": "2026-12-22T14:00:00.000+00:00",
+          "moved": "Set to paused",
+          "quiet_days": 0,
+          "quiet": false,
+          "next": null,
+          "next_id": null,
+          "next_status": null,
+          "next_due": null,
+          "next_late": false,
+          "waiting_for": null,
+          "tasks_open": 0,
+          "tasks_waiting": 0,
+          "tasks_late": 0,
+          "things": 0,
+          "start": "2026-12-01",
+          "end": "2031-03-31",
+          "closed_at": null,
+          "archived": false,
+          "level": "tenant",
+          "read_only": false,
+          "id": "01K00000000000000000000102"
+        }
+      ],
+      "total": 4,
+      "counts": {
+        "active": 2,
+        "paused": 1,
+        "done": 0,
+        "dropped": 0,
+        "archived": 1
+      },
+      "warnings": []
+    },
+    "counts": {
+      "active": 1,
+      "paused": 1,
+      "done": 0,
+      "dropped": 0,
+      "archived": 1,
+      "warnings": []
+    },
+    "page": {
+      "moving": {
+        "id": "01K00000000000000000000100",
+        "name": "Move <b>billing</b>",
+        "goal": "Every invoice comes from ORA7.",
+        "status": "active",
+        "start": "2026-12-01",
+        "end": null,
+        "closed_at": null,
+        "archived": false,
+        "moved_at": "2026-12-22T14:00:00.000+00:00",
+        "moved": "“Count them” is done",
+        "quiet_days": 0,
+        "quiet": false,
+        "tasks_open": 2,
+        "tasks_waiting": 1,
+        "tasks_late": 0,
+        "tags": [],
+        "level": "tenant",
+        "read_only": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "linked_otherwise": 0,
+        "tasks": [
+          {
+            "title": "Copy the invoices",
+            "status": "open",
+            "due": "2031-01-06",
+            "late": false,
+            "priority": "normal",
+            "waiting_for": null,
+            "subtasks": 0,
+            "subtasks_done": 0,
+            "closed_at": null,
+            "link_id": "01K00000000000000000000114",
+            "id": "01K00000000000000000000113"
+          },
+          {
+            "title": "Ask for the keys",
+            "status": "waiting",
+            "due": null,
+            "late": false,
+            "priority": "normal",
+            "waiting_for": "Ana",
+            "subtasks": 0,
+            "subtasks_done": 0,
+            "closed_at": null,
+            "link_id": "01K00000000000000000000117",
+            "id": "01K00000000000000000000116"
+          },
+          {
+            "title": "Count them",
+            "status": "done",
+            "due": null,
+            "late": false,
+            "priority": "normal",
+            "waiting_for": null,
+            "subtasks": 0,
+            "subtasks_done": 0,
+            "closed_at": "2026-12-22T14:00:00.000+00:00",
+            "link_id": "01K00000000000000000000121",
+            "id": "01K00000000000000000000120"
+          }
+        ],
+        "things": [
+          {
+            "type": "document",
+            "kind": "design",
+            "name": "Billing on ORA7",
+            "status": "active",
+            "stage": "captured",
+            "link_id": "01K00000000000000000000109",
+            "id": "01K00000000000000000000106"
+          },
+          {
+            "type": "query",
+            "kind": null,
+            "name": "invoices",
+            "status": "active",
+            "stage": null,
+            "link_id": "01K00000000000000000000110",
+            "id": "01K00000000000000000000108"
+          }
+        ],
+        "runs": [
+          {
+            "operation": "query.save",
+            "about": "invoices",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "link_id": "01K00000000000000000000111",
+            "run_id": "01K00000000000000000000107"
+          }
+        ],
+        "moves": [
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "“Count them” is done",
+            "run_id": "01K00000000000000000000122"
+          },
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "“Count them” was added",
+            "run_id": "01K00000000000000000000119"
+          },
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "“Ask for the keys” waits",
+            "run_id": "01K00000000000000000000118"
+          },
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "“Ask for the keys” was added",
+            "run_id": "01K00000000000000000000115"
+          },
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "“Copy the invoices” was added",
+            "run_id": "01K00000000000000000000112"
+          },
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "Billing on ORA7 and 2 more belong to it now",
+            "run_id": null
+          },
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "invoices changed",
+            "run_id": "01K00000000000000000000107"
+          }
+        ],
+        "warnings": []
+      },
+      "paused": {
+        "id": "01K00000000000000000000102",
+        "name": "Audit",
+        "goal": "The auditors find what they ask for.",
+        "status": "paused",
+        "start": "2026-12-01",
+        "end": "2031-03-31",
+        "closed_at": null,
+        "archived": false,
+        "moved_at": "2026-12-22T14:00:00.000+00:00",
+        "moved": "Set to paused",
+        "quiet_days": 0,
+        "quiet": false,
+        "tasks_open": 0,
+        "tasks_waiting": 0,
+        "tasks_late": 0,
+        "tags": [],
+        "level": "tenant",
+        "read_only": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "linked_otherwise": 0,
+        "tasks": [],
+        "things": [],
+        "runs": [],
+        "moves": [
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "Set to paused",
+            "run_id": "01K00000000000000000000105"
+          },
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "Made",
+            "run_id": "01K00000000000000000000101"
+          }
+        ],
+        "warnings": []
+      },
+      "archived": {
+        "id": "01K00000000000000000000104",
+        "name": "New warehouse",
+        "goal": "Its racks are counted by scanners.",
+        "status": "active",
+        "start": "2026-12-01",
+        "end": null,
+        "closed_at": null,
+        "archived": true,
+        "moved_at": "2026-12-22T14:00:00.000+00:00",
+        "moved": "Made",
+        "quiet_days": 0,
+        "quiet": false,
+        "tasks_open": 0,
+        "tasks_waiting": 0,
+        "tasks_late": 0,
+        "tags": [],
+        "level": "tenant",
+        "read_only": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "linked_otherwise": 0,
+        "tasks": [],
+        "things": [],
+        "runs": [],
+        "moves": [
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "Made",
+            "run_id": "01K00000000000000000000103"
+          }
+        ],
+        "warnings": []
+      },
+      "personal": {
+        "id": "personal:01K00000000000000000000099",
+        "name": "personal:Learn Rust",
+        "goal": "Read one book of it.",
+        "status": "active",
+        "start": "2026-12-01",
+        "end": null,
+        "closed_at": null,
+        "archived": false,
+        "moved_at": "2026-12-22T14:00:00.000+00:00",
+        "moved": "Made",
+        "quiet_days": 0,
+        "quiet": false,
+        "tasks_open": 0,
+        "tasks_waiting": 0,
+        "tasks_late": 0,
+        "tags": [],
+        "level": "personal",
+        "read_only": true,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "linked_otherwise": 0,
+        "tasks": [],
+        "things": [],
+        "runs": [],
+        "moves": [
+          {
+            "at": "2026-12-22T14:00:00.000+00:00",
+            "what": "Made",
+            "run_id": "personal:01K00000000000000000000098"
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "form": {
+      "create": {
+        "name": "work.initiative_create",
+        "usage": "toft work initiative_create NAME",
+        "help": "Start an initiative: longer work, with a goal. Its tasks and documents are linked to it.",
+        "about": "",
+        "tier": "S1",
+        "does": "changes",
+        "changes_with": [],
+        "in": "main",
+        "dry_run": false,
+        "fields": [
+          {
+            "name": "name",
+            "flag": "NAME",
+            "kind": "text",
+            "required": true,
+            "default": null,
+            "help": "What it is called: one line that no other initiative has.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": true,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          },
+          {
+            "name": "goal",
+            "flag": "--goal",
+            "kind": "text",
+            "required": true,
+            "default": null,
+            "help": "What is to be so once it is done, in a sentence or two.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": true,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          },
+          {
+            "name": "start",
+            "flag": "--start",
+            "kind": "text",
+            "required": false,
+            "default": null,
+            "help": "The day it starts: 24 Dec, 2026-12-24, fri, tomorrow or next week. Default: today; none for no day.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": false,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          },
+          {
+            "name": "end",
+            "flag": "--end",
+            "kind": "text",
+            "required": false,
+            "default": null,
+            "help": "The day it is to end, no sooner than it starts. Default: no day.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": false,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          }
+        ],
+        "warnings": []
+      },
+      "update": {
+        "name": "work.initiative_update",
+        "usage": "toft work initiative_update INITIATIVE",
+        "help": "Change what an initiative says: its name, its goal or its days.",
+        "about": "",
+        "tier": "S1",
+        "does": "changes",
+        "changes_with": [],
+        "in": "main",
+        "dry_run": false,
+        "fields": [
+          {
+            "name": "initiative",
+            "flag": "INITIATIVE",
+            "kind": "text",
+            "required": true,
+            "default": null,
+            "help": "An initiative: its id, its name in any case, or @last. From a tenant, personal:NAME is one of personal's, to read.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": true,
+            "names": true,
+            "names_need": [],
+            "names_typed": true
+          },
+          {
+            "name": "name",
+            "flag": "--name",
+            "kind": "text",
+            "required": false,
+            "default": null,
+            "help": "Its new name.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": false,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          },
+          {
+            "name": "goal",
+            "flag": "--goal",
+            "kind": "text",
+            "required": false,
+            "default": null,
+            "help": "Its new goal. What is to be so once it is done, in a sentence or two.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": false,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          },
+          {
+            "name": "start",
+            "flag": "--start",
+            "kind": "text",
+            "required": false,
+            "default": null,
+            "help": "The day it starts: 24 Dec, 2026-12-24, fri, tomorrow or next week. none takes it away.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": false,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          },
+          {
+            "name": "end",
+            "flag": "--end",
+            "kind": "text",
+            "required": false,
+            "default": null,
+            "help": "The day it is to end, no sooner than it starts. none takes it away.",
+            "choices": [],
+            "secret": false,
+            "confirm": false,
+            "asked": false,
+            "names": false,
+            "names_need": [],
+            "names_typed": false
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "of_a_task": {
+      "id": "01K00000000000000000000113",
+      "initiatives": [
+        {
+          "id": "01K00000000000000000000100",
+          "name": "Move <b>billing</b>",
+          "link_id": "01K00000000000000000000114"
+        }
+      ],
+      "warnings": []
+    },
+    "ended": {
+      "id": "01K00000000000000000000100",
+      "name": "Move <b>billing</b>",
+      "was": "active",
+      "status": "done",
+      "changed": true,
+      "tasks_open": 2,
+      "undo": "01K00000000000000000000123",
+      "warnings": [
+        {
+          "code": "TASKS_OPEN",
+          "message": "2 tasks of it are still open",
+          "hint": "They stay open: toft work list --initiative 01K00000000000000000000100. Close them, or link them to another initiative."
+        }
+      ]
+    },
+    "linked": {
+      "id": "01K00000000000000000000102",
+      "name": "Audit",
+      "changed": 1,
+      "unchanged": 0,
+      "dry_run": false,
+      "things": [
+        {
+          "id": "01K00000000000000000000113",
+          "type": "task",
+          "name": "Copy the invoices",
+          "changes": true,
+          "note": "taken out of Move <b>billing</b>"
+        }
+      ],
+      "undo": "01K00000000000000000000124",
+      "warnings": []
+    },
+    "unlinked": {
+      "id": "01K00000000000000000000102",
+      "name": "Audit",
+      "changed": 1,
+      "unchanged": 0,
+      "dry_run": false,
+      "things": [
+        {
+          "id": "01K00000000000000000000113",
+          "type": "task",
+          "name": "Copy the invoices",
+          "changes": true,
+          "note": null
+        }
+      ],
+      "undo": "01K00000000000000000000125",
+      "warnings": []
+    },
+    "refused": {
+      "error": {
+        "code": "NOT_FOR_AN_INITIATIVE",
+        "message": "an initiative does not belong to another one",
+        "hint": "There is one level of them: link its tasks and documents instead."
       }
     }
   },
@@ -6090,7 +6815,7 @@
         },
         {
           "day": "2026-12-11",
-          "id": "01K00000000000000000000098"
+          "id": "01K00000000000000000000126"
         },
         {
           "day": "2026-12-12",
@@ -6109,7 +6834,7 @@
       "warnings": []
     },
     "started": {
-      "id": "01K00000000000000000000099",
+      "id": "01K00000000000000000000127",
       "title": "Daily log 2026-12-14",
       "kind": "daily log",
       "version": 1,
@@ -6124,7 +6849,7 @@
     "offered": {
       "today": "2026-12-14",
       "day": "2026-12-14",
-      "id": "01K00000000000000000000099",
+      "id": "01K00000000000000000000127",
       "title": "Daily log 2026-12-14",
       "status": "active",
       "restore_by": null,
@@ -6150,7 +6875,7 @@
         },
         {
           "day": "2026-12-11",
-          "id": "01K00000000000000000000098"
+          "id": "01K00000000000000000000126"
         },
         {
           "day": "2026-12-12",
@@ -6162,13 +6887,13 @@
         },
         {
           "day": "2026-12-14",
-          "id": "01K00000000000000000000099"
+          "id": "01K00000000000000000000127"
         }
       ],
       "offer": {
-        "id": "01K00000000000000000000098",
+        "id": "01K00000000000000000000126",
         "day": "2026-12-11",
-        "of": "01K00000000000000000000098:2",
+        "of": "01K00000000000000000000126:2",
         "answered": false,
         "lines": [
           {
@@ -6198,7 +6923,7 @@
       "warnings": []
     },
     "carried": {
-      "id": "01K00000000000000000000099",
+      "id": "01K00000000000000000000127",
       "day": "2026-12-14",
       "from": "2026-12-11",
       "carried": 2,
@@ -6220,13 +6945,13 @@
       "dry_run": false,
       "version": 2,
       "edit": 2,
-      "undo": "01K00000000000000000000100",
+      "undo": "01K00000000000000000000128",
       "warnings": []
     },
     "answered": {
       "today": "2026-12-14",
       "day": "2026-12-14",
-      "id": "01K00000000000000000000099",
+      "id": "01K00000000000000000000127",
       "title": "Daily log 2026-12-14",
       "status": "active",
       "restore_by": null,
@@ -6252,7 +6977,7 @@
         },
         {
           "day": "2026-12-11",
-          "id": "01K00000000000000000000098"
+          "id": "01K00000000000000000000126"
         },
         {
           "day": "2026-12-12",
@@ -6264,13 +6989,13 @@
         },
         {
           "day": "2026-12-14",
-          "id": "01K00000000000000000000099"
+          "id": "01K00000000000000000000127"
         }
       ],
       "offer": {
-        "id": "01K00000000000000000000098",
+        "id": "01K00000000000000000000126",
         "day": "2026-12-11",
-        "of": "01K00000000000000000000098:2",
+        "of": "01K00000000000000000000126:2",
         "answered": true,
         "lines": [
           {
@@ -6286,7 +7011,7 @@
       "warnings": []
     },
     "merged": {
-      "id": "01K00000000000000000000099",
+      "id": "01K00000000000000000000127",
       "kept": true,
       "edit": 3,
       "draft": true,
@@ -6299,7 +7024,7 @@
     "earlier": {
       "today": "2026-12-14",
       "day": "2026-12-11",
-      "id": "01K00000000000000000000098",
+      "id": "01K00000000000000000000126",
       "title": "Daily log 2026-12-11",
       "status": "active",
       "restore_by": null,
@@ -6325,7 +7050,7 @@
         },
         {
           "day": "2026-12-11",
-          "id": "01K00000000000000000000098"
+          "id": "01K00000000000000000000126"
         },
         {
           "day": "2026-12-12",
@@ -6337,14 +7062,14 @@
         },
         {
           "day": "2026-12-14",
-          "id": "01K00000000000000000000099"
+          "id": "01K00000000000000000000127"
         }
       ],
       "offer": null,
       "warnings": []
     },
     "left": {
-      "id": "01K00000000000000000000099",
+      "id": "01K00000000000000000000127",
       "day": "2026-12-14",
       "from": "2026-12-11",
       "carried": 0,
@@ -6355,8 +7080,8 @@
     },
     "undone": {
       "undone": "docs.daily_carry",
-      "run_id": "01K00000000000000000000100",
-      "id": "01K00000000000000000000099",
+      "run_id": "01K00000000000000000000128",
+      "id": "01K00000000000000000000127",
       "removed": 1,
       "stay": 0,
       "version": 3,
@@ -6371,7 +7096,7 @@
       }
     },
     "log": {
-      "id": "01K00000000000000000000099",
+      "id": "01K00000000000000000000127",
       "title": "Daily log 2026-12-14",
       "kind": "daily log",
       "fields": {},
@@ -6408,6 +7133,8 @@
         "subtasks_done": 0,
         "part_of": null,
         "parent_id": null,
+        "initiatives": [],
+        "initiative_ids": [],
         "tags": [],
         "closed_at": null,
         "id": "01K00000000000000000000086",
@@ -6503,7 +7230,7 @@
       "word_count": 3,
       "changed_at": "2026-12-22T14:00:00.000+00:00",
       "edit": 1,
-      "undo": "01K00000000000000000000101",
+      "undo": "01K00000000000000000000129",
       "warnings": []
     },
     "personal": {
@@ -6529,7 +7256,7 @@
     "changed": true,
     "dry_run": false,
     "edit": 1,
-    "undo": "01K00000000000000000000101",
+    "undo": "01K00000000000000000000129",
     "warnings": [
       {
         "code": "WORD_SHORT",
@@ -6549,9 +7276,9 @@
       "x1"
     ],
     "setting": "promote_words",
-    "undone": "01K00000000000000000000101",
+    "undone": "01K00000000000000000000129",
     "edit": 2,
-    "undo": "01K00000000000000000000106",
+    "undo": "01K00000000000000000000134",
     "warnings": []
   },
   "words_refused": {
@@ -6576,7 +7303,7 @@
     "archived_at": null,
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000102",
+    "run_id": "01K00000000000000000000130",
     "warnings": []
   },
   "tenant_refused": {
@@ -6594,7 +7321,7 @@
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000105",
+    "run_id": "01K00000000000000000000133",
     "warnings": []
   },
   "archived_tasks": {
@@ -6612,9 +7339,11 @@
           "subtasks_done": 0,
           "part_of": null,
           "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000103",
+          "id": "01K00000000000000000000131",
           "level": "tenant",
           "read_only": true
         },
@@ -6630,6 +7359,8 @@
           "subtasks_done": 0,
           "part_of": null,
           "parent_id": null,
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "personal:01K00000000000000000000095",
@@ -6647,10 +7378,12 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "Hand over the ledger",
-          "parent_id": "01K00000000000000000000103",
+          "parent_id": "01K00000000000000000000131",
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000104",
+          "id": "01K00000000000000000000132",
           "level": "tenant",
           "read_only": true
         },
@@ -6666,6 +7399,8 @@
           "subtasks_done": 0,
           "part_of": "personal:Buy a gift",
           "parent_id": "personal:01K00000000000000000000095",
+          "initiatives": [],
+          "initiative_ids": [],
           "tags": [],
           "closed_at": null,
           "id": "personal:01K00000000000000000000096",
@@ -6697,7 +7432,7 @@
       "warnings": []
     },
     "page": {
-      "id": "01K00000000000000000000103",
+      "id": "01K00000000000000000000131",
       "title": "Hand over the ledger",
       "status": "open",
       "due": "2026-12-01",
@@ -6714,7 +7449,7 @@
       "part_of": null,
       "subtasks": [
         {
-          "id": "01K00000000000000000000104",
+          "id": "01K00000000000000000000132",
           "title": "Write the letter",
           "due": null,
           "status": "open",
@@ -6725,6 +7460,7 @@
       "previous": null,
       "next": null,
       "links": [],
+      "initiatives": [],
       "tags": [],
       "closed_at": null,
       "archived": false,
@@ -6745,7 +7481,7 @@
     "list": {
       "things": [
         {
-          "id": "01K00000000000000000000108",
+          "id": "01K00000000000000000000136",
           "type": "query",
           "kind": null,
           "name": "refunds",
@@ -6753,7 +7489,7 @@
           "updated_at": "2026-12-22T14:00:00.000+00:00"
         },
         {
-          "id": "01K00000000000000000000107",
+          "id": "01K00000000000000000000135",
           "type": "document",
           "kind": "design",
           "name": "Refunds at Contoso",
@@ -6792,12 +7528,12 @@
       "warnings": []
     },
     "count": {
-      "things": 8,
+      "things": 10,
       "warnings": []
     },
     "found": {
       "ended": true,
-      "run_id": "01K00000000000000000000109",
+      "run_id": "01K00000000000000000000137",
       "copied": 0,
       "made": [],
       "copies": [
@@ -6876,7 +7612,7 @@
               "findings": 6
             }
           ],
-          "id": "01K00000000000000000000107"
+          "id": "01K00000000000000000000135"
         }
       ],
       "errors": [],
@@ -6884,7 +7620,7 @@
     },
     "refused": {
       "ended": true,
-      "run_id": "01K00000000000000000000110",
+      "run_id": "01K00000000000000000000138",
       "copied": 0,
       "made": [],
       "copies": [],
@@ -6899,7 +7635,7 @@
     },
     "clean": {
       "ended": true,
-      "run_id": "01K00000000000000000000111",
+      "run_id": "01K00000000000000000000139",
       "copied": 0,
       "made": [],
       "copies": [
@@ -6923,7 +7659,7 @@
               "findings": 0
             }
           ],
-          "id": "01K00000000000000000000107"
+          "id": "01K00000000000000000000135"
         }
       ],
       "errors": [],
@@ -6931,12 +7667,12 @@
     },
     "copied": {
       "ended": true,
-      "run_id": "01K00000000000000000000112",
+      "run_id": "01K00000000000000000000140",
       "copied": 1,
       "made": [
         {
-          "id": "01K00000000000000000000107",
-          "copy": "personal:01K00000000000000000000113",
+          "id": "01K00000000000000000000135",
+          "copy": "personal:01K00000000000000000000141",
           "name": "Refunds"
         }
       ],
@@ -6947,11 +7683,11 @@
     "before": {
       "copies": [
         {
-          "id": "personal:01K00000000000000000000113",
+          "id": "personal:01K00000000000000000000141",
           "type": "document",
           "name": "personal:Refunds",
           "made_at": "2026-12-22T14:00:00.000+00:00",
-          "run_id": "01K00000000000000000000112"
+          "run_id": "01K00000000000000000000140"
         }
       ],
       "more": false,
@@ -6962,7 +7698,7 @@
     "list": {
       "pipelines": [
         {
-          "id": "01K00000000000000000000116",
+          "id": "01K00000000000000000000144",
           "name": "by_region",
           "rev": 2,
           "description": "The web shop's <b>orders</b>, by region.",
@@ -6976,7 +7712,7 @@
             "sales.by_region"
           ],
           "last": {
-            "run_id": "01K00000000000000000000118",
+            "run_id": "01K00000000000000000000146",
             "rev": 2,
             "status": "success",
             "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -7002,14 +7738,14 @@
           },
           "before": [
             {
-              "run_id": "01K00000000000000000000117",
+              "run_id": "01K00000000000000000000145",
               "status": "success",
               "started_at": "2026-12-22T14:00:00.000+00:00"
             }
           ]
         },
         {
-          "id": "01K00000000000000000000121",
+          "id": "01K00000000000000000000149",
           "name": "new_one",
           "rev": 1,
           "description": null,
@@ -7026,7 +7762,7 @@
           "before": []
         },
         {
-          "id": "01K00000000000000000000119",
+          "id": "01K00000000000000000000147",
           "name": "nightly",
           "rev": 1,
           "description": null,
@@ -7041,7 +7777,7 @@
             "sales.done"
           ],
           "last": {
-            "run_id": "01K00000000000000000000120",
+            "run_id": "01K00000000000000000000148",
             "rev": 1,
             "status": "failed",
             "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -7072,7 +7808,7 @@
           "before": []
         },
         {
-          "id": "01K00000000000000000000122",
+          "id": "01K00000000000000000000150",
           "name": "spoilt",
           "rev": 1,
           "description": null,
@@ -7092,7 +7828,7 @@
           "before": []
         },
         {
-          "id": "personal:01K00000000000000000000114",
+          "id": "personal:01K00000000000000000000142",
           "name": "personal:year",
           "rev": 1,
           "description": null,
@@ -7106,7 +7842,7 @@
             "personal:diary.year"
           ],
           "last": {
-            "run_id": "01K00000000000000000000115",
+            "run_id": "01K00000000000000000000143",
             "rev": 1,
             "status": "success",
             "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -7138,7 +7874,7 @@
     },
     "one": {
       "by_region": {
-        "id": "01K00000000000000000000116",
+        "id": "01K00000000000000000000144",
         "name": "by_region",
         "rev": 2,
         "latest": 2,
@@ -7254,7 +7990,7 @@
         "warnings": []
       },
       "nightly": {
-        "id": "01K00000000000000000000119",
+        "id": "01K00000000000000000000147",
         "name": "nightly",
         "rev": 1,
         "latest": 1,
@@ -7338,7 +8074,7 @@
         "warnings": []
       },
       "new_one": {
-        "id": "01K00000000000000000000121",
+        "id": "01K00000000000000000000149",
         "name": "new_one",
         "rev": 1,
         "latest": 1,
@@ -7386,7 +8122,7 @@
         "warnings": []
       },
       "spoilt": {
-        "id": "01K00000000000000000000122",
+        "id": "01K00000000000000000000150",
         "name": "spoilt",
         "rev": 1,
         "latest": 1,
@@ -7434,7 +8170,7 @@
         "warnings": []
       },
       "personal:year": {
-        "id": "personal:01K00000000000000000000114",
+        "id": "personal:01K00000000000000000000142",
         "name": "personal:year",
         "rev": 1,
         "latest": 1,
@@ -7483,7 +8219,7 @@
       }
     },
     "earlier": {
-      "id": "01K00000000000000000000116",
+      "id": "01K00000000000000000000144",
       "name": "by_region",
       "rev": 1,
       "latest": 2,
@@ -7602,7 +8338,7 @@
             "duration": "12ms",
             "opened_by": "script",
             "notebook": null,
-            "run_id": "01K00000000000000000000123",
+            "run_id": "01K00000000000000000000151",
             "rev": null,
             "steps": null,
             "writes": null,
@@ -7616,7 +8352,7 @@
             "duration": "12ms",
             "opened_by": "script",
             "notebook": null,
-            "run_id": "01K00000000000000000000118",
+            "run_id": "01K00000000000000000000146",
             "rev": 2,
             "steps": [
               {
@@ -7690,7 +8426,7 @@
             "duration": "12ms",
             "opened_by": "script",
             "notebook": null,
-            "run_id": "01K00000000000000000000117",
+            "run_id": "01K00000000000000000000145",
             "rev": 1,
             "steps": [
               {
@@ -7745,7 +8481,7 @@
             "duration": "12ms",
             "opened_by": "script",
             "notebook": null,
-            "run_id": "01K00000000000000000000124",
+            "run_id": "01K00000000000000000000152",
             "rev": null,
             "steps": null,
             "writes": null,
@@ -7759,7 +8495,7 @@
             "duration": "12ms",
             "opened_by": "script",
             "notebook": null,
-            "run_id": "01K00000000000000000000120",
+            "run_id": "01K00000000000000000000148",
             "rev": 1,
             "steps": [
               {
@@ -7843,7 +8579,7 @@
             "duration": null,
             "opened_by": null,
             "notebook": null,
-            "run_id": "01K00000000000000000000115",
+            "run_id": "01K00000000000000000000143",
             "rev": 1,
             "steps": [
               {
@@ -7882,7 +8618,7 @@
       }
     },
     "diff": {
-      "id": "01K00000000000000000000116",
+      "id": "01K00000000000000000000144",
       "name": "by_region",
       "a": 1,
       "b": 2,
@@ -7936,11 +8672,11 @@
       "well": {
         "operation": "pipeline.run",
         "ended": true,
-        "run_id": "01K00000000000000000000123",
+        "run_id": "01K00000000000000000000151",
         "progress": null,
         "status": "success",
         "errors": [],
-        "id": "01K00000000000000000000116",
+        "id": "01K00000000000000000000144",
         "name": "by_region",
         "rev": 2,
         "dry_run": true,
@@ -8202,7 +8938,7 @@
       "failed": {
         "operation": "pipeline.run",
         "ended": true,
-        "run_id": "01K00000000000000000000124",
+        "run_id": "01K00000000000000000000152",
         "progress": null,
         "status": "failed",
         "errors": [
@@ -8213,7 +8949,7 @@
             "field": null
           }
         ],
-        "id": "01K00000000000000000000119",
+        "id": "01K00000000000000000000147",
         "name": "nightly",
         "rev": 1,
         "dry_run": true,
@@ -8478,11 +9214,11 @@
     "ran": {
       "operation": "pipeline.run",
       "ended": true,
-      "run_id": "01K00000000000000000000125",
+      "run_id": "01K00000000000000000000153",
       "progress": null,
       "status": "success",
       "errors": [],
-      "id": "01K00000000000000000000116",
+      "id": "01K00000000000000000000144",
       "name": "by_region",
       "rev": 2,
       "dry_run": false,
@@ -8649,7 +9385,7 @@
     "refused": {
       "operation": "pipeline.run",
       "ended": true,
-      "run_id": "01K00000000000000000000126",
+      "run_id": "01K00000000000000000000154",
       "progress": null,
       "status": "failed",
       "errors": [

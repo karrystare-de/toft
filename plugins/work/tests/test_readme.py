@@ -15,8 +15,8 @@ README = Path(__file__).parents[1] / "README.md"
 
 
 def examples(language: str) -> str:
-    (found,) = re.findall(rf"(?s)```{language}\n(.*?)```", README.read_text(encoding="utf-8"))
-    return textwrap.dedent(found)
+    found = re.findall(rf"(?s)```{language}\n(.*?)```", README.read_text(encoding="utf-8"))
+    return "".join(textwrap.dedent(one) for one in found)
 
 
 def test_the_readme_s_python_makes_a_task_that_comes_back(s, monkeypatch):

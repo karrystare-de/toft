@@ -11,6 +11,7 @@ from typing import Any, Literal
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft_work.catalog import Priority, TaskStatus
+from toft_work.initiative_params import named_initiative
 
 TASK = "task"  # the artifact type
 TASK_NAMES = "work_task"  # the `complete` type `work.names` lists: `task` is a project's folder
@@ -61,6 +62,9 @@ class CreateParams(Params):
     parent: str | None = _words(
         "The task it is a subtask of: subtasks go one level deep.", complete=TASK_NAMES
     )
+    initiative: str | None = named_initiative(
+        "The initiative it belongs to (toft work initiatives): its name or its id."
+    )
     description: str | None = _words(DESCRIPTION_HELP, piped=True)
 
 
@@ -80,6 +84,7 @@ class ListParams(Params):
     priority: Priority | None = field(default=None, metadata={"help": "Only this priority."})
     title: str | None = _words("Part of the title, any case. Subtasks are listed too.")
     parent: str | None = _words("Only the subtasks of this task.", complete=TASK_NAMES)
+    initiative: str | None = named_initiative("Only the tasks that belong to this initiative.")
     subtasks: bool = field(
         default=False, metadata={"help": "Subtasks too, not only the tasks they are part of."}
     )

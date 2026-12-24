@@ -55,6 +55,7 @@ def test_a_first_save_makes_the_query_its_artifact_and_its_file(s):
         "rev": 1,
         "latest": 1,
         "new": True,
+        "changed": True,
         "restored": False,
         "sha256": digest,
         "bytes": len(ORDERS),

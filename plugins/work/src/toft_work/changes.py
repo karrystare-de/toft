@@ -26,6 +26,7 @@ from toft.core.repeats import Repeat, parse_repeat
 from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkChange
+from toft_work.belonging import link_of
 from toft_work.catalog import CLOSED, TaskRow, WorkCatalog
 from toft_work.halfway import Making, busy
 from toft_work.params import AT_ONCE, NONE, CreateParams, StatusParams, UpdateParams, invalid
@@ -136,6 +137,7 @@ class Create(WorkChange):
         due, rule = scheduled(today, due, p.repeat or None)
         description = checked_description(tasks, p.description or "")
         parent = tasks.to_change(p.parent, self.name) if p.parent else None
+        within = self.initiatives.to_change(p.initiative, self.name) if p.initiative else None
         making = Making(tasks, request.run_id)
         try:
             if parent is not None:  # before anything is made
@@ -150,6 +152,8 @@ class Create(WorkChange):
                 repeat=None if rule is None else rule.text,
                 description=description,
             )
+            if within is not None:  # it goes with the artifact, if that is taken back
+                self.context.dispatch("artifacts.relink", add=[link_of(within.id, row.id)])
             marks = tasks.marks([row.id])
             with tasks.to_write() as catalog, changing(catalog, request, making) as journal:
                 if parent is not None:
@@ -167,6 +171,7 @@ class Create(WorkChange):
             "priority": row.priority,
             "repeats": None if rule is None else rule.words,
             "part_of": None if parent is None else parent.title,
+            "initiative": None if within is None else within.title,
             **undo_id(journal, request),
         }
         return Outcome(report=report, artifacts=(row.id,))
@@ -238,7 +243,7 @@ class SetStatus(WorkChange):
                 return self.made(request, moves)
             except Stale:
                 continue
-        raise busy()
+        raise busy(tasks.words)
 
     def worked_out(self, found: list[Task], p: StatusParams, waiting_for: str | None) -> list[Move]:
         """What the change does to each task, as it is now."""
@@ -293,10 +298,12 @@ class SetStatus(WorkChange):
         except BaseException:
             making.take_back()
             raise
+        found = [move.task.id for move in moves]
         changed = [move.task.id for move in moves if move.changes]
         warnings = tuple(w for after in made.values() for w in after.warnings)
         report = self.report(request.params, moves, made) | undo_id(journal, request)
-        touched = (*(move.task.id for move in moves), *(a.rows[0].id for a in made.values()))
+        # those it changed, and when it changed none those it named: `@last` is one of them still
+        touched = (*(changed or found), *(a.rows[0].id for a in made.values()))
         return Outcome(report=report, warnings=warnings + tasks.tell(changed), artifacts=touched)
 
     @staticmethod
@@ -329,7 +336,7 @@ class Update(WorkChange):
 
     name = "work.update"
     params_cls = UpdateParams
-    history_keys = ("id", "changed", "due", "priority")
+    history_keys = ("id", "changed", "only_name", "due", "priority")
 
     def on_handle(self, request: Request[UpdateParams]) -> Outcome:
         p, tasks = request.params, self.tasks
@@ -395,7 +402,11 @@ class Update(WorkChange):
                 journal.titles[found.id] = [found.title, title]
             now = catalog.task(found.id)
         assert now is not None  # it was just changed
-        report = {"changed": changed or title is not None, **undo_id(journal, request)}
+        report = {
+            "changed": changed or title is not None,
+            "only_name": title is not None and not changed,  # no work on it (`toft_work.moved`)
+            **undo_id(journal, request),
+        }
         return now, report
 
     def columns(self, p: UpdateParams, row: TaskRow) -> dict[str, Any]:

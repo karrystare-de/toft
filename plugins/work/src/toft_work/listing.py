@@ -7,6 +7,7 @@ whatever is wrong with its catalogs is a warning, and the tenant's own list stan
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from itertools import islice
@@ -21,10 +22,12 @@ from toft.core.search import check_limit
 from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkRead
+from toft_work.belonging import In, gather, initiatives_of
 from toft_work.catalog import CLOSED, PRIORITIES, STATUSES, ListedTask, TaskRow, Wanted
 from toft_work.params import TASK, CountsParams, ListParams, NamesParams, TaskParams, invalid
 from toft_work.repeating import rule_of
-from toft_work.tasks import EVERY, REPAIR, Tasks
+from toft_work.tasks import Tasks
+from toft_work.titled import EVERY, REPAIR, Titled, key_of
 
 type Line = dict[str, Any]
 LEFT = tuple(status for status in STATUSES if status not in CLOSED)  # still to do
@@ -44,6 +47,8 @@ LINE = {
     "subtasks_done": int,
     "part_of": str,
     "parent_id": str,
+    "initiatives": list,
+    "initiative_ids": list,
     "tags": list,
     "closed_at": str,
     "level": str,
@@ -86,14 +91,15 @@ def due_days(text: str, today: date) -> dict[str, Any]:
     return {"after": after, "before": before}
 
 
-def refuse_no_level(tasks: Tasks, level: str | None) -> bool:
+def refuse_no_level(its: Titled[Any], level: str | None) -> bool:
     """Whether the call is a tenant's; INVALID_PARAMS for the tenant level of a personal one."""
-    in_tenant = from_tenant(tasks.tenant)
+    in_tenant = from_tenant(its.tenant)
     if level == "tenant" and not in_tenant:
+        noun, every = its.words.noun, its.words.every.removeprefix("toft ")
         raise invalid(
-            "a personal session has no tenant level: it reads only personal's tasks",
-            "Leave out `level`; a tenant's tasks are read in its own session "
-            "(toft --tenant NAME work list).",
+            f"a personal session has no tenant level: it reads only personal's {noun}s",
+            f"Leave out `level`; a tenant's {noun}s are read in its own session "
+            f"(toft --tenant NAME {every}).",
         )
     return in_tenant
 
@@ -101,8 +107,8 @@ def refuse_no_level(tasks: Tasks, level: str | None) -> bool:
 class List(WorkRead):
     """List the tasks left to do, the soonest due first; filter by status, due date or priority.
 
-    A subtask shows under its task's page, and here when you look for a date or a title, or with
-    --subtasks."""
+    A subtask shows under its task's page, and here when you look for a date or a title, in an
+    initiative it belongs to itself, or with --subtasks."""
 
     name = "work.list"
     params_cls = ListParams
@@ -114,20 +120,32 @@ class List(WorkRead):
         in_tenant = refuse_no_level(tasks, p.level)
         statuses = LEFT if p.status is None else STATUSES if p.status == "all" else (p.status,)
         parent = tasks.named(p.parent) if p.parent else None
+        within = self.initiatives.named(p.initiative) if p.initiative else None
+        its: dict[bool, list[str]] = {False: [], True: []}  # personal's too, in a tenant's
+        warnings: list[Issue] = []
+        if within is not None:
+            gathered, left_out = gather(self.context, [within.ref])
+            warnings += left_out
+            for one in gathered[within.ref].tasks:
+                its[tasks.is_personal(one.id)].append(own_part(one.id))
         wanted = Wanted(
             statuses=statuses,
             priority=p.priority,
             closed_since=stamp(clock.now() - parse_age(p.closed, "closed")) if p.closed else None,
-            subtasks=p.subtasks or p.due is not None or p.title is not None,
+            subtasks=p.subtasks or not (p.due is p.title is p.initiative is None),
             parent=parent.id if parent is not None else None,
             **(due_days(p.due, today) if p.due is not None else {}),
         )
         report: dict[str, Any] = {"tasks": [], "total": 0}
-        warnings: list[Issue] = []
         for personal in (False, True) if in_tenant else (False,):
-            here = "personal" if personal or not in_tenant else "tenant"
-            if p.level not in (None, here) or (parent and parent.personal != personal):
+            if p.level not in (None, tasks.level(personal)):
                 continue
+            if parent is not None and parent.personal != personal:
+                continue
+            if within is not None:
+                if not its[personal]:
+                    continue
+                wanted = replace(wanted, among=its[personal])
             try:
                 level_tasks(tasks, p, wanted, personal, report, warnings)
             except HandlerError as exc:
@@ -169,20 +187,23 @@ def level_tasks(
         wanted = replace(wanted, but=tasks.put_away(personal=personal))
         if p.title:
             named = tasks.find(personal, name=own_part(p.title), status="all")
-            wanted = replace(wanted, among=[own_part(one["id"]) for one in named])
+            has = [own_part(one["id"]) for one in named]
+            its = has if wanted.among is None else set(has).intersection(wanted.among)
+            wanted = replace(wanted, among=its)
         found = catalog.listed(wanted, p.limit)
         report["total"] += sum(catalog.count(wanted).values())
     ids = {one.row.id for one in found} | {one.row.parent_id for one in found}
     about = tasks.about([id_ for id_ in ids if id_ is not None], personal=personal)
-    today, here = clock.today(), "personal" if personal or not from_tenant(tasks.tenant) else None
-    read_only = personal or tasks.tenant.read_only or tasks.tenant.archived
+    belong = initiatives_of(tasks.context, [one["id"] for one in about.values()])
+    today, level = clock.today(), tasks.level(personal)
+    read_only = tasks.read_only(personal)
     lost = 0
     for one in found:
         if one.row.id not in about:
             lost += 1
             continue
         report["tasks"].append(
-            line(one, about, today) | {"level": here or "tenant", "read_only": read_only}
+            line(one, about, today, belong) | {"level": level, "read_only": read_only}
         )
     if lost:
         warnings.append(
@@ -195,7 +216,12 @@ def level_tasks(
         )
 
 
-def line(one: ListedTask, about: dict[str, dict[str, Any]], today: date) -> Line:
+def line(
+    one: ListedTask,
+    about: dict[str, dict[str, Any]],
+    today: date,
+    belong: Mapping[str, Sequence[In]],
+) -> Line:
     """A task as a list shows it, but for its level."""
     row, artifact = one.row, about[one.row.id]
     prefix = PREFIX if artifact["id"].startswith(PREFIX) else ""
@@ -212,6 +238,8 @@ def line(one: ListedTask, about: dict[str, dict[str, Any]], today: date) -> Line
         "subtasks_done": one.subtasks_done,
         "part_of": None if parent is None else parent["name"],
         "parent_id": None if row.parent_id is None else prefix + row.parent_id,
+        "initiatives": [its.name for its in belong[artifact["id"]]],
+        "initiative_ids": [its.id for its in belong[artifact["id"]]],
         "tags": artifact["tags"].split(", ") if artifact["tags"] else [],
         "closed_at": row.closed_at,
         "id": artifact["id"],
@@ -227,6 +255,7 @@ class Show(WorkRead):
         "subtasks": {"id": str, "title": str, "status": str, "due": str, "priority": str,
                      "repeats": str},
         "links": {"direction": str, "type": str, "id": str, "name": str},
+        "initiatives": {"name": str, "id": str},
     }  # fmt: skip
 
     def on_handle(self, request: Request[TaskParams]) -> Outcome:
@@ -273,11 +302,15 @@ class Show(WorkRead):
             "previous": other(before.id, before) if before is not None else None,
             "next": other(after.id, after) if after is not None else None,
             "links": linked.report["links"],
+            "initiatives": [
+                {"id": one.id, "name": one.name, "link_id": one.link_id}
+                for one in initiatives_of(self.context, [found.ref])[found.ref]
+            ],
             "tags": list(found.about["tags"]),
             "closed_at": row.closed_at,
             "archived": found.about["status"] != "active",
-            "level": "personal" if found.personal or not from_tenant(tasks.tenant) else "tenant",
-            "read_only": found.personal or tasks.tenant.read_only or tasks.tenant.archived,
+            "level": tasks.level(found.personal),
+            "read_only": tasks.read_only(found.personal),
             "created_at": found.about["created_at"],
             "updated_at": found.about["updated_at"],
             "description": row.description,
@@ -333,7 +366,7 @@ class Names(WorkRead):
     hidden = True
 
     def on_handle(self, request: Request[NamesParams]) -> Outcome:
-        tasks, typed = self.tasks, request.params.typed.casefold()
+        tasks, typed = self.tasks, key_of(request.params.typed)
         titles: dict[str, None] = {}
         for personal in (False, True) if from_tenant(tasks.tenant) else (False,):
             try:
@@ -353,7 +386,7 @@ class Names(WorkRead):
             for one in left:
                 if (artifact := about.get(one.row.id)) is not None:
                     titles[artifact["name"]] = None
-        found = [title for title in titles if title.casefold().startswith(typed)]
+        found = [title for title in titles if key_of(title).startswith(typed)]
         return Outcome(report={"tasks": [{"name": t, "type": TASK} for t in found[:NAMES]]})
 
 

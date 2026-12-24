@@ -132,9 +132,10 @@ def test_each_changed_document_is_the_next_revision(s):
 def test_saving_identical_content_gives_the_revision_there_is(s):
     first = save(s)
     again = save(s)
-    assert again == {**first, "new": False}
+    same = {**first, "new": False, "changed": False}
+    assert first["changed"] is True and again == same
     reordered = dict(reversed(document().items()))  # the same document, its keys as given
-    assert ok(s.dispatch("pipeline.save", document=reordered)) == {**first, "new": False}
+    assert ok(s.dispatch("pipeline.save", document=reordered)) == same
     assert show(s)["count"] == 1
 
 

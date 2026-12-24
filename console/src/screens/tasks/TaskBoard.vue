@@ -12,7 +12,7 @@ import { tell } from '../../notices'
 import { visible } from '../../text'
 import DuePill from './DuePill.vue'
 import { useTaskFocus } from './focus'
-import { closedDay, dueText, inOrder, isClosed, isLately, isPersonals, lower, NAMES, partOf, type Status, STATUSES, type Task, titleOf } from './tasks'
+import { closedDay, dueText, inInitiatives, inOrder, isClosed, isLately, isPersonals, lower, NAMES, partOf, type Status, STATUSES, type Task, titleOf } from './tasks'
 
 const props = defineProps<{
   level: string; tasks: Task[]; today: string
@@ -215,6 +215,7 @@ const line = computed(() => {
                 <span v-if="task.subtasks">{{ task.subtasks_done }} of {{ task.subtasks }} subtasks</span>
               </span>
               <span v-if="task.part_of" class="muted small">{{ partOf(task) }}</span>
+              <span v-if="task.initiative_ids.length" class="muted small">{{ inInitiatives(task) }}</span>
             </template>
           </RouterLink>
           <div v-if="asking === task.id && where(task) === 'waiting'" class="ask small">

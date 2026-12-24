@@ -244,10 +244,10 @@ describe('a change of it', () => {
     const page = await show()
     await page.click(chip(page, 'Priority', 'low'))
     expect(notice(page)).toContain('Its priority is low (work.update).')
-    const asked = page.of(waiting.id).length
+    const asked = page.of(`tasks/${waiting.id}`).length
     await page.press('Alt+Z')
     expect(did(page).at(-1)).toEqual([`changes/${RUN}/undo`, {}])
-    expect(page.of(waiting.id)).toHaveLength(asked + 1)
+    expect(page.of(`tasks/${waiting.id}`)).toHaveLength(asked + 1)
   })
   it('a second press does nothing while the first is being done', async () => {
     const page = await show()
@@ -321,7 +321,7 @@ describe('what is typed', () => {
     const page = await show()
     await page.fill('Due', 'fr')
     await later(10_000)
-    expect(page.of(waiting.id).length).toBeGreaterThan(1)
+    expect(page.of(`tasks/${waiting.id}`).length).toBeGreaterThan(1)
     expect(field(page, 'Due').value).toBe('fr')
     chip(page, 'Priority', 'low').click()
     await page.press('Enter', field(page, 'Due'))

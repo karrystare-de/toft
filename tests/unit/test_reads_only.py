@@ -33,6 +33,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.get": {"id": "{artifact}"},
     "artifacts.graph": {"id": "{artifact}", "depth": 2},
     "artifacts.graph_filters": {},
+    "artifacts.linked": {"ids": ["{artifact}"]},
     "artifacts.mentioned": {
         "texts": {"{document}": ["raw", "Plan#x"]},
         "as_if": {"{artifact}": "x"},
@@ -79,9 +80,11 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runs.log": {"run_id": "{job}"},
     "runs.preset_show": {"name": "raw"},
     "runs.makers": {"runs": ["{run}"]},
+    "runs.named": {"ids": ["{run}"]},
     "runs.presets": {},
     "runs.recent": {},
     "runs.show": {"run_id": "{run}"},
+    "runs.touching": {"artifacts": {"one": ["{artifact}"]}},
     "runtimes.explain": {
         "operation": "db.fetch_one",
         "params": {"profile": "app", "sql": "SELECT 1"},
@@ -103,6 +106,12 @@ CASES: dict[str, dict[str, Any] | str] = {
     "vault.list": {},
     "vault.resolve": "a child of runtimes.explain",
     "work.counts": {},
+    "work.initiative_counts": {},
+    "work.initiative_names": {},
+    "work.initiative_show": {"initiative": "{initiative}"},
+    "work.initiative_things": {"initiative": "{initiative}"},
+    "work.initiatives": {"archived": True},
+    "work.initiatives_of": {"things": ["{task}", "{artifact}"]},
     "work.list": {"status": "all", "due": "2026-12-01..2027-01-31", "title": "raw"},
     "work.names": {},
     "work.show": {"task": "{task}"},
@@ -113,8 +122,8 @@ MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 @pytest.fixture
 def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
     """Tenant acme with artifacts, runs, a saved query, a preset, a document with two versions
-    and a draft, today's daily log, a task that repeats and has a subtask, a backup, a job that
-    runs and an open session; the ids that CASES name."""
+    and a draft, today's daily log, a task that repeats and has a subtask, an initiative, a
+    backup, a job that runs and an open session; the ids that CASES name."""
     monkeypatch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="acme").raise_for_error()
@@ -146,9 +155,17 @@ def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
         task = {"title": "Load raw", "due": "2027-01-04", "repeat": "weekly"}
         made_task = s.dispatch("work.create", **task).raise_for_error().artifacts[0]
         s.dispatch("work.create", title="Ask for it", parent=made_task).raise_for_error()
+        larger = {"name": "Raw", "goal": "All of raw is loaded."}
+        billing = s.dispatch("work.initiative_create", **larger).raise_for_error().artifacts[0]
+        inside = {
+            "initiative": billing,
+            "things": [made_task, made.artifacts[0], f"run:{made.run_id}"],
+        }
+        s.dispatch("work.initiative_link", **inside).raise_for_error()
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()
         job = start_job(s)
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
+        ids["initiative"] = billing
         yield ids | {"run": made.run_id, "job": job.run_id}
 
 

@@ -55,7 +55,7 @@ ROUTES = (
     Route("GET", "tasks/counts", counts, opens=False),
     Route("GET", "tasks/{id}", task),
     Route("POST", "tasks/create", create,
-          takes=("title", "due", "priority", "repeat", "parent", "description")),
+          takes=("title", "due", "priority", "repeat", "parent", "initiative", "description")),
     Route("POST", "tasks/status", set_status, takes=("status", "tasks", "waiting_for", "dry_run")),
     Route("POST", "tasks/{id}/update", update,
           takes=("title", "due", "priority", "repeat", "waiting_for", "description", "parent")),

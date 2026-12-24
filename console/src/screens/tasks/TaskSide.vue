@@ -49,5 +49,6 @@ const keepRule = (rule: string, refused?: Refused) => props.update({ repeat: rul
       </div>
     </div>
     <RepeatField :rule="task.repeat" :coming="task.coming" :due="task.due" :today="today" :fixed="fixed" :making="making" :keep="keepRule" />
+    <slot />
   </section>
 </template>
