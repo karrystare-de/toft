@@ -39,6 +39,7 @@ from toft_dataset.catalog import (
 )
 from toft_dataset.params import (
     HistoryParams,
+    RegisterParams,
     RowsParams,
     TableParams,
     WriteParams,
@@ -742,20 +743,23 @@ class RegisterTable(DatasetHandler):
     """Register a lake table that is there with no artifact, for the operation that wrote it.
 
     Main registers a job's new table once the job is over, and never does when the job was stopped
-    or its worker died. One that has an artifact keeps it."""
+    or its worker died. One that has an artifact keeps it. `written`: its run names the table as
+    changed, for a write that run history does not have, or that had no artifact to name."""
 
     name = "dataset.register"
-    params_cls = TableParams
+    params_cls = RegisterParams
     safety_tier = "S1"
     hidden = True
     child_only = True
     history_keys = ("table", "artifact_id")
 
     def on_handle(self, request: Request) -> Outcome:
-        found = refs.find_table(Locating(self.context), refs.parse_table(request.params.table))
-        made = self.context.dispatch("artifacts.ensure", **_registration(found)).report
+        p: RegisterParams = request.params
+        found = refs.find_table(Locating(self.context), refs.parse_table(p.table))
+        id_ = self.context.dispatch("artifacts.ensure", **_registration(found)).report["id"]
         return Outcome(
-            report={"table": found.ref.name, "artifact_id": made["id"]}, artifacts=(made["id"],)
+            report={"table": found.ref.name, "artifact_id": id_},
+            artifacts=(id_,) if p.written else (),
         )
 
 

@@ -127,7 +127,8 @@ lost.
 `catalogs/runtimes.sqlite` holds one row per runtime: `name`, `scope`, `status`, `made_by`
 (`manual`: by hand; `auto`: by a call, `default` and the `auto-*` runtimes; `pipeline`: for
 a pipeline) with
-`made_for` (the pipeline's name), `features`, `packages`, `toft_version` (main's, when it last
+`made_for` (`pipeline:` and its id, or `draft:` and its name while it was never saved; no two
+runtimes have the same: see "A pipeline's own runtime"), `features`, `packages`, `toft_version` (main's, when it last
 changed the runtime), `built_at`, `expires_at`, `created_at`, `last_used_at` and
 `last_error_code`. Storage's `runtime.toml` in the runtime's folder is the definition; the
 row is what the module knows of it.
@@ -341,6 +342,37 @@ Its ticket carries nothing of personal's: a plan that asks main for something th
 profile and its secret) is `PERSONAL_NOT_COPIED`, and one that would write there is
 `PERSONAL_READ_ONLY`, both before a runtime is made.
 
+### A pipeline's own runtime
+
+A pipeline that runs as a job has a runtime of its own, `pipeline-NAME`, with what its steps need
+and nothing else. Its run makes it, or `toft pipeline prepare NAME` does ahead of that. No other
+call ever runs in it, and an `auto-*` runtime is never made for a pipeline.
+
+- **Whose it is.** Its pipeline's id says it, not its name, so a renamed pipeline keeps its
+  runtime under the name that has. `list` and `show` give the name the pipeline has now
+  (`made_for`: `pipeline:NAME`, with `(archived)` behind it for one that is, and `draft:NAME` for
+  one that was dry run and never saved, whose runtime it keeps once it is saved). When another
+  runtime has the name already, a pipeline's is `pipeline-NAME-2`.
+- **What changes it.** Its pipeline alone: a revision that needs more features installs them
+  before it runs. `install` and `uninstall` refuse it (`RUNTIME_OF_PIPELINE`); `install NAME
+  --expires-after DAYS` still sets when it expires, and `reset` rebuilds it.
+- **What it no longer needs** goes when its latest revision runs and nobody else uses the runtime.
+  Otherwise the run goes at once and leaves it there, for the next one. A removal that fails is the
+  run's warning `FEATURES_NOT_REMOVED`, never its end. `toft pipeline prepare` waits for the runs
+  there instead, and is `RUNTIME_BUSY` after `busy_wait_s`.
+- **What stops a rebuild, a sync or an install** and is not needed by the run (a feature whose plugin
+  is gone, one that can't stand beside the run's own) goes first, and then it is done.
+- **Expired or broken,** it is rebuilt before the next run.
+- **Gone.** `remove` takes it, and the next run makes another. `gc` takes it once its pipeline is
+  gone.
+- **A runtime you made** serves a pipeline whose document names it (`runtime`): it must hold every
+  feature the run needs, else the run is `FEATURE_MISSING` with the `toft runtimes install`
+  command. A run never installs into it.
+
+Two hidden operations serve the pipeline plugin (`prepare.py`): `runtimes.ensure` makes the runtime
+of a call ready without running the call, and `runtimes.conflicts` refuses a job whose features
+the checkout's `pyproject.toml` says can't be installed together (`[tool.uv] conflicts`).
+
 ### Progress lines
 
 Each step that changes a runtime says so on stderr (in a notebook, in the cell's output):
@@ -351,6 +383,8 @@ runtime default: installing db[oracle] (first use)
 runtime auto-1a2b3c4d: creating it for db[oracle], dataset, which runtime default can't take (ENV_CONFLICT)
 runtime default: rebuilding it, as it expired on 2026-12-01
 runtime default: syncing it, as it was built for toft 0.1.0 (main: 0.2.0)
+runtime pipeline-daily: creating it for its pipeline alone
+runtime pipeline-daily: removing db[oracle], which its pipeline no longer needs
 runtime default: waiting for 1 call or open cursor using it to end (up to 60 s)
 ```
 
@@ -361,7 +395,10 @@ folder in the tenant's temp folder, `temp/runtimes/NAME/`: a change holds its ga
 (`change.lock`), and each call or open cursor holds a use lock (`use-<id>.lock`) of its own.
 Calls share a runtime; a change (`install`, `uninstall`, `reset`, or a call that installs or
 rebuilds) takes the gate, waits for the uses to end and says so on stderr, and after
-`busy_wait_s` fails with `RUNTIME_BUSY`, naming what holds it. Two first calls at once build
+`busy_wait_s` fails with `RUNTIME_BUSY`, naming what holds it. It waits for a job whose notebook is
+gone as well, by its run (`toft runs cancel` stops one), until its worker is gone. After the computer
+went off, another program may have the worker's process number, and the system may not say which one
+runs: the hint says so, and `toft runs cancel` frees the runtime. Two first calls at once build
 `default` once: the second waits, then finds it ready. A lock folder that can't be written is
 `RUNTIME_LOCK_FAILED`.
 
@@ -395,9 +432,9 @@ runtime, so it is quick. It lists each runtime's first problem, one finding each
 | Code | Problem | Fix |
 |---|---|---|
 | `RUNTIME_HALF_REMOVED` | A remove stopped part-way (the row says `REMOVING`). | `toft runtimes remove NAME` |
-| `RUNTIME_EXPIRED` | Past its expiry, so no call picks it (`default` and pipelines' runtimes are rebuilt at their next use instead). | `toft runtimes gc`, or keep it: `toft runtimes reset NAME` |
+| `RUNTIME_EXPIRED` | Past its expiry, so no call picks it (`default`, pipelines' own and one a pipeline names are rebuilt at their next use instead). | `toft runtimes gc`, or keep it: `toft runtimes reset NAME` |
 | `RUNTIME_UNUSED` | An `auto-*` runtime unused for `keep_unused_days`. | `toft runtimes gc` |
-| `RUNTIME_BROKEN` | Its last change failed or was stopped. | `toft runtimes reset NAME` |
+| `RUNTIME_BROKEN` | Its last change failed, or was stopped or killed part-way. | `toft runtimes reset NAME` |
 | `RUNTIME_STALE` | It no longer matches the checkout (its next use rebuilds or syncs it anyway). | `toft runtimes reset NAME` |
 | `RUNTIME_UNPINNED` | Packages the workspace lock does not pin. | `toft runtimes install NAME --package "NAME==VERSION"` |
 | `STORE_LARGE` | The package store is over 2 GiB. | `toft runtimes gc` |
@@ -419,9 +456,11 @@ again. A remove stopped part-way leaves the row `REMOVING`: calls, changes and
 
 `gc` removes, as `remove` does:
 
-- expired runtimes, except `default` and pipelines' runtimes, which are rebuilt instead;
+- expired runtimes, except `default`, pipelines' own and one you made that a pipeline's document
+  names (`runtime`): those are rebuilt instead;
 - `auto-*` runtimes unused for `keep_unused_days` (30);
-- the runtimes of pipelines whose artifact is gone (an archived pipeline keeps its runtime);
+- the runtimes of pipelines that are gone (an archived pipeline keeps its runtime);
+- the runtime a dry run made for a pipeline that was never saved, unused as long as an `auto-*`;
 - runtimes a remove left half done;
 
 and deletes the store's wheels no runtime uses, once their last download is
@@ -499,11 +538,14 @@ with the range in the hint.
 | `RUNTIME_EXISTS` | `create` of a name in use. |
 | `RUNTIME_NOT_FOUND` | No runtime has the name; the hint has the closest one. |
 | `FEATURE_UNKNOWN` | No plugin or kit in the checkout gives the feature. |
+| `ENV_CONFLICT` | What a call needs can't be installed in one runtime. For a pipeline it is known before anything runs, as it is saved: make two pipelines of it. |
+| `RUNTIME_OF_PIPELINE` | `install` or `uninstall` of features, kits or packages in a pipeline's own runtime, or a pipeline whose document names another's: save the pipeline with the steps it needs, or name a runtime you made. |
 | `KIT_NOT_READY` | A kit, while the checkout has no toolkit plugin. |
 | `BAD_PROCESSOR` | A plugin's or kit's `pyproject.toml` is missing, can't be read, or lacks `[project]` or its `[tool.toft]` / `[tool.kit]` table. A warning in `plugins`; an error when you install it, and for every change while uv can't read a plugin's (see "Features, kits and packages"). |
 | `NOT_A_CHECKOUT` | main does not run from a source checkout, which runtimes install from. |
 | `NOT_IN_RUNTIME` | `uninstall` (or its dry run) of something the runtime does not hold. |
 | `INVALID_PARAMS` | Nothing to uninstall, a package spec that is no plain requirement, a negative expiry. |
+| `FEATURES_NOT_REMOVED` | (warning) A pipeline's own runtime still holds features its pipeline no longer needs, as taking them away failed. The run goes on, and the next one tries again. |
 | `RUNTIME_UNREAD` | (warning) The change worked, but reading the runtime back failed: its build time and expiry are not up to date. |
 | `RUNTIME_STALE` | (warning, `show`) The runtime no longer matches the checkout. |
 | `FEATURE_MISSING` | A call needs a feature that no runtime it may use holds: `auto_install` or `auto_create` is off (the hint names it, and the command to run), or the runtime the call names lacks it. |
@@ -543,6 +585,7 @@ with storage's hint; see the storage README.
 | `maintenance.py` | `doctor NAME`, `test`, `remove` and `gc`, and which runtimes gc removes (`GcRules`). |
 | `doctor.py` | `runtimes doctor`: the findings, or one runtime's own doctor. |
 | `explain.py` | `runtimes explain`, on the dispatcher's explain mode (`toft.dispatch.explain`). |
+| `prepare.py` | The hidden `runtimes.ensure` and `runtimes.conflicts` (`toft.dispatch.ahead`): what is done for a pipeline ahead of its run. |
 | `locks.py` | A runtime's change gate and use locks (the files live in `toft.core.locks`). |
 | `processors.py` | The processor catalog: the plugins and kits a runtime can install, and checking the features a person names. |
 | `catalog.py` | `catalogs/runtimes.sqlite`: one row per runtime. |

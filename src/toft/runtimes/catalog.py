@@ -32,6 +32,18 @@ MIGRATIONS = (
         last_error_code TEXT
     )
     """,
+    # a pipeline has one runtime of its own (`made_for`: see RuntimeRow). Where two runs made one
+    # each, the one that ran last stays its own, and the others are no pipeline's
+    """
+    UPDATE runtimes SET made_by = 'auto', made_for = NULL
+    WHERE made_for IS NOT NULL AND EXISTS (
+        SELECT 1 FROM runtimes other
+        WHERE other.made_for = runtimes.made_for
+        AND (coalesce(other.last_used_at, ''), other.name)
+            > (coalesce(runtimes.last_used_at, ''), runtimes.name)
+    );
+    CREATE UNIQUE INDEX runtimes_made_for ON runtimes (made_for);
+    """,
 )
 
 _LISTS = ("features", "packages")  # stored as JSON lists
@@ -43,7 +55,9 @@ class RuntimeRow:
     scope: str
     status: RuntimeStatus
     made_by: MadeBy
-    made_for: str | None = None  # the pipeline's name, for a pipeline's own runtime
+    # for a pipeline's own runtime its pipeline: `pipeline:ID`, or `draft:NAME` for one that was
+    # never saved, only dry run. No two runtimes have the same
+    made_for: str | None = None
     features: tuple[str, ...] = ()
     packages: tuple[str, ...] = ()
     toft_version: str | None  # main's, when it last changed the runtime (None: a bare tree)
@@ -81,7 +95,8 @@ class RuntimeCatalog(Catalog):
         return [str(r["name"]) for r in self.query("SELECT name FROM runtimes ORDER BY name")]
 
     def add(self, row: RuntimeRow) -> None:
-        """Add runtime `row`; CATALOG_DUPLICATE when one of that name is there."""
+        """Add runtime `row`; CATALOG_DUPLICATE when one of that name is there, or one of that
+        pipeline."""
         names = [f.name for f in fields(RuntimeRow)]
         self.execute(
             f"INSERT INTO runtimes ({', '.join(names)}) VALUES ({', '.join('?' * len(names))})",

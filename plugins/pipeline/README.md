@@ -18,6 +18,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | `pipeline.list` | main | S0 | List the pipelines by name, each with its latest revision and its last run. |
 | `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, with why it can't run if so. |
 | `pipeline.overview` | main | S0 | Tell of each pipeline what a page that lists them shows. |
+| `pipeline.prepare` | main | S1 | Make the runtime a run of a pipeline needs, or bring it up to date, and run nothing. |
 | `pipeline.record_run` | main | S0 | Write in the run index that a run began, or how it ended, once. |
 | `pipeline.rename` | main | S1 | Give a pipeline another name; its revisions, runs, tags and links stay with it. |
 | `pipeline.run` | main | S1 | Run a saved pipeline: each step in order, as one recorded run. |
@@ -618,6 +619,7 @@ toft pipeline show big_orders                       # its steps, their args, its
 toft pipeline run big_orders --dry-run --rows 100   # what each step gives; writes nothing
 toft pipeline run big_orders --var since=2026-03-01
 toft pipeline run @last                             # the one saved, renamed or run last
+toft pipeline prepare big_orders --dry-run          # what its runtime lacks, if it needs one
 toft pipeline runs big_orders                       # its runs, with what each step did
 toft pipeline diff big_orders 1 2                   # what changed between two revisions
 toft pipeline rename big_orders large_orders
@@ -748,15 +750,48 @@ with a child run for each read and write (`toft runs show`).
 - **`lookup('NAME')` in an expression** is a value of the lookups plugin, read as the run is
   planned: one text, number, true or false. Its name is written in the document, never made from
   a variable.
-- **A document's `runtime` is refused** as it runs (`RUNTIME_NOT_USED`): nothing uses it yet.
+- **Where it runs is told before it runs:** `runs_in` in `toft pipeline show NAME` is `main` or
+  `runtime`. A dry run goes to the same place.
 - **An archived tenant** refuses a run and a dry run (`TENANT_ARCHIVED`).
 
-**A run as a job.** With a `file`, `source` or `api` step the whole run goes to one runtime, in one
-worker: its other steps too, and its writes. It is still one run, with one id, in run history and in
-`toft pipeline runs`, and one error, report and set of links. A dry run of it is a job too.
+**A run as a job.** With a `file`, `source` or `api` step, or a `runtime` in its document, the whole
+run goes to one runtime, in one worker: its other steps too, and its writes. It is still one run,
+with one id, in run history and in `toft pipeline runs`, and one error, report and set of links. A
+dry run of it is a job too.
 
-- **The runtime** is the one any call would get, with what the steps need: DuckDB, and the driver of
-  each source.
+- **Its own runtime.** It is called `pipeline-NAME`, and has what the steps need: DuckDB, and the
+  driver of each source. Nothing else runs there, and nothing you install elsewhere changes it, so a
+  rerun next month uses what the last run used. Two runs of one pipeline share it.
+- **`toft pipeline prepare NAME`** makes it, or brings it up to date, and runs nothing, so the first
+  run waits for no download. `--dry-run` says what it would install and remove, `--rev N` takes an
+  earlier revision. It needs no value of a variable. A step that a run would refuse, as its table
+  is not there say, is a warning; a lookup or a saved query that is gone refuses `prepare` as it
+  does the run. So is what a newer toft finds wrong with a pipeline that an older one saved: it can't
+  run until it is mended, and its runtime keeps all it has. When toft can't tell from it what it
+  needs, `prepare` is refused as the run is. For a pipeline that runs in main there is nothing to
+  build.
+- **A new revision** changes it as it first runs: what it needs and lacks is installed, once the runs
+  that use the runtime have ended. What it no longer needs is removed as well, but only when no
+  other run uses the runtime. Nothing waits for that: a nightly run beside a long dry run starts at
+  once, and a later run removes it, or `toft pipeline prepare NAME`, which waits for the other runs
+  (`RUNTIME_BUSY` when they last too long). If the removal fails, the run goes on with a warning
+  (`FEATURES_NOT_REMOVED`).
+- **A dry run and an earlier revision** remove nothing, except when what they need can't be installed
+  beside what is there: then that goes, and the next run of the latest revision installs it again.
+- **When no step needs a runtime any more,** the run goes to main and the runtime stays until you
+  remove it: `prepare` names it.
+- **What it is called.** The runtime belongs to the pipeline, not to the name: after a rename it
+  keeps its first name, and `toft runtimes list` shows whose it is. `pipeline-NAME` is cut at 100
+  characters and has no dot at its end. When another runtime has that name, it is
+  `pipeline-NAME-2`. A dry run of a pipeline you have not saved makes one too, which the pipeline
+  takes over once it is saved.
+- **Steps that can't be installed together** are refused as you save (`ENV_CONFLICT`), naming both
+  features. Make two pipelines: the first writes a lake table and the second reads it.
+- **A runtime you made** (`toft runtimes create erp-legacy --features "db[oracle]"`) is used instead
+  when the document names it: `p.runtime = "erp-legacy"`. It must have every feature the run needs,
+  else the run is `FEATURE_MISSING`, with the `toft runtimes install` command in its hint. Such a
+  pipeline always runs there, also when every step could run in main. `p.runtime = None` gives it
+  back its own.
 - **It outlives its kernel.** The run goes on when the notebook's kernel dies, and the next session
   finishes it: its end, its rows' links and its new tables' artifacts. `toft pipeline runs` shows its
   steps meanwhile, and `toft runs log` its log.

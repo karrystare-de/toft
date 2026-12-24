@@ -361,11 +361,12 @@ def started_by(pid: int) -> list[int]:
 
 def _is_child(pid: int, parent: int) -> bool:
     """Whether `parent` is the very process that started `pid`. Windows keeps the id of a
-    parent that is gone, which a later process may have by now."""
+    parent that is gone, which a later process may have by now. One that Windows shows nothing
+    of (an installer that runs as administrator, say) is none that a test started."""
     if sys.platform != "win32":  # a process whose parent is gone has another
         return True
-    born, parents = started_at(pid), started_at(parent)
-    return born is not None and parents is not None and int(parents) <= int(born)
+    born, parents = start_or_empty(pid), started_at(parent)
+    return bool(born) and parents is not None and int(parents) <= int(born)
 
 
 def _posix_parents() -> dict[int, int]:

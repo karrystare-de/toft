@@ -227,6 +227,18 @@ def test_a_use_can_be_named_and_the_held_ones_are_listed(tmp_path):
         where.take_use("../up")
 
 
+def test_whether_a_gate_is_held_is_looked_at_with_nothing_made(tmp_path):
+    folder = LockFolder(tmp_path / "temp", "runtimes", "dev")
+    assert folder.gate_held() is False and not folder.temp.exists()
+    folder.make()
+    assert folder.gate_held() is False and list(folder.path.iterdir()) == []
+    gate = folder.take_gate()
+    assert folder.gate_held() is True
+    locks.unlock(gate)
+    assert folder.gate_held() is False
+    locks.unlock(folder.take_gate())  # and the look kept none of it
+
+
 def test_a_lock_folder_has_locks_of_other_names(tmp_path):
     where = LockFolder(tmp_path / "temp", "area", "one")
     first = where.take("write")

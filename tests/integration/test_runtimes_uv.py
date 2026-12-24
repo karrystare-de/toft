@@ -24,6 +24,7 @@ from toft.dispatch import Dispatcher
 from toft.runs import MODULE as RUNS
 from toft.runtimes import MODULE as RUNTIMES
 from toft.runtimes import common as runtimes_common
+from toft.sessions import MODULE as SESSIONS
 from toft.storage import MODULE as STORAGE
 from toft.storage import wheels
 from toft.tenants import MODULE as TENANTS
@@ -98,7 +99,7 @@ def d(checkout) -> Iterator[Dispatcher]:
         tenants.register(TENANTS)
         assert tenants.dispatch("tenant.create", name="acme").ok
     with Dispatcher(TenantContext.at(toft_home(), "acme"), {}, Recording()) as d:
-        for spec in (STORAGE, ARTIFACTS, RUNS, RUNTIMES):
+        for spec in (STORAGE, ARTIFACTS, RUNS, SESSIONS, RUNTIMES):
             d.register(spec)
         yield d
 

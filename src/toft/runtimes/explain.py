@@ -32,12 +32,21 @@ class Explain(_Explain):
 
     def runtime_of(self, plan: Plan) -> tuple[Mapping[str, Any], tuple[Issue, ...]]:
         with self.context.at_home() as home:  # whose runtime the call would use
-            seen = foresee(home, plan.features, runtime=plan.runtime, made_for=plan.made_for)
+            seen = foresee(
+                home,
+                plan.features,
+                runtime=plan.runtime,
+                made_for=plan.made_for,
+                takes_over=plan.takes_over,
+                exact=plan.exact,
+            )
         report: dict[str, Any] = {
             "runtime": seen.runtime,
             "would": would(seen),
             "install": [*seen.create_with, *seen.install],
         }
+        if seen.remove:
+            report["remove"] = list(seen.remove)
         if seen.conflict is not None:  # what an ENV_CONFLICT in default would make instead
             report["on_conflict"] = seen.conflict
         warnings = (Issue.from_error(seen.refused),) if seen.refused is not None else ()
@@ -53,12 +62,20 @@ def would(seen: Foreseen) -> str:
     if seen.create:
         made_with = f" with {', '.join(seen.create_with)}" if seen.create_with else ""
         steps.append(f"create runtime {seen.runtime} {seen.create}{made_with}")
-    elif seen.first is not None:
+    if seen.first is not None:
         verb, why = seen.first
-        steps.append(f"{verb} runtime {seen.runtime} first, as {why}")
+        first = f"{verb} it" if steps else f"{verb} runtime {seen.runtime} first"
+        steps.append(f"{first}, as {why}")
+    gone = f"remove {', '.join(seen.remove)} from"
+    if seen.remove and seen.apart:
+        where = "it" if steps else f"runtime {seen.runtime}"
+        steps.append(f"{gone} {where}, which this run can't have beside its own")
     if seen.install:
         into = "it" if steps else f"runtime {seen.runtime}"
         steps.append(f"install {', '.join(seen.install)} into {into}")
+    if seen.remove and not seen.apart:
+        where = "it" if steps else f"runtime {seen.runtime}"
+        steps.append(f"{gone} {where}, once no other run uses it")
     return "; then ".join(steps) or f"use runtime {seen.runtime}"
 
 

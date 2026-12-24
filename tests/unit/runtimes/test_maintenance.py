@@ -7,6 +7,7 @@ NAME`, its `fetch` is `download`)."""
 
 from __future__ import annotations
 
+import dataclasses
 import errno
 import json
 import shlex
@@ -28,6 +29,7 @@ from toft.core import catalog as core_catalog
 from toft.core import locks as core_locks
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
 from toft.core.params import Params
 from toft.core.tenant import toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
@@ -38,6 +40,7 @@ from toft.runtimes.catalog import RuntimeCatalog
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.select import auto_name
 from toft.session import Session
+from toft.sessions import MODULE as SESSIONS
 from toft.storage import MODULE as STORAGE
 from toft.storage import wheels
 
@@ -143,7 +146,8 @@ def test_default_cannot_be_removed(make_d, storage):
 def test_gc_dry_run_lists_expired_auto_and_orphaned_pipeline_runtimes(make_d, storage):
     d = make_d(runtimes=RuntimesConfig(busy_wait_s=0.2))
     pipelines(d)
-    ok(as_(d, "pipeline", "artifacts.register", type="pipeline", name="kept"))
+    register = ("pipeline", "artifacts.register")
+    kept, due = (ok(as_(d, *register, type="pipeline", name=n))["id"] for n in ("kept", "due"))
     for name in ("default", "old", "auto-1a2b", "auto-fresh", "pipeline-sales"):
         ok(d.dispatch("runtimes.create", name=name))
     for name in ("pipeline-kept", "pipeline-due", "dev"):
@@ -153,9 +157,9 @@ def test_gc_dry_run_lists_expired_auto_and_orphaned_pipeline_runtimes(make_d, st
     set_row("dev", expires_at=ago(0.5))  # past it, not marked yet
     set_row("auto-1a2b", made_by="auto", last_used_at=ago(40))
     set_row("auto-fresh", made_by="auto", last_used_at=ago(1))
-    set_row("pipeline-sales", made_by="pipeline", made_for="pipeline:sales")
-    set_row("pipeline-kept", made_by="pipeline", made_for="pipeline:kept")
-    set_row("pipeline-due", made_by="pipeline", made_for="pipeline:kept", expires_at=ago(1))
+    set_row("pipeline-sales", made_by="pipeline", made_for=f"pipeline:{new_id()}")
+    set_row("pipeline-kept", made_by="pipeline", made_for=f"pipeline:{kept}")
+    set_row("pipeline-due", made_by="pipeline", made_for=f"pipeline:{due}", expires_at=ago(1))
     storage.sizes = {"runtimes/old": 1000, "runtimes/auto-1a2b": 2000}
     storage.wheels = {
         "requests-2.32.3-py3-none-any.whl": (300, ("runtimes/old",), 40),
@@ -178,7 +182,7 @@ def test_gc_dry_run_lists_expired_auto_and_orphaned_pipeline_runtimes(make_d, st
     assert "expired" in items[("runtime", "dev")]["reason"]
     assert "unused for 40 days" in items[("runtime", "auto-1a2b")]["reason"]
     assert "keep_unused_days 30" in items[("runtime", "auto-1a2b")]["reason"]
-    assert "pipeline sales is gone" in items[("runtime", "pipeline-sales")]["reason"]
+    assert "its pipeline is gone" in items[("runtime", "pipeline-sales")]["reason"]
     wheel = items[("wheel", "requests-2.32.3-py3-none-any.whl")]
     assert wheel["reason"] == "no runtime uses it, fetched 40 days ago"
     assert items[("runtime", "old")]["bytes"] == 1000 and got["bytes"] == 1000 + 2000 + 300
@@ -269,7 +273,7 @@ PROBE = ModuleSpec("probe", ModuleConfig, (Ran,))
 
 
 def test_show_lists_recent_runs_of_that_runtime_only(tenant, storage, checkout):
-    specs = (fake_storage(storage), RUNS, ARTIFACTS, RUNTIMES, PROBE)
+    specs = (fake_storage(storage), RUNS, ARTIFACTS, RUNTIMES, SESSIONS, PROBE)
     with Session("acme", specs=specs, record=False) as s:
         ok(s.dispatch("runtimes.create", name="dev"))
         assert ok(s.dispatch("runtimes.show", name="dev"))["recent_runs"] == []
@@ -918,19 +922,19 @@ def test_gc_counts_a_runtime_removed_meanwhile_as_done(d, storage):
 
 def test_gc_keeps_the_runtime_of_an_archived_pipeline(d, storage):
     """An archived pipeline can be restored, so its runtime stays: gc removes a pipeline's
-    runtime only when artifacts.get finds no pipeline of that name at all."""
+    runtime only when artifacts.get finds that pipeline no more."""
     pipelines(d)
     aid = ok(as_(d, "pipeline", "artifacts.register", type="pipeline", name="old"))["id"]
     ok(as_(d, "pipeline", "artifacts.set_status", id=aid, status="archived"))
     ok(d.dispatch("runtimes.create", name="pipeline-old"))
-    set_row("pipeline-old", made_by="pipeline", made_for="pipeline:old")
+    set_row("pipeline-old", made_by="pipeline", made_for=f"pipeline:{aid}")
     assert ok(d.dispatch("runtimes.gc", dry_run=True))["items"] == []
     assert ok(d.dispatch("runtimes.gc"))["items"] == [] and row("pipeline-old") is not None
 
 
 def test_gc_keeps_a_runtime_whose_pipeline_it_cannot_look_up_and_warns(d, storage):
     ok(d.dispatch("runtimes.create", name="pipeline-sales"))
-    set_row("pipeline-sales", made_by="pipeline", made_for="pipeline:sales")
+    set_row("pipeline-sales", made_by="pipeline", made_for=f"pipeline:{new_id()}")
     # a newer toft migrated the artifacts catalog: this one can't read it
     with closing(sqlite3.connect(artifacts_catalog(), autocommit=True)) as con:
         con.execute("PRAGMA user_version = 999")
@@ -940,10 +944,48 @@ def test_gc_keeps_a_runtime_whose_pipeline_it_cannot_look_up_and_warns(d, storag
         (w,) = res.warnings
         assert w.code == "CATALOG_TOO_NEW" and "pipeline-sales" in w.message
         assert (
-            "pipeline sales" in w.message
+            "whether its pipeline is gone is unknown" in w.message
             and w.hint == "A newer toft migrated it: upgrade toft to open it."
         )
     assert row("pipeline-sales") is not None and storage.trashed == []
+
+
+@dataclass(frozen=True, kw_only=True)
+class NameParams(Params):
+    name: str
+
+
+@pytest.mark.parametrize("unreadable", ["pipeline.list", "pipeline.load"])
+def test_gc_keeps_an_expired_runtime_when_the_pipelines_can_t_be_read(d, storage, unreadable):
+    """One of them may name it."""
+
+    def read(operation: str) -> None:
+        if operation == unreadable:
+            raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_CORRUPT", "it is damaged", "mend")
+
+    class List(Handler):
+        name, module, params_cls, safety_tier = "pipeline.list", "pipeline", Params, "S0"
+
+        def on_handle(self, request: Request) -> Outcome:
+            read(self.name)
+            return Outcome(report={"pipelines": [{"name": "sales"}]})
+
+    class Load(Handler):
+        name, module, params_cls, safety_tier = "pipeline.load", "pipeline", NameParams, "S0"
+
+        def on_handle(self, request: Request) -> Outcome:
+            read(self.name)
+            raise HandlerError(ErrorCategory.NOT_FOUND, "PIPELINE_NOT_FOUND", "it is gone")
+
+    call = calling("pipeline", artifact_types=("pipeline",))
+    d.register(dataclasses.replace(call, handlers=(*call.handlers, List, Load)))
+    ok(d.dispatch("runtimes.create", name="dev"))
+    set_row("dev", expires_at=ago(1))
+    res = d.dispatch("runtimes.gc")
+    assert res.status is Status.PARTIAL and res.report["items"] == []
+    (w,) = res.warnings
+    assert (w.code, w.hint) == ("CATALOG_CORRUPT", "mend") and row("dev") is not None
+    assert "runtime dev is kept: whether a pipeline names it is unknown" in w.message
 
 
 def test_gc_finishes_a_remove_that_stopped(d, storage):

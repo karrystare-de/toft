@@ -737,16 +737,23 @@ def test_only_the_dataset_module_writes_inside_a_lake():
         assert not (lake_folder(s) / "orders").exists()
 
 
+@dataclass(frozen=True, kw_only=True)
+class KeepParams(Params):
+    table: str
+    written: bool = False
+
+
 class Keep(Handler):
     """Register a table, as an operation does whose job wrote it and was stopped."""
 
     name = "keeper.keep"
     module = "keeper"
-    params_cls = FeedParams
+    params_cls = KeepParams
     safety_tier = "S1"
 
     def on_handle(self, request: Request) -> Outcome:
-        res = self.context.dispatch("dataset.register", table=request.params.table)
+        p = request.params
+        res = self.context.dispatch("dataset.register", table=p.table, written=p.written)
         return Outcome(report=dict(res.report), artifacts=res.artifacts)
 
 
@@ -764,8 +771,10 @@ def test_a_table_with_no_artifact_is_registered_for_the_operation_that_wrote_it(
         assert error(s.dispatch("dataset.register", table="sales.orders")).code == "CHILD_ONLY"
         made = ok(s.dispatch("keeper.keep", table="sales.orders"))
         assert lake_table_artifacts(s) == ["sales.orders"]
-        again = ok(s.dispatch("keeper.keep", table="sales.orders"))
-        assert again.report == made.report and again.artifacts == made.artifacts
+        again = ok(s.dispatch("keeper.keep", table="sales.orders", written=True))
+        assert again.report == made.report
+        # its run names the table only when that is asked for: no write that history has does
+        assert (made.artifacts, again.artifacts) == ((), (made.report["artifact_id"],))
         lake_id = ok(s.dispatch("storage.show", scope="work/sales")).report["id"]
         got = ok(s.dispatch("artifacts.get", id=made.report["artifact_id"])).report
         assert got["tags"] == [f"lake-{lake_id}"]

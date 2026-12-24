@@ -11,17 +11,12 @@ from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from importlib import metadata
 
-from toft.core.checkout import feature_text, split_feature
+from toft.core.checkout import feature_text, normal, split_feature
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.shell import word
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # a requirement's name, at its start
 TOFT = "toft"
-
-
-def normal(name: str) -> str:
-    """A project name in its one comparable form (PEP 503)."""
-    return re.sub(r"[-_.]+", "-", name).lower()
 
 
 def package_name(spec: str) -> str:

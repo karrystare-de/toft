@@ -27,7 +27,8 @@ def test_the_module_has_its_config_its_artifact_type_no_scope_and_its_operations
     assert spec.artifact_types == ("pipeline",) and not spec.owns_scope
     tiers = {o.name.removeprefix("pipeline."): o.safety_tier for o in d.operations()}
     reads = dict.fromkeys(("load", "list", "show", "diff", "runs", "overview"), "S0")
-    assert tiers == {**reads, "save": "S1", "rename": "S1", "run": "S1", "record_run": "S0"}
+    changes = dict.fromkeys(("save", "rename", "prepare", "run"), "S1")
+    assert tiers == {**reads, **changes, "record_run": "S0"}
     # for the calls of a run, and for the console's page
     assert {o.name: o.child_only for o in d.operations() if o.hidden} == {
         "pipeline.record_run": True, "pipeline.overview": False,
