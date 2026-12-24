@@ -358,13 +358,18 @@ const [SALES, OLD, SNIPPETS] = GRAPH.nodes.map(({ id }) => id) as [string, strin
 type Page = Awaited<ReturnType<typeof open>>
 const show = (query = '', more: Answers = {}, name = '', level = 'acme') =>
   open(`/l/${level}/graph${query}`, { [`/api/levels/${level}/graph`]: GRAPH, ...more }, name ? { name } : {})
-const asked = (page: Page) => page.of('/graph').at(-1)?.query
+/** What it asked last, but for which answer it has. */
+const asked = (page: Page) => {
+  const question = { ...page.of('/graph').at(-1)?.query }
+  delete question.unless_state
+  return question
+}
 const headed = (page: Page) => page.the('main h1 + .muted', '').textContent
 const card = (page: Page) => page.the('section[aria-label=Picked]', '')
 const at = (page: Page) => document.getElementById(page.the('.graph', '').getAttribute('aria-activedescendant') ?? '')?.textContent ?? null
 const query = () => Object.fromEntries(new URLSearchParams(location.search))
 const checks = (page: Page, group: string) => [...page.the(`[role=group][aria-label="${group}"]`, '').querySelectorAll('label')].map((label) => label.textContent)
-const EMPTY: GraphAnswer = { nodes: [], links: [], counts: [{ filter: 'total', value: null, count: 0 }], more_links: false }
+const EMPTY: GraphAnswer = { nodes: [], links: [], counts: [{ filter: 'total', value: null, count: 0 }], more_links: false, state: 'none', unchanged: false }
 
 describe('screen 13', () => {
   it('draws every artifact of the level and personal’s, with the links between them', async () => {
@@ -577,6 +582,22 @@ describe('screen 13', () => {
     clock.mockRestore()
     const drawn = drawing().shown.slice(1).map(({ nodes }) => nodes.filter((id) => ['FIRST', 'SECOND'].includes(id)))
     expect(drawn).toEqual([['SECOND']])
+  })
+  it('asks whether anything changed, and has its picture and its card stay while nothing did', async () => {
+    const page = await show(`?picked=${SALES}`, { [`${LEVEL}/graph`]: { ...GRAPH, state: 'one' } })
+    const states = () => page.of('/graph').map(({ query }) => query.unless_state)
+    page.answers[`${LEVEL}/graph`] = { ...EMPTY, counts: undefined, state: 'one', unchanged: true }
+    await later(15_100)
+    expect([headed(page), at(page), drawing().shown.length]).toEqual(['acme and Personal · 4 artifacts · 3 links', 'sales, scope, 3 links', 1])
+    // something that is not in the picture changed: it is not drawn again, and the next is asked by the new state
+    page.answers[`${LEVEL}/graph`] = { ...GRAPH, state: 'two' }
+    await later(15_100)
+    expect(drawing().shown).toHaveLength(1)
+    page.answers[`${LEVEL}/graph`] = { ...GRAPH, state: 'three', nodes: [...GRAPH.nodes, node('NEW')] }
+    await later(15_100)
+    expect(drawing().shown.at(-1)?.nodes).toContain('NEW')
+    await later(15_100)
+    expect(states()).toEqual([undefined, 'one', 'one', 'two', 'three'])
   })
   it('zooms and fits by its buttons, and says how large it is', async () => {
     const page = await show()
@@ -905,6 +926,14 @@ describe('an artifact’s own graph', () => {
     page.answers[`${LEVEL}/artifacts/${linked.artifact.id}`] = { ...linked, links: linked.links.slice(1) }
     await later(9500) // at 20 s; the graph's own time came at 15
     expect(page.of('/graph')).toHaveLength(3)
+  })
+  it('asks whether anything changed, and stays while nothing did', async () => {
+    const page = await artifact({ [`${LEVEL}/graph`]: { ...REAL.graph.near, state: 'one' } })
+    page.answers[`${LEVEL}/graph`] = { ...EMPTY, counts: undefined, state: 'one', unchanged: true }
+    await later(16_000)
+    expect(page.of('/graph').map(({ query }) => query.unless_state)).toEqual([undefined, 'one'])
+    expect(page.all('.graph [role=option]')).toHaveLength(REAL.graph.near.nodes.length)
+    expect(drawing().shown).toHaveLength(1)
   })
   it('gives the focus to the link under it when its last link goes, and the picture with that', async () => {
     const page = await artifact()

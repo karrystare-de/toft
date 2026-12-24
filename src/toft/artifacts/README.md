@@ -285,6 +285,10 @@ near it is counted, also when another is picked: how many links of that type the
 it picked beside those that are. That is 0 for one that leads nowhere from the artifact, such as a
 `solves` between two of its neighbours.
 
+A page or a script that asks again and again passes `--unless-state`: empty the first time, and then
+the `state` that the last answer had. While the answer would be the same, `unchanged` is true and it
+has no node and no link: that takes a few milliseconds, also where the whole graph takes a second.
+
 ```sh
 toft --tenant acme artifacts graph                          # the whole level
 toft --tenant acme artifacts graph --type scope --tags finance

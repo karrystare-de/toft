@@ -69,6 +69,7 @@ ON_WINDOWS = str.maketrans("<>=", "()-")  # which allows no such name
 DOCTORED = "storage.doctor"
 CATALOG = re.compile(r"\S+storage\.sqlite")  # its path, in the fix of a temp scope
 BACKUP = re.compile(r"personal-\d{4}-\d\d-\d\dT\d{4}")  # its name has when it was made
+STATE = re.compile(r'(?<="state": ")[0-9a-f]{64}')  # of a graph; a word anywhere else
 FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
 OF_BACKUPS = ("backup.create", "backup.restore", "backup.prune")
 
@@ -87,6 +88,7 @@ def settled(value: Any) -> Any:
     text = json.dumps(same(value), indent=2, ensure_ascii=False)
     text = CATALOG.sub("/home/me/toft/storage.sqlite", text)
     text = BACKUP.sub("personal-2026-12-22T1400", text)
+    text = STATE.sub("0" * 64, text)
     ids = {found: f"01K{at:023d}" for at, found in enumerate(sorted(set(ID.findall(text))), 1)}
     return json.loads(ID.sub(lambda m: ids[m[0]], text))
 

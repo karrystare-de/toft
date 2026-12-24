@@ -643,3 +643,103 @@ def test_a_cut_keeps_what_changed_last_of_both_levels(personal_pair, home):
     with Session("acme") as s:
         found = [n["id"] for n in graph(s)["nodes"]]
         assert found == [f"personal:{orders}", b, a, f"personal:{source}"]
+
+
+# -- what it costs: ticket 54 ------------------------------------------------------------------
+
+
+def state_of(s, given: str = "", **question) -> tuple[str, bool]:
+    """The state of what `question` reads, and whether that is the one `given`."""
+    found = graph(s, unless_state=given, counted=True, **question)
+    if found["unchanged"]:
+        assert (found["nodes"], found["links"], "counts" in found) == ([], [], False)
+    else:
+        assert found["nodes"]
+    return found["state"], found["unchanged"]
+
+
+def test_an_answer_that_would_be_the_same_is_not_given_again(s):
+    a, b = reg(s, "a"), reg(s, "b")
+    link(s, a, "explains", b)
+    state, same = state_of(s)
+    assert not same
+    assert state_of(s, state) == (state, True)
+    assert state_of(s, state, id=a)[1] is False  # another question
+    assert not {"state", "unchanged"} & set(graph(s))  # nobody asked
+
+
+def test_each_change_gives_another_answer(s):
+    a, b = reg(s, "a"), reg(s, "b")
+    ok(s.dispatch("storage.create", scope="here"))
+    x = link(s, a, "explains", b)
+    dropped: list[str] = []
+    trashed: list[dict] = []
+    changes = {
+        "a new link": lambda: link(s, b, "supports", a),
+        "a link less": lambda: dropped.append(s.dispatch("artifacts.unlink", link_id=x).run_id),
+        "the link again": lambda: ok(s.dispatch("artifacts.undo", run_id=dropped[0])),
+        "a tag": lambda: ok(s.dispatch("artifacts.tag", id=a, tags=["q3"])),
+        "a status": lambda: ok(s.dispatch("artifacts.set_status", id=b, status="archived")),
+        "a stage": lambda: ok(s.dispatch("artifacts.set_stage", id=a, stage="designed")),
+        "another name": lambda: ok(s.dispatch("storage.rename", scope="here", new="there")),
+        "a new one": lambda: reg(s, "c"),
+        "one in the trash": lambda: trashed.append(ok(s.dispatch("storage.trash", scope="there"))),
+        "one back": lambda: ok(s.dispatch("storage.restore", trash_id=trashed[0]["trash_id"])),
+    }
+    state, _ = state_of(s)
+    for what, change in changes.items():
+        change()
+        state, same = state_of(s, state)
+        assert not same, what
+        assert state_of(s, state) == (state, True), what
+
+
+def test_what_changes_in_personal_is_seen_from_a_tenant(personal_pair):
+    with Session("acme") as s:
+        reg(s, "mine")
+        state, _ = state_of(s)
+        near, _ = state_of(s, id="personal:orders")
+    with Session("personal") as p:
+        ok(p.dispatch("artifacts.tag", id="orders", tags=["new"]))
+    with Session("acme") as s:
+        assert state_of(s, state)[1] is False
+        assert state_of(s, near, id="personal:orders")[1] is False
+
+
+def test_a_change_at_the_same_moment_as_the_last_one_is_seen(s, monkeypatch):
+    """Times are to the millisecond: the newest of them does not say that a second artifact
+    changed in it."""
+    a, b = reg(s, "a"), reg(s, "b")
+    monkeypatch.setattr("toft.artifacts.catalog.now", lambda: "2030-01-01T00:00:00.000+00:00")
+    ok(s.dispatch("artifacts.tag", id=a, tags=["q3"]))
+    state, _ = state_of(s)
+    ok(s.dispatch("artifacts.tag", id=b, tags=["q3"]))
+    assert state_of(s, state)[1] is False
+
+
+def test_as_many_questions_to_the_catalog_for_a_hub_as_for_one_link(s, monkeypatch):
+    hubs = {}
+    for size in (1, 30):
+        hubs[size] = reg(s, f"hub {size}")
+        for n in range(size):
+            link(s, hubs[size], "explains", reg(s, f"{size} {n}"))
+    asked: list[str] = []
+    real = ArtifactCatalog.query
+
+    def spy(self, sql, args=(), **kw):
+        asked.append(sql)
+        return real(self, sql, args, **kw)
+
+    def cost(**question) -> int:
+        asked.clear()
+        graph(s, counted=True, **question)
+        return len(asked)
+
+    monkeypatch.setattr(ArtifactCatalog, "query", spy)
+    monkeypatch.setattr(ArtifactCatalog, "execute", spy)
+    for depth in (1, 2):
+        assert cost(id=hubs[1], depth=depth) == cost(id=hubs[30], depth=depth) < 25
+    state, _ = state_of(s)
+    asked.clear()
+    assert state_of(s, state)[1] is True
+    assert len(asked) < 6

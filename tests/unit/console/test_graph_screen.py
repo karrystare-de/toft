@@ -34,13 +34,15 @@ NONE = {"nodes": [], "links": [], "counts": []}
         ),
         (f"?id={A}&depth=3&limit=500", {"id": A, "depth": "3", "limit": 500}),
         ("?limit=100000", {"limit": graph.NODES}),  # no more than the page can draw
+        ("?limit=60&unless_state=5f0c", {"limit": 60, "unless_state": "5f0c"}),
     ],
 )  # fmt: skip
 def test_the_graph_is_one_dispatch_with_recording_off(start, target, params):
     up = start({"artifacts.graph": NONE})
     assert up.browser.get(ACME + target).status == 200
     always = {"counted": True, "link_limit": graph.LINKS}
-    assert up.session("acme").calls == [("read", "artifacts.graph", {**params, **always})]
+    asked = {"unless_state": "", **params, **always}
+    assert up.session("acme").calls == [("read", "artifacts.graph", asked)]
 
 
 @pytest.mark.parametrize("links_cut", [True, False])
@@ -72,6 +74,17 @@ def made(real) -> dict[str, str]:
             "artifacts.link", source=ids["acme"], type="explains", target=target
         ).raise_for_error()
     return ids
+
+
+def test_the_page_is_told_when_nothing_changed_and_gets_the_graph_when_something_did(real, made):
+    first = ok(real.get(ACME))
+    again = ok(real.get(f"{ACME}?unless_state={first['state']}"))
+    assert (first["unchanged"], again["unchanged"]) == (False, True)
+    assert (again["state"], again["nodes"], again["links"]) == (first["state"], [], [])
+    with Session("personal") as s:
+        s.dispatch("artifacts.tag", id=made["personal"], tags=["q3"]).raise_for_error()
+    after = ok(real.get(f"{ACME}?unless_state={first['state']}"))
+    assert after["unchanged"] is False and len(after["nodes"]) == len(first["nodes"])
 
 
 def test_loading_filtering_and_neighbours_add_no_run(real, made):

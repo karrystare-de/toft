@@ -3,7 +3,6 @@
 // between them; or the neighbours of one of them.
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { get, inLevel } from '../../api'
 import CheckRow from '../../components/CheckRow.vue'
 import type { Choice } from '../../components/ChoiceRow.vue'
 import ChoiceRow from '../../components/ChoiceRow.vue'
@@ -15,6 +14,7 @@ import ShapeIcon from '../../components/ShapeIcon.vue'
 import { choicesFrom } from '../../counts'
 import { followLost } from '../../focus'
 import { useFilters } from '../../filters'
+import { askGraph } from '../../graph/ask'
 import GraphPicture from '../../graph/GraphPicture.vue'
 import GraphSign from '../../graph/GraphSign.vue'
 import { nameOf } from '../../graph/look'
@@ -65,9 +65,9 @@ useKept('graph', found)
 const { failure } = usePoll({
   ask: async (signal) => {
     const asked = JSON.stringify(question.value)
-    return { asked, answer: await get<GraphAnswer>(inLevel(props.level, 'graph'), question.value, signal) }
+    return { asked, answer: await askGraph(props.level, question.value, found.value?.answer ?? null, signal) }
   },
-  got: (now) => { if (JSON.stringify(now) !== JSON.stringify(found.value)) found.value = now }, // the same is not drawn again
+  got: (now) => { if (now.asked !== found.value?.asked || now.answer !== found.value.answer) found.value = now },
   every: (): number => (failure.value ? 5000 : 15_000),
   key: () => `${JSON.stringify(question.value)} ${touched.value}`, // after a restore too
   own: 'failure',

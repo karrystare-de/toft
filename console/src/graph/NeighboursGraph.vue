@@ -3,7 +3,6 @@
 // those. It asks once the page around it is there, so no page waits for it.
 import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { get, inLevel } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import { followLost } from '../focus'
 import { pageIn, withQuery } from '../levels'
@@ -13,6 +12,7 @@ import { wrongIn } from '../screens/storage/backups'
 import { touched } from '../screens/storage/scopes'
 import { visible } from '../text'
 import { useKept } from '../visits'
+import { askGraph } from './ask'
 import GraphPicture from './GraphPicture.vue'
 import GraphSign from './GraphSign.vue'
 import { countOf, type GraphAnswer } from './shapes'
@@ -28,8 +28,8 @@ const MOST = 60 // artifacts in a picture of this size
 const found = shallowRef<GraphAnswer | null>(null)
 useKept('graph', found)
 const { failure } = usePoll<GraphAnswer>({
-  ask: (signal) => get(inLevel(props.level, 'graph'), { id: props.id, limit: MOST }, signal),
-  got: (answer) => { if (JSON.stringify(answer) !== JSON.stringify(found.value)) found.value = answer }, // the same is not drawn again
+  ask: (signal) => askGraph(props.level, { id: props.id, limit: MOST }, found.value, signal),
+  got: (answer) => { found.value = answer },
   every: (): number => (failure.value ? 5000 : 15_000),
   key: () => `${JSON.stringify(props.links)} ${touched.value}`, // after a restore too
   own: 'failure',

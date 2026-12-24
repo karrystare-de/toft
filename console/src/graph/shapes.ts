@@ -23,6 +23,9 @@ export interface GraphAnswer {
   nodes: GraphNode[]
   links: GraphLink[]
   counts: GraphCount[]
+  /** Which answer it is: the server leaves the next one out while it would be this (`ask.ts`). */
+  state: string
+  unchanged: boolean
   /** The artifacts here have more links between them than one picture draws: it has the newest. */
   more_links: boolean
 }

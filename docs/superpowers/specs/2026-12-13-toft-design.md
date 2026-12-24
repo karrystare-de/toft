@@ -7412,7 +7412,10 @@ the unchecked lines of the most recent earlier log are offered for carry-over *(
   page and to a screen reader: going to the nearest one instead read as a link that is not there.
   `Shift` and an arrow does that. Nothing in it moves by itself.
 - **It is asked for again** every 15 seconds while it is seen, 5 after it got no answer, and drawn
-  again only when it changed. A restore has the level to itself: the page says so and waits, asks as
+  again only when it changed. The page says which answer it has (`unless_state`), and gets another
+  only once an artifact or a link has changed: whether one has is read from two indexes, in some
+  milliseconds, where a level of 20,000 artifacts and 100,000 links takes half a second to read.
+  The neighbours of one artifact are read a step at a time, however many they are. A restore has the level to itself: the page says so and waits, asks as
   soon as it is over, and then shows the level as restored, with nothing of before.
   What is typed to light up a name asks for nothing and is in no address.
 - **The content rules hold as they are:** Cytoscape.js's one `<style>` is kept out of the page, and it
