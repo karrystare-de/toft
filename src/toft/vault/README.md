@@ -22,6 +22,7 @@ uv run toft vault show erp         # never the secret: only has_secret
 uv run toft vault edit erp --settings host=db2 --settings old_key=null   # null removes one
 uv run toft vault edit erp --secret -                                    # a new secret
 uv run toft --environment prod vault test erp   # its plugin connects, in a prod session
+uv run toft vault copy erp         # its secret on the clipboard for 30 seconds, shown nowhere
 uv run toft vault archive erp      # no call can use it; the name is free again
 uv run toft vault doctor           # what is wrong, each with the command that fixes it
 ```
@@ -40,6 +41,7 @@ Python keyword). Every command takes `--json`.
 | `list [--tag T]` | S0 | The active profiles. |
 | `archive NAME` | S1 | Archive it, and its artifact, and delete its secret from the keyring. |
 | `test NAME` | S0 | Run the platform plugin's `probe` on it, in a runtime (see below). |
+| `copy PROFILE` | S1 | Put its secret on the clipboard for 30 seconds, and show it nowhere (see "Copy without showing"). |
 | `export --path FILE` | S1 | Write the active profiles, with their secrets, to a new file encrypted with a passphrase. |
 | `import --path FILE` | S1 | Read an export back, in this tenant or another. |
 | `doctor` | S0 | Test that the profiles are healthy; `toft doctor` runs it with every module's doctor. |
@@ -52,7 +54,9 @@ gives a profile's platform, settings, connector values, classification, environm
 needs one before any runtime starts (db's `NO_SECRET`). A tenant's runs and jobs use only its own
 profiles: one named as personal's, `personal:erp`, is `PERSONAL_NOT_COPIED`, whether or not
 personal has it, and the hint has the two ways to one here: add it, or bring in an export.
-`platforms` is hidden too: it lists the registered platforms, for `--platform`'s completion.
+`platforms` is hidden too: it lists the registered platforms, for `--platform`'s completion. So is
+`copied`, which tells the console what became of the last secret this process copied at this level:
+`on` the clipboard, with the seconds left, `cleared`, `changed` or `unknown`.
 Every profile is an artifact of type `profile`, so a name argument takes `@last` (the profile
 added or changed last) and Tab completes the names. Names are compared without case, as
 artifacts compare theirs: with `erp` active, `vault add Erp` is `PROFILE_EXISTS` naming
@@ -140,6 +144,46 @@ keyring's tool.
 - Tests never touch the real keychain: the root `conftest.py` points keyring at its fail
   backend, and `toft.testing.inline_session` gives the vault a `MemorySecrets`
   (`VaultConfig.secret_store`).
+
+## Copy without showing
+
+`toft vault copy erp` puts the profile's secret on this machine's clipboard, for you to paste where
+it is asked for, and shows it nowhere: it is in no report, run, log, error or file, and the run
+keeps the profile's name and the field (`--field secret`, the only one there is). The console's
+copy button is this operation, so a page never gets the secret.
+
+- **It is taken off after 30 seconds**, unless you copied something else meanwhile, which is
+  left alone. Copying a second time starts a new 30 seconds.
+- **It is marked** to stay out of what keeps or sends a clipboard, before the text itself is there.
+  What another program then does with a clipboard that it may read is its own.
+
+| System | How it is marked | How toft reaches the clipboard |
+|---|---|---|
+| Windows | `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0 and `CanUploadToCloudClipboard` = 0, which keep it out of the history (Win+V) and off your other devices; and `Clipboard Viewer Ignore`, which older clipboard managers know | user32, through `ctypes` |
+| macOS | "current host only", which keeps it off your other devices (Universal Clipboard), and nspasteboard.org's `ConcealedType` and `TransientType`, which clipboard managers know | `osascript`, which every Mac has |
+| Linux | `x-kde-passwordManagerHint`, which KDE's clipboard history knows, and some others | X11 (XWayland on a Wayland desktop), through Python's own `tkinter`. Not `wl-copy`: it writes what it copies to a file first |
+
+**Who takes it off.** The command has ended by then, so a small program of its own keeps the time:
+`types/clipboard/holder.py`, started for each copy with the standard library alone. It gets the
+secret over its stdin, never in an argument, a variable or a file, and before that says
+whether there is a clipboard to put it on: without one the secret is not even read. It knows that
+the text is still its own by a random number beside it (Windows), the pasteboard's change count
+(macOS) or by still owning the selection (Linux). If that program is killed within the 30 seconds,
+nobody takes the secret off on Windows and macOS: copy something else. On Linux it goes with the
+program.
+
+| Code | When | What to do |
+|---|---|---|
+| `NO_SECRET` | The profile has none. | `toft vault edit NAME --secret -` |
+| `SECRET_UNAVAILABLE` | It has one, and the keyring has no entry for it. | `toft vault edit NAME --secret -` |
+| `CLIPBOARD_UNAVAILABLE` | Nobody could paste from here: ssh, a service, a container, no X11. | Run it in a terminal of your own desktop. |
+| `CLIPBOARD_BUSY` | Another program keeps the clipboard open. | Try again, or close that program. |
+| `CLIPBOARD_FAILED` | The clipboard did not take the secret, and nothing of it is there; or it did not answer, and toft can't tell. | Try again; in the second case copy something else first. |
+
+A production profile is copied without a question: that connects to nothing, so the environment rule
+does not hold for it either. Tests never touch the real clipboard: the root `conftest.py` refuses
+to start the holder, and `toft.testing.inline_session` gives the vault a `MemoryClipboard`
+(`VaultConfig.clipboard`).
 
 ## Testing a profile
 
@@ -261,3 +305,6 @@ says how the store is, also when no profile has a secret and that is no finding.
 - `catalog.py`: `Profile`, the one type of a profile; `catalogs/vault.sqlite`, one row per
   profile, never a secret.
 - `store.py`: the `SecretStore` protocol; `types/keyring/store.py`: the OS keyring.
+- `clipboard.py`: the `Clipboard` protocol, and what became of the last copy;
+  `types/clipboard/system.py`: this machine's; `types/clipboard/holder.py`: the program that
+  keeps the secret there and takes it off.

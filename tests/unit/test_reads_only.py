@@ -117,6 +117,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "tenant.settings": {"name": "acme"},
     "tenant.show": {"name": "acme"},
     "toolkit.list": {"kind": "utility", "ready": True},
+    "vault.copied": {},
     "vault.list": {},
     "vault.resolve": "a child of runtimes.explain",
     "work.counts": {},

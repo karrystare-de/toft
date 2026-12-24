@@ -129,11 +129,25 @@ def _is_code(args: object) -> bool:
     return isinstance(first, str | os.PathLike) and Path(first).stem.lower() == "code"
 
 
+NO_CLIPBOARD = (
+    "a test reached for the owner's real clipboard: give the vault another, "
+    "VaultConfig(clipboard=toft.testing.MemoryClipboard())"
+)
+
+
+def _is_clipboard(args: object) -> bool:
+    """Whether `args` runs the program that puts a secret on this machine's clipboard."""
+    given = args if isinstance(args, list | tuple) else [args]
+    paths = (Path(a) for a in given if isinstance(a, str | os.PathLike))
+    return any(p.parts[-2:] == ("clipboard", "holder.py") for p in paths)
+
+
 @pytest.fixture(autouse=True)
-def _no_vs_code(monkeypatch) -> None:
+def _no_vs_code_nor_clipboard(monkeypatch) -> None:
     """No test starts the owner's real VS Code: the real `toft.core.jupyter.launch`, or any
     process whose program is a `code` command, fails the test. A test that monkeypatches
-    `jupyter.launch` with its own fake replaces this one."""
+    `jupyter.launch` with its own fake replaces this one. Nor does one reach the owner's
+    clipboard: the program that holds a secret on it is never started."""
     import subprocess
 
     from toft.core import jupyter
@@ -145,6 +159,8 @@ def _no_vs_code(monkeypatch) -> None:
         def __init__(self, args: Any, *rest: Any, **kwargs: Any) -> None:
             if _is_code(args):
                 pytest.fail(NO_VS_CODE.format(what=f"a process running {args!r}"))
+            if _is_clipboard(args):
+                pytest.fail(NO_CLIPBOARD)
             super().__init__(args, *rest, **kwargs)
 
     monkeypatch.setattr(jupyter, "launch", launch)

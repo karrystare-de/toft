@@ -1,12 +1,13 @@
 """The vault's operations (the design, "Vault and connectors"): profiles per tenant,
 their secrets in a `SecretStore`, and the answers the planner and storage rely on.
 
-- `add`, `edit`, `show`, `list`, `archive` and `test` are for people. A profile is an artifact
-  of type `profile` (`@last`, completion). Connector values are checked by the module that owns
-  the platform (`<module>.connector_schema`, child dispatch), never by importing it, and `test`
-  child-dispatches that module's `probe`, which runs in a runtime. `export` and `import` are in
-  `exports.py`, `doctor` in `doctor.py`. They share `VaultHandler` (the store, the checks of a
-  new profile, adding one); those that work on the catalog are `ProfileHandler`s.
+- `add`, `edit`, `show`, `list`, `archive`, `test` and `copy` are for people. A profile is an
+  artifact of type `profile` (`@last`, completion). Connector values are checked by the module
+  that owns the platform (`<module>.connector_schema`, child dispatch), never by importing it,
+  and `test` child-dispatches that module's `probe`, which runs in a runtime. `export` and
+  `import` are in `exports.py`, `doctor` in `doctor.py`. They share `VaultHandler` (the store,
+  the checks of a new profile, adding one); those that work on the catalog are
+  `ProfileHandler`s.
 - `resolve`, `secret` and `secret_env` are child-only: the planner asks `resolve` and `secret`
   for a runtime call's profile (`planner.profile`), storage asks `secret_env` for a project's
   task. Each applies the environment rule, so a profile of another environment fails when the
@@ -17,10 +18,11 @@ their secrets in a `SecretStore`, and the answers the planner and storage rely o
 
 from __future__ import annotations
 
+import math
 from abc import abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any, TypeVar, cast
+from typing import Any, Literal, TypeVar, cast
 
 from toft.contracts import Issue
 from toft.core.classification import Classification
@@ -30,8 +32,10 @@ from toft.core.params import Params
 from toft.core.personal import from_tenant, personal_part
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, platform_owner
+from toft.vault import clipboard as clipboards
 from toft.vault import profiles
 from toft.vault.catalog import Profile, ProfileRow, VaultCatalog
+from toft.vault.clipboard import CLEAR_AFTER_S, Clipboard, CopyState, system_clipboard
 from toft.vault.configs import VaultConfig
 from toft.vault.store import SecretStore, default_store, service_for
 
@@ -148,6 +152,15 @@ class ListParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class CopyParams(Params):
+    profile: str = field(metadata=NAME_ARG)
+    field: Literal["secret"] = field(
+        default="secret",
+        metadata={"help": "What to copy: its secret, the one thing toft never shows."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class SecretEnvParams(Params):
     names: Mapping[str, str] = field(
         metadata={"help": "Variable prefix -> profile name, e.g. {'API': 'fx-api'}."}
@@ -183,6 +196,11 @@ class VaultHandler(Handler):
     @property
     def config(self) -> VaultConfig:
         return cast(VaultConfig, self.context.config)  # the Dispatcher checked its class
+
+    @property
+    def clipboard(self) -> Clipboard:
+        given = self.config.clipboard
+        return system_clipboard() if given is None else given
 
     @property
     def tenant(self) -> TenantContext:
@@ -668,6 +686,61 @@ class Test(ProfileHandler):
         )
 
 
+class CopySecret(ProfileHandler):
+    """Put a profile's secret on the clipboard for 30 seconds, and show it nowhere."""
+
+    name = "vault.copy"
+    params_cls = CopyParams
+    safety_tier = "S1"
+    history_keys = ("profile", "field")
+
+    def run(self, cat: VaultCatalog, p: CopyParams) -> Outcome:
+        row = profiles.find(cat, p.profile)
+        if not row.has_secret:
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "NO_SECRET",
+                f"profile {row.name!r} has no secret to copy",
+                f"Give it one: {profiles.set_secret(row.name)}",
+            )
+        copy = clipboards.copy(
+            self.clipboard,
+            lambda: cast(str, self.secret_of(row)),
+            tenant=self.tenant.name,
+            profile=row.name,
+            field=p.field,
+        )
+        report = {
+            "profile": row.name,
+            "field": p.field,
+            "copy": copy.id,
+            "clears_in_s": CLEAR_AFTER_S,
+            "note": f"it is on the clipboard for {CLEAR_AFTER_S} seconds, and shown nowhere: "
+            "paste it now. toft then takes it off, unless you copy something else first",
+        }
+        return Outcome(report=report)
+
+
+class Copied(VaultHandler):
+    """Tell what became of the last secret copied at this level: on the clipboard, or not."""
+
+    name = "vault.copied"
+    params_cls = NoParams
+    history_keys = ()
+    hidden = True
+    reads_only = True
+
+    def on_handle(self, request: Request[NoParams]) -> Outcome:
+        copy = clipboards.latest(self.clipboard)
+        report: dict[str, Any] = {"copy": None, "profile": None, "field": None, "state": None}
+        left = 0
+        if copy is not None and copy.tenant == self.tenant.name:
+            state = CopyState(copy.held.state())
+            report = {"copy": copy.id, "profile": copy.profile, "field": copy.field, "state": state}
+            left = math.ceil(copy.held.left_s()) if state is CopyState.ON else 0
+        return Outcome(report={**report, "left_s": left})
+
+
 class Platforms(Handler):
     """List the connector platforms the registered plugins provide (for completion)."""
 
@@ -763,6 +836,8 @@ HANDLERS: tuple[type[Handler], ...] = (
     ListProfiles,
     Archive,
     Test,
+    CopySecret,
+    Copied,
     Platforms,
     Resolve,
     Secret,

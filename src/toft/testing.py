@@ -210,6 +210,57 @@ class MemorySecrets:
         return None  # memory always keeps
 
 
+class MemoryClipboard:
+    """The vault's `Clipboard` in memory, for a test to look at: its `text`, whether it is
+    `kept_from_histories`, and a clock that stands still until `pass_time(seconds)`. Someone
+    else copies with `someone_copies(text)`. Share one between sessions, as a machine does."""
+
+    def __init__(self) -> None:
+        self.text: str | None = None
+        self.kept_from_histories = False
+        self.now = 0.0
+        self._on: _MemoryHeld | None = None
+
+    def __repr__(self) -> str:  # never what is on it
+        return "MemoryClipboard()"
+
+    def hold(self, read: Callable[[], str], seconds: float) -> _MemoryHeld:
+        text = read()
+        self._put(text, _MemoryHeld(self, self.now + seconds))
+        self.kept_from_histories = True
+        assert self._on is not None
+        return self._on
+
+    def someone_copies(self, text: str) -> None:
+        self._put(text, None)
+        self.kept_from_histories = False
+
+    def _put(self, text: str, held: _MemoryHeld | None) -> None:
+        if self._on is not None:
+            self._on.ended = "changed"
+        self.text, self._on = text, held
+
+    def pass_time(self, seconds: float) -> None:
+        self.now += seconds
+        if self._on is not None and self.now >= self._on.until:
+            self._on.ended, self._on, self.text = "cleared", None, None
+
+
+@dataclass
+class _MemoryHeld:
+    """What `MemoryClipboard` holds for `vault.copy`."""
+
+    board: MemoryClipboard
+    until: float
+    ended: str | None = None
+
+    def state(self) -> str:
+        return self.ended or "on"
+
+    def left_s(self) -> float:
+        return max(0.0, self.until - self.board.now)
+
+
 def run_cli(
     argv: Sequence[str], capsys: Any, monkeypatch: Any, *, tty: bool | None = None
 ) -> tuple[int, str, str]:
@@ -226,19 +277,21 @@ def run_cli(
     return code, out, err
 
 
-def inline_commands(monkeypatch: Any, *modules: ModuleSpec) -> MemorySecrets:
+def inline_commands(monkeypatch: Any, *modules: ModuleSpec, clipboard: Any = None) -> MemorySecrets:
     """Run each of the CLI's commands on a tenant in an inline session with `modules`. The
-    sessions share the memory store returned, as a person's commands share the OS keyring."""
+    sessions share the memory store returned, as a person's commands share the OS keyring, and
+    `clipboard` (default a new `MemoryClipboard`), as they share the machine's."""
     import importlib
 
     store = MemorySecrets()
+    board = clipboard or MemoryClipboard()
     commands = importlib.import_module("toft.cli.main")  # the module: the package's main is
     real = commands.runner_for  # the function
 
     def runner_for(needs_tenant: bool, args: Any) -> Any:
         if not needs_tenant:
             return real(needs_tenant, args)
-        configs = _with_memory_store({}, known_modules.MODULES, store)
+        configs = _with_memory_store({}, known_modules.MODULES, store, board)
         return inline_session(
             args.tenant or "acme", modules=modules, environment=args.environment, **configs
         )
@@ -703,7 +756,7 @@ def inline_session(
     MODULE_EXISTS. `configs` are per-module configs, as for `toft.init()`.
     The vault keeps its secrets where its config says (`vault=VaultConfig(secret_store=...)`,
     a `MemorySecrets` to share one between sessions); with no vault config, in a new
-    `MemorySecrets`, never the OS keyring.
+    `MemorySecrets`, never the OS keyring, and copies them to a new `MemoryClipboard`.
 
         with inline_session(modules=(toft_echo.MODULE,)) as s:
             assert s.dispatch("echo.say", text="hi").report["text"] == "hi"
@@ -941,15 +994,19 @@ def _with_modules(
 
 
 def _with_memory_store(
-    configs: dict[str, ModuleConfig], specs: Sequence[ModuleSpec], store: Secrets | None = None
+    configs: dict[str, ModuleConfig],
+    specs: Sequence[ModuleSpec],
+    store: Secrets | None = None,
+    clipboard: Any = None,
 ) -> dict[str, ModuleConfig]:
     """`configs`, with a vault config that keeps its secrets in `store` (a new `MemorySecrets`)
-    when none is given (a vault config given is the caller's: its store, or the OS keyring when
-    it names none)."""
+    and copies to `clipboard` (a new `MemoryClipboard`) when none is given. A vault config given
+    is the caller's: its store, or the OS keyring when it names none; and so for its clipboard."""
     vault = next((s for s in specs if s.name == VAULT_MODULE), None)
     if vault is not None and VAULT_MODULE not in configs:
         configs[VAULT_MODULE] = vault.config_cls(
-            secret_store=MemorySecrets() if store is None else store
+            secret_store=MemorySecrets() if store is None else store,
+            clipboard=clipboard or MemoryClipboard(),
         )  # type: ignore[call-arg]
     return configs
 
