@@ -27,6 +27,7 @@ from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, add_hint
 from toft.core.ids import new_id
 from toft.core.params import Params
+from toft.core.personal import from_tenant, personal_part
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, platform_owner
 from toft.vault import profiles
@@ -690,10 +691,18 @@ class Platforms(Handler):
 
 
 class _Answer(ProfileHandler):
-    """What the planner and storage ask: child-only, hidden, read-only."""
+    """What the planner and storage ask: child-only, hidden, read-only. A tenant is answered
+    with its own profiles only."""
 
     hidden = True
     child_only = True
+
+    def usable(self, cat: VaultCatalog, name: str) -> ProfileRow:
+        """The profile `name`, for this session's environment. One named as personal's is
+        PERSONAL_NOT_COPIED in a tenant, by the name alone, whether or not personal has it."""
+        if personal_part(name) is not None and from_tenant(self.tenant):
+            raise profiles.not_copied(name)
+        return profiles.check_environment(profiles.find(cat, name), self.environment)
 
 
 class Resolve(_Answer):
@@ -705,7 +714,7 @@ class Resolve(_Answer):
     history_keys = ()  # the ticket: no answer keeps any of its report
 
     def run(self, cat: VaultCatalog, p: NameParams) -> Outcome:
-        row = profiles.check_environment(profiles.find(cat, p.name), self.environment)
+        row = self.usable(cat, p.name)
         report = {
             "platform": row.platform,
             "settings": row.settings,
@@ -724,8 +733,7 @@ class Secret(_Answer):
     history_keys = ()  # the report is the secret: run history never keeps it
 
     def run(self, cat: VaultCatalog, p: NameParams) -> Outcome:
-        row = profiles.check_environment(profiles.find(cat, p.name), self.environment)
-        return Outcome(report={"secret": self.secret_of(row)})
+        return Outcome(report={"secret": self.secret_of(self.usable(cat, p.name))})
 
 
 class SecretEnv(_Answer):
@@ -739,7 +747,7 @@ class SecretEnv(_Answer):
         env: dict[str, str] = {}
         given_by: dict[str, tuple[str, str]] = {}  # variable -> (prefix, profile)
         for prefix, name in sorted(p.names.items()):
-            row = profiles.check_environment(profiles.find(cat, name), self.environment)
+            row = self.usable(cat, name)
             for var, value in profiles.secret_env(prefix, row, self.secret_of(row)).items():
                 if var in given_by:  # API + x_host and API_X + host: never overwrite one
                     raise profiles.env_clash(var, given_by[var], (prefix, name))

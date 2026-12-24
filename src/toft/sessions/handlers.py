@@ -130,7 +130,7 @@ class _Jobs:
         if catalog is None:
             return cls({}, frozenset(), [])
         with catalog:
-            running = catalog.running_jobs()
+            running = catalog.untold_jobs()
         held: dict[str, list[dict[str, Any]]] = {}
         busy = set()
         for job in running:
@@ -496,7 +496,7 @@ def _job_notes(tenant: TenantContext) -> list[dict[str, str]]:
         return []
     with catalog:
         open_tokens = {r.token for r in catalog.open_sessions()}
-        jobs = [(j, j.ended) for j in catalog.running_jobs()]
+        jobs = [(j, j.ended) for j in catalog.untold_jobs()]
     waiting = [_not_finished_yet(j, tenant) for j, ended in jobs if ended]
     return waiting + [_unheld(j) for j, ended in jobs if not ended and j.session not in open_tokens]
 

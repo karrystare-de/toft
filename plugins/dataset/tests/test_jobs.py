@@ -14,7 +14,8 @@ import pyarrow as pa
 import pytest
 
 import toft_dataset
-from toft.contracts import ExecutionResult
+from toft.artifacts import owners
+from toft.contracts import ExecutionResult, Status
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
@@ -225,7 +226,7 @@ def test_fetch_all_to_plans_the_write_as_a_child_with_its_path_and_register(j):
         {"scope": "work/sales", "relative": "orders", "write": True},
     )
     (register,) = got.deferred  # a new table: registered once the job is done
-    assert register.call.operation == "artifacts.register" and register.call.module == "dataset"
+    assert register.call.operation == "artifacts.ensure" and register.call.module == "dataset"
     assert (register.call.params["type"], register.call.params["name"]) == (
         "lake_table",
         "sales.orders",
@@ -434,7 +435,7 @@ def test_a_dry_run_fed_a_reader_in_the_runtime_checks_the_table_and_writes_nothi
 
 def test_a_child_write_that_is_a_dry_run_plans_no_register_and_no_write_path(j):
     assert [g.call.operation for g in plan(j, "feeder.feed", table="sales.fed").deferred] == [
-        "artifacts.register"
+        "artifacts.ensure"
     ]
     got = plan(j, "feeder.feed", table="sales.fed", probe=True)  # not a dry run itself
     assert got.deferred == ()
@@ -455,7 +456,7 @@ def test_runtimes_explain_lists_a_new_table_s_deferred_register(j):
 
     new = explained(table="sales.fed")
     assert (new["runs_in"], new["children"]) == ("runtime", ["dataset.write"])
-    assert new["writes"] == ["artifacts.register"]
+    assert new["writes"] == ["artifacts.ensure"]
     assert "sales.fed" not in str(new)  # a param's value: never shown
     ok(write(j, "sales.orders", orders()))
     assert explained(table="sales.orders")["writes"] == []
@@ -734,3 +735,39 @@ def test_only_the_dataset_module_writes_inside_a_lake():
         assert (e.code, e.category) == ("LAKE_READ_ONLY", ErrorCategory.PERMISSION)
         assert "dataset" in e.hint, e.hint
         assert not (lake_folder(s) / "orders").exists()
+
+
+class Keep(Handler):
+    """Register a table, as an operation does whose job wrote it and was stopped."""
+
+    name = "keeper.keep"
+    module = "keeper"
+    params_cls = FeedParams
+    safety_tier = "S1"
+
+    def on_handle(self, request: Request) -> Outcome:
+        res = self.context.dispatch("dataset.register", table=request.params.table)
+        return Outcome(report=dict(res.report), artifacts=res.artifacts)
+
+
+def test_a_table_with_no_artifact_is_registered_for_the_operation_that_wrote_it(monkeypatch):
+    def busy(self, *args, **kwargs):
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "the catalog is busy", "Wait.")
+
+    keeper = ModuleSpec("keeper", FetchConfig, (Keep,))
+    with inline_session(modules=(toft_dataset.MODULE, keeper)) as s:
+        ok(s.dispatch("storage.create", scope="work/sales", kind="lake"))
+        with monkeypatch.context() as m:
+            m.setattr(owners.Register, "run", busy)
+            assert write(s, "sales.orders", orders(2)).status is Status.PARTIAL
+        assert lake_table_artifacts(s) == []
+        assert error(s.dispatch("dataset.register", table="sales.orders")).code == "CHILD_ONLY"
+        made = ok(s.dispatch("keeper.keep", table="sales.orders"))
+        assert lake_table_artifacts(s) == ["sales.orders"]
+        again = ok(s.dispatch("keeper.keep", table="sales.orders"))
+        assert again.report == made.report and again.artifacts == made.artifacts
+        lake_id = ok(s.dispatch("storage.show", scope="work/sales")).report["id"]
+        got = ok(s.dispatch("artifacts.get", id=made.report["artifact_id"])).report
+        assert got["tags"] == [f"lake-{lake_id}"]
+        none = s.dispatch("keeper.keep", table="sales.order")
+        assert error(none).code == "TABLE_NOT_FOUND"

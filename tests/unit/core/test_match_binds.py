@@ -6,14 +6,13 @@ from __future__ import annotations
 import pytest
 
 from toft.core.errors import HandlerError
-from toft.core.sql_text import bind_names
-from toft_query.binds import matched
+from toft.core.sql_text import bind_names, match_binds
 
 MARKER = "hunter2-Marker"
 
 
 def match(sql: str, given: dict, engine: str = "sqlite") -> dict:
-    return matched(bind_names(sql, engine), given, engine=engine, query="orders")
+    return match_binds(bind_names(sql, engine), given, platform=engine, of="the query `orders`")
 
 
 def refusal(sql: str, given: dict, engine: str = "sqlite") -> HandlerError:

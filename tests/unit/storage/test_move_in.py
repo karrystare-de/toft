@@ -7,6 +7,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -226,6 +227,94 @@ def test_an_original_that_cannot_go_makes_the_call_partial(d, work, drop, across
     assert (drop / "a.csv").exists()
     result = move(d, drop, path="all")
     assert result.status is Status.PARTIAL and "2 of its 2 files" in result.errors[0].message
+
+
+def save_at_once(path: Path, data: bytes, how: str) -> None:
+    """Save as many bytes within the tick of the disk's clock in which `path` was saved last: its
+    time stays the same."""
+    then = path.stat()
+    assert len(data) == then.st_size
+    if how == "replaced":
+        path.with_name("saving.tmp").write_bytes(data)
+        os.replace(path.with_name("saving.tmp"), path)
+    else:
+        path.write_bytes(data)
+    os.utime(path, ns=(then.st_atime_ns, then.st_mtime_ns))
+
+
+@pytest.mark.parametrize("how", ["in place", "replaced"])
+@pytest.mark.parametrize("source", ["a.csv", ""], ids=["file", "in-a-folder"])
+def test_an_original_saved_again_within_a_tick_of_the_clock_is_never_deleted(
+    d, work, drop, across, monkeypatch, source, how
+):
+    """Once its copy is checked, and before it goes."""
+    real = copying.verify
+
+    def then_save(*args):
+        real(*args)
+        save_at_once(drop / "a.csv", b"new" + b"a" * 7, how)
+
+    monkeypatch.setattr(copying, "verify", then_save)
+    result = move(d, drop / source)
+    assert result.status is Status.PARTIAL
+    (kept,) = result.errors
+    assert kept.code == "ORIGINAL_KEPT" and "changed after it was copied" in kept.message
+    assert (drop / "a.csv").read_bytes() == b"new" + b"a" * 7
+    assert (work / ("a.csv" if source else "drop/a.csv")).read_bytes() == b"a" * 10
+    assert not (drop / "raw/b.csv").exists() or source
+
+
+@pytest.mark.parametrize("change", ["saved", "deleted"])
+def test_an_original_that_changes_as_it_is_read_again_is_not_deleted(
+    d, work, drop, across, monkeypatch, change
+):
+    real, path = copying.sha256_of, drop / "a.csv"
+
+    def then_change(read):
+        digest = real(read)
+        if read.name == "a.csv" and (work / "a.csv").exists():  # the original, as its copy is in
+            path.unlink() if change == "deleted" else path.write_bytes(b"longer than before")
+        return digest
+
+    monkeypatch.setattr(copying, "sha256_of", then_change)
+    result = move(d, path)
+    if change == "deleted":
+        assert result.status is Status.SUCCESS and not path.exists()
+    else:
+        assert result.errors[0].code == "ORIGINAL_KEPT"
+        assert path.read_bytes() == b"longer than before"
+
+
+@pytest.mark.parametrize(("age_s", "again"), [(3600, 0), (300, 1), (0, 1), (-3600, 1)])
+def test_an_original_is_read_again_only_when_its_time_can_t_tell(
+    d, work, drop, across, monkeypatch, age_s, again
+):
+    """A server's clock may be some minutes behind this one: what was just saved there looks as
+    old. One at rest is read once."""
+    real, clock, read = copying.sha256_of, time.time_ns, []
+    if os.name != "nt":  # there, when a file changed last can't be set: so the clock is
+        monkeypatch.setattr(time, "time_ns", lambda: clock() + age_s * 1_000_000_000)
+    else:
+        then = clock() - age_s * 1_000_000_000
+        os.utime(drop / "a.csv", ns=(then, then))
+    monkeypatch.setattr(copying, "sha256_of", lambda path: read.append(path) or real(path))
+    ok(move(d, drop / "a.csv"))
+    assert len(read) == 1 + again and not (drop / "a.csv").exists()  # one is the copy's own test
+
+
+def test_an_original_whose_copy_was_not_put_in_place_stays(d, work, drop, across, monkeypatch):
+    """`skip` keeps a file that came to the target meanwhile."""
+    real = copying.verify
+
+    def then_come(*args):
+        real(*args)
+        (work / "a.csv").write_bytes(b"another")
+
+    monkeypatch.setattr(copying, "verify", then_come)
+    report = ok(move(d, drop / "a.csv", if_exists="skip"))
+    assert (report["files"], report["skipped"]) == (0, ["a.csv"])
+    assert (work / "a.csv").read_bytes() == b"another"
+    assert (drop / "a.csv").read_bytes() == b"a" * 10
 
 
 def test_a_source_that_cannot_be_read_is_named(d, work, drop, across, monkeypatch):

@@ -3,7 +3,8 @@
 `TicketRun` builds a worker-mode Dispatcher for the ticket's tenant (no catalogs, no files:
 `TenantContext.for_runtime`). The runtime handlers of the given modules are registered as
 themselves, and so are main-side ones marked `child_in_runtime` (ADR 0004), which run here
-only as planned children; every other main-side handler is replaced by a **stand-in** with
+only as planned children, and the ticket's own call when it is one of main's that turned out
+to be a job (`may_be_job`). Every other main-side handler is replaced by a **stand-in** with
 the same name and params, which never runs the real handler:
 - a call the ticket answered gets the stored report;
 - a write the ticket deferred is recorded as an `Effect` (its allocated params filled with
@@ -30,7 +31,6 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
-import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -52,11 +52,12 @@ from toft.core.redact import Scrubber
 from toft.core.tenant import TenantContext
 from toft.dispatch.dispatcher import Dispatcher, RunStart, failed_result, unexpected_error
 from toft.dispatch.fetch import SourceCursor
-from toft.dispatch.grants import Grants, not_granted, runs_here
+from toft.dispatch.grants import Grants, not_granted, runs_as_job, runs_here
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Returns
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import call_of
 from toft.dispatch.runlog import RunLog
+from toft.dispatch.scrubbing import Scrub, scrubbed_params, scrubbed_result
 from toft.dispatch.values import answered_path
 from toft.dispatch.wire import fields_from_json, to_json
 
@@ -151,56 +152,32 @@ def _texts(value: Any) -> list[str]:
     return []
 
 
-# what toft itself writes in a result or a run record, from the ticket or its own clock
-_RESULT_FIELDS = frozenset({"schema_version", "run_id", "operation", "status"})
-_RUN_FIELDS = ("params", "reason")  # a run record's texts the job made, with its result
-_MARK = re.compile(r"<[^<>]*>")  # what a scrubbed text holds in place of a secret
-
-
-def _scrubbed(envelope: RuntimeResult, scrub: Callable[[str], str]) -> RuntimeResult:
-    """`envelope` with every text the job made scrubbed (`scrub`), keys included: its
-    outcome, its child runs' params and results, its effects' params. A scrubbed effect no
-    longer matches its grant, so main refuses it rather than receive the secret."""
+def _scrubbed(
+    envelope: RuntimeResult,
+    scrub: Scrub,
+    names: Sequence[str],
+) -> RuntimeResult:
+    """`envelope` with every text the job made scrubbed (`scrub`), keys included: its outcome but
+    for the names in its report (`names`), its child runs' results, and what stands in their params
+    and its effects' (a param's own name is toft's, `scrubbed_params`).
+    What main planned of an effect it takes from its own grant (`Effect.grant`), so a name with a
+    secret's letters is not lost. What the job named itself, scrubbed of anything, no longer
+    matches that, so main refuses it rather than receive the secret."""
     data = envelope.to_dict()
-    data["outcome"] = _scrubbed_result(data["outcome"], scrub)
+    data["outcome"] = scrubbed_result(data["outcome"], scrub, names)
     data["child_runs"] = [_scrubbed_run(run, scrub) for run in data["child_runs"]]
     for effect in data["effects"]:
-        effect["params"] = _scrubbed_json(effect["params"], scrub)
+        effect["params"] = scrubbed_params(effect["params"], scrub)
     return RuntimeResult.from_dict(data)
 
 
-def _scrubbed_run(run: dict[str, Any], scrub: Callable[[str], str]) -> dict[str, Any]:
-    out = {k: _scrubbed_json(v, scrub) if k in _RUN_FIELDS else v for k, v in run.items()}
+def _scrubbed_run(run: dict[str, Any], scrub: Scrub) -> dict[str, Any]:
+    out = {**run, "params": scrubbed_params(run["params"], scrub)}
+    if "reason" in run:
+        out["reason"] = scrub(run["reason"])
     if run.get("result") is not None:
-        out["result"] = _scrubbed_result(run["result"], scrub)
+        out["result"] = scrubbed_result(run["result"], scrub)
     return out
-
-
-def _scrubbed_result(result: dict[str, Any], scrub: Callable[[str], str]) -> dict[str, Any]:
-    """An `ExecutionResult` as JSON, scrubbed but for what toft wrote. An issue's code stays
-    a code: what replaced a secret in it is `REDACTED`."""
-    out = {k: v if k in _RESULT_FIELDS else _scrubbed_json(v, scrub) for k, v in result.items()}
-    for key in ("warnings", "errors"):
-        for issue in out.get(key) or ():
-            if isinstance(issue, dict) and isinstance(issue.get("code"), str):
-                issue["code"] = _code(issue["code"])
-    return out
-
-
-def _code(scrubbed: str) -> str:
-    """An issue's code once scrubbed, still a code (main raises an error by it)."""
-    return _MARK.sub("REDACTED", scrubbed)
-
-
-def _scrubbed_json(value: Any, scrub: Callable[[str], str]) -> Any:
-    """`value`, JSON values, with every text scrubbed, the keys of a mapping included."""
-    if isinstance(value, str):
-        return scrub(value)
-    if isinstance(value, Mapping):
-        return {scrub(k): _scrubbed_json(v, scrub) for k, v in value.items()}
-    if isinstance(value, list | tuple):
-        return [_scrubbed_json(v, scrub) for v in value]
-    return value
 
 
 def _stamp(moment: datetime | None) -> str:
@@ -440,7 +417,9 @@ class TicketRun:
             child_runs=self._store.records(),
             effects=tuple(self._effects),
         )
-        return _scrubbed(envelope, Scrubber(self._secrets).scrub)
+        own = (h for spec in self._modules for h in spec.handlers if h.name == operation)
+        names = next((h.result_names for h in own), ())
+        return _scrubbed(envelope, Scrubber(self._secrets).scrub, names)
 
     # -- the runtime's Dispatcher ------------------------------------------------------
 
@@ -468,7 +447,10 @@ class TicketRun:
         }
 
     def _worker_spec(self, spec: ModuleSpec) -> ModuleSpec:
-        handlers = tuple(h if runs_here(h) else self._stand_in(h) for h in spec.handlers)
+        def real(h: type[Handler]) -> bool:
+            return runs_here(h) or (h.name == self.ticket.operation and runs_as_job(h))
+
+        handlers = tuple(h if real(h) else self._stand_in(h) for h in spec.handlers)
         # no executor and no run store inside a runtime: runtime operations run right here
         return dataclasses.replace(spec, handlers=handlers, executor=None, run_store=None)
 
@@ -511,10 +493,12 @@ class TicketRun:
                 "Write the data into the call's temp folder (context.tenant.temp) and pass "
                 "its path as `staged` (or `from_file`) instead of a value.",
             )
-        used = self._grants.use(call)
+        place, used = self._grants.take(call)
         params = {**call.params, **used.ids}  # allocated params carry main's ids
-        self._effects.append(Effect(Call(call.module, call.operation, params)))
-        return Outcome(report={"deferred": True, **used.ids})
+        asked = Call(call.module, call.operation, params)
+        again = {"again": True} if asked in [e.call for e in self._effects] else {}
+        self._effects.append(Effect(asked, grant=place))
+        return Outcome(report={"deferred": True, **again, **used.ids})
 
     def _run(self, dispatcher: Dispatcher, *, cursor: bool) -> ExecutionResult:
         t = self.ticket

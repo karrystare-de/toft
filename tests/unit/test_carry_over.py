@@ -61,7 +61,7 @@ def sessions(path: Path, status: str, *extra: str, job: str) -> SessionsCatalog:
         )
     catalog.execute(
         "INSERT INTO jobs VALUES (?, 'r', 'db.fetch_all', 'both', 'x', 'acme', NULL, 'default', "
-        "'', 's', 'f', '{}', 0, 1, 'x', NULL, 1, 'x', 'running', ?, NULL, 0)",
+        "'', 's', 'f', '{}', 0, 1, 'x', NULL, 1, 'x', 'done', ?, NULL, 0, 0)",
         (job, AT),
     )
     catalog.execute("INSERT INTO job_effects VALUES (?, 1, 'done')", (job,))
@@ -82,13 +82,15 @@ def test_today_s_sessions_and_jobs_stay_as_they_are(tmp_path):
         assert (
             ids(then, "jobs", "ticket_id") == ids(then, "job_effects", "ticket_id") == ["job-now"]
         )
+        # its end is still to be told, by whichever session comes next
+        assert [job.ticket_id for job in then.untold_jobs()] == ["job-now"]
 
 
 def test_a_job_of_the_backup_never_runs_on(tmp_path):
     """On another machine, say: there is no sessions catalog, and its pid means nothing."""
     with sessions(tmp_path / "then.sqlite", "open", job="job-then") as then:
         then.carry_over(None)
-        assert then.running_jobs() == [] and ids(then, "sessions", "token") == ["both"]
+        assert then.untold_jobs() == [] and ids(then, "sessions", "token") == ["both"]
 
 
 def runs(path: Path, *rows: tuple[str, str, int, str | None]) -> RunCatalog:

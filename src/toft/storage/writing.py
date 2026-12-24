@@ -27,7 +27,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import WINDOWS_NAME_RULE, name_problem
 from toft.core.params import Params
 from toft.core.paths import LONG_PATHS_HINT, path_too_long
-from toft.core.scoped_paths import ScopedPath
+from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import IF_EXISTS_FIELD, IfExists, Outcome, Request
 from toft.storage import temp
@@ -365,14 +365,14 @@ def write_bytes(path: ScopedPath, data: bytes | bytearray | memoryview, *, new: 
         fh.write(data)
 
 
-def chunks(path: ScopedPath) -> Iterator[bytes]:
+def chunks(path: ScopedPath | OutsidePath) -> Iterator[bytes]:
     """The file at `path`, a chunk at a time: a large file is never held whole."""
     with path.open("rb") as fh:
         while chunk := fh.read(CHUNK):
             yield chunk
 
 
-def sha256_of(path: ScopedPath) -> str:
+def sha256_of(path: ScopedPath | OutsidePath) -> str:
     digest = hashlib.sha256()
     for chunk in chunks(path):
         digest.update(chunk)

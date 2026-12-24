@@ -29,8 +29,9 @@ from toft.contracts import Issue
 from toft.core.errors import HandlerError, add_hint
 from toft.dispatch.http import Answer, Body, Call, HttpClient
 from toft.dispatch.jsonrows import JsonRows, Record, too_deep
+from toft.dispatch.paging import Paginate, Style
 from toft_httpapi import errors
-from toft_httpapi.configs import HttpApiConfig, HttpConfig, Paginate, Style
+from toft_httpapi.configs import HttpApiConfig, HttpConfig
 from toft_httpapi.templates import Filled
 
 DEFAULT_LIMIT = 100  # records a page for `offset` with a limit_param and no limit anywhere

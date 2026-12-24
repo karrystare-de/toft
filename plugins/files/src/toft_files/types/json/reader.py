@@ -81,7 +81,7 @@ def _read(
 
 
 def _lines(index: int, item: Input, plan: JsonRows) -> Iterator[Record]:
-    with opened(item, CODE) as file:
+    with opened(item, CODE, whole=True) as file:
         for number, raw in enumerate(file, 1):
             line = raw.removeprefix(codecs.BOM_UTF8) if number == 1 else raw
             if too_deep(line) is not None:
@@ -101,7 +101,7 @@ def _lines(index: int, item: Input, plan: JsonRows) -> Iterator[Record]:
 
 
 def _document(index: int, item: Input, plan: JsonRows) -> Iterator[Record]:
-    with opened(item, CODE) as file:
+    with opened(item, CODE, whole=True) as file:
         data = file.read()
     if (line := too_deep(data)) is not None:
         raise deep(item.label, line)

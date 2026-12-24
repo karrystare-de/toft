@@ -317,8 +317,8 @@ class _Sheet:
             self._closing = stack.pop_all()
         return self
 
-    def __exit__(self, *exc: object) -> None:
-        self._closing.close()
+    def __exit__(self, *exc: Any) -> None:
+        self._closing.__exit__(*exc)  # the file's own exit asks why it ends (`opened`)
 
     def _close_reading(self) -> None:
         """openpyxl's rows, their stream and the workbook, each closed though one before it

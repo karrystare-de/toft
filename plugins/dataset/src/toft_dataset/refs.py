@@ -18,6 +18,7 @@ from typing import Any, NamedTuple, Protocol
 from toft.core.classification import Classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import RESERVED_TEXT, TENANT_NAME_RULE, is_reserved
+from toft.core.personal import personal_part
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch.fetch import LAKE_TABLE, Ask
 
@@ -143,7 +144,17 @@ def lakes(ask: Ask) -> list[Mapping[str, Any]]:
 
 
 def find_lake(rows: Sequence[Mapping[str, Any]], alias: str) -> Mapping[str, Any]:
-    """The lake whose alias is `alias`, from `storage.list(kind="lake")`'s rows."""
+    """The lake whose alias is `alias`, from `storage.list(kind="lake")`'s rows. One named as
+    personal's is PERSONAL_NOT_COPIED, by the name alone: no lake's alias has the prefix."""
+    if (theirs := personal_part(alias)) is not None:
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "PERSONAL_NOT_COPIED",
+            f"a tenant's runs and jobs use only its own lakes, and `{alias}` is personal's",
+            "Take a copy of the table into a lake here, in a notebook with s = toft.init(): "
+            "s.dataset.write('LAKE.TABLE', value=s.personal.dataset.fetch_all("
+            f"table='{theirs}.TABLE')). In personal itself, name the lake `{theirs}`.",
+        )
     for row in rows:
         if row.get("alias") == alias:
             return row
