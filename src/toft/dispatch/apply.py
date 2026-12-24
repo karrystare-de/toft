@@ -7,7 +7,8 @@ second time, TICKET_MISMATCH in another call) and records the runtime's child ru
 call's run first, with the runtime's times kept within the call's. Then it applies each
 effect in order as a child dispatch from the effect's module, through the normal gates,
 only if the ticket deferred it and the grant is still free; allocated params take the
-grant's ids, whatever the envelope says.
+grant's ids, whatever the envelope says. A param that is what main planned, but scrubbed, is
+taken as it was planned (`Grants.as_planned`): a name may hold a secret's letters.
 
 The first effect that does not fully succeed (FAILED, or PARTIAL: applied in part) stops the
 effects after it, since they may depend on it: an EFFECTS_SKIPPED warning says how many. The
@@ -23,16 +24,18 @@ the job kept as they were (`toft.dispatch.downloads.Delivery.kept`).
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from toft.contracts import Effect, ExecutionResult, Issue, RuntimeResult, Status, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import texts_of
 from toft.dispatch.dispatcher import failed_result
 from toft.dispatch.files import download_report
 from toft.dispatch.grants import Grants
 from toft.dispatch.handler import HandlerContext, Outcome
 from toft.dispatch.planner import FOLDER_WRITE
+from toft.dispatch.scrubbing import lost_keys
 from toft.dispatch.wire import fields_from_json
 
 MOST_NAMED = 10  # how many of the files not written an error names
@@ -79,11 +82,12 @@ def apply_result(
     written: list[tuple[Mapping[str, Any], Mapping[str, Any]]] = []  # each file's write
     artifacts = list(ran.artifacts)
     grants = Grants.from_ticket(ticket)
+    effects = [_planned(context, grants, effect) for effect in result.effects]
     status = ran.status
-    for place, effect in enumerate(result.effects):
+    for place, effect in enumerate(effects):
         before = progress.applied.get(place) if progress else None
         if progress and progress.give_up and before is None:
-            res = failed_result(effect.call.operation, _given_up(result.effects[place:]))
+            res = failed_result(effect.call.operation, _given_up(effects[place:]))
         else:
             res = _apply(context, grants, effect, before)
             if progress and before is None:
@@ -98,7 +102,7 @@ def apply_result(
         if res.status is Status.SUCCESS:
             continue
         status = Status.FAILED if ran.status is Status.FAILED else Status.PARTIAL
-        skipped = len(result.effects) - place - 1
+        skipped = len(effects) - place - 1
         if skipped:
             warnings.append(
                 Issue(
@@ -111,7 +115,7 @@ def apply_result(
             )
         break
     report = dict(ran.report)
-    if result.effects:
+    if effects:
         report["effects"] = reports
     if written:
         report["files"] = [*report.get("files", ()), *download_report(written)]
@@ -124,6 +128,18 @@ def apply_result(
         classification=ran.classification,
         artifacts=tuple(artifacts),
     )
+
+
+def _planned(context: HandlerContext, grants: Grants, effect: Effect) -> Effect:
+    """`effect` with each param the runtime scrubbed as main planned it. Such a one holds a secret,
+    which main may not know of: run history then keeps none of that text here, either."""
+    call = grants.as_planned(effect)
+    for name, value in call.params.items():
+        sent = effect.call.params.get(name, value)
+        if value != sent:
+            for text in texts_of(value) | lost_keys(sent, value):
+                context.mark_secret(text)
+    return replace(effect, call=call)
 
 
 def _given_up(effects: Sequence[Effect]) -> HandlerError:

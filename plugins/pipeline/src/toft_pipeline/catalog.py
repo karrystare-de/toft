@@ -280,10 +280,11 @@ class PipelineCatalog(Catalog):
         self, run_id: str, steps: Sequence[Mapping[str, Any]], writes: Sequence[Mapping[str, Any]]
     ) -> bool:
         """What a run's steps have done so far, all of them: whether there is such a run, and it
-        has not ended."""
+        has not ended. One that has ended takes them too when it has none: who was first to tell
+        of a job's end may have known only that it was over."""
         found = self.execute(
-            "UPDATE runs SET steps = ?, writes = ? WHERE run_id = ? AND finished_at IS NULL"
-            " RETURNING run_id",
+            "UPDATE runs SET steps = ?, writes = ? WHERE run_id = ? AND (finished_at IS NULL"
+            " OR (steps = '[]' AND writes = '[]')) RETURNING run_id",
             (_json(steps), _json(writes), run_id),
         )
         return bool(found)

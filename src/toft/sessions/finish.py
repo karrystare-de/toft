@@ -62,7 +62,7 @@ class Finished:
     left: tuple[str, ...] = ()
     interrupted: int = 0
     warnings: tuple[Issue, ...] = ()
-    jobs: tuple[str, ...] = ()  # the runs of its jobs still running, taken over
+    jobs: tuple[str, ...] = ()  # the runs of its jobs, taken over: each runs, or is untold
 
     def report(self) -> Report:
         return {
@@ -106,9 +106,9 @@ def finish(context: HandlerContext, record: SessionRecord) -> Finished:
 def _while_held(
     context: HandlerContext, record: SessionRecord
 ) -> tuple[SessionRecord, int, tuple[Issue, ...], tuple[str, ...]]:
-    """The finish's steps under the session's lock: read its record again, take over its
-    jobs still running, end its other runs, then mark it finished; its record now, how many
-    runs ended, and the runs of the jobs taken over."""
+    """The finish's steps under the session's lock: read its record again, take over its jobs
+    (those that run, or whose end is still to be told), end its other runs, then mark it finished;
+    its record now, how many runs ended, and the runs of the jobs taken over."""
     with SessionsCatalog.for_tenant(context.tenant) as catalog:
         now = catalog.record(record.token)
         if now is None or now.status is not SessionStatus.OPEN:
@@ -117,7 +117,7 @@ def _while_held(
         if heir is not None and heir.status is SessionStatus.OPEN:
             running = catalog.hand_over(record.token, heir.token)
         else:  # a session no record names (a CLI command's) would hide them: they stay
-            running = catalog.running_jobs(record.token)
+            running = catalog.untold_jobs(record.token)
     jobs = tuple(j.run_id for j in running)
     interrupted, warnings = _end_runs(context, record.token, jobs)
     pause(record.token)

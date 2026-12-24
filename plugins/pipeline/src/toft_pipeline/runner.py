@@ -43,6 +43,7 @@ from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.ops import Call, Input, OpKind, StepFile, file_name
 from toft_pipeline.plan import Ready, Runnable
 from toft_pipeline.steps.joining import LOOKUP_MISSING
+from toft_pipeline.validation import source_binds
 
 if TYPE_CHECKING:
     from toft_pipeline.types.duckdb.engine import StepFiles
@@ -71,10 +72,10 @@ def run_pipeline(
     The outcome says how it went: its report has the pipeline's `name`, `dry_run`, `steps`
     (`report.StepLine`: each one's id, op, rows, columns with their types, `first_rows`,
     seconds, findings and error), `failed` (the id of the first step that failed), `variables`
-    (each one's name and kind), `writes` (`report.Write`: each one's step, table, version and
-    rows), `samples` (in a dry run the first rows of each step, by its id) and `verdicts` (all
-    that a check or a write's contract said, each with its `step` and `first_rows`). Only the
-    last two hold rows."""
+    (each one's name and kind, the binds of its sources too), `writes` (`report.Write`: each
+    one's step, table, version and rows), `samples` (in a dry run the first rows of each step, by
+    its id) and `verdicts` (all that a check or a write's contract said, each with its `step` and
+    `first_rows`). Only the last two hold rows."""
     config: PipelineConfig = context.config
     from toft_pipeline.types.duckdb import engine
 
@@ -150,8 +151,14 @@ class _Run:
                 "steps": [line.to_dict() for line in self.lines],
                 "failed": next((line.id for line in self.lines if line.error is not None), None),
                 "variables": [
-                    {"name": name, "kind": str(kind)}
-                    for name, kind in sorted(self.asked.kinds.items())
+                    *(
+                        {"name": name, "kind": str(kind)}
+                        for name, kind in sorted(self.asked.kinds.items())
+                    ),
+                    *(
+                        {"name": name, "kind": report.BIND}
+                        for name in sorted(source_binds(self.asked.document.steps))
+                    ),
                 ],
                 "writes": [write.to_dict() for write in self.writes],
                 "samples": self.samples,
@@ -188,7 +195,9 @@ class _Run:
         rows to go on with."""
         start = time.perf_counter()
         inputs = [self.outputs[i] for i in ready.step.inputs]
-        # the operation that writes is stopped by itself, and what it answers must not be lost
+        # the operation that writes is stopped by itself, and what it answers must not be lost. One
+        # that reads (a source's) commits nothing: Ctrl-C ends it where it is, and it closes what it
+        # has open
         work = self._ran if ready.op.kind is OpKind.WRITE else interruptible(self._ran)
         try:
             ran = work(ready, inputs)
@@ -252,6 +261,8 @@ class _Run:
         call = ready.call(self.asked)
         res = self._child(ready, call)
         error = report.child_error(res, None)
+        if error is None and call.params["max_rows"] is None and report.is_cut(res):
+            error = report.source_truncated()  # no part of a source is written as if it were all
         if error is not None:
             return _Ran(error=error)
         count = int(res.metrics["rows"])

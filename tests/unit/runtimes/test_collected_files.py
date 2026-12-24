@@ -299,7 +299,8 @@ def test_a_scope_whose_folder_was_deleted_meanwhile_is_refused_as_a_live_call_is
     assert left_in_temp() == NOTHING and jobs() == []
 
 
-def test_a_write_the_plan_never_granted_is_still_refused(s):
+@pytest.mark.parametrize("scope", ["sec", "<redacted>c"])
+def test_a_write_the_plan_never_granted_is_still_refused(s, scope):
     """What the worker keeps is held against the grant record: a result changed to write
     under another name than the plan's is NOT_GRANTED, though the file is staged."""
     run_id = left(s)
@@ -307,7 +308,7 @@ def test_a_write_the_plan_never_granted_is_still_refused(s):
     raw = kept.read_bytes()
     assert b'"raw"' in raw
     ok(s.dispatch("storage.create", scope="sec", classification="internal"))
-    kept.write_bytes(raw.replace(b'"scope":"raw"', b'"scope":"sec"'))
+    kept.write_bytes(raw.replace(b'"scope":"raw"', f'"scope":"{scope}"'.encode()))
     assert kept.read_bytes() != raw
     (collected,) = finish_left_jobs(s)
     assert (collected["status"], codes(shown(s, run_id))) == ("partial", ["NOT_GRANTED"])
@@ -792,10 +793,10 @@ def test_a_job_a_session_began_to_finish_is_not_cancelled(s, monkeypatch):
     assert files() == {"a.txt": "the job's", "second.txt": "the job's"}
 
 
-def test_a_job_cancelled_as_a_session_takes_it_is_not_finished(s, monkeypatch):
-    """Cancelled between the takeover and its first step: nothing of it is written, and what
-    it staged is gone."""
-    left(s)
+def test_a_job_cancelled_as_a_session_takes_it_is_told_as_that(s, monkeypatch):
+    """Cancelled between the takeover and its first step: nothing of it is written, what it
+    staged is gone, and its run says it was cancelled, though whoever did is gone too."""
+    run_id = left(s)
     take_over = temp.take_over
 
     def cancelled(*args: Any) -> bool:
@@ -806,15 +807,22 @@ def test_a_job_cancelled_as_a_session_takes_it_is_not_finished(s, monkeypatch):
         return taken
 
     monkeypatch.setattr(temp, "take_over", cancelled)
-    assert finish_left_jobs(s) == []
+    assert [j["status"] for j in finish_left_jobs(s)] == ["cancelled"]
+    assert shown(s, run_id)["status"] == "cancelled"
     assert files() == {} and left_in_temp() == NOTHING
+    assert finish_left_jobs(s) == []
 
 
 def test_a_job_left_before_an_upgrade_is_finished_after_it(s):
     """Its catalogs are an older toft's: they are migrated, and the job is finished."""
     run_id = left(s)
     for name, version, undo in (
-        ("sessions", 3, "ALTER TABLE jobs DROP COLUMN tries; DROP TABLE job_effects"),
+        (
+            "sessions",
+            3,
+            "DROP INDEX jobs_untold; ALTER TABLE jobs DROP COLUMN told; "
+            "ALTER TABLE jobs DROP COLUMN tries; DROP TABLE job_effects",
+        ),
         ("storage", 5, "ALTER TABLE scopes DROP COLUMN moving"),
     ):
         with contextlib.closing(sqlite3.connect(tenant().catalog_path(name))) as con:

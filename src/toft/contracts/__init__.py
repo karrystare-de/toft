@@ -15,6 +15,7 @@ from toft.contracts.ticket import (
     Call,
     DeferredGrant,
     PlannedOutside,
+    RefusedCall,
     Ticket,
 )
 from toft.core.errors import ErrorCategory
@@ -34,6 +35,7 @@ __all__ = [
     "ExecutionResult",
     "Issue",
     "PlannedOutside",
+    "RefusedCall",
     "RuntimeResult",
     "Status",
     "Ticket",

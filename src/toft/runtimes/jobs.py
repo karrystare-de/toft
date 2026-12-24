@@ -9,9 +9,15 @@ as a cursor does (the owner's call): its record keeps no deferred write, and onc
 its run is JOB_ENDED_WITH_MAIN, to be run again.
 
 When main lives, the executor takes the job's end once (`sessions.job_ended`) and applies its
-result as any call's. When main is gone (a kernel restarted, a process killed), the job runs to
-its end all the same, and a session finishes it (`collect`, the session runs
-`runtimes.collect`), once its worker and main are both gone, in this order:
+result as any call's. The Dispatcher then tells of the end: the operation the job's own ends with
+(`Handler.ends_with`), and run history. Only when both have it is the job done with
+(`sessions.job_told`), and its temp scope goes. A main that is killed on the way leaves the rest to
+the next session; one that lives and could not tell all of it (a catalog another program holds)
+lets go of the job, and its own next call does.
+
+When main is gone (a kernel restarted, a process killed), the job runs to its end all the same,
+and a session finishes it (`collect`, the session runs `runtimes.collect`), once its worker and
+main are both gone, in this order:
 
 1. it takes the job's temp scope over from the session that is gone
    (`storage.temp_take_over`), so the files the job staged there are its own to move into
@@ -24,13 +30,16 @@ its end all the same, and a session finishes it (`collect`, the session runs
    effect the record does not grant, or whose grant is used, is never applied), applies it
    through the normal gates, and finishes the job's run with the worker's log as its run log.
    What each effect gave is kept as it is applied (`sessions.job_effect_applied`);
-4. it takes the job's end, once, and discards the temp scope, as a live call does.
+4. all of its end told, it says so, once, and discards the temp scope, as a live call does.
 
-Until its end is taken the job counts as running, so every sweep keeps its temp scope. So a
-session that dies on the way, or is stopped with Ctrl-C, leaves the job to the next one, or to
-its own next call, which goes on from there: an effect that was applied is not applied again,
-and the one that was being applied is, for which storage knows a file it had moved already. A
-job whose next effect ended `MAX_TRIES` sessions is ended without it (EFFECTS_GIVEN_UP).
+Until then every sweep keeps the job's temp scope. So a session that dies on the way, or is
+stopped with Ctrl-C, leaves the job to the next one, or to its own next call, which goes on from
+there: an effect that was applied is not applied again, and the one that was being applied is, for
+which storage knows a file it had moved already. What was told is told again and stays as it was: a
+run's history and the operation it ends with take the first end they get. How it ended is what
+whoever took its end said: a job that was cancelled, or lost, is told of as that, whatever result
+it left. A job whose next effect ended `MAX_TRIES` sessions is ended without it
+(EFFECTS_GIVEN_UP), and one whose end could not be told as often is told of no more.
 
 **In an archived tenant a job that has ended waits.** Nothing there changes, so what the job made
 could not be put in place, and to end its run would lose it. A session that opened once the tenant
@@ -39,9 +48,10 @@ back finishes it. A session that was open already goes on as it began, with this
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -62,13 +72,15 @@ from toft.dispatch.jobs import (
 
 JOB_STARTED = "sessions.job_started"
 JOB_ENDED = "sessions.job_ended"
+JOB_TOLD = "sessions.job_told"
 TO_COLLECT = "sessions.jobs_to_collect"
 JOB_RUNNING = "runs.job_running"
 JOB_UNBEGUN = "runs.job_unbegun"
+JOB_CANCELLED = "runs.job_cancelled"
 JOB_FINISHING = "sessions.job_finishing"
 EFFECT_APPLIED = "sessions.job_effect_applied"
 TAKE_OVER = "storage.temp_take_over"
-MAX_TRIES = 5  # how many sessions may end on one effect of a job before it is given up
+MAX_TRIES = 5  # how often one effect of a job, or telling its end, may fail before it is given up
 
 _finishing: set[str] = set()  # the tickets of the jobs this process is finishing now
 _finishing_guard = threading.Lock()
@@ -121,15 +133,41 @@ def take_end(context: HandlerContext, ticket_id: str, status: str) -> bool:
     return bool(ended.report["claimed"])
 
 
+def all_told(context: HandlerContext, ticket_id: str, status: str | None = None) -> bool:
+    """All of the job's end was told (`status`: how it ended, when nobody took its end yet), so
+    its temp scope may go: whether that is written. Where it isn't, a later session tells it all
+    again, for which it needs the scope."""
+    return context.dispatch(JOB_TOLD, check=False, ticket_id=ticket_id, status=status).ok
+
+
+def let_go(context: HandlerContext, ticket_id: str) -> None:
+    """Leave what is still to be told of the job's end to this session's next call, or, where that
+    can't be written either, to the session after this one."""
+    context.dispatch(JOB_TOLD, check=False, ticket_id=ticket_id, whole=False)
+
+
+def keep_effect(context: HandlerContext, ticket_id: str) -> Callable[[int, ExecutionResult], None]:
+    """What keeps what each effect of the job gave, once it is applied (`Progress.keep`)."""
+
+    def keep(place: int, result: ExecutionResult) -> None:
+        text = json.dumps(result.to_dict(), default=str)
+        # not kept, it only matters if this session dies too: never why the job fails
+        context.dispatch(EFFECT_APPLIED, check=False, ticket_id=ticket_id, place=place, result=text)
+
+    return keep
+
+
 @dataclass(frozen=True)
 class Finished:
-    """What the collect says of a job it finished: its run and operation, how the run ended, and
-    the files it wrote, if any, as the call's own report lists them."""
+    """What the collect says of a job it finished: its run and operation, how the run ended,
+    the files it wrote, if any, as the call's own report lists them, and whether it is a call of
+    this session's own whose end could not all be told as it ended (`late`)."""
 
     run_id: str
     operation: str
     status: str
     files: list[dict[str, Any]] | None = None
+    late: bool | None = None
     warnings: tuple[Issue, ...] = ()  # said by the collect, and no part of its list
 
     def to_dict(self) -> dict[str, Any]:
@@ -175,64 +213,84 @@ def _finish(context: HandlerContext, job: JobReport) -> Finished | None:
     taken = _took_over(context, job)
     if taken is None:
         return None
-    progress = None
-    if taken:
-        begun = context.dispatch(JOB_FINISHING, ticket_id=job.ticket_id).report
-        if begun["claimed"]:
-            progress = _progress(context, job, begun)
-        else:  # it was cancelled meanwhile: what it staged is of no use
-            context.dispatch("storage.temp_discard", check=False, scope=job.temp_scope)
-            return None
+    begun = context.dispatch(JOB_FINISHING, ticket_id=job.ticket_id).report
+    if not begun["claimed"]:  # all of its end was told meanwhile: what it staged is of no use
+        _discard(context, job)
+        return None
+    how, last = begun["status"], begun["tries"] > MAX_TRIES
+    if how == "cancelled":
+        ended = context.dispatch(JOB_CANCELLED, check=False, job=job.to_dict())
+        told = ended.ok and ended.report["whole"]
+        return _told(context, job, Finished(job.run_id, job.operation, how), told or last, taken)
     problem = _ended_with_main(job) if job.ends_with_main else _lost(job)
-    try:
-        kept = read_result(job.temp_folder)
-    except HandlerError as exc:  # a file that is no result: the run fails with what it was
-        kept, problem = None, exc
+    kept = None
+    if how != "lost":  # whoever told of it as that told of no result it left since
+        try:
+            kept = read_result(job.temp_folder)
+        except HandlerError as exc:  # a file that is no result: the run fails with what it was
+            problem = exc
     if taken and kept is None and never_began(job.temp_folder):
-        return _end_unbegun(context, job)
+        return _end_unbegun(context, job, last)
     status = "done" if kept is not None else "lost"
-    # Its end first where no session goes on with it after this one: with no temp scope to
-    # have, only the end makes the job this session's; and one given up is never tried again.
-    end_first = progress is None or progress.give_up
-    if end_first and not take_end(context, job.ticket_id, status):
+    # With no temp scope to have, only its end makes a running job this session's; and one given
+    # up is never tried again.
+    if not taken and how == "running" and not take_end(context, job.ticket_id, status):
+        return None
+    if last and not all_told(context, job.ticket_id, status):
         return None
     with said_when_slow(job.operation):
-        finished = finish_job(context, job, kept, problem, progress)
-    if not end_first:
-        take_end(context, job.ticket_id, status)
-    if taken:
-        # one the OS will not delete yet is this session's closing sweep's
-        context.dispatch("storage.temp_discard", check=False, scope=job.temp_scope)
-    return Finished(
-        finished.run_id, finished.operation, finished.status.value, finished.report.get("files")
+        finished, whole = finish_job(context, job, kept, problem, _progress(context, job, begun))
+    files = finished.report.get("files")
+    ended_so = Finished(finished.run_id, finished.operation, finished.status.value, files)
+    return _told(context, job, ended_so, whole or last, taken, status)
+
+
+def _told(
+    context: HandlerContext,
+    job: JobReport,
+    finished: Finished,
+    whole: bool,
+    taken: bool,
+    status: str | None = None,
+) -> Finished:
+    """`finished`, once all of the job's end was told (`whole`) and that is written (`status`: how
+    it ended, when nobody took its end yet); its temp scope, `taken` over, goes then. JOB_END_UNTOLD
+    when a part could not be told: the next call or session tells it all again."""
+    if whole and all_told(context, job.ticket_id, status):
+        if taken:
+            _discard(context, job)
+        return dataclasses.replace(finished, late=job.let_go or None)
+    raise HandlerError(
+        ErrorCategory.RESOURCE,
+        "JOB_END_UNTOLD",
+        "how it ended could not all be written",
+        "The next call or session tries again. `toft doctor` looks at the tenant's catalogs.",
     )
 
 
-def _end_unbegun(context: HandlerContext, job: JobReport) -> Finished:
+def _discard(context: HandlerContext, job: JobReport) -> None:
+    """Give the job's temp scope back: one the OS will not delete yet is this session's closing
+    sweep's."""
+    context.dispatch("storage.temp_discard", check=False, scope=job.temp_scope)
+
+
+def _end_unbegun(context: HandlerContext, job: JobReport, last: bool) -> Finished:
     """End a job whose worker never had its ticket: its run is `interrupted`. The run first: a
     session that dies in between, or can't end it now, leaves the job to the next, which ends
-    no run twice."""
+    no run twice. With `last` it is tried no more."""
     ended = context.dispatch(JOB_UNBEGUN, run_id=job.run_id)
-    take_end(context, job.ticket_id, "lost")
-    context.dispatch("storage.temp_discard", check=False, scope=job.temp_scope)
-    return Finished(job.run_id, job.operation, "interrupted", warnings=ended.warnings)
+    finished = Finished(job.run_id, job.operation, "interrupted", warnings=ended.warnings)
+    return _told(context, job, finished, ended.report["whole"] or last, True, "lost")
 
 
 def _progress(context: HandlerContext, job: JobReport, begun: Mapping[str, Any]) -> Progress:
     """How far the sessions that began to finish `job` before got (`begun`: what
     `sessions.job_finishing` says), and how this one keeps what it applies."""
-
-    def keep(place: int, result: ExecutionResult) -> None:
-        text = json.dumps(result.to_dict(), default=str)
-        # not kept, it only matters if this session dies too: never why the job fails
-        context.dispatch(
-            EFFECT_APPLIED, check=False, ticket_id=job.ticket_id, place=place, result=text
-        )
-
     applied = {
         place: ExecutionResult.from_dict(json.loads(text), "an effect applied before")
         for place, text in begun["applied"]
     }
+    keep = keep_effect(context, job.ticket_id)
     return Progress(applied, keep, give_up=begun["tries"] > MAX_TRIES)
 
 
@@ -254,11 +312,10 @@ def _lost(job: JobReport) -> HandlerError:
     return HandlerError(
         ErrorCategory.EXTERNAL,
         "JOB_LOST",
-        f"the job {job.operation} ended without a result, after the session that started "
-        "it was gone",
-        "Its worker crashed or was ended before it could keep its result, so nothing it "
-        f"would have written was done. Its log: toft runs log {job.run_id}. Run the call "
-        "again.",
+        f"the job {job.operation} ended without a result, and the session that started it is gone",
+        "Its worker crashed or was ended before it could keep its result, so main wrote nothing "
+        "for it; a lake table it had written itself keeps those rows. Its log: toft runs log "
+        f"{job.run_id}. Run the call again.",
     )
 
 
@@ -270,8 +327,9 @@ def _ended_with_main(job: JobReport) -> HandlerError:
         "result was applied",
         "A job ends with its kernel when a deferred write it asks for holds a secret (toft "
         "keeps no secret for a later session), or when its kernel ran in a Windows job object "
-        "that let nothing break away. Nothing it would have written was done. Run the call "
-        f"again; what it was given: toft runs show {job.run_id}",
+        "that let nothing break away. Main wrote nothing for it; a lake table it had written "
+        "itself keeps those rows, so look at the run before you call it again: toft runs show "
+        f"{job.run_id}",
     )
 
 

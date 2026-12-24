@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, ClassVar
 
 import pyarrow as pa
@@ -260,6 +261,37 @@ def test_a_file_s_rows_can_be_kept_for_the_job_that_asked_for_them(box):
     assert res.status is Status.SUCCESS and res.warnings == (), res.errors
     assert res.report["ids"] == [0, 1] and res.report["value"] is False
     assert res.report["level"] == "confidential" and FakeRead.closed == 1
+
+
+class KeepTwo(Handler):
+    """Keep the rows of a remote file twice, in two Parquet files of this job's temp scope."""
+
+    name = "keep.two"
+    module = "keep"
+    safety_tier = "S0"
+    runs_in = "runtime"
+    asks = tuple({**Keep.asks, "to_parquet": f"{n}.parquet"} for n in ("one", "two"))
+
+    @classmethod
+    def plan(cls, params: Params, planner: Planner) -> None:
+        for one in cls.asks:
+            planner.child("remote.fetch_all", **one)
+
+    def on_handle(self, request: Request) -> Outcome:
+        done = [self.context.dispatch("remote.fetch_all", **one) for one in self.asks]
+        with own_temp(self.context, request) as temp:
+            made = sorted(p.name for p in Path(temp.folder.os_path_to_read()).iterdir())
+        return Outcome(report={"rows": [res.metrics["rows"] for res in done], "files": made})
+
+
+def test_two_downloads_of_one_job_do_not_take_each_other_s_place(box):
+    keep = ModuleSpec("keep", ModuleConfig, (KeepTwo,))
+    with inline_session(modules=(FILES, box.module, keep)) as s:
+        res = s.dispatch("keep.two")
+    assert res.status is Status.SUCCESS, res.errors
+    assert res.report["rows"] == [2, 2]
+    kept = {"one.long.csv", "one.parquet", "two.long.csv", "two.parquet"}
+    assert kept <= set(res.report["files"])
 
 
 @pytest.mark.parametrize("verb", ["fetch_one", "fetch_all"])

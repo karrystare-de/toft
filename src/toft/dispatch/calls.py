@@ -38,6 +38,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.dispatch.executor import RuntimeCall
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request
 from toft.dispatch.planner import Plan, ticket_params
+from toft.dispatch.progress import read_progress
 from toft.dispatch.values import read_value, temp_scope, value_file, write_value_in
 from toft.dispatch.wire import fields_to_json
 
@@ -123,8 +124,11 @@ def own_temp(
 
 def plan_call(context: HandlerContext, call: RuntimeCall, temp: Temp) -> Plan:
     """The call's plan, made as the plugin (its questions and grants carry the plugin's
-    name), with the temp folder the runtime works in."""
+    name), with the temp folder the runtime works in. A call that main planned before it knew
+    it is a job is planned with what that plan heard."""
     request = call.request
+    if call.planner is not None:
+        return call.planner.for_job(str(temp.path)).plan(call.handler, request.params)
     planner = context.dispatcher.planner_for(
         context,
         call.handler.module,
@@ -208,6 +212,14 @@ def _configs(context: HandlerContext, call: RuntimeCall, plan: Plan) -> dict[str
     return {m: fields_to_json(c, "a config") for m, c in call.configs.items() if m in running}
 
 
+def keep_progress(call: RuntimeCall, temp: Temp) -> None:
+    """Before the temp scope of a job goes: what it last wrote of its progress, for the operation
+    the call ends with. It is all that says what was done by a job that left no result (its worker
+    crashed, it was stopped), or whose result is lost: Ctrl-C came after it, as main cleaned up."""
+    if call.ending is not None and call.tells_its_end:
+        call.ending.progress = read_progress(str(temp.path))
+
+
 def with_issue(outcome: Outcome, problem: Issue | None) -> Outcome:
     """`outcome` with `problem` added to its warnings, if there is one."""
     if problem is None:
@@ -276,6 +288,8 @@ class TempScopes:
         """One holder is done; the last one discards the scope. Once closed, the session's
         sweep does that instead (main's Dispatcher is closed)."""
         with self._lock:
+            if temp.scope not in self._holds:  # it was left (`leave`)
+                return None
             left = self._holds[temp.scope] - 1
             if left > 0:
                 self._holds[temp.scope] = left
@@ -284,6 +298,11 @@ class TempScopes:
             if self._closed:
                 return None
         return discard_temp(self.context, temp)
+
+    def leave(self, temp: Temp) -> None:
+        """Leave the scope where it is, whoever holds it: another call gives it back."""
+        with self._lock:
+            self._holds.pop(temp.scope, None)
 
     def drain(self) -> None:
         """At a safe point (main's, between top-level calls, or the executor's next step): let

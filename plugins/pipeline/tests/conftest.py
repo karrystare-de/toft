@@ -2,32 +2,36 @@
 pipeline's own steps open one, and OPS put back after every test, so an op a test registers is
 never there for the next. For saved pipelines, a session in tenant t (`s`) and one in personal
 beside it (`personal`), both with the ops of `fakes.py`. For the runner, `lakes`, a
-real session that can start no runtime. And what the tests share to check a result."""
+real session that can start no runtime, and `jobs`, the same lakes in one whose runtime calls run
+here, through the whole ticket path, with what its sources read: `local`, `api` and `raw`. And what
+the tests share to check a result."""
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+import sqlite3
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from toft import modules
-from toft.contracts import ExecutionResult, Issue, Status
+from toft.contracts import ExecutionResult, Issue, Status, Ticket
 from toft.core import sql
 from toft.core.config import ModuleConfig
 from toft.dispatch import Dispatcher, NullRunStore
+from toft.dispatch._inline import InlineExecutor
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
 from toft.tenants import MODULE as TENANTS
-from toft.testing import MemorySecrets, inline_session
+from toft.testing import FakeServer, MemorySecrets, add_profile, inline_session
 from toft.vault.configs import VaultConfig
 from toft_pipeline.ops import register
 
 from .fakes import FAKES, kept_ops
 from .operations import document
-from .running import PROBE, RUNNABLE, forget_probes, orders
+from .running import DISTANT, PROBE, RUNNABLE, forget_probes, orders
 
 
 @pytest.fixture(autouse=True)
@@ -92,10 +96,86 @@ def lakes(monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
         tenants.register(TENANTS)
         ok(tenants.dispatch("tenant.create", name="t"))
     with real_session() as session:
-        for scope, level in (("work/sales", "internal"), ("work/hr", "confidential")):
-            ok(session.dispatch("storage.create", scope=scope, kind="lake", classification=level))
-        ok(session.dispatch("dataset.write", orders(6), table="sales.orders"))
-        yield session
+        yield _with_lakes(session)
+
+
+@pytest.fixture
+def jobs(monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
+    """`lakes`, with the module `distant` too, in a session that runs a runtime's calls inline."""
+    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, PROBE, DISTANT))
+    for op in RUNNABLE:
+        register(op)
+    forget_probes()
+    with inline_session() as session:
+        yield _with_lakes(session)
+
+
+@pytest.fixture
+def app_db(tmp_path: Path) -> Path:
+    """An SQLite file outside TOFT_HOME: 5 orders, 3 of them in EU."""
+    path = tmp_path / "app.db"
+    with sqlite3.connect(path) as con:
+        con.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, region TEXT, amount REAL)")
+        rows = [(1, "EU", 10.5), (2, "US", 7.0), (3, "EU", 3.25), (4, "EU", 8.0), (5, "US", 1.0)]
+        con.executemany("INSERT INTO orders VALUES (?, ?, ?)", rows)
+    con.close()
+    return path
+
+
+@pytest.fixture
+def local(jobs, app_db) -> str:
+    """Profile `local`: SQLite on `app_db`."""
+    add_profile(jobs, "local", "sqlite", settings={"path": str(app_db)})
+    return "local"
+
+
+@pytest.fixture
+def api(jobs, monkeypatch) -> FakeServer:
+    """What profile `crm` reaches: https://api.test/base."""
+    fake = FakeServer()
+    monkeypatch.setattr("toft_httpapi.engines.open_transport", lambda: fake)
+    add_profile(
+        jobs,
+        "crm",
+        "http",
+        secret="tok",
+        settings={"base_url": "https://api.test/base", "login": "bearer"},
+    )
+    return fake
+
+
+@pytest.fixture
+def raw(jobs, tmp_path) -> Callable[[str, str], None]:
+    """`raw(path, text)` puts a file in the scope `raw`."""
+    ok(jobs.dispatch("storage.create", scope="raw", classification="internal"))
+    folder = Path(ok(jobs.dispatch("storage.path", scope="raw"))["path"])
+
+    def put(path: str, text: str) -> None:
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        (folder / path).write_text(text, encoding="utf-8", newline="\n")
+
+    return put
+
+
+@pytest.fixture
+def tickets(monkeypatch: pytest.MonkeyPatch) -> list[Ticket]:
+    """Each ticket a session's executor hands to a runtime, as it does."""
+    seen: list[Ticket] = []
+    run = InlineExecutor.ticket_run
+
+    def ticket_run(self: InlineExecutor, ticket: Ticket, value: Any) -> Any:
+        seen.append(ticket)
+        return run(self, ticket, value)
+
+    monkeypatch.setattr(InlineExecutor, "ticket_run", ticket_run)
+    return seen
+
+
+def _with_lakes(session: Session) -> Session:
+    for scope, level in (("work/sales", "internal"), ("work/hr", "confidential")):
+        ok(session.dispatch("storage.create", scope=scope, kind="lake", classification=level))
+    ok(session.dispatch("dataset.write", orders(6), table="sales.orders"))
+    return session
 
 
 def real_session(**more: ModuleConfig) -> Session:

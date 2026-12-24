@@ -10,6 +10,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `handler.py` | `Handler` and its lifecycle, `Request`, `Outcome`, `HandlerContext` (child dispatch). |
 | `module.py` | `ModuleSpec`: what every module and plugin exports as `MODULE`. |
 | `dispatcher.py` | The `Dispatcher`, `RunStore`, `RunStart` and `NullRunStore`. |
+| `scrubbing.py` | What of a result goes through the scrubber of its call's secrets, and the names that never do. |
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps; `no_executor`, the refusal where no module provides one. |
 | `handoff.py` | `HandOff`: what a `fetch_many` that runs in main gives instead of a cursor, for the Dispatcher to open one with a call of its own ("Cursors" below). |
@@ -23,6 +24,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `profiles.py` | What a plugin that connects with a profile does with `vault.resolve`'s answer, in the same words everywhere: `Profile`, the module's own reading of it (`planned_profile` in the plan, `job_profile` in the job), its level (`level_of`, `level_from`) and its settings' refusals (`settings_invalid`, `known_settings`, `text_setting`, `port_setting`, `no_secret`), which name the setting and never its value. |
 | `http/` | An HTTP client for a job that carries a profile's secret, for every plugin that speaks HTTP (httpapi, mail; the plugins' README, "HTTP", has an example): `job_client` makes a job's `HttpClient` (one place only: no redirect or link leads off the profile's own host; tried again when that is safe; each answer read to a limit), `Access` and `TokenAccess` (the header it logs in with, a token asked for first), `parse_site` (a URL setting), and `HttpErrors`, whose words each module gives. Import it as `toft.dispatch.http`: `toft.dispatch` does not load it. Only `stdlib.HttpTransport` sends a request, and a job imports it when it connects; a test gives `toft.testing.FakeServer` instead. |
 | `readers.py` | What readers of every format share: `MAX_DEPTH` (how deep data may nest), `INT64` (the whole numbers a column holds) and `near_name` (a close name for a hint). |
+| `paging.py` | How an API gives its next page: `Paginate`, httpapi's option block, which a pipeline validates as it is saved. |
 | `jsonrows.py` | JSON records as Arrow rows, for a file (files) and an answer (httpapi) alike: `JsonRows` (flattening, types, exact numbers), `too_deep`, and `Limits` for how wide records may be. |
 | `jsonvalues.py` | JSON values as Arrow arrays, each unchanged or refused (`Unfit`): pyarrow alone reads 10.75 into a column of whole numbers as 10. |
 | `planner.py` | The `Planner` and its `Plan`: what main works out before a runtime call runs, and the `Ticket` it builds. |
@@ -52,6 +54,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `safety_tier` | `S0` reads only; `S1` changes something; `S2` changes something for good. |
 | `runs_in` | `"main"` (the default) or `"runtime"`, for anything that touches a driver or a remote system. A runtime operation may also have a `plan()` hook (see "Planning a runtime call"). |
 | `planned_in_main` | `True`, for an operation in main whose params say which calls it makes (a pipeline's run): main plans the call first, and its handler then makes the calls its plan named and no other. See "A call main plans for itself". Default `False`. |
+| `may_be_job` | With `planned_in_main`: `True` when a call of it may need a runtime, which its plan says (`planner.as_job()`). Such a call is a job; any other runs in main. Default `False`. |
 | `ends_with` | With `planned_in_main`: an operation of its own module that main runs as each call whose plan said `planner.at_end(...)` begins, and once as it ends, whatever ended it. Default `None`. |
 | `child_in_runtime` | `True`: a main operation a runtime runs too, as a job's planned child (`planner.child`), never a stand-in there: dataset's lake reads and writes (ADR 0004). Default `False`. |
 | `hidden` | `True`: left out of the CLI, completion and the facades. Default `False`. |
@@ -62,6 +65,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `recorded` | `False`: run history does not keep it (the session's bookkeeping, reads of run history); a recorded child of it hangs under the nearest recorded run, but one that only reads (`reads_only`) records none of the reads it makes. Default `True`. |
 | `tables` | The report's lists of records, each with its columns' Python types (`str`, `int`, `float`, `bool`): `{"nodes": {"id": str, ...}}`. A facade gives each as `Rows` whose `to_arrow()` has those typed columns even with no row (see `toft.api`). Default: none. |
 | `history_keys` | The report keys run history keeps, each when its value is a number, a yes/no or text of at most 200 characters (`HISTORY_TEXT_MAX`); `toft runs list --where KEY=VALUE` matches them. Default `()`: none (`vault.secret` names none, so its secret is never stored). |
+| `result_names` | The places in the result that hold a name, never a text of a source, a driver or a value the call was given: each the keys down to it, `*` for each item (`("report.steps.*.id", "report.writes.*.table", "metrics")`). What stands there is not redacted for a secret whose letters it holds, as toft reads it again; of a mapping there, that goes for its keys. Default `()`: none. |
 | `needs_tenant` | `False` only for the tenant commands, which run without a tenant (and refuse a tenant's Dispatcher). Default `True`. |
 | `value_required` | The hint for a call with no value, for an operation whose data comes only as the call's value (`dataset.write`'s rows). A top-level call with none is `VALUE_REQUIRED` once its params parse, before it plans or runs, with no run recorded; the CLI, which never has a value, refuses it before any prompt. A child call reaches the handler. Its facade method takes `value`. Default `None`. |
 
@@ -216,7 +220,7 @@ says how to fix it:
 | `INVALID_RUNS_IN` | A handler's `runs_in` is not `main` or `runtime`. |
 | `INVALID_READS_ONLY` | A handler says `reads_only`, and is not S0 in main. |
 | `INVALID_CHANGES_TENANT` | A handler of another module than the tenants module says `changes_tenant = False`, so that an archived tenant would run it. |
-| `INVALID_PLANNED_IN_MAIN` | A handler says `planned_in_main`, and runs in a runtime or opens a cursor. |
+| `INVALID_PLANNED_IN_MAIN` | A handler says `planned_in_main`, and runs in a runtime or opens a cursor; or it says `may_be_job` and is not `planned_in_main`. |
 | `INVALID_ENDS_WITH` | A handler has `ends_with` and is not `planned_in_main`, or names an operation of another module, one its module doesn't have, or one that can't be told: it must run in main, be no planned call itself and take the params `run` and `status`. |
 | `INVALID_SAFETY_TIER` | A handler's `safety_tier` is not `S0`, `S1` or `S2`. |
 | `HANDLER_MODULE_MISMATCH` | A handler's `module` is not its spec's `name`. |
@@ -386,6 +390,10 @@ call's redaction set: the call's log, its runs' errors and the text in their par
 redacted of it, as of a secret param. The vault marks each secret it resolves, so a caller
 that prints or raises it leaves no trace of it.
 
+`context.mark_open(*values)` says the opposite of values it gives its children as binds: the owner
+wrote them down where toft keeps them (a constant of a saved pipeline), so nothing is redacted for
+them. A value the call was given itself, or that was marked secret, stays one.
+
 `context.dispatch_for(module, operation, value=None, check=True, **params)` dispatches a
 child as another module: `request.caller` is `module`. It is for the module that provides
 the executor, which acts for a plugin when it applies the writes a job asked for. Any other
@@ -465,9 +473,11 @@ hook may use:
 | `planner.profile(name)` | Resolves the profile (`vault.resolve`) and fetches its secret (`vault.secret`) now, keeping both answers for the job, and adds the feature of the plugin whose `connector_configs` holds the profile's platform: `db[oracle]` for an `oracle` profile. Returns the resolved profile, never the secret. A profile planned twice is fetched once. |
 | `planner.ask(operation, **params)` | Runs a main-side read now and keeps its report for the job, which gets it without asking main again. Only S0 operations: a write is planned with `defer`. Returns the report as the job sees it, in JSON values (a path as text, a set as a sorted list). |
 | `planner.path(scope, relative="", *, write=False)` | `ask("storage.path", ...)`, giving the `ScopedPath` main's answer holds. The answer carries that path as data (`AnsweredPath`: where storage placed the scope and the folder's real path then), so in the job the same `storage.path` call gets, as its value, the same `ScopedPath` (`values.answered_path`). A runtime reaches a granted folder as main does, never by building a path, and a link that replaced the folder since the plan is PATH_OUTSIDE_SCOPE at the use, as in main. |
-| `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime (or a main one marked `child_in_runtime`). It is planned too: its features, profiles, questions and writes join the plan. Returns the level of its rows when it is a fetch that knows it before it runs (`planned_classification`), else `None`. |
+| `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime (or a main one marked `child_in_runtime`). It is planned too: its features, profiles, questions and writes join the plan. What refuses its plan refuses the call's; a hook that catches that and goes on has granted the child all the same, and the job that calls it hears the refusal (`Ticket.refused`). Returns the level of its rows when it is a fetch that knows it before it runs (`planned_classification`), else `None`. |
 | `planner.defer(operation, allocate=(), path_under=None, **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. A session that dies as it runs one leaves it to the next, which runs it again with the same params and ids: defer only an operation that stands that (`storage.write_file` and `storage.write_files` know a file they moved). `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only: a relative folder such as `orders/2026` (`""` is the scope itself) whose names Windows takes as they are. |
 | `planner.at_end(**params)` | For a call `planned_in_main`: the operation it `ends_with` is run with these params, now (`running`) and once as the call ends. Nothing in a dry run, or in a child's plan. |
+| `planner.as_job()` | For an operation that `may_be_job`: this call needs a runtime. `True`: name nothing more and return, for the hook runs again to plan the job. `False`: go on. See "A call main plans for itself". |
+| `planner.reading()` | The planner for a child that a dry run runs all the same, as it only reads: `planner.reading().child(...)` plans its profile with its secret and its driver in a dry run too. |
 | `planner.use_runtime(name, made_for=None)` | The call must run in this runtime (a pipeline's own). |
 | `planner.resolve_source(params)` | Checks a `FileSource` and asks storage for its file now (`storage.path`), so a scope's rules refuse it before any runtime starts. See "Files: sources and targets". |
 | `planner.stage(path)` | Copies an outside file into the call's temp scope now. |
@@ -626,7 +636,9 @@ the executor's module that gives back its own context to plan with.
 value is a `ScopedPath`, that path as data), the children
 (`Call`), the deferred writes (`DeferredGrant`, with `path_under` and the allocated `ids`),
 the outside paths it bound (`PlannedOutside`: `planner.child` binds a child's as the
-Dispatcher binds a call's, so another tenant's file is refused while planning), the runtime, the tenant and its environment, the run id, the call's temp scope and
+Dispatcher binds a call's, so another tenant's file is refused while planning), the children
+whose own plan was refused (`RefusedCall`), the runtime, the tenant and its environment, the run
+id, the call's temp scope and
 `planned_at`: main's local time, with its UTC offset, when planning started. The runtime
 fills `{date}` and `{time}` with it, so a folder planned before midnight is the one written
 after it.
@@ -662,11 +674,12 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `ASK_SECRET` | `ask` was given `vault.secret`. Only `profile` fetches a secret, and never in explain. |
 | `NOT_A_MAIN_OPERATION` | `ask` or `defer` was given a runtime operation: use `child`. |
 | `NOT_A_RUNTIME_OPERATION` | `child` was given an operation that runs in main and is not marked `child_in_runtime`: use `ask` or `defer`. A call `planned_in_main` may name any. |
+| `NOT_A_JOB` | `as_job` was asked by the plan of an operation that doesn't say `may_be_job`. |
 | `NOT_JSON` | An `ask` answer holds a value JSON cannot carry (bytes, a date, a decimal, a NaN), or is nested too deeply. The message names its type, never the value, in the contracts' words: `the report of storage.raw: holds a bytes, which JSON cannot carry`. |
 | `PROFILE_PLATFORM_UNOWNED` | No registered plugin's `connector_configs` holds the profile's platform. Raised before the secret is fetched. |
 | `PLATFORM_REMOVED` | The profile is on `local`, a platform toft's predecessor had, and no plugin provides it: local files come in with `toft storage copy-in`. |
 | `PLAN_CYCLE` | A `child` loops back to an operation being planned. The hint shows the loop. The same child planned by two siblings is fine. |
-| `PERSONAL_NOT_COPIED` | A tenant's plan asked for a path in one of personal's scopes (`personal:NAME`). A job uses only its tenant's own files: copy what it needs there. |
+| `PERSONAL_NOT_COPIED` | A tenant's plan asked for a path in one of personal's scopes (`personal:NAME`). A job uses only its tenant's own files: the hint has the Python that takes a copy. The vault, dataset, queries, lookups and pipelines say the same of a name of personal's, by its form alone. |
 | `PLAN_WRITE_IN_DRY_RUN` | `ask` was given `write=True` in a dry run or explain. |
 | `INVALID_ALLOCATE` | `allocate` names a param the deferred operation does not have (with a close name and its params), or one the call also gives. |
 | `PATH_UNDER_NOT_SUPPORTED` | `path_under` was given for an operation other than `storage.write_file`. |
@@ -704,7 +717,7 @@ can do, and what changes between the plan and the run can't make it do anything 
   that the call began and how it ended. As the plan says `planner.at_end(**params)`, before it
   asks anything more, main runs it with the status `running`; and it runs it exactly once as the
   call ends: done, failed, refused by the rest of its plan, or stopped by Ctrl-C, which waits for
-  it. It gets those params, `run` (the run's id) and `status` (`cancelled` for a call that was
+  it and for each call it makes, so keep it short. It gets those params, `run` (the run's id) and `status` (`cancelled` for a call that was
   stopped), and at the end as its value the call's result as JSON with its secrets taken out
   (None for `cancelled`). When it fails, the call goes on, or keeps its result, with a
   `START_NOT_RECORDED` or `END_NOT_RECORDED` warning. So say `at_end` first: a call refused,
@@ -713,6 +726,40 @@ can do, and what changes between the plan and the run can't make it do anything 
   (`runs.session_finished`, or `runs.job_unbegun` for a job that never began, so the runs module
   is its caller then), with the run and `interrupted` alone. Of a run it was never told of, the
   operation says so in a warning, which the finish passes on. A dry run is not told of.
+- **`may_be_job`** is for an operation that only sometimes needs a runtime: a pipeline whose
+  document reads a source. Its plan hook asks `planner.as_job()` as soon as it knows, right after
+  `at_end` and before it names a child:
+
+  ```python
+  @classmethod
+  def plan(cls, params, planner):
+      steps = read(params, planner.ask)
+      planner.at_end(name=params.name)
+      if steps.need_a_runtime and planner.as_job():
+          return  # it is a job: this hook runs again, to plan it as one
+      ...
+  ```
+
+  When the answer is `True`, main hands the same call to the executor. The hook then runs once
+  more and plans it as any job: it hears what it heard the first time, `as_job()` is `False`, and
+  the plan has secrets, stand-ins, deferred writes and the rules of "Planning a runtime call". It
+  stays one call with one run, which run history shows in its runtime. A job of it outlives its
+  kernel, and `toft runs cancel` ends it.
+- **How far such a job got** it says itself: `toft.dispatch.progress.write_progress(request, {...})`
+  keeps the whole of it in the job's temp scope (`progress.json`, with a `schema_version`), as often
+  as it likes, also while others read it. One that can't be read, as another toft wrote it or it has
+  another shape, counts as none, and the job's end is told all the same. `toft runs show` has it as
+  `progress` while the job runs. When there is no result to tell, as its worker crashed, it was
+  stopped, or Ctrl-C came while main cleaned up after it, the operation it `ends_with` gets the
+  progress as its value's `report`. Beside a result, the report's own keys count. Whoever ends
+  the job tells of it: main, the session that finds it done, or `toft runs cancel`. So that
+  operation may be told of one end twice. It keeps the first, but for how far the job got: who
+  is first may know only that it is over, as the job's folder was gone. When it could not write
+  all of the end, it says `tell_again` in its report (true): the job is kept then, and the next
+  call or session tells it again. Ctrl-C tells such a job to stop
+  and waits 5 s for it before it ends the worker; a second Ctrl-C ends it at once. Put names,
+  counts and codes in the progress. A value of the call, or the message of an error, may be
+  secret, and nothing takes it out.
 
 ## Inside a runtime: grants, stand-ins and effects
 
@@ -727,7 +774,8 @@ Dispatcher in worker mode (`Dispatcher(..., grants=Grants.from_ticket(ticket))`)
   a runtime operation planned with `child` runs here, and so does a main one marked
   `child_in_runtime` (only as a planned child); a main-side read planned with `ask`
   gets the stored report; a main-side write planned with `defer` is recorded as an effect
-  and returns `{"deferred": true}` at once, with the ids main allocated. Calls match exactly
+  and returns `{"deferred": true}` at once, with the ids main allocated (and `"again": true` when
+  the job asked for the very same write before, which its plan had twice). Calls match exactly
   on `call_of(caller, operation, params)`, so a param left out matches its default, and a
   grant belongs to the module whose plan declared it: a child in another module cannot use
   it. A folder grant (`path_under=`) takes `storage.write_file` of a file strictly inside
@@ -761,11 +809,20 @@ carries the effects and child runs.
 its texts (`mark_secret`), as the vault does in main. Before `TicketRun` returns the
 envelope it scrubs every text the job made in it of the secrets the call met
 (`Dispatcher.ticket_secrets`: its secret params, the secret answers it read, what its
-handlers marked): the outcome's report, keys included, its metrics' names, every warning's
-and error's code, message and hint, the child runs' params and results, and the effects'
-params. A code stays a code (`SAID_REDACTED`), and a scrubbed effect no longer matches its
-grant, so main refuses it rather than receive the secret. No part of the envelope holds the
-secret. Main scrubs what it records again with the call's own secrets.
+handlers marked): the outcome's report, keys included, every warning's and error's code,
+message and hint, the child runs' results, and what stands in their params and the effects'. A
+code stays a code (`SAID_REDACTED`). Main scrubs what it records again with the call's own secrets.
+
+**A name is no secret** (`scrubbing.py`). A scrubber goes by the letters alone, and a value may be
+any word: a run given `sales` lost its table `sales.a`, and main refused the write. So three
+things stay as they are: a result's own fields, what stands at the operation's `result_names`, and
+the names of an operation's own params, of an effect and of a child run (`scrubbed_params`; main
+goes by its own list of them, not by the runtime's). What stands in a write main planned is
+scrubbed like the rest, and the write says which grant it is under (`Effect.grant`): main knows a
+param it planned again though it is scrubbed (`is_scrubbed`), a mapping's keys too, and takes it
+from its own ticket. Any other param counts as it was sent. So a file the job named itself (a
+folder grant's) no longer matches once it is scrubbed, and main refuses it rather than receive the
+secret. A planned param the runtime scrubbed is kept in no run history of main's either.
 
 Back in main, `apply_result(context, ticket, result)` takes the envelope against the ticket
 main planned, and trusts nothing else:
@@ -783,7 +840,8 @@ main planned, and trusts nothing else:
    value.
 3. Each effect is applied in order, as a child dispatch from its module through the normal
    gates (`dispatch_for`), and only if the ticket deferred it and the grant is still free;
-   allocated params take the grant's ids. The first effect that does not fully succeed,
+   allocated params take the grant's ids, and planned ones that were scrubbed what the plan
+   said (`Grants.as_planned`). The first effect that does not fully succeed,
    `FAILED` or `PARTIAL` (read from its status, not its errors), stops the rest, which may
    depend on it: the call is `PARTIAL` (`FAILED` stays `FAILED`) with every error and
    warning of that effect, and an `EFFECTS_SKIPPED` warning counts the rest. A call that

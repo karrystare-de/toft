@@ -1,13 +1,15 @@
 """Handlers of the echo test plugin (light: no driver at import time). Each is a fixture for
 one part of a runtime call: routing (`say`; `shout` prints), the worker's clean set of
 variables (`env`) and its stdin (`stdin`), answered reads (`ask_path`), deferred writes
-(`register`), a job that waits (`wait`), a job that writes files (`stage`), refusals
+(`register`), a job that waits (`wait`), a job that writes files (`stage`), a call of main's
+that is a job and tells how far it got and how it ended (`trip`, `trip_ended`), refusals
 (`sneak`), child runs (`nested`), secrets (`secret`; `token`, a secret param), the fetch verbs
 and cursors (`fetch_one`, `fetch_many`, `fetch_all`, over `Numbered`), and the plugin side of
 `toft vault test` (`probe`) and of the vault's connector tests (`connector_schema`)."""
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -28,6 +30,7 @@ from toft.dispatch import (
     connector_schema_handler,
 )
 from toft.dispatch.profiles import no_secret
+from toft.dispatch.progress import write_progress
 from toft.dispatch.values import temp_scope
 from toft_echo.params import (
     NameParams,
@@ -39,6 +42,8 @@ from toft_echo.params import (
     ShoutParams,
     StageParams,
     TokenParams,
+    TripEndedParams,
+    TripParams,
     WaitParams,
 )
 
@@ -158,8 +163,74 @@ class Wait(_Echo):
         return Outcome(report=dict(res.report))
 
 
-def _registered(p: WaitParams) -> dict[str, str]:
-    """What echo.wait registers: its artifact, described by its `token` when it has one."""
+class Trip(_Echo):
+    """Plan a call in main that is a job (a fixture for jobs whose end is told).
+
+    Its job says how far it got: `half`, then it waits as `wait` does, and `home` as it comes
+    back, also when it was stopped. With `dies` its worker ends there instead."""
+
+    name = "echo.trip"
+    params_cls = TripParams
+    safety_tier = "S1"
+    runs_in = "main"
+    planned_in_main = True
+    may_be_job = True
+    ends_with = "echo.trip_ended"
+
+    @classmethod
+    def plan(cls, params: TripParams, planner: Planner) -> None:
+        planner.at_end(name=params.name)
+        if planner.as_job():
+            return
+        planner.defer("artifacts.register", **_registered(params))
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: TripParams = request.params
+        write_progress(request, {"at": "half"})
+        deadline = time.monotonic() + p.seconds
+        try:
+            while time.monotonic() < deadline:
+                time.sleep(0.05)
+        finally:
+            if p.dies:
+                os._exit(3)
+            write_progress(request, {"at": "home"})
+        if not p.dry_run:
+            self.context.dispatch("artifacts.register", **_registered(p))
+        return Outcome(report={"at": "done"})
+
+
+class TripEnded(_Echo):
+    """Register what a trip's end is told as an echo artifact: `<name>.<status>`.
+
+    One that ended, and does not say how far it got, has `.over` behind its name."""
+
+    name = "echo.trip_ended"
+    params_cls = TripEndedParams
+    runs_in = "main"
+    hidden = True
+    child_only = True
+    recorded = False
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: TripEndedParams = request.params
+        told = request.value or {}
+        codes = [error["code"] for error in told.get("errors", ())]
+        at = told.get("report", {}).get("at")
+        over = ".over" if at is None and p.status != "running" else ""
+        self.context.dispatch(
+            "artifacts.register",
+            check=False,  # told twice, the first is kept
+            type="echo",
+            name=f"{p.name or p.run.lower()}.{p.status}{over}",
+            description=json.dumps({"at": at, "errors": codes}),
+        )
+        return Outcome()
+
+
+def _registered(p: WaitParams | TripParams) -> dict[str, str]:
+    """What echo.wait and echo.trip register: its artifact, described by its `token` when it has
+    one."""
     return {"type": "echo", "name": p.name, **({"description": p.token} if p.token else {})}
 
 
@@ -371,6 +442,8 @@ HANDLERS: tuple[type[Handler], ...] = (
     AskPath,
     Register,
     Wait,
+    Trip,
+    TripEnded,
     Stage,
     Sneak,
     Nested,

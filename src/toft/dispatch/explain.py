@@ -79,12 +79,13 @@ class Explain(Handler):
             note = MAIN_NOTE.format(operation=handler.name)
             return Outcome(report={"operation": handler.name, "runs_in": "main", "note": note})
         asked = self.context.dispatcher.handler_for(p.operation)
-        if handler.planned_in_main and handler is asked:
+        if handler.planned_in_main and handler is asked and not plan.as_job:
             note = IN_MAIN_NOTE.format(operation=handler.name)
             allowed = granted(self.context.dispatcher, plan)
             report = {"operation": asked.name, "runs_in": asked.runs_in, **allowed, "note": note}
             return Outcome(report=report)
-        report: dict[str, Any] = {"operation": asked.name, "runs_in": asked.runs_in}
+        runs_in = "runtime" if plan.as_job else asked.runs_in
+        report: dict[str, Any] = {"operation": asked.name, "runs_in": runs_in}
         note = NOTE
         if handler is not asked:
             report["calls"] = handler.name

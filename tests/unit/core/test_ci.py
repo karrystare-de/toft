@@ -321,6 +321,11 @@ def test_the_console_job_ends_within_five_minutes():
     assert job.startswith("\n    name: console front end\n    timeout-minutes: 5\n")
 
 
+@pytest.mark.parametrize("job", ["ubuntu-parts", "windows-parts", "macos-parts", "light-main"])
+def test_a_job_that_runs_tests_ends_within_fifteen_minutes_however_one_hangs(job):
+    assert re.search(r"^    timeout-minutes: 15$", _job_texts(CI)[job], re.M)
+
+
 def test_e2e_runs_the_end_to_end_tests_on_their_own_with_every_extra():
     """`pytest -m e2e`, as AGENTS.md's checks run it: a run that finds none exits 5, which
     fails the step. The unit test steps leave them out (`not e2e`)."""

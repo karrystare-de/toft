@@ -41,7 +41,12 @@ from toft_pipeline.calls import (
 )
 from toft_pipeline.document import PipelineDocument, Step
 from toft_pipeline.ops import OPS, Columns, Op
-from toft_pipeline.validation import validate_step, validate_steps, variable_kinds
+from toft_pipeline.validation import (
+    source_binds,
+    validate_step,
+    validate_steps,
+    variable_kinds,
+)
 
 _SET = ("description", "name", "runtime", "vars")  # what is changed by setting it
 # what `pipeline.run` takes beside a value for each variable, and `p.run` does not: how to say it
@@ -101,8 +106,8 @@ class Pipeline:
     - `p.save()` keeps it as a new revision of the pipeline called `name`.
     - `p.dry_run(rows=None, vars=None)` runs every step on the first rows of each source, writes
       nothing and returns the report. It works before the pipeline is saved.
-    - `p.run(**vars)` runs the saved pipeline, with these values for its variables:
-      `p.run(since="2026-03-01")`.
+    - `p.run(**vars)` runs the saved pipeline, with these values for its variables, and for the
+      binds of its sources: `p.run(since="2026-03-01")`.
     - `p.name`, `p.description`, `p.vars` and `p.runtime` are the document's, and setting one
       changes it: `p.name = "mine"` makes another pipeline of it.
     - `p["s2"]` is the handle of the step with that id, such as one of a loaded pipeline.
@@ -319,11 +324,12 @@ class Pipeline:
         `allow_classification="restricted"` lets this one run write rows of up to that level into
         a lake that holds less strict ones."""
         with hinted():
-            if allow_classification is not None and _ALLOW in self.vars:
+            if allow_classification is not None and _ALLOW in self._given_by_name:
+                kind = "variable" if _ALLOW in self.vars else "bind"
                 raise bad_args(
-                    f"`{_ALLOW}` is a variable of this pipeline, and a permission of a run too",
+                    f"`{_ALLOW}` is a {kind} of this pipeline, and a permission of a run too",
                     f"Say which: toft.pipeline.run(name={self.name!r}, "
-                    f"vars={{'{_ALLOW}': ...}}) gives the variable a value.",
+                    f"vars={{'{_ALLOW}': ...}}) gives the {kind} a value.",
                 )
             self._refuse_other_than_variables(vars)
             if self._draft:
@@ -337,16 +343,24 @@ class Pipeline:
         )
 
     def _refuse_other_than_variables(self, given: Mapping[str, Any]) -> None:
-        """Refuse a name the document has no variable of: the run would ignore it, and write."""
-        known = sorted(self.vars)
-        for name in sorted(given.keys() - self.vars.keys(), key=lambda n: n not in _NO_VARIABLES):
+        """Refuse a name the document has no variable and no bind of: the run would ignore it, and
+        write."""
+        known = self._given_by_name
+        for name in sorted(given.keys() - set(known), key=lambda n: n not in _NO_VARIABLES):
             hint = "The pipeline has no variables: `vars` declares them."
             if known:
-                hint = f"The pipeline's variables are {', '.join(known)}."
-                hint = f"{did_you_mean(name, known)} {hint}".lstrip()
+                own, binds = sorted(self.vars), known[len(self.vars) :]
+                ones = [f"The pipeline's variables are {', '.join(own)}."] if own else []
+                ones += [f"The binds of its sources are {', '.join(binds)}."] if binds else []
+                hint = f"{did_you_mean(name, known)} {' '.join(ones)}".lstrip()
             hint = _NO_VARIABLES.get(name, hint)
             shown = f"`{name}`" if is_name(name.lower()) else "a name given"
             raise bad_args(f"{shown} is no variable of the pipeline", hint)
+
+    @property
+    def _given_by_name(self) -> list[str]:
+        """What a run may give a value: the variables, then the binds of the sources."""
+        return [*sorted(self.vars), *sorted(source_binds(self._document.steps))]
 
     def _what_runs(self) -> dict[str, Any]:
         if self._saved is None or self._draft:

@@ -209,6 +209,7 @@ start:
 | `children` | `Call`s: the runtime operations the job may run inside the runtime. |
 | `deferred` | `DeferredGrant`s: the main-side writes the job may ask for, each a `Call`, a `path_under` folder for a `storage.write_file`, and the `ids` main allocated for it. |
 | `outside` | `PlannedOutside`s: each outside path main bound and checked for the call and its planned children (`given`, as the call gave it; `folder`, made absolute; `root`, its real path; `device` and `inode`, what it named, null when nothing was there; `home_device`, TOFT_HOME's volume). The runtime binds the path from it, and refuses another file than main checked. Read as none when missing. |
+| `refused` | `RefusedCall`s: the `children` whose own plan was refused, for a call that was planned all the same (a pipeline's dry run, which tells of every step), each a `Call` and its `error` (an issue). The job that makes the call is answered with that error. Read as none when missing. |
 | `temp` | The path of the job's temp scope. |
 | `value_in` | The path of the input value's Arrow file in `temp`, or None. |
 | `planned_at` | When main planned the call: a `datetime` with main's own UTC offset, never converted to UTC. |
@@ -227,8 +228,10 @@ back: the `ticket_id`, the `outcome` (an `ExecutionResult` for the ticket's run)
 `value_file` that holds the output value (an Arrow file in the temp scope, or None), the
 `child_runs` it ran (records the runtime already sanitized), and its `effects`, in order.
 An `Effect` is a main-side write the job asks main to apply: its `call` (`module`,
-`operation`, `params`) and the `value_file` that holds the write's value, if any; its bytes
-hold the four side by side. Main applies only the effects the ticket granted.
+`operation`, `params`), the `value_file` that holds the write's value, if any, and `grant`, the
+place of the ticket's `deferred` grant it is under; its bytes hold the five side by side. What
+stands in its params is scrubbed, their names are not: main takes one it planned from that grant,
+and applies only the effects the ticket granted.
 
 **A cursor's messages** carry no schema version: they pass only between main and the worker
 that already read the ticket, so both run the same toft. `BatchRequest` asks for the next
