@@ -462,8 +462,11 @@ def plan_steps(run: Ready, planner: Planner) -> None:
             try:
                 level = (planner if rows else reading).child(call.operation, **call.params)
             except HandlerError as exc:
-                if not (run.asked.dry_run or planner.features_only):
-                    raise _step_refused(step, exc, rows, call, tables) from None
+                refusal = _step_refused(step, exc, rows, call, tables)
+                if planner.features_only:
+                    planner.goes_on(refusal)
+                elif not run.asked.dry_run:
+                    raise refusal from None
         if step.lake_table is not None:
             tables.setdefault(step.lake_table, step)
         made[step.id] = step.rows(inputs, level)

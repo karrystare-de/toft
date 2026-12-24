@@ -197,10 +197,13 @@ def test_prepare_asks_for_no_value_of_a_variable(jobs, api):
 
 
 def test_prepare_warns_of_what_would_refuse_the_run(jobs):
-    save(jobs, FAR, WRITE, ("lake", {"table": "sales.gone"}))
-    refused(jobs.dispatch("pipeline.run", name="p"), "TABLE_NOT_FOUND")
+    save(jobs, FAR, WRITE, ("lake", {"table": "sales.gone"}), ("lake", {"table": "sales.lost"}))
+    error = refused(jobs.dispatch("pipeline.run", name="p"), "TABLE_NOT_FOUND")
     done = jobs.dispatch("pipeline.prepare", name="p")
-    assert [w.code for w in done.warnings] == ["TABLE_NOT_FOUND"]
+    assert [w.code for w in done.warnings] == ["TABLE_NOT_FOUND"] * 2
+    first, second = done.warnings  # each in the words of the run, which name the step
+    assert (first.message, first.hint) == (error.message, error.hint) and "s3" in first.message
+    assert "s4" in second.message
     assert "distant" in {f.partition("[")[0] for f in done.report["features"]}
 
 

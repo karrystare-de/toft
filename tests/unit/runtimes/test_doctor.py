@@ -12,9 +12,10 @@ import shlex
 from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import describe
+from toft.runtimes import locks
 from toft.session import operations
 
-from .conftest import STORE, ago, ok, rows, set_row
+from .conftest import STORE, acme, ago, ok, rows, set_row
 
 
 def commands(text: str) -> list[str]:
@@ -84,6 +85,21 @@ def test_doctor_reports_with_fixes(d, storage):
     # it changed nothing: storage was only read, and the catalog is as it was
     assert rows() == before
     assert {op for op, _, _ in storage.calls[start:]} <= {"storage.show", "storage.env_status"}
+
+
+def test_doctor_names_a_runtime_whose_change_was_killed_and_not_one_that_is_changed(d, storage):
+    """Its row says `building` in both: the change lock went with the process."""
+    ok(d.dispatch("runtimes.create", name="dev"))
+    set_row("dev", status="building")
+    before = rows()
+    with locks.for_change(locks.folder(acme(), "dev"), wait_s=1):
+        assert ok(d.dispatch("runtimes.doctor"))["findings"] == []
+    (killed,) = ok(d.dispatch("runtimes.doctor"))["findings"]
+    assert (killed["code"], killed["runtime"]) == ("RUNTIME_BROKEN", "dev")
+    assert "stopped part-way" in killed["why"] and commands(killed["fix"]) == ["reset"]
+    assert rows() == before
+    ok(d.dispatch("runtimes.reset", name="dev"))
+    assert ok(d.dispatch("runtimes.doctor"))["findings"] == []
 
 
 def test_doctor_on_a_clean_tenant_reports_nothing(d, storage):

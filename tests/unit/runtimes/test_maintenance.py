@@ -7,6 +7,7 @@ NAME`, its `fetch` is `download`)."""
 
 from __future__ import annotations
 
+import dataclasses
 import errno
 import json
 import shlex
@@ -947,6 +948,26 @@ def test_gc_keeps_a_runtime_whose_pipeline_it_cannot_look_up_and_warns(d, storag
             and w.hint == "A newer toft migrated it: upgrade toft to open it."
         )
     assert row("pipeline-sales") is not None and storage.trashed == []
+
+
+def test_gc_keeps_an_expired_runtime_when_the_pipelines_can_t_be_read(d, storage):
+    """One of them may name it."""
+
+    class List(Handler):
+        name, module, params_cls, safety_tier = "pipeline.list", "pipeline", Params, "S0"
+
+        def on_handle(self, request: Request) -> Outcome:
+            raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_CORRUPT", "it is damaged", "mend")
+
+    call = calling("pipeline", artifact_types=("pipeline",))
+    d.register(dataclasses.replace(call, handlers=(*call.handlers, List)))
+    ok(d.dispatch("runtimes.create", name="dev"))
+    set_row("dev", expires_at=ago(1))
+    res = d.dispatch("runtimes.gc")
+    assert res.status is Status.PARTIAL and res.report["items"] == []
+    (w,) = res.warnings
+    assert (w.code, w.hint) == ("CATALOG_CORRUPT", "mend") and row("dev") is not None
+    assert "runtime dev is kept: whether a pipeline names it is unknown" in w.message
 
 
 def test_gc_finishes_a_remove_that_stopped(d, storage):

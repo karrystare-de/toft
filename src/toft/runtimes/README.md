@@ -432,9 +432,9 @@ runtime, so it is quick. It lists each runtime's first problem, one finding each
 | Code | Problem | Fix |
 |---|---|---|
 | `RUNTIME_HALF_REMOVED` | A remove stopped part-way (the row says `REMOVING`). | `toft runtimes remove NAME` |
-| `RUNTIME_EXPIRED` | Past its expiry, so no call picks it (`default` and pipelines' runtimes are rebuilt at their next use instead). | `toft runtimes gc`, or keep it: `toft runtimes reset NAME` |
+| `RUNTIME_EXPIRED` | Past its expiry, so no call picks it (`default`, pipelines' own and one a pipeline names are rebuilt at their next use instead). | `toft runtimes gc`, or keep it: `toft runtimes reset NAME` |
 | `RUNTIME_UNUSED` | An `auto-*` runtime unused for `keep_unused_days`. | `toft runtimes gc` |
-| `RUNTIME_BROKEN` | Its last change failed or was stopped. | `toft runtimes reset NAME` |
+| `RUNTIME_BROKEN` | Its last change failed, or was stopped or killed part-way. | `toft runtimes reset NAME` |
 | `RUNTIME_STALE` | It no longer matches the checkout (its next use rebuilds or syncs it anyway). | `toft runtimes reset NAME` |
 | `RUNTIME_UNPINNED` | Packages the workspace lock does not pin. | `toft runtimes install NAME --package "NAME==VERSION"` |
 | `STORE_LARGE` | The package store is over 2 GiB. | `toft runtimes gc` |
@@ -456,7 +456,8 @@ again. A remove stopped part-way leaves the row `REMOVING`: calls, changes and
 
 `gc` removes, as `remove` does:
 
-- expired runtimes, except `default` and pipelines' runtimes, which are rebuilt instead;
+- expired runtimes, except `default`, pipelines' own and one you made that a pipeline's document
+  names (`runtime`): those are rebuilt instead;
 - `auto-*` runtimes unused for `keep_unused_days` (30);
 - the runtimes of pipelines that are gone (an archived pipeline keeps its runtime);
 - the runtime a dry run made for a pipeline that was never saved, unused as long as an `auto-*`;

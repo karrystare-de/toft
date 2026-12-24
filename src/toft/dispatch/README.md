@@ -507,7 +507,8 @@ could fetch a secret in explain.
 `planner.features_only` is true when the plan is made for the runtime's sake alone and the call
 does not follow (`toft.dispatch.ahead`). A hook that would refuse the call for what only a run
 gives it, such as the value of a variable, goes on without that, so that the plan still names
-every feature.
+every feature. Past a refusal of one part of the call it goes on with `planner.goes_on(refusal)`,
+and `runtimes.ensure` warns of it in those words.
 
 `planner.dry_run` is true in a dry run and in explain. Then `defer` grants nothing (it still
 returns the ids) and an `ask` with `write=True` is refused, so the plan cannot write. A child

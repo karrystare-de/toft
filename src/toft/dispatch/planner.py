@@ -166,6 +166,8 @@ class Plan:
     # the outside paths main bound for the call and its children, which the runtime binds
     outside: tuple[PlannedOutside, ...] = ()
     refused: tuple[RefusedCall, ...] = ()  # the children whose own plan refused them, and why
+    # what would refuse a part of the call, as it says it itself: in a plan for the features only
+    unsure: tuple[Issue, ...] = ()
     runtime: str | None = None  # the runtime the call must run in; None: the executor picks
     made_for: str | None = None  # what that runtime was made for (`pipeline:ID`)
     takes_over: str | None = None  # and whose becomes it when there is none (`draft:NAME`)
@@ -264,6 +266,7 @@ class _State:
     deferred: list[DeferredGrant] = field(default_factory=list)  # each one grants one write
     outside: dict[str, PlannedOutside] = field(default_factory=dict)  # by the text given
     refused: dict[str, RefusedCall] = field(default_factory=dict)  # children, by Call.key()
+    unsure: list[Issue] = field(default_factory=list)
     profiles: dict[str, _Profile] = field(default_factory=dict)  # by name
     would_ask: dict[str, Call] = field(default_factory=dict)  # explain: by Call.key()
     would_defer: list[DeferredGrant] = field(default_factory=list)  # explain
@@ -388,6 +391,7 @@ class Planner:
             deferred=tuple(s.deferred),
             outside=tuple(s.outside.values()),
             refused=tuple(s.refused.values()),
+            unsure=tuple(s.unsure),
             runtime=s.runtime,
             made_for=s.made_for,
             takes_over=s.takes_over,
@@ -673,6 +677,11 @@ class Planner:
         except HandlerError as exc:
             self._state.refused[call.key()] = RefusedCall(call, Issue.from_error(exc))
             raise
+
+    def goes_on(self, refusal: HandlerError) -> None:
+        """A plan for the features alone (`features_only`) goes on past `refusal`, which would end
+        a run, in the words the run would give: who prepares the runtime is told of it."""
+        self._state.unsure.append(Issue.from_error(refusal))
 
     def defer(
         self,

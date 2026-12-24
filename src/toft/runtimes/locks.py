@@ -212,6 +212,11 @@ def for_change(
     return ChangeLock(where, fh, deadline, wait_s, say, left)
 
 
+def being_changed(where: LockFolder) -> bool:
+    """Whether a change of the runtime whose lock folder is `where` runs now."""
+    return _locked(where, where.gate_held)
+
+
 def for_use(where: LockFolder, *, wait_s: float, say: Say | None = None) -> UseLock:
     """A use lock on the runtime whose lock folder is `where`, waiting up to `wait_s` seconds
     for a change to end (RUNTIME_BUSY then)."""

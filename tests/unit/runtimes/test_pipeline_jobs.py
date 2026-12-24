@@ -28,6 +28,7 @@ from toft.runtimes.process import Worker
 from toft.sessions.catalog import SessionsCatalog
 from toft.testing import add_profile, ctrl_c, failed, finish_dead_sessions, ok
 
+from .conftest import ago, set_row
 from .executor_helpers import WAIT_S
 from .kernels import TELLING, Died, Kernel, session
 from .test_collected_files import NOTHING, jobs, left_in_temp, run_of, tenant, until
@@ -223,6 +224,27 @@ def test_a_runtime_its_document_names_has_what_it_needs_or_the_run_is_refused(sa
         )
         saved.go.set()
         assert ok(s.dispatch(RUN, **GIVEN)).report["runtime"] == "mine"
+
+
+def test_gc_leaves_one_that_a_pipeline_s_document_names(saved):
+    """Its expiry is the owner's to set, and the next run rebuilds it. gc took it from the nightly
+    run, which would then be refused."""
+    listed = {"dry_run": True}
+    with session() as s:
+        for name in ("mine", "other"):
+            ok(s.dispatch("runtimes.create", name=name, expires_after=1))
+            set_row(name, expires_at=ago(1))
+        ok(s.dispatch("pipeline.save", document=DOCUMENT | {"runtime": "mine"}))
+        doomed = ok(s.dispatch("runtimes.gc", **listed)).report["items"]
+        assert [item["name"] for item in doomed if item["kind"] == "runtime"] == ["other"]
+        found = ok(s.dispatch("runtimes.doctor")).report["findings"]
+        fixes = {f["runtime"]: f["fix"] for f in found if f["code"] == "RUNTIME_EXPIRED"}
+        assert "reset mine" in fixes["mine"] and "gc" not in fixes["mine"]
+        assert "gc" in fixes["other"]
+        ok(s.dispatch("pipeline.save", document=DOCUMENT))
+    with session() as s:  # no document names it any more
+        doomed = ok(s.dispatch("runtimes.gc", **listed)).report["items"]
+        assert {i["name"] for i in doomed if i["kind"] == "runtime"} == {"mine", "other"}
 
 
 def test_a_run_goes_on_when_its_kernel_is_killed_and_the_next_session_finishes_it(

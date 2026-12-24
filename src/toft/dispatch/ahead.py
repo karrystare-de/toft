@@ -116,7 +116,8 @@ class Ensure(Handler):
         report: dict[str, Any] = {"operation": p.operation, "dry_run": p.dry_run, "unused": own}
         if plan is None or (handler.planned_in_main and not plan.as_job):
             return Outcome(report={**report, "runs_in": "main"})
-        unsure = tuple(refused.error for refused in plan.refused)
+        # in the call's own words, when it says them: which of its parts it is
+        unsure = plan.unsure or tuple(refused.error for refused in plan.refused)
         exact = plan.exact and not unsure
         made, warnings = self.made_ready(plan, exact=exact, dry_run=p.dry_run)
         report |= {"runs_in": "runtime", "features": sorted(plan.features), **made}

@@ -103,6 +103,22 @@ def test_a_change_waits_for_a_job_whose_main_is_gone(tmp_path):
     assert "goes on by itself" in error.hint and "R4" not in str(error) + error.hint
 
 
+def test_a_job_whose_main_is_killed_as_a_change_looks_is_seen(tmp_path):
+    """The locks are looked at first: the job is there by the time its main's lock is gone."""
+    killed = []
+
+    class Dies(LockFolder):
+        def held_uses(self) -> int:
+            killed[:] = ["R1"]
+            return 0
+
+    here = where_in(tmp_path)
+    where = Dies(here.temp, here.area, here.name)
+    with locks.for_change(where, wait_s=0.1, left=lambda: locks.Jobs(killed)) as gate:
+        assert not gate.free()
+        assert "run R1" in busy(gate.drain).message
+
+
 @pytest.mark.parametrize("runs", [["R1"], ["R1", "R2"]])
 def test_a_job_that_may_be_over_is_said_to_be_so_with_what_frees_the_runtime(tmp_path, runs):
     """Its process number may be another program's by now, which this process can't look at."""

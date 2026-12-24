@@ -329,6 +329,16 @@ def test_an_earlier_revision_too_goes_on_without_a_plugin_that_is_gone(d, storag
     assert ensure(d, "db", **own()).row.features == ("db",)
 
 
+def test_what_a_killed_change_left_in_it_goes_too_when_it_stops_a_rebuild(d, storage):
+    """Its row says what it held before that change; its files say what it holds."""
+    ensure(d, "db", **own())
+    storage.defs["runtimes/pipeline-sales"].features = ["db", "echo"]
+    set_row("pipeline-sales", status="building")
+    plugin_gone(storage)
+    ready = ensure(d, "db", **own())
+    assert (ready.row.status, ready.row.features) == ("ready", ("db",))
+
+
 def test_a_feature_that_can_t_be_taken_away_is_a_warning(d, storage):
     """The run has all it needs, so it goes; the next one tries again."""
     ensure(d, "db", "echo", **own(exact=True))
@@ -464,6 +474,20 @@ def test_a_document_can_t_name_another_pipeline_s_runtime(d, storage):
     assert "toft runtimes create" in error.hint
     seen = foresee(d._context("runtimes"), ["db"], runtime="pipeline-sales")
     assert seen.refused is not None and seen.refused.code == "RUNTIME_OF_PIPELINE"
+
+
+def test_nor_one_whose_name_a_pipeline_s_runtime_got_as_the_run_began(d, storage):
+    """The one the owner made was removed and its name taken, before this run had its lock."""
+    ok(d.dispatch("runtimes.create", name="pipeline-sales", features=["db"]))
+
+    def meanwhile() -> None:  # as it is looked at, which needs no lock
+        storage.hooks.clear()
+        set_row("pipeline-sales", made_by="pipeline", made_for=f"pipeline:{OTHER}")
+
+    storage.hooks["storage.env_status"] = meanwhile
+    refused(lambda: ensure(d, "db", runtime="pipeline-sales"), "RUNTIME_OF_PIPELINE")
+    assert storage.hooks == {}
+    free("pipeline-sales")
 
 
 def test_nothing_is_installed_in_it_by_hand(d, storage):
@@ -642,6 +666,19 @@ def test_conflicts_are_told_of_a_job_alone(plugin, checkout):
     err(asked("db[oracle]", "echo", key=SALES), "ENV_CONFLICT")
     ok(asked("db[oracle]", "echo"))  # it runs in main, which has every plugin
     ok(asked("db[oracle]", key=SALES))
+
+
+def test_what_else_refuses_a_job_is_not_told_as_a_conflict(plugin, checkout):
+    """Its run says it. A save asks this, and refuses nothing else that a run is refused for."""
+    declare(checkout, ("db", "oracle"), ("echo", None))
+    ok(as_(plugin, "pipeline", "runtimes.conflicts", operation="pipeline.no_run", params={}))
+
+
+def test_what_making_it_ready_warns_of_is_passed_on(plugin, storage):
+    ok(made_ready(plugin, "db", "echo", key=SALES))
+    storage.fail["storage.env_remove"] = failure("PACKAGES_UNAVAILABLE")
+    done = made_ready(plugin, "db", key=SALES)
+    assert (ok(done)["removed"], [w.code for w in done.warnings]) == ([], ["FEATURES_NOT_REMOVED"])
 
 
 def test_it_is_shown_by_the_name_its_pipeline_has_now(plugin):

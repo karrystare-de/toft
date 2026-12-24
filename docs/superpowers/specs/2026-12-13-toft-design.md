@@ -1760,7 +1760,8 @@ plugin's light part, and goes through the normal gates.
     what the call does not need goes from it, when no other call uses it;
   - `planner.features_only`: the plan is made to know what the call's runtime needs, and the call
     does not follow (`pipeline.prepare`, `pipeline.save`). A hook that would refuse the call for
-    what only a run gives it (the value of a variable) goes on without that.
+    what only a run gives it (the value of a variable) goes on without that, and past the refusal
+    of one of its parts, which it tells (`planner.goes_on(refusal)`): a warning of `prepare`.
 - **Defaults without a hook.** A field whose metadata has `complete="profile"` is planned with
   `planner.profile` automatically, and the plugin's base `run` feature is always added. A
   `dry_run=True` call is planned with no write answers and no deferred writes, so it cannot
@@ -2904,8 +2905,8 @@ Maintenance operations, list size, recent runs, completion.
   with no build time gives the days it had left, rounded up, and none left gives no flag. The
   note says which. That build installs from the
   store and records the runtime as its wheels' user again (`env_add`'s fetch).
-- **gc.** It removes, each with its reason: expired runtimes (not `default` or pipeline ones,
-  which are rebuilt), `auto-*` runtimes (made by `auto`) whose last use (else build, else
+- **gc.** It removes, each with its reason: expired runtimes (not `default`, a pipeline's own or
+  one a pipeline's latest document names, which are rebuilt), `auto-*` runtimes (made by `auto`) whose last use (else build, else
   creation) is `keep_unused_days` or more ago, pipeline runtimes whose `made_for`
   (`pipeline:<id>`) `artifacts.get` no longer finds, those of a pipeline that was never saved
   (`draft:<name>`) as an `auto-*` one, runtimes a remove that stopped left
@@ -3023,8 +3024,9 @@ Maintenance operations, list size, recent runs, completion.
   --dry-run`, then `gc`, or `reset NAME` to keep it); unused (what `gc` would remove, with its
   reason: `gc`); broken (`reset NAME`); then, for a ready runtime, its `env_status`: stale
   (`reset NAME`; its next use syncs or rebuilds it first anyway, as there is no `runtimes
-  sync`) and unpinned packages. A `building` row is no finding: a change runs, or the next
-  call or change finishes it. gc's rules are one class (`GcRules`) and the stale reasons one
+  sync`) and unpinned packages. A `building` row is no finding while someone holds the runtime's
+  change lock: a change runs. With nobody there its process was killed, and it is a broken one
+  *(ticket 92)*. gc's rules are one class (`GcRules`) and the stale reasons one
   function (`ensure.behind`), so doctor says what gc and a call would do in the same words.
 - **The store's size** is always in the report (`store_bytes`, `store_size`; none before the
   first runtime), and a finding (`STORE_LARGE`) only past 2 GiB, so a healthy store does not

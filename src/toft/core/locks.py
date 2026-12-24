@@ -182,6 +182,20 @@ class LockFolder:
         """The gate's lock, or None while someone else holds it."""
         return self._take(self.path / GATE)
 
+    def gate_held(self) -> bool:
+        """Whether someone holds the gate now. A look: it makes no folder and no file, and holds
+        the gate for a moment only."""
+        if not (gate := self.path / GATE).is_file():
+            return False
+        try:
+            fh = try_lock(gate)
+        except FileNotFoundError:  # its folder was removed meanwhile
+            return False
+        if fh is None:
+            return True
+        unlock(fh)
+        return False
+
     def take(self, name: str) -> IO[bytes] | None:
         """The folder's lock `<name>.lock` (`name` a segment), or None while someone else
         holds it."""
