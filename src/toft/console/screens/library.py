@@ -8,9 +8,10 @@ a download, and a text is read here and sent as text, whatever it is."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
-from toft.console.screens.base import MOST, Action, Asked, Report, Route
+from toft.console.screens.base import MOST, Action, Asked, Report, Route, warn_not_emptied
 from toft.console.screens.commands import once_of
 from toft.console.transfers import Going
 from toft.core.errors import ErrorCategory, HandlerError
@@ -28,7 +29,13 @@ def found(asked: Asked) -> Report:
     more, rows = len(rows) > MOST, rows[:MOST]
     ids = [row["id"] for row in rows]
     uses = asked.read("docs.library_uses", files=ids)["uses"] if ids else {}
+    if any(row["restore_by"] and is_over(row["restore_by"]) for row in rows):
+        warn_not_emptied(asked, "library files")
     return {"files": rows, "uses": uses, "more": more}
+
+
+def is_over(restore_by: str) -> bool:
+    return datetime.fromisoformat(restore_by) < datetime.now(UTC)
 
 
 def file(asked: Asked) -> Report:

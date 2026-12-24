@@ -211,7 +211,8 @@ as open until they expire, or until **Finish now**.
 - **A file's page** shows a PDF in the browser's own viewer, a picture, or the first lines of a text,
   with its source, tags, links, and the sentence around it in every document. Of any other file it
   shows name, type and size. `Alt`+`S` downloads it. **More** (`Alt`+`M`) moves it to the trash without a
-  question: the notice says how many documents show it, and has **Undo**. A file that is missing can be given
+  question: the notice says how many documents show it, and has **Undo**. It goes for good with the
+  documents that are deleted: 30 days later, as the console starts. A file that is missing can be given
   back there, from a copy.
   - *A link in a PDF leaves the console,* so the browser asks first; `Ctrl`+click opens it in a tab of
     its own. The keys belong to the viewer while you are in it: `Tab` goes through its buttons and

@@ -1,12 +1,13 @@
 """What the console does by itself as it starts: `docs.gc`, which deletes for good the documents
-whose 30 days in the trash are over, of personal and of each tenant that is not archived.
+and library files whose 30 days in the trash are over, of personal and of each tenant that is not
+archived.
 
 It has a thread and sessions of its own, once the console answers, so nobody waits for it. It
-looks first, which leaves nothing in the level: only where a document's time is over does it make
+looks first, which leaves nothing in the level: only where the time of one is over does it make
 the change, a run like any other. A level where that fails stops neither the console nor the
-other levels: it is told in the terminal, and on the Knowledge home's trash. A restore waits
-until the level it is in is done, and it goes on with the next when the restore is over
-(`held`)."""
+other levels: it is told in the terminal, on the Knowledge home's trash and on the library's. A
+restore waits until the level it is in is done, and it goes on with the next when the restore is
+over (`held`)."""
 
 from __future__ import annotations
 
@@ -101,8 +102,8 @@ class Tidy:
     def _empty(self, level: str) -> Issue | None:
         """Delete them; why some stayed, when it says so."""
         with self._open(self._open_reader(level)) as looks:
-            waiting = looks.dispatch(GC, dry_run=True).raise_for_error().report["deleted"]
-        if not waiting or self._stopped:
+            waiting = looks.dispatch(GC, dry_run=True).raise_for_error().report
+        if not (waiting["deleted"] or waiting["files"]) or self._stopped:
             return None
         with self._open(self._open_session(level)) as session:
             done = session.dispatch(GC).raise_for_error()

@@ -16,7 +16,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from toft.console.screens.base import Action, Asked, Report, Route, limit_of, limited
+from toft.console.screens.base import (
+    Action,
+    Asked,
+    Report,
+    Route,
+    limit_of,
+    limited,
+    warn_not_emptied,
+)
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -32,15 +40,8 @@ def found(asked: Asked) -> Report:
     """The first `limit` documents, and whether there are more, as the artifacts' list."""
     limit = limit_of(asked)
     rows = asked.read("docs.list", **{**asked.given, "limit": limit + 1})
-    if asked.given.get("status") == "trashed" and (why := asked.untidied) is not None:
-        asked.warnings.append(
-            Issue(
-                "TRASH_NOT_EMPTIED",
-                "documents whose 30 days here are over were not deleted as the console started "
-                f"({why.code}: {why.message})",
-                f"{why.hint or ''} Then delete them: toft docs gc".strip(),
-            )
-        )
+    if asked.given.get("status") == "trashed":
+        warn_not_emptied(asked, "documents")
     return limited("documents", rows, limit)
 
 

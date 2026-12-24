@@ -181,6 +181,20 @@ def limited(key: str, rows: Report, limit: int) -> Report:
     return {key: rows[key][:limit], "more": len(rows[key]) > limit}
 
 
+def warn_not_emptied(asked: Asked, what: str) -> None:
+    """Say why `what` is still in the trash, though the console was to delete it as it started."""
+    if (why := asked.untidied) is None:
+        return
+    asked.warnings.append(
+        Issue(
+            "TRASH_NOT_EMPTIED",
+            f"{what} whose 30 days here are over were not deleted as the console started "
+            f"({why.code}: {why.message})",
+            f"{why.hint or ''} Then delete them: toft docs gc".strip(),
+        )
+    )
+
+
 @dataclass
 class Action(Asked):
     """A request that changes something, or starts a job. `run_id`: the last run it made. `file`:
