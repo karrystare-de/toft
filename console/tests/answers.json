@@ -1329,10 +1329,10 @@
       ],
       "links": [
         {
-          "id": "01K00000000000000000000026",
+          "id": "01K00000000000000000000028",
           "source": "01K00000000000000000000020",
-          "type": "derived_from",
-          "target": "01K00000000000000000000003",
+          "type": "supersedes",
+          "target": "01K00000000000000000000022",
           "written_by": "owner"
         },
         {
@@ -1343,10 +1343,10 @@
           "written_by": "owner"
         },
         {
-          "id": "01K00000000000000000000028",
+          "id": "01K00000000000000000000026",
           "source": "01K00000000000000000000020",
-          "type": "supersedes",
-          "target": "01K00000000000000000000022",
+          "type": "derived_from",
+          "target": "01K00000000000000000000003",
           "written_by": "owner"
         }
       ],
@@ -1360,6 +1360,11 @@
           "filter": "links",
           "value": null,
           "count": 3
+        },
+        {
+          "filter": "runs",
+          "value": null,
+          "count": 0
         },
         {
           "filter": "level",
@@ -1449,13 +1454,6 @@
       ],
       "links": [
         {
-          "id": "01K00000000000000000000026",
-          "source": "01K00000000000000000000020",
-          "type": "derived_from",
-          "target": "01K00000000000000000000003",
-          "written_by": "owner"
-        },
-        {
           "id": "01K00000000000000000000028",
           "source": "01K00000000000000000000020",
           "type": "supersedes",
@@ -1467,6 +1465,13 @@
           "source": "01K00000000000000000000022",
           "type": "references",
           "target": "01K00000000000000000000020",
+          "written_by": "owner"
+        },
+        {
+          "id": "01K00000000000000000000026",
+          "source": "01K00000000000000000000020",
+          "type": "derived_from",
+          "target": "01K00000000000000000000003",
           "written_by": "owner"
         }
       ],
@@ -1480,6 +1485,11 @@
           "filter": "links",
           "value": null,
           "count": 3
+        },
+        {
+          "filter": "runs",
+          "value": null,
+          "count": 0
         },
         {
           "filter": "level",

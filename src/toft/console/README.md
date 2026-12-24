@@ -143,8 +143,8 @@ as open until they expire, or until **Finish now**.
   Without a mouse, `Alt`+`G` goes to the graph: the arrows follow the links, `PgUp` and `PgDn` go
   through all of it by name, `Enter` opens the page, `Esc` lets go, and a screen reader hears each
   one's kind, state and number of links. An artifact is always in the same place, also after a filter,
-  until you reload the page. It draws the 500 artifacts that changed last and 4,000 links, and says
-  what it left out and how to see it. While a backup is restored, it waits as every page of the level
+  until you reload the page. It draws the 500 artifacts that changed last and the newest
+  4,000 links between them, and says what it left out and how to see it. While a backup is restored, it waits as every page of the level
   does, and then draws the level as restored. A name that has no room is left out until you zoom in.
   What is in the trash is in no graph, nor is a run: a link to one shows when you pick its artifact.
 - **The graph on an artifact's page** has what is linked to it, up to 60, and leads to the same on
@@ -478,7 +478,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
 | `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
 | `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`) |
-| `GET …/graph` | `artifacts.graph` with its counts: at most 500 artifacts and 4,000 links (`more_links` says that there are more); with `id`, its neighbours to a `depth` |
+| `GET …/graph` | `artifacts.graph` with its counts: at most 500 artifacts and the newest 4,000 links between them (`more_links` says that they have more); with `id`, its neighbours to a `depth` |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` |
 | `GET …/runs/RUN_ID/rerun`, `POST` the same | `runs.kept` for the form; `runs.rerun`, once it is valid and, where it asks, confirmed |
 | `GET …/runs/RUN_ID` (its `asks_for`), `…/command` | `runs.kept`: the call as a command |

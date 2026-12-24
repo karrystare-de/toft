@@ -261,7 +261,7 @@ personal's text never a tenant's.
 `graph` gives the **nodes** (id, type, kind, name, level, stage, status, tags) and **links**
 (id, source, type, target, written_by) that a picture of the work draws: the console's graph
 reads it. With no artifact, it is every artifact of the level the filters keep, the newest change
-first, and the links between them. With an artifact, it is that artifact (first) and its
+first, and the links between them, the newest first. With an artifact, it is that artifact (first) and its
 neighbours in both directions, `--depth` steps out (1 to 5), with the links walked and those
 between the neighbours; the filters narrow the neighbours shown, never the one asked for.
 
@@ -275,8 +275,8 @@ The filters are search's (every status), and those of a picture:
 
 `--counted` adds **counts** (filter, value, count): how many artifacts each level, kind,
 type (of those with no kind) and tag has and how many links each type of link, each with every
-other filter but `--linked` as it is given, and the `total` of artifacts and `links` that all the
-filters keep.
+other filter but `--linked` as it is given, and how many artifacts (`total`), `links` between them
+and links to `runs` all the filters keep, before a limit cuts.
 
 ```sh
 toft --tenant acme artifacts graph                          # the whole level
@@ -301,7 +301,9 @@ artifacts and links are in the graph too, read-only, their ids and names after `
 (`toft --tenant personal runs show RUN_ID` shows it). From personal, no tenant is ever read,
 so `--level tenant` is `INVALID_PARAMS`, as in `search`.
 More nodes than `--limit` (500) keeps are cut, with the warning `GRAPH_CUT`: those changed last
-stay, or with an artifact those nearest to it.
+stay, or with an artifact those nearest to it. Of the links between those nodes the newest 4,000
+(`--link-limit`) stay, with the warning `GRAPH_LINKS_CUT`: one made just now is always there. Links
+to runs take none of that room: they are cut on their own, to as many (`GRAPH_RUNS_CUT`).
 
 ## Stages
 
@@ -409,5 +411,6 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `PERSONAL_READ_ONLY`, `TENANT_ARCHIVED` | A change to personal from a tenant, or in an archived tenant. |
 | `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. A name, tag or description with a character that shows nothing (a zero-width space). |
 | `GRAPH_CUT` | A warning: `graph` found more artifacts than `--limit` keeps. |
+| `GRAPH_LINKS_CUT`, `GRAPH_RUNS_CUT` | A warning: more links between those artifacts, or to runs, than `--link-limit` keeps. |
 | `SEARCH_INDEX_STALE` | The search index is damaged or gone, and the artifacts are whole: a search (or a change, when the index is gone) fails, its hint `toft artifacts doctor --repair`, which makes it again. From a tenant, personal's broken index is a warning, and personal is left out of the search. |
 | `CATALOG_OUTDATED` | Personal's catalog waits for a personal session to bring it up to date (`toft --tenant personal artifacts doctor`): a warning (and a doctor finding) where a tenant's read leaves personal out, an error from a read that names a personal artifact. |

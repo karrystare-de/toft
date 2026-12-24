@@ -23,7 +23,7 @@ export interface GraphAnswer {
   nodes: GraphNode[]
   links: GraphLink[]
   counts: GraphCount[]
-  /** There are more links than one picture draws. */
+  /** The artifacts here have more links between them than one picture draws: it has the newest. */
   more_links: boolean
 }
 

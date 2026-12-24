@@ -83,7 +83,7 @@ const drawnLinks = computed(() => {
   const here = new Set(nodes.value.map(({ id }) => id))
   return (answer.value?.links ?? []).filter(({ target }) => here.has(target))
 })
-const runs = computed(() => (answer.value?.links.length ?? 0) - drawnLinks.value.length)
+const runs = computed(() => countOf(counts.value, 'runs'))
 const many = (count: number, what: string) => `${count.toLocaleString('en')} ${what}${count === 1 ? '' : 's'}`
 const says = computed(() => {
   if (!answer.value) return `The artifacts of ${name.value} and the links between them.`
@@ -94,12 +94,13 @@ const says = computed(() => {
   return `${inTenant.value ? `${name.value} and Personal` : 'Personal'} · ${which} · ${joined}`
 })
 /** What of it is not in the picture, and the way to see it. */
-const isCut = computed(() => nodes.value.length < total.value || !!answer.value?.more_links)
+const isCut = computed(() => nodes.value.length < total.value || !!answer.value?.more_links
+  || (answer.value?.links.length ?? 0) - drawnLinks.value.length < runs.value)
 const cut = computed(() => [
   ...(answer.value && nodes.value.length < total.value
     ? [`These are the ${many(nodes.value.length, 'artifact')} ${middle.value ? 'nearest to it' : 'that changed last'}, of ${total.value.toLocaleString('en')}. Pick a filter to see the others.`]
     : []),
-  ...(answer.value?.more_links ? [`Only the first ${many(answer.value.links.length, 'link')} show. Pick a type of link to see the others.`] : []),
+  ...(answer.value?.more_links ? [`Only the newest ${many(drawnLinks.value.length, 'link')} between them show. Pick a type of link to see the others.`] : []),
   ...(runs.value ? [`${many(runs.value, 'link')} to runs ${runs.value === 1 ? 'is' : 'are'} not drawn: pick an artifact to see its own.`] : []),
 ])
 

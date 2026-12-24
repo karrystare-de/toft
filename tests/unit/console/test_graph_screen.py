@@ -39,23 +39,18 @@ NONE = {"nodes": [], "links": [], "counts": []}
 def test_the_graph_is_one_dispatch_with_recording_off(start, target, params):
     up = start({"artifacts.graph": NONE})
     assert up.browser.get(ACME + target).status == 200
-    assert up.session("acme").calls == [("read", "artifacts.graph", {**params, "counted": True})]
+    always = {"counted": True, "link_limit": graph.LINKS}
+    assert up.session("acme").calls == [("read", "artifacts.graph", {**params, **always})]
 
 
-def test_the_page_says_itself_that_the_limit_cut_and_every_other_warning_is_passed_on(start):
-    said = [Issue("GRAPH_CUT", "showing 500 of 900", "--limit"), Issue("OTHER", "left out", "Do.")]
-    up = start({"artifacts.graph": result("artifacts.graph", NONE, warnings=tuple(said))})
-    assert [w["code"] for w in up.browser.get(ACME).json()["warnings"]] == ["OTHER"]
-
-
-def test_more_links_than_the_page_can_draw_are_cut_and_it_is_told(start):
-    link = {"id": "L", "source": A, "type": "explains", "target": A, "written_by": "owner"}
-    links = [link] * (graph.LINKS + 1)
-    up = start({"artifacts.graph": lambda s, **p: {**NONE, "links": links}})
-    said = up.browser.get(ACME).json()
-    assert len(said["links"]) == graph.LINKS and said["more_links"] is True
-    links.pop()
-    assert up.browser.get(ACME).json()["more_links"] is False
+@pytest.mark.parametrize("links_cut", [True, False])
+def test_the_page_says_itself_what_was_cut_and_every_other_warning_is_passed_on(start, links_cut):
+    codes = ["GRAPH_CUT", "GRAPH_RUNS_CUT", "OTHER", *(["GRAPH_LINKS_CUT"] if links_cut else [])]
+    said = tuple(Issue(code, "showing 500 of 900", "Do.") for code in codes)
+    up = start({"artifacts.graph": result("artifacts.graph", NONE, warnings=said)})
+    answer = up.browser.get(ACME).json()
+    assert [w["code"] for w in answer["warnings"]] == ["OTHER"]
+    assert answer["more_links"] is links_cut
 
 
 def ok(reply) -> dict[str, Any]:

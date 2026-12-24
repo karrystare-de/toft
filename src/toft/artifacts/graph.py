@@ -71,6 +71,13 @@ class GraphParams(FilterParams):
         metadata={"help": "How many artifacts and links there are of each filter's values too."},
     )
     limit: int = field(default=500, metadata={"help": "At most this many nodes (default 500)."})
+    link_limit: int = field(
+        default=4000,
+        metadata={
+            "help": "At most this many links between them, the newest (default 4000), and as many "
+            "to runs."
+        },
+    )
 
 
 def node(levels: Levels, found: Found) -> Report:
@@ -157,6 +164,8 @@ class Graph(Read):
 
     def run(self, levels: Levels, p: GraphParams, r: Request) -> Report:
         check_limit(p.limit)
+        if p.link_limit < 1:
+            raise fields.invalid("`link_limit` is below 1", "Pass --link-limit 1 or more.")
         if p.id is None and p.depth != 1:
             raise fields.invalid(
                 "a depth goes with an artifact, and none is given",
@@ -176,6 +185,7 @@ class Graph(Read):
         kept = [f for f in found if f is start or (picked.keeps(f) and narrow.keeps(levels, f))]
         shown = [x for x in links if picked.follows(x["type"])]
         report: Report = {}
+        cuts: list[Issue] = []
         if p.linked:
             kept = joined(kept, shown, start)
         total = len(kept)
@@ -186,18 +196,27 @@ class Graph(Read):
             if p.linked:  # the other end of the link may be one of those cut
                 kept = joined(kept, shown, start)
             which = "changed last" if start is None else "nearest"
-            cut = Issue(
-                "GRAPH_CUT",
-                f"showing {len(kept)} of {total} artifacts, those {which}, and the links "
-                "between them",
-                "Narrow it (--kinds, --tags, --link-types, --level, --since) or raise --limit.",
+            cuts.append(
+                Issue(
+                    "GRAPH_CUT",
+                    f"showing {len(kept)} of {total} artifacts, those {which}, and the links "
+                    "between them",
+                    "Narrow it (--kinds, --tags, --link-types, --level, --since) or raise --limit.",
+                )
             )
-            report[WARNINGS] = (cut,)
         drawn = {f.ref for f in kept}
+        # a run is in no picture: its links take no room from those that are
+        joins, left = newest(between(shown, drawn), p.link_limit)
+        if left:
+            cuts.append(links_cut("GRAPH_LINKS_CUT", "between these artifacts", joins, left))
+        runs, left = newest(to_runs(shown, drawn), p.link_limit)
+        if left:
+            cuts.append(links_cut("GRAPH_RUNS_CUT", "to runs", runs, left))
         return {
             "nodes": [node(levels, f) for f in kept],
-            "links": [x for x in shown if x["source"] in drawn and drawn_end(x["target"], drawn)],
+            "links": joins + runs,
             **report,
+            WARNINGS: cuts,
         }
 
     @staticmethod
@@ -257,14 +276,29 @@ class Graph(Read):
         return kept
 
 
-def drawn_end(target: str, drawn: Collection[str]) -> bool:
-    """Whether a link's target is drawn: a node, or a run (kept as the link's target)."""
-    return target in drawn or is_run(target)
-
-
 def between(links: Iterable[Report], drawn: Collection[str]) -> list[Report]:
     """The links with an artifact of `drawn` at both ends: none to a run."""
     return [x for x in links if x["source"] in drawn and x["target"] in drawn]
+
+
+def to_runs(links: Iterable[Report], drawn: Collection[str]) -> list[Report]:
+    """The links from an artifact of `drawn` to a run, which stays the link's target."""
+    return [x for x in links if x["source"] in drawn and is_run(x["target"])]
+
+
+def newest(links: list[Report], limit: int) -> tuple[list[Report], int]:
+    """At most `limit` of `links`, the newest first, and how many that leaves out. An id says when
+    a link was made; `personal:` before it does not."""
+    found = sorted(links, key=lambda x: x["id"].removeprefix(PREFIX), reverse=True)
+    return found[:limit], max(len(found) - limit, 0)
+
+
+def links_cut(code: str, which: str, shown: list[Report], left: int) -> Issue:
+    return Issue(
+        code,
+        f"showing {len(shown)} of {len(shown) + left} links {which}, the newest",
+        "Narrow it (--link-types, --kinds, --tags) or raise --link-limit.",
+    )
 
 
 def joined(found: list[Found], links: Iterable[Report], start: Found | None) -> list[Found]:
@@ -283,8 +317,8 @@ def counts(
 ) -> list[Report]:
     """How many artifacts each level, kind, type (of those with no kind) and tag has, and how many
     links each type of link: of each filter, with every other one but `linked` as it is given, so
-    what picking another of its values would show. `total` artifacts and `links` are what all the
-    filters keep, before a limit cuts."""
+    what picking another of its values would show. `total` artifacts, `links` between them and
+    links to `runs` are what all the filters keep, before a limit cuts."""
     by = {name: Counter[str]() for name in ("level", "kind", "type", "tag", "link_type")}
     kept: set[str] = set()
     for one in found:
@@ -298,9 +332,14 @@ def counts(
             by["tag"].update({tag for each in one.row.tags for tag in above(each)})
     joins = between(links, kept)
     by["link_type"].update(x["type"] for x in joins)
+
+    def followed(these: list[Report]) -> int:
+        return sum(picked.follows(x["type"]) for x in these)
+
     return [
         {"filter": "total", "value": None, "count": total},
-        {"filter": "links", "value": None, "count": sum(picked.follows(x["type"]) for x in joins)},
+        {"filter": "links", "value": None, "count": followed(joins)},
+        {"filter": "runs", "value": None, "count": followed(to_runs(links, kept))},
         *(
             {"filter": name, "value": value, "count": n}
             for name, counted in by.items()

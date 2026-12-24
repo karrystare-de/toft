@@ -7236,10 +7236,11 @@ the unchecked lines of the most recent earlier log are offered for carry-over *(
   each filter's values would leave, all but "has a link", which only narrows. `--kinds` is a
   document's kind, or the type of an artifact that has none.
 - **What is drawn.** At most 500 artifacts, those that changed last, or nearest to the one whose
-  neighbours they are, and 4,000 links. The page says how many there are and which filter shows the
-  others. Never what is in the trash, nor a run: a link to one is counted, and listed with its artifact
-  once that is picked. A link whose other end is gone is not drawn; the Artifacts screen has its
-  broken-link filter. Two links between the same two are two lines, a link to itself is a loop.
+  neighbours they are, and the newest 4,000 links between them, so one made just now is always
+  there; a link to a run takes none of that room. The operation cuts, so the CLI says the same. The
+  page says how many there are and which filter shows the others. Never what is in the trash, nor
+  a run: a link to one is counted, and listed with its artifact once that is picked. A link whose
+  other end is gone is not drawn; the Artifacts screen has its broken-link filter. Two links between the same two are two lines, a link to itself is a loop.
 - **The same picture each time.** toft places the artifacts itself, by their ids and links, with nothing
   by chance and in 200 steps, and Cytoscape.js draws them where they are: its own layout took
   6.4 s in one go for 500 artifacts, this one takes 0.25 s and never more than 15 ms at once. A place

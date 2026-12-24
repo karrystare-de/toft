@@ -167,6 +167,59 @@ def test_limit_cuts_the_nodes_with_a_warning(s):
     err(s.dispatch("artifacts.graph", limit=0), "INVALID_PARAMS")
 
 
+def run_links(s, source: str, count: int) -> list[str]:
+    """Links from `source` to runs of the level: their ids, the oldest first."""
+    ids = []
+    for n in range(count):
+        run_id = as_(s, "maker", "artifacts.register", type="note", name=f"by run {n}").run_id
+        ids.append(link(s, source, "produced_by", f"run:{run_id}"))
+    return ids
+
+
+def test_links_are_cut_to_the_newest_and_those_to_runs_take_no_room(s):
+    a, b, c = (reg(s, n) for n in ("a", "b", "c"))
+    first = link(s, a, "explains", b)
+    runs = run_links(s, a, 3)
+    second = link(s, b, "explains", c)
+    third = link(s, a, "references", c)
+    result = s.dispatch("artifacts.graph", link_limit=2, counted=True)
+    joins = [x["id"] for x in ok(result)["links"] if not x["target"].startswith("run:")]
+    assert joins == [third, second] and first not in joins  # the newest first
+    # those to runs have a limit of their own, as they are in no picture
+    assert [x["id"] for x in ok(result)["links"] if x["id"] not in joins] == runs[:0:-1]
+    said = [(w.code, w.message) for w in result.warnings]
+    assert said == [
+        ("GRAPH_LINKS_CUT", "showing 2 of 3 links between these artifacts, the newest"),
+        ("GRAPH_RUNS_CUT", "showing 2 of 3 links to runs, the newest"),
+    ]
+    assert "--link-limit" in (result.warnings[0].hint or "")
+    # the counts are of what the filters keep, before a limit cuts, and each says its own
+    for name in ("links", "runs"):
+        assert counts_of(ok(result), name) == {None: 3}
+    near = s.dispatch("artifacts.graph", id=b, link_limit=1)
+    assert [x["id"] for x in ok(near)["links"]] == [third, runs[-1]]
+    assert [w.code for w in s.dispatch("artifacts.graph", link_limit=3).warnings] == []
+    e = err(s.dispatch("artifacts.graph", link_limit=0), "INVALID_PARAMS")
+    assert "--link-limit" in e.hint
+
+
+def test_the_link_made_just_now_is_there_whichever_level_keeps_it(personal_pair, home):
+    orders, source, _ = personal_pair
+
+    def drawn(s) -> list[str]:
+        return [x["id"] for x in ok(s.dispatch("artifacts.graph", link_limit=1))["links"]]
+
+    with Session("acme") as s:
+        link(s, reg(s, "a"), "explains", reg(s, "b"))
+        mine = link(s, "a", "references", "personal:orders")
+        assert drawn(s) == [mine]
+    with Session("personal") as p:
+        theirs = link(p, source, "explains", orders)
+        assert drawn(p) == [theirs]
+    with Session("acme") as s:
+        assert drawn(s) == [f"personal:{theirs}"]
+
+
 # -- personal ----------------------------------------------------------------------------------
 
 

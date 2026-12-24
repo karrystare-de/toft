@@ -231,7 +231,7 @@ describe('screen 13', () => {
     expect(drawing().lit?.nodes.size).toBe(3)
     const said = card(page).textContent
     expect(said).toMatch(/scope · acme.*sales.*building.*#orders.*3 links in this graph/)
-    expect(said).toMatch(/derived_from →\s*raw.*← references\s*old.*supersedes →\s*old/)
+    expect(said).toMatch(/supersedes →\s*old.*← references\s*old.*derived_from →\s*raw/)
     expect(query()).toEqual({}) // the arrows may pass many in a second
     await later(300)
     expect(query()).toEqual({ picked: SALES })
@@ -364,13 +364,13 @@ describe('screen 13', () => {
     expect(at(page)).toContain('old')
   })
   it('says what a cut left out: artifacts, links, and those to runs', async () => {
-    const counts = [{ filter: 'total', value: null, count: 5005 }, { filter: 'links', value: null, count: 20_000 }]
+    const counts = [['total', 5005], ['links', 20_000], ['runs', 4491]].map(([filter, count]) => ({ filter, value: null, count }))
     const page = await show('', { [`${LEVEL}/graph`]: { ...GRAPH, counts, more_links: true, links: [...GRAPH.links, link(SALES, 'run:01K0000000000000000000RUN1', 'produced_by')] } })
     expect(headed(page)).toBe('acme and Personal · 4 of 5,005 artifacts · 3 of 20,000 links')
     const notes = page.all('.is-cut').map((e) => e.textContent)
     expect(notes[0]).toContain('4 artifacts that changed last, of 5,005. Pick a filter')
-    expect(notes[1]).toContain('Pick a type of link')
-    expect(notes[2]).toContain('1 link to runs is not drawn')
+    expect(notes[1]).toContain('Only the newest 3 links between them show. Pick a type of link')
+    expect(notes[2]).toContain('4,491 links to runs are not drawn') // also those that are not in the answer
     expect(drawing().shown[0]?.links).toHaveLength(3) // no picture has a run
     drawing().opening.pressed(SALES)
     await settled()
