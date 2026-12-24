@@ -19,7 +19,7 @@ import GraphSign from '../../graph/GraphSign.vue'
 import { nameOf } from '../../graph/look'
 import { countOf, type GraphAnswer, type GraphNode } from '../../graph/shapes'
 import { useKey } from '../../keys'
-import { labelOf, pageIn } from '../../levels'
+import { labelOf, notActive, pageIn } from '../../levels'
 import { lookingFor } from '../../looking'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -32,6 +32,7 @@ import PickedCard from './PickedCard.vue'
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
 const inTenant = computed(() => props.level !== 'personal')
+const fixed = computed(() => notActive(props.level))
 const MOST = 500 // artifacts in one picture
 
 const NARROW = ['level', 'kinds', 'tags', 'links', 'linked'] as const
@@ -154,12 +155,13 @@ const graph = useTemplateRef('graph')
 useKey(() => 'Alt+G', () => graph.value?.focus())
 /** After a button that goes with what it did, the focus is on the graph, once there is one: a move
  * of the router alone would leave it at the start of the page. */
+const page = useTemplateRef('page')
 const waits = ref(false)
 async function thenGraph(): Promise<void> {
   waits.value = !graph.value
   await nextTick()
   const at = document.activeElement
-  if (!at?.isConnected || at === document.body || at.tagName === 'MAIN') graph.value?.focus()
+  if (!at?.isConnected || at.contains(page.value)) graph.value?.focus()
 }
 watch(graph, (now) => { if (now && waits.value) void thenGraph() })
 async function alone(): Promise<void> {
@@ -191,7 +193,7 @@ async function open(at: GraphNode): Promise<void> {
 </script>
 
 <template>
-  <section class="page">
+  <section ref="page" class="page">
     <div class="row">
       <div class="grow">
         <h1>Knowledge graph</h1>
@@ -237,11 +239,12 @@ async function open(at: GraphNode): Promise<void> {
             <span>Clear filters shows the whole graph again.</span>
           </EmptyState>
           <EmptyState v-else-if="!nodes.length" :title="`No artifacts in ${name} yet`">
-            <span>
+            <span v-if="fixed">{{ fixed }}.</span>
+            <span v-else>
               Write a document, and type another one’s title between two brackets, [[title]]: the two are linked, and this is where it
               shows. A scope, a project, a task or a query shows here too.
             </span>
-            <span class="row">
+            <span v-if="!fixed" class="row">
               <RouterLink class="button main" :to="pageIn(level, 'knowledge')">Write a document</RouterLink>
               <RouterLink class="button" :to="pageIn(level, 'commands', 'storage.create')">Create a scope</RouterLink>
             </span>
@@ -249,8 +252,8 @@ async function open(at: GraphNode): Promise<void> {
           <template v-else>
             <ErrorBox v-if="failure" :issue="failure" />
             <div v-if="isNew" class="personal-note">
-              <span class="grow"><b>{{ name }} has no artifacts yet: these are Personal’s.</b> Write a document and type another one’s title between two brackets, [[title]]: it shows here, linked.</span>
-              <RouterLink class="button" :to="pageIn(level, 'knowledge')">Write a document</RouterLink>
+              <span class="grow"><b>{{ name }} has no artifacts yet: these are Personal’s.</b> <template v-if="fixed">{{ fixed }}.</template><template v-else>Write a document and type another one’s title between two brackets, [[title]]: it shows here, linked.</template></span>
+              <RouterLink v-if="!fixed" class="button" :to="pageIn(level, 'knowledge')">Write a document</RouterLink>
             </div>
             <div class="row">
               <div class="row tight" role="group" aria-label="Zoom">

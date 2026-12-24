@@ -1,6 +1,7 @@
 // The graph: where things go and what stands out, by themselves; its drawing, with the real
 // Cytoscape.js; and screen 13 and an artifact's own graph as a person has them.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Failure } from '../src/api'
 import { place, type Point } from '../src/graph/layout'
 import { litOf } from '../src/graph/lit'
 import { besideName, colourOf, isRound, lineOf, nameOf } from '../src/graph/look'
@@ -10,7 +11,7 @@ import type { GraphAnswer, GraphLink, GraphNode } from '../src/graph/shapes'
 import { toward } from '../src/graph/walk'
 import { artifactOf, REAL, taskOf } from './answers'
 import { drawing, drawings } from './drawing'
-import { addressesSeen, type Answers, type Asked, close, later, open, refused, settled } from './page'
+import { addressesSeen, type Answers, type Asked, close, later, open, refused, settled, START } from './page'
 
 beforeEach(() => { drawings.length = 0; forgetPlaces() })
 afterEach(close)
@@ -309,6 +310,15 @@ describe('screen 13', () => {
     expect(asked(page)).toEqual({ limit: '500' })
     expect(query()).toEqual({ picked: SALES })
   })
+  it('gives the graph the focus on its own side of two pages', async () => {
+    const page = await show(`?picked=${SALES}`)
+    await page.press('Alt+J')
+    await settled()
+    expect(drawings).toHaveLength(2)
+    await page.press('Alt+N')
+    expect(document.activeElement?.className).toBe('graph')
+    expect(document.activeElement?.closest('.beside-page')).not.toBeNull()
+  })
   it('says that the one it is about is gone, with the way back', async () => {
     const page = await show(`?near=${OLD}`, { [`${LEVEL}/graph`]: ({ query: q }: Asked) => (q.id ? refused(404, 'ARTIFACT_NOT_FOUND', 'no', 'Look.') : GRAPH) })
     expect(page.the('.empty', '').textContent).toContain('not here any more')
@@ -395,6 +405,11 @@ describe('screen 13', () => {
     const mine = GRAPH.nodes.filter(({ id }) => id === SNIPPETS)
     const other = await show('', { [`${LEVEL}/graph`]: { ...GRAPH, nodes: mine, links: [], counts: [{ filter: 'total', value: null, count: 1 }, { filter: 'level', value: 'personal', count: 1 }] } })
     expect(other.the('.personal-note', '').textContent).toContain('acme has no artifacts yet: these are Personal’s')
+    close()
+    // in an archived one nothing can be made: it says so, and offers nothing that is refused
+    const old = await show('', { [`${LEVEL}/graph`]: EMPTY, '/api/start': { ...START, levels: START.levels.map((one) => ({ ...one, status: 'archived' })) } })
+    expect(old.the('.empty', '').textContent).toContain('tenant unarchive acme')
+    expect(old.all('.empty a')).toEqual([])
   })
   it('a failure is said with its fix, and over the last picture there was', async () => {
     const page = await show('', { [`${LEVEL}/graph`]: refused(500, 'BROKEN', 'it broke', 'Look.') })
@@ -471,6 +486,12 @@ describe('an artifact’s own graph', () => {
     const order = page.asked.map(({ path }) => path)
     expect(order.indexOf(`${LEVEL}/graph`)).toBeGreaterThan(order.indexOf(`${LEVEL}/artifacts/${linked.artifact.id}`))
     expect(page.the('section[aria-label=Graph]', '').textContent).toContain('BROKEN')
+    expect(page.the('h1', '').textContent).toBe(linked.artifact.name)
+  })
+  it('says that what draws it could not be loaded, and the page goes on', async () => {
+    vi.spyOn(drawings, 'push').mockImplementation(() => { throw new Failure({ code: 'GRAPH_NOT_LOADED', message: 'could not be loaded', hint: 'Reload the page.' }) })
+    const page = await artifact()
+    expect(page.the('section[aria-label=Graph]', '').textContent).toContain('GRAPH_NOT_LOADED')
     expect(page.the('h1', '').textContent).toBe(linked.artifact.name)
   })
   it('of one with no links says how to get some, and loads nothing to draw with', async () => {

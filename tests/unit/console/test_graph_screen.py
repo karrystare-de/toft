@@ -94,6 +94,8 @@ def test_a_tenants_graph_has_personals_marked_and_no_other_tenant(real, made):
     assert (theirs, "personal:plan-personal", "personal") in drawn
     assert "plan-beta" not in said.text and made["beta"] not in said.text
     assert [(x["source"], x["target"]) for x in ok(said)["links"]] == [(made["acme"], theirs)]
+    near = ok(real.get(f"{ACME}?id={theirs}"))["nodes"]  # its page in acme shows both levels too
+    assert [n["id"] for n in near] == [theirs, made["acme"]]
     # and personal's own has nothing of any tenant, not even that acme links to it
     mine = real.get("/api/levels/personal/graph")
     assert {n["level"] for n in ok(mine)["nodes"]} == {"personal"} and ok(mine)["links"] == []
