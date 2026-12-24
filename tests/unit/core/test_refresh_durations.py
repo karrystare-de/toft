@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -27,17 +28,23 @@ SYSTEMS = ("ubuntu", "macos", "windows")
 
 class FakeGitHub:
     """What `gh api` answers of runs given as {run: {system: [each part's file times]}}. A part's
-    None: it failed. Every part took 100 s, and 10 s more for each part before it."""
+    None: it failed. Every part took 100 s, and 10 s more for each part before it. `files`: what
+    each run's commit had."""
 
-    def __init__(self, runs: dict[int, dict[str, list[dict[str, float] | None]]]) -> None:
+    def __init__(
+        self, runs: dict[int, dict[str, list[dict[str, float] | None]]], files: Sequence[str] = ()
+    ) -> None:
         self.asked: list[str] = []
-        self.runs = runs
+        self.runs, self.files = runs, files
         self.logs: dict[int, str] = {}
 
     def __call__(self, path: str) -> str:
-        assert path.startswith("repos/{owner}/{repo}/actions/")
-        asked = path.removeprefix("repos/{owner}/{repo}/actions/")
+        assert path.startswith("repos/{owner}/{repo}/")
+        asked = path.removeprefix("repos/{owner}/{repo}/").removeprefix("actions/")
         self.asked.append(asked)
+        if asked.startswith("git/trees/c0ff"):
+            assert asked.endswith("?recursive=1")
+            return json.dumps({"tree": [{"path": path} for path in self.files]})
         listed, _, only = asked.partition("?")
         if listed == "workflows/ci.yml/runs":
             assert {"branch=main", "event=push", "status=success"} <= set(only.split("&"))
@@ -63,6 +70,7 @@ class FakeGitHub:
         minutes, seconds = divmod(100 + 10 * at, 60)
         return {
             "id": job,
+            "head_sha": f"c0ff{run}",
             "name": name,
             "conclusion": "failure" if times is None else "success",
             "started_at": "2026-12-25T00:00:00Z",
@@ -123,6 +131,24 @@ def test_a_file_that_is_gone_is_left_out(checkout):
     assert refreshed(checkout, FakeGitHub({1: parts}), 1)[0] == {A: 10.0, B: 4.0}
 
 
+def test_a_file_whose_tests_no_part_runs_takes_no_time(checkout):
+    """Its tests are integration ones: were it left out, the deal would think it a new one, which
+    gets a time by its size. A new one, which the runs did not have yet, is left out."""
+    for name in ("test_live.py", "test_new.py", "conftest.py"):
+        (checkout / "tests" / name).write_text("", encoding="utf-8")
+    had = [A, B, "tests/test_live.py", "tests/conftest.py", "tests/test_gone.py", "README.md"]
+    github = FakeGitHub({1: everywhere({A: 10.0, B: 4.0})}, had)
+    times, _ = refreshed(checkout, github, 1)
+    assert times == {A: 10.0, B: 4.0, "tests/test_live.py": 0.0}
+
+
+def test_a_run_that_does_not_count_says_of_no_file_that_it_takes_no_time(checkout):
+    runs = {1: everywhere({A: 10.0}), 2: everywhere({A: 10.0}, None)}
+    github = FakeGitHub(runs)
+    refreshed(checkout, github, 1, 2)
+    assert [a for a in github.asked if a.startswith("git/")] == ["git/trees/c0ff1?recursive=1"]
+
+
 @pytest.mark.parametrize("lacks", [None, {}], ids=["it failed", "its log holds no times"])
 def test_a_system_whose_run_lacks_a_part_is_left_out_of_it(checkout, lacks):
     """Its files would seem to take no time."""
@@ -152,6 +178,18 @@ def test_without_any_times_it_says_what_to_do_and_keeps_the_stored_ones(checkout
     with pytest.raises(mod.RefreshError, match="gh run list --workflow ci.yml"):
         mod.refresh([1], checkout, FakeGitHub({1: everywhere({}, {})}), lambda _: None)
     assert (checkout / "tests" / "durations.json").read_bytes() == before
+
+
+def test_a_log_with_colours_is_read(monkeypatch):
+    """Every log has some, and gh holds back an answer with them unless it is told not to."""
+
+    def gh(argv: list[str], **_: Any) -> Any:
+        if "--allow-escape-sequences" not in argv:
+            return mod.subprocess.CompletedProcess(argv, 1, stdout="", stderr="it has colours")
+        return mod.subprocess.CompletedProcess(argv, 0, stdout="\x1b[32m1 passed", stderr="")
+
+    monkeypatch.setattr(mod.subprocess, "run", gh)
+    assert mod.ask_github("repos/x/actions/jobs/1/logs") == "\x1b[32m1 passed"
 
 
 def test_a_gh_that_is_missing_or_refused_is_told_of(monkeypatch, capsys):
