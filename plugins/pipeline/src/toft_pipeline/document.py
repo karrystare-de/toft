@@ -17,6 +17,7 @@ refused is INVALID_PIPELINE, naming the place and never a value."""
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import hashlib
 import heapq
@@ -25,14 +26,16 @@ import math
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import cached_property
 from typing import Any, ClassVar, NoReturn, Self
 
 from toft.contracts import canonical, json_value, refuse_not_json
 from toft.contracts.schema import frozen, refuse_other_version
 from toft.core.config import fix_hint, matches_type, mismatch
+from toft.core.dsl import VariableKind
 from toft.core.errors import HandlerError, did_you_mean
 from toft.core.names import is_reserved
-from toft.core.params import MAX_NESTING, nested_too_deep
+from toft.core.params import MAX_NESTING, Params, nested_too_deep
 from toft_pipeline._common import (
     MAX_DOCUMENT_BYTES,
     NOT_UNICODE,
@@ -44,8 +47,9 @@ from toft_pipeline._common import (
     refused,
     too_big,
 )
-from toft_pipeline.ops import NAME_RULE
-from toft_pipeline.validation import validate
+from toft_pipeline.names import Names, made_by, read_args, variables_read, words_of
+from toft_pipeline.ops import NAME_RULE, OPS, Made
+from toft_pipeline.validation import kinds_made, names_of, validate, variable_kinds
 
 PIPELINE_SCHEMA_VERSION = 1
 MAX_DIGITS = 38  # a whole number's: DuckDB's widest decimal, so no column holds more
@@ -76,6 +80,17 @@ class _AsJson:
     def __hash__(self) -> int:
         return hash(self.to_json())
 
+    def _with(self, **fields: Any) -> Self:
+        """A copy with these fields, which toft made itself: nothing in it is looked at again,
+        and what the rest came to is kept (`dataclasses.replace` reads a long list anew)."""
+        made = copy.copy(self)
+        made._hold(fields)
+        return made
+
+    def _hold(self, fields: Mapping[str, Any]) -> None:
+        for name, value in fields.items():
+            object.__setattr__(self, name, value)
+
 
 @dataclass(frozen=True, kw_only=True, eq=False)
 class Step(_AsJson):
@@ -95,6 +110,61 @@ class Step(_AsJson):
         _refuse_unkept(self.args, "`args`", around=3)
         object.__setattr__(self, "inputs", tuple(self.inputs))
         object.__setattr__(self, "args", frozen(self.args, "args"))
+
+    # -- what its args come to (`toft_pipeline.names`): once, as a step never changes ---------
+
+    @cached_property
+    def read(self) -> Params:
+        """Its args as its op takes them. Args it does not take are refused each time."""
+        return read_args(OPS[self.op], self.args)
+
+    @cached_property
+    def no_id(self) -> str | None:
+        """Why its id is none; None for an id."""
+        if not is_name(self.id):
+            return "breaks the rule for ids"
+        if is_reserved(self.id):  # its rows go to a file of that name
+            return "is a name Windows keeps for a device"
+        return None
+
+    def says(self, name: str) -> bool:
+        """Whether `name` is a part of its args' text, in any case. A step that does not say a
+        name neither reads what is called so nor is refused for it."""
+        return name.lower() in self._text
+
+    @cached_property
+    def _text(self) -> str:
+        return canonical(json_value(self.args)).lower()
+
+    @cached_property
+    def kinds(self) -> Mapping[str, VariableKind]:
+        """The kind of the variable it makes, by its name; nothing in it for one that makes none.
+        A constant that no variable may hold is refused."""
+        return kinds_made(self)
+
+    @property
+    def output(self) -> str | None:
+        """What the steps after it call its rows: its id, or the name of its temporary table."""
+        return self.made.name if self.made is not None and self.made.is_table else self.id
+
+    @cached_property
+    def made(self) -> Made | None:
+        """What it keeps under a name, if it does."""
+        return made_by(self)
+
+    @cached_property
+    def variables(self) -> tuple[str, ...]:
+        """The variables its args name."""
+        return variables_read(self)
+
+    @cached_property
+    def _words(self) -> tuple[str, ...]:
+        return words_of(self)
+
+    def tables(self, names: Mapping[str, str]) -> tuple[str, ...]:
+        """The temporary tables its own SQL reads, of `names`: each one's name, by that in upper
+        case."""
+        return tuple(names[word] for word in self._words if word in names) if names else ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -180,19 +250,39 @@ class PipelineDocument(_AsJson):
         """Read a document's JSON text: `from_dict` of what `read_json` gives."""
         return cls.from_dict(read_json(text))
 
+    def adding(self, step: Step) -> Self:
+        """This document with one step more. What it holds already is not looked at again, so a
+        pipeline that is built takes a time that grows with its steps, not with their square."""
+        made = self._with(steps=_named((*self.steps, step)))
+        made.__dict__.pop("names", None)
+        return made
+
+    # -- its names ---------------------------------------------------------------------------
+
+    @cached_property
+    def kinds(self) -> Mapping[str, VariableKind]:
+        """The kind of each of its `vars`; one that may be no variable is refused."""
+        return variable_kinds(self.vars)
+
+    @cached_property
+    def names(self) -> Names:
+        """What its steps may name: its variables and its temporary tables. One that two things
+        have is INVALID_PIPELINE (`toft_pipeline.names`)."""
+        return names_of(self)
+
     # -- its order ---------------------------------------------------------------------------
 
     def order(self) -> tuple[Step, ...]:
-        """The steps, each after every step it takes an input from; among those that could come
-        next, the first in the document does. So steps listed in a working order stay in it.
-        An id that is no id or is taken twice, an input that is no step, and a cycle are
-        INVALID_PIPELINE."""
-        places = self._places()
+        """The steps, each after every step it takes an input from or whose variable or table it
+        reads; among those that could come next, the first in the document does. So steps listed in
+        a working order stay in it. An id that is no id or is taken twice, an input that is no
+        step, and a cycle are INVALID_PIPELINE."""
+        needs = self._needs()
         takers: list[list[int]] = [[] for _ in self.steps]
-        waiting = [len(s.inputs) for s in self.steps]
-        for place, step in enumerate(self.steps):
-            for name in step.inputs:
-                takers[places[name]].append(place)
+        waiting = [len(needed) for needed in needs]
+        for place, needed in enumerate(needs):
+            for other in needed:
+                takers[other].append(place)
         ready = [place for place, count in enumerate(waiting) if not count]
         ordered = []
         while ready:
@@ -203,7 +293,7 @@ class PipelineDocument(_AsJson):
                 if not waiting[taker]:
                     heapq.heappush(ready, taker)
         if len(ordered) < len(self.steps):
-            raise self._cycle(places, waiting)
+            raise self._cycle(needs, waiting)
         return tuple(ordered)
 
     def shown_order(self) -> tuple[Step, ...]:
@@ -214,8 +304,53 @@ class PipelineDocument(_AsJson):
         except HandlerError:
             return self.steps
 
-    def _places(self) -> dict[str, int]:
-        """Each step's id and its index, once every id and input is a step's."""
+    def _needs(self) -> list[dict[int, str]]:
+        """For each step the index of each one it needs, and what it reads of that one: `:ids`, or
+        the name of a table; "" for its rows, as its `inputs` say so. Every id and input is a
+        step's by then."""
+        places = self.places()
+        variables: dict[str, int] = {}
+        tables: dict[str, int] = {}
+        for place, step in enumerate(self.steps):
+            if step.made is not None:
+                (tables if step.made.is_table else variables)[step.made.name] = place
+        by_word = {name.upper(): name for name in tables}
+        needs: list[dict[int, str]] = []
+        for step in self.steps:
+            needed = {
+                **{variables[name]: f"`:{name}`" for name in step.variables if name in variables},
+                **{tables[name]: f"`{name}`" for name in step.tables(by_word)},
+            }
+            for n, name in enumerate(step.inputs, 1):
+                if name in places:
+                    self._refuse_kept(step, n, self.steps[places[name]])
+                    needed[places[name]] = ""
+                elif name in tables:
+                    needed[tables[name]] = f"`{name}`"
+                else:
+                    raise _unknown_input(step, n, name, [*places, *tables])
+            needs.append(needed)
+        return needs
+
+    @staticmethod
+    def _refuse_kept(step: Step, n: int, given: Step) -> None:
+        """Refuse an input that keeps what it makes under a name: it has no rows in the chain."""
+        made = given.made
+        if made is None:
+            return
+        cut = f", and take the rows of `{given.inputs[0]}`" if given.inputs else ""
+        how = f"Name {made.shown} in the step's expression{cut}."
+        if made.is_table:
+            how = f"To take them, name the table in `inputs`: {made.shown}."
+        raise refused(
+            f"its input `{given.id}` keeps its {'value' if made.constant else 'rows'} as "
+            f"{made.shown}, beside the chain",
+            how,
+            f"step `{step.id}`",
+        )
+
+    def places(self) -> dict[str, int]:
+        """Each step's id and its index, once every id is one, and no other step's."""
         places: dict[str, int] = {}
         for place, step in enumerate(self.steps):
             _refuse_id(place + 1, step)
@@ -225,38 +360,52 @@ class PipelineDocument(_AsJson):
                     f"steps {first + 1} and {place + 1} are both called `{step.id}`",
                     f"Give one of the two steps called `{step.id}` another id.",
                 )
-        for step in self.steps:
-            for n, name in enumerate(step.inputs, 1):
-                if name not in places:
-                    raise _unknown_input(step, n, name, places)
         return places
 
-    def _cycle(self, places: Mapping[str, int], waiting: Sequence[int]) -> HandlerError:
-        """The refusal of a cycle, found by going from a step that still waits to an input it
-        waits for until one comes round again."""
+    def _cycle(self, needs: Sequence[Mapping[int, str]], waiting: Sequence[int]) -> HandlerError:
+        """The refusal of a cycle, found by going from a step that still waits to one it waits
+        for until one comes round again. It says which names make it one, as no `inputs` does."""
         at = next(place for place, count in enumerate(waiting) if count)
         walked: dict[int, None] = {}
         while at not in walked:
             walked[at] = None
-            at = next(places[i] for i in self.steps[at].inputs if waiting[places[i]])
+            at = next(other for other in needs[at] if waiting[other])
         back = list(walked)
         circle = back[back.index(at) :][::-1]  # as the rows would go
         first = circle.index(min(circle))
-        ids = [f"`{self.steps[p].id}`" for p in circle[first:] + circle[:first]]
+        circle = circle[first:] + circle[:first]
+        ids = [f"`{self.steps[p].id}`" for p in circle]
+        by_name = [
+            f"{ids[n]} reads {needs[place][circle[n - 1]]}, which {ids[n - 1]} makes"
+            for n, place in enumerate(circle)
+            if needs[place][circle[n - 1]]
+        ]
         if len(ids) == 1:
             what = f"step {ids[0]} takes its own output"
+            if by_name:
+                what = f"step {ids[0]} waits for itself: it reads {needs[at][at]}, which it makes"
         else:
             shown = ids if len(ids) <= _SHOWN_STEPS else [*ids[:_SHOWN_STEPS], "..."]
             what = f"{len(ids):,} steps wait for each other: {' -> '.join([*shown, ids[0]])}"
-        return refused(what, f"Give step {ids[0]} an input that does not come from itself.")
+            if by_name:
+                what += f" ({'; '.join(by_name[:_SHOWN_STEPS])})"
+        hint = f"Give step {ids[0]} an input that does not come from itself."
+        if by_name:
+            hint = (
+                "A name is made before it is read. Cut it from a step that does not read it, or "
+                "give it a name of its own: a word of a query that is a table's name reads the "
+                "table."
+            )
+        return refused(what, hint)
 
     # -- shown -------------------------------------------------------------------------------
 
     def graph(self) -> list[str]:
-        """Each step in a line, as they run, with the steps whose rows it takes. No arg is in it:
-        it may hold a value."""
+        """Each step in a line, as they run, with the name it keeps something under and the steps
+        whose rows it takes. No other arg is in it: it may hold a value."""
         return [
-            f"{step.id}: {step.op}{f' <- {", ".join(step.inputs)}' if step.inputs else ''}"
+            f"{step.id}: {step.op}{'' if step.made is None else f' {step.made.name}'}"
+            f"{f' <- {", ".join(step.inputs)}' if step.inputs else ''}"
             for step in self.shown_order()
         ]
 
@@ -384,28 +533,26 @@ def _too_many_digits(what: str) -> HandlerError:
 
 def _named(steps: Sequence[Step]) -> tuple[Step, ...]:
     """`steps` with an id for each nobody named: `s` and its place (`s3` for the third), or
-    the next number free."""
+    the next number that neither a step nor a temporary table has."""
     taken = {s.id for s in steps}
+    # a table's name is no step's id either, in any case
+    taken |= {s.made.name.lower() for s in steps if s.made is not None and s.made.is_table}
     number, named = 0, []
     for place, step in enumerate(steps, 1):
         if step.id is None:
             number = max(number + 1, place)
             while f"s{number}" in taken:
                 number += 1
-            step = dataclasses.replace(step, id=f"s{number}")
+            step = step._with(id=f"s{number}")
         named.append(step)
     return tuple(named)
 
 
 def _refuse_id(place: int, step: Step) -> None:
-    if not is_name(step.id):
-        why = "breaks the rule for ids"
-    elif is_reserved(step.id):  # its rows go to a file of that name
-        why = "is a name Windows keeps for a device"
-    else:
+    if step.no_id is None:
         return
     raise refused(
-        f"its id {why}",
+        f"its id {step.no_id}",
         f"An id is {NAME_RULE} (a letter a-z, then at most 40 of a-z, 0-9 and _), and none of "
         f"Windows' device names. Without one the step is called s{place}.",
         f"step {place}",
@@ -414,9 +561,9 @@ def _refuse_id(place: int, step: Step) -> None:
 
 def _unknown_input(step: Step, n: int, name: str, ids: Iterable[str]) -> HandlerError:
     who = f"step `{step.id}`"
-    if not is_name(name):
-        return refused(f"input {n} is no step's id", "`inputs` lists the ids of steps.", who)
     fix = did_you_mean(name, ids) or "`inputs` lists the ids of steps in this pipeline."
+    if not is_name(name):
+        return refused(f"input {n} is no step's id", fix, who)
     return refused(f"its input `{name}` is no step here", fix, who)
 
 

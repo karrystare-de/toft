@@ -7080,7 +7080,7 @@
           "problem": {
             "code": "INVALID_PIPELINE",
             "message": "revision 1 of the pipeline `spoilt`: it uses ops this toft does not have: `teleport`",
-            "hint": "Upgrade toft if a newer one saved it, or save it with the ops this one has: add, api, blank_to_null, cast, check, dedupe, drop, drop_empty_rows, file, fill_null, filter, join, lake, limit, lookup, map, rename, reorder, sample, select, sort, source, sql, standardize_case, top_n, trim, union, write.",
+            "hint": "Upgrade toft if a newer one saved it, or save it with the ops this one has: add, api, blank_to_null, cast, check, dedupe, drop, drop_empty_rows, file, fill_null, filter, join, lake, limit, lookup, map, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, var, write.",
             "category": "INVALID_INPUT"
           },
           "steps": 2,
@@ -7159,7 +7159,8 @@
             ],
             "reads": "sales.orders",
             "writes": null,
-            "query": null
+            "query": null,
+            "makes": null
           },
           {
             "id": "big",
@@ -7176,7 +7177,8 @@
             ],
             "reads": null,
             "writes": null,
-            "query": null
+            "query": null,
+            "makes": null
           },
           {
             "id": "sane",
@@ -7193,7 +7195,8 @@
             ],
             "reads": null,
             "writes": null,
-            "query": null
+            "query": null,
+            "makes": null
           },
           {
             "id": "regions",
@@ -7205,7 +7208,8 @@
             "args": [],
             "reads": null,
             "writes": null,
-            "query": null
+            "query": null,
+            "makes": null
           },
           {
             "id": "store",
@@ -7226,7 +7230,8 @@
             ],
             "reads": null,
             "writes": "sales.by_region",
-            "query": null
+            "query": null,
+            "makes": null
           }
         ],
         "variables": [
@@ -7270,7 +7275,8 @@
             ],
             "reads": "sales.orders",
             "writes": null,
-            "query": null
+            "query": null,
+            "makes": null
           },
           {
             "id": "copy",
@@ -7287,7 +7293,8 @@
             ],
             "reads": null,
             "writes": "sales.copy",
-            "query": null
+            "query": null,
+            "makes": null
           },
           {
             "id": "sane",
@@ -7304,7 +7311,8 @@
             ],
             "reads": null,
             "writes": null,
-            "query": null
+            "query": null,
+            "makes": null
           },
           {
             "id": "done",
@@ -7321,7 +7329,8 @@
             ],
             "reads": null,
             "writes": "sales.done",
-            "query": null
+            "query": null,
+            "makes": null
           }
         ],
         "variables": [],
@@ -7350,7 +7359,8 @@
             ],
             "reads": "sales.orders",
             "writes": null,
-            "query": null
+            "query": null,
+            "makes": null
           },
           {
             "id": "store",
@@ -7367,7 +7377,8 @@
             ],
             "reads": null,
             "writes": "sales.new",
-            "query": null
+            "query": null,
+            "makes": null
           }
         ],
         "variables": [],
@@ -7396,7 +7407,8 @@
             ],
             "reads": "sales.orders",
             "writes": null,
-            "query": null
+            "query": null,
+            "makes": null
           },
           {
             "id": "store",
@@ -7408,14 +7420,15 @@
             "args": null,
             "reads": null,
             "writes": null,
-            "query": null
+            "query": null,
+            "makes": null
           }
         ],
         "variables": [],
         "problem": {
           "code": "INVALID_PIPELINE",
           "message": "revision 1 of the pipeline `spoilt`: step `store`: `teleport` is no op",
-          "hint": "In step `store`: The ops are add, api, blank_to_null, cast, check, dedupe, drop, drop_empty_rows, file, fill_null, filter, join, lake, limit, lookup, map, rename, reorder, sample, select, sort, source, sql, standardize_case, top_n, trim, union, write.",
+          "hint": "In step `store`: The ops are add, api, blank_to_null, cast, check, dedupe, drop, drop_empty_rows, file, fill_null, filter, join, lake, limit, lookup, map, rename, reorder, sample, select, slice, sort, source, sql, standardize_case, top_n, trim, union, var, write.",
           "category": "INVALID_INPUT"
         },
         "warnings": []
@@ -7442,7 +7455,8 @@
             ],
             "reads": "personal:diary.days",
             "writes": null,
-            "query": null
+            "query": null,
+            "makes": null
           },
           {
             "id": "kept",
@@ -7459,7 +7473,8 @@
             ],
             "reads": null,
             "writes": "personal:diary.year",
-            "query": null
+            "query": null,
+            "makes": null
           }
         ],
         "variables": [],
@@ -7489,7 +7504,8 @@
           ],
           "reads": "sales.orders",
           "writes": null,
-          "query": null
+          "query": null,
+          "makes": null
         },
         {
           "id": "big",
@@ -7506,7 +7522,8 @@
           ],
           "reads": null,
           "writes": null,
-          "query": null
+          "query": null,
+          "makes": null
         },
         {
           "id": "store",
@@ -7523,7 +7540,8 @@
           ],
           "reads": null,
           "writes": "sales.big",
-          "query": null
+          "query": null,
+          "makes": null
         }
       ],
       "variables": [

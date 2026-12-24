@@ -365,6 +365,8 @@ def test_a_postgres_superuser_login_is_refused_before_the_query(s, shop, postgre
     "sql",
     [
         "SELECT nextval('order_seq')",  # PostgreSQL refuses it too (25006): refused in main
+        "SELECT 1 -- one line\r, nextval('order_seq')",  # a \r alone ends the comment there
+        "-- one line\rDELETE FROM orders",
         "SELECT $$ x $$, nextval('order_seq')",
         "SELECT 1 /* /* nested */ still a comment",
         "SELECT $tag$ x $$",

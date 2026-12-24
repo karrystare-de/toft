@@ -10,6 +10,7 @@ import { statusLabel } from '../../status'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import RunLog from '../runs/RunLog.vue'
+import { gives } from './layout'
 import type { Answer, Pipeline, Run } from './shapes'
 import StepCard from './StepCard.vue'
 import StepDiagram from './StepDiagram.vue'
@@ -48,6 +49,8 @@ const chips = computed(() => {
 const saidOf = ({ dry_run: dry, status }: Run) => (dry ? (status === 'success' ? 'dry run' : `dry run, ${statusLabel(status)}`) : statusLabel(status))
 const shown = computed(() => stepsOf(props.pipeline.steps, props.run, props.failed))
 const one = computed(() => props.pipeline.steps.find(({ id }) => id === props.step))
+/** The step that is picked by an input of another: its id, or the temporary table it makes. */
+const idOf = (input: string): string => props.pipeline.steps.find((step) => gives(step, input))?.id ?? input
 const hasResults = computed(() => !!props.run?.steps?.length)
 const does = (id: string) => {
   const of = props.pipeline.steps.find((step) => step.id === id)
@@ -77,7 +80,7 @@ const took = (id: string) => { const of = went(id)?.seconds; return of == null ?
       <section class="card step-card" :aria-label="one ? `Step ${visible(one.id)}` : 'Every step'">
         <StepCard
           v-if="one" :level="level" :name="pipeline.name" :rev="pipeline.rev" :step="one" :shown="shown.get(one.id) ?? { state: 'waiting', says: '', more: '', found: '' }" :run="run" :told="answer" :issue="one.id === failed ? issue : null"
-          @pick="emit('pick', $event)" @all="emit('pick', null)"
+          @pick="emit('pick', idOf($event))" @all="emit('pick', null)"
         />
         <template v-else>
           <div class="row tight"><h2>Every step</h2><span class="muted small">pick one here or in the diagram to see all of it</span></div>

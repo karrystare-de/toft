@@ -23,10 +23,12 @@ const HOW: Record<Kind, string> = {
   text: 'Text, as you type it.', number: '', yes: '', list: 'A list: [1, 2].',
   any: 'Typed as in the command line: 12, 2.5 and true are those, 2026-12-20 and 2.50 are texts, and so is "12".',
 }
-function helpOf({ kind: of }: Variable, values: string[], kind: Kind): string {
+const EACH_RUN = 'The document has no value for it, so each run gives one. '
+const CUT = 'A slice of the pipeline cuts it; one given here is used instead. '
+function helpOf({ kind: of }: Variable, required: boolean, values: string[], kind: Kind): string {
   const what = of === BIND ? 'A bind of its sources. ' : ''
   const has = values.length > 1 ? `The document gives it several values (${visible(values.slice(0, 3).join(', '))}); one given here is for all of them. ` : ''
-  return `${what}${values.length ? has : 'The document has no value for it, so each run gives one. '}${HOW[kind]}`.trim()
+  return `${what}${values.length ? has : required ? EACH_RUN : CUT}${HOW[kind]}`.trim()
 }
 /** The fields of a run of `pipeline`; a dry one may say how many rows it reads. */
 export function formOf(pipeline: Pipeline, dry: boolean, usage: string): Form {
@@ -37,7 +39,7 @@ export function formOf(pipeline: Pipeline, dry: boolean, usage: string): Form {
     const yes = kind === 'yes'
     return {
       ...base, name: fieldOf(one.name), label: dry && one.name === ROWS ? fieldOf(one.name) : one.name, flag: `--var ${one.name}=`, required, default: values.length === 1 ? values[0] ?? null : null,
-      kind: yes ? 'choice' : 'text', choices: yes ? ['true', 'false'] : [], help: helpOf(one, values, kind),
+      kind: yes ? 'choice' : 'text', choices: yes ? ['true', 'false'] : [], help: helpOf(one, required, values, kind),
     }
   })
   const rows: Field = { ...base, name: ROWS, flag: '--rows', help: 'How many rows to read of each source; the rest stays unread. Left empty: 1,000, or what `dry_run_rows` of the pipeline’s config says.' }

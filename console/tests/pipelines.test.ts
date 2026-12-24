@@ -192,6 +192,22 @@ describe('the page of a pipeline', () => {
     await page.click(page.the('.diagram-step', 'store')) // again: every step
     expect(rowsOf(page, 'Every step')).toHaveLength(5)
   })
+  it('goes from a step to the slice whose table it takes, and says what a slice and a constant make', async () => {
+    const bare = { inputs: [], sql_sha256: null, args: [], reads: null, writes: null, query: null, makes: null }
+    const steps = [
+      { ...bare, id: 's1', op: 'slice', makes: 'big', reads: 'sales.orders' }, { ...bare, id: 's2', op: 'var', makes: ':least' },
+      { ...bare, id: 's3', op: 'slice', inputs: ['s4'], makes: ':ids' }, { ...bare, id: 's4', op: 'filter', inputs: ['big'] },
+    ]
+    const page = await show({ ...REGIONS, steps }, {}, '?step=s4')
+    await page.click(page.the('.step-card dd button', 'big'))
+    expect(location.search).toBe('?step=s1')
+    expect(cardOf(page)).toContain('Takes nothing: its rows come from outside Reads sales.orders Makes big, a table for the steps after it')
+    expect(page.the('.step-card dd a', 'sales.orders').getAttribute('href')).toBe('/l/acme/lakes/sales.orders')
+    await page.click(page.the('.diagram-step', 's2'))
+    expect(cardOf(page)).toContain('Takes nothing: its value is written in it Makes :least, a variable')
+    await page.click(page.the('.diagram-step', 's3'))
+    expect(cardOf(page)).toContain('Makes :ids, a variable')
+  })
   it('shows a step’s SQL only as its own: not that of the step before it, nor why that failed', async () => {
     const two = { ...REGIONS, steps: REGIONS.steps.map((step) => (step.id === 'big' ? { ...step, sql_sha256: 'of-big' } : step)) }
     let tell: (sql: object) => void = () => undefined
@@ -1005,6 +1021,14 @@ describe('running it', () => {
     expect([...strict.querySelectorAll('option')].map(({ value }) => value)).toEqual(expect.arrayContaining(['true', 'false']))
     expect(textOf(region)).toContain('A bind of its sources. The document gives it several values (north, south); one given here is for all of them.')
     expect(region.querySelector('input')?.placeholder).not.toContain('north')
+  })
+  it('has a field for what a slice cuts, which may stay empty', async () => {
+    const cut = { name: 'ids', kind: 'list', required: false, value: null, is_text: false }
+    const page = await show({ ...REGIONS, variables: [cut, { ...cut, name: 'top', kind: 'scalar' }] }, running())
+    await page.press('Alt+R')
+    const [ids, top] = page.all('dialog .param') as [HTMLElement, HTMLElement]
+    expect(textOf(ids)).toContain('A slice of the pipeline cuts it; one given here is used instead. A list: [1, 2].')
+    expect(textOf(top)).toContain('A slice of the pipeline cuts it; one given here is used instead. Typed as in the command line')
   })
   it('warns of a run that goes on, and offers a dry run to see the rows that broke a rule', async () => {
     const now = { ...runsOf('nightly').runs[1], run_id: 'NOW', status: 'running', finished_at: null, steps: [] }

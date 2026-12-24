@@ -4,9 +4,9 @@ import { drawingOf, HIGH, type Linked } from '../src/screens/pipelines/layout'
 
 const steps = (...lines: string[]): Linked[] => lines.map((line) => {
   const [id = '', inputs = ''] = line.split('<')
-  return { id, inputs: inputs ? inputs.split(',') : [] }
+  return { id, inputs: inputs ? inputs.split(',') : [], makes: null }
 })
-const chain = (many: number) => Array.from({ length: many }, (_, at) => ({ id: `s${at}`, inputs: at ? [`s${at - 1}`] : [] }))
+const chain = (many: number) => Array.from({ length: many }, (_, at) => ({ id: `s${at}`, inputs: at ? [`s${at - 1}`] : [], makes: null }))
 const places = (of: Linked[]) => Object.fromEntries(drawingOf(of).nodes.map(({ id, depth, lane }) => [id, [depth, lane]]))
 
 /** The straight parts of a line's path: `M x y V y H x V y`. */
@@ -70,7 +70,7 @@ it('no line goes through a step, whatever a pipeline is made of', () => {
   for (let round = 0; round < 300; round += 1) {
     const of = Array.from({ length: 1 + pick(60) }, (_, at): Linked => {
       const inputs = new Set(at && pick(5) ? Array.from({ length: 1 + pick(3) }, () => `s${pick(2) ? at - 1 : pick(at)}`) : [])
-      return { id: `s${at}`, inputs: [...inputs] }
+      return { id: `s${at}`, inputs: [...inputs], makes: null }
     })
     expect(wrongWith(of), JSON.stringify(of)).toEqual([])
     expect(drawingOf(of).lines).toHaveLength(of.flatMap(({ inputs }) => inputs).length)
@@ -83,4 +83,13 @@ it('a document with a step that is not there, or that comes later, is drawn with
 })
 it('no steps are no drawing', () => {
   expect(drawingOf([])).toMatchObject({ nodes: [], lines: [], width: 0, height: 0 })
+})
+it('a step that takes a temporary table stands under the slice that makes it, and has its line', () => {
+  const of = steps('orders', 'cut<orders', 'j<orders,big')
+  const made = of.map((step) => (step.id === 'cut' ? { ...step, makes: 'big' } : step))
+  expect(places(made)).toEqual({ orders: [0, 0], cut: [1, 0], j: [2, 0] })
+  expect(drawingOf(made).lines.map(({ from, to }) => `${from} ${to}`)).toEqual(['orders cut', 'orders j', 'cut j'])
+  expect(wrongWith(made)).toEqual([])
+  // a variable is no input: nothing is drawn for it
+  expect(drawingOf(of.map((step) => (step.id === 'cut' ? { ...step, makes: ':big' } : step))).lines).toHaveLength(2)
 })

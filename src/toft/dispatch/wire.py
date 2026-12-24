@@ -111,8 +111,9 @@ def _read(given: Any) -> Any:
 
     if not isinstance(given, Mapping):
         return given
+    many = (list, tuple)  # a ticket that was read holds its lists as tuples
     return {
-        k: [one(v) for v in held] if isinstance(held, list) else one(held)
+        k: [one(v) for v in held] if isinstance(held, many) else one(held)
         for k, held in given.items()
     }
 

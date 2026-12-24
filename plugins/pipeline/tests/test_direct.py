@@ -671,6 +671,45 @@ def test_without_a_table_it_is_a_step_for_a_pipeline(lakes):
         assert operation in error.hint and step in error.hint, error.hint
 
 
+def test_a_slice_of_a_table_is_the_rows_and_columns_it_cuts(lakes):
+    """With their own names, as nothing is kept under the slice's."""
+    pl = lakes.pipeline
+    rows = pa.table({"id": [3, 1, 3, None, 2], "n": [1, 2, 1, 4, 5]})
+    assert pl.slice(rows, "ids", columns=["id"]).to_pydict() == {"id": [3, 1, 2]}
+    assert pl.slice(rows, "t", where="n > 1", offset=1, length=1).to_pydict() == {
+        "id": [None],
+        "n": [4],
+    }
+    assert pl.slice(rows, "t").num_rows == 4 and pl.slice(rows, "t", distinct=False).equals(rows)
+    for where, said in (("n > 1", "the slice has 3 rows"), ("n > 9", "no row with a value")):
+        error = refusal(lambda w=where: pl.slice(rows, "top", columns=["n"], where=w, scalar=True))
+        assert error.code == "NOT_ONE_VALUE" and said in error.message
+        assert "p.run(" not in error.hint  # there is no run to give one
+    top = pl.slice(rows, "top", columns=["n"], where="n > 4", scalar=True)
+    assert top.to_pydict() == {"n": [5]}
+
+
+@pytest.mark.parametrize(
+    ("call", "said", "fix"),
+    [
+        (lambda pl, t: pl.slice(t, "ids", from_="a.b"), "rows to take and a lake", "`from_`"),
+        (lambda pl, t: pl.slice(t, "ids", where="id in :few"), "variable `few`", "vars="),
+        (lambda pl, t: pl.slice(t, "ids", columns=["idd"]), "column 1 of", "`id`"),
+        (lambda pl, t: pl.slice(t, "i-d"), "`name` breaks the rule", "starts with a letter"),
+        (lambda pl, t: pl.slice(t, "ids", length=-1), "`length` is less than 0", "0 or more"),
+        (lambda pl, t: pl.slice(t, "top", scalar=True), "`scalar` is for one value", "columns=["),
+        (lambda pl, t: pl.slice(t, "ids", columns=["id", "id"]), "the same one", "once"),
+        (lambda pl, t: pl.var(t, 1), "it takes no table", "var(name, value)"),
+        (lambda pl, t: pl.var("least", t), "it takes no table", "var(name, value)"),
+        (lambda pl, t: pl.var("least"), "missing required parameter `value`", "`value`"),
+    ],
+)
+def test_a_wrong_slice_or_constant_says_how_it_should_be(lakes, call, said, fix):
+    error = refusal(lambda: call(lakes.pipeline, orders(2)))
+    assert error.code == "INVALID_PARAMS" and said in error.message, error.message
+    assert fix in error.hint, error.hint
+
+
 def test_every_source_and_write_names_its_operation_to_who_gives_it_a_table(lakes):
     """Whatever its args are: the op is asked for its operation with none of them."""
     for op in [op for op in OPS.values() if op.call is not None]:
@@ -779,6 +818,7 @@ def test_its_text_begins_with_pipeline_and_says_what_works_on_a_table(lakes):
     place = {name: next(i for i, m in enumerate(names) if m and m[1] == name) for name in listed}
     assert on_a_table < place["filter"] < alone and place["save"] < on_a_table
     assert place["lake"] > alone and place["write"] > alone
+    assert on_a_table < place["slice"] < alone < place["var"]
 
 
 def test_a_calculation_that_fails_says_where_and_no_value(lakes):

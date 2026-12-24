@@ -200,6 +200,33 @@ def test_a_shown_step_names_the_table_and_the_query_it_reads_or_writes(jobs, loc
     ]
 
 
+def test_a_slice_reads_the_lake_table_it_cuts_and_no_step_the_table_a_slice_makes(lakes):
+    """A temporary table is the pipeline's own: it is in no lake, so no page links it as one."""
+    cut = {"op": "slice", "inputs": []}
+    steps = (
+        LAKE,
+        {**cut, "args": {"name": "days", "from_": "ref.days@3", "columns": ["id", "day"]}},
+        {**cut, "args": {"name": "ids", "columns": ["id"]}, "inputs": ["s1"]},
+        {"op": "var", "args": {"name": "few", "value": ["ref.none"]}, "inputs": []},
+        {"op": "join", "args": {"on": ["id"]}, "inputs": ["s1", "days"]},
+        ("sql", {"query": "select id from days where id in :ids"}),
+        write("sales.a"),
+    )
+    ok(lakes.dispatch("pipeline.save", document=chain(*steps)))
+    line = overview(lakes)["p"]
+    assert (line["reads"], line["writes"]) == (["sales.orders", "ref.days"], ["sales.a"])
+    shown = ok(lakes.dispatch("pipeline.show", name="p"))["steps"]
+    assert [(step["reads"], step["writes"], step["makes"]) for step in shown] == [
+        ("sales.orders", None, None),
+        ("ref.days", None, "days"),  # `days` in a query and among `inputs`
+        (None, None, ":ids"),
+        (None, None, ":few"),
+        (None, None, None),
+        (None, None, None),
+        (None, "sales.a", None),
+    ]
+
+
 @pytest.fixture
 def personals(lakes) -> Any:
     with inline_session("personal") as mine:
