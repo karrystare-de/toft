@@ -74,6 +74,7 @@ class _Dialect:
     word: re.Pattern[str]
     names: Mapping[str, str]  # a quoted name's opening character, and its closing one
     bind: re.Pattern[str] | None = None  # a bind that starts with a character of its own
+    line_end: re.Pattern[str] = re.compile(r"\n")  # what ends a comment after --
     nested_comments: bool = False  # PostgreSQL, DuckDB: /* /* */ */ is one comment
     q_quotes: bool = False  # Oracle: q'[...]', nq'{...}'
     e_strings: bool = False  # PostgreSQL, DuckDB: E'it\'s'
@@ -97,6 +98,7 @@ _DIALECTS = {
     DUCKDB: _Dialect(  # PostgreSQL's parser once, with quoted names of its own
         re.compile(r"[^\W\d][\w$]*"),
         {'"': '"', "`": "`"},
+        line_end=re.compile(r"[\r\n]"),
         nested_comments=True,
         e_strings=True,
         dollar_quotes=True,
@@ -129,8 +131,8 @@ def sql_tokens(sql: str, platform: str) -> Iterator[SqlToken]:
         kind: TokenKind = "string"
         text = ""
         if sql.startswith("--", i):
-            i = sql.find("\n", i)
-            i = n if i < 0 else i
+            ended = dialect.line_end.search(sql, i)
+            i = n if ended is None else ended.start()
             kind, text = "comment", sql[start + 2 : i]
         elif sql.startswith("/*", i):
             i = _comment_end(sql, i, dialect.nested_comments)

@@ -134,6 +134,7 @@ DUCKDB_TEXTS = [
     "select /* 'a /* b' */ 'c */ 1",
     "select é, née$1 from input where a::int = 1 and s[1:2] = {'k': 1}",
     "select 'a'\n'b', 1.5e3, n: 2",
+    "select 1 -- one\r, 'two' -- three\r\n, 'four'",
 ]
 
 
