@@ -37,6 +37,7 @@ from toft.core.paths import same_name_key
 from toft.core.scoped_paths import OutsidePlacement, relative_parts
 from toft.dispatch.handler import Handler, Planned
 from toft.dispatch.planner import FOLDER_WRITE, Plan, call_of
+from toft.dispatch.scrubbing import is_scrubbed
 
 GrantKind = Literal["child", "answer", "deferred"]
 # the params a folder grant matches by its own rule (the file, its source), or not at all
@@ -322,19 +323,23 @@ class Grants:
         return slot.mark[0], slot.grant
 
     def as_planned(self, effect: Effect) -> Call:
-        """The call `effect` asks for, with each param main planned taken from its own grant: a
-        runtime scrubs all it sends, and a table `sales.a` holds the letters of a value `sales`.
-        Only the file of a folder grant is the job's own word. An effect that names no grant of
-        its operation stays as it is, for `use` to match."""
+        """The call `effect` asks for, with each param that is what main planned of its grant, but
+        scrubbed, as it was planned: a runtime scrubs all it sends, and a table `sales.a` holds the
+        letters of a value `sales`. Any other param stays as it was sent, for `use` to match: the
+        file of a folder grant is the job's own word, and what the plan never said is refused."""
         call, place = effect.call, effect.grant
         if place is None or not 0 <= place < len(self.deferred):
             return call
         grant = self.deferred[place]
         if (grant.call.module, grant.call.operation) != (call.module, call.operation):
             return call
-        own = {} if grant.path_under is None else call.params
-        file = {k: v for k, v in own.items() if k in _LOOSE}
-        return Call(call.module, call.operation, {**grant.call.params, **file})
+        own = () if grant.path_under is None else _LOOSE
+        planned = {
+            name: value
+            for name, value in grant.call.params.items()
+            if name not in own and name in call.params and is_scrubbed(call.params[name], value)
+        }
+        return Call(call.module, call.operation, {**call.params, **planned})
 
     def _free(self, call: Call) -> _Slot:
         slots = self._slots(call)

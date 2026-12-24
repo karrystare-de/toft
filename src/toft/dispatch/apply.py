@@ -7,8 +7,8 @@ second time, TICKET_MISMATCH in another call) and records the runtime's child ru
 call's run first, with the runtime's times kept within the call's. Then it applies each
 effect in order as a child dispatch from the effect's module, through the normal gates,
 only if the ticket deferred it and the grant is still free; allocated params take the
-grant's ids, whatever the envelope says, and so does each param main planned itself
-(`Grants.as_planned`): the envelope is scrubbed, and a name may hold a secret's letters.
+grant's ids, whatever the envelope says. A param that is what main planned, but scrubbed, is
+taken as it was planned (`Grants.as_planned`): a name may hold a secret's letters.
 
 The first effect that does not fully succeed (FAILED, or PARTIAL: applied in part) stops the
 effects after it, since they may depend on it: an EFFECTS_SKIPPED warning says how many. The
@@ -130,8 +130,8 @@ def apply_result(
 
 
 def _planned(context: HandlerContext, grants: Grants, effect: Effect) -> Effect:
-    """`effect` with its params as main planned them. One the runtime scrubbed holds a secret, which
-    main may not know of: run history then keeps none of that text here, either."""
+    """`effect` with each param the runtime scrubbed as main planned it. Such a one holds a secret,
+    which main may not know of: run history then keeps none of that text here, either."""
     call = grants.as_planned(effect)
     for name, value in call.params.items():
         if value != effect.call.params.get(name, value):

@@ -15,7 +15,7 @@ from toft.core.params import Params
 from toft.dispatch import Handler, HandlerContext, ModuleSpec, Outcome, Request
 from toft.dispatch._ticketrun import TicketRun
 from toft.dispatch.grants import Grants
-from toft.dispatch.scrubbing import scrubbed_result
+from toft.dispatch.scrubbing import is_scrubbed, scrubbed_result
 
 GONE = "<redacted>"
 
@@ -108,16 +108,19 @@ FOLDER = DeferredGrant(Call("probe", "storage.write_file", FILE), path_under="ou
     [
         (KEEP.params, 0, KEEP.params),
         ({"name": f"{GONE}.a", "binds": {}}, 0, KEEP.params),
-        ({"name": "b"}, 0, KEEP.params),  # it never decides what is written
-        ({"name": "b"}, None, {"name": "b"}),  # an older runtime's: matched by its params
-        ({"name": "b"}, 1, {"name": "b"}),  # another operation's grant
-        ({"name": "b"}, 7, {"name": "b"}),
-        ({"name": "b"}, -2, {"name": "b"}),
+        ({"name": f"{GONE}.b"}, 0, {"name": f"{GONE}.b"}),  # no scrubbing of what was planned
+        ({"name": "sales.b"}, 0, {"name": "sales.b"}),
+        ({"name": f"{GONE}.a", "extra": 1}, 0, {"name": "sales.a", "extra": 1}),
+        ({"name": f"{GONE}.a"}, None, {"name": f"{GONE}.a"}),  # an older runtime's
+        ({"name": f"{GONE}.a"}, 1, {"name": f"{GONE}.a"}),  # another operation's grant
+        ({"name": f"{GONE}.a"}, 7, {"name": f"{GONE}.a"}),
+        ({"name": f"{GONE}.a"}, -2, {"name": f"{GONE}.a"}),
     ],
 )
 def test_main_takes_what_it_planned_of_an_effect_from_its_own_grant(
     make_ticket, sent, grant, planned
 ):
+    """What is not its text scrubbed stays as it was sent, for the grant to refuse."""
     grants = Grants.from_ticket(make_ticket("probe.work", deferred=(DeferredGrant(KEEP), FOLDER)))
     call = grants.as_planned(Effect(Call("probe", "probe.keep", sent), grant=grant))
     assert call.to_dict()["params"] == json_value(planned)
@@ -125,9 +128,44 @@ def test_main_takes_what_it_planned_of_an_effect_from_its_own_grant(
 
 def test_the_file_of_a_folder_grant_is_the_job_s_own_word(make_ticket):
     grants = Grants.from_ticket(make_ticket("probe.work", deferred=(FOLDER,)))
-    sent = {**FILE, "scope": GONE, "path": "out/a.csv", "if_exists": "overwrite"}
+    sent = {**FILE, "scope": GONE, "path": f"{GONE}/a.csv", "if_exists": "overwrite"}
     call = grants.as_planned(Effect(Call("probe", "storage.write_file", sent), grant=0))
-    assert dict(call.params) == {**FILE, "path": "out/a.csv"}
+    assert dict(call.params) == {**sent, "scope": "in"}
+
+
+@pytest.mark.parametrize(
+    ("sent", "whole", "is_it"),
+    [
+        ("a", "a", True),
+        ("a", "b", False),
+        (GONE, "sales", True),
+        (GONE, "", False),
+        (f"{GONE}.a", "sales.a", True),
+        (f"{GONE}.a", "sales.b", False),
+        (f"{GONE}.a", ".a", False),  # it took something out
+        (f"x{GONE}", "sales", False),
+        (f"a {GONE} b {GONE} c", "a 1 b 2 b 3 c", True),
+        (f"a {GONE} b {GONE} c", "a 1 b c", False),
+        (f"{GONE}{GONE}", "s", False),
+        ("to <connection string> now", "to postgres://a:b@c/d now", True),
+        ("<other>", "sales", False),  # no mark of the scrubber's
+        ([f"{GONE}/a", "b"], ("in/a", "b"), True),
+        ([f"{GONE}/a"], ("in/a", "b"), False),
+        ({"k": [GONE]}, {"k": ["v"]}, True),
+        ({GONE: 1}, {"k": 1}, False),
+        (1, 1, True),
+        (1, True, False),
+        (None, GONE, False),
+        (GONE, 5, False),
+    ],
+)
+def test_main_knows_its_own_text_scrubbed_from_another(sent, whole, is_it):
+    assert is_scrubbed(sent, whole) is is_it
+
+
+def test_a_text_of_marks_alone_takes_no_time_to_compare():
+    """A worker may be broken, or worse, and main reads what it left."""
+    assert not is_scrubbed(f"{GONE}a" * 20_000 + "b", "a" * 60_000)
 
 
 def test_a_job_that_asks_for_one_write_twice_is_told_so(make_ticket):

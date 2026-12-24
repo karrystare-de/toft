@@ -796,8 +796,9 @@ code (`SAID_REDACTED`). Main scrubs what it records again with the call's own se
 any word: a run given `sales` lost its table `sales.a`, and main refused the write. So two things
 stay as they are: a result's own fields, and what stands at the operation's `result_names`. A
 write main planned is scrubbed like the rest, and says which grant it is under (`Effect.grant`):
-main takes each param it planned from its own ticket. A file the job named itself (a folder
-grant's) no longer matches once it is scrubbed, so main refuses it rather than receive the secret.
+main knows a param it planned again though it is scrubbed (`is_scrubbed`), and takes it from its
+own ticket. Any other param counts as it was sent. So a file the job named itself (a folder
+grant's) no longer matches once it is scrubbed, and main refuses it rather than receive the secret.
 A planned param the runtime scrubbed is kept in no run history of main's either.
 
 Back in main, `apply_result(context, ticket, result)` takes the envelope against the ticket
@@ -816,8 +817,8 @@ main planned, and trusts nothing else:
    value.
 3. Each effect is applied in order, as a child dispatch from its module through the normal
    gates (`dispatch_for`), and only if the ticket deferred it and the grant is still free;
-   allocated params take the grant's ids, and planned ones what the plan said
-   (`Grants.as_planned`). The first effect that does not fully succeed,
+   allocated params take the grant's ids, and planned ones that were scrubbed what the plan
+   said (`Grants.as_planned`). The first effect that does not fully succeed,
    `FAILED` or `PARTIAL` (read from its status, not its errors), stops the rest, which may
    depend on it: the call is `PARTIAL` (`FAILED` stays `FAILED`) with every error and
    warning of that effect, and an `EFFECTS_SKIPPED` warning counts the rest. A call that

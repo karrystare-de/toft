@@ -299,7 +299,8 @@ def test_a_scope_whose_folder_was_deleted_meanwhile_is_refused_as_a_live_call_is
     assert left_in_temp() == NOTHING and jobs() == []
 
 
-def test_a_write_the_plan_never_granted_is_still_refused(s):
+@pytest.mark.parametrize("scope", ["sec", "<redacted>c"])
+def test_a_write_the_plan_never_granted_is_still_refused(s, scope):
     """What the worker keeps is held against the grant record: a result changed to write
     under another name than the plan's is NOT_GRANTED, though the file is staged."""
     run_id = left(s)
@@ -307,7 +308,7 @@ def test_a_write_the_plan_never_granted_is_still_refused(s):
     raw = kept.read_bytes()
     assert b'"raw"' in raw
     ok(s.dispatch("storage.create", scope="sec", classification="internal"))
-    kept.write_bytes(raw.replace(b'"scope":"raw"', b'"scope":"sec"'))
+    kept.write_bytes(raw.replace(b'"scope":"raw"', f'"scope":"{scope}"'.encode()))
     assert kept.read_bytes() != raw
     (collected,) = finish_left_jobs(s)
     assert (collected["status"], codes(shown(s, run_id))) == ("partial", ["NOT_GRANTED"])

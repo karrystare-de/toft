@@ -6,13 +6,16 @@ run given the value `sales` would lose the name of its table `sales.a`, and with
 the write main makes for it. So two things stay as they are, whatever they hold: a result's own
 fields, and the names an operation says stand in it (`Handler.result_names`). Neither can
 say a secret: toft wrote them, or the owner did, in the open. What main planned itself, an effect's
-params, it takes from its own ticket (`Grants.as_planned`), never from what a runtime sent."""
+params, it knows again in what a runtime scrubbed (`is_scrubbed`), and takes from its own ticket
+(`Grants.as_planned`)."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
+
+from toft.core.redact import CONNECTION_STRING, REDACTED
 
 type Scrub = Callable[[str], str]
 type Path = tuple[str, ...]
@@ -22,6 +25,7 @@ _RESULT_FIELDS = frozenset(
     {"schema_version", "run_id", "operation", "status", "classification", "artifacts"}
 )
 _MARK = re.compile(r"<[^<>]*>")  # what a scrubbed text holds in place of a secret
+_MARKS = re.compile("|".join(map(re.escape, (REDACTED, CONNECTION_STRING))))
 _ALL = "*"
 
 
@@ -46,6 +50,34 @@ def scrubbed_result(
 def scrubbed_code(scrubbed: str) -> str:
     """An issue's code once scrubbed, still a code (main raises an error by it)."""
     return _MARK.sub("REDACTED", scrubbed)
+
+
+def is_scrubbed(sent: Any, whole: Any) -> bool:
+    """Whether `sent` is the JSON value `whole` as a scrubber leaves it: the same, but for its
+    marks, each in place of some text. One with a scrubbed key is not known again."""
+    if isinstance(sent, str) and isinstance(whole, str):
+        return _is_scrubbed_text(sent, whole)
+    if isinstance(sent, Mapping) and isinstance(whole, Mapping):
+        return sent.keys() == whole.keys() and all(is_scrubbed(sent[k], whole[k]) for k in whole)
+    if isinstance(sent, list | tuple) and isinstance(whole, list | tuple):
+        return len(sent) == len(whole) and all(map(is_scrubbed, sent, whole))
+    return type(sent) is type(whole) and bool(sent == whole)
+
+
+def _is_scrubbed_text(sent: str, whole: str) -> bool:
+    first, *between = _MARKS.split(sent)
+    if not between:
+        return sent == whole
+    *between, last = between
+    if not whole.startswith(first):
+        return False
+    at = len(first)  # what is between two marks is taken where it comes first: no other place
+    for part in between:  # leaves more for what is behind it
+        at = whole.find(part, at + 1)
+        if at < 0:
+            return False
+        at += len(part)
+    return at < len(whole) - len(last) and whole.endswith(last)
 
 
 def scrubbed_json(value: Any, scrub: Scrub | None, names: Sequence[Path] = ()) -> Any:
