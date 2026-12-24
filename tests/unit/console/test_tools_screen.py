@@ -52,6 +52,7 @@ def test_the_list_has_every_operation_a_level_may_call_by_name(start):
     one = found["storage.create"]
     assert (one["tier"], one["in"], one["no_form"], one["kit"]) == ("S1", "main", None, None)
     assert one["help"].startswith("Create")
+    assert found["pipeline.run"]["in"] == "either"
     for hidden in ("runs.kept", "sessions.open", "tenant.create"):
         assert hidden not in found
 

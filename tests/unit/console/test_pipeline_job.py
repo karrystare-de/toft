@@ -7,6 +7,9 @@ from typing import Any
 
 import pytest
 
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.runs.handlers import Show
+
 from ..runtimes.kernels import session
 from ..runtimes.test_pipeline_jobs import GIVEN, MARKER, RUN, api, saved  # noqa: F401 - fixtures
 from .conftest import over_own_sessions
@@ -15,7 +18,11 @@ from .test_commands import ACME, begin, ended, until
 pytestmark = pytest.mark.usefixtures("saved")
 
 
-def test_its_page_says_how_far_it_got_and_cancels_it():
+def busy(*_: Any) -> Any:
+    raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "locked")
+
+
+def test_its_page_says_how_far_it_got_and_cancels_it(monkeypatch):
     with over_own_sessions(session, open_in=session) as browser:
         assert browser.get(f"{ACME}commands/{RUN}").json()["in"] == "either"
         begun = begin(browser, RUN, **{**GIVEN, "vars": [f"branch={MARKER}"]}).json()
@@ -33,6 +40,11 @@ def test_its_page_says_how_far_it_got_and_cancels_it():
         ]
         assert [w["table"] for w in said["report"]["writes"]] == ["sales.rates"]
         assert MARKER not in str(said)
+        with monkeypatch.context() as unread:  # it goes on all the same
+            unread.setattr(Show, "on_handle", busy)
+            now = browser.get(f"{ACME}started/{begun['started']}").json()
+        assert not now["ended"] and "report" not in now
+        assert [warning["code"] for warning in now["warnings"]] == ["CATALOG_BUSY"]
         run = browser.get(f"{ACME}runs/{said['run_id']}").json()
         assert run["job"] and len(run["progress"]["steps"]) == 2
         done = browser.post(f"{ACME}runs/{said['run_id']}/cancel", {})

@@ -361,7 +361,7 @@ def test_a_pipeline_that_is_not_there_is_refused_before_anything_is_asked(page, 
     assert refused.status == 404 and "NOT_FOUND" in refused.json()["error"]["code"]
 
 
-@pytest.mark.parametrize("steps", [None, 7, ["x"], [{"args": 7}], [{"args": {"profile": 7}}]])
+@pytest.mark.parametrize("steps", [None, 7, ["x"], [{"args": 7}], [{"args": {"profile": ["x"]}}]])
 def test_a_document_of_another_shape_is_the_run_s_to_refuse(page, steps):
     document = json.dumps({"schema_version": 1, "name": "daily", "steps": steps})
     begun = begin(page, "pipeline.run", document=document, dry_run=True).json()

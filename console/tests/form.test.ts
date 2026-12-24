@@ -307,6 +307,10 @@ describe('a double click', () => {
     await later(1000)
     expect(result.textContent).not.toContain('So far')
     expect(result.textContent).toContain('is running')
+    page.answers[`${LEVEL}/started/S1`] = { ...running, ended: true, status: 'success', errors: [] }
+    await later(2000)
+    expect(result.textContent).toMatch(/succeeded.*steps.*rates/s)
+    expect(result.textContent).not.toContain('So far')
   })
   it('can’t start another while one runs, and says that it runs', async () => {
     const running = { operation: 'storage.create', ended: false, run_id: null, warnings: [] }
