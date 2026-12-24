@@ -275,6 +275,16 @@ def test_the_list_has_the_trash_and_who_shows_each_file(real):
     ]
 
 
+def test_a_documents_page_asks_what_each_link_shows_and_that_is_no_run(real):
+    photo = sent(real, PNG, "photo.png")
+    doc = real.post(ACME + "documents/new", {"title": "Plan"}).json()["id"]
+    before = runs()
+    asked = {"links": ["![[photo.png]]", "![[none.png]]"]}
+    said = real.post(f"{ACME}documents/{doc}/shown", asked).json()["shown"]
+    assert (said["![[photo.png]]"]["id"], said["![[none.png]]"]) == (photo, None)
+    assert runs() == before
+
+
 def test_the_page_changes_a_file(real):
     paper = sent(real, PDF, "paper.pdf")
     at = f"{ACME}library/{paper}"

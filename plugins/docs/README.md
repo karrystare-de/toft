@@ -39,6 +39,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.library_restore` | main | S1 | Bring a library file back from the trash, within 30 days. |
 | `docs.library_set_source` | main | S1 | Say where a library file came from. |
 | `docs.library_show` | main | S0 | Show what the library keeps of a file: its type and size, its source, and where it is. |
+| `docs.library_shown` | main | S0 | Say what these ![[links]] of a document's text show, for its page. |
 | `docs.library_text` | main | S0 | Give the start of a library file that is a text, line by line. |
 | `docs.library_uses` | main | S0 | Say which documents show or name each of these library files, for a page. |
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |

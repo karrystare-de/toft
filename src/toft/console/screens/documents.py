@@ -108,6 +108,13 @@ def follow(asked: Action) -> Report:
     return {"names": texts[0]["means"][target] if texts else None}
 
 
+def shown(asked: Action) -> Report:
+    """What each `![[...]]` of the text shows: a file of the library, or why there is none. It
+    only reads, as `follow`."""
+    links = asked.given.get("links", [])
+    return asked.read("docs.library_shown", from_cli=False, doc=asked.path["id"], links=links)
+
+
 def _aside(asked: Action, text: Any, name: str = ASIDE) -> Report:
     kept = asked.do("docs.save", doc=asked.path["id"], text=text, name=name, aside=True)
     mine = kept["version"]
@@ -229,6 +236,7 @@ ROUTES = (
     ),
     Route("POST", "documents/{id}/draft", draft, takes=WRITING, body=BODY),
     Route("POST", "documents/{id}/follow", follow, takes=("target",)),
+    Route("POST", "documents/{id}/shown", shown, takes=("links",)),
     Route("POST", "documents/{id}/aside", aside, takes=("text",), body=BODY),
     # a browser lets a closing page send no more than the console takes of any request
     Route(
