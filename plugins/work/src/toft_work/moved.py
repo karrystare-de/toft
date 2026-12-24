@@ -19,7 +19,7 @@ expected, and an ended one is done."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -39,7 +39,8 @@ MOVES = 7  # how many of the last moves an initiative's page gives
 # Whose runs are no work on a thing they change, for `runs.touching`: those of a module that keeps
 # toft's own things in order (`notebook` registers what is in its folder, and a connection or a
 # runtime is what the work is done with), those of an operation by its name, and those whose report
-# says that nothing changed. `tests/test_what_counts.py` has every operation there is.
+# says that nothing changed (all that is named here is so in it). `tests/test_what_counts.py` has
+# every operation there is.
 _NEVER = (
     "artifacts", "backup", "notebook", "runs", "runtimes", "sessions", "tenant", "vault",
 )  # fmt: skip
@@ -52,6 +53,7 @@ UPKEEP: dict[str, dict[str, Any]] = {
     **{f"{module}.*": {} for module in _NEVER},
     **{f"*.{operation}": {} for operation in _UPKEEP},
     "*": {"changed": 0},
+    "dataset.write": {"rows": 0, "created": 0, "mode": ["append", "merge"]},
     "docs.save": {"new": 0},  # the text it was given is the one it has
     "docs.daily": {"made": 0},  # today's log was there
     "docs.daily_carry": {"carried": 0},
@@ -116,14 +118,16 @@ def moves(
         {part for its in parts.values() for part in its}
         & {id_ for its in runs.values() for run in its for id_ in run["artifacts"]}
     )
+    subtasks = {id_: _name(TASK, name) for id_, name in names.items()}
     found = {}
     for ref, each in gathered.items():
-        its = {id_: _name(TASK, name) for id_, name in names.items()}
-        its |= {one.id: _name(one.type, one.name) for one in each.things}
-        linked = [one for one in each.things if not _made_by(runs[ref], one)]
+        changed = {id_ for run in runs[ref] for id_ in run["artifacts"]}
+        its = subtasks | {
+            one.id: _name(one.type, one.name) for one in each.things if one.id in changed
+        }
         all_ = [
             *(Move(run["at"], _of_run(ref, run, its), run["run_id"]) for run in runs[ref]),
-            *_linked(linked),
+            *_linked((one for one in each.things if not _made_by(runs[ref], one)), limit),
         ]
         made = Move(stamp(made_at(own_part(ref))), "Made")
         found[ref] = sorted(all_, key=lambda move: move.at, reverse=True)[:limit] or [made]
@@ -139,12 +143,14 @@ def _made_by(runs: Iterable[Mapping[str, Any]], thing: Thing) -> bool:
     )
 
 
-def _linked(things: Sequence[Thing]) -> Iterable[Move]:
-    """That things belong to it now: those linked in one change are one move."""
+def _linked(things: Iterable[Thing], limit: int) -> Iterator[Move]:
+    """That things belong to it now, the last times it was so: those linked in one change are one
+    move."""
     together: dict[str, list[Thing]] = {}
     for thing in things:
         together.setdefault(thing.since, []).append(thing)
-    for at, each in together.items():
+    for at in sorted(together, reverse=True)[:limit]:
+        each = together[at]
         runs = [one for one in each if one.type == "run"]
         if len(runs) == len(each):
             what = "A run belongs" if len(each) == 1 else f"{len(each)} runs belong"

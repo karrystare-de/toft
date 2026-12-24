@@ -221,11 +221,11 @@ def test_ctrl_c_at_any_step_leaves_the_change_made_or_not(
                 continue
             after = state(pressed)
             break
-    # links are all in one catalog, so the first step of their undo is the whole of it
-    least, first = (2, after) if "undo of links" in request.node.name else (4, before)
+    # links are all in one catalog: their undo sees whose they are, and is then one step
+    least = 2 if "undo of links" in request.node.name else 4
     assert before != after and len(ends) >= least
     assert [end in (before, after) for end in ends] == [True] * len(ends)
-    assert ends[0] == first and ends[-1] == after
+    assert ends[0] == before and ends[-1] == after
     named = [sorted(one[0] for one in each[0]) for each in (before, after)]
     assert all(each in named for each in whole)
 

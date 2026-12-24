@@ -143,10 +143,9 @@ class Stored:
 
 @dataclass(frozen=True)
 class Change:
-    """What a change found: whether the table had a contract, `changed`: whether it had other rules
-    than it has now, and the trash id of a dropped
+    """What a change found: whether the table had a contract, and the trash id of a dropped
     table's entry it replaced (restoring that table then brings back neither); and the id of the
-    contract it set."""
+    contract it set, and whether the one before said anything else (`changed`)."""
 
     had_rules: bool
     replaced_dropped: str | None

@@ -54,7 +54,7 @@ class TouchingParams(Params):
         default_factory=dict,
         metadata={
             "help": "Operations, `*` for any part of a name, whose runs don't count: all of them, "
-            "or those whose report has this value under this key."
+            "or those whose report has these values under these keys (a list: one of them)."
         },
     )
     asked_for: list[str] = field(
@@ -204,9 +204,12 @@ def counted(
     where = [f"json_extract({run}.params_json, '$.dry_run') IS NOT 1"]
     values: list[Any] = []
 
+    def one_in(what: str, wanted: Collection[Any]) -> str:
+        values.extend(wanted)  # each bound by itself: a list in one value is read again for a run
+        return f"ifnull({what} IN ({', '.join('?' * len(wanted))}), 0)"
+
     def one_of(column: str, names: Collection[str]) -> str:
-        values.extend(names)  # each bound by itself: a list in one value is read again for each run
-        return f"{run}.{column} IN ({', '.join('?' * len(names))})"
+        return one_in(f"{run}.{column}", names)
 
     where.append(f"NOT {one_of('id', back)}")
     for pattern, report in p.leave_out.items():
@@ -216,11 +219,13 @@ def counted(
                 f"NOT ({one_of('operation', named)} AND NOT ({run}.parent_run_id IS NULL "
                 f"AND {one_of('operation', p.asked_for)}))"
             )
+            continue
+        so = [one_of("operation", named)]
         for key, value in report.items():
-            where.append(
-                f"NOT ({one_of('operation', named)} AND json_extract({run}.result_json, ?) IS ?)"
-            )
-            values += [f"$.report.{key}", value]
+            values.append(f"$.report.{key}")
+            each = value if isinstance(value, list) else [value]
+            so.append(one_in(f"json_extract({run}.result_json, ?)", each))
+        where.append(f"NOT ({' AND '.join(so)})")
     return " AND ".join(where), values
 
 

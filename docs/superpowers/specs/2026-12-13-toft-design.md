@@ -7764,7 +7764,7 @@ starts that time again *(owner, ticket 56)*.
     undone since. A run that failed does. One that history has no longer moved when it was made.
   - **What changed nothing says so:** the report of an operation that may be asked for what is so
     already has `changed` (a query or a pipeline saved as it is, a field set to its value, a table
-    given the contract it has or no rows), and `work.set_status` names only the tasks it changed.
+    given the contract it has), a table's write has its rows, and `work.set_status` names only the tasks it changed.
     An earlier text of a query made the latest again is a change. A connection, a runtime and a
     notebook's registration are what the work is done with, so nothing done to one moves it.
   - **A run history that can't be read takes no list down**: personal's that is older than this
@@ -7787,6 +7787,8 @@ starts that time again *(owner, ticket 56)*.
     runs is not recorded (`RUN_NOT_RECORDED`). A history of 400,000 runs takes 2 s.
   - **The list reads all that belongs to each**, so it is asked beside the console's other
     questions: 50 initiatives of 100 tasks each, in a history of 15,000 runs, take half a second.
+    200 of 300 things each take 3 s, so the page asks again after twenty times as long as the last
+    answer took: after 20 s at the soonest, and 2 minutes at the latest.
 
 ### The schedule (`schedule` plugin)
 
