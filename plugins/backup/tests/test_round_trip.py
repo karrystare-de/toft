@@ -215,7 +215,8 @@ def test_a_rename_that_was_half_done_since_the_backup_is_never_finished(filled, 
 def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     """Its run history has no index by operation, and its queries' revisions say nothing of what
     each changed: both came with the console's Queries screen. Its documents have no search index
-    and no links by name, and its artifacts no former names: those came with ticket 52."""
+    and no links by name, and its artifacts no former names: those came with ticket 52. Nor has it
+    daily logs, which came with 55: `docs` is two versions back."""
     orders = new(filled, "Orders")
     a = new(filled, "A", "alpha, see [[Orders]]")
     query = {"name": "orders", "engine": "sqlite"}
@@ -232,23 +233,24 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             "DROP VIEW last_texts",
             "DROP TABLE mentions",
             "DROP TABLE renamings",
+            "DROP TABLE daily_logs",
+            "DROP TABLE carried",
         ],
         "artifacts": ["DROP TABLE former_names", "DELETE FROM links WHERE type = 'mentions'"],
     }
+    back = {"docs": 2}
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:
         if (steps := older.get(catalog["name"])) is not None:
+            was = catalog["version"] - back.get(catalog["name"], 1)
             versions[catalog["name"]] = catalog["version"]
             path = place() / name / "catalogs" / f"{catalog['name']}.sqlite"
             with closing(sqlite3.connect(path)) as con, con:
                 for step in steps:
                     con.execute(step)
-                con.execute(f"PRAGMA user_version = {catalog['version'] - 1}")
-            catalog |= {
-                "version": catalog["version"] - 1,
-                "sha256": sha256(path.read_bytes()).hexdigest(),
-            }
+                con.execute(f"PRAGMA user_version = {was}")
+            catalog |= {"version": was, "sha256": sha256(path.read_bytes()).hexdigest()}
     (place() / name / "backup.json").write_text(json.dumps(manifest), "utf-8")
     ok(restore(filled, name))
     assert ok(filled.dispatch("query.show", name="orders"))["sql"] == "SELECT 1"
