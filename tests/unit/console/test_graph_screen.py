@@ -16,7 +16,7 @@ from toft.session import Session, TenantCommands
 from toft.vault import portable
 
 from .conftest import START_S, result
-from .test_backups_screen import PASSPHRASE, back_up, begin, call, ended
+from .test_backups_screen import PASSPHRASE, agreed, back_up, call, ended
 
 ACME = "/api/levels/acme/graph"
 A = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
@@ -178,11 +178,10 @@ def test_while_a_level_is_restored_its_graph_says_so_and_a_tenants_goes_on_with_
         adds(self, count)
 
     params = {"name": name, "passphrase": PASSPHRASE}
-    asks = begin(real, "backup.restore", params, level=level)["asks"]
     with monkeypatch.context() as patch:
         patch.setattr(Progress, "add", add)
         try:
-            run = begin(real, "backup.restore", params, level=level, confirmed=asks)["started"]
+            run = agreed(real, "backup.restore", params, level=level)
             assert began.wait(START_S)
             said = real.get(ACME)
         finally:
