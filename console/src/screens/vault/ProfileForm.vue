@@ -43,7 +43,7 @@ const called = visible(was?.name ?? '')
 
 const start = was ?? props.like ?? null
 const formOf = (platform: string) => props.forms.platforms.find((one) => one.name === platform)
-const typed = reactive(opened(start, formOf(start?.platform ?? ''), !was))
+const typed = reactive(opened(start, formOf(start?.platform ?? '')))
 const form = computed(() => formOf(typed.platform))
 const platforms = computed(() => [
   ...props.forms.platforms.filter(({ module }) => module !== 'toolkit'), ...props.forms.platforms.filter(({ module }) => module === 'toolkit'),
@@ -135,6 +135,8 @@ async function send(what: Record<string, unknown>): Promise<void> {
 // -- as a command -----------------------------------------------------------------------------
 
 const USAGE = was ? `vault edit ${called} --settings NAME=VALUE --secret -` : 'vault add NAME --platform PLATFORM --settings NAME=VALUE --secret -'
+/** What is filled in, but for the secret itself. */
+const now = computed(() => JSON.stringify({ ...typed, secret: !!typed.secret }))
 const made = shallowRef<{ of: string; command: string } | null>(null)
 const copying = ref(false)
 async function copy(): Promise<void> {
@@ -142,7 +144,7 @@ async function copy(): Promise<void> {
   forget()
   const { settings, wrong: bad } = settingsOf(typed, form.value)
   if (bad) return show(bad)
-  const of = JSON.stringify(typed)
+  const of = now.value
   const { secret, ...open } = given(typed, settings, was, form.value) // the secret stays here: only that there is one is said
   copying.value = true
   try {
@@ -221,7 +223,7 @@ onMounted(() => { if (props.secret) box.value?.querySelector<HTMLElement>('input
     </div>
     <ErrorBox v-if="refused" :issue="refused" />
     <div class="command">
-      <code class="grow">{{ visible(made?.of === JSON.stringify(typed) ? made.command : `toft ${USAGE}`) }}</code>
+      <code class="grow">{{ visible(made?.of === now ? made.command : `toft ${USAGE}`) }}</code>
       <KeyButton :keys="KEYS.command" small :unavailable="copying ? 'It is being copied' : null" @press="copy">Copy as command</KeyButton>
     </div>
     <div class="row ends">

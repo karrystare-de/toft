@@ -30,9 +30,10 @@ const RUNNING = 'running'
 export const isBeingTested = ({ last_test: last }: Pick<Profile, 'last_test'>): boolean => last?.status === RUNNING
 export const failedLast = ({ last_test: last, changed }: Profile): boolean =>
   !!last && !changed && last.status !== 'success' && last.status !== RUNNING
-/** What a person should look at: it did not answer, may not any more, or has no secret to log in with. */
+/** What a person should look at: it did not answer (as one whose secret is gone), may not any more, or
+ * has no secret to log in with. */
 export const needsALook = (one: Profile): boolean =>
-  isLive(one) && (one.changed || failedLast(one) || one.secret === 'not_set' || one.secret === 'gone')
+  isLive(one) && (one.changed || failedLast(one) || one.secret === 'not_set')
 
 /** How the last test went, as a pill and what stands under it. */
 export interface Verdict { pill: string; look: 'success' | 'failed' | 'partial' | 'quiet' | 'running'; text: string }

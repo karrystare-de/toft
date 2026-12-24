@@ -138,6 +138,12 @@ describe('the list', () => {
     expect(secretField(page).value).toBe('')
     expect(dialog(page)).toContain('This will be a production profile')
   })
+  it('adds one again with the classification it had, which may be higher than what its tag gives', async () => {
+    const page = await show('vault?show=archived', server([like('old-dwh', { classification: 'restricted' })]))
+    await page.click(inRow(page, 'old-dwh', 'Add it again'))
+    await page.press('Ctrl+Enter')
+    expect(sent(page)[0]?.body).toMatchObject({ name: 'old-dwh', classification: 'restricted' })
+  })
   it('of a level with none says what to do first, and one that is added has the focus', async () => {
     const page = await show('vault', server([]))
     expect(page.text).toContain('acme has no profiles')
@@ -196,7 +202,9 @@ describe('a test', () => {
     expect(location.pathname).toBe(`/l/acme/runs/${ENDED.tills.run_id}`)
   })
   it('of a production one asks first, saying what it does, and is sent only with a yes', async () => {
-    const page = await show('vault', server())
+    const { world, answers } = server()
+    world.change('dwh', { secret: 'set' })
+    const page = await show('vault', { answers })
     await hand(page, inRow(page, 'dwh', 'Test in prod'))
     expect(sent(page).map(({ body }) => (body as { confirmed?: string[] }).confirmed)).toEqual([undefined])
     expect(dialog(page)).toContain('Test the production profile?')
@@ -219,6 +227,14 @@ describe('a test', () => {
     await page.click(inRow(page, 'lost-file', 'Test'))
     expect(notice(page)).toContain('lost-file failed its test (FILE_NOT_FOUND): the database file of profile')
     expect(notice(page)).toContain('toft vault edit lost-file --settings path=FILE')
+  })
+  it('is started once by two quick presses', async () => {
+    const page = await show('vault', server())
+    const button = inRow(page, 'tills', 'Test')
+    button.click()
+    button.click()
+    await settled()
+    expect(sent(page)).toHaveLength(1)
   })
   it('that could not start says why, and can be tried again', async () => {
     const page = await show('vault', server(), { [`POST ${LEVEL}/commands/vault.test/start`]: refused(503, 'LEVEL_BUSY', 'another call of this level still runs', 'Try again.') })

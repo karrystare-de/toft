@@ -72,7 +72,10 @@ const head = computed((): { said: string; more: string } => {
   const took = last.finished_at ? (Date.parse(last.finished_at) - Date.parse(last.started_at)) / 1000 : null
   return {
     said: `It answered ${when}.`,
-    more: `${one.value?.secret === 'needs_none' ? 'It opened.' : 'The login worked.'}${took === null ? '' : ` It took ${took < 10 ? took.toFixed(1) : Math.round(took)} s.`}`,
+    more: [
+      { set: 'The login worked.', needs_none: 'It opened.' }[one.value?.secret as string],
+      took === null ? undefined : `It took ${took < 10 ? took.toFixed(1) : Math.round(took)} s.`,
+    ].filter(Boolean).join(' '),
   }
 })
 const error = computed(() => (verdict.value?.look === 'failed' ? page.value?.error ?? null : null))

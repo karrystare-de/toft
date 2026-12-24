@@ -22,13 +22,13 @@ const saidOf = (settings: Settings): Record<string, string> =>
   Object.fromEntries(Object.entries(settings).map(([name, value]) => [name, String(value)]))
 const asked = (form: PlatformForm | undefined): Asked[] => form?.form.settings ?? []
 
-/** The form of a profile as it is; empty for a new one. `again`: a new one like one that was archived. */
-export function opened(one: Profile | null, form: PlatformForm | undefined, again = false): Typed {
+/** The form of a profile as it is, or as the archived one was that is added again; empty for a new one. */
+export function opened(one: Profile | null, form: PlatformForm | undefined): Typed {
   const settings = one ? saidOf(one.settings) : {}
   const own = new Set(asked(form).map(({ name }) => name))
   return {
     name: one?.name ?? '', platform: one?.platform ?? '', tag: one?.environment ?? '',
-    classification: one && !again ? one.classification : '',
+    classification: one?.classification ?? '',
     settings: Object.fromEntries(Object.entries(settings).filter(([name]) => own.has(name))),
     more: Object.entries(settings).filter(([name]) => !own.has(name)).map(([name, value]) => `${name}=${value}`).join('\n'),
     secret: '',

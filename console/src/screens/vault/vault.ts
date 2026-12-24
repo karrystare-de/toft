@@ -89,7 +89,7 @@ export function useActs(level: () => string, then: () => Promise<unknown>) {
     const [error] = errors ?? []
     if (error) tellFailure({ ...error, message: `${name} failed its test (${error.code}): ${error.message}` }, act)
     else if (report?.ok === false) tellFailure({ code: 'TEST_FAILED', message: `${name} failed its test: its platform says no`, hint: 'Its run has what the platform said.' }, act)
-    else tell(`${name} is good: it ${one.secret === 'needs_none' ? 'opened' : 'logged in'} and answered`, { act, warnings })
+    else tell(`${name} is good: it ${{ set: 'logged in and ', needs_none: 'opened and ' }[one.secret as string] ?? ''}answered`, { act, warnings })
   }
 
   /** Put its secret on the clipboard of the computer that the console runs on, which is this one. */
