@@ -211,6 +211,13 @@ def test_a_form_is_told_which_title_is_taken_and_which_is_free(s):
     assert files("id") and len(files()) == 1
 
 
+def test_a_form_is_told_nothing_is_here_when_somebody_changed_the_one_that_was(s):
+    Path(put(s, "paper.pdf", PDF)["path"]).write_bytes(PNG)
+    (said,) = plan(s, ("a.pdf", len(PDF), sha(PDF)))
+    assert (said["there"], said["same_size"]) == (None, True)
+    assert put(s, "a.pdf", PDF)["added"]
+
+
 def test_a_form_is_told_which_file_is_here_already(s):
     paper, photo = put(s, "paper.pdf", PDF)["id"], put(s, "photo.png", PNG)["id"]
     slides = put(s, "slides.pptx", SLIDES)["id"]
