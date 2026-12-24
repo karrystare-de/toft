@@ -6,6 +6,7 @@ export interface Notice {
   hint?: string | null
   failed?: boolean
   /** How to take the change back, when it can be. Without it the notice of a change says so. */
+  /** A text it gives is said once it is undone: what of it is not, say. */
   undo?: () => Promise<unknown>
   /** What the reader may want next, such as to open what was made. */
   act?: { label: string; run: () => unknown }
@@ -70,5 +71,6 @@ export async function undoNow(): Promise<void> {
   const undo = notice.value?.undo
   if (!undo) return
   hide()
-  if (await attempt(undo)) show({ text: 'Undone.' })
+  let more: unknown
+  if (await attempt(async () => { more = await undo() })) show({ text: 'Undone.', hint: typeof more === 'string' ? more : null })
 }

@@ -234,13 +234,23 @@ def test_a_day_without_a_log_is_refused_with_the_way_to_the_nearest(s, on):
         ("2026-12-01", date(2026, 12, 1)),
         ("tomorrow", date(2026, 12, 15)),
         ("31 Jan 2027", date(2027, 1, 31)),
+        ("today.", MONDAY),
+        ("Today,", MONDAY),
+        (" yesterday. ", date(2026, 12, 13)),
+        ("tomorrow.", date(2026, 12, 15)),
+        ("Fri.", FRIDAY),
+        ("Fri., 11 Dec.", FRIDAY),
     ],
 )
 def test_a_day_is_typed_as_one_of_a_log(typed, day):
     assert log_day(typed, MONDAY) == day
 
 
-@pytest.mark.parametrize("typed", ["", "someday", "31 Feb", "tue 11 Dec", "9" * 500, "11 Dec " * 9])
+@pytest.mark.parametrize(
+    "typed",
+    ["", "someday", "31 Feb", "tue 11 Dec", "9" * 500, "11 Dec " * 9]
+    + ["..", "todays", "yesterdays", "today fri", "to.day"],
+)
 def test_what_is_no_day_is_refused_with_how_to_write_one(typed):
     with pytest.raises(HandlerError) as exc:
         log_day(typed, MONDAY)

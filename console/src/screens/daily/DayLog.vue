@@ -9,7 +9,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { shortDay } from '../../days'
-import { focusIfLost } from '../../focus'
+import { focusIfLost, followLost } from '../../focus'
 import { labelOf, pageIn } from '../../levels'
 import { attempt, changed, tell } from '../../notices'
 import { visible } from '../../text'
@@ -53,6 +53,15 @@ const { alone, making } = useOneAtATime()
 const stopped = computed(() => making.value ?? (keeper.value?.state.apart ? 'Say first which of the two texts goes on' : null))
 const editorBox = useTemplateRef('editorBox')
 const showButton = useTemplateRef('showButton')
+const carryBox = useTemplateRef('carryBox')
+// the box, or the button to show it, goes as the lines are answered, taken back or changed, here
+// or elsewhere: the focus goes on to what is there then
+const onward = () => showButton.value ?? carryBox.value ?? { focus: () => editorBox.value?.focus() }
+followLost(() => [offer.value?.of, offer.value?.answered, again.value], onward)
+async function goOn(): Promise<void> {
+  await nextTick()
+  focusIfLost(onward())
+}
 
 async function rewriting<T>(make: () => Promise<T>): Promise<T> {
   rewrites += 1
@@ -63,11 +72,6 @@ async function rewriting<T>(make: () => Promise<T>): Promise<T> {
   }
 }
 const see = () => Promise.all([props.look(), now()])
-/** The box, and the button that was pressed in it, may be gone: go on where the reader was led to. */
-async function goOn(): Promise<void> {
-  await nextTick()
-  focusIfLost(showButton.value ?? { focus: () => editorBox.value?.focus() })
-}
 const carry = (lines: number[]) => alone(async () => {
   const to = offer.value
   if (!to) return
@@ -76,20 +80,24 @@ const carry = (lines: number[]) => alone(async () => {
   await rewriting(async () => {
     let said: Carried | undefined
     if (await attempt(async () => (said = await post<Carried>(inLevel(props.level, 'daily', 'carry'), { lines, of: to.of }))) && said) {
-      const { carried, edit, undo } = said
+      const { carried, edit, undo, note } = said
       own = edit
       again.value = false
-      changed(
+      if (!carried) tell('Nothing was carried over.', { hint: note })
+      else changed(
         `Carried ${many(carried, 'line')} over into today’s log. The log of ${day} stays as it is (docs.daily_carry).`,
-        undo ? () => rewriting(() => takeBack(undo).finally(see)) : undefined,
+        undo ? () => rewriting(() => takeBack(undo).finally(see)).finally(goOn) : undefined,
       )
     }
     await see()
   })
   await goOn()
 })
-async function takeBack(run: string): Promise<void> {
-  own = (await post<TakenBack>(inLevel(props.level, 'changes', run, 'undo'))).edit
+/** Undo it; what is to be said of it besides. */
+async function takeBack(run: string): Promise<string | undefined> {
+  const { edit, note } = await post<TakenBack>(inLevel(props.level, 'changes', run, 'undo'))
+  own = edit
+  return note
 }
 async function leave(): Promise<void> {
   if (again.value) {
@@ -97,8 +105,9 @@ async function leave(): Promise<void> {
     return await goOn()
   }
   await alone(async () => {
-    const day = from.value
-    if (await attempt(() => post(inLevel(props.level, 'daily', 'carry'), { leave: true }))) tell(`Left on the log of ${day}: nothing was carried over.`)
+    const [day, to] = [from.value, offer.value]
+    if (!to) return
+    if (await attempt(() => post(inLevel(props.level, 'daily', 'carry'), { leave: true, of: to.of }))) tell(`Left on the log of ${day}: nothing was carried over.`)
     await props.look()
     await goOn()
   })
@@ -107,7 +116,7 @@ async function leave(): Promise<void> {
 
 <template>
   <ErrorBox v-if="failure && !failing && keeper?.state.phase !== 'failing'" :issue="failure" />
-  <CarryBox v-if="offer && (!offer.answered || again)" :offer="offer" :from="from" :stopped="stopped" @carry="carry" @leave="leave" />
+  <CarryBox v-if="offer && (!offer.answered || again)" ref="carryBox" :offer="offer" :from="from" :stopped="stopped" @carry="carry" @leave="leave" />
   <p v-else-if="offer" class="row small muted">
     <span>{{ many(offer.lines.length + offer.more, 'unticked line') }} of the log of {{ from }} {{ offer.lines.length + offer.more === 1 ? 'was' : 'were' }} left there.</span>
     <KeyButton ref="showButton" keys="Alt+C" small @press="again = true">Look again</KeyButton>

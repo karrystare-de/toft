@@ -53,6 +53,7 @@ DAY: dict[str, Any] = {
 }
 _YEAR = re.compile("[0-9]{4}")
 _NUMBER = re.compile("[0-9]")
+_MARKS = re.compile("[.,]")
 _AHEAD = ("today", "tomorrow", "next week")  # what `parse_day` reads the same for a log
 
 
@@ -81,19 +82,19 @@ class DaysParams(Params):
 def log_day(text: str, today: date) -> date:
     """The day `text` says, as `parse_day` reads it, but a log is of a day that was: `fri` is the
     last Friday (today, on one), and a date with no year the last one there was."""
-    words = " ".join(text[:100].casefold().split())
+    words = " ".join(_MARKS.sub(" ", text[:100]).casefold().split())  # what `parse_day` reads
     if words == "yesterday":
         return today - timedelta(days=1)
     try:
         if _YEAR.search(words) or not _NUMBER.search(words):
-            day = parse_day(text, "day", today)
+            day = parse_day(words, "day", today)
             weekday = words not in _AHEAD and not _NUMBER.search(words)
             return day - timedelta(days=7) if weekday else day
         try:
-            day = parse_day(f"{text} {today.year}", "day", today)
+            day = parse_day(f"{words} {today.year}", "day", today)
         except HandlerError:  # its weekday may be last year's
-            day = parse_day(f"{text} {today.year - 1}", "day", today)
-        return day if day <= today else parse_day(f"{text} {today.year - 1}", "day", today)
+            day = parse_day(f"{words} {today.year - 1}", "day", today)
+        return day if day <= today else parse_day(f"{words} {today.year - 1}", "day", today)
     except HandlerError as exc:
         if exc.hint == DAY_HINT:
             exc.hint = TYPED
