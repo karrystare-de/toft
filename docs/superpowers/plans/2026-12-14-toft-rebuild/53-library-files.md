@@ -77,4 +77,14 @@ plan Task 22 in ticket 12.
   one opening in the console's policy; what it lets in, and why no more, is in the design under
   "Security".
 - 2026-12-24: `docs` catalog migration 4 is this ticket's. Ticket 62 changes the plugin too:
-  whichever is merged second takes the next number.
+  whichever is merged second takes the next number. The code has it by name (`LIBRARY_IN`), so it
+  only moves to the end of `MIGRATIONS`.
+- 2026-12-25, from the two reviews. Each is in the design under "Library files":
+  1. A document never turns to another file by itself: a title stays taken until its file is in the
+     trash, and while documents still show that one, another file gets it only when the owner says so
+     (`take_over`).
+  2. One whole copy of a file at every moment of a move, whatever stops it, and the original goes
+     last.
+  3. A library of 5,000 files is measured: its list takes 0.5 s, `docs doctor` 4.4 s, and adding one
+     among 4,000 of its size 0.5 s. `tests/test_library_many.py` keeps a question from being asked
+     once for each file again.

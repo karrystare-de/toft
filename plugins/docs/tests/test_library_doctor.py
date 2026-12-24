@@ -249,6 +249,7 @@ def test_one_of_a_file_in_the_trash_is_listed_all_the_same(s):
 def test_a_file_that_is_being_added_now_is_no_finding(s):
     """One in no list may be a call's that is not done, so a repair leaves it: for a minute, and
     for as long as a file of its size takes to be read."""
+    put(s, "photo.png", PNG)
     left(PDF, ago_s=5)
     large = left(b"", "large.bin", ago_s=300)
     with large.open("r+b") as file:
@@ -256,7 +257,9 @@ def test_a_file_that_is_being_added_now_is_no_finding(s):
     os.utime(large.parent, (time.time() - 300,) * 2)
     assert found(s) == []
     ok(s.dispatch("docs.doctor", repair=True))
-    assert large.exists() and titles(s) == []
+    assert large.exists() and titles(s) == ["photo.png"]
+    os.utime(large.parent, (time.time() - 3600,) * 2)
+    assert found(s) == ["LIBRARY_FILE_UNLISTED"]
 
 
 def test_a_library_file_with_no_file_leaves_the_list(s, monkeypatch):

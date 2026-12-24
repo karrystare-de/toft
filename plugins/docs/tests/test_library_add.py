@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,7 @@ from toft.core.scoped_paths import OutsidePath
 from toft.storage import copying
 from toft.storage.configs import StorageConfig
 from toft.testing import inline_session
-from toft_docs import library_incoming
+from toft_docs import clock, library_incoming
 
 from .conftest import MODULES, new, ok, refused, rows, runs
 from .library import PDF, PNG, SLIDES, add, files, folder, stored
@@ -94,6 +95,20 @@ def answer(monkeypatch, said):
     monkeypatch.setattr(copying, "interactive", lambda: True)
     monkeypatch.setattr(library_incoming, "ask", lambda text: asked.append(text) or said)
     return asked
+
+
+@pytest.mark.parametrize("why", ["it lost its file", "its 30 days are over"])
+def test_one_in_the_trash_that_can_not_come_back_is_no_file_that_is_there(s, pdf, monkeypatch, why):
+    old = add(s, pdf)
+    ok(s.dispatch("docs.library_delete", file=old["id"]))
+    if why == "it lost its file":
+        Path(old["path"]).unlink()
+    else:
+        now = clock.now()
+        monkeypatch.setattr(clock, "now", lambda: now + timedelta(days=31))
+    new_one = add(s, pdf)
+    assert new_one["added"] and new_one["id"] != old["id"]
+    assert Path(new_one["path"]).read_bytes() == pdf.read_bytes()
 
 
 @pytest.mark.parametrize("mode", ["copy", "move"])

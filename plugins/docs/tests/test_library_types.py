@@ -21,6 +21,8 @@ PNG = b"\x89PNG\r\n\x1a\n" + bytes(8)
         (b"BM\x3a\0\0\0\0\0\0\0\x36\0", "image/bmp", "image"),
         (b"%PDF-1.7\n%\xe2\xe3\xcf\xd3", "application/pdf", "pdf"),
         (b"\xef\xbb\xbf\n%PDF-1.4", "application/pdf", "pdf"),
+        (b"\n" * 1019 + b"%PDF-1.4", "application/pdf", "pdf"),
+        (b"\n" * 1020 + b"%PDF-1.4", "text/plain", "text"),  # it only names one, as a viewer has it
         (b"<svg xmlns='http://www.w3.org/2000/svg'/>", "image/svg+xml", "image"),
         (b"<?xml version='1.0'?>\n<!-- a\n<b> -->\n<!DOCTYPE svg [<!ENTITY a 'b'>]>\n<s:svg >",
          "image/svg+xml", "image"),
