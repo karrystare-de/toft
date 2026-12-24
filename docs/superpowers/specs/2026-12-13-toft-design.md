@@ -6942,7 +6942,7 @@ the unchecked lines of the most recent earlier log are offered for carry-over *(
   broken-link filter. Two links between the same two are two lines, a link to itself is a loop.
 - **The same picture each time.** toft places the artifacts itself, by their ids and links, with nothing
   by chance and in 200 steps, and Cytoscape.js draws them where they are: its own layout took
-  6.4 s in one go for 500 artifacts, this one takes 0.2 s and never more than 15 ms at once. A place
+  6.4 s in one go for 500 artifacts, this one takes 0.25 s and never more than 15 ms at once. A place
   is kept while the page is open, so a filter, a new link or Back moves nothing. An artifact that is new
   finds its place among the others.
 - **A colour is never the only sign.** The shape says document or not; an artifact of personal has a
