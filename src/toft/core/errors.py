@@ -60,9 +60,18 @@ def add_hint(exc: BaseException, more: str) -> None:
         exc.hint = f"{exc.hint or ''} {more}".strip()
 
 
+def close_names(name: str, names: Iterable[str], most: int = 3) -> list[str]:
+    """Those of `names` that are close to `name` in any case, the closest first, `most` of them."""
+    by_lower: dict[str, list[str]] = {}
+    for one in names:
+        by_lower.setdefault(one.lower(), []).append(one)
+    near = difflib.get_close_matches(name.lower(), by_lower, n=most)
+    return [one for lower in near for one in by_lower[lower]][:most]
+
+
 def did_you_mean(name: str, names: Iterable[str]) -> str:
     """`Did you mean `table`?` for the name closest to `name`, or "" when none is close."""
-    near = difflib.get_close_matches(name, list(names), n=1)
+    near = close_names(name, names, most=1)
     return f"Did you mean `{near[0]}`?" if near else ""
 
 

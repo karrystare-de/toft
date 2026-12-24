@@ -1,9 +1,10 @@
 """A caller's own SQL as text: how a platform's parser splits it, and the binds it declares.
 
 `sql_tokens` splits a text into words, quoted names, strings and comments the way `platform`
-(`ORACLE`, `POSTGRES`; SQLite's rules for any other) does, so a word in a string is never
-taken for SQL. The db plugin reads it to refuse what is no query; `bind_names` reads it to say
-which binds a text needs, outside strings, comments and quoted names:
+(`ORACLE`, `POSTGRES`, `DUCKDB`; SQLite's rules for any other) does, so a word in a string is
+never taken for SQL. The db plugin reads it to refuse what is no query, and the pipeline's `sql`
+step to find its variables; `bind_names` reads it to say which binds a text needs on a server's
+platform, outside strings, comments and quoted names:
 
 | Platform | A bind | Not a bind |
 |---|---|---|
@@ -37,6 +38,7 @@ from toft.core.redact import redact
 ORACLE = "oracle"
 POSTGRES = "postgres"
 SQLITE = "sqlite"
+DUCKDB = "duckdb"  # the SQL toft runs itself; no server's
 SQL_UNREADABLE = "SQL_UNREADABLE"
 
 BIND_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
@@ -72,10 +74,11 @@ class _Dialect:
     word: re.Pattern[str]
     names: Mapping[str, str]  # a quoted name's opening character, and its closing one
     bind: re.Pattern[str] | None = None  # a bind that starts with a character of its own
-    nested_comments: bool = False  # PostgreSQL: /* /* */ */ is one comment
+    line_end: re.Pattern[str] = re.compile(r"\n")  # what ends a comment after --
+    nested_comments: bool = False  # PostgreSQL, DuckDB: /* /* */ */ is one comment
     q_quotes: bool = False  # Oracle: q'[...]', nq'{...}'
-    e_strings: bool = False  # PostgreSQL: E'it\'s'
-    dollar_quotes: bool = False  # PostgreSQL: $$ ... $$, $tag$ ... $tag$
+    e_strings: bool = False  # PostgreSQL, DuckDB: E'it\'s'
+    dollar_quotes: bool = False  # PostgreSQL, DuckDB: $$ ... $$, $tag$ ... $tag$
 
 
 _DIALECTS = {
@@ -88,6 +91,15 @@ _DIALECTS = {
     POSTGRES: _Dialect(
         re.compile(r"[A-Za-z_][A-Za-z0-9_$]*"),
         {'"': '"'},
+        line_end=re.compile(r"[\r\n]"),
+        nested_comments=True,
+        e_strings=True,
+        dollar_quotes=True,
+    ),
+    DUCKDB: _Dialect(  # PostgreSQL's parser once, with quoted names of its own
+        re.compile(r"[^\W\d][\w$]*"),
+        {'"': '"', "`": "`"},
+        line_end=re.compile(r"[\r\n]"),
         nested_comments=True,
         e_strings=True,
         dollar_quotes=True,
@@ -120,8 +132,8 @@ def sql_tokens(sql: str, platform: str) -> Iterator[SqlToken]:
         kind: TokenKind = "string"
         text = ""
         if sql.startswith("--", i):
-            i = sql.find("\n", i)
-            i = n if i < 0 else i
+            ended = dialect.line_end.search(sql, i)
+            i = n if ended is None else ended.start()
             kind, text = "comment", sql[start + 2 : i]
         elif sql.startswith("/*", i):
             i = _comment_end(sql, i, dialect.nested_comments)
@@ -159,7 +171,10 @@ def bind_names(sql: str, platform: str) -> tuple[str, ...]:
     """The binds `sql` declares on `platform`, each once, in the order it first uses them (see
     the module for what a bind is, and for SQL_UNREADABLE)."""
     try:
-        names = _psycopg_names(sql) if platform == POSTGRES else _marked_names(sql, platform)
+        if platform == POSTGRES:
+            names = _psycopg_names(sql)
+        else:
+            names = [*_marked_binds(sql, platform).values()]
     except UnendedSql as exc:
         raise _unreadable(
             f"the SQL holds {exc.what} that never ends",
@@ -169,6 +184,18 @@ def bind_names(sql: str, platform: str) -> tuple[str, ...]:
     for name in names:
         first.setdefault(bind_key(name, platform), name)
     return tuple(first.values())
+
+
+def certain_binds(sql: str) -> frozenset[str]:
+    """The names that `:name` declares in `sql`, for a caller who does not know its platform: each
+    is a bind on Oracle and on SQLite, and stands in none of PostgreSQL's texts, where such a colon
+    is an error. A text that one of them can't read has none."""
+    try:
+        oracle, sqlite = _marked_binds(sql, ORACLE), _marked_binds(sql, SQLITE)
+        colons = [t.start for t in sql_tokens(sql, POSTGRES) if t.kind == "other"]
+    except (HandlerError, UnendedSql):
+        return frozenset()
+    return frozenset(oracle[place] for place in colons if place in oracle and place in sqlite)
 
 
 def bind_key(name: str, platform: str) -> str:
@@ -246,11 +273,12 @@ def refuse_other_platform(query: str, engine: str, profile: str, platform: str) 
         )
 
 
-def _marked_names(sql: str, platform: str) -> list[str]:
-    """Oracle's and SQLite's binds: a mark, then the name right after it."""
+def _marked_binds(sql: str, platform: str) -> dict[int, str]:
+    """Oracle's and SQLite's binds: a mark, then the name right after it. Each name, by the place
+    of its mark."""
     dialect = _DIALECTS.get(platform, _SQLITE)
     assert dialect.bind is not None
-    names: list[str] = []
+    names: dict[int, str] = {}
     past = 0  # where the last bind ended: its name is a token too
     after_string = False  # the part before this one is a string, comments left out
     colon_ends = -1  # where a colon that is no JSON one ended: a second one there is a cast
@@ -274,7 +302,7 @@ def _marked_names(sql: str, platform: str) -> list[str]:
                     "call can give it a value",
                     "Name each bind with a letter, then letters, digits and _: :region.",
                 )
-            names.append(name)
+            names[token.start] = name
             past = found.end()
     return names
 

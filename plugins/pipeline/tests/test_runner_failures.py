@@ -487,10 +487,13 @@ def test_a_run_whose_process_is_killed_leaves_what_the_next_session_removes(lake
 
 
 def kept(s: Any, res: Any, capfd: Any) -> str:
-    """All that is kept or shown of a call but its value: its result, run, log and stderr."""
+    """All that is kept or shown of a call but its value: its result, run, log and stderr. A dry
+    run's answer shows the variables' values in one place, which is left out here."""
+    answer = res.to_dict()
+    answer["report"].pop("variable_values")
     shown = s.dispatch("runs.show", run_id=res.run_id)
     log = s.dispatch("runs.log", run_id=res.run_id)
-    return json.dumps([res.to_dict(), shown.to_dict(), log.to_dict()]) + capfd.readouterr().err
+    return json.dumps([answer, shown.to_dict(), log.to_dict()]) + capfd.readouterr().err
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
@@ -514,6 +517,8 @@ def test_a_variable_and_a_literal_are_never_kept(lakes, capfd, expr, dry_run):
     refused."""
     res = run(lakes, LAKE, ("filter", {"expr": expr}), vars={"v": MARKER}, dry_run=dry_run)
     assert res.status in (Status.SUCCESS, Status.FAILED)
+    value = {"name": "v", "kind": "scalar", "value": MARKER, "count": None}
+    assert res.report["variable_values"] == ([value] if dry_run else [])
     assert MARKER not in kept(lakes, res, capfd)
 
 

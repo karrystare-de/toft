@@ -17,11 +17,11 @@ from collections.abc import Callable, Mapping
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from toft.core.dsl import parse
+from toft.core.dsl import VariableKind
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import describe
 from toft.core.rules import VERDICT_COLUMNS
-from toft_pipeline._common import NOT_UNICODE, WRITE_AGAIN, all_unicode, bad_args, expression_at
+from toft_pipeline._common import NOT_UNICODE, WRITE_AGAIN, all_unicode, bad_args
 from toft_pipeline.builder import Handle, Operations, Pipeline, is_input
 from toft_pipeline.calls import (
     Holds,
@@ -37,8 +37,10 @@ from toft_pipeline.calls import (
 )
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import Step
+from toft_pipeline.names import read_args, variables_named
 from toft_pipeline.ops import Op, OpKind
-from toft_pipeline.validation import expressions, read_args
+from toft_pipeline.report import not_one_value
+from toft_pipeline.validation import has_both
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -58,12 +60,12 @@ def direct_function(
     """The direct function of `op`, whose DuckDB takes what `config` allows a step's. A check's
     findings are shown as `operations` shows records, and the hint of a call without a table
     ends with `more`."""
-    on = _ON_TABLES if op.call is None else None
+    on = _ON_TABLES if op.on_rows else None
 
     def call(*given: Any, **named: Any) -> Any:
         has_table = any(map(is_input, (*given, *named.values())))
         with hinted(f"pipeline.{op.name}", "" if has_table else more):
-            if has_table and op.call is not None:
+            if has_table and not op.on_rows:
                 raise _only_a_step(op)
             asked = read_call(op, given, named, is_input, on)
             if not asked.inputs:
@@ -82,9 +84,14 @@ def direct_function(
 
 
 def _only_a_step(op: Op) -> HandlerError:
-    """The refusal of a table given to a source or a write. It names the operation the op's
-    steps go through, which is one whatever their args say: so it is asked for with none."""
-    assert op.call is not None
+    """The refusal of a table given to an op that works on none: a constant, a source or a write. It
+    names the operation the op's steps go through, which is one whatever their args say: so it is
+    asked for with none."""
+    if op.call is None:
+        return bad_args(
+            "it takes no table: it only makes a step, for a pipeline",
+            f"A step is made so: {usage(op, None)}.",
+        )
     operation = op.call(SimpleNamespace(**{f.name: None for f in describe(op.args)})).operation
     now = "read rows now" if op.kind is OpKind.SOURCE else "write a table you hold"
     return bad_args(
@@ -110,6 +117,8 @@ def _run(op: Op, asked: OpCall, config: PipelineConfig, operations: Operations) 
         )
     if asked.id is not None:
         raise bad_args("`id` names a step, and with a table there is none", "Leave `id` out.")
+    if op.lake_table(asked.args) is not None:
+        raise has_both(op)
     tables = [_table(op, n, given) for n, given in enumerate(asked.inputs, 1)]
     refuse_count(op, len(tables), _ON_TABLES)
     args = read_args(op, asked.args)
@@ -123,7 +132,11 @@ def _run(op: Op, asked: OpCall, config: PipelineConfig, operations: Operations) 
         if op.columns is not None:  # what it refuses, as a pipeline is refused before it runs
             op.columns(args, tuple(frozenset(given.columns) for given in db.inputs))
         if op.check is None:
-            return db.select(op.select(args, db.inputs, {}))
+            made = db.select(op.select(args, db.inputs, {}))
+            kept = None if op.makes is None else op.makes(args)
+            if kept is not None and kept.kind is VariableKind.SCALAR and made.num_rows != 1:
+                raise not_one_value(kept.name, made.num_rows, in_a_run=False)
+            return made
         found = [verdict.to_dict() for verdict in db.verdicts(op.check(args))]
     return operations.as_rows(found, VERDICT_COLUMNS)
 
@@ -160,11 +173,8 @@ def _way_to_a_table(op: Op, given: Any) -> str:
 
 
 def _refuse_variables(op: Op, args: Mapping[str, Any]) -> None:
-    for place, text in expressions(op, args):
-        with expression_at(place):
-            variables = parse(text).variables
-        for name in variables:
-            raise bad_args(
-                f"{place} names the variable `{name}`, and only a pipeline has variables",
-                f"Write the value itself, or build a Pipeline with vars={{'{name}': ...}}.",
-            )
+    for place, name in variables_named(op, args, lookups=False):
+        raise bad_args(
+            f"{place} names the variable `{name}`, and only a pipeline has variables",
+            f"Write the value itself, or build a Pipeline with vars={{'{name}': ...}}.",
+        )

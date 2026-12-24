@@ -54,7 +54,7 @@ from toft_pipeline.plan import (
     ready,
 )
 from toft_pipeline.runner import run_pipeline
-from toft_pipeline.saved import SavedPipelines, ignored
+from toft_pipeline.saved import SavedPipelines
 
 RECORD_RUN = "pipeline.record_run"
 LINE = {
@@ -77,6 +77,7 @@ STEP = {
     "reads": str,
     "writes": str,
     "query": str,
+    "makes": str,
 }
 VARIABLE = {"name": str, "kind": str, "required": bool}
 REVISION = {"rev": int, "saved_at": str, "sha256": str, "description": str, "problem": dict}
@@ -124,7 +125,7 @@ class Save(PipelineHandler):
 
 
 class Load(PipelineHandler):
-    """Load a pipeline's document, the latest or another revision, once it is fit to run."""
+    """Load a pipeline's document, the latest or another revision, with why it can't run if so."""
 
     name = "pipeline.load"
     params_cls = LoadParams
@@ -145,7 +146,7 @@ class Load(PipelineHandler):
             "document": loaded.document.to_dict(),
             "ignored": list(loaded.unread),
         }
-        return Outcome(report=kept, warnings=ignored(loaded.name, loaded.rev, loaded.unread))
+        return Outcome(report=kept, warnings=loaded.warnings)
 
 
 class List(PipelineHandler):
@@ -246,7 +247,8 @@ class Run(PipelineHandler):
     planned_in_main = True
     may_be_job = True
     ends_with = RECORD_RUN
-    # never `samples` or `verdicts`, which hold rows; the run index has `steps` and `writes`
+    # never `samples`, `variable_values` or `verdicts`, which hold what is in rows; the run index
+    # has `steps` and `writes`
     history_keys = ("id", "name", "rev", "sha256", "dry_run", "failed")
     result_names = report.NAMES
     tables = report.TABLES

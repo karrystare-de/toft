@@ -9,7 +9,7 @@ inside the pipeline and never reach a source query.
 **Blocked by:** 85 Pipeline: handlers, run plan and CLI, 86 Pipeline: core steps, 103
 Pipeline: sources
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Design:** "Step catalogue", "Expressions", "Locality (decided by the owner)", "Execution",
 "Classification, sources and limits"
@@ -19,28 +19,28 @@ the run's temp scope.
 
 ## Acceptance criteria
 
-- [ ] `slice(name, from_=step or "alias.table", where=None, columns=None, offset=None,
+- [x] `slice(name, from_=step or "alias.table", where=None, columns=None, offset=None,
       length=None, distinct=True)` cuts its input; a lake table is planned as a lake read
       (`child dataset.fetch_all`), and the slice is not in the chain, so the next step takes
       the slice's input.
-- [ ] One column gives a list variable, a Parquet file with the column `v` in the run's temp
+- [x] One column gives a list variable, a Parquet file with the column `v` in the run's temp
       scope; `filter("id in :ids")`, and `:ids` in a `sql` step, compile to a subquery over it,
       never to pasted values.
-- [ ] A one-column, one-row result with `scalar=True` gives a scalar, bound as a DuckDB
+- [x] A one-column, one-row result with `scalar=True` gives a scalar, bound as a DuckDB
       parameter.
-- [ ] Several columns give a temporary table, visible by `name` to later `sql`, `join` and
+- [x] Several columns give a temporary table, visible by `name` to later `sql`, `join` and
       `lookup` steps for the rest of the run.
-- [ ] `var(name, value)` sets a constant (a JSON scalar, or a list written to Parquet when the
+- [x] `var(name, value)` sets a constant (a JSON scalar, or a list written to Parquet when the
       run starts), and variables are resolved in the steps' topological order.
-- [ ] `p.run(name=value)` and `--var` override a variable of the same kind; another kind is
+- [x] `p.run(name=value)` and `--var` override a variable of the same kind; another kind is
       `INVALID_VARIABLE`.
-- [ ] A `source` step whose args refer to a variable (`:x`) is refused with
+- [x] A `source` step whose args refer to a variable (`:x`) is refused with
       `INVALID_PIPELINE`: slices and variables never reach a source query.
-- [ ] A slice's output carries the strictest classification of its input to every step that
+- [x] A slice's output carries the strictest classification of its input to every step that
       uses it.
-- [ ] A dry run shows each variable's value, a list cut to its first 20 values with its count;
+- [x] A dry run shows each variable's value, a list cut to its first 20 values with its count;
       no variable value reaches run history.
-- [ ] The plugin's README explains slices and variables with an example, and this ticket's
+- [x] The plugin's README explains slices and variables with an example, and this ticket's
       status is updated (`Status: done`, criteria ticked).
 
 ## Comments

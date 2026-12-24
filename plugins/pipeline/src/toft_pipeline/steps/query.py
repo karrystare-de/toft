@@ -16,14 +16,16 @@ from toft.core.params import Params
 from toft.core.sql import without_end
 from toft_pipeline._common import bad_args
 from toft_pipeline.ops import Input, Op, OpKind, register
+from toft_pipeline.sql_names import has_parameter, with_variables
 
 
 @dataclass(frozen=True, kw_only=True)
 class SqlArgs(Params):
     """Make rows with one SELECT of your own, in DuckDB's SQL. It reads each input by its step's
     id, or as `input`; as `input_1`, `input_2` and so on when there are several. It reads
-    nothing else: no file, no lake table, no other step. Give each column that is calculated a
-    name, and end with ORDER BY when the order of the rows matters."""
+    nothing else: no file, no lake table, no other step. `:since` in it is the variable `since`,
+    and a list goes after `in`: region in :regions. Give each column that is calculated a name, and
+    end with ORDER BY when the order of the rows matters."""
 
     query: str = field(
         metadata={
@@ -35,10 +37,16 @@ class SqlArgs(Params):
     def __post_init__(self) -> None:
         if not self.query.strip():
             raise bad_args("`query` is empty", 'Give one SELECT, such as "select * from input".')
+        if has_parameter(self.query):
+            raise bad_args(
+                "`query` has a parameter of DuckDB's own, and nothing gives it a value",
+                "Name a variable of the pipeline instead of $since or ?: amount > :least. A $ or a "
+                "? that is text goes in quotes.",
+            )
 
 
 def _sql(args: SqlArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]) -> Compiled:
-    return Compiled(without_end(args.query))
+    return with_variables(without_end(args.query), kinds)
 
 
 register(Op("sql", OpKind.SQL, SqlArgs, max_inputs=None, sql="query", select=_sql))
