@@ -48,7 +48,7 @@ describe('a run again', () => {
     now = { ended: true, status: 'success', errors: [] }
     await later(2000)
     expect(page.all('.note')).toEqual([])
-    expect(notice(page)).toContain('Re-run of backup.restore started as run')
+    expect(notice(page)).toMatch(/Re-run of backup\.restore ended as run .* \(runs\.rerun\)\./)
   })
   it('of a restore is waited for no longer once the console does not know it any more', async () => {
     const page = await show({ [`${AT}/rerun`]: { ...whole, name: 'backup.restore' }, [`${LEVEL}/started/S1`]: refused(404, 'STARTED_NOT_FOUND', 'it is gone', 'Look in Runs.') })

@@ -15,7 +15,7 @@ import { notActive } from '../../levels'
 import { usePoll } from '../../poll'
 import { saidOf, visible } from '../../text'
 import { useKept } from '../../visits'
-import { watchOver } from '../storage/backups'
+import { heard, watched, watchOver } from '../storage/backups'
 import CallResult from './CallResult.vue'
 import {
   about, type Begun, changes, DRY_RUN, type Dropped, emptyValues, type Field, type Form, given, isDry, isMade, keepable, type Made,
@@ -144,6 +144,8 @@ if (!props.inBox) {
 }
 /** The console does not know the call any more: it was started again, or many ended since. */
 const forgotten = computed((): boolean => lost.value?.code === 'STARTED_NOT_FOUND')
+/** What its result shows: what was heard last, here or for the note above every page. */
+const heardLast = computed(() => watched(props.level, call.value) ?? started.value)
 const running = computed((): boolean => !!call.value && !started.value?.ended && !forgotten.value)
 
 async function run(dry = false): Promise<void> {
@@ -207,6 +209,7 @@ const { failure: lost } = usePoll<Started | null>({
     if (!answer) return
     const before = started.value
     started.value = answer
+    if (call.value) heard(props.level, call.value, answer)
     if (answer.run_id !== (before?.run_id ?? null) || answer.ended !== !!before?.ended) emit('went')
     if (answer.ended && !answer.errors?.length && ran === JSON.stringify(kept.value)) left?.drop()
     if (answer.ended) void show((answer.errors ?? []).flatMap(({ field, message, hint }) => (field ? [{ field, message, hint: hint ?? null }] : [])), true)
@@ -261,6 +264,6 @@ const { failure: lost } = usePoll<Started | null>({
         <ValueTable v-if="Object.keys(asks.about.all).length" :values="asks.about.all" />
       </ConfirmBox>
     </div>
-    <CallResult v-if="!inBox && call" :level="level" :operation="operation" :started="started" :lost="lost" />
+    <CallResult v-if="!inBox && call" :level="level" :operation="operation" :started="heardLast" :lost="lost" />
   </div>
 </template>

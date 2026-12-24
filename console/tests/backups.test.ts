@@ -2,6 +2,7 @@
 // dry run says first, and is made in its operation's form.
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Started } from '../src/screens/search/form'
+import { heard, underWay, watched } from '../src/screens/storage/backups'
 import type { Backup } from '../src/screens/storage/shapes'
 import { formOf, REAL } from './answers'
 import { type Answers, close, focused, later, open, refused, type ShownPage, START } from './page'
@@ -288,5 +289,18 @@ describe('pruning', () => {
     await later(500)
     expect(page.the('.plan', '').textContent).toMatch(/It deletesnothing/)
     expect(page.all('.form-box .run-form')).toHaveLength(0)
+  })
+})
+
+describe('what is heard of a call that is watched over', () => {
+  const now = (ended: boolean) => ({ operation: 'backup.restore', ended, run_id: null, warnings: [] })
+  it('is of that call alone, and nothing once it ended', () => {
+    underWay.set('acme', { what: 'backup.restore', id: 'S2', now: now(false) })
+    heard('acme', 'S1', now(true)) // an earlier one's, late
+    expect(watched('acme', 'S2')).toEqual(now(false))
+    expect(watched('acme', 'S1')).toBeUndefined()
+    heard('acme', 'S2', now(true))
+    heard('acme', 'S2', now(false)) // asked before its end, and answered after it
+    expect(underWay.size).toBe(0)
   })
 })

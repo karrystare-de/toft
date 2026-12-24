@@ -349,6 +349,33 @@ describe('a restore from its form', () => {
     expect(sent(page).at(-1)).toMatchObject({ params: { name: 'acme-1', passphrase: PASSPHRASE }, confirmed: [ONE, TWO] })
     expect(page.shown + new XMLSerializer().serializeToString(document.body) + JSON.stringify([{ ...localStorage }, { ...sessionStorage }, history.state]) + location.href).not.toContain(PASSPHRASE)
   })
+  it('says one thing on its own page: the note and the result ask apart, and show the same', async () => {
+    let [asked, over] = [0, false]
+    const now = () => (over
+      ? { ended: true, status: 'failed', errors: [{ code: 'EXPORT_NOT_DECRYPTED', message: 'no', hint: null, field: null }], run_id: 'R' }
+      : { progress: { done: (asked += 1) * 1024, total: 1024 * 1000 } })
+    const page = await open(`/l/acme/commands/${RESTORE}`, restoring(now, () => false))
+    await page.fill('name', 'acme-1')
+    await page.fill('passphrase', PASSPHRASE)
+    await page.press('Ctrl+Enter')
+    await later(700)
+    await page.press('Enter')
+    await later(700)
+    await page.press('Alt+Y')
+    const result = () => page.the('[aria-label=Result]', '').textContent ?? ''
+    const far = (text: string) => /[\d.]+ \w+ of [\d.]+ \w+/.exec(text)?.[0]
+    for (let step = 0; step < 200; step += 1) { // until the note's own watch asks but every 5 seconds
+      await later(100)
+      expect(far(result())).toBe(far(note(page)))
+    }
+    expect(asked).toBeGreaterThan(5)
+    over = true
+    for (let step = 0; step < 10 && !result().includes('EXPORT_NOT_DECRYPTED'); step += 1) await later(100)
+    expect(result()).toContain('EXPORT_NOT_DECRYPTED') // soon
+    expect(note(page)).toBe('')
+    await later(6000)
+    expect(note(page)).toBe('')
+  })
   it('is no restore when it is a dry run', async () => {
     const page = await open(`/l/acme/commands/${RESTORE}`, restoring(() => ({}), () => false))
     await page.fill('name', 'acme-1')

@@ -55,7 +55,8 @@ export async function sayRun(level: string, startedId: string, operation: string
   const act = run ? { label: 'Open', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
   const [error] = now.errors ?? []
   if (now.ended && error) return tellFailure({ ...error, message: `The re-run of ${operation} failed: ${error.message}` }, act)
-  if (run) return tell(`Re-run of ${operation} started as run ${shortId(run)} (runs.rerun).`, { act, hint: besides(now, dry) })
+  const went = now.ended ? 'ended' : 'started' // the run of a restore is known only then
+  if (run) return tell(`Re-run of ${operation} ${went} as run ${shortId(run)} (runs.rerun).`, { act, hint: besides(now, dry) })
   tell(`Re-run of ${operation} ended (runs.rerun).`, { hint: besides(now, dry) })
 }
 const TOLD = ['PARAMS_ADDED', 'PARAM_AS_TEXT']

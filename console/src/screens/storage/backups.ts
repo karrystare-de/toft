@@ -25,8 +25,8 @@ export function useBackups(level: string, quiet = false) {
 }
 
 /** How the call goes that was started here, by level: it goes on when its reader leaves the page,
- * and shows when they come back. */
-export const underWay = shallowReactive(new Map<string, { what: string; now: Started }>())
+ * and shows when they come back. `id`: of one that is watched over. */
+export const underWay = shallowReactive(new Map<string, { what: string; id?: string; now: Started }>())
 const VERBS: Record<string, string> = {
   'backup.create': 'Backing up', 'backup.restore': 'Restoring', 'backup.prune': 'Pruning the backups of', 'backup.delete': 'Deleting a backup of',
 }
@@ -46,11 +46,23 @@ export const telling = (level: string, what: string) => (now: Started | null): v
  * a run made again. Whoever started it says how it ended. */
 export async function watchOver(level: string, what: string, startedId: string): Promise<void> {
   if (!VERBS[what]) return
-  const tell = telling(level, what)
-  tell({ operation: what, ended: false, run_id: null, warnings: [] })
-  await follow(level, startedId, ({ ended }) => ended, tell).catch(() => undefined)
-  tell(null)
+  underWay.set(level, { what, id: startedId, now: { operation: what, ended: false, run_id: null, warnings: [] } })
+  await follow(level, startedId, ({ ended }) => ended, (now) => heard(level, startedId, now)).catch(() => undefined)
+  if (watched(level, startedId)) underWay.delete(level)
   touch()
+}
+/** How a call goes that is watched over; undefined once it ended. */
+export const watched = (level: string, startedId: string | null): Started | undefined => {
+  const going = underWay.get(level)
+  return startedId && going?.id === startedId ? going.now : undefined
+}
+/** An answer on how it goes: its watch asks, and so does the page with its result, which show the
+ * same by this. One that comes after its end was heard changes nothing. */
+export function heard(level: string, startedId: string, now: Started): void {
+  const going = underWay.get(level)
+  if (going?.id !== startedId) return
+  if (now.ended) underWay.delete(level)
+  else underWay.set(level, { ...going, now })
 }
 
 const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
