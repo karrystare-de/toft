@@ -3,6 +3,8 @@ a depth (ticket 14, criteria 5-7)."""
 
 from __future__ import annotations
 
+import itertools
+import random
 import sqlite3
 
 import pyarrow as pa
@@ -453,7 +455,57 @@ def test_counts_of_a_neighbourhood_are_of_what_was_reached(s):
     link(s, b, "part_of", c)
     found = graph(s, id=a, depth=2, counted=True)
     assert counts_of(found, "total") == {None: 3} and counts_of(found, "type") == {"report": 3}
-    assert counts_of(found, "link_type") == {"explains": 1, "part_of": 1}
+    assert counts_of(found, "link_type") == {"explains": 1, "part_of": 0}  # alone it leads nowhere
+
+
+def test_near_one_each_type_of_link_stays_with_what_picking_it_would_leave(s):
+    hub, a, b = (reg(s, n) for n in ("hub", "a", "b"))
+    link(s, hub, "explains", a)
+    link(s, hub, "references", b)
+    link(s, a, "solves", b)
+
+    def types(depth: int = 1, *ticked: str) -> dict[str | None, int]:
+        found = graph(s, id=hub, depth=depth, counted=True, link_types=list(ticked))
+        return counts_of(found, "link_type")
+
+    # `solves` is between two neighbours: alone it leads to neither
+    assert types() == {"explains": 1, "references": 1, "solves": 0}
+    assert node_ids(graph(s, id=hub, link_types=["solves"])) == {hub}
+    # one that is ticked takes no other out, and each says what it would add to it
+    assert types(1, "explains") == {"explains": 1, "references": 1, "solves": 0}
+    assert types(2, "explains") == {"explains": 1, "references": 1, "solves": 1}
+    assert types(1, "explains", "references") == {"explains": 1, "references": 1, "solves": 1}
+    assert types(1, "solves") == {"explains": 1, "references": 1, "solves": 0}
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_what_a_type_of_link_says_near_one_is_what_picking_it_gives(s, seed):
+    rng = random.Random(seed)
+    names = [f"n{n}" for n in range(9)]
+    ids = [reg(s, name, rng.choice(["report", "note"])) for name in names]
+    made = {(*rng.sample(ids, 2), rng.choice(["explains", "solves", "part_of"])) for _ in range(12)}
+    for source, target, type_ in sorted(made):
+        link(s, source, type_, target)
+    for depth, ticked, more in itertools.product(
+        (1, 2, 3), ([], ["solves"]), ({}, {"type": "note"})
+    ):
+        asked = {"id": ids[0], "depth": depth, **more}
+        said = counts_of(graph(s, **asked, counted=True, link_types=ticked), "link_type")
+        every = graph(s, id=ids[0], depth=depth)["links"]
+        assert set(said) == {x["type"] for x in every}
+        for type_, count in said.items():
+            found = graph(s, **asked, link_types=[*ticked, type_])["links"]
+            assert sum(x["type"] == type_ for x in found) == count, (depth, ticked, more, type_)
+
+
+def test_a_cut_neighbourhood_has_those_nearest_and_of_them_those_linked_last(s):
+    hub, *others = (reg(s, n) for n in ("hub", "a", "b", "c", "d"))
+    a, b, c, d = others
+    for one, to in ((hub, c), (a, hub), (b, a), (hub, d)):  # the last leads to d
+        link(s, one, "explains", to)
+    link(s, hub, "references", c)  # and now to c
+    assert [n["id"] for n in graph(s, id=hub, depth=2)["nodes"]] == [hub, c, d, a, b]
+    assert [n["id"] for n in graph(s, id=hub, depth=2, limit=3)["nodes"]] == [hub, c, d]
 
 
 def test_counted_is_a_table_of_its_own_in_a_notebook(s):

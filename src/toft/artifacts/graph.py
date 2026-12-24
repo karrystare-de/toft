@@ -175,13 +175,21 @@ class Graph(Read):
         narrow = Narrow.of(p, known_types(self.context.dispatcher), levels.from_tenant)
         narrow = replace(narrow, filter=replace(narrow.filter, trash=False))
         picked = Picked.of(p)
+        start: Found | None = None
+        types: Counter[str] | None = None
         if p.id is None:
-            start = None
             # a count of the other level reads it too
             found, links = self.level(levels, narrow, None if p.counted else narrow.level)
         else:
             start = levels.resolve(p.id)
-            found, links = self.around(levels, start, p.depth, narrow, picked)
+            around, links = self.around(levels, start, p.depth)
+            passing = {start.ref, *self.kept(levels, around.values(), narrow)}
+            walk = Walk(start.ref, p.depth, between(links, around))
+            found = [around[ref] for ref in walk.along(picked.link_types) if ref in passing]
+            if p.counted:
+                shows = {r for r in passing if picked.keeps(around[r])}
+                shows = {r for r in shows if narrow.keeps(levels, around[r])}
+                types = walk.leaves(picked.link_types, {start.ref, *shows})
         kept = [f for f in found if f is start or (picked.keeps(f) and narrow.keeps(levels, f))]
         shown = [x for x in links if picked.follows(x["type"])]
         report: Report = {}
@@ -190,7 +198,7 @@ class Graph(Read):
             kept = joined(kept, shown, start)
         total = len(kept)
         if p.counted:
-            report["counts"] = counts(levels, found, links, narrow, picked, total)
+            report["counts"] = counts(levels, found, links, narrow, picked, total, types)
         if total > p.limit:
             kept = kept[: p.limit]
             if p.linked:  # the other end of the link may be one of those cut
@@ -234,11 +242,9 @@ class Graph(Read):
         return sorted(found, key=lambda f: f.row.updated_at, reverse=True), links
 
     @staticmethod
-    def around(
-        levels: Levels, start: Found, depth: int, narrow: Narrow, picked: Picked
-    ) -> tuple[list[Found], list[Report]]:
-        """`start` and the artifacts that links of the types `picked` lead to both ways within
-        `depth` steps, those `narrow.filter` keeps (`start` always), and every link of each."""
+    def around(levels: Levels, start: Found, depth: int) -> tuple[dict[str, Found], list[Report]]:
+        """`start` and the artifacts that links of any type lead to both ways within `depth`
+        steps, by reference, and every link of each."""
         reached: dict[str, Found] = {start.ref: start}
         links: dict[str, Report] = {}
         frontier = [start.ref]
@@ -249,8 +255,7 @@ class Graph(Read):
                     other = seen.other
                     ends = (ref, other) if seen.arrow == "->" else (other, ref)
                     links.setdefault(seen.ref, link_report(seen.link, seen.personal, *ends))
-                    ends_here = step == depth or is_run(other) or other in reached
-                    if ends_here or not picked.follows(seen.link.type):
+                    if step == depth or is_run(other) or other in reached:
                         continue
                     found = levels.find(other)
                     if found is None or in_trash(found.row):
@@ -258,11 +263,10 @@ class Graph(Read):
                     reached[other] = found
                     following.append(other)
             frontier = following
-        kept = Graph.kept(levels, [f for f in reached.values() if f is not start], narrow)
-        return [f for f in reached.values() if f is start or f.ref in kept], list(links.values())
+        return reached, list(links.values())
 
     @staticmethod
-    def kept(levels: Levels, found: list[Found], narrow: Narrow) -> set[str]:
+    def kept(levels: Levels, found: Collection[Found], narrow: Narrow) -> set[str]:
         """The references of the artifacts in `found` that `narrow.filter`, asked of each one's
         catalog, keeps."""
         kept: set[str] = set()
@@ -276,6 +280,46 @@ class Graph(Read):
         return kept
 
 
+class Walk:
+    """Where the links between the artifacts near one, `start`, lead to from it."""
+
+    def __init__(self, start: str, depth: int, links: list[Report]) -> None:
+        self.start, self.depth, self.links = start, depth, links
+        self.of: dict[str, list[tuple[str, str, str]]] = {}  # an artifact's: made, type, other end
+        for x in links:
+            for one, other in ((x["source"], x["target"]), (x["target"], x["source"])):
+                self.of.setdefault(one, []).append((made(x), x["type"], other))
+
+    def along(self, types: Collection[str] | None) -> list[str]:
+        """The artifacts that links of `types` (None: of any) lead to both ways, `start` first:
+        the nearest first, and of those as near the ones linked last."""
+        there = {self.start: None}
+        step = [self.start]
+        for _ in range(self.depth):
+            last: dict[str, str] = {}
+            for ref in step:
+                for when, type_, other in self.of.get(ref, ()):
+                    if other not in there and (types is None or type_ in types):
+                        last[other] = max(when, last.get(other, ""))
+            step = sorted(last, key=lambda ref: (last[ref], ref), reverse=True)
+            there |= dict.fromkeys(step)
+        return list(there)
+
+    def leaves(self, ticked: Collection[str] | None, shows: Collection[str]) -> Counter[str]:
+        """How many links of each type there would be with that one picked beside those `ticked`,
+        between artifacts of `shows`: 0 for one that leads nowhere from `start`."""
+        found = Counter[str]()
+        for type_ in {x["type"] for x in self.links}:
+            there = {ref for ref in self.along({type_, *(ticked or ())}) if ref in shows}
+            found[type_] = sum(x["type"] == type_ for x in between(self.links, there))
+        return found
+
+
+def made(link: Report) -> str:
+    """When a link was made, to compare: its id says it, and `personal:` before that does not."""
+    return str(link["id"]).removeprefix(PREFIX)
+
+
 def between(links: Iterable[Report], drawn: Collection[str]) -> list[Report]:
     """The links with an artifact of `drawn` at both ends: none to a run."""
     return [x for x in links if x["source"] in drawn and x["target"] in drawn]
@@ -287,9 +331,8 @@ def to_runs(links: Iterable[Report], drawn: Collection[str]) -> list[Report]:
 
 
 def newest(links: list[Report], limit: int) -> tuple[list[Report], int]:
-    """At most `limit` of `links`, the newest first, and how many that leaves out. An id says when
-    a link was made; `personal:` before it does not."""
-    found = sorted(links, key=lambda x: x["id"].removeprefix(PREFIX), reverse=True)
+    """At most `limit` of `links`, the newest first, and how many that leaves out."""
+    found = sorted(links, key=made, reverse=True)
     return found[:limit], max(len(found) - limit, 0)
 
 
@@ -314,11 +357,13 @@ def counts(
     narrow: Narrow,
     picked: Picked,
     total: int,
+    types: Counter[str] | None,
 ) -> list[Report]:
     """How many artifacts each level, kind, type (of those with no kind) and tag has, and how many
     links each type of link: of each filter, with every other one but `linked` as it is given, so
     what picking another of its values would show. `total` artifacts, `links` between them and
-    links to `runs` are what all the filters keep, before a limit cuts."""
+    links to `runs` are what all the filters keep, before a limit cuts. Near one artifact, picking a
+    type of link changes who is there: `types` is what each leaves then."""
     by = {name: Counter[str]() for name in ("level", "kind", "type", "tag", "link_type")}
     kept: set[str] = set()
     for one in found:
@@ -331,7 +376,7 @@ def counts(
             kept.add(one.ref)
             by["tag"].update({tag for each in one.row.tags for tag in above(each)})
     joins = between(links, kept)
-    by["link_type"].update(x["type"] for x in joins)
+    by["link_type"] = Counter(x["type"] for x in joins) if types is None else types
 
     def followed(these: list[Report]) -> int:
         return sum(picked.follows(x["type"]) for x in these)

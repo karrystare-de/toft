@@ -1432,16 +1432,6 @@
           ]
         },
         {
-          "id": "01K00000000000000000000003",
-          "type": "scope",
-          "kind": null,
-          "name": "raw",
-          "level": "tenant",
-          "stage": null,
-          "status": "active",
-          "tags": []
-        },
-        {
           "id": "01K00000000000000000000022",
           "type": "scope",
           "kind": null,
@@ -1449,6 +1439,16 @@
           "level": "tenant",
           "stage": null,
           "status": "superseded",
+          "tags": []
+        },
+        {
+          "id": "01K00000000000000000000003",
+          "type": "scope",
+          "kind": null,
+          "name": "raw",
+          "level": "tenant",
+          "stage": null,
+          "status": "active",
           "tags": []
         }
       ],

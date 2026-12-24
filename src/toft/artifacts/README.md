@@ -276,7 +276,10 @@ The filters are search's (every status), and those of a picture:
 `--counted` adds **counts** (filter, value, count): how many artifacts each level, kind,
 type (of those with no kind) and tag has and how many links each type of link, each with every
 other filter but `--linked` as it is given, and how many artifacts (`total`), `links` between them
-and links to `runs` all the filters keep, before a limit cuts.
+and links to `runs` all the filters keep, before a limit cuts. With an artifact, each type of link
+near it is counted, also when another is picked: how many links of that type there would be with
+it picked beside those that are. That is 0 for one that leads nowhere from the artifact, such as a
+`solves` between two of its neighbours.
 
 ```sh
 toft --tenant acme artifacts graph                          # the whole level
@@ -301,7 +304,7 @@ artifacts and links are in the graph too, read-only, their ids and names after `
 (`toft --tenant personal runs show RUN_ID` shows it). From personal, no tenant is ever read,
 so `--level tenant` is `INVALID_PARAMS`, as in `search`.
 More nodes than `--limit` (500) keeps are cut, with the warning `GRAPH_CUT`: those changed last
-stay, or with an artifact those nearest to it. Of the links between those nodes the newest 4,000
+stay, or with an artifact those nearest to it, and of those as near the ones linked last. Of the links between those nodes the newest 4,000
 (`--link-limit`) stay, with the warning `GRAPH_LINKS_CUT`: one made just now is always there. Links
 to runs take none of that room: they are cut on their own, to as many (`GRAPH_RUNS_CUT`).
 

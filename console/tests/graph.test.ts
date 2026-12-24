@@ -325,6 +325,11 @@ describe('screen 13', () => {
     expect(asked(page)).toEqual({ limit: '500' })
     expect(query()).toEqual({ picked: SALES })
   })
+  it('offers every type of link near one, also those that alone lead to nothing', async () => {
+    const counts = [['link_type', 'explains', 2], ['link_type', 'solves', 0], ['total', null, 4], ['links', null, 3]].map(([filter, value, count]) => ({ filter, value, count }))
+    const page = await show(`?near=${SALES}`, { [`${LEVEL}/graph`]: { ...REAL.graph.near, counts } })
+    expect(checks(page, 'Link type')).toEqual(['explains2', 'solves0'])
+  })
   it('gives the graph the focus on its own side of two pages', async () => {
     const page = await show(`?picked=${SALES}`)
     await page.press('Alt+J')

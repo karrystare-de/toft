@@ -7233,7 +7233,9 @@ the unchecked lines of the most recent earlier log are offered for carry-over *(
 
 - **Filters are the operation's,** those by kind, by several types of link and by "has a link" too:
   its limit cuts, so a filter on the page alone would look among what the cut left. It counts what
-  each filter's values would leave, all but "has a link", which only narrows. `--kinds` is a
+  each filter's values would leave, all but "has a link", which only narrows. Near one artifact a
+  type of link decides who is there: each type stays offered, with the links of that type there would
+  be with it picked beside those that are, 0 for one that leads nowhere from there. `--kinds` is a
   document's kind, or the type of an artifact that has none.
 - **What is drawn.** At most 500 artifacts, those that changed last, or nearest to the one whose
   neighbours they are, and the newest 4,000 links between them, so one made just now is always
