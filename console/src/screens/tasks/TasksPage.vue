@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Screen 6: a level's tasks, and personal's read-only beside them. It starts with what is late or
 // due today; then every task, on a board or in a list. The page holds them all, so its filters ask
-// the server nothing, but for a text or a priority: those look at every task there ever was.
+// the server nothing, but for a text, a priority or an initiative: those look at every task there
+// ever was.
 import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { get, inLevel, post } from '../../api'
 import { useChanges } from '../../changes'
@@ -24,7 +25,7 @@ import CallBox from '../search/CallBox.vue'
 import NextTasks from './NextTasks.vue'
 import TaskBoard from './TaskBoard.vue'
 import {
-  type Counts, DUE_NAMES, fixedAt, type Found, isClosed, isDue, isLately, isPersonals, many, PRIORITIES, saidOfNew,
+  type Counts, DUE_NAMES, fixedAt, type Found, initiativesOf, isClosed, isDue, isLately, isPersonals, many, PRIORITIES, saidOfNew,
   saidOfStatus, saidOfUpdate, type Status, STATUSES, type StatusSet, type Task, titleOf, type Updated,
 } from './tasks'
 import TaskTable from './TaskTable.vue'
@@ -33,25 +34,26 @@ const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
 const inTenant = computed(() => props.level !== 'personal')
 
-const { filters, pick, one, typing } = useFilters(['priority', 'due', 'personal', 'show'], ['text'])
+const { filters, pick, one, typing } = useFilters(['priority', 'due', 'initiative', 'personal', 'show'], ['text'])
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useKey(() => 'Alt+Q', () => textBox.value?.focus())
 const priority = one('priority')
 const due = one('due')
+const initiative = one('initiative')
 const asList = computed(() => filters.value.show === 'list')
 const show = (as: 'board' | 'list') => pick({ show: as === 'list' ? 'list' : '' })
 useKey(() => 'Alt+B', () => void show(asList.value ? 'board' : 'list'))
-const filtered = computed(() => !!(text.value.trim() || priority.value || due.value))
+const filtered = computed(() => !!(text.value.trim() || priority.value || due.value || initiative.value))
 function clear(): void {
   text.value = ''
-  void pick({ text: '', priority: '', due: '' })
+  void pick({ text: '', priority: '', due: '', initiative: '' })
 }
 
 /** The columns whose reader asked for all they have. */
 const whole = shallowRef<Status[]>([])
 useKept('whole', whole)
-const everClosed = computed(() => !!(whole.value.some((status) => isClosed({ status })) || filters.value.text || filters.value.priority))
+const everClosed = computed(() => !!(whole.value.some((status) => isClosed({ status })) || filters.value.text || filters.value.priority || filters.value.initiative))
 const found = shallowRef<Found | null>(null)
 useKept('tasks', found)
 const today = ref(midnight())
@@ -71,11 +73,21 @@ const withPersonal = computed(() => filters.value.personal !== 'no')
 const some = computed(() => {
   const words = text.value.trim().toLowerCase()
   return tasks.value.filter((task) =>
-    (withPersonal.value || !isPersonals(task)) && (!words || titleOf(task).toLowerCase().includes(words)) && (!priority.value || task.priority === priority.value))
+    (withPersonal.value || !isPersonals(task)) && (!words || titleOf(task).toLowerCase().includes(words)) && (!priority.value || task.priority === priority.value)
+    && (!initiative.value || task.initiative_ids.includes(initiative.value)))
 })
-const seen = computed(() => some.value.filter((task) => isDue(task, due.value, today.value)))
+/** A subtask that belongs to the initiative itself shows with it. */
+const takes = (task: Task, by: string) => (!by && !!initiative.value) || isDue(task, by, today.value)
+const seen = computed(() => some.value.filter((task) => takes(task, due.value)))
+/** The initiatives that the tasks belong to; the one that is picked stays while none does. */
+const initiatives = computed(() => {
+  const all = new Map(tasks.value.flatMap(initiativesOf))
+  const { value: picked } = initiative
+  if (picked && !all.has(picked)) all.set(picked, 'One that has no task here')
+  return [...all].sort(([, a], [, b]) => a.localeCompare(b))
+})
 const dues = computed(() => DUE_NAMES.map(([value, label]) => ({
-  value, label, count: some.value.filter((task) => isDue(task, value, today.value) && !isClosed(task)).length,
+  value, label, count: some.value.filter((task) => takes(task, value) && !isClosed(task)).length,
 })))
 /** Of the tasks that show, how many there are of each status, however long ago they were closed. */
 const counts = computed((): Counts | null => {
@@ -152,11 +164,15 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
             <option value="">Any priority</option>
             <option v-for="each in PRIORITIES" :key="each" :value="each">{{ each }}</option>
           </select>
+          <select v-if="initiatives.length" v-model="initiative" class="narrow" aria-label="Initiative">
+            <option value="">Any initiative</option>
+            <option v-for="[id, called] in initiatives" :key="id" :value="id">{{ called }}</option>
+          </select>
           <ChoiceRow v-model="due" name="Due" keys="Alt+U" :choices="dues" chips />
           <label v-if="inTenant" class="check"><input type="checkbox" :checked="withPersonal" @change="pick({ personal: withPersonal ? 'no' : '' })"><span class="level-dot personal" />Personal’s</label>
           <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Show every task</KeyButton>
         </div>
-        <EmptyState v-if="filtered && !seen.length" :title="due === 'late' && !text.trim() && !priority ? 'Nothing is late.' : 'No task matches these filters.'" />
+        <EmptyState v-if="filtered && !seen.length" :title="due === 'late' && !text.trim() && !priority && !initiative ? 'Nothing is late.' : 'No task matches these filters.'" />
         <TaskTable
           v-else-if="asList" :level="level" :tasks="listed" :today="today" :older="older" :fixed="fixed" :making="making" :set="set" :dry="dry"
           @older="showOlder('done', 'dropped')"
@@ -171,6 +187,6 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
         </p>
       </template>
     </template>
-    <CallBox v-if="adding" :level="level" operation="work.create" :filled="{}" :shown="['due', 'priority']" :said="added" :then="now" @done="adding = false" />
+    <CallBox v-if="adding" :level="level" operation="work.create" :filled="{}" :shown="['due', 'priority', 'initiative']" :said="added" :then="now" @done="adding = false" />
   </section>
 </template>

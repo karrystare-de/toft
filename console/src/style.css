@@ -320,6 +320,7 @@ mark { padding: 0 1px; border-radius: 2px; background: #ffe9a8; color: inherit; 
 .link { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
 .link .grow { flex-basis: 120px; overflow-wrap: anywhere; }
 /* tasks */
+select.narrow { width: 170px; }
 .task-open, .task-dropped { background: #efefec; color: #45474d; }
 .task-in_progress { background: #e8eefc; color: #234cb8; }
 .task-waiting { background: #fcf1e1; color: #8a4b00; }
@@ -770,3 +771,26 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
   .documents .col-title { width: 32%; }
   .documents .col-state { width: 17%; }
 }
+
+/* initiatives */
+.initiative { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.2fr); gap: 6px 20px; border-top: 1px solid var(--line-soft); overflow-wrap: anywhere; }
+.initiative:first-child { border-top: 0; }
+.initiative .goal { margin-top: 2px; color: var(--ink-2); font-size: 12.5px; }
+.initiative .plain { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.quiet { color: #8a4b00; font-weight: 600; }
+.initiative-active { background: #e8eefc; color: #234cb8; }
+.initiative-paused { background: #fcf1e1; color: #8a4b00; }
+.initiative-done { background: #e5f4ea; color: #1b6e3d; }
+.initiative-dropped { background: #efefec; color: #45474d; }
+.archived-note { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+.row.top { align-items: flex-start; }
+.heading { gap: 4px; min-width: 240px; }
+.the-goal { max-width: 760px; margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.move { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; border-top: 1px solid var(--line-soft); overflow-wrap: anywhere; }
+.kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px 24px; }
+.kind { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.belongs { display: flex; align-items: flex-start; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.belongs .grow { flex-basis: 0; }
+.linked-runs { min-width: 420px; }
+.linked-runs th:last-child { width: 24px; }
+@media (max-width: 760px) { .initiative { grid-template-columns: minmax(0, 1fr); } }

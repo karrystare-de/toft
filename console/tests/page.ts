@@ -10,6 +10,7 @@ import { newRouter } from '../src/router'
 import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
 import { foundIn } from '../src/shell/findings'
+import '../src/screens/initiatives/pages' // there at once when a page loads it: a test has no time to pass
 
 export interface Asked {
   method: string
@@ -56,6 +57,8 @@ const NOTHING: Record<string, object> = {
   '/daily/due': { tasks: [], total: 0 },
   '/tasks': { tasks: [], total: 0, counts: {} },
   '/tasks/counts': { open: 0, in_progress: 0, waiting: 0, done: 0, dropped: 0, late: 0, today: 0 },
+  '/initiatives': { initiatives: [], total: 0, counts: { active: 0, paused: 0, done: 0, dropped: 0, archived: 0 } },
+  '/initiatives/counts': { active: 0, paused: 0, done: 0, dropped: 0, archived: 0 },
   '/search': { artifacts: [], more: false },
   '/queries': { queries: [], found: 0, own: 0, personal: 0, tags: [] },
   '/lakes': { lakes: [], more: 0 },
@@ -95,6 +98,7 @@ export class ShownPage {
     if (answer === undefined && name.endsWith('/runs')) answer = NO_RUNS
     if (answer === undefined && name.endsWith('/runs/counts')) answer = NO_COUNTS
     if (answer === undefined && name.endsWith('/sessions')) answer = { sessions: [] }
+    if (answer === undefined && name.includes('/initiatives/of/')) answer = { initiatives: [] }
     if (answer === undefined) answer = NOTHING[name.replace(/^\/api\/levels\/[^/]+/, '')]
     if (answer === undefined) answer = refused(404, 'NOT_FOUND', `no answer for ${name}`, 'Add it.')
     const said = await (typeof answer === 'function' ? answer(asked) : answer)

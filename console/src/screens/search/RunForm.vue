@@ -18,7 +18,7 @@ import { useKept } from '../../visits'
 import { heard, watched, watchOver } from '../storage/backups'
 import CallResult from './CallResult.vue'
 import {
-  about, type Begun, changes, DRY_RUN, type Dropped, emptyValues, type Field, type Form, given, isDry, isMade, keepable, type Made,
+  about, type Begun, changes, DRY_RUN, type Dropped, edited, emptyValues, type Field, type Form, given, isDry, isMade, keepable, type Made,
   nothing, postForm, type Problem, shownOf, type Started, type Values,
 } from './form'
 import FormField from './FormField.vue'
@@ -46,6 +46,8 @@ const props = defineProps<{
   /** The optional params that show at once; the others wait under Options. */
   shown?: string[]
   fixed?: boolean
+  /** What is filled in is what there is: only what is changed goes with the call. */
+  edits?: boolean
   /** What its button says, for `Run`. */
   act?: string
 }>()
@@ -90,7 +92,9 @@ function startOver(): void {
   box.value?.querySelector<HTMLElement>('input, select, textarea')?.focus() // its button is gone
 }
 const again = ref<Record<string, string>>({})
-const params = () => ({ ...(made.value ? changes(made.value, values.value) : given(fields.value, values.value)), ...props.sent })
+const opened = before() // what there is may change under the form: that is not its reader's doing
+const its = () => (props.edits ? edited(fields.value, opened, values.value) : given(fields.value, values.value))
+const params = () => ({ ...(made.value ? changes(made.value, values.value) : its()), ...props.sent })
 /** What the names of a field may depend on: they are asked for by an address, so nothing that is
  * hidden or not kept. */
 const open = () => given(fields.value.filter((field) => !field.secret && !droppedOf(field)), values.value)
@@ -211,6 +215,7 @@ const busy = computed(() => {
   if (starting.value) return 'It is being started'
   if (props.waits) return 'It is on its way'
   if (asks.value) return 'Say first whether to run it'
+  if (props.edits && !Object.keys(its()).length) return 'Nothing is changed yet'
   if (running.value) return lost.value ? 'Its last call may still run: asking for it again' : `${operation.value} is running`
   return resting.value ? 'It was just started' : null
 })

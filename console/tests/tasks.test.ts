@@ -14,7 +14,7 @@ const TODAY = '2026-12-22'
 
 const task = (id: string, more: Partial<Task> = {}): Task => ({
   id, title: `Task ${id}`, status: 'open', due: null, late: false, priority: 'normal', repeats: null, waiting_for: null, subtasks: 0, subtasks_done: 0,
-  part_of: null, parent_id: null, tags: [], closed_at: null, level: 'tenant', read_only: false, ...more,
+  part_of: null, parent_id: null, initiatives: [], initiative_ids: [], tags: [], closed_at: null, level: 'tenant', read_only: false, ...more,
 })
 const mine = (id: string, more: Partial<Task> = {}) => task(`personal:${id}`, { title: `personal:Task ${id}`, level: 'personal', read_only: true, ...more })
 const over = (id: string, status: Status, closed_at: string, more: Partial<Task> = {}) => task(id, { status, closed_at: `${closed_at}T03:00:00.000+00:00`, ...more })

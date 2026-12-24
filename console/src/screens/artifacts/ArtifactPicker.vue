@@ -12,7 +12,7 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 
 interface One { id: string; name: string; type: string; read_only: boolean }
-const props = defineProps<{ level: string; label: string; type?: string; own?: boolean; except: string }>()
+const props = defineProps<{ level: string; label: string; type?: string; own?: boolean; except: string; without?: string }>()
 const picked = defineModel<One | null>({ required: true })
 
 const typed = ref('')
@@ -34,7 +34,7 @@ const { failure } = usePoll({
     const { artifacts } = of
       ? await get<{ artifacts: One[] }>(inLevel(props.level, 'search'), { ...narrow, level: own, text: of, part: true }, signal)
       : await get<{ artifacts: One[] }>(inLevel(props.level, 'artifacts'), { ...narrow, level: own ?? 'all' }, signal)
-    return { of, all: artifacts.filter((one) => one.id !== props.except) }
+    return { of, all: artifacts.filter((one) => one.id !== props.except && one.type !== props.without) }
   },
   got: (answer) => { found.value = answer },
   every: () => null,

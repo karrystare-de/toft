@@ -24,6 +24,7 @@ import TagsRow from '../artifacts/TagsRow.vue'
 import TextForm from '../artifacts/TextForm.vue'
 import TouchedBy from '../artifacts/TouchedBy.vue'
 import { useWords } from '../artifacts/words'
+import { InitiativeField } from '../initiatives'
 import DuePill from './DuePill.vue'
 import SubtasksCard from './SubtasksCard.vue'
 import { closedDay, fixedAt, isClosed, isPersonals, kindOf, saidOfNew, saidOfStatus, saidOfUpdate, type Status, type StatusSet, titleOf, type Updated, type Whole } from './tasks'
@@ -169,7 +170,9 @@ const facts = computed(() => {
           <TouchedBy :id="task.id" :level="level" :name="task.title" />
         </div>
         <div class="stack">
-          <TaskSide :task="task" :today="today" :fixed="fixed" :making="making" :set="set" :update="update" />
+          <TaskSide :task="task" :today="today" :fixed="fixed" :making="making" :set="set" :update="update">
+            <InitiativeField :id="task.id" :level="level" :page="task" :fixed="fixed" :making="making" :change="change" />
+          </TaskSide>
           <section class="card" aria-label="Details">
             <h2>Details</h2>
             <dl>

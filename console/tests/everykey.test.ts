@@ -6,7 +6,7 @@ import readme from '../README.md?raw'
 import { useKey } from '../src/keys'
 import { changed } from '../src/notices'
 import { GLOBAL, GROUPS } from '../src/screens'
-import { artifactOf, formOf, LOOK, madeOf, REAL, taskOf, TASKS } from './answers'
+import { artifactOf, formOf, initiativeOf, LOOK, madeOf, REAL, taskOf, TASKS } from './answers'
 import './drawing'
 import { addressesSeen, type Answers, close, later, open, refused, row, settled } from './page'
 
@@ -23,6 +23,7 @@ const [scope] = REAL.storage.scopes.scopes
 const many = { ...REAL.storage.scopes, scopes: Array.from({ length: 120 }, (_, at) => ({ ...scope, id: `S${at}`, name: `s${at}` })) }
 const lots = { ...TASKS, tasks: Array.from({ length: 30 }, (_, at) => ({ ...TASKS.tasks[at % TASKS.tasks.length], id: `T${at}`, due: '2026-12-01', status: 'open' })), counts: { acme: { ...TASKS.counts.acme, done: 40 } } }
 const weekly = { ...taskOf('repeats_and_is_done'), id: 'W', repeat: 'FREQ=WEEKLY;BYDAY=MO;COUNT=6', status: 'waiting' }
+const MOVING = initiativeOf('moving')
 const TABLE = '/api/levels/acme/lakes/table/sales.returns'
 const returns = { ...REAL.lakes.table['sales.returns'], level: 'acme', columns: Array.from({ length: 30 }, (_, at) => ({ name: `c${at}`, type: 'string' })) }
 const LAKES: Answers = {
@@ -123,6 +124,8 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
     answers: { [`${STORAGE}/scopes/sales`]: REAL.storage.scope.sales, [`${STORAGE}/scopes/sales/files`]: { ...REAL.storage.files.top, more: true } },
   },
   tasks: { at: 'tasks?priority=normal', answers: { '/api/levels/acme/tasks': lots } },
+  initiatives: { at: 'initiatives?archived=yes', answers: { '/api/levels/acme/initiatives': REAL.initiatives.with_archived } },
+  'initiatives/:id': { at: `initiatives/${MOVING.id}`, answers: { [`/api/levels/acme/initiatives/${MOVING.id}`]: MOVING } },
   'tasks/:id': { at: 'tasks/W', answers: { '/api/levels/acme/tasks/W': weekly } },
 }
 const SCREENS = GROUPS.flatMap((group) => group.screens)

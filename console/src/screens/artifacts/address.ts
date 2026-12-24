@@ -2,7 +2,7 @@
 import { pageIn } from '../../levels'
 import type { Link } from './shapes'
 
-const PAGES: Record<string, string> = { document: 'documents', task: 'tasks', lake_table: 'lakes' }
+const PAGES: Record<string, string> = { document: 'documents', task: 'tasks', initiative: 'initiatives', lake_table: 'lakes' }
 export interface Opened { id: string; type: string | null; name: string | null; status?: string }
 /** Whether a page is made for an artifact of this type. A lake's table opens by its name, and has
  * none once it is dropped: its artifact is archived then. */
