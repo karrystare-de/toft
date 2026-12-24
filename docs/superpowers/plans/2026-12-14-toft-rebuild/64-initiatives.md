@@ -9,7 +9,7 @@ else an initiative is named (sorting the inbox, the design library's filter, the
 
 **Blocked by:** 57 Tasks
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Tasks and initiatives (`work` plugin)", "Capture, the inbox and the day",
 "Design space" (design library), "The editor" (fill-ins), "Non-goals" (not in v1),
