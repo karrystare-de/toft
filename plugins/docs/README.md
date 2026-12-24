@@ -58,9 +58,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.set_kind` | main | S1 | Make a document another kind; its text stays, unless it is still the old template. |
 | `docs.settings` | main | S0 | What a page that edits a document goes by: when to ask for a version, how much it holds. |
 | `docs.show` | main | S0 | Show a document: its text (the draft, when it has one), its kind, fields and tags. |
+| `docs.start_project` | main | S1 | Start a project from a design: the project, its link to the design, and its first tasks. |
 | `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
-| `docs.undo` | main | S1 | Undo one of your last changes: a design's tick, line or baseline, or a log's carried lines. |
+| `docs.undo` | main | S1 | Undo one of your last changes to a design or a daily log, or the start of a project. |
 | `docs.unfinished` | main | S0 | What is still open of a design; of any other document there is nothing. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
 
@@ -292,8 +293,29 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     keeps its number, and no other line of that design ever gets it: not after one was taken away, nor
     after an Undo or a restore of the level. A design that was made without one (before toft had them,
     by `set-kind`, or of a file) has the system template's, and gets its copy with its first change.
+  - **A project from it.** `docs.start_project` makes a project, links it to the design by
+    `implements`, moves the design to `building` (`--keep-stage` leaves it, and a later stage stays),
+    makes a task of each open question, and writes the project's context package
+    (`toft storage context`). The design's initiatives get the project and its tasks too.
+
+    ```sh
+    toft docs start-project "Orders pipeline" --dry-run      # what it would make
+    toft docs start-project "Orders pipeline"                # the project orders-pipeline
+    toft docs start-project "Orders pipeline" --name work/orders --kind library --leave-out 3
+    toft docs undo RUN_ID                                    # for an hour: all of it goes back
+    ```
+
+    - The name is the title in kebab case. The kind follows the template: `library` for a data model,
+      `component` for a system, a pipeline or an api; for a decision record you say it. `--leave-out`
+      takes the line of a question to make no task of, as `design-show` gives it.
+    - All of it is made, or nothing. What is not allowed (a name that is taken, say) is refused before
+      anything is made. When a step fails, what was made is taken back, and the project is in the
+      trash. A context package that can't be written is a warning: the rest stands.
+    - After a kill, the same call goes on where it stopped, once a minute has passed
+      (`START_RESUMED`), and so does `toft docs doctor --repair` (`START_UNFINISHED`).
   - **Undo.** `docs.undo`, with the run that a report gives as `undo`, takes one of these changes back:
-    once, for an hour, and only while what it changed is still so (`CHANGED_SINCE`).
+    once, for an hour, and only while what it changed is still so (`CHANGED_SINCE`). Of a project's
+    start that is its tasks and the design's stage; the project goes to the trash.
   - **The list** has every design but the archived ones, which `--stages archived` shows. `projects`
     are those with a link `implements` to it. `counts` says how many there are at each stage, and
     `open` how many of the designed ones have a line that is not ticked, whatever `--stages` asks for.

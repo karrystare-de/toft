@@ -219,7 +219,8 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
 }  # fmt: skip
 # What makes a new thing, which was in no initiative before.
 MAKES = {
-    "docs.add", "docs.library_add", "docs.library_put", "docs.new", "storage.create",
+    "docs.add", "docs.library_add", "docs.library_put", "docs.new", "docs.start_project",
+    "storage.create",
     "work.create", "work.create_for", "work.initiative_create",
 }  # fmt: skip
 # What only another module calls, once it has changed something: a pipeline's run, for a table its

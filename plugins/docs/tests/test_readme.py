@@ -39,10 +39,10 @@ def test_the_readme_s_examples_make_documents_and_a_library_file(s, monkeypatch,
 
 
 def commands(block: int, more_than: int) -> list[str]:
-    """The lines of one of the README's blocks of commands: documents, the daily log, designs and
-    the library."""
+    """The lines of one of the README's blocks of commands: documents, the daily log, designs, a
+    project of one, and the library."""
     blocks = re.findall(r"(?s)```sh\n(.*?)```", README.read_text(encoding="utf-8"))
-    assert len(blocks) == 4
+    assert len(blocks) == 5
     lines = [line.strip() for line in blocks[block].strip().splitlines()]
     assert len(lines) > more_than and all("toft " in line for line in lines)
     return lines
@@ -99,13 +99,27 @@ def test_each_command_the_readme_shows_of_the_designs_runs(cli):
             assert cli("docs", "save", shlex.split(line)[3], "--text", "Another text.")[0] == 0
 
 
+def test_each_command_the_readme_shows_of_starting_a_project_runs(cli):
+    text = "## Open questions\n\n- [ ] UTC or the source's time?\n- [ ] How late can a day be?\n"
+    given = ("--template", "data pipeline", "--text", text)
+    assert cli("docs", "new", "Orders pipeline", *given)[0] == 0
+    run_id = ""
+    for line in commands(3, 3):
+        words = shlex.split(line.replace("RUN_ID", run_id), comments=True)
+        code, out, err = cli(*words[1:])
+        assert code == 0, (line, out, err)
+        if undo := re.search(r"(?m)^undo: (\S+)$", out):
+            run_id = undo[1]
+    assert run_id
+
+
 def test_each_command_the_readme_shows_of_the_library_runs(cli, monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     for name, data in {"slides.pdf": PDF, "copies/slides.pdf": PDF, "scans/map.png": PNG}.items():
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / name).write_bytes(data)
     assert cli("docs", "new", "Kafka naming")[0] == 0
-    for line in commands(3, 8):
+    for line in commands(4, 8):
         if "put-back" in line:  # what it is for: its stored file is gone
             next(folder("acme").rglob("slides.pdf")).unlink()
         for one in [line, *(part for part in line.split("#")[1:] if "toft " in part)]:

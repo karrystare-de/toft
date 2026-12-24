@@ -29,6 +29,8 @@ from toft_docs.linking import link_again, make_links, out_of_step
 from toft_docs.making import NewDocument, add_text, register
 from toft_docs.params import DOCUMENT, DoctorParams
 from toft_docs.renaming import change_texts, unfinished
+from toft_docs.starts import Starting, is_stopped, put_right
+from toft_docs.starts_catalog import StartRow
 from toft_docs.titles import put_away
 from toft_docs.unsaved import unsaved_texts
 
@@ -47,8 +49,10 @@ class Doctor(DocsHandler):
     has it. SEARCH_INDEX_STALE: the search index is damaged, or holds other words than the
     documents; repair makes it again. DOCUMENT_RENAME_UNFINISHED: a rename stopped before every
     text said the new title; repair does the rest. DOCUMENT_MENTIONS_STALE: the mentions links of
-    documents are not those their [[links]] ask for; repair makes them so. DOCUMENT_TEXT_UNSAVED:
-    what docs edit could not keep in a document is still in its file, for you to open.
+    documents are not those their [[links]] ask for; repair makes them so. START_UNFINISHED:
+    starting a project from a design stopped halfway; repair goes on with it, or takes back what is
+    left when it was being taken back. DOCUMENT_TEXT_UNSAVED: what docs edit could not keep in a
+    document is still in its file, for you to open.
 
     In the library: LIBRARY_FILE_MISSING: the file of a library file is gone; give it back with
     docs library-put-back. LIBRARY_FILE_CHANGED: it is not the one that was added; repair notes what
@@ -70,9 +74,10 @@ class Doctor(DocsHandler):
         documents, repair = self.documents, request.params.repair
         if repair:
             refuse_changes(documents.tenant, self.name)
-        return report_of(self.findings(documents), repair=repair, notes=self.notes(documents))
+        found = self.findings(documents, request.run_id)
+        return report_of(found, repair=repair, notes=self.notes(documents))
 
-    def findings(self, documents: Documents) -> Iterator[Finding]:
+    def findings(self, documents: Documents, by: str) -> Iterator[Finding]:
         found = self.context.dispatch(
             "artifacts.find", type=DOCUMENT, status="all", wide=True, limit=EVERY,
             level="tenant" if from_tenant(documents.tenant) else "personal",
@@ -123,7 +128,7 @@ class Doctor(DocsHandler):
                     partial(put_away, documents, id_, artifacts[id_]["name"], trashed=True),
                 )
         yield from library_doctor.findings(documents)
-        yield from self.of_texts(documents)
+        yield from self.of_texts(documents, by)
         for path in unsaved_texts(self.context):
             yield Finding(
                 "DOCUMENT_TEXT_UNSAVED",
@@ -134,8 +139,9 @@ class Doctor(DocsHandler):
             yield from of_personal(DocsCatalog, UPGRADE, "documents and library files")
 
     @staticmethod
-    def of_texts(documents: Documents) -> Iterator[Finding]:
-        """What is made from the documents' texts: the search index, and the links."""
+    def of_texts(documents: Documents, by: str) -> Iterator[Finding]:
+        """What is made from the documents' texts: the search index, the links and projects. `by` is
+        the run that repairs."""
         catalog = documents.catalog()
         if catalog is None:
             return
@@ -158,6 +164,15 @@ class Doctor(DocsHandler):
                 "it stopped halfway",
                 documents.repair,
                 partial(go_on, documents, one.change),
+            )
+        for row in stopped_starts(documents):
+            yield Finding(
+                "START_UNFINISHED",
+                f"starting the project {row.plan.name} from the design {row.document_id} stopped "
+                f"halfway: the run {row.run_id}",
+                f"{documents.repair} "
+                + ("takes back what is left of it" if row.state == "back" else "goes on with it"),
+                partial(put_right, Starting(documents, row, by, resumed=True)),
             )
         if stale := out_of_step(documents):
             few = ", ".join(stale[:SHOWN]) + (", ..." if len(stale) > SHOWN else "")
@@ -191,6 +206,14 @@ class Doctor(DocsHandler):
             for code, (ids, what) in past.items()
             if ids
         ]
+
+
+def stopped_starts(documents: Documents) -> list[StartRow]:
+    catalog = documents.catalog()
+    if catalog is None:
+        return []
+    with catalog:
+        return [row for row in catalog.open_starts() if is_stopped(row)]
 
 
 def mend(documents: Documents, id_: str) -> None:

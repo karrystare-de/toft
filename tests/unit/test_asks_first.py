@@ -64,6 +64,7 @@ NEEDS_NO_QUESTION = {
     "docs.save": "every version is kept",
     "docs.set_fields": PUT_BACK,
     "docs.set_kind": PUT_BACK,
+    "docs.start_project": "it makes new things, and docs.undo takes them back for an hour",
     "docs.unarchive": PUT_BACK,
     "docs.undo": "it keeps what you typed since, and what it took back can be done again",
     "files.pack": MAKES,

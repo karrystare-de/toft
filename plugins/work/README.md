@@ -16,6 +16,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 |---|---|---|---|
 | `work.counts` | main | S0 | Count the level's tasks by status, and those late or due today. |
 | `work.create` | main | S1 | Add a task: what is to be done, and if you like by when and how it repeats. |
+| `work.create_for` | main | S1 | Make the first tasks of a new thing, all of them or none (modules only). |
 | `work.doctor` | main | S0 | List what is out of step in the level's tasks and initiatives, or fix it (--repair). |
 | `work.initiative_counts` | main | S0 | Count the level's initiatives by status, and those put away. |
 | `work.initiative_create` | main | S1 | Start an initiative: longer work, with a goal. Its tasks and documents are linked to it. |

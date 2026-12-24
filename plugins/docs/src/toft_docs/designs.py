@@ -22,6 +22,7 @@ from typing import Any
 from toft.core.ages import stamp
 from toft.core.descriptions import one_line
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.names import kebab
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange, DocsRead
@@ -32,6 +33,7 @@ from toft_docs.documents import Document, trashed_error
 from toft_docs.handlers import reading, text_of
 from toft_docs.params import DocParams, invalid
 from toft_docs.questions import questions_in
+from toft_docs.starts import BUILT_AS, stopped_at
 from toft_docs.templates import design_template, lines_of
 
 LINE = {"line": int, "topic": str, "text": str, "ticked_at": str, "own": bool}
@@ -68,14 +70,13 @@ def design_of(catalog: DocsCatalog, id_: str) -> Design:
     return Design(kept, catalog.design_lines(id_))
 
 
-def refuse_other(found: Document) -> None:
+def refuse_other(found: Document, only: str = "has a baseline and a review checklist") -> None:
     """NOT_A_DESIGN for a document of another kind, DOCUMENT_UNFINISHED for one with no text."""
     if found.kind.name != DESIGN:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "NOT_A_DESIGN",
-            f"that document is of kind `{found.kind.name}`, and only a design has a baseline and "
-            "a review checklist",
+            f"that document is of kind `{found.kind.name}`, and only a design {only}",
             f"Make it one first: toft docs set-kind {found.ref} design. Or list the designs: "
             "toft docs design-list",
         )
@@ -102,7 +103,7 @@ class Show(DocsRead):
         refuse_other(found)
         with reading(documents, found) as catalog:
             design = design_of(catalog, found.id)
-            now = catalog.current(found.id)
+            now, stopped = catalog.current(found.id), stopped_at(catalog, found.id)
         kept, marked = design.kept, design.kept.baseline is not None
         report = {
             "id": found.ref,
@@ -110,6 +111,7 @@ class Show(DocsRead):
             "template": design.template.name,
             "stage": found.about["stage"],
             "latest": found.whole.latest,
+            "edit": found.whole.edit if now is None else now.row.edit,
             "draft": found.whole.draft_at is not None,
             "baseline": kept.baseline,
             "baseline_name": kept.baseline_name,
@@ -128,6 +130,9 @@ class Show(DocsRead):
                 {"line": one.line, "text": one.text}
                 for one in (questions_in(now.text) if now is not None else ())
             ],
+            "project_name": kebab(found.title) or None,
+            "project_kind": BUILT_AS.get(design.template.name),
+            "unfinished_start": stopped,
             "read_only": found.personal
             or documents.tenant.read_only
             or documents.tenant.archived,
