@@ -17,11 +17,17 @@ const props = defineProps<{
   fixed?: string | null
   sight: string[]
   draw: (known: Known) => void
-  given: Bringing | null
+  /** What came since it took the last. */
+  given: readonly Bringing[]
 }>()
+const emit = defineEmits<{ took: [] }>()
 useEmbedded({ level: () => props.level, id: () => props.id, sight: () => props.sight, draw: (known) => props.draw(known) })
 const { bring, now, stop } = useBringing(props.level, () => props.fixed)
-watch(() => props.given, (given) => { if (given) void bring(given) }, { immediate: true })
+watch(() => props.given, (given) => {
+  if (!given.length) return
+  emit('took')
+  for (const one of given) void bring(one)
+}, { immediate: true })
 </script>
 
 <template>

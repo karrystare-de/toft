@@ -2,6 +2,7 @@
 // into one, with the server's own answers.
 import { EditorView } from '@codemirror/view'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { type Component, defineComponent, h } from 'vue'
 import '../src/screens/documents/InText.vue' // loaded before the page asks for it
 import type { Offered, Planned, Shown } from '../src/screens/library/shapes'
 import { notice, undoNow } from '../src/notices'
@@ -14,6 +15,19 @@ const { documents: DOCS, library: said } = REAL
 const LEVEL = '/api/levels/acme'
 const ID = DOCS.document.id
 const SHOWN = said.shown.shown as Record<string, Shown | null>
+/** When the library's part of a text comes, which each document asks for as it opens. */
+const late = vi.hoisted(() => ({ comes: () => Promise.resolve() }))
+vi.mock('../src/lazy', async (actual) => {
+  const { lazily } = await actual<typeof import('../src/lazy')>()
+  const again = (load: () => Promise<Component>, part: string): Component => defineComponent({
+    inheritAttrs: false,
+    setup(_, { attrs }) {
+      const one = lazily(() => late.comes().then(load), part)
+      return () => h(one, attrs)
+    },
+  })
+  return { lazily: (load: () => Promise<Component>, part?: string) => (part ? again(load, part) : lazily(load)) }
+})
 let now: Document & { text: string }
 let made = 0
 
@@ -68,7 +82,7 @@ const textIn = (page: ShownPage) => view(page).state.doc.toString()
 const shownIn = (page: ShownPage) => [...root(page).querySelectorAll<HTMLElement>('.cm-shows > *')]
 const bodies = (page: ShownPage, path: string) => page.of(path, 'POST').map(({ body }) => body)
 
-beforeEach(() => { made = 0 })
+beforeEach(() => { made = 0; late.comes = () => Promise.resolve() })
 afterEach(async () => {
   for (const keeper of [...keepers]) keeper.drop()
   close()
@@ -268,5 +282,45 @@ describe('a file that comes into a text', () => {
     expect(notice.value).toMatchObject({ text: 'Added “a.png” to acme’s library, but its page was left before the text showed it. 1 other was stopped.' })
     await undoNow()
     expect(page.of('/library/a.png/delete', 'POST')).toHaveLength(1)
+  })
+})
+
+describe('files that come before the part that takes them', () => {
+  const lost = () => Promise.reject(new TypeError('Failed to fetch'))
+  const waiting = (page: ShownPage) => page.all('.editor-side [role=status]').map((one) => one.textContent).join(' ')
+  it('wait for it, each of them, and are all added', async () => {
+    let comes: () => void = () => undefined
+    late.comes = () => new Promise((ok) => { comes = ok })
+    const page = await show(served('Notes\n'))
+    cursor(page, 6)
+    await give(page, 'paste', [file('a.pdf')])
+    await give(page, 'paste', [file('b.pdf'), file('c.pdf')])
+    await later(300)
+    expect(waiting(page)).toContain('3 files wait')
+    expect([textIn(page), page.of('/library/send', 'POST')]).toEqual(['Notes\n', []])
+    comes()
+    await later(300)
+    expect(waiting(page)).not.toContain('wait')
+    for (const name of ['a.pdf', 'b.pdf', 'c.pdf']) expect(textIn(page).split(`![[${name}]]`)).toHaveLength(2)
+  })
+  it('are added once Try again has loaded it', async () => {
+    late.comes = lost
+    const page = await show(served('Notes\n'))
+    cursor(page, 6)
+    await give(page, 'paste', [file('a.pdf')])
+    await later(300)
+    expect(page.the('.not-answered', '').textContent).toContain('the files in the text could not be loaded')
+    expect(waiting(page)).toContain('1 file waits')
+    late.comes = () => Promise.resolve()
+    await page.press('Alt+T')
+    await later(300)
+    expect(textIn(page)).toBe('Notes\n![[a.pdf]]')
+  })
+  it('are named when the page is left before it came', async () => {
+    late.comes = lost
+    const page = await show(served('Notes\n'))
+    await give(page, 'paste', [file('a.pdf')])
+    await page.click(page.the('nav a', 'Vault'))
+    expect(notice.value?.text).toBe('The page was left before “a.pdf” could be added.')
   })
 })
