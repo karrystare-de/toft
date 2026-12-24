@@ -143,7 +143,7 @@ as open until they expire, or until **Finish now**.
   Without a mouse, `Alt`+`G` goes to the graph: the arrows follow the links, `PgUp` and `PgDn` go
   through all of it by name, `Enter` opens the page, `Esc` lets go, and a screen reader hears each
   one's kind, state and number of links. An artifact is always in the same place, also after a filter,
-  until you reload the page. It draws the 500 artifacts that changed last and the newest
+  until you reload the page (or have seen 1,500 others there since), and none lies on another. It draws the 500 artifacts that changed last and the newest
   4,000 links between them, and says what it left out and how to see it. While a backup is restored, it waits as every page of the level
   does, and then draws the level as restored. A name that has no room is left out until you zoom in.
   What is in the trash is in no graph, nor is a run: a link to one shows when you pick its artifact.

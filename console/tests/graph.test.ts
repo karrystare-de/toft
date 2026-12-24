@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Failure } from '../src/api'
 import { place, type Point } from '../src/graph/layout'
 import { litOf } from '../src/graph/lit'
-import { besideName, colourOf, isRound, lineOf, nameOf } from '../src/graph/look'
+import { besideName, colourOf, isRound, lineOf, nameOf, sizeOf, WIDEST } from '../src/graph/look'
 import { directionOf, fitting, shortened } from '../src/graph/names'
-import { forgetPlaces } from '../src/graph/places'
+import { forgetPlaces, keepPlaces, placesOf, REMEMBERED } from '../src/graph/places'
 import type { GraphAnswer, GraphLink, GraphNode } from '../src/graph/shapes'
 import { toward } from '../src/graph/walk'
 import type { Started } from '../src/screens/search/form'
@@ -34,9 +34,51 @@ describe('where things go', () => {
   it('is the same each time, in whatever order they are given, and none is on another', () => {
     const first = placed(ids, links)
     expect(placed([...ids].reverse(), [...links].reverse().map(([a, b]) => [b, a] as const))).toEqual(first)
-    const all = [...first.values()]
-    const far = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
-    for (const [at, one] of all.entries()) for (const other of all.slice(at + 1)) expect(far(one, other)).toBeGreaterThan(28)
+    expect(nearest(first)).toBeGreaterThanOrEqual(WIDEST)
+  })
+  /** How far the two that are nearest to each other are. */
+  function nearest(places: Iterable<[string, Point]>): number {
+    const all = [...places].map(([, at]) => at)
+    let least = Infinity
+    for (const [at, a] of all.entries()) for (const b of all.slice(at + 1)) least = Math.min(least, Math.hypot(a.x - b.x, a.y - b.y))
+    return least
+  }
+  it('has no two nearer than a sign is wide, however many links pull at them', () => {
+    expect([sizeOf(0), sizeOf(3), sizeOf(500)]).toEqual([18, 27, WIDEST])
+    const some = ids.slice(0, 40)
+    const star = some.slice(1).map((id) => [some[0] ?? '', id] as const)
+    const each = some.flatMap((a, at) => some.slice(at + 1).map((b) => [a, b] as const))
+    for (const joined of [[], star, each]) expect(nearest(placed(some, joined))).toBeGreaterThanOrEqual(WIDEST)
+  })
+  it.each([1, 2, 3])('with any filters one after the other, none lies on another and none moves (seed %i)', (seed) => {
+    const chance = () => { seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((seed ^ (seed >>> 13)) >>> 0) / 2 ** 32 }
+    const every = Array.from({ length: 400 }, (_, at) => ({ id: `a${at}`, kind: at % 6, personal: at % 7 === 0 }))
+    const joined = Array.from({ length: 700 }, () => {
+      const from = Math.floor(chance() * 400)
+      return [`a${from}`, `a${Math.min(399, Math.floor(chance() * 30) + from)}`] as const
+    })
+    const seen = new Map<string, Point>()
+    for (let turn = 0; turn < 14; turn += 1) {
+      const [kinds, personal, from] = [Math.floor(chance() * 63) + 1, chance() < 0.3, Math.floor(chance() * 300)]
+      const shown = every.filter((one) => kinds & (1 << one.kind) && (!personal || one.personal)).slice(chance() < 0.5 ? from : 0).slice(0, 120)
+      const places = placed(shown.map(({ id }) => id), joined, placesOf('acme'))
+      keepPlaces('acme', places)
+      expect(places.size).toBe(shown.length)
+      expect(nearest(places)).toBeGreaterThanOrEqual(shown.length > 1 ? WIDEST : 0)
+      for (const [id, at] of places) {
+        expect(at).toEqual(seen.get(id) ?? at)
+        seen.set(id, at)
+      }
+    }
+    expect(seen.size).toBeGreaterThan(300)
+  })
+  it('remembers where the last ones are, and no more than that', () => {
+    const many = (name: string) => new Map(Array.from({ length: REMEMBERED / 2 }, (_, at) => [`${name}${at}`, { x: at * 50, y: 0 }] as const))
+    keepPlaces('acme', new Map([...many('old'), ...many('b')]))
+    keepPlaces('acme', new Map([['old0', { x: 0, y: 0 }], ['new', { x: 0, y: 50 }]])) // shown again: one of the last
+    const kept = placesOf('acme')
+    expect(kept.size).toBe(REMEMBERED)
+    expect([kept.has('old0'), kept.has('old1'), kept.has('new')]).toEqual([true, false, true])
   })
   it('leaves each that has its place there, and puts a new one beside what it is linked to', () => {
     const first = placed(ids, links)

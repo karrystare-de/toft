@@ -7398,7 +7398,9 @@ the unchecked lines of the most recent earlier log are offered for carry-over *(
   by chance and in 200 steps, and Cytoscape.js draws them where they are: its own layout took
   6.4 s in one go for 500 artifacts, this one takes 0.25 s and never more than 15 ms at once. A place
   is kept while the page is open, so a filter, a new link or Back moves nothing. An artifact that is new
-  finds its place among the others.
+  finds its place among the others, also among those that a filter hides now: whatever the order of
+  the filters, no two are nearer to each other than the widest sign. The page remembers the last
+  1,500 that a picture showed; one from before them finds a new place.
 - **A colour is never the only sign.** The shape says document or not; an artifact of personal has a
   double edge and the word, one that is archived or superseded a dashed edge and the word; a link's
   type stands beside it, and in the list of what is picked. A name is as large at any zoom, none lies

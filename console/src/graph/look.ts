@@ -17,6 +17,10 @@ export const colourOf = (called: string): string => KINDS[called.toLowerCase()] 
 /** A document is a circle, anything else a square. */
 export const isRound = (node: Pick<GraphNode, 'type'>): boolean => node.type === 'document'
 
+export const WIDEST = 44 // px: a sign, at a scale of 1
+/** How wide the sign of one with so many links is: the more, the larger. */
+export const sizeOf = (links: number): number => Math.min(WIDEST, 18 + links * 3)
+
 export type Line = 'solid' | 'dashed' | 'dotted'
 const LINKS: Record<string, [string, Line]> = {
   mentions: ['#7e8087', 'dashed'], implements: ['#2c5bd8', 'solid'], depends_on: ['#1b8a4c', 'solid'],

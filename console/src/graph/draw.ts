@@ -4,7 +4,7 @@
 import cytoscape, { type StylesheetJson } from 'cytoscape'
 import type { Places, Point } from './layout'
 import { degreesOf, type Lit } from './lit'
-import { besideName, calledOf, colourOf, isRound, lineOf, nameOf } from './look'
+import { besideName, calledOf, colourOf, isRound, lineOf, nameOf, sizeOf } from './look'
 import { type Box, directionOf, fitting, shortened } from './names'
 import type { GraphLink, GraphNode } from './shapes'
 
@@ -181,14 +181,14 @@ export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed }
     show(nodes, links, where, middle, anew) {
       places = where
       const degrees = degreesOf(links)
-      const sizeOf = (id: string) => Math.min(44, 18 + (degrees.get(id) ?? 0) * 3)
+      const wide = (id: string) => sizeOf(degrees.get(id) ?? 0)
       if (pen) pen.font = `500 11.5px ${font}`
       named = nodes.map((node) => {
         const [text, beside] = [shortened(nameOf(node)), node.id === middle ? 'this one' : besideName(node).join(', ')]
         const width = Math.max(...[text, beside].map((line) => pen?.measureText(line).width ?? 0))
         return {
           id: node.id, text, under: beside, direction: directionOf(text), at: places.get(node.id) ?? { x: 0, y: 0 },
-          below: sizeOf(node.id) / 2, width, whole: nameOf(node),
+          below: wide(node.id) / 2, width, whole: nameOf(node),
         }
       }).sort((a, b) => Number(b.id === middle) - Number(a.id === middle) || (degrees.get(b.id) ?? 0) - (degrees.get(a.id) ?? 0))
       types = new Map(links.map((link) => [link.id, { link, text: link.type }]))
@@ -197,7 +197,7 @@ export function openDrawing({ box, names, wheel, pressed, opened, over, zoomed }
         cy.add([
           ...nodes.map((node) => ({
             group: 'nodes' as const,
-            data: { id: node.id, colour: colourOf(calledOf(node)), size: sizeOf(node.id) },
+            data: { id: node.id, colour: colourOf(calledOf(node)), size: wide(node.id) },
             position: { ...(places.get(node.id) ?? { x: 0, y: 0 }) },
             classes: [
               ...(isRound(node) ? ['round'] : []), ...(node.id.startsWith('personal:') ? ['personal'] : []),
