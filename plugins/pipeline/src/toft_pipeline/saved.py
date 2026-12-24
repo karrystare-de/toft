@@ -51,7 +51,14 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
 from toft.dispatch.named import NamedArtifacts
 from toft_pipeline._common import WHERE, is_name, refused
-from toft_pipeline.catalog import RUNNING, LastRun, PipelineCatalog, RevisionRow, RunRow
+from toft_pipeline.catalog import (
+    INTERRUPTED,
+    RUNNING,
+    LastRun,
+    PipelineCatalog,
+    RevisionRow,
+    RunRow,
+)
 from toft_pipeline.diff import Change, changes
 from toft_pipeline.document import (
     PIPELINE_SCHEMA_VERSION,
@@ -68,10 +75,9 @@ SHOWN_REVISIONS = 20  # of a pipeline, unless `show` is asked for more
 FIND = "toft artifacts find --type pipeline"
 # opens personal's catalog where it can be written, which brings it up to date
 UPGRADE = f"toft --tenant {PERSONAL} pipeline list"
-_RESTORE = "restore the catalog from a backup (toft backup restore NAME)"
+_RESTORE = "restore the level from a backup (toft backup restore NAME)"
 _EVERY_ARTIFACT = 1_000_000  # artifacts.find's limit: more than a level has
 _EVERY_RUN = 1_000_000  # more than a pipeline has
-INTERRUPTED = "interrupted"  # the status of a run whose process was killed
 
 
 @dataclass(frozen=True, kw_only=True)

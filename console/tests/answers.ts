@@ -10,7 +10,7 @@ import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, S
 import type { Begun, Form, Made, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
 import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told as RowsTold } from '../src/screens/queries/shapes'
-import type { Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
+import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Counts as TaskCounts, Found as Tasks, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Issue } from '../src/api'
@@ -101,6 +101,8 @@ interface Real {
     scope: Record<keyof typeof answers.storage.scope, OneScope & Warned>
     files: { top: Folder & Warned; empty: Folder & Warned; gone: { error: Issue } }
     used: Used & Warned
+    backups: Backups & Warned
+    plans: Record<keyof typeof answers.storage.plans, Started>
     doctor: { look: object } & Warned
     no_look: { look: null } & Warned
   }

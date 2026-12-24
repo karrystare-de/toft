@@ -63,11 +63,15 @@ SAME = {
     "modified": "2026-12-22T14:00:00.000+00:00",
     "oldest": "2026-12-22T14:00:00.000+00:00",
     "discard_failed": "2026-12-22T14:00:00.000+00:00",
+    "made_at": "2026-12-22T14:00:00.000+00:00",
+    "dir": "/home/me/.toft-backups",
 }  # fmt: skip
 ON_WINDOWS = str.maketrans("<>=", "()-")  # which allows no such name
 DOCTORED = "storage.doctor"
 CATALOG = re.compile(r"\S+storage\.sqlite")  # its path, in the fix of a temp scope
+BACKUP = re.compile(r"personal-\d{4}-\d\d-\d\dT\d{4}")  # its name has when it was made
 FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
+OF_BACKUPS = ("backup.create", "backup.restore", "backup.prune")
 
 
 def settled(value: Any) -> Any:
@@ -83,6 +87,7 @@ def settled(value: Any) -> Any:
 
     text = json.dumps(same(value), indent=2, ensure_ascii=False)
     text = CATALOG.sub("/home/me/toft/storage.sqlite", text)
+    text = BACKUP.sub("personal-2026-12-22T1400", text)
     ids = {found: f"01K{at:023d}" for at, found in enumerate(sorted(set(ID.findall(text))), 1)}
     return json.loads(ID.sub(lambda m: ids[m[0]], text))
 
@@ -130,7 +135,7 @@ def artifacts_of(browser: Browser, s: Session) -> dict[str, Any]:
         "matches": get("search/matches?text=sales&part=true"),
         "views": get("views?counted=true"),
         "operations": [one for one in get("commands")["operations"] if one["name"] in FORMS],
-        "forms": {operation: get(f"commands/{operation}") for operation in FORMS},
+        "forms": {operation: get(f"commands/{operation}") for operation in (*FORMS, *OF_BACKUPS)},
         "begun": {
             "wrong": begin(browser, "storage.trash").json(),
             "asks": begin(browser, "storage.trash", scope="sales").json(),
@@ -170,6 +175,34 @@ def made_again(browser: Browser) -> dict[str, Any]:
         "preset": get("presets/say-why"),
         "saved": saved,
     }
+
+
+def backups_of(browser: Browser) -> dict[str, Any]:
+    """What is said of a level's backups, and of what each operation on them would do and did.
+    Of personal: acme has jobs that run, which would be in a restore's way."""
+    at = "/api/levels/personal"
+
+    def call(operation: str, **params: Any) -> dict[str, Any]:
+        start = f"{at}/commands/{operation}/start"
+        begun = browser.post(start, {"params": params, "once": new_id()}).json()
+        return until(
+            lambda: s if (s := browser.get(f"{at}/started/{begun['started']}").json())["ended"]
+            else None
+        )  # fmt: skip
+
+    def sized(value: Any) -> Any:  # what a catalog takes differs by SQLite's version
+        if isinstance(value, dict):
+            same = {"bytes": 262144, "size": "256.0 KiB"}
+            return {k: same[k] if k in same else sized(v) for k, v in value.items()}
+        return [sized(v) for v in value] if isinstance(value, list) else value
+
+    would = {"create": call("backup.create", dry_run=True)}
+    made = call("backup.create", passphrase="a passphrase")
+    name = made["report"]["name"]
+    would["restore"] = call("backup.restore", name=name, dry_run=True)
+    would["prune"] = call("backup.prune", dry_run=True)
+    listed = browser.get(f"{at}/storage/backups").json()
+    return {"backups": sized(listed), "plans": sized({**would, "made": made})}
 
 
 def tenants_of(browser: Browser) -> dict[str, Any]:
@@ -299,6 +332,7 @@ def storage_of(browser: Browser) -> dict[str, Any]:
         "used": get("used"),
         "doctor": look,
         "no_look": browser.get("/api/levels/personal/storage/doctor").json(),
+        **backups_of(browser),
     }  # fmt: skip
 
 

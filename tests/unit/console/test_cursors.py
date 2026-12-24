@@ -118,7 +118,8 @@ class Held:
         return self.cursors.of(level, id_).told(have)
 
     def when(self, id_: str, state: str, have: int = 0) -> dict[str, Any]:
-        return until(lambda: (now := self.at(id_, have))["state"] == state and now)
+        cursor = self.cursors.of("acme", id_)  # once: with a short limit it is soon forgotten
+        return until(lambda: (now := cursor.told(have))["state"] == state and now)
 
 
 @pytest.fixture
@@ -458,6 +459,27 @@ def test_only_so_many_are_open_at_once_and_one_that_ended_makes_room(hold):
     held.cursors.of("acme", ids[0]).end("closed")
     until(lambda: sources[0].closed and sources[0].thread and held.at(ids[0])["state"] == "ended")
     held.when(held.start("more"), "open")
+
+
+def test_those_that_wait_for_their_page_give_way_to_a_call_that_needs_the_level_alone(hold):
+    waits, reads, others = Source([1], [2]), Source([1], held=True), Source([1], [2])
+    held = hold(waits, reads, others)
+    open_ = held.start("1")
+    held.when(open_, "open")
+    going = held.start("2")
+    until(reads.waiting.is_set)
+    beta = held.start("3", level="beta")
+    until(lambda: held.at(beta, level="beta")["state"] == "open")
+    held.cursors.give_way("acme")  # its session is closed as this comes back
+    now = held.at(open_)
+    assert (now["state"], now["how"], now["rows"]) == ("ended", "restore", 1)
+    assert waits.steps == ["open", "close"] and waits.closed
+    assert now["batch"] is not None  # its rows stay with its page
+    # a batch on its way is a call that runs, and the level next door is another
+    assert held.at(going)["state"] == "opening" and not reads.closed
+    assert held.at(beta, level="beta")["state"] == "open"
+    reads.go.set()
+    assert held.when(going, "ended")["how"] == "done"
 
 
 def test_the_console_stopping_closes_every_one_and_opens_no_more(hold):

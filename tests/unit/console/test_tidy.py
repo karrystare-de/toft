@@ -12,12 +12,13 @@ from contextlib import closing
 import pytest
 
 from toft.console.server import Limits
+from toft.console.tidy import Tidy
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
 from toft.session import Session, TenantCommands
 
-from .conftest import Browser, failed, make_tenants, over_own_sessions, result
+from .conftest import START_S, Browser, failed, make_tenants, over_own_sessions, result
 
 GC = "docs.gc"
 
@@ -180,3 +181,40 @@ def test_it_opens_no_session_where_nothing_waits(start):
     assert up.opened == [] or all(s.closed for s in up.opened)
     assert {s.level for s in up.opened} == {"personal", "acme", "beta"}
     assert [c for c in up.calls if c[2].get("dry_run") is not True] == []
+
+
+def test_a_restore_waits_for_the_level_it_is_in_and_it_waits_for_the_restore():
+    """A session of its own in the level would be in the restore's way."""
+    make_tenants("acme", "beta")
+    seen: list[str] = []
+    in_acme, go = threading.Event(), threading.Event()
+
+    def look(level: str) -> Session:
+        seen.append(level)
+        if level == "acme":
+            in_acme.set()
+            assert go.wait(START_S)
+        return Session(level, record=False, runs=False)
+
+    tidy = Tidy(TenantCommands, look, Session, lambda level, why: None)
+    tidy.start()
+    assert in_acme.wait(START_S)
+    restores = threading.Event()
+
+    def restore() -> None:
+        with tidy.held():
+            seen.append("a restore")
+            restores.set()
+            time.sleep(0.2)
+            seen.append("its end")
+
+    restoring = threading.Thread(target=restore)
+    restoring.start()
+    assert not restores.wait(0.2)
+    go.set()
+    restoring.join(START_S)
+    tidy.closed(time.monotonic() + START_S)
+    at = seen.index("a restore")
+    assert seen[at + 1] == "its end" and sorted(set(seen)) == sorted(
+        {"personal", "acme", "beta", "a restore", "its end"}
+    )

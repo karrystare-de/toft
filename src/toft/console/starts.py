@@ -2,6 +2,9 @@
 its own, so one that takes an hour holds up no other request of its level. The page asks again
 how it went (`Starts.of`), and any page finds its run in the level's history.
 
+A call that must have the level to itself (`Handler.needs_level_alone`) is made by the level's own
+worker instead (`own`): a session beside it would be in its way.
+
 Each is started once: the page gives a key with it (`once`), and the same key again, from a
 double click or a request sent twice, is the same call."""
 
@@ -9,8 +12,9 @@ from __future__ import annotations
 
 import dataclasses
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,6 +22,7 @@ from toft.console.levels import LevelSession, OpenSession, Worker, bug, stopping
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
+from toft.core.sizes import watched
 
 AT_ONCE = 20  # sessions open at once: each call holds one, and a thread, until it is closed
 ENDED_KEPT = 50  # calls that ended whose answer is kept for the page to ask
@@ -26,14 +31,17 @@ ENDED_KEPT = 50  # calls that ended whose answer is kept for the page to ask
 @dataclass(eq=False)
 class Started:
     """A call a page started. `token` is its session's, once that is open: its run in history
-    has it. `result` or `failure` (its session did not open, or a bug) is there once it ended.
-    Its params are kept nowhere here, nor the exception: that keeps the frames it went
-    through, and they hold the params."""
+    has it; one that is `alone` is in the level's own session, and its `result` names its run.
+    `result` or `failure` (its session did not open, or a bug) is there once it ended. Its
+    params are kept nowhere here, nor the exception: that keeps the frames it went through, and
+    they hold the params."""
 
     level: str
     operation: str
+    alone: bool = False  # it has the level to itself
     id: str = dataclasses.field(default_factory=new_id)
     token: str | None = None
+    progress: tuple[int, int] | None = None  # bytes copied, and of how many, while it copies
     result: ExecutionResult | None = None
     failure: Issue | None = None
 
@@ -52,8 +60,17 @@ class Starts:
         self._workers: list[Worker[LevelSession]] = []  # those whose session may be open
         self._closed = False
 
-    def start(self, level: str, operation: str, params: Mapping[str, Any], once: str) -> Started:
-        """Start a call, or find the one this `once` started."""
+    def start(
+        self,
+        level: str,
+        operation: str,
+        params: Mapping[str, Any],
+        once: str,
+        own: Worker[LevelSession] | None = None,
+        held: Callable[[], AbstractContextManager[None]] = nullcontext,
+    ) -> Started:
+        """Start a call, or find the one this `once` started. `own`: the level's worker, for a
+        call that must have the level to itself, and is made in the block `held` gives."""
         with self._lock:
             if self._closed:
                 raise stopping()
@@ -68,13 +85,19 @@ class Starts:
                     "Start it again when one has ended: Runs and jobs lists them.",
                 )
             self._forget()
-            started = self._started[level, once] = Started(level, operation)
-            worker = Worker(f"{level}-started", lambda: self._open_session(level))
-            self._workers.append(worker)
+            started = self._started[level, once] = Started(level, operation, alone=own is not None)
+            worker = own or Worker(f"{level}-started", lambda: self._open_session(level))
+            if own is None:
+                self._workers.append(worker)
+
+        def copied(done: int, total: int) -> None:
+            started.progress = done, total
 
         def call(session: LevelSession) -> ExecutionResult:
-            started.token = session.token
-            return session.dispatch(operation, from_cli=True, **params)
+            if own is None:
+                started.token = session.token
+            with held(), watched(copied):
+                return session.dispatch(operation, from_cli=True, **params)
 
         def ended(future: Future[ExecutionResult]) -> None:
             exc = future.exception()
@@ -83,9 +106,11 @@ class Starts:
             else:
                 said = exc if isinstance(exc, HandlerError) else bug(exc)
                 started.failure = Issue.from_error(said)
-            worker.stop()
+            if own is None:
+                worker.stop()
 
-        worker.ask(call).add_done_callback(ended)
+        made = worker.ask(call) if own is None else worker.ask_alone(operation, call)
+        made.add_done_callback(ended)
         return started
 
     def of(self, level: str, started_id: str) -> Started:
@@ -100,6 +125,12 @@ class Starts:
                 "Its run is in Runs and jobs.",
             )
         return found[0]
+
+    def alone(self, level: str, started_id: str) -> Started | None:
+        """The call of `level` with this id while it has the level to itself, or waits to."""
+        with self._lock:
+            found = [s for s in self._started.values() if (s.level, s.id) == (level, started_id)]
+        return next((s for s in found if s.alone and not s.ended), None)
 
     def _forget(self) -> None:
         """Let go of the oldest ended calls, but for `ENDED_KEPT`."""

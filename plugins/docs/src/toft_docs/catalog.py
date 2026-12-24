@@ -44,7 +44,7 @@ import json
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 from toft.core.errors import HandlerError
 from toft.core.mentions import mentions_in, readings
@@ -716,6 +716,29 @@ class DocsCatalog(IndexedCatalog):
     def rekey(self, id_: str, to: str) -> None:
         """Keep a document, its versions and its draft under another id."""
         self.execute("UPDATE documents SET id = ? WHERE id = ?", (to, id_))
+
+    def carry_over(self, today: Self | None) -> None:
+        """A page or an editor may still have a text of today's: none of them follows the
+        restored one, whoever wrote it (`writer`), nor was made from it (`base`).
+
+        A rename that the backup caught halfway is left to `docs.doctor --repair`, at once, as no
+        call is at it any more. The text it was to change has another `edit` then, and is no other
+        text for that (`was_edit`). A day's log is the one it was then, and nothing that was carried
+        over into one can be undone any more, nor is it put into a text (`carried`)."""
+        with self.transaction():
+            self.execute("UPDATE documents SET writer = NULL, number = NULL")
+            self.execute("DELETE FROM carried")
+            self.execute("UPDATE renamings SET stopped = 1 WHERE edit IS NULL")
+            for row in today.query("SELECT id, edit FROM documents") if today is not None else ():
+                self.execute(
+                    "UPDATE renamings SET was_edit = max(was_edit, ?) + 1 WHERE document_id = ? "
+                    "AND edit IS NULL AND was_edit = (SELECT edit FROM documents WHERE id = ?)",
+                    (row["edit"], row["id"], row["id"]),
+                )
+                self.execute(
+                    "UPDATE documents SET edit = max(edit, ?) + 1 WHERE id = ?",
+                    (row["edit"], row["id"]),
+                )
 
     def mend(self, id_: str, at: str) -> None:
         """Make a damaged row whole: no fields where there are none to read, and in the trash

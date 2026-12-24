@@ -19,7 +19,7 @@ from toft.storage import (
     writing,
     writing_many,
 )
-from toft.storage.catalog import ARTIFACT_TYPES
+from toft.storage.catalog import ARTIFACT_TYPES, StorageCatalog
 from toft.storage.configs import StorageConfig
 
 HANDLERS = (
@@ -55,6 +55,7 @@ MODULE = ModuleSpec(
     "storage",
     StorageConfig,
     HANDLERS,
+    catalog=StorageCatalog,
     artifact_types=tuple(ARTIFACT_TYPES.values()),  # each scope a person makes is an artifact
     names=NAMES,
 )

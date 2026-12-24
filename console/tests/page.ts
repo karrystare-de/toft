@@ -46,6 +46,7 @@ const NOTHING: Record<string, object> = {
   '/presets': { presets: [] },
   '/storage/scopes': { scopes: [], personal: [], trash: { entries: 0, bytes: 0, oldest: null }, left: 0 },
   '/storage/doctor': { look: null },
+  '/storage/backups': { backups: [], dir: '/home/me/.toft-backups', keep_last: 10 },
   '/storage/used': { scopes: 0, bytes: 0, left: 0 },
   '/daily': TODAY,
   '/daily/today': TODAY,
