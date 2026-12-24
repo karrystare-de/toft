@@ -12,12 +12,13 @@ them share one (`ModuleSpec.shared_names`: a task's title)."""
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import sqlite3
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, Self, get_args
+from typing import Any, Literal, NamedTuple, Self, get_args
 
 from toft.artifacts.fields import has_tags
 from toft.core.ages import stamp
@@ -274,6 +275,20 @@ COLUMNS = tuple(f.name for f in fields(ArtifactRow))
 SHOWN = tuple(c for c in COLUMNS if c not in ("name_key", "prior_stage", "shared_name"))
 
 
+class NodeRow(NamedTuple):
+    """An artifact as a graph has it: what it shows and no more, as it may read each one of a
+    level."""
+
+    id: str
+    type: str
+    kind: str | None
+    name: str
+    stage: Stage | None
+    status: ArtifactStatus
+    tags: tuple[str, ...]
+    updated_at: str
+
+
 @dataclass(frozen=True)
 class LinkRow:
     """A link: `source_id` relates to `target` as `type` says. A target is an artifact id,
@@ -513,6 +528,10 @@ class Called:
     had: bool
 
 
+def _node(*, tags: str, **columns: Any) -> NodeRow:
+    return NodeRow(tags=_read(tags), **columns)
+
+
 def _row(found: Mapping[str, Any]) -> ArtifactRow:
     return ArtifactRow(**{c: found[c] for c in COLUMNS})
 
@@ -647,6 +666,25 @@ class ArtifactCatalog(IndexedCatalog):
     def active(self) -> list[ArtifactRow]:
         return self._rows("status = 'active'")
 
+    def nodes(self, f: Filter) -> list[NodeRow]:
+        """The artifacts `f` narrows to, as a graph has them, the newest change first."""
+        where, values = f.where()
+        columns = ", ".join(NodeRow._fields)
+        return self.query(
+            f"SELECT {columns} FROM artifacts WHERE {where} {_NEWEST}", values, row=_node
+        )
+
+    def kinds(self) -> list[str]:
+        """What a graph calls the artifacts: each one's kind, or its type when it has none; without
+        those in the trash."""
+        return [
+            r["called"]
+            for r in self.query(
+                "SELECT DISTINCT coalesce(kind, type) AS called FROM artifacts "
+                "WHERE archived_because IS NOT 'gone'"
+            )
+        ]
+
     def superseded_by_nothing(self) -> list[ArtifactRow]:
         """The superseded artifacts whose `superseded_by` names no artifact here."""
         return self._rows(
@@ -725,8 +763,44 @@ class ArtifactCatalog(IndexedCatalog):
         where = "type = ? AND source_id IN (SELECT value FROM json_each(?))"
         return self._links(where, (type_, json.dumps(list(source_ids))))
 
+    def links_at(self, sources: Collection[str], targets: Collection[str] = ()) -> list[LinkRow]:
+        """The links from any of `sources`, then those to any of `targets`: one that is both is
+        there twice."""
+        each = (("source_id", sources), ("target", targets))
+        return [
+            link
+            for end, ids in each
+            if ids
+            for link in self._links(
+                f"{end} IN (SELECT value FROM json_each(?))", (json.dumps(list(ids)),)
+            )
+        ]
+
     def every_link(self) -> list[LinkRow]:
         return self._links("1 = 1")
+
+    def every_end(self) -> list[list[str]]:
+        """The source, the type and the target of every link. They come as one value: a row for
+        each of 100,000 takes twice as long."""
+        found = self.one(
+            "SELECT json_group_array(json_array(source_id, type, target)) AS ends FROM links"
+        )
+        assert found is not None  # it is an empty list when there is none
+        return json.loads(found["ends"])
+
+    def version(self) -> str:
+        """Another text after each change to an artifact or a link, and else the same, at the cost
+        of two indexes: each artifact with when it changed (the newest time alone would miss a
+        second one in the same millisecond), and how many links there are with the last ones, as
+        a link comes or goes and is never changed."""
+        found = self.one(
+            "SELECT (SELECT group_concat(id || updated_at) "
+            "FROM (SELECT id, updated_at FROM artifacts ORDER BY updated_at, id)) AS artifacts, "
+            "(SELECT count(*) FROM links) AS links, (SELECT max(id) FROM links) AS newest, "
+            "(SELECT id || ' ' || rowid FROM links ORDER BY rowid DESC LIMIT 1) AS last"
+        )
+        assert found is not None  # it counts
+        return hashlib.sha256(json.dumps(list(found.values())).encode()).hexdigest()
 
     def links_away(self, source_id: str | None = None) -> list[LinkRow]:
         """The links whose target is no artifact of this catalog: a run, one of personal's, or

@@ -168,8 +168,26 @@ as open until they expire, or until **Finish now**.
   trash** shows until when each can be restored. The console deletes for good what is over its 30
   days (`toft docs gc`) each time it starts, in personal and every tenant that is not archived. A
   level where that fails stops nothing: the terminal says so, and so does its trash.
+- **Knowledge graph** (screen 13) draws every artifact of the level and the links between them:
+  documents as circles, the others as squares, and in a tenant personal's too, with a double edge and
+  the word `personal`. Tick kinds, tags and types of link to narrow it, or hide what has no link; the
+  number beside each is what picking it would leave. Press an artifact to light it up with its links,
+  and twice to open its page. **Only its neighbours** (`Alt`+`N`) draws what is linked to it, 1 to 5
+  steps away. **Light up by name** (`Alt`+`Q`) finds one in the picture. The wheel zooms.
+  Under the mouse one says its whole name, its kind and its level.
+  Without a mouse, `Alt`+`G` goes to the graph: the arrows follow the links, and one with no link
+  that way stays and says so; `Shift` and an arrow goes to the nearest one, linked or not. `PgUp` and
+  `PgDn` go through all of it by name, `Enter` opens the page, `Esc` lets go, and a screen reader hears
+  each one's kind, state and number of links. An artifact is always in the same place, also after a filter,
+  until you reload the page (or have seen 1,500 others there since), and none lies on another. It draws the 500 artifacts that changed last and the newest
+  4,000 links between them, and says what it left out and how to see it. While a backup is restored, it waits as every page of the level
+  does, and then draws the level as restored. A name that has no room is left out until you zoom in.
+  What is in the trash is in no graph, nor is a run: a link to one shows when you pick its artifact.
+- **The graph on an artifact's page** has what is linked to it, up to 60, and leads to the same on
+  screen 13. It is asked for once the page is there; on a document's page, when you open its panel
+  (**Graph**, `Alt`+`O`).
 - **A document's page** (screen 10) is its text in an editor, with its kind, that kind's own fields,
-  its tags, backlinks, versions and links beside it. The Markdown is kept exactly as it is typed or
+  its tags, backlinks, versions, links and graph beside it. The Markdown is kept exactly as it is typed or
   loaded: line ends, tabs, blanks at the end of a line, control characters. What you paste gets the
   line ends the document has. A paragraph of over 100,000 letters is not coloured, so that typing
   stays quick. `Tab` leaves the text, and `Alt`+`E` goes back to it. Tick two versions to compare
@@ -517,6 +535,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
 | `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
 | `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`, `docs.undo`) |
+| `GET …/graph` | `artifacts.graph` with its counts: at most 500 artifacts and the newest 4,000 links between them (`more_links` says that they have more); with `id`, its neighbours to a `depth` |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` |
 | `GET …/runs/RUN_ID/rerun`, `POST` the same | `runs.kept` for the form; `runs.rerun`, once it is valid and, where it asks, confirmed |
 | `GET …/runs/RUN_ID` (its `asks_for`), `…/command` | `runs.kept`: the call as a command |

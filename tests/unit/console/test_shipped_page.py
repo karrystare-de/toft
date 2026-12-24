@@ -51,7 +51,8 @@ def test_the_licences_of_the_packages_in_it_ship_with_it():
     uses = json.loads((CONSOLE / "package.json").read_text(encoding="utf-8"))["dependencies"]
     editor = {"commands", "language", "search", "state", "view"}
     parts = {f"@codemirror/{part}" for part in editor} | {"@lezer/highlight", "@lezer/markdown"}
-    assert set(uses) == {"vue", "vue-router"} | parts, "is the new package's notice there?"
+    known = {"cytoscape", "vue", "vue-router"} | parts
+    assert set(uses) == known, "is the new package's notice there?"
     # vue itself is a list of its parts' names, and what is built holds those parts
     for name, version in ({**uses, "@vue/runtime-dom": uses["vue"]}).items():
         if name != "vue":

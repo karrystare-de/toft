@@ -1608,7 +1608,8 @@ after it.
     text; search's filters, both levels and sorted *(ticket 47)*), `counts` (how many each
     filter of `find` would leave *(ticket 47)*), `search`, `recent`, `related` (both
     directions), `graph` (nodes and links for a
-    filter, or an artifact's neighbours to a depth), `tag`, `untag`, `describe`, `set_status`
+    filter, or an artifact's neighbours to a depth; several kinds and types of link at once, only
+    what is linked, and how many each of its filters would leave *(ticket 54)*), `tag`, `untag`, `describe`, `set_status`
     (archive, supersede), `set_stage`, `sort` (clears `unsorted`), `link`, `unlink`, `undo`,
     `views` and `doctor`.
   - **Undo *(call, ticket 47)*.** Each of those changes keeps what it replaced, in the catalog
@@ -7476,8 +7477,56 @@ does that *(calls, ticket 55)*:
 - **Knowledge graph:** every artifact of the level (and personal's, read-only, inside a
   tenant), filtered by level, kind, tag and link type, with zoom, highlighting and a view of
   one item's neighbours. Documents are circles and other artifacts are squares *(owner)*.
-- **Local graph:** a small graph of each page's neighbours, on every artifact page.
+- **Local graph:** a small graph of each page's neighbours, on every artifact page: a document's
+  (a panel of it), a task's, and the one that every other type has. A query's, a preset's and a
+  scope's screen lead to that one or show no links, and have none *(call, ticket 54)*.
 - Drawn with Cytoscape.js; the data comes from `artifacts.graph`.
+
+*(Calls, ticket 54:)*
+
+- **Filters are the operation's,** those by kind, by several types of link and by "has a link" too:
+  its limit cuts, so a filter on the page alone would look among what the cut left. It counts what
+  each filter's values would leave, all but "has a link", which only narrows. Near one artifact a
+  type of link decides who is there: each type stays offered, with the links of that type there would
+  be with it picked beside those that are, 0 for one that leads nowhere from there. `--kinds` is a
+  document's kind, or the type of an artifact that has none.
+- **What is drawn.** At most 500 artifacts, those that changed last, or nearest to the one whose
+  neighbours they are, and the newest 4,000 links between them, so one made just now is always
+  there; a link to a run takes none of that room. The operation cuts, so the CLI says the same. The
+  page says how many there are and which filter shows the others. When those with no link are
+  hidden, the cut takes each together with one it is linked to, so that a full graph never comes out
+  empty: 601 tasks of one older project are 499 of them and the project. Never what is in the trash,
+  nor a run: a link to one is counted, and listed with its artifact once that is picked. A link whose
+  other end is gone is not drawn; the Artifacts screen has its broken-link filter. Two links between
+  the same two are two lines, a link to itself is a loop.
+- **The same picture each time.** toft places the artifacts itself, by their ids and links, with nothing
+  by chance and in 200 steps, and Cytoscape.js draws them where they are: its own layout took
+  10.5 s in one go for 500 artifacts and 1,300 links on a busy machine, this one 0.35 s there, in
+  turns of at most 20 ms. A place
+  is kept while the page is open, so a filter, a new link or Back moves nothing. An artifact that is new
+  finds its place among the others, also among those that a filter hides now: whatever the order of
+  the filters, no two are nearer to each other than the widest sign. The page remembers the last
+  1,500 that a picture showed; one from before them finds a new place.
+- **A colour is never the only sign.** The shape says document or not; an artifact of personal has a
+  double edge and the word, one that is archived or superseded a dashed edge and the word; a link's
+  type stands beside it, and in the list of what is picked. Its kind stands by its name where there is
+  room once every name has its own, and under the mouse, with its whole name and its level. A name is
+  as large at any zoom, none lies on another, and what has no room is left out until there is some; the
+  picked one has the first room, and nothing on its sign.
+- **Without a mouse** the graph is a list that the arrows go through along the links, and that a screen
+  reader reads: kind, state, number of links. An arrow with no link that way stays and says so, on the
+  page and to a screen reader: going to the nearest one instead read as a link that is not there.
+  `Shift` and an arrow does that. Nothing in it moves by itself.
+- **It is asked for again** every 15 seconds while it is seen, 5 after it got no answer, and drawn
+  again only when it changed. The page says which answer it has (`unless_state`), and gets another
+  only once an artifact or a link has changed: whether one has is read from the catalogs' indexes, in
+  less than 0.05 s, where a level of 20,000 artifacts and 100,000 links takes a second to read.
+  The neighbours of one artifact are read a step at a time, however many they are. A restore has the
+  level to itself: the page says so and waits, asks as soon as it is over, and then shows the level
+  as restored, with nothing of before.
+  What is typed to light up a name asks for nothing and is in no address.
+- **The content rules hold as they are:** Cytoscape.js's one `<style>` is kept out of the page, and it
+  is loaded with the first graph, in a file of its own.
 
 ### Review queue
 

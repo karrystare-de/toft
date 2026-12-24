@@ -10,6 +10,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import { near } from '../../days'
+import GraphCard from '../../graph/GraphCard.vue'
 import { labelOf, pageIn } from '../../levels'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
@@ -164,6 +165,7 @@ const facts = computed(() => {
             :adding="adding" :level="level" :artifact="{ id: task.id, name: title }" :links="task.links" :types="words.links" :fixed="fixed" :change="change"
             @update:adding="$event ? (adding = true) : close('add')"
           />
+          <GraphCard :id="task.id" :level="level" :name="title" :links="task.links" />
           <TouchedBy :id="task.id" :level="level" :name="task.title" />
         </div>
         <div class="stack">

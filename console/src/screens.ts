@@ -11,6 +11,8 @@ import DocumentPage from './screens/documents/DocumentPage.vue'
 import KnowledgeAcross from './screens/documents/KnowledgeAcross.vue'
 import KnowledgePage from './screens/documents/KnowledgePage.vue'
 import LastDocument from './screens/documents/LastDocument.vue'
+import GraphAcross from './screens/graph/GraphAcross.vue'
+import GraphPage from './screens/graph/GraphPage.vue'
 import PromoteAcross from './screens/promote/PromoteAcross.vue'
 import PromotePage from './screens/promote/PromotePage.vue'
 import QueriesAcross from './screens/queries/QueriesAcross.vue'
@@ -195,6 +197,15 @@ const DAILY: Screen = {
   across: DailyAcross,
 }
 
+const GRAPH: Screen = {
+  number: 13,
+  label: 'Knowledge graph',
+  path: 'graph',
+  about: 'Every artifact of a level, and the links between them.',
+  pages: [{ path: 'graph', view: GraphPage, title: 'Knowledge graph' }],
+  across: GraphAcross,
+}
+
 export const STORAGE: Screen = {
   number: 33,
   label: 'Storage, Doctor and backups',
@@ -244,7 +255,7 @@ export const GROUPS: Group[] = [
       DOCUMENTS,
       DAILY,
       later(12, 'Library', 'library', 'Books, papers and files that were kept.'),
-      later(13, 'Knowledge graph', 'graph', 'How the documents link to each other.'),
+      GRAPH,
       later(14, 'Templates', 'templates', 'What a new document of each kind starts from.'),
       later(15, 'Review queue', 'review-queue', 'Documents to sort, finish or read again.'),
     ],

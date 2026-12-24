@@ -88,7 +88,8 @@ An operation whose report comes with a preview (`Returns.PREVIEW`: `s.files.show
 Its `to_arrow()` and `to_pandas()` give the preview, or None when there was nothing to show.
 
 An operation declares the tables its report holds, with each column's type
-(`Handler.tables`): `artifacts.graph` declares `nodes` and `links`. In an `Item`, each
+(`Handler.tables`): `artifacts.graph` declares `nodes`, `links`
+and `counts`. In an `Item`, each
 declared table is `Rows` of its own (`g.nodes`, `g.links`), shown below the item's other
 keys, and its `to_arrow()` has those columns and types even with no row, or no value in a
 column. A column declared `list` is a list of text; one declared `dict`, whose keys a call
@@ -100,7 +101,7 @@ own `to_arrow()` and `to_pandas()` are `RESULT_HAS_TABLES`, whose hint names eac
 
 ```python
 g = s.artifacts.graph()
-g.nodes.to_arrow()  # id, type, kind, name, level, stage, status: all text, typed when empty
+g.nodes.to_arrow()  # id, type, kind, name, level, stage, status, tags: typed when empty too
 g.links.to_arrow()  # id, source, type, target, written_by
 ```
 

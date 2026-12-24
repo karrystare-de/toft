@@ -261,6 +261,35 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .personal-note { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid #d9d0f2; border-radius: 8px; background: #f3f0fa; color: #4a2f86; }
 mark { padding: 0 1px; border-radius: 2px; background: #ffe9a8; color: inherit; }
 
+/* a graph */
+.graph-side { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
+.graph-main { flex: 1000 1 480px; min-width: 0; }
+.graph-picked { flex: 1 1 260px; min-width: 0; }
+.graph-box { position: relative; height: max(420px, calc(100vh - 290px)); border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
+.graph-box.is-local { height: 290px; }
+.graph { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 7px; }
+.graph:focus-visible { outline-offset: 1px; }
+.graph-drawn { position: relative; width: 100%; height: 100%; cursor: grab; } /* what Cytoscape says of its box */
+.graph-drawn.over { cursor: pointer; }
+.graph-names { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; font-family: Inter, system-ui, 'Segoe UI', sans-serif; }
+.graph-wait { position: absolute; top: 12px; left: 14px; }
+.graph-says { position: absolute; bottom: 10px; left: 10px; max-width: calc(100% - 20px); margin: 0; padding: 6px 10px; border-radius: 6px; background: #1d1f22; color: #fff; pointer-events: none; overflow-wrap: anywhere; }
+.graph-says:empty { padding: 0; }
+.graph-told:empty { margin-top: -10px; } /* it is there before its words, or they are not read out */
+.graph-sign { flex: none; vertical-align: -1px; }
+.graph-scale { min-width: 44px; text-align: center; font-size: 12px; color: var(--muted); }
+.graph-types { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 11.5px/1.6 var(--mono); color: var(--ink-2); }
+.graph-links { display: flex; flex-direction: column; gap: 6px; max-height: 300px; margin: 0; padding: 2px; overflow: auto; list-style: none; }
+.graph-links li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.graph-links .grow { display: flex; flex-direction: column; align-items: flex-start; flex-basis: 0; overflow-wrap: anywhere; }
+.graph-links .button { max-width: 100%; padding: 0; color: var(--accent); white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.graph-links .button:hover { background: none; text-decoration: underline; }
+.picked-name { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.choice.ticked { justify-content: flex-start; }
+.choice.ticked input { position: static; width: 14px; height: 14px; margin: 0; flex: none; opacity: 1; pointer-events: auto; accent-color: var(--accent); }
+.choice.ticked .grow { flex-basis: 0; }
+.note.is-cut { background: #fcf6ea; color: #6b3a00; }
+
 /* storage and Doctor */
 .class-internal { background: #e8eefc; color: #234cb8; }
 .class-confidential { background: #fcf1e1; color: #8a4b00; }
@@ -680,6 +709,7 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
   aside.document-panel { width: auto; display: flex; max-height: none; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
 }
 @container (max-width: 1000px) {
+  .graph-box:not(.is-local) { height: max(360px, calc(100vh - 480px)); } /* what is picked shows under it */
   .with-aside:has(> .commands) { flex-wrap: wrap; }
   aside.commands { width: 100%; }
   .with-aside:has(> .of-operation) { flex-direction: column; align-items: stretch; }
