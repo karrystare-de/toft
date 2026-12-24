@@ -238,19 +238,24 @@ def test_a_new_log_of_the_day_is_offered_the_lines_though_the_one_before_was_ans
 
 
 def test_the_lists_show_a_log_that_lines_went_into_or_out_of_first(s, logs):
-    def aged() -> None:
+    def lately(id_: str) -> None:
+        """Nothing was changed for years, but for this one."""
         with closing(sqlite3.connect(catalog_file(module="artifacts"))) as con, con:
             con.execute("UPDATE artifacts SET updated_at = '2020-01-01T00:00:00.000+00:00'")
+        ok(
+            s.dispatch(
+                "docs.save", doc=id_, text=OLD + "more\n" * len(rows("SELECT * FROM versions"))
+            )
+        )
+        assert first() == id_
 
     def first() -> str:
         return ok(s.dispatch("docs.list"))["documents"][0]["id"]
 
-    aged()
+    lately(logs[0])
     done = carry(s)
     assert first() == logs[1]
-    aged()
-    ok(s.dispatch("docs.save", doc=logs[0], text=OLD + "more\n"))
-    assert first() == logs[0]
+    lately(logs[0])
     undo(s, done["undo"])
     assert first() == logs[1]
 
