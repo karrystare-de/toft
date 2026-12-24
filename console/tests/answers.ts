@@ -6,6 +6,7 @@ import type { Counts } from '../src/counts'
 import type { GraphAnswer } from '../src/graph/shapes'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
 import type { Aside, Diff, Document, Drafted, Found as Documents, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
+import type { Call, Listed, Past } from '../src/screens/promote/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Made, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
@@ -59,6 +60,15 @@ interface Real {
   tenant_archived: TenantChanged & Warned
   archived_tasks: { found: Told<Tasks> & Warned; page: Told<Whole> & Warned }
   tenant_command: { command: string } & Warned
+  promote: {
+    list: Listed & Warned
+    count: { things: number } & Warned
+    found: Call
+    refused: Call
+    clean: Call
+    copied: Call
+    before: { copies: Past[]; more: boolean } & Warned
+  }
   documents: {
     made: { id: string; title: string }
     saved: Kept

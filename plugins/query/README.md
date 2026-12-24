@@ -79,6 +79,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   name is no file: the files are named by the query's id, so `aux` and `orders.` are names
   too. An unknown one is `QUERY_NOT_FOUND`, with the closest name. Names complete on Tab, and
   `@last` is the query saved or renamed last.
+- **`toft query save ... --dry-run`** keeps nothing: it says whether the query would be saved, with
+  the bind variables it has, or why not.
 - **Revisions.** Another text is a new revision; the same text again is not. A text the query
   has kept before is that revision again, and the latest one from then on (unless its file was
   damaged: the save then only puts it back, see "What is on disk"). `list` says when the latest

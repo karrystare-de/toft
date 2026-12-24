@@ -13,6 +13,7 @@ from toft.artifacts import fields
 from toft.artifacts.catalog import Filter, Stage
 from toft.artifacts.levels import Found, Levels
 from toft.core.ages import parse_moment, stamp
+from toft.core.descriptions import checked_tags
 from toft.core.errors import did_you_mean
 from toft.core.params import Params
 from toft.dispatch import Dispatcher, Level
@@ -96,7 +97,7 @@ class Narrow:
                 before=_moment(p.before, "before"),
                 date=p.date or "updated",
                 kind=fields.kind(p.kind).casefold() if p.kind is not None else None,
-                tags=tuple(fields.tags(p.tags)) if p.tags else (),
+                tags=tuple(checked_tags(p.tags)) if p.tags else (),
             ),  # fmt: skip
             level=p.level,
         )

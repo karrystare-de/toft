@@ -95,6 +95,14 @@ def test_one_that_says_it_only_reads_is_s0_and_runs_in_main(fact):
     )
 
 
+def test_only_the_tenants_module_says_that_it_never_changes_its_tenant():
+    """An archived tenant runs such an operation, whatever its tier."""
+    e = refused(
+        ModuleSpec("y", ModuleConfig, (handler(changes_tenant=False),)), "INVALID_CHANGES_TENANT"
+    )
+    assert "changes_tenant" in e.hint
+
+
 def test_a_handler_of_another_module_is_refused():
     e = refused(ModuleSpec("z", ModuleConfig, (Echo,)), "HANDLER_MODULE_MISMATCH")
     assert "module = 'z'" in e.hint

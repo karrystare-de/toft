@@ -22,6 +22,7 @@ from toft.artifacts.base import ID, ArtifactsHandler, Report
 from toft.artifacts.catalog import SHOWN, ArtifactCatalog, ViewKind, ViewRow, now
 from toft.artifacts.levels import Found, Levels
 from toft.artifacts.reads import FindFilters, Finding, FindParams, Read, refuse_unknown_column
+from toft.core.descriptions import one_line, refuse_secret
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import Params, parse
@@ -150,7 +151,7 @@ class Views(ArtifactsHandler):
                 f"{p.action} takes a view's name",
                 f"Pass it: toft artifacts views {p.action} NAME",
             )
-        return fields.one_line(p.name, "name", fields.NAME_MAX)
+        return one_line(p.name, "name", fields.NAME_MAX)
 
     def save(self, cat: ArtifactCatalog, name: str, p: ViewsParams) -> Report:
         """Save view `name` (a view saved again is replaced), when find would take it."""
@@ -278,7 +279,7 @@ def valid_filter(given: dict[str, Any]) -> dict[str, Any]:
     for value in given.values():
         for item in value if isinstance(value, list) else [value]:
             if isinstance(item, str):
-                fields.refuse_secret(item, "filter")
+                refuse_secret(item, "filter")
     parse(FindParams, given, from_cli=True)  # refuses what find would refuse
     return dict(given)
 

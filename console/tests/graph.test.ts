@@ -336,16 +336,15 @@ describe('the drawing', () => {
     }
     drawn.close()
   })
-  it('gives the picked one its name before any other, and then the one under the mouse', async () => {
+  it('gives the picked one its name before any other, also the one under the mouse', async () => {
     const { drawn } = await draw()
     const three = ['one', 'two', 'three'].map((name) => node(name, { name }))
-    // beside each other: over them and under them there is room for one name each
+    // so near each other that no name fits beside that of the picked one and its sign
     drawn.show(three, [], new Map(three.map(({ id }, at) => [id, { x: at * 6, y: 0 }])), null, true)
-    for (const [picked, over, left] of [['three', 'two', 'one'], ['two', 'three', 'one'], ['one', 'three', 'two']] as const) {
+    for (const [picked, over] of [['three', 'two'], ['two', 'three'], ['one', 'three']] as const) {
       written = []
       drawn.light(null, picked, over)
-      expect(written.slice(0, 2)).toEqual([picked, over])
-      expect(written).not.toContain(left)
+      expect(written).toEqual([picked, 'design'])
     }
     drawn.close()
   })

@@ -10,6 +10,7 @@ from toft.console.screens import (
     cursors,
     documents,
     graph,
+    promote,
     queries,
     runs,
     search,
@@ -32,6 +33,7 @@ ROUTES: tuple[Route, ...] = (
     *storage.ROUTES,
     *tasks.ROUTES,
     *tenants.ROUTES,
+    *promote.ROUTES,
 )
 
 __all__ = ["ROUTES", "Action", "Asked", "Place", "Route"]

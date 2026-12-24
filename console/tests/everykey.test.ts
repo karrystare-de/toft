@@ -78,6 +78,10 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
     at: `graph?near=${GRAPH.nodes[0]?.id}&linked=true&picked=${GRAPH.nodes[1]?.id}`,
     answers: { '/api/levels/acme/graph': GRAPH },
   },
+  promote: {
+    at: 'promote?type=preset', // its dry run has no address of its own: promote.test.ts opens it
+    answers: { '/api/levels/acme/promote': { things: [], counts: [{ type: 'preset', things: 0 }], words: 0 } },
+  },
   queries: {
     at: 'queries?tag=sales',
     answers: { '/api/levels/acme/queries': { ...REAL.queries.library, found: 120 } },

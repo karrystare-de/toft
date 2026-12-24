@@ -86,6 +86,9 @@ class NewParams(Params):
     )
     tags: list[str] | None = _tags()
     description: str | None = _description()
+    dry_run: bool = field(
+        default=False, metadata={"help": "Only say whether the document would be made."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
