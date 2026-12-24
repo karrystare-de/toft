@@ -626,16 +626,17 @@ class Terminated(BaseException):
     """What the CLI answers SIGTERM with is such an exception of its own."""
 
 
-@contextlib.contextmanager
-def ended_by_sigterm() -> Iterator[None]:
-    def end(_signum: int, _frame: object) -> None:
-        raise Terminated
+def end(_signum: int, _frame: object) -> None:
+    raise Terminated
 
-    before = signal.signal(signal.SIGTERM, end)
+
+@contextlib.contextmanager
+def answered_by(signum: int, answer: Callable[[int, object], None]) -> Iterator[None]:
+    before = signal.signal(signum, answer)
     try:
         yield
     finally:
-        signal.signal(signal.SIGTERM, before)
+        signal.signal(signum, before)
 
 
 def test_a_sigterm_that_python_drops_stops_the_call_too(told):
@@ -650,7 +651,7 @@ def test_a_sigterm_that_python_drops_stops_the_call_too(told):
         Ended()
         go_on(done)
 
-    with ended_by_sigterm(), pytest.raises(Terminated):
+    with answered_by(signal.SIGTERM, end), pytest.raises(Terminated):
         finishes(work)()
     assert done == [] and told == []
 
@@ -696,44 +697,97 @@ def test_the_program_s_own_answer_to_a_dropped_press_is_asked_for_once(told):
         asked.append("stop")
         raise KeyboardInterrupt if len(asked) == 1 else RuntimeError
 
-    before = signal.signal(signal.SIGINT, stops)
-    try:
-        with pytest.raises(KeyboardInterrupt):
-            finishes(interruptible(lambda: (in_a_del(), go_on([]))))()
-    finally:
-        signal.signal(signal.SIGINT, before)
+    with answered_by(signal.SIGINT, stops), pytest.raises(KeyboardInterrupt):
+        finishes(interruptible(lambda: (in_a_del(), go_on([]))))()
     assert asked == ["stop"] and told == []
 
 
-@pytest.mark.parametrize("same_call", [True, False])
-def test_a_press_that_the_work_caught_is_not_raised_again(same_call, told):
-    """Nor when Python drops an error later that was raised as the work cleaned up after it."""
-    done, kept = [], []
+class CaughtPress:
+    """A press that the work caught, and the error that its clean-up raised after it."""
 
-    class Fails:
-        def __del__(self) -> None:
-            raise kept[0]
+    def __init__(self) -> None:
+        self.failed: list[OSError] = []
 
-    @interruptible
-    def cleans_up() -> None:
+    def comes(self) -> None:
         try:
             press()
         except KeyboardInterrupt:
             try:
                 raise OSError("rollback failed")
             except OSError as exc:
-                kept.append(exc)
+                self.failed.append(exc)
+
+    def is_told(self) -> None:
+        raise self.failed[0]
+
+    def is_dropped(self) -> None:
+        OnDel(self.is_told)
+
+
+class OnDel:
+    def __init__(self, does: Callable[[], object]) -> None:
+        self.does = does
+
+    def __del__(self) -> None:
+        self.does()
+
+
+def before_it(caught: CaughtPress) -> None:
+    caught.comes()
+    caught.is_dropped()
+
+
+def in_the_turn_of_a_loop_before(caught: CaughtPress) -> None:
+    for does in (caught.comes, caught.is_dropped):
+        does()
+
+
+def in_a_del_in_the_turn_before(caught: CaughtPress) -> None:
+    for does in (caught.comes, caught.is_told):
+        OnDel(does)
+
+
+def in_a_generator_that_went_on(_caught: CaughtPress) -> None:
+    def rows() -> Iterator[int]:
+        try:
+            press()
+        except KeyboardInterrupt:
+            try:
+                yield 1
+            finally:
+                raise OSError("close failed")
+
+    read = rows()
+    assert next(read) == 1
+    del read
+
+
+@pytest.mark.parametrize(
+    "caught",
+    [
+        before_it,
+        in_the_turn_of_a_loop_before,
+        in_a_del_in_the_turn_before,
+        in_a_generator_that_went_on,
+    ],
+)
+def test_a_press_that_the_work_caught_is_not_raised_again(caught, told):
+    """Nor when Python drops an error later that was raised as the work cleaned up after it."""
+    done = []
 
     @interruptible
     def work() -> None:
-        if same_call:
-            cleans_up()
-        Fails()
+        caught(CaughtPress())
         go_on(done)
 
-    if not same_call:
-        finishes(cleans_up)()
     finishes(work)()
+    assert done == ["went on"] and told == ["OSError"]
+
+
+def test_a_press_that_the_call_before_caught_is_not_raised_in_the_next(told):
+    caught, done = CaughtPress(), []
+    finishes(interruptible(caught.comes))()
+    finishes(interruptible(lambda: (caught.is_dropped(), go_on(done))))()
     assert done == ["went on"] and told == ["OSError"]
 
 
@@ -827,13 +881,10 @@ def test_a_dropped_press_wakes_an_event_loop_once(told, monkeypatch):
 
     @interruptible
     def work() -> None:
-        held = [*(Goes() for _ in range(100)), Pressed()]  # a list lets go of its last one first
+        held = [OnDel(lambda: go_on([])) for _ in range(100)]
+        held.append(Pressed())  # a list lets go of its last one first
         del held
         go_on([])
-
-    class Goes:
-        def __del__(self) -> None:
-            go_on([])
 
     woken, wakes = socket.socketpair()
     with woken, wakes:
@@ -847,10 +898,11 @@ def test_a_dropped_press_wakes_an_event_loop_once(told, monkeypatch):
         assert woken.recv(1000) == bytes([signal.SIGINT])
 
 
-@pytest.mark.parametrize("traced", [sys.settrace, sys.setprofile])
-def test_a_dropped_press_stops_the_call_under_a_debugger_too(traced, told):
+@pytest.mark.parametrize("kind", ["trace", "profile"])
+def test_a_dropped_press_stops_the_call_under_a_debugger_too(kind, told):
     """Its own code runs between any two steps, those of the marks too."""
-    done = []
+    done, traced = [], getattr(sys, f"set{kind}")
+    before = getattr(sys, f"get{kind}")()
 
     def traces(_frame: object, _event: str, _arg: object) -> Callable[..., object]:
         go_on([])
@@ -865,7 +917,7 @@ def test_a_dropped_press_stops_the_call_under_a_debugger_too(traced, told):
             del held
             go_on(done)
         finally:
-            traced(None)
+            traced(before)
 
     with pytest.raises(KeyboardInterrupt):
         finishes(work)()
@@ -967,12 +1019,8 @@ def test_a_call_that_ends_before_the_dropped_press_is_raised_holds_nothing(told)
     def answers(_signum: int, _frame: object) -> None:
         raise TimeoutError  # not what the press of that call raised
 
-    before = signal.signal(signal.SIGINT, answers)
-    try:
-        with pytest.raises(TimeoutError):
-            finishes(interruptible(press))()
-    finally:
-        signal.signal(signal.SIGINT, before)
+    with answered_by(signal.SIGINT, answers), pytest.raises(TimeoutError):
+        finishes(interruptible(press))()
 
 
 def test_what_another_thread_drops_is_no_press(told):
@@ -1012,12 +1060,8 @@ def test_a_press_while_the_program_s_own_answer_runs_is_answered_at_once():
         press()
         asked.append("waited")
 
-    before = signal.signal(signal.SIGINT, asks)
-    try:
-        with pytest.raises(KeyboardInterrupt):
-            finishes(interruptible(press))()
-    finally:
-        signal.signal(signal.SIGINT, before)
+    with answered_by(signal.SIGINT, asks), pytest.raises(KeyboardInterrupt):
+        finishes(interruptible(press))()
     assert asked == ["stop?", "stop?"]
 
 
@@ -1144,7 +1188,9 @@ def test_an_error_that_is_unlike_others_is_told_of(told):
 
 
 @pytest.mark.parametrize("second", [signal.SIGINT, signal.SIGTERM])
-def test_a_second_press_while_that_hook_is_told_of_the_first(second, monkeypatch, capsys):
+def test_a_second_press_while_the_hook_that_was_there_is_told_of_the_first(
+    second, monkeypatch, capsys
+):
     """Neither is lost: a SIGTERM ends the program, and not only the call."""
     told = []
 
@@ -1154,7 +1200,7 @@ def test_a_second_press_while_that_hook_is_told_of_the_first(second, monkeypatch
 
     monkeypatch.setattr(sys, "unraisablehook", hook)
     with (
-        ended_by_sigterm(),
+        answered_by(signal.SIGTERM, end),
         pytest.raises(Terminated if second == signal.SIGTERM else KeyboardInterrupt),
     ):
         finishes(interruptible(lambda: (fails_after_a_press(), go_on([]))))()
@@ -1176,7 +1222,7 @@ def test_a_press_while_python_itself_tells_of_an_error_stops_the_call(monkeypatc
     assert "OSError: no press" in sys.stderr.getvalue()
 
 
-def test_a_press_while_that_hook_is_told_stops_the_call(monkeypatch):
+def test_a_press_while_the_hook_that_was_there_is_told_stops_the_call(monkeypatch):
     """Python drops what a hook raises, too."""
     done = []
     monkeypatch.setattr(sys, "unraisablehook", lambda _what: (press(), done.append("told")))
@@ -1199,7 +1245,7 @@ def test_without_a_hook_python_tells_of_an_error_itself(monkeypatch, capsys):
     assert "OSError: no press" in err and sys.unraisablehook is None
 
 
-def test_an_error_of_that_hook_s_own_is_not_swallowed(monkeypatch, capsys):
+def test_an_error_of_the_hook_that_was_there_is_not_swallowed(monkeypatch, capsys):
     def fails(_what: sys.UnraisableHookArgs) -> None:
         raise ValueError("the hook's own")
 

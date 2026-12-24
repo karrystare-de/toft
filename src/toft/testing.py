@@ -415,8 +415,8 @@ def _place(file: str, line: int | None, function: str) -> str:
 def _abort_unless_ctrl_c_ends_it(ended: threading.Event, for_s: float) -> None:
     """Press Ctrl-C each second until the block has `ended`; after `for_s` end the process, which
     is all that is left to do about a main thread that hears none. SIGABRT, as pytest's
-    `faulthandler` then writes where each thread is, this name first, to the real stderr: what is
-    printed here goes to the one that pytest captures, and is lost."""
+    `faulthandler` then writes where each thread is, this name among them, to the real stderr:
+    what is printed here goes to the one that pytest captures, and is lost."""
     until = time.monotonic() + for_s
     while time.monotonic() < until:
         _thread.interrupt_main()

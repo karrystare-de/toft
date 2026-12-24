@@ -232,7 +232,8 @@ def test_a_job_told_to_stop_in_code_whose_errors_python_drops_is_interrupted(
 
     class Used:
         def __del__(self) -> None:
-            asked.append(ask_to_stop(ticket.temp))
+            asked.append("asked")  # first: the press may come as soon as it is
+            ask_to_stop(ticket.temp)
             ends = time.monotonic() + 5
             while time.monotonic() < ends:
                 time.sleep(0.001)
@@ -240,12 +241,12 @@ def test_a_job_told_to_stop_in_code_whose_errors_python_drops_is_interrupted(
     def drops(_seconds: float) -> None:
         Used()
 
-    asked: list[bool] = []
+    asked: list[str] = []
     monkeypatch.setattr(probe, "time", SimpleNamespace(sleep=drops, monotonic=time.monotonic))
     monkeypatch.setattr(probe, "WAIT_S", 1.0)  # it fails with PROBE_NO_GO when it goes on
     ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
     (error,) = served(ticket).outcome.errors
-    assert asked == [True] and "KeyboardInterrupt" in error.message
+    assert asked == ["asked"] and "KeyboardInterrupt" in error.message
 
 
 def test_a_job_that_ends_with_main_keeps_no_result_file(start_worker, make_ticket):

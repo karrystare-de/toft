@@ -37,10 +37,10 @@ same step it would be dropped again, and cost a `__del__` its clean-up each time
 there only when the step takes longer than `DROPS_S`; dropped again, it waits as long again as it
 did until then.
 
-Two presses are still lost, and the person has to press again: one that a place in C drops and
-tells nobody, such as the `close()` that Python calls for a file object which nobody holds any
-more; and one that is dropped after the work has put a hook of its own in place of `_ignored`,
-unless that tells the one it found.
+In a call two presses are still lost, and the person has to press again: one that a place in C
+drops and tells nobody, such as the `close()` that Python calls for a file object which nobody
+holds any more; and one that is dropped after the work has put a hook of its own in place of
+`_ignored`, unless that tells the one it found.
 
 Python's own `threading` knows none of this. Where the main thread waits for another one, it does
 so with an `UnbrokenEvent`, and it starts one with `start_thread`."""
@@ -70,16 +70,16 @@ class _Answered(NamedTuple):
 
     signum: int
     came: float
-    at: float  # when it was raised last: Python may have dropped it since it came
-    steps: Mapping[int, int]  # where it was: `_steps`
+    raised: float  # the last time: Python may have dropped it since it came
+    steps: Mapping[int, int]  # where that was: `_steps`
 
 
 class _Dropped(NamedTuple):
-    """A press that Python dropped, in what it ran at one `step` of `frame` (its id). It is put
-    off for the rest of that step, `until` then at most."""
+    """A press that Python dropped, in what it ran at one `step` of a frame. It is put off for
+    the rest of that step, `until` then at most."""
 
     press: BaseException
-    frame: int
+    frame_id: int
     step: int
     until: float
 
@@ -211,7 +211,8 @@ def _whole(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
 
 
 def _pressed(signum: int, frame: FrameType | None) -> None:
-    """Answer a press at `frame`: raise what it raised before this was put in place."""
+    """Answer a press at `frame`: put it off, let it wait, or do what the signal did before this
+    was put in its place."""
     if _would_drop(frame):  # first, and quick: it is asked again at each step until then
         _press_again(signum)
     elif _waits(frame):
@@ -250,7 +251,8 @@ def _stack(frame: FrameType | None) -> Iterator[FrameType]:
 
 
 def _steps(frame: FrameType | None) -> dict[int, int]:
-    """The step that each of them is at, by its id: a frame would keep alive what it holds."""
+    """The step that `frame` is at, and each that it was called by. By their ids: the frames
+    themselves would keep alive what they hold."""
     return {id(at): at.f_lasti for at in _stack(frame)}
 
 
@@ -260,8 +262,8 @@ def _cleans_up() -> bool:
     press = _press_in(sys.exception())
     if press is None:
         return False
-    answered = press.toft_answered.at  # type: ignore[attr-defined]
-    return time.perf_counter() - answered < CLEAN_UP_S
+    raised = press.toft_answered.raised  # type: ignore[attr-defined]
+    return time.perf_counter() - raised < CLEAN_UP_S
 
 
 def _press_in(exc: BaseException | None) -> BaseException | None:
@@ -271,7 +273,7 @@ def _press_in(exc: BaseException | None) -> BaseException | None:
     while exc is not None and id(exc) not in seen:
         answered = exc.__dict__.get("toft_answered")  # one may have a `__getattr__` of its own
         if answered is not None:
-            return exc if answered.at > _began else None
+            return exc if answered.raised > _began else None
         seen.add(id(exc))
         exc = exc.__context__
     return None
@@ -281,35 +283,38 @@ def _ignored(before: _Hook | None, what: sys.UnraisableHookArgs) -> None:
     """`sys.unraisablehook` while a call runs. It presses again for a press that Python dropped,
     and tells the hook that was there `before` of anything else. Python drops what a hook raises,
     too: while this is on the stack, with no `_tell_hook` inside it, a press is put off."""
-    frame = sys._getframe().f_back  # none in a thread that C has started
-    lost = _lost_with(what.exc_value, frame)
+    lost = _lost_with(what.exc_value)
     try:
         if lost is None or lost.press is not what.exc_value:  # an error, or one in its place
             _tell(before, what)
     except BaseException as exc:
-        came = _lost_with(exc, frame)  # one that came meanwhile
-        if came is not None:
-            _put_off(came)
-        if came is None or came.press is not exc:
+        meanwhile = _lost_with(exc)
+        if meanwhile is not None:
+            _put_off(meanwhile)
+        if meanwhile is None or meanwhile.press is not exc:
             raise
     finally:
         if lost is not None:
             _put_off(lost)
 
 
-def _lost_with(exc: BaseException | None, frame: FrameType | None) -> _Dropped | None:
-    """The press that is lost as Python drops `exc`, which it raised in code that it runs at
-    `frame`. It is one that came in the step that Python broke into: any other was answered
-    before, and `exc` was raised as the work cleaned up after it."""
+def _lost_with(exc: BaseException | None) -> _Dropped | None:
+    """The press that is lost as Python drops `exc`: one that came while Python ran the code that
+    `exc` has left, in the step that it broke into. The work caught any other, and it was
+    answered then: `exc` is an error from the clean-up after it, which was kept until now."""
     press = _press_in(exc)
-    if press is None:
+    if exc is None or press is None or exc.__traceback__ is None:
         return None
     answered: _Answered = press.toft_answered  # type: ignore[attr-defined]
-    at = next((at for at in _stack(frame) if id(at) in answered.steps), None)
-    if at is None or at.f_lasti != answered.steps[id(at)]:
+    ran = exc.__traceback__.tb_frame  # the outermost one that it left
+    broke_into = ran.f_back
+    if broke_into is None or id(ran) not in answered.steps:
+        return None
+    if answered.steps.get(id(broke_into)) != broke_into.f_lasti:
         return None
     now = time.perf_counter()
-    return _Dropped(press, id(at), at.f_lasti, now + max(DROPS_S, now - answered.came))
+    until = now + max(DROPS_S, now - answered.came)
+    return _Dropped(press, id(broke_into), broke_into.f_lasti, until)
 
 
 def _put_off(lost: _Dropped) -> None:
@@ -344,7 +349,7 @@ def _in_the_step_that_dropped(frame: FrameType | None) -> bool:
     if frame is None or not _dropped:
         return False
     now = time.perf_counter()
-    places = {(one.frame, one.step) for one in _dropped.values() if now < one.until}
+    places = {(one.frame_id, one.step) for one in _dropped.values() if now < one.until}
     return bool(places) and any((id(at), at.f_lasti) in places for at in _stack(frame.f_back))
 
 
@@ -361,7 +366,7 @@ def _in_ignored(frame: FrameType | None) -> bool:
 def _press_again(signum: int) -> None:
     """Press once more, for the code that comes next. Python looks for a press after each call,
     so one made by a call would be answered in here: a `map` that is spread out makes it without.
-    For the same reason whoever calls this does nothing after it.
+    For the same reason `_pressed` does nothing after this.
 
     An event loop was woken by the press itself. One that is put off is made again at each step,
     and would fill the socket on which Python tells the loop of it."""
