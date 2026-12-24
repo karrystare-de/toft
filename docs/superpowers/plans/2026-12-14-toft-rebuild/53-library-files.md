@@ -9,7 +9,7 @@ Library screen (screen 12).
 
 **Blocked by:** 51 Documents
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Library files", "The editor", "Module scopes", "Owner writes, classification and
 cross-catalog steps", "Files from outside toft", "Doctor"
