@@ -27,11 +27,21 @@ Which of them holds is read from the stack at the moment of the press, the inner
 and one that is `unbroken` before any. A flag, or a signal handler put in place and taken away
 around each part, would leave a step before it is set in which a press still does harm.
 
+Python runs some code of its own accord, between two steps of any other: a `__del__`, a weakref's
+callback, one of the garbage collector's. It tells `sys.unraisablehook` of what is raised there,
+drops it and goes on, a press too. So while the outermost call runs, that hook is `_ignored`. It
+presses again for a press that was dropped, and nobody is told; the hook that was there is told of
+all else, and is put back. The press is raised as soon as the code goes on that Python broke into,
+or in the middle of a step of it that takes longer than `DROPS_S`. A few places drop a press and
+tell nobody, such as a `close()` that Python calls for a file object nobody holds any more: there
+one is lost, and the next is not.
+
 Python's own `threading` knows none of this. Where the main thread waits for another one, it does
 so with an `UnbrokenEvent`, and it starts one with `start_thread`."""
 
 from __future__ import annotations
 
+import _thread
 import functools
 import signal
 import sys
@@ -39,15 +49,34 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from types import FrameType
-from typing import Any
+from typing import Any, NamedTuple
 
 CLEAN_UP_S = 10.0  # how long after a press the next one waits for what it stopped
+DROPS_S = 0.1  # how long one that Python dropped waits for the rest of what Python runs there
 _SIGNALS = (signal.SIGTERM, signal.SIGINT)
 _Answer = Callable[[int, FrameType | None], Any]
+_Hook = Callable[["sys.UnraisableHookArgs"], Any]
+
+
+class _Answered(NamedTuple):
+    """Which press an exception is the answer to, and when: its `toft_answered`."""
+
+    signum: int
+    at: float
+
+
+class _Dropped(NamedTuple):
+    """Where Python dropped a press: in what it ran at `step`, one instruction of `frame`."""
+
+    frame: FrameType
+    step: int
+    at: float
+
 
 _answers: dict[int, _Answer] = {}  # what a signal does when nothing is finishing
 _waiting: list[int] = []  # the signals that came meanwhile
 _began = 0.0  # when the outermost call that now finishes did: a press answered before is not its
+_dropped: _Dropped | None = None  # the last press that was dropped, until it is raised
 
 
 def finishes[**P, R](work: Callable[P, R]) -> Callable[P, R]:
@@ -133,8 +162,8 @@ def committed(stop: BaseException) -> Mapping[str, Any] | None:
 
 def _finishing(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
     """Run `work`. While this is on the stack, with no `_open` inside it, a press waits."""
-    global _began
-    placed = []
+    global _began, _dropped
+    placed, hook, there = [], None, sys.unraisablehook
     try:
         for signum in _SIGNALS if _on_main_thread() else ():  # none is answered in another
             answer = signal.getsignal(signum)
@@ -145,8 +174,15 @@ def _finishing(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
                 _began = time.perf_counter()
                 signal.signal(signum, _pressed)
                 placed.append(signum)
+        if placed:
+            hook = functools.partial(_ignored, there, threading.get_ident())
+            sys.unraisablehook = hook
         return work(*args, **kwargs)
     finally:
+        if placed:
+            _dropped = None
+            if sys.unraisablehook is hook:  # not one that `work` put in its place
+                sys.unraisablehook = there
         for signum in placed:
             signal.signal(signum, _answers[signum])
 
@@ -165,38 +201,118 @@ def _whole(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
 
 
 def _pressed(signum: int, frame: FrameType | None) -> None:
+    """Answer a press at `frame`. While this is on the stack, with no `_answer` inside it, the
+    next one waits: were it answered here, each could begin with another."""
+    global _dropped
+    if _waits(frame):
+        _waiting.append(signum)
+    elif _drops(frame):
+        _press_again(signum)
+    else:
+        _dropped = None
+        try:
+            _answer(signum, frame)
+        except BaseException as exc:
+            exc.toft_answered = _Answered(signum, time.perf_counter())  # type: ignore[attr-defined]
+            raise
+
+
+def _answer(signum: int, frame: FrameType | None) -> None:
+    """Do what the signal did before. While this is on the stack, a press is answered at once."""
+    _answers[signum](signum, frame)
+
+
+def _waits(frame: FrameType | None) -> bool:
+    """Whether a press at `frame` waits for something that is to reach its end."""
     at = frame
     while at is not None:
         if at.f_code is _whole.__code__:
-            _waiting.append(signum)
-            return
+            return True
         at = at.f_back
     at = frame
-    while at is not None and at.f_code is not _open.__code__:
-        if at.f_code is _finishing.__code__:
-            _waiting.append(signum)
-            return
+    while at is not None and at.f_code is not _open.__code__ and at.f_code is not _answer.__code__:
+        if at.f_code is _finishing.__code__ or at.f_code is _pressed.__code__:
+            return True
         at = at.f_back
-    if at is not None and _cleans_up():
-        _waiting.append(signum)
-        return
-    try:
-        _answers[signum](signum, frame)
-    except BaseException as exc:
-        exc.toft_answered = time.perf_counter()  # type: ignore[attr-defined]
-        raise
+    return at is not None and _cleans_up()
 
 
 def _cleans_up() -> bool:
     """Whether the code at hand is on its way out after a press this call answered not long ago:
     in an `except`, a `finally` or an `__exit__`, or in what one of them calls."""
-    handled = sys.exception()
-    while handled is not None:
-        answered = getattr(handled, "toft_answered", None)
-        if answered is not None:
-            return answered > _began and time.perf_counter() - answered < CLEAN_UP_S
-        handled = handled.__context__  # raised in the clean-up, or in place of the press
+    press = _press_in(sys.exception())
+    if press is None:
+        return False
+    answered = press.toft_answered.at  # type: ignore[attr-defined]
+    return answered > _began and time.perf_counter() - answered < CLEAN_UP_S
+
+
+def _press_in(exc: BaseException | None) -> BaseException | None:
+    """The press that `exc` is, or that it was raised after: in its clean-up, or in its place."""
+    while exc is not None and not hasattr(exc, "toft_answered"):
+        exc = exc.__context__
+    return exc
+
+
+def _ignored(there: _Hook | None, main: int, what: sys.UnraisableHookArgs) -> None:
+    """`sys.unraisablehook` while a call runs on the thread `main`. Of what Python dropped it
+    tells the hook that was `there`, but for a press it presses again. Python drops what a hook
+    raises, too: while this is on the stack, with no `_tell` inside it, a press is put off."""
+    global _dropped
+    if threading.get_ident() != main:  # no press is raised in another thread
+        _tell(there, what)
+        return
+    handled = _press_in(sys.exception())  # that one was not dropped, whatever is raised after it
+    lost = _press_in(what.exc_value)
+    if lost is handled:
+        lost = None
+    try:
+        if lost is None or lost is not what.exc_value:
+            _tell(there, what)
+    except BaseException as exc:
+        if lost is None and (press := _press_in(exc)) is not handled:
+            lost = press
+        if exc is not lost:
+            raise
+    finally:
+        if lost is not None:
+            broke_into = sys._getframe().f_back
+            if broke_into is not None:
+                _dropped = _Dropped(broke_into, broke_into.f_lasti, time.perf_counter())
+            signum = lost.toft_answered.signum  # type: ignore[attr-defined]
+            del lost.toft_answered  # type: ignore[attr-defined]
+            _press_again(signum)
+
+
+def _tell(there: _Hook | None, what: sys.UnraisableHookArgs) -> None:
+    """Tell the hook that was `there`. While this is on the stack, a press is answered as ever:
+    that hook may be what hangs."""
+    (there or sys.__unraisablehook__)(what)
+
+
+def _drops(frame: FrameType | None) -> bool:
+    """Whether Python would drop what a press raises at `frame`: in `_ignored`, or in the rest of
+    what it runs in the step in which it dropped the last one, such as the `__del__` of all that
+    a list held. That may be a step which runs other code, too, so only for `DROPS_S`."""
+    dropped, at = _dropped, frame
+    if dropped is not None and at is not dropped.frame and dropped.frame.f_lasti == dropped.step:
+        while at is not None and at is not dropped.frame:
+            at = at.f_back
+        if at is not None and time.perf_counter() - dropped.at < DROPS_S:
+            return True
+    at = frame
+    while at is not None and at.f_code is not _tell.__code__:
+        if at.f_code is _ignored.__code__:
+            return True
+        at = at.f_back
     return False
+
+
+def _press_again(signum: int) -> None:
+    """Press once more, for the code that comes next. Python looks for a press after each call,
+    so one made by a call would be answered in here: a `map` that is spread out makes it without.
+    For the same reason whoever calls this does nothing after it."""
+    _ = [*map(_thread.interrupt_main, (signum,))]
 
 
 def _raise_what_waits() -> None:
