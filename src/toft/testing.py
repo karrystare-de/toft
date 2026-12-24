@@ -28,7 +28,8 @@ while one runs, and `ctrl_c_at` at each step of one that a test asks for. `SlowD
 flush of a catalog take long, and counts those one lock is held for; `wait_for_all` lets a test's
 processes start at once. `FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with
 `http_answer`s, and keeps what was sent; a server a test really runs on 127.0.0.1 takes its
-certificate from `server_certificate`.
+certificate from `server_certificate`. `Made` makes a home once for a test worker and gives each
+test a copy, for one that takes long to make.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import signal
 import sqlite3
 import ssl
@@ -95,7 +97,7 @@ from toft.dispatch.fetch import Ask
 from toft.dispatch.files import ReadOptions
 from toft.dispatch.http import Failure, Sent, TransportFailed
 from toft.dispatch.jobs import grants_for, write_result
-from toft.session import Session, TenantCommands
+from toft.session import Session, TenantCommands, reset_process
 from toft.tenants import MODULE as TENANTS
 
 EXECUTOR_MODULE = "runtimes"
@@ -704,6 +706,59 @@ def make_tenants(*names: str) -> None:
         commands.register(TENANTS)
         for name in names:
             commands.dispatch("tenant.create", name=name).raise_for_error()
+
+
+@dataclass
+class Made:
+    """The homes made once for the worker, by name: each test that asks for one gets a copy
+    of it as its own TOFT_HOME, so no test sees another's changes."""
+
+    root: Path
+    homes: dict[str, Path] = field(default_factory=dict)
+    # the files of each home that name it (VS Code's buttons): a copy names itself instead
+    naming: dict[str, list[Path]] = field(default_factory=dict)
+
+    def copy(self, name: str, make: Callable[[], object]) -> Path:
+        """This test's TOFT_HOME, a copy of home `name`; `make()` makes it the first time,
+        run with TOFT_HOME set to a folder of its own."""
+        import pytest  # only a test makes a home: toft installs no pytest
+
+        if name not in self.homes:  # in a new folder each time: a failed try leaves its own
+            made = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=self.root)) / "toft_home"
+            try:
+                with pytest.MonkeyPatch.context() as mp:
+                    mp.setenv("TOFT_HOME", str(made))
+                    make()
+            finally:
+                reset_process()  # as a test leaves none for the next (root conftest.py)
+            self.homes[name] = made
+            self.naming[name] = _files_naming(made)
+        made, home = self.homes[name], toft_home()
+        shutil.copytree(made, home, symlinks=True)
+        for relative in self.naming[name]:
+            text = (home / relative).read_bytes()
+            for spelled, respelled in zip(_spellings(made), _spellings(home), strict=True):
+                text = text.replace(spelled, respelled)
+            (home / relative).write_bytes(text)
+        return home
+
+
+def _spellings(home: Path) -> list[bytes]:
+    """How a file names `home`: as it is, and inside a JSON string (backslashes doubled)."""
+    plain = str(home)
+    return [plain.encode(), json.dumps(plain, ensure_ascii=False)[1:-1].encode()]
+
+
+def _files_naming(home: Path) -> list[Path]:
+    """The files under `home` that name it, from it. Only text: a catalog that named its
+    home could not be copied by rewriting its bytes."""
+    naming = [
+        path.relative_to(home)
+        for path in home.rglob("*")
+        if path.is_file() and any(s in path.read_bytes() for s in _spellings(home))
+    ]
+    assert not [p for p in naming if p.suffix == ".sqlite"], naming
+    return naming
 
 
 def tenant_command(
