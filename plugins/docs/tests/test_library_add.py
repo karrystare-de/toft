@@ -134,6 +134,20 @@ def test_a_file_that_changes_while_its_owner_is_asked_is_not_put_back(
     assert stored() == [] and pdf.read_bytes() == PDF.swapcase()
 
 
+@pytest.mark.parametrize("mine", [True, False])
+def test_a_move_of_another_users_file_is_a_copy_so_it_asks_too(small, pdf, monkeypatch, mine):
+    """A rename keeps its owner, who could change it later."""
+    was = pdf.stat().st_ino
+    answer(monkeypatch, "y")
+    if not mine:
+        monkeypatch.setattr(os, "getuid", lambda: 12_345, raising=False)
+    planned = small.dispatch("docs.library_add", file=str(pdf), mode="move", dry_run=True)
+    assert ok(planned)["would_prompt"] is not mine
+    made = add(small, pdf, mode="move", confirm=True)
+    assert made["moved"] and not pdf.exists() and stored() == [PDF]
+    assert (os.stat(made["path"]).st_ino == was) is mine
+
+
 @pytest.mark.parametrize("mode", ["copy", "move"])
 def test_a_large_copy_asks_first_and_no_adds_nothing(small, pdf, monkeypatch, mode):
     monkeypatch.setattr(library_incoming, "same_disk", lambda *_: False)

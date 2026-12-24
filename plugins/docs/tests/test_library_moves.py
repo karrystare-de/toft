@@ -158,16 +158,6 @@ def test_what_is_saved_in_the_moment_it_was_read_is_not_lost_either(
         assert NEW in [*stored(), *([pdf.read_bytes()] if pdf.exists() else [])]
 
 
-@pytest.mark.parametrize("mine", [True, False])
-def test_a_file_of_another_user_is_copied_as_a_rename_keeps_its_owner(s, pdf, monkeypatch, mine):
-    was = pdf.stat().st_ino
-    if not mine:
-        monkeypatch.setattr(os, "getuid", lambda: 12_345, raising=False)
-    made = add(s, pdf, mode="move")
-    assert made["moved"] and not pdf.exists() and stored() == [PDF]
-    assert (os.stat(made["path"]).st_ino == was) is mine
-
-
 @pytest.mark.parametrize("step", ["copy", "place"])
 @pytest.mark.parametrize("change", ["fails", "is saved again"])
 def test_a_missing_file_is_given_back_whole_or_not_at_all(s, pdf, monkeypatch, disk, step, change):
