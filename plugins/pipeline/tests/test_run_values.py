@@ -197,3 +197,97 @@ def test_a_list_variable_has_the_document_s_values_or_a_list_of_the_run_s(lakes)
     assert ok(lakes.dispatch("pipeline.run", name="x"))["steps"][1]["rows"] == 2
     given = {"few": [3]}
     assert ok(lakes.dispatch("pipeline.run", name="x", vars=given))["steps"][1]["rows"] == 1
+
+
+# -- a text for what is a number, or true or false, in the document -----------------------------
+
+SEEN = "SELECT typeof($v) || ' ' || $v::VARCHAR AS seen"
+
+
+@pytest.mark.parametrize(
+    ("own", "said", "seen"),
+    [
+        (2.5, "2.50", "DOUBLE 2.5"),  # the number that 2.5 is
+        (2.5, "1e3", "DOUBLE 1000.0"),
+        (2.5, "3.00", "DOUBLE 3.0"),
+        (2.5, "-.5", "DOUBLE -0.5"),
+        (2.5, "1e300", "DOUBLE 1e+300"),
+        (2.5, "0.1234567890123456789", "DECIMAL(19,19) .1234567890123456789"),
+        (2.5, "12345678901234567890.5", "DECIMAL(21,1) 12345678901234567890.5"),
+        (5, "007", "INTEGER 7"),
+        (5, "+7", "INTEGER 7"),
+        (5, "1e3", "INTEGER 1000"),  # whole, so it still fits a column of whole numbers
+        (5, "7.00", "INTEGER 7"),
+        (5, "2.50", "DOUBLE 2.5"),
+        (5, "123456789012345678901234", "HUGEINT 123456789012345678901234"),
+        (True, "false", "BOOLEAN false"),
+        (False, "True", "BOOLEAN true"),
+        ("5", "2.50", "VARCHAR 2.50"),
+        ("x", "true", "VARCHAR true"),
+        (None, "2.50", "VARCHAR 2.50"),
+    ],
+)
+def test_a_text_is_what_the_document_s_value_is(lakes, own, said, seen):
+    """`--var rate=2.50` comes as text, as a number would not read back the same. A lake would
+    hold text then, or DuckDB's own words say what is wrong."""
+    var = {"id": "v1", "op": "var", "args": {"name": "v", "value": own}, "inputs": []}
+    raw = ("raw", {"sql": SEEN})
+    for document in (
+        chain(raw, vars={"v": own}),
+        chain(var, {"op": "raw", "args": raw[1], "inputs": []}),
+    ):
+        ok(lakes.dispatch("pipeline.save", document=document))
+        res = lakes.dispatch("pipeline.run", name="p", vars={"v": said}, dry_run=True)
+        (rows,) = ok(res)["samples"].values()
+        assert rows[0]["seen"].replace("BIGINT", "INTEGER") == seen
+
+
+@pytest.mark.parametrize(
+    ("own", "said", "why"),
+    [
+        (5, f"{MARKER}", "is a number in the document, and was given text that is none"),
+        (5, "", "text that is none"),
+        (5, " 7", "text that is none"),
+        (5, "1,5", "text that is none"),
+        (5, "1_000", "text that is none"),
+        (5, "nan", "text that is none"),
+        (2.5, "Infinity", "text that is none"),
+        (2.5, "٣", "text that is none"),
+        (2.5, "0x10", "text that is none"),
+        (5, "1" * 39, "a number of more digits than DuckDB keeps"),
+        (2.5, "1e999999999999999999999", "a number of more digits than DuckDB keeps"),
+        (2.5, "1e-400", "a number of more digits than DuckDB keeps"),
+        (True, "yes", "is true or false in the document, and was given text that is neither"),
+        (True, "1", "text that is neither"),
+        ([5], ["6", "x"], "holds numbers in the document, and was given text that is none"),
+        ([True], ["x"], "holds true and false in the document"),
+    ],
+)
+def test_a_text_that_does_not_say_it_is_refused_before_a_step_runs(lakes, own, said, why):
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, vars={"v": own})))
+    res = lakes.dispatch("pipeline.run", name="p", vars={"v": said})
+    error = refused(res, "INVALID_VARIABLE")
+    assert error.message.startswith("the variable `v` ") and why in error.message and error.hint
+    assert MARKER not in text_of(res) and not res.report
+
+
+def test_the_texts_of_a_list_are_numbers_as_the_document_s_are(lakes):
+    kept_as(lakes, "x", "amount in :few", few=[1, None])
+    given = {"few": ["2.00", 3]}
+    res = lakes.dispatch("pipeline.run", name="x", vars=given)
+    assert ok(res)["steps"][1]["rows"] == 2
+    kept_as(lakes, "mixed", "note in :few", few=[])  # a list with no value says nothing
+    ok(lakes.dispatch("pipeline.run", name="mixed", vars={"few": ["2.00"]}))
+
+
+def test_a_number_said_as_text_is_kept_nowhere(lakes, caplog, capfd):
+    caplog.set_level(logging.DEBUG)
+    kept_as(lakes, "good", "amount < :most", most=5)
+    kept_as(lakes, "bad", "cast(note, 'integer') < :most", most=5)
+    for name, says in (("good", True), ("bad", False)):
+        res = lakes.dispatch("pipeline.run", name=name, vars={"most": "87654321.250"})
+        assert res.ok is says
+        assert "87654321" not in text_of(res)
+    assert everywhere("87654321") == []
+    out = capfd.readouterr()
+    assert "87654321" not in caplog.text + out.out + out.err

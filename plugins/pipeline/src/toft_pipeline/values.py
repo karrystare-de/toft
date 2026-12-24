@@ -6,6 +6,8 @@ Light: pyarrow is imported for a list alone."""
 from __future__ import annotations
 
 import datetime as dt
+import math
+import re
 from collections.abc import Iterable, Sequence
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
@@ -24,6 +26,9 @@ ONE_VALUE = (*_TYPES, type(None))
 # the types that make one column together
 _TOGETHER = (*({type_} for type_ in _TYPES), {int, float}, {int, Decimal})
 _DIGITS = 38  # the most a DECIMAL of DuckDB's holds
+_NUMBER = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
+_TRUTHS = {"true": True, "false": False}
+_TOO_LONG = "a number of more digits than DuckDB keeps"
 
 OF_ONE_TYPE = (
     "Give all texts, or all numbers (whole ones or decimals of at most 38 digits, or floats that "
@@ -57,6 +62,47 @@ def list_column(values: Sequence[Any]) -> pa.Array | None:
             return pa.array(values, pa.decimal128(_DIGITS, 0))
     except pa.ArrowInvalid:
         return None
+
+
+def said(value: Any, own: Iterable[Any]) -> Any:
+    """`value`, given to a run, as what the document's `own` values are: a text that says a number
+    is that number when they are numbers, and one that says true or false is that. It stays as
+    it is when they are texts, nulls or of no one kind. Raises ValueError, with why and no word
+    of the text, when it says none.
+
+    A command line has only text, and a number it can't read back as typed, such as 2.50 or 1e3,
+    comes as one."""
+    if not isinstance(value, str):
+        return value
+    kinds = {type(one) for one in own if one is not None}
+    if kinds == {bool}:
+        if value.lower() not in _TRUTHS:
+            raise ValueError("text that is neither")
+        return _TRUTHS[value.lower()]
+    if kinds and kinds <= {int, float, Decimal}:
+        return _number(value, whole=kinds == {int})
+    return value
+
+
+def _number(text: str, *, whole: bool) -> int | float | Decimal:
+    """The number `text` says, with every digit: a whole one where the document has whole ones, a
+    float that says the same, or else a decimal."""
+    if not _NUMBER.fullmatch(text):
+        raise ValueError("text that is none")
+    try:
+        exact = Decimal(text)
+    except ArithmeticError:  # an exponent past Decimal's
+        raise ValueError(_TOO_LONG) from None
+    small = exact.adjusted() < _DIGITS  # so no exponent makes a number that fills the memory
+    if small and exact == exact.to_integral_value() and (whole or text.lstrip("+-").isdecimal()):
+        return int(exact)
+    near = float(text)
+    if math.isfinite(near) and Decimal(repr(near)) == exact:
+        return near
+    places = max(0, -int(exact.as_tuple().exponent))
+    if not small or max(places, exact.adjusted() + 1 + places) > _DIGITS:
+        raise ValueError(_TOO_LONG)
+    return exact
 
 
 def as_variable(sql: str) -> str:

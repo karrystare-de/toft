@@ -214,6 +214,23 @@ def test_a_null_is_said_and_a_list_is_for_a_list_variable(cli):
     assert """--var 'least="[1,2]"'""" in error["hint"]
 
 
+def test_a_number_typed_with_more_than_it_needs_is_that_number(cli):
+    """`daily` has a number for `least`, and its table's column is whole numbers."""
+    daily()
+    code, out, err = cli("--json", "pipeline", "run", "daily", "--var", "least=4.00")
+    assert code == 0, out
+    assert json.loads(out)["report"]["steps"][1]["rows"] == 2
+    error = refusal(cli, "pipeline", "run", "daily", "--var", "least=4,00")
+    assert error["code"] == "INVALID_VARIABLE" and "such as 2.5" in error["hint"]
+
+
+def test_a_list_with_a_number_no_json_reads_back_says_so(cli):
+    save(LAKE, ("filter", {"expr": "id in :few"}), vars={"few": [1]})
+    error = refusal(cli, "pipeline", "run", "p", "--var", "few=[1,2.50]")
+    assert "write 2.5 and not 2.50" in error["hint"]
+    assert report(cli, "pipeline", "run", "p", "--var", 'few=["1.00","2"]')["steps"][1]["rows"] == 2
+
+
 def test_the_last_of_a_name_given_twice_holds_and_one_json_object_does_too(cli):
     daily()
     argv = ("pipeline", "run", "daily", "--dry-run")

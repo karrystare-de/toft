@@ -6603,8 +6603,17 @@ the args and an example.
 - **A dry run shows the values** under `variable_values`, a key of their own beside `samples`: a
   list's first 20, and its count. It is not in `history_keys`, and a real run's is empty. In a job's
   answer a value given to the run is `<redacted>` there, as everywhere in it.
-- **The document's version stays 1:** a step of a new op is no new field. An older toft refuses
-  `slice` and `var` by name.
+- **A text given for a variable is what its value in the document is.** `--var rate=2.50` and
+  `rate=1e3` come as text, as JSON would not give them back as typed: a filter then failed with
+  DuckDB's words, and an `add` wrote text into the lake. Where the document has a number, the text
+  is that number: a whole one for a whole one, else the float that has every digit of it, else a
+  decimal of at most 38. `true` and `false` go the same way. Any other text is `INVALID_VARIABLE`. It is
+  done where a run takes its values, so the command line, the console and a notebook are alike, and
+  a bind is no other: a text is above every number to SQLite. A slice has no value in the document, so a
+  text stays one there.
+- **The document's version stays 1:** a step of a new op is no new field. An older toft refuses the
+  document at every save and run, and before a step runs: "`slice` is no op", or, when a step takes a
+  temporary table among its `inputs`, that "its input `big` is no step here", which does not name the op.
 - **`toft.pipeline.slice(table, ...)`** gives the rows it cuts, with their own column names. Its
   `where` has no variables, as no direct function's has.
 

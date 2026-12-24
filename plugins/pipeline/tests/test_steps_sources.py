@@ -254,6 +254,21 @@ def test_what_no_source_takes_for_a_bind_is_refused(jobs, local, value):
     assert "the bind `region` takes text" in refused(res, "INVALID_VARIABLE").message
 
 
+def test_a_text_for_a_bind_is_the_number_its_step_has(jobs, local):
+    """A text is above every number to SQLite, so the query found no row and nothing said so."""
+    query = "SELECT id FROM orders WHERE id >= :least"
+    step = source("source", profile=local, query=query, binds={"least": 1})
+    ok(save(jobs, step, write("sales.a")))
+    ok(jobs.dispatch("pipeline.run", name="p", vars={"least": "3.00"}))
+    assert ids(jobs) == [3, 4, 5]
+    for given, why in (
+        ("three", "the bind `least` is a number in the document, and was given text that is none"),
+        ("2.12345678901234567891", "the bind `least` takes text, a number"),  # no float has it
+    ):
+        res = jobs.dispatch("pipeline.run", name="p", vars={"least": given})
+        assert why in refused(res, "INVALID_VARIABLE").message
+
+
 def test_a_bind_of_two_steps_is_shown_with_each_value_it_has(jobs, local):
     query = "SELECT id FROM orders WHERE id = :one"
     steps = [

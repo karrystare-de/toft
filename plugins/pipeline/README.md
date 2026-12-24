@@ -323,9 +323,8 @@ refused, and nothing is overwritten that you didn't name.
   `COLUMN_NOT_NAMED`, `select count(*) from input` too: DuckDB would call it by its text, with the
   values written in it, and a column's name goes to run history and to the lake.
 - **It reads the pipeline's variables** by their names, as an expression does:
-  `where day >= :since and id in :ids`. What a list holds is read as a table of one column, so
-  `id = any(:ids)` works as well. A `:name` in a text or a comment is no variable. DuckDB's own
-  parameters, `$1` and `?`, are refused.
+  `where day >= :since and id in :ids`. A `:name` in a text or a comment is no variable. DuckDB's
+  own parameters, `$1` and `?`, are refused.
 - **It reads a slice's temporary table** by its name (below), beside its inputs.
 - **End it with `ORDER BY`** when the order of the rows matters.
 
@@ -621,7 +620,7 @@ Names, `--rev` and the variables of `--var` complete on Tab, and every command t
 |---|---|
 | `since=2026-03-01`, `region=EU`, `note=a=b` | that text; the name ends at the first `=` |
 | `least=12`, `least=-5`, `share=2.5` | a number |
-| `code=007`, `size=1e5` | the text: as a number it would not read back the same |
+| `code=007`, `rate=2.50`, `size=1e5` | the text, as a number would not read back the same; or that number, where the document has a number (below) |
 | `paid=true`, `paid=false` | true, false |
 | `flag="true"`, `least="12"`, `note="[1,2]"` | the text between the quotes |
 | `since=null` | null, with a warning (below) |
@@ -630,6 +629,11 @@ Names, `--rev` and the variables of `--var` complete on Tab, and every command t
 
 - **For the text `true`** the quotes have to reach toft: `--var 'flag="true"'` in bash and in
   PowerShell 7, `--var 'flag=\"true\"'` in Windows PowerShell 5.1.
+- **A text is a number where the document has one.** For `rate`, 2.5 in the document, `rate=2.50` is
+  2.5 and `rate=1e3` is 1000, with every digit you typed. Any other text is `INVALID_VARIABLE`. So
+  it is with true and false, with the texts of a list and with a bind, from the command line, the
+  console and a notebook. A variable that is text or null in the document, or that a slice makes,
+  takes a text as it is.
 - **A name given twice** has the last value. `--var '{"least": 3, "paid": true}'` gives several
   at once.
 - **A bind of a source** is given its value in the same way, by its name.

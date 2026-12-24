@@ -53,7 +53,7 @@ from toft_pipeline.ops import (
 from toft_pipeline.params import RunParams
 from toft_pipeline.saved import about, ignored
 from toft_pipeline.validation import source_binds
-from toft_pipeline.values import OF_ONE_TYPE, ONE_VALUE, list_column
+from toft_pipeline.values import OF_ONE_TYPE, ONE_VALUE, list_column, said
 
 LAKE_WRITE = "dataset.write"
 _NO_TABLE = ("TABLE_NOT_FOUND", "TABLE_VERSION_NOT_FOUND")
@@ -253,10 +253,13 @@ def _values(
     variable that is not given has its value once its step has run."""
     names, held = document.names, source_binds(document.steps)
     kinds = names.kinds
+    given = dict(given)
     for place, name in enumerate(given, 1):
         if name in kinds:
+            given[name] = _said(name, given[name], names.constants.get(name))
             _refuse_kind(name, given[name], kinds[name])
         elif name in held:
+            given[name] = _said(name, given[name], None, held[name])
             _refuse_unbound(name, given[name])
         elif name in names.tables:
             raise _no_table_given(name)
@@ -298,6 +301,31 @@ def _no_table_given(name: str) -> HandlerError:
     )
 
 
+def _said(name: str, value: Any, own: Any, bound: Sequence[Any] | None = None) -> Any:
+    """`value`, given for a variable, as what its value in the document is: `own`, one value or a
+    list (see `values.said`). For a bind, `bound` has its value in each step."""
+    many = isinstance(own, list | tuple)
+    if isinstance(value, list | tuple) is not many:
+        return value  # refused by its kind
+    owns = own if many else bound if bound is not None else (own,)
+    try:
+        return [said(one, owns) for one in value] if many else said(value, owns)
+    except ValueError as exc:
+        if any(isinstance(one, bool) for one in owns):
+            holds = "holds true and false" if many else "is true or false"
+            fix = "Give true or false."
+        else:
+            holds = "holds numbers" if many else "is a number"
+            fix = "Give a number, such as 2.5 or -3, of at most 38 digits."
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_VARIABLE",
+            f"the {'variable' if bound is None else 'bind'} `{name}` {holds} in the document, and "
+            f"was given {exc}",
+            f"{fix} It takes any text once its value in the document is text or null.",
+        ) from None
+
+
 def _refuse_unbound(name: str, value: Any) -> None:
     """Refuse what no source's operation takes for a bind."""
     if isinstance(value, _BOUND) and not (isinstance(value, float) and not math.isfinite(value)):
@@ -318,6 +346,8 @@ def _refuse_kind(name: str, value: Any, kind: VariableKind) -> None:
     if kind is VariableKind.LIST and not many:
         what = "takes a list, and was given one value"
         hint = f"Give it a list of its own: --var '{name}=[\"a\",\"b\"]', or {name}=['a', 'b']."
+        if isinstance(value, str) and value.lstrip().startswith("["):
+            hint += " A list on the command line is JSON: write 2.5 and not 2.50, 1000 and not 1e3."
     elif kind is VariableKind.SCALAR and many:
         what = "takes one value, and was given a list"
         hint = (
