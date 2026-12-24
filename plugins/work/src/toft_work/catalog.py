@@ -223,11 +223,13 @@ class ChangeRow:
 class Left:
     """What there is to do with artifacts for a change whose rows are not written, or are taken
     back (`toft_work.halfway`): the titles of what it was making, the artifacts that go, and per
-    task or initiative the title it may have now and the one it is to have."""
+    task or initiative the title it may have now and the one it is to have; and the type of all
+    these, as one change is of tasks or of initiatives."""
 
     making: list[str] = field(default_factory=list)
     gone: list[str] = field(default_factory=list)
     titles: dict[str, list[str]] = field(default_factory=dict)
+    of: str = "task"
 
     def __bool__(self) -> bool:
         return bool(self.making or self.gone or self.titles)

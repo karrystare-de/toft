@@ -6,7 +6,9 @@ from __future__ import annotations
 import pytest
 
 import toft_work
-from toft.testing import inline_session
+from toft.artifacts.linked import Relink
+from toft.testing import act_before, inline_session
+from toft_work.catalog import WorkCatalog
 
 from .conftest import (
     artifact,
@@ -327,3 +329,80 @@ def test_ended_ones_keep_what_belongs_to_them(s, billing):
     assert of(s, task) == [["Billing"]] and inside(s, billing)["tasks"] == ["Load erp"]
     with inline_session(modules=(toft_work.MODULE,)) as window:
         assert inside(window, billing)["tasks"] == ["Load erp"]
+
+
+def test_in_place_of_the_others_leaves_personal_s_alone(s, personal, billing):
+    """A tenant changes none of personal's links, and the note names only what it was taken from."""
+    book, other = new(personal, "Read the book"), start(s, "Other")
+    link(personal, start(personal, "Learn Rust"), book)
+    link(s, billing, f"personal:{book}")
+    before = rows("SELECT * FROM links", level="personal", module="artifacts")
+    (line,) = link(s, other, f"personal:{book}", instead=True)["things"]
+    assert line["note"] == "taken out of Billing"
+    assert sorted(of(s, f"personal:{book}")[0]) == ["Other", "personal:Learn Rust"]
+    assert rows("SELECT * FROM links", level="personal", module="artifacts") == before
+
+
+def test_what_belongs_to_it_by_another_s_link_is_left_as_it_is(s, billing):
+    first, second = new(s, "First"), new(s, "Second")
+    link(s, billing, first)
+    rows("UPDATE links SET written_by = 'docs'", module="artifacts")
+    before = rows("SELECT * FROM links", module="artifacts")
+    said = link(s, billing, first, second)
+    assert [line["changes"] for line in said["things"]] == [False, True]
+    assert before[0] in rows("SELECT * FROM links", module="artifacts")
+
+
+def test_the_last_run_is_linked_by_its_word(s, billing):
+    erp = scope(s, "erp")
+    said = link(s, billing, "run:@last-run")
+    assert [line["name"] for line in said["things"]] == ["storage.create"]
+    assert inside(s, billing)["runs"] == [a_run(s)] and erp
+    # the last one there is now is the link itself: a call never names its own run
+    assert [one["name"] for one in link(s, billing, "run:@last-run")["things"]] == [
+        "work.initiative_link"
+    ]
+
+
+def test_what_someone_else_took_out_meanwhile_is_not_called_an_undo(s, monkeypatch, billing):
+    task = new(s, "Load erp")
+    link(s, billing, task)
+
+    def meanwhile():
+        with inline_session(modules=(toft_work.MODULE,)) as window:
+            unlink(window, billing, task)
+
+    act_before(monkeypatch, Relink, "run", meanwhile)
+    error = refused(
+        s.dispatch("work.initiative_unlink", initiative=billing, things=[task]), "LINK_GONE"
+    )
+    assert "undone" not in error.message and "nothing was changed" in error.hint
+    assert of(s, task) == [[]]
+
+
+@pytest.mark.parametrize("step", ["a link", "a goal"])
+def test_a_failure_nobody_foresaw_says_no_word_of_the_owner_s(s, monkeypatch, step):
+    """The names of what a thing is taken out of, and a goal, before anything is done with them."""
+    marker = "hunter2-marker"
+    former, task = start(s, f"{marker} former"), new(s, "a")
+    link(s, former, task)
+    other = start(s, "Other")
+    if step == "a link":
+        cls, method, said = Relink, "run", f"no link to {marker} former"
+    else:
+        cls, method, said = WorkCatalog, "add", f"no row for {marker} goal"
+
+    def fails(*args, **kwargs):
+        raise RuntimeError(said)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cls, method, fails)
+        if step == "a link":
+            failed = s.dispatch("work.initiative_link", initiative=other, things=[task],
+                                instead=True)  # fmt: skip
+        else:
+            failed = s.dispatch("work.initiative_create", name="New", goal=f"{marker} goal")
+    assert not failed.ok and marker not in str(failed.errors)
+    kept = rows("SELECT params_json || coalesce(result_json, '') FROM runs", module="runs")
+    kept += rows("SELECT text FROM logs", module="runs")
+    assert not any(marker in one for (one,) in kept)

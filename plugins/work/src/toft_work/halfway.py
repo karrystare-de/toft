@@ -62,7 +62,7 @@ class Making:
         """Say what is to come: new ones with these titles, and per old one its title from now on,
         and the one to give it back."""
         self.begun = True
-        left = Left(making=list(titles), titles=dict(renaming or {}))
+        left = Left(making=list(titles), titles=dict(renaming or {}), of=self.its.TYPE)
         with self.its.to_write() as catalog, catalog.transaction():
             catalog.begin(self.run_id, stamp(clock.now()), left)
 

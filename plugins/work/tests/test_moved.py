@@ -382,3 +382,13 @@ def test_no_read_records_a_run(s, billing):
     ):
         ok(s.dispatch(f"work.{operation}", **params))
     assert rows("SELECT count(*) FROM runs", module="runs") == before
+
+
+def test_one_that_history_and_links_say_nothing_of_moved_when_it_was_made(s):
+    billing = start(s, "Billing")
+    rows("DELETE FROM runs", module="runs")
+    rows("DELETE FROM touched", module="runs")
+    page = initiative(s, billing)
+    (line,) = page["moves"]
+    assert (line["what"], line["run_id"]) == ("Made", None)
+    assert line["at"][:19] == page["created_at"][:19]

@@ -27,7 +27,7 @@ from toft_work.catalog import CLOSED, PRIORITIES, STATUSES, ListedTask, TaskRow,
 from toft_work.params import TASK, CountsParams, ListParams, NamesParams, TaskParams, invalid
 from toft_work.repeating import rule_of
 from toft_work.tasks import Tasks
-from toft_work.titled import EVERY, REPAIR, Titled
+from toft_work.titled import EVERY, REPAIR, Titled, key_of
 
 type Line = dict[str, Any]
 LEFT = tuple(status for status in STATUSES if status not in CLOSED)  # still to do
@@ -366,7 +366,7 @@ class Names(WorkRead):
     hidden = True
 
     def on_handle(self, request: Request[NamesParams]) -> Outcome:
-        tasks, typed = self.tasks, request.params.typed.casefold()
+        tasks, typed = self.tasks, key_of(request.params.typed)
         titles: dict[str, None] = {}
         for personal in (False, True) if from_tenant(tasks.tenant) else (False,):
             try:
@@ -386,7 +386,7 @@ class Names(WorkRead):
             for one in left:
                 if (artifact := about.get(one.row.id)) is not None:
                     titles[artifact["name"]] = None
-        found = [title for title in titles if title.casefold().startswith(typed)]
+        found = [title for title in titles if key_of(title).startswith(typed)]
         return Outcome(report={"tasks": [{"name": t, "type": TASK} for t in found[:NAMES]]})
 
 

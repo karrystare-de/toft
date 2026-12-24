@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 
 import pytest
 
+import toft_work
 from toft.testing import answer_prompts
 
-from .conftest import new, ok, show
+from .conftest import initiatives, new, ok, show, start
 
 
 def test_a_missing_title_is_asked_for_in_a_terminal(cli, monkeypatch):
@@ -100,6 +102,26 @@ def test_the_names_of_initiatives_complete(cli):
                  "create x --initiative"):  # fmt: skip
         _, out, _ = cli("_complete", "--tenant", "acme", "work", *argv.split(), "Mi")
         assert out.split("\n")[0] == "Migrate billing" and "table" not in out
+
+
+def test_a_name_is_found_however_its_letters_are_written(s):
+    """macOS gives a letter and its accent apart, and Vietnamese has two on one letter."""
+    name = "Chuyển hoá đơn"
+    start(s, name)
+    apart = unicodedata.normalize("NFD", name)
+    assert apart != name
+    for part in (apart, unicodedata.normalize("NFD", "HOÁ"), "hoá"):
+        assert [one["name"] for one in initiatives(s, name=part)] == [name]
+    said = ok(s.read("work.initiative_names", typed=unicodedata.normalize("NFD", "chuyể")))
+    assert [one["name"] for one in said["initiatives"]] == [name]
+
+
+@pytest.mark.parametrize("handler", [one for one in toft_work.MODULE.handlers if not one.hidden],
+                         ids=lambda one: one.name)  # fmt: skip
+def test_the_help_is_a_whole_sentence(handler):
+    """A command's help is the first line of what its operation says of itself."""
+    first = handler.__doc__.strip().partition("\n")[0]
+    assert first.endswith("."), first
 
 
 def helped(cli, capsys, *argv) -> str:

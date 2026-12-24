@@ -160,12 +160,33 @@ def test_an_initiative_whose_artifact_is_gone_keeps_what_belongs_to_it(s):
 
 
 def test_an_initiative_made_halfway_is_found_and_taken_back(s, clock):
+    """And is called what it is, not a task."""
     killed_adding("work.initiative_create", name="Half", goal=GOAL)
     assert initiatives(s) == []
-    assert found(s) == ["TASK_UNFINISHED"]
+    (line,) = ok(s.dispatch("work.doctor"))["findings"]
+    assert line["code"] == "INITIATIVE_UNFINISHED"
+    assert line["what"].startswith("a change of initiatives stopped halfway: the run ")
     found(s, repair=True)
     assert found(s) == [] and initiatives(s) == []
     start(s, "Half")
+
+
+def test_an_undo_of_an_initiative_s_making_that_stopped_halfway_is_ended(s, clock, monkeypatch):
+    made = ok(s.dispatch("work.initiative_create", name="Billing", goal=GOAL))
+
+    def stops(*args, **kwargs):
+        raise RuntimeError("the power went")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("toft_work.undo.settle", stops)
+        assert not s.dispatch("work.undo", run_id=made["undo"]).ok
+    clock.at += timedelta(minutes=2)
+    (line,) = ok(s.dispatch("work.doctor"))["findings"]
+    assert line["code"] == "INITIATIVE_UNFINISHED"
+    assert line["what"].startswith("an undo of initiatives stopped halfway: the run ")
+    found(s, repair=True)
+    assert found(s) == [] and initiatives(s) == []
+    start(s, "Billing")
 
 
 def test_two_repairs_at_once_mend_a_task_once(s, monkeypatch):

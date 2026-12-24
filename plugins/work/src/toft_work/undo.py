@@ -71,11 +71,11 @@ def undo_id(journal: Journal, request: Request[Any]) -> dict[str, str]:
 
 
 class Undo(WorkChange):
-    """Undo one of your last changes to tasks and initiatives: a status, a date, a title, what
-    was linked to an initiative, or a new one.
+    """Undo one of your last changes to tasks and initiatives.
 
-    It takes back that change only, and is refused once a later one changed the same thing. A
-    repeating task's next one, made when it was done, goes with it."""
+    It may be a status, a date, a title, what was linked to an initiative, or a new one. It takes
+    back that change only, and is refused once a later one changed the same thing. A repeating
+    task's next one, made when it was done, goes with it."""
 
     name = "work.undo"
     params_cls = UndoParams
@@ -93,30 +93,39 @@ class Undo(WorkChange):
             marks = tasks.marks(before.made)
             if any(before.links.values()):  # its only change, and all of it in the other catalog
                 self.refuse_links((*before.links["added"], *before.links["dropped"]))
-                self.context.dispatch(
-                    "artifacts.relink", drop=[link["id"] for link in before.links["added"]],
-                    restore=before.links["dropped"], unsort=before.links["sorted"],
-                )  # fmt: skip
+                self.put_links_back(before.links)
             with catalog.transaction():
                 kept = kept_change(catalog, run_id)
                 what = kept.journal
+                ids = (*what.rows, *what.titles, *what.made)
+                kind = self.initiatives if catalog.rows(InitiativeRow, ids) else tasks
                 take_back(catalog, what, marks)
                 catalog.drop_change(run_id)
                 titles = {id_: [now, was] for id_, (was, now) in what.titles.items()}
-                left = Left(gone=list(what.made), titles=titles)
+                left = Left(gone=list(what.made), titles=titles, of=kind.TYPE)
                 if left:
                     catalog.begin(request.run_id, stamp(clock.now()), left, back=True)
         back = list(dict.fromkeys((*what.rows, *what.titles)))
         with tasks.to_write() as catalog:
             initiatives = list(catalog.rows(InitiativeRow, back))
         # someone may have renamed one just now: theirs stays, which is said
-        its = self.initiatives if initiatives else tasks
-        warnings = settle(its, request.run_id, left) if left else ()
+        warnings = settle(kind, request.run_id, left) if left else ()
         warnings += tasks.tell(back)
         report = {"undone": kept.operation, "run_id": kept.run_id,
                   "tasks": [id_ for id_ in back if id_ not in initiatives],
                   "initiatives": initiatives, "removed": list(what.made)}  # fmt: skip
         return Outcome(report=report, warnings=warnings, artifacts=tuple(back))
+
+    def put_links_back(self, links: Mapping[str, Any]) -> None:
+        try:
+            self.context.dispatch(
+                "artifacts.relink", drop=[link["id"] for link in links["added"]],
+                restore=links["dropped"], unsort=links["sorted"],
+            )  # fmt: skip
+        except HandlerError as exc:
+            if exc.code == "LINK_GONE":
+                raise changed_since("a link that it made is gone") from exc
+            raise
 
     def refuse_links(self, links: Collection[Mapping[str, Any]]) -> None:
         """Refuse to undo a change of links when an initiative of one was put away since, or its

@@ -170,7 +170,12 @@ class Relink(ArtifactsHandler):
             for id_ in p.drop:
                 link = cat.link(id_)
                 if link is None:
-                    raise changed_since("a link of it is gone already")
+                    raise HandlerError(
+                        ErrorCategory.CONFLICT,
+                        "LINK_GONE",
+                        "a link to take away is gone already: another change took it meanwhile",
+                        "Do it again if it is still wanted: nothing was changed.",
+                    )
                 cat.drop_link(id_)
                 dropped.append(link)
             for given in p.add:

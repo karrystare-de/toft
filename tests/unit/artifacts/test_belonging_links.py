@@ -3,13 +3,24 @@ plugin's initiatives) asks of links, many at once."""
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
+from typing import Any
+
 import pytest
 
+from toft.core.tenant import toft_home
 from toft.session import Session
 
 from .conftest import as_, err, ok, reg
 
 RUN = "run:01ARZ3NDEKTSV4RRFFQ69G5FAV"
+
+
+def rows(sql: str, level: str = "acme") -> list[tuple[Any, ...]]:
+    path = toft_home() / "tenants" / level / "catalogs" / "artifacts.sqlite"
+    with closing(sqlite3.connect(path)) as con, con:
+        return con.execute(sql).fetchall()
 
 
 def part(source: str, target: str) -> dict[str, str]:
@@ -96,7 +107,7 @@ def test_a_link_that_is_there_is_not_made_twice(s):
         ({"add": [{"source": "{a}", "type": "about", "target": "{c}"}]}, "INVALID_PARAMS"),
         ({"add": [{"source": "{a}", "target": "{c}"}]}, "INVALID_PARAMS"),
         ({"add": [{"source": "{a}", "type": "part_of", "target": "{a}"}]}, "SELF_LINK"),
-        ({"drop": ["GONE"]}, "CHANGED_SINCE"),
+        ({"drop": ["GONE"]}, "LINK_GONE"),
     ],
 )
 def test_what_can_t_be_done_changes_nothing(s, wrong, code):
@@ -116,3 +127,26 @@ def test_what_can_t_be_done_changes_nothing(s, wrong, code):
 
 def test_only_a_module_relinks(s):
     err(s.dispatch("artifacts.relink", add=[]), "NOT_OWNER")
+
+
+def test_a_module_s_link_becomes_the_owner_s_and_can_be_a_module_s_again(s):
+    """The module would drop its own one day; what the owner asked for, nobody does."""
+    a, c = reg(s, "a"), reg(s, "c")
+    ok(as_(s, "maker", "artifacts.link", source=a, type="part_of", target=c))
+    (theirs,) = rows("SELECT * FROM links")
+    assert "maker" in theirs
+    said = ok(relink(s, add=[part(a, c)]))
+    assert (said["links_added"], said["links_dropped"]) == (1, 1)
+    (own,) = rows("SELECT * FROM links")
+    assert own == tuple("owner" if value == "maker" else value for value in theirs)
+    drop = [link["id"] for link in said["added"]]
+    ok(relink(s, drop=drop, restore=said["dropped"]))
+    assert rows("SELECT * FROM links") == [theirs]
+
+
+def test_links_of_personal_s_that_can_t_be_read_are_an_error_not_none(home):
+    with Session("personal") as mine:
+        one = reg(mine, "one")
+    rows("PRAGMA user_version = 1", level="personal")
+    with Session("acme") as s:
+        err(s.read("artifacts.linked", ids=[f"personal:{one}"]), "CATALOG_OUTDATED")

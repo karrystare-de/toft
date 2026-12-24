@@ -8,6 +8,7 @@ operation, a hint) is marked first, so run history keeps none (`Titled.unsaid`).
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
@@ -34,6 +35,12 @@ UPGRADE = "toft --tenant personal work list"
 REPAIR = "toft work doctor --repair"
 MAKING_S = 60  # far more than making a task takes
 EVERY = 2**31  # as a limit of artifacts, all there are: a limit never changes what a name means
+
+
+def key_of(name: str) -> str:
+    """What a name is compared by, as artifacts does (`name_key`): in any case, and with a letter
+    and its accent in one or apart."""
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold())
 
 
 @dataclass(frozen=True)

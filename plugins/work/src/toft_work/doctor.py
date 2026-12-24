@@ -16,6 +16,7 @@ from toft_work import clock
 from toft_work.base import WorkHandler
 from toft_work.catalog import BegunRow, InitiativeRow, TaskRow, WorkCatalog
 from toft_work.halfway import stopped
+from toft_work.initiative_params import INITIATIVE
 from toft_work.params import TASK, DoctorParams
 from toft_work.tasks import Tasks
 from toft_work.titled import REPAIR, UPGRADE, Titled, left_halfway
@@ -24,8 +25,7 @@ GOAL_LOST = "Its goal was lost: write it again."
 
 
 class Doctor(WorkHandler):
-    """List what is out of step in the level's tasks and initiatives, each with its fix; --repair
-    fixes it.
+    """List what is out of step in the level's tasks and initiatives, or fix it (--repair).
 
     TASK_UNFINISHED: a change stopped halfway, as a kill does; repair takes back what was not made,
     and ends what was being undone. Or a task has only its title, as its row was lost; repair makes
@@ -60,13 +60,13 @@ class Doctor(WorkHandler):
         without = [one for each in found.values() for one in each if one["id"] not in rowed]
         half = list(stopped(begun, without))
         for one in half:
+            kind = self.initiatives if one.row.left.of == INITIATIVE else tasks
             yield Finding(
-                "TASK_UNFINISHED",
-                f"{'an undo' if one.row.back else 'a change'} of tasks or initiatives stopped "
-                f"halfway: the run "
-                f"{one.row.run_id}",
+                f"{kind.words.code}_UNFINISHED",
+                f"{'an undo' if one.row.back else 'a change'} of {kind.words.noun}s stopped "
+                f"halfway: the run {one.row.run_id}",
                 f"{REPAIR} {'ends it' if one.row.back else 'takes back what it began'}",
-                partial(one.put_right, tasks),
+                partial(one.put_right, kind),
             )
         its = {id_ for one in half for id_ in (*one.ids, *one.row.left.gone)}
         for kind in kinds:

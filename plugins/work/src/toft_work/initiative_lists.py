@@ -35,7 +35,7 @@ from toft_work.initiatives import Initiatives
 from toft_work.listing import NAMES, is_late, refuse_no_level
 from toft_work.moved import MOVES, Move, moves, quiet
 from toft_work.params import TASK
-from toft_work.titled import REPAIR
+from toft_work.titled import REPAIR, key_of
 
 type Line = dict[str, Any]
 
@@ -152,14 +152,14 @@ class List(WorkRead):
             for status, n in counted(every).items():
                 counts[status] += n
             found += every
-        part = (p.name or "").strip().casefold()
+        part = key_of((p.name or "").strip())
         its.unsaid(part)
         found = [
             one
             for one in found
             if p.status in (None, one.row.status)
             and (p.archived or not one.archived)
-            and part in one.about["name"].casefold()
+            and part in key_of(one.about["name"])
         ]
         lines, more = self.lines(found)
         report = {"initiatives": lines[: p.limit], "total": len(lines), "counts": counts}
@@ -372,7 +372,7 @@ class Names(WorkRead):
     hidden = True
 
     def on_handle(self, request: Request[NamesParams]) -> Outcome:
-        its, typed = self.initiatives, request.params.typed.casefold()
+        its, typed = self.initiatives, key_of(request.params.typed)
         names: list[Line] = []
         for personal in (False, True) if from_tenant(its.tenant) else (False,):
             try:
@@ -390,9 +390,9 @@ class Names(WorkRead):
                     "id": one.ref,
                 }
                 for one in sorted(
-                    found, key=lambda one: (one.row.closed, one.about["name"].casefold())
+                    found, key=lambda one: (one.row.closed, key_of(one.about["name"]))
                 )
-                if not one.archived and one.about["name"].casefold().startswith(typed)
+                if not one.archived and key_of(one.about["name"]).startswith(typed)
             ]
         return Outcome(report={"initiatives": names[:NAMES]})
 

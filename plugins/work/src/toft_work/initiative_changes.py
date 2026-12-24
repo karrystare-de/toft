@@ -243,19 +243,34 @@ class _Things(WorkChange):
         "things": {"id": str, "type": str, "name": str, "changes": bool, "note": str},
     }
 
-    def begin(self, p: LinkParams | UnlinkParams) -> tuple[Initiative, dict[str, dict[str, Any]]]:
+    def begin(self, request: Request[Any]) -> tuple[Initiative, dict[str, dict[str, Any]]]:
         """The initiative, and each thing by its id."""
+        p: LinkParams | UnlinkParams = request.params
         if not 0 < len(p.things) <= AT_ONCE:
             raise invalid(
                 f"`things` takes 1 to {AT_ONCE} things",
                 "Pass the id of each: toft artifacts find, or run:RUN_ID (toft runs list)",
             )
         found = self.initiatives.to_change(p.initiative, self.name)
-        return found, self.known(p.things)
+        return found, self.known([thing.strip() for thing in p.things], request.run_id)
 
-    def known(self, things: Sequence[str]) -> dict[str, dict[str, Any]]:
-        """What each of `things` names, by its id as a link of the level keeps it."""
-        given = [thing.strip() for thing in things]
+    def last_run(self, mine: str) -> str:
+        """`@last-run`, as runs names it for a param that is one: here it is in a thing's name. The
+        call's own run, `mine`, is in history by now."""
+        said = self.context.dispatch("runs.recent", limit=2, top_level=True).report["runs"]
+        last = next((run["run_id"] for run in said if run["run_id"] != mine), None)
+        if last is None:
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "NO_RUNS",
+                "@last-run names no run: none is recorded here yet",
+                "Run an operation first, then run:@last-run names it.",
+            )
+        return str(last)
+
+    def known(self, given: Sequence[str], mine: str) -> dict[str, dict[str, Any]]:
+        """What each of `given` names, by its id as a link of the level keeps it, for the run
+        `mine`."""
         runs = [thing for thing in given if thing.startswith(RUN)]
         ids = [thing for thing in given if is_id(own_part(thing))]
         by_id = {}
@@ -266,7 +281,9 @@ class _Things(WorkChange):
         for at, thing in enumerate(given, 1):
             try:
                 if thing in runs:
-                    said = self.context.dispatch("runs.show", run_id=thing[len(RUN) :]).report
+                    ref = thing[len(RUN) :]
+                    ref = self.last_run(mine) if ref == "@last-run" else ref
+                    said = self.context.dispatch("runs.show", run_id=ref).report
                     one = {
                         "id": RUN + str(said["run_id"]),
                         "type": "run",
@@ -340,7 +357,7 @@ class Link(_Things):
 
     def on_handle(self, request: Request[LinkParams]) -> Outcome:
         p = request.params
-        found, things = self.begin(p)
+        found, things = self.begin(request)
         gathered, _ = gather(self.context, [found.id])
         has = {thing.id for thing in gathered[found.id].things}
         others = {
@@ -387,7 +404,7 @@ class Unlink(_Things):
 
     def on_handle(self, request: Request[UnlinkParams]) -> Outcome:
         p = request.params
-        found, things = self.begin(p)
+        found, things = self.begin(request)
         gathered, _ = gather(self.context, [found.id])
         has = {thing.id: thing.link_id for thing in gathered[found.id].things}
         lines = [
