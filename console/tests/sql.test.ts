@@ -11,7 +11,7 @@ let typed = 0
 function opened(text: string, readOnly = false): EditorView {
   typed = 0
   const box = document.body.appendChild(document.createElement('div'))
-  editor = openEditor({ box, text, name: 'The SQL of orders', language: 'sql', readOnly, typed: () => { typed += 1 } })
+  editor = openEditor({ box, text, name: 'The SQL of orders', language: 'sql', readOnly, typed: () => { typed += 1 }, untaken: () => undefined })
   return EditorView.findFromDOM(box.shadowRoot?.querySelector('.cm-content') as HTMLElement) as EditorView
 }
 afterEach(() => { editor?.close(); document.body.replaceChildren() })

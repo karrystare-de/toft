@@ -12,7 +12,7 @@ const followed: (string | null)[] = []
 function opened(text: string, readOnly = false): EditorView {
   typed = 0
   const box = document.body.appendChild(document.createElement('div'))
-  editor = openEditor({ box, text, name: 'Text of Plan', readOnly, typed: () => { typed += 1 }, follow: (target) => followed.push(target) })
+  editor = openEditor({ box, text, name: 'Text of Plan', readOnly, typed: () => { typed += 1 }, untaken: () => undefined, follow: (target) => followed.push(target) })
   return EditorView.findFromDOM(box.shadowRoot?.querySelector('.cm-content') as HTMLElement) as EditorView
 }
 afterEach(() => { editor?.close(); document.body.replaceChildren(); followed.length = 0 })
@@ -40,6 +40,44 @@ it('changes no letter of a text that is read-only, whatever key is pressed', () 
     }
   }
 }, 20_000) // each of 100 keys has an editor of its own
+
+// Of a long text only a part is drawn, with a gap above it. When a browser puts several lines in at
+// once, CodeMirror 6.44 reads all of the page back, and forgets the line break behind that gap.
+describe('several lines that come in one piece', () => {
+  const START = 700
+  /** The page as Edge leaves it: the first line in the line of the cursor, each other in a new one. */
+  function comes(view: EditorView, lines: string[]): void {
+    const { node, offset } = view.domAtPos(view.state.selection.main.head)
+    const text = (node.nodeType === Node.TEXT_NODE ? node : node.childNodes[Math.max(offset - 1, 0)]) as CharacterData
+    text.data += lines[0]
+    let last = text.parentElement as HTMLElement
+    for (const one of lines.slice(1)) {
+      const line = document.createElement('div')
+      line.className = 'cm-line'
+      line.append(one || document.createElement('br'))
+      last.after(line)
+      last = line
+    }
+  }
+  const all = (blank: boolean) => Array.from({ length: 1500 }, (_, at) => (blank && at % 2 ? '' : `line ${at}`))
+  it.each([['', '\n', false], ['with blank lines', '\n', true], ['that ends its lines as Windows does', '\r\n', false]])('are taken as they are, and nothing else changes: a text %s', async (_, end, blank) => {
+    const lines = all(blank)
+    // one line of it ends as no other does, and stays so
+    const text = lines.join(end).replace(`line ${START - 2}${end}`, `line ${START - 2}${end === '\n' ? '\r\n' : '\n'}`)
+    const view = opened(text)
+    const at = view.state.doc.line(START + 1).to
+    view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at) })
+    expect(view.viewport.from).toBeGreaterThan(1000)
+    expect(view.contentDOM.firstElementChild?.className).toBe('cm-gap')
+    for (const piece of [['say', '', 'more'], ['x', '']]) {
+      typed = 0
+      comes(view, piece)
+      await vi.waitFor(() => { expect(typed).toBe(1) })
+    }
+    expect(editor?.text()).toBe(text.replace(`line ${START}${end}`, `line ${START}say${end}${end}morex${end}${end}`))
+    expect(view.state.sliceDoc(0, view.state.selection.main.head)).toMatch(/morex\n$/)
+  })
+})
 
 describe('what is typed over several lines', () => {
   const lines = (n: number) => Array.from({ length: n }, (_, at) => `line ${at} of it`)
@@ -107,7 +145,7 @@ describe('the [[links]] of a text', () => {
 
 describe('a section of a text', () => {
   const at = (text: string, heading: string) => {
-    const place = sectionAt(Text.of(text.split('\n')), heading)
+    const place = sectionAt(Text.of(text.split('\n')).iterLines(), heading)
     return place === null ? null : text.slice(place).split('\n')[0]
   }
   it.each([

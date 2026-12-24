@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // The stage of an artifact, in the colour its stage has.
 import { computed } from 'vue'
-import { visible } from '../text'
+import { inWords } from '../text'
 
 const props = defineProps<{ stage: string }>()
 const known = computed(() => props.stage.replace(/[^a-z_]/g, ''))
 </script>
 
-<template><span class="pill" :class="`stage-${known}`">{{ visible(stage) }}</span></template>
+<template><span class="pill" :class="`stage-${known}`">{{ inWords(stage) }}</span></template>

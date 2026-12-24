@@ -20,7 +20,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 | `work.initiative_counts` | main | S0 | Count the level's initiatives by status, and those put away. |
 | `work.initiative_create` | main | S1 | Start an initiative: longer work, with a goal. Its tasks and documents are linked to it. |
 | `work.initiative_link` | main | S1 | Link things to an initiative: tasks, documents, projects, lake tables, pipelines or runs. |
-| `work.initiative_names` | main | S0 | List the initiatives that are not put away, by name, for completion and pickers: those |
+| `work.initiative_names` | main | S0 | List the names of the initiatives that are not put away, for completion and pickers. |
 | `work.initiative_set_status` | main | S1 | Set an initiative's status: active, paused, done or dropped. |
 | `work.initiative_show` | main | S0 | Show an initiative: its goal, what comes next, what moved, and all that belongs to it. |
 | `work.initiative_things` | main | S0 | List what belongs to an initiative, by id: what a list of another module filters by. |

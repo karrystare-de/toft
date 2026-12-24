@@ -8,8 +8,8 @@ today's log that was made before the lines came. The lines are put into it too a
 (`toft_docs.meanwhile`), for a day, so it is not refused and they are not dropped. With an undo they
 are taken out of it.
 
-`docs.undo` takes the lines out again, for an hour: each that is still as it was put there. What was
-typed since stays."""
+`docs.undo` (`toft_docs.undoing`) takes the lines out again, for an hour: each that is still as it
+was put there. What was typed since stays."""
 
 from __future__ import annotations
 
@@ -31,7 +31,6 @@ from toft_docs.offers import LINE, Offer, line_of, offer_for, seen_offer
 from toft_docs.params import invalid
 from toft_docs.writing import checked_text, revise
 
-UNDO_FOR = timedelta(hours=1)  # as for the changes of tasks and artifacts
 KEPT_FOR = timedelta(days=1)  # for a text made before: an editor may stay open all day
 LIST = "List them: toft docs daily-carry --dry-run"
 
@@ -64,18 +63,6 @@ class CarryParams(Params):
             raise invalid("`leave` goes with neither `lines` nor `dry_run`", "Pass one of them.")
         if self.lines == ():
             raise invalid("no line is given", "Pick one or more, or pass --leave.")
-
-
-@dataclass(frozen=True, kw_only=True)
-class UndoParams(Params):
-    run_id: str = field(
-        metadata={
-            "help": "The run that carried the lines over: its whole id (`undo` in its report, or "
-            "toft runs list).",
-            "positional": True,
-            "complete": "run",
-        }
-    )
 
 
 class Carry(DocsChange):
@@ -214,36 +201,6 @@ def carry(
     return Carried([one for one in offer.lines if one.line in left], version, edit)
 
 
-class Undo(DocsChange):
-    """Take lines that were carried over into a daily log out of it again, within the hour."""
-
-    name = "docs.undo"
-    params_cls = UndoParams
-    history_keys = ("undone", "run_id", "id", "removed", "stay", "version")
-
-    def change(self, request: Request[UndoParams]) -> Outcome:
-        documents, run_id = self.documents, request.params.run_id.strip().upper()
-        with documents.to_write() as catalog:
-            row = catalog.carried_by(run_id)
-            if row is None or row.made_at <= stamp(clock.now() - UNDO_FOR):
-                raise no_change()
-            removed, stay, version, edit = take_back(catalog, row, request.run_id)
-        report: dict[str, Any] = {
-            "undone": Carry.name,
-            "run_id": run_id,
-            "id": row.document_id,
-            "removed": removed,
-            "stay": stay,
-            "version": version.version,
-            "edit": edit,
-        }
-        if stay:
-            many = "1 of the lines stays" if stay == 1 else f"{stay} of the lines stay"
-            report["note"] = f"{many}: changed since, or beside one that says the same"
-        warnings = documents.tell(row.document_id)
-        return Outcome(report=report, warnings=warnings, artifacts=(row.document_id,))
-
-
 def take_back(
     catalog: DocsCatalog, row: CarriedRow, run_id: str
 ) -> tuple[int, int, VersionRow, int]:
@@ -280,14 +237,4 @@ def take_back(
     return removed, stay, version, edit
 
 
-def no_change() -> HandlerError:
-    return HandlerError(
-        ErrorCategory.NOT_FOUND,
-        "CHANGE_NOT_FOUND",
-        "no lines to take back by that run here",
-        "What docs daily-carry did can be undone once, for an hour. An earlier text of a document "
-        "comes back with toft docs save DOC --from-version N.",
-    )
-
-
-HANDLERS = (Carry, Undo)
+HANDLERS = (Carry,)

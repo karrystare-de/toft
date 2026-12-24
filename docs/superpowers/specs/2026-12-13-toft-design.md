@@ -7873,12 +7873,33 @@ starts that time again *(owner, ticket 56)*.
 - **Diagrams** are Mermaid text inside the design (context, component, sequence, data flow,
   ER, state), drawn live in the console. Because they are text, versions diff cleanly. There
   is no PlantUML and no freehand board.
+  - **Settled when they were built** *(calls, ticket 62)*: Mermaid 13 draws them, in every Markdown
+    document. Its other kinds (gantt, pie, ...) are not in the page: their text stays, and a line
+    under it says so. It runs in a worker, which is ended after 4 seconds of one diagram, so the
+    typing never waits; that one is tried again as the text changes. What shows is a picture whose address holds all of it: a link, a script or
+    another host's address in a diagram does nothing, and the Content-Security-Policy stays as it is.
 - **Design library:** every design, filtered by stage, initiative, project and level, showing
-  each design's baseline and its checklist progress.
+  each design's baseline and its checklist progress. Archived ones show when their stage is picked.
 - **Versions:** every version is kept, any two can be diffed, and the owner marks the version
   agreed on as the **baseline**.
 - **Review checklist:** one per template (security, failure handling, operability, ...),
   ticked on the design page.
+- **Settled when they were built** *(calls, ticket 62)*:
+  - **Templates** are named `system`, `data pipeline`, `api`, `data model` and `decision record`;
+    every other kind's is named as the kind. All five have the eight sections, and some have more.
+    A design with no template of its own (made before there were any, or from another kind) counts
+    as a `system` one.
+  - **The checklist stands beside the text,** in the docs catalog, not in it: a tick makes no
+    version, and two pages that tick at once lose nothing. It is a copy of the template's lines. The
+    owner may add lines to one design, and take those away again. A promoted design, and one that
+    goes on as a new document, takes its template, its ticks and its own lines along. Its baseline
+    stays behind, as the versions do.
+  - **The baseline and the ticks** are each a recorded change with an Undo for an hour. Who ticked
+    is not kept: a level has one owner.
+  - **A stage that means the checklist is done** (`validated`, `reusable`, `in_use`) asks first
+    while lines are open, and never refuses.
+  - **An idea becomes a design** with a link `derived_from`, and with what it says first put under
+    Context. The idea stays as it is. Any document can be the start, one of personal's too.
 - **Start a project from this design:** creates a project of the right kind, linked to the
   design by `implements`, and writes its context package. It also *(owner)*:
   - moves the design to `building`;

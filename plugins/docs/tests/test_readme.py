@@ -33,9 +33,9 @@ def test_the_readme_s_example_makes_a_document_and_compares_its_versions(s, monk
 
 
 def commands(block: int, more_than: int) -> list[str]:
-    """The lines of one of the README's two blocks of commands: documents, and the daily log."""
+    """The lines of one of the README's blocks of commands: documents, the daily log, designs."""
     blocks = re.findall(r"(?s)```sh\n(.*?)```", README.read_text(encoding="utf-8"))
-    assert len(blocks) == 2
+    assert len(blocks) == 3
     lines = [line.strip() for line in blocks[block].strip().splitlines()]
     assert len(lines) > more_than and all("toft docs" in line for line in lines)
     return lines
@@ -81,6 +81,15 @@ def test_each_command_the_readme_shows_of_the_daily_log_runs(cli, on, editor):
         if undo := re.search(r"(?m)^undo: (\S+)$", out):
             run_id = undo[1]
     assert run_id
+
+
+def test_each_command_the_readme_shows_of_the_designs_runs(cli):
+    assert cli("docs", "new", "An idea of mine", "--kind", "idea")[0] == 0
+    for line in commands(2, 9):
+        code, out, err = cli(*shlex.split(line, comments=True)[1:])
+        assert code == 0, (line, out, err)
+        if "docs new" in line:
+            assert cli("docs", "save", shlex.split(line)[3], "--text", "Another text.")[0] == 0
 
 
 def test_the_readme_s_config_is_one_toft_takes(s):

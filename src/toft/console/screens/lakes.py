@@ -376,7 +376,8 @@ def answer(asked: Asked) -> Report:
     a job sends back has its secrets hidden already."""
     said = how_it_goes(asked)
     said = {key: value for key, value in said.items() if key not in ("report", "cut")}
-    result = asked.started(asked.path["started_id"]).result
+    # none of one that ended since: what it says is of one moment
+    result = asked.started(asked.path["started_id"]).result if said["ended"] else None
     report = {} if result is None else result.own_report()
     # which version it read, and by which contract: a number alone may be another version's too
     of = {key: report.get(key) for key in ("version", "version_id", "checked_as")}

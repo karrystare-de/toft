@@ -95,7 +95,8 @@ def test_a_dry_run_refuses_what_the_call_does_and_makes_nothing(s, asked):
 
 def test_a_dry_run_says_what_the_document_would_be(s):
     said = ok(s.dispatch("docs.new", title=" Kafka ", text="ñ\n", dry_run=True))
-    assert said == {"title": "Kafka", "kind": "note", "bytes": 3, "dry_run": True}
+    about = {"title": "Kafka", "kind": "note", "template": "note", "bytes": 3}
+    assert said == {**about, "dry_run": True}
     assert titles(s.dispatch("docs.list")) == []
     assert ok(s.dispatch("artifacts.find", type="document"))["artifacts"] == []
 

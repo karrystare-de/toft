@@ -24,6 +24,11 @@ def counts(asked: Asked) -> Report:
     return asked.read("work.initiative_counts")
 
 
+def names(asked: Asked) -> Report:
+    """Those that are not put away, by name: what a filter or a new design can offer."""
+    return asked.read("work.initiative_names")
+
+
 def of_thing(asked: Asked) -> Report:
     """The initiatives that a task, an artifact or a run belongs to."""
     return asked.read("work.initiatives_of", things=[asked.path["id"]])["things"][0]
@@ -49,6 +54,7 @@ ROUTES = (
     # for each it reads all that belongs to it: a long history, so it waits for nothing else
     Route("GET", "initiatives", found, takes=("archived",), apart=True),
     Route("GET", "initiatives/counts", counts, opens=False),
+    Route("GET", "initiatives/names", names),
     Route("GET", "initiatives/of/{id}", of_thing),
     Route("GET", "initiatives/{id}", initiative),
     Route("POST", "initiatives/{id}/status", set_status, takes=("status",)),

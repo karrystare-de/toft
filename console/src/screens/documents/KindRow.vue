@@ -6,13 +6,14 @@ import KeyButton from '../../components/KeyButton.vue'
 import { visible } from '../../text'
 import type { Document, Kind } from './shapes'
 
-const props = defineProps<{ document: Document; kinds: Kind[]; fixed: string | null; making: string | null }>()
+const props = defineProps<{ document: Document; kinds: Kind[]; fixed: string | null; making: string | null; /** A field that shows elsewhere. */ without?: string }>()
 const emit = defineEmits<{ kind: [string]; fields: [Record<string, string>] }>()
 const kind = ref('')
 watch(() => props.document.kind, (now) => { kind.value = now }, { immediate: true })
 const names = computed(() => [...new Set([...props.kinds.map(({ name }) => name), props.document.kind])])
 const about = computed(() => props.kinds.find(({ name }) => name === kind.value)?.about)
 const fields = computed(() => props.kinds.find(({ name }) => name === props.document.kind)?.fields ?? [])
+const shown = computed(() => fields.value.filter(({ name }) => name !== props.without))
 const picked = reactive<Record<string, string>>({})
 watch(() => JSON.stringify(props.document.fields), () => { Object.assign(picked, props.document.fields) }, { immediate: true })
 const others = computed(() => Object.fromEntries(fields.value
@@ -29,7 +30,7 @@ const labelOf = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
     </select>
   </label>
   <KeyButton v-if="kind !== document.kind" keys="Alt+K" small look="main" :unavailable="making" @press="emit('kind', kind)">Make it: {{ kind }}</KeyButton>
-  <label v-for="field in fields" :key="field.name" class="labelled">
+  <label v-for="field in shown" :key="field.name" class="labelled">
     <span class="muted">{{ labelOf(field.name) }}</span>
     <select v-model="picked[field.name]" :aria-label="labelOf(field.name)" :disabled="!!fixed" :title="field.help">
       <option v-for="choice in field.choices" :key="choice">{{ choice }}</option>

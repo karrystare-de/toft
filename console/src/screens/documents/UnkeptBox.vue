@@ -11,7 +11,11 @@ import { pageIn } from '../../levels'
 import { attempt, tell } from '../../notices'
 import type { Keeper } from './keeper'
 
-const props = defineProps<{ keeper: Keeper; title: string; kind: string }>()
+const props = defineProps<{
+  keeper: Keeper; title: string; kind: string
+  /** What a new document gets besides the text, and what is said of that. */
+  besides?: { given: object; said: string } | null
+}>()
 const emit = defineEmits<{ dropped: [] }>()
 const router = useRouter()
 const failure = computed(() => props.keeper.state.failure)
@@ -37,10 +41,10 @@ async function copy(): Promise<void> {
 }
 const { alone, making } = useOneAtATime()
 const keepAsNew = () => alone(async () => {
-  const { keeper, kind } = props // this box is gone by then
+  const { keeper, kind, besides } = props // this box is gone by then
   const title = `${props.title} (kept ${new Date().toLocaleString('sv').slice(0, 16)})`
-  if (!await attempt(() => keeper.keepAsNew(title, kind))) return
-  tell(`Kept the text as “${title}” (docs.new).`)
+  if (!await attempt(() => keeper.keepAsNew(title, kind, besides?.given))) return
+  tell(`Kept the text as “${title}” (docs.new).`, besides ? { hint: besides.said } : undefined)
   await router.push(pageIn(keeper.level, 'documents', keeper.id)) // it goes on there
 })
 </script>

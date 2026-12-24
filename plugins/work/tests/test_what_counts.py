@@ -69,6 +69,15 @@ def document(kind: str) -> Callable[[Session], str]:
     return lambda s: ok(s.dispatch("docs.new", title="Plan", kind=kind))["id"]
 
 
+ASK = "- [ ] Ask Ana"
+
+
+def own_line(s: Session) -> int:
+    """The one in the plan's checklist that no template has."""
+    lines = ok(s.dispatch("docs.design_show", doc="Plan"))["checklist"]
+    return next(one["line"] for one in lines if one["own"])
+
+
 def query(s: Session) -> str:
     return save_query("SELECT 1")(s).artifacts[0]
 
@@ -145,6 +154,26 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
         document("idea"),
         call("docs.set_kind", doc="Plan", kind="design"),
         call("docs.set_kind", doc="Plan", kind="design"),
+    ),
+    "docs.design_tick": (
+        document("design"),
+        call("docs.design_tick", doc="Plan", line=1),
+        call("docs.design_tick", doc="Plan", line=1),
+    ),
+    "docs.design_baseline": (
+        document("design"),
+        call("docs.design_baseline", doc="Plan"),
+        call("docs.design_baseline", doc="Plan"),
+    ),
+    "docs.design_add_line": (
+        document("design"),
+        call("docs.design_add_line", doc="Plan", text="Ask Ana"),
+        None,
+    ),
+    "docs.design_remove_line": (
+        lambda s: ok(s.dispatch("docs.new", title="Plan", kind="design", checklist=ASK))["id"],
+        lambda s: s.dispatch("docs.design_remove_line", doc="Plan", line=own_line(s)),
+        None,
     ),
     "docs.daily": (
         lambda s: ok(s.dispatch("docs.daily"))["id"],
@@ -290,6 +319,16 @@ def test_what_is_put_back_as_it_was_moves_it(s):
     assert [(ok(one)["new"], ok(one)["changed"]) for one in back] == [(False, True)] * 2
     assert [what for what, _ in moves(s)[:2]] == ["nightly changed", "by_day changed"]
     assert len(moves(s)) == min(was + 2, 7)
+
+
+def test_a_tick_that_is_taken_back_moved_nothing(s):
+    start(s, "Billing")
+    link(s, "Billing", document("design")(s))
+    was = moves(s)
+    ticked = s.dispatch("docs.design_tick", doc="Plan", line=1)
+    assert moves(s)[0] == ("Plan changed", ticked.run_id)
+    ok(s.dispatch("docs.undo", run_id=ticked.run_id))
+    assert moves(s) == was
 
 
 def test_a_table_that_is_emptied_or_dropped(s):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import shutil
 import subprocess
 import sys
@@ -46,6 +47,19 @@ def test_the_operations_a_plugin_makes_for_each_kit_are_one_row():
     assert rows[-1] == made and "| `toolkit.list` | main | S0 |" in rows[4]
     assert len(rows) == len([h for h in rows if h.startswith("| `toolkit.")]) < 12
     assert len(gen.operation_rows("toolkit")) > 180  # nothing says what to call them
+
+
+def test_what_an_operation_does_is_a_whole_sentence():
+    """The README, `--help` and the console show the first line of a handler's docstring."""
+    rows = [
+        row
+        for folder in sorted((ROOT / "plugins").iterdir())
+        if (folder / "pyproject.toml").is_file() and folder.name != "toolkit"
+        for row in gen.operation_rows(folder.name)
+        if row.startswith(f"| `{folder.name}.")
+    ]
+    assert len(rows) > 100
+    assert [row for row in rows if not re.search(r"[.!?)] \|$", row)] == []
 
 
 def _run(plugins: Path, *args: str, monkeypatch, capsys) -> tuple[int, str, str]:

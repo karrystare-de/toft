@@ -29,10 +29,10 @@ def test_a_save_made_again_asks_for_the_document_and_its_text(s):
 
 
 def test_a_preset_has_no_word_of_the_document(s):
-    """`note`, the kind it has when none is given, is no word of the owner's."""
+    """The kind it has when none is given is no word of the owner's: nothing asks for it."""
     kept = save(s, "new-note", "docs.new", title=TITLE, text=TEXT, tags=["Marker-tag"])
     assert kept.ok, kept.errors
-    assert set(kept.report["asks_for"]) == {"title", "kind", "text", "tags"}
+    assert set(kept.report["asks_for"]) == {"title", "text", "tags"}
     refused(save(s, "marker-tag", "docs.new", title=TITLE, tags=["Marker-tag"]), "SECRET_IN_TEXT")
     files = [p.read_bytes().lower() for p in toft_home().rglob("*.sqlite*")]
     assert files and not any(b"marker-" in data for data in files)

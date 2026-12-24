@@ -1,5 +1,6 @@
 // What a document's page does with it, but for writing its text (`keeper.ts`).
 import type { ShallowRef } from 'vue'
+import { inWords } from '../../text'
 import { useDocumentChanges } from './changes'
 import type { Keeper } from './keeper'
 import { type Document, type Renamed, type Saved, titleOf } from './shapes'
@@ -13,7 +14,7 @@ interface Page {
 }
 export function useActs({ level, document, keeper, now }: Page) {
   let rewrites = 0 // the changes made here, now, that give it another text
-  const { change, making } = useDocumentChanges(level, now, async (make) => {
+  const { change, inTurn, making } = useDocumentChanges(level, now, async (make) => {
     rewrites += 1
     try {
       return await make()
@@ -45,6 +46,12 @@ export function useActs({ level, document, keeper, now }: Page) {
     const said = Object.entries(fields).map(([field, value]) => `${field} ${value}`).join(', ')
     return change(id(), ['fields', { fields }], () => ({ text: `“${title()}”: ${said} (docs.set_fields).`, back: ['fields', { fields: was }] }))
   }
+  /** Move a design to a stage, after a move that is being made: who presses two means the second. */
+  function moveTo(stage: string): Promise<boolean> {
+    let was = ''
+    const first = async () => { was = document.value?.fields.stage ?? '' }
+    return inTurn(id(), ['fields', { fields: { stage } }], () => ({ text: `“${title()}”: stage ${inWords(stage)} (docs.set_fields).`, back: ['fields', { fields: { stage: was } }] }), { first })
+  }
   const toggleArchive = () => (document.value?.status === 'archived'
     ? change(id(), ['unarchive'], () => ({ text: `“${title()}” is in lists again (docs.unarchive).`, back: ['archive'] }))
     : change(id(), ['archive'], () => ({ text: `Archived “${title()}”: it leaves the lists, and keeps its links (docs.archive).`, back: ['unarchive'] })))
@@ -65,7 +72,7 @@ export function useActs({ level, document, keeper, now }: Page) {
     { first, rewrites: true },
   )
   return {
-    making, rename, setKind, setFields, toggleArchive, trash, restore, restoreVersion,
+    making, rename, setKind, setFields, moveTo, toggleArchive, trash, restore, restoreVersion,
     /** Whether another text that comes now may be of a change made here. */
     isRewriting: () => rewrites > 0,
   }

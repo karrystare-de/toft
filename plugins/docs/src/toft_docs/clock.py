@@ -3,7 +3,9 @@ day it is."""
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+
+UNDO_FOR = timedelta(hours=1)  # how long a change can be undone, as those of tasks and artifacts
 
 
 def now() -> datetime:
