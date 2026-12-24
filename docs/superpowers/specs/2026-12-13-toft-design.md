@@ -6494,8 +6494,9 @@ recorded run.
     is the cast to write. Comparisons, `in`, `between`, `nullif`, `list_contains`, `contains` and the
     rules `accepted_values`, `range` and `relationship` compare the numbers as they are. So do
     they with the numbers inside lists, structs and maps. A HUGEINT, which DuckDB makes of a UBIGINT
-    and a BIGINT, would go to a file as a DOUBLE, so those two are a DECIMAL(20,0). The pieces are in `toft.core.sql`, and the steps that make one column of two use the same. SQL that
-    a person wrote (a `sql` step or rule, `pl.sql`) stays DuckDB's own.
+    and a BIGINT, would go to a file as a DOUBLE, so those two are a DECIMAL(20,0). The pieces are
+    in `toft.core.sql`, and the steps that make one column of two use the same. SQL that a person
+    wrote (a `sql` step or rule, `pl.sql`) stays DuckDB's own.
   - **DuckDB says the type of each part** (`DESCRIBE SELECT`), and only where a digit may be lost
     is the SQL another than before: the rest keeps its text, its type and its speed. A save has no
     DuckDB, so it compiles the text without types. *Rejected:* working out in Python what type

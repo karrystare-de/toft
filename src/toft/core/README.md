@@ -909,8 +909,8 @@ would make 1.2350 into 1.24. In a step and in a rule no digit is lost:
   A `UBIGINT` beside a number that may be negative makes a `DECIMAL(20,0)`, as a file has no `HUGEINT`.
 - **`==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `between`, `nullif`, `list_contains` and `contains`
   compare the numbers as they are:** 1.2350 is not 1.24, and 9007199254740993 is more than the
-  `DOUBLE` 9007199254740992. A fraction in a `DOUBLE` or a `FLOAT` is the one it is written as,
-  `19.99`.
+  `DOUBLE` 9007199254740992. Beside a decimal, a fraction in a `DOUBLE` or a `FLOAT` is the one it is
+  written as, `19.99`.
 - **A text beside a number is read as one,** as DuckDB does it, but with all its digits:
   `total == '1.2350'` is false for 1.24. When the two differ only past the 38 digits of a decimal,
   `<` and the like can't tell which comes first, and fail (`VALUE_NOT_TAKEN`).
