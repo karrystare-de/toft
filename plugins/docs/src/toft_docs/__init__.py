@@ -8,18 +8,21 @@ from toft_docs.carrying import HANDLERS as CARRYING
 from toft_docs.catalog import DocsCatalog
 from toft_docs.configs import DocsConfig
 from toft_docs.daily import HANDLERS as DAILY
+from toft_docs.design_list import DesignList
+from toft_docs.designs import HANDLERS as DESIGNS
 from toft_docs.doctor import Doctor
 from toft_docs.editing import Edit
 from toft_docs.handlers import HANDLERS
-from toft_docs.params import DOCUMENT, KIND
+from toft_docs.params import DOCUMENT, KIND, TEMPLATE
 from toft_docs.search import Search
 from toft_docs.trash import HANDLERS as TRASH
+from toft_docs.undoing import Undo
 from toft_docs.unsaved import LIBRARY
 
 MODULE = ModuleSpec(
     "docs",
     DocsConfig,
-    (*HANDLERS, Search, Edit, *TRASH, *DAILY, *CARRYING, Doctor),
+    (*HANDLERS, DesignList, *DESIGNS, Search, Edit, *TRASH, *DAILY, *CARRYING, Undo, Doctor),
     owns_scope=True,
     scope=LIBRARY,
     artifact_types=(DOCUMENT,),
@@ -28,6 +31,7 @@ MODULE = ModuleSpec(
         # the titles: the tenant's, then personal:TITLE
         DOCUMENT: NameSource("artifacts.names", key="artifacts", where={"type": DOCUMENT}),
         KIND: NameSource("docs.kinds", key="kinds"),
+        TEMPLATE: NameSource("docs.templates", key="templates"),
     },
 )
 

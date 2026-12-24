@@ -12,9 +12,11 @@ from toft.core.errors import HandlerError
 from toft.core.titles import of_title
 from toft_docs import clock
 from toft_docs.catalog import names_in
+from toft_docs.design_templates import DESIGN, Template
 from toft_docs.documents import Documents, exists_error
 from toft_docs.kinds import STAGE, Kind
 from toft_docs.params import DOCUMENT
+from toft_docs.templates import lines_of
 from toft_docs.titles import give, put_away
 
 ANOTHER = "Pick another title, or write in that one: toft docs save DOC --file FILE"
@@ -22,13 +24,15 @@ ANOTHER = "Pick another title, or write in that one: toft docs save DOC --file F
 
 @dataclass(frozen=True, kw_only=True)
 class NewDocument:
-    """What a new document is made of; the title, kind and text checked already."""
+    """What a new document is made of; the title, kind and text checked already. `template` is the
+    one it was made of, which a design keeps, with its review checklist."""
 
     title: str
     kind: Kind
     text: str
     tags: list[str] | None = None
     description: str | None = None
+    template: Template | None = None
 
     @property
     def stage(self) -> str | None:
@@ -45,7 +49,8 @@ def make(documents: Documents, new: NewDocument) -> str:
         if exc.code != "ARTIFACT_EXISTS":
             raise of_title(exc) from None
         return in_place_of(documents, new)
-    if not add_text(documents, id_, new.text):  # someone finished it for us, with its own text
+    if not add_text(documents, id_, new.text, new.template):
+        # someone finished it for us, with its own text
         raise exists_error(id_, ANOTHER)
     return id_
 
@@ -88,16 +93,16 @@ def in_place_of(documents: Documents, new: NewDocument) -> str:
     active = [r["id"] for r in documents.with_title(new.title) if r["status"] == "active"]
     if not active:  # it went meanwhile
         id_ = register(documents, new)
-        add_text(documents, id_, new.text)
+        add_text(documents, id_, new.text, new.template)
         return id_
     (holder,) = active
     row = documents.row(holder)
     if row is not None and row.trashed_at is not None:
         put_away(documents, holder, new.title, trashed=True)
         id_ = register(documents, new)
-        add_text(documents, id_, new.text)
+        add_text(documents, id_, new.text, new.template)
         return id_
-    if row is not None or not add_text(documents, holder, new.text):
+    if row is not None or not add_text(documents, holder, new.text, new.template):
         raise exists_error(holder, ANOTHER)
     dispatch = documents.context.dispatch
     dispatch("artifacts.update", id=holder, kind=new.kind.name)
@@ -110,11 +115,14 @@ def in_place_of(documents: Documents, new: NewDocument) -> str:
     return holder
 
 
-def add_text(documents: Documents, id_: str, text: str) -> bool:
-    """Keep `text` as the document's first version; False when it has one already."""
+def add_text(documents: Documents, id_: str, text: str, template: Template | None = None) -> bool:
+    """Keep `text` as the document's first version, and of a design the `template` it was made of;
+    False when it has one already."""
     names = names_in(text)
     with documents.to_write() as catalog, catalog.transaction():
         if catalog.document(id_) is not None:
             return False
         catalog.add(id_, text, stamp(clock.now()), names)
+        if template is not None and template.kind == DESIGN:
+            catalog.begin_design(id_, template.name, lines_of(template))
     return True

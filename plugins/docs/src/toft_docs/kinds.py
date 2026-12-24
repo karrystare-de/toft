@@ -12,6 +12,7 @@ from types import MappingProxyType
 from typing import Any, Literal, get_args
 
 from toft.core.errors import ErrorCategory, HandlerError, with_names
+from toft_docs.design_templates import DESIGN, QUESTIONS, SECTIONS, SYSTEM
 
 NOTE = "note"
 STAGE = "stage"  # the one field the artifact keeps
@@ -51,16 +52,18 @@ class KindField:
 
 @dataclass(frozen=True)
 class Kind:
-    """A kind of document. `template` is the text a new one starts with."""
+    """A kind of document. `template` is the text a new one starts with: its sections, or what
+    is `begun` in them too."""
 
     name: str
     about: str
     sections: tuple[str, ...]
     fields: tuple[KindField, ...] = ()
+    begun: str | None = None
 
     @property
     def template(self) -> str:
-        return "\n\n".join(f"## {section}" for section in self.sections) + "\n"
+        return self.begun or "\n\n".join(f"## {section}" for section in self.sections) + "\n"
 
     def field(self, name: str) -> KindField | None:
         return next((f for f in self.fields if f.name == name), None)
@@ -109,7 +112,7 @@ _STATUS = KindField(
 )
 _ALL = (
     Kind(NOTE, "Anything written down.", ("Notes",)),
-    Kind("daily log", "What a day held.", ("Plan", "Log", "Open questions")),
+    Kind("daily log", "What a day held.", ("Plan", "Log", QUESTIONS)),
     Kind(
         "concept",
         "What something is and how it works.",
@@ -130,19 +133,11 @@ _ALL = (
         ("Question", "Findings", "Conclusion", "Sources"),
     ),
     Kind(
-        "design",
+        DESIGN,
         "How something will be built.",
-        (
-            "Context",
-            "Goals and non-goals",
-            "Options",
-            "Decision",
-            "Interfaces and contracts",
-            "Diagrams",
-            "Risks and failure modes",
-            "Open questions",
-        ),
+        SECTIONS,
         fields=(_STAGE,),
+        begun=SYSTEM.text,  # each of the five templates of one: `toft_docs.design_templates`
     ),
     Kind(
         "decision",
@@ -176,10 +171,16 @@ _ALL = (
 KINDS: Mapping[str, Kind] = MappingProxyType({kind.name: kind for kind in _ALL})
 
 
+def as_word(text: str) -> str:
+    """A kind's or a template's name, however it was typed: in any case, with a `-` or a `_` for a
+    space (`daily-log`)."""
+    return " ".join(text.replace("-", " ").replace("_", " ").casefold().split())
+
+
 def kind_named(text: str) -> Kind:
-    """The kind `text` names, in any case, a `-` or a `_` for a space (`daily-log`);
-    KIND_UNKNOWN, with the closest one and every one there is."""
-    name = " ".join(text.replace("-", " ").replace("_", " ").casefold().split())
+    """The kind `text` names (`as_word`); KIND_UNKNOWN, with the closest one and every one there
+    is."""
+    name = as_word(text)
     if name in KINDS:
         return KINDS[name]
     raise HandlerError(

@@ -21,6 +21,12 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.daily_days` | main | S0 | List the last days, each with its daily log, and say what there is of one of them. |
 | `docs.daily_show` | main | S0 | Show the daily log of a day, or the one before or after it; docs daily makes today's. |
 | `docs.delete` | main | S1 | Move a document to the trash; docs restore brings it back within 30 days. |
+| `docs.design_add_line` | main | S1 | Add a line to the review checklist of one design; no other design gets it. |
+| `docs.design_baseline` | main | S1 | Mark a version of a design as its baseline, the one agreed on; marking another moves it. |
+| `docs.design_list` | main | S0 | List the designs, each with its projects, its baseline and its review checklist's progress. |
+| `docs.design_remove_line` | main | S1 | Take a line away that was added to a design's checklist; its template's lines stay. |
+| `docs.design_show` | main | S0 | Show a design's template, its baseline, and its review checklist with what is ticked. |
+| `docs.design_tick` | main | S1 | Tick a line of a design's review checklist, or take the tick away again. |
 | `docs.diff` | main | S0 | Compare two versions of a document, or its last version with the one before it. |
 | `docs.doctor` | main | S0 | List what is out of step in the level's documents, each with its fix; --repair fixes it. |
 | `docs.draft` | main | S1 | Autosave a document's text as its one draft; docs save keeps it as a version. |
@@ -37,8 +43,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.set_kind` | main | S1 | Make a document another kind; its text stays, unless it is still the old template. |
 | `docs.settings` | main | S0 | What a page that edits a document goes by: when to ask for a version, how much it holds. |
 | `docs.show` | main | S0 | Show a document: its text (the draft, when it has one), its kind, fields and tags. |
+| `docs.templates` | main | S0 | List what a new document can start from: each kind's template, and the five of a design. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
-| `docs.undo` | main | S1 | Take lines that were carried over into a daily log out of it again, within the hour. |
+| `docs.undo` | main | S1 | Undo one of your last changes: lines carried over into a daily log, or a design's tick, |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
 
 ## Features
@@ -93,10 +100,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   and `@last` is the document made or changed last. When someone else renames a document while you
   do, theirs stays and yours is `DOCUMENT_RENAMED`.
 - **Kinds.** A document is a note until it is given another kind, at `new` or with `set-kind`.
-  `toft docs kinds` lists them, with the sections a new one starts with. A `set-kind` leaves the
-  text alone, unless it is still the old kind's template: then it becomes the new one's. A
-  decision has a `status`, an idea and a design a `stage` (the artifact's own, so
-  `artifacts.set_stage` changes it too). A field's value stays while the document is another
+  `toft docs kinds` lists them, with the sections a new one starts with; a design has five templates
+  (see Designs). A `set-kind` leaves the text alone, unless it is still the old kind's template: then
+  it becomes the new one's. A decision has a `status`, an idea and a design a `stage` (the artifact's
+  own, so `artifacts.set_stage` changes it too). A field's value stays while the document is another
   kind, and is there again when it comes back. An archived document can be given another kind and
   stays archived; its new kind's first stage is set when `unarchive` shows it again.
 - **The text is kept exactly:** line ends, blanks at the end of a line, tabs, control characters,
@@ -227,6 +234,48 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   - `docs.daily` makes no second document of the day's title: an active one of the kind (`Daily log
     2026-12-14`, that you made or copied there) is the day's log from then on. One of another kind is
     not (`DOCUMENT_EXISTS` names it).
+- **Designs.** A design is a document of kind `design` with, beside its text, the template it was made
+  of, a review checklist and a baseline.
+
+  ```sh
+  toft docs templates                                   # what a new document can start from
+  toft docs new "Orders pipeline" --template data-pipeline
+  toft docs new "Returns pipeline" --template data-pipeline --derived-from "An idea of mine"
+  toft docs design-show "Orders pipeline"               # its baseline, and the lines with numbers
+  toft docs design-tick "Orders pipeline" 3             # --off takes the tick away
+  toft docs design-add-line "Orders pipeline" "Ask Ana" --topic Security   # for this design alone
+  toft docs design-remove-line "Orders pipeline" 13     # only a line that was added
+  toft docs design-baseline "Orders pipeline"           # the last version; `... 2` for another
+  toft docs diff "Orders pipeline" 1 2                  # what changed since the baseline
+  toft docs design-list --stages designed --stages building   # --project NAME, --implemented no
+  ```
+
+  - **Templates.** A design has five: `system`, `data pipeline`, `api`, `data model` and `decision
+    record`. Every other kind has one, called as the kind is, so a name says which it is. Each of the
+    five has the design's sections (Context, Goals and non-goals, Options with a trade-off table,
+    Decision, Interfaces and contracts, Diagrams, Risks and failure modes, Open questions), some of
+    its own between them, its diagrams begun in Mermaid, and a review checklist. `--kind design` alone
+    is `system`. A text of your own (`--text`) goes with a template too: then you get its checklist.
+  - **Made of an idea.** `--derived-from` links the new document to the one it comes from
+    (`derived_from`, written by `docs`). When the template has a Context, and you give no text, what
+    that one says before its first heading or under it is put there. Not when it is longer than 10,000
+    characters, or would break the sections after it (a fence that nothing closes). It may be one of
+    personal's: that one is only read.
+  - **The baseline** is a mark on one version, the one agreed on. Marking another moves it, and
+    `--clear` takes it off. toft never drops a version, so it is always there to compare with; `since`
+    counts the versions after it. A draft is no part of it: `docs save` it first.
+  - **The checklist** is a copy of the template's, made with the design: another toft with other
+    templates changes no design's. It is not in the text, so a tick makes no version, two pages that
+    tick at once lose nothing, and a `- [ ]` in a design's text is always an open question. A line
+    keeps its number. A design that was made without one (before toft had them, by `set-kind`, or of a
+    file) has the system template's, and gets its copy with its first change.
+  - **Undo.** `docs.undo`, with the run that a report gives as `undo`, takes one of these changes back:
+    once, for an hour, and only while what it changed is still so (`CHANGED_SINCE`).
+  - **The list** has every design but the archived ones, which `--stages archived` shows. `projects`
+    are those with a link `implements` to it. `counts` says how many there are at each stage, and
+    `open` how many of the designed ones have a line that is not ticked, whatever `--stages` asks for.
+  - Another kind of document has none of this (`NOT_A_DESIGN`). It keeps what it had while it is
+    another kind, and has it again when it is a design again.
 - **`docs.edit`** opens a copy in your editor, waits until it ends, and keeps what you saved as one
   version. Each save on the way is the draft within 2 seconds. An editor with a window has to wait
   for it: toft adds `--wait` to VS Code, Cursor, Sublime Text and Zed; give any other its own
@@ -271,12 +320,13 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   tool reads, and toft does not look for a password in its text: keep none there. Run history and
   logs keep ids, version numbers and sizes only, never a title, a text, a tag, a version's name or a
   file's name; of a search by hand, how long its words were and which filters it had; of lines that
-  were carried over, how many. A search's
-  snippets are pieces of the texts: whoever reads the output of one reads them. `docs.sqlite` holds
-  no text of a document once `gc` has deleted it, and its search index no word of one; a backup made
-  before still does. With `docs.edit`, the text is also in a temp folder while the editor is open,
-  in `library/unsaved/` when no document could take it, and in whatever your editor keeps (a swap
-  file, a history).
+  were carried over, how many; of a design's checklist, the numbers of its lines. A search's snippets
+  are pieces of the texts: whoever reads the output of one reads them. `docs.sqlite` holds no text of
+  a document once `gc` has deleted it, and its search index no word of one; a backup made before still
+  does. A line that was taken out of a checklist stays there for an hour, for its undo, and goes with
+  the next change of a design after that. With `docs.edit`, the text is also in a temp folder while
+  the editor is open, in `library/unsaved/` when no document could take it, and in whatever your
+  editor keeps (a swap file, a history).
 - **How big.** A list reads the artifacts and a page of rows, never a text. Each version is a whole
   text, so a long document saved often is what makes the catalog grow: 20 saves of a text of 10 MB,
   one line changed in each, took it from 30 to 228 MB. `gc` does not make the file smaller; what a

@@ -17,6 +17,7 @@ from toft_docs.kinds import NOTE, StageName
 
 DOCUMENT = "document"  # the `complete` type of a document: `artifacts.names` lists the titles
 KIND = "document_kind"  # and of a kind: `docs.kinds` lists them
+TEMPLATE = "document_template"  # and of a template: `docs.templates` does
 LISTED = 100
 
 DOC: dict[str, Any] = {
@@ -75,13 +76,38 @@ class DocParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class NewParams(Params):
     title: str = _title()
-    kind: str = _kind(KIND_HELP)
+    kind: str | None = field(
+        default=None,
+        metadata={
+            "help": f"{KIND_HELP} Default: a note, or what --template is of.",
+            "complete": KIND,
+            "unrecorded": True,
+        },
+    )
+    template: str | None = field(
+        default=None,
+        metadata={
+            "help": "The template it starts from (docs templates lists them): a design has five, "
+            "each with a review checklist. Default: its kind's; a design's is system.",
+            "complete": TEMPLATE,
+            "unrecorded": True,
+        },
+    )
     text: str | None = field(
         default=None,
         metadata={
-            "help": f"{TEXT_HELP} Without it, the kind's template.",
+            "help": f"{TEXT_HELP} Without it, the template's.",
             "unrecorded": True,
             "piped": True,
+        },
+    )
+    derived_from: str | None = field(
+        default=None,
+        metadata={
+            "help": "The document it comes from, an idea say: it is linked to that one, and its "
+            "Context starts with what that one says first.",
+            "complete": DOCUMENT,
+            "unrecorded": True,
         },
     )
     tags: list[str] | None = _tags()
@@ -147,6 +173,48 @@ class ListParams(Params):
         default="updated", metadata={"help": "The last changed first (default), or by title."}
     )
     limit: int = field(default=LISTED, metadata={"help": f"At most this many (default {LISTED})."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class DesignsParams(Params):
+    stages: list[StageName] | None = field(
+        default=None,
+        metadata={"help": "Only designs at these stages (default: every one but archived)."},
+    )
+    project: str | None = field(
+        default=None,
+        metadata={
+            "help": "Only those this project implements, by its name.",
+            "complete": "project",
+        },
+    )
+    implemented: Literal["yes", "no"] | None = field(
+        default=None,
+        metadata={"help": "yes: only those a project implements; no: those that none does yet."},
+    )
+    title: str | None = field(
+        default=None, metadata={"help": "Part of the title, any case.", "unrecorded": True}
+    )
+    level: Literal["tenant", "personal"] | None = field(
+        default=None,
+        metadata={"help": "Only this level's (default: from a tenant, personal's too)."},
+    )
+    sort: Literal["updated", "title", "stage", "checklist"] = field(
+        default="updated",
+        metadata={
+            "help": "The last changed first (default), by title, by stage, or the furthest "
+            "through its review checklist first."
+        },
+    )
+    limit: int = field(default=LISTED, metadata={"help": f"At most this many (default {LISTED})."})
+
+    def __post_init__(self) -> None:
+        if self.project is not None and self.implemented == "no":
+            raise invalid(
+                "`project` asks for the designs one implements, and `implemented` no for those "
+                "none does",
+                "Pass one of them.",
+            )
 
 
 @dataclass(frozen=True, kw_only=True)
