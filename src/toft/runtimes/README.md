@@ -318,6 +318,29 @@ built for another toft version, with a changed plugin `pyproject.toml`, or with 
 missing is synced (`storage.env_sync`). A row still `building` whose builder died is marked
 `broken` (`INTERRUPTED`) and rebuilt.
 
+### A read of personal
+
+`s.personal` in a tenant's session reads personal and never changes it (the sessions README,
+"Personal"). An `S0` runtime call through it runs in the tenant's own runtime, chosen and made by
+the rules above, whether or not personal has one:
+
+```python
+with Session("acme", specs=(*MODULES, toft_echo.MODULE)) as s:
+    said = s.personal.echo.say(text="hi")
+    print(said["runtime"])  # default: acme's
+    print(s.runs.show(run_id=said.result.run_id)["level"])  # personal, in acme's history
+```
+
+Nothing of it is in personal: the runtime, its locks, the temp scope, the job's record and the run
+are the tenant's. In an archived tenant it runs in a runtime that is ready, and one that would have
+to be made or changed first is `TENANT_ARCHIVED`, as for the tenant's own calls.
+`s.personal.runtimes.explain(...)` names the tenant's runtime too; the other operations of
+`s.personal.runtimes` (`list`, `show`) show personal's own.
+
+Its ticket carries nothing of personal's: a plan that asks main for something there (a path, a
+profile and its secret) is `PERSONAL_NOT_COPIED`, and one that would write there is
+`PERSONAL_READ_ONLY`, both before a runtime is made.
+
 ### Progress lines
 
 Each step that changes a runtime says so on stderr (in a notebook, in the cell's output):
@@ -484,6 +507,7 @@ with the range in the hint.
 | `RUNTIME_UNREAD` | (warning) The change worked, but reading the runtime back failed: its build time and expiry are not up to date. |
 | `RUNTIME_STALE` | (warning, `show`) The runtime no longer matches the checkout. |
 | `FEATURE_MISSING` | A call needs a feature that no runtime it may use holds: `auto_install` or `auto_create` is off (the hint names it, and the command to run), or the runtime the call names lacks it. |
+| `PERSONAL_NOT_COPIED` | A call through `s.personal` would take a path or a profile of personal's into the tenant's job: copy it into the tenant first, or call it in a personal session. |
 | `RUNTIME_BUSY` | A change waited `busy_wait_s` for the calls and cursors using the runtime, or for another change. |
 | `RUNTIME_LOCK_FAILED` | The runtime's lock folder (`temp/runtimes/NAME`) can't be written. |
 | `RUNTIME_CRASHED` | The worker exited before its result, with its exit code. What it printed is on stderr; then fix the runtime: `toft runtimes doctor NAME`, then `toft runtimes reset NAME`. |

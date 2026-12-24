@@ -4,13 +4,29 @@ the restored one unnoticed."""
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
 
 from toft.core.errors import HandlerError
+from toft.testing import inline_session
 from toft_docs.catalog import DocsCatalog, Renaming, names_in
 from toft_docs.writing import Text, write
+
+from .conftest import (
+    FRIDAY,
+    MODULES,
+    MONDAY,
+    catalog_file,
+    daily,
+    days,
+    new,
+    ok,
+    refused,
+    rows,
+    show,
+)  # fmt: skip
 
 ID = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
 AT = "2026-12-20T08:05:00.000+00:00"
@@ -94,3 +110,43 @@ def test_a_page_s_text_from_before_a_rename_and_the_restore_is_no_edit_of_the_re
             write(restored, ID, late)
         assert refused.value.code == "DRAFT_STALE"
         assert restored.current(ID).text == "a text"
+
+
+def test_a_restored_level_has_the_logs_of_the_backup_and_nothing_to_undo(on, tmp_path):
+    """Its days and what they offer are the backup's; a carry-over from before is over, and a text
+    from then follows none."""
+    catalogs = catalog_file().parent
+    with inline_session(modules=MODULES) as s:
+        on(FRIDAY)
+        friday = daily(s)["id"]
+        ok(s.dispatch("docs.save", doc=friday, text="## Plan\n\n- [ ] Ask Ana\n- [ ] Read\n"))
+        on(MONDAY)
+        monday = daily(s)["id"]
+        carried = ok(s.dispatch("docs.daily_carry", lines=[3]))
+        text = show(s, monday)["text"]
+    shutil.copytree(catalogs, tmp_path / "backup")
+    with inline_session(modules=MODULES) as s:
+        ok(s.dispatch("docs.undo", run_id=carried["undo"]))
+        since = ok(s.dispatch("docs.daily_carry"))
+        late = show(s, monday)["edit"]
+        new(s, "Made since")
+    with (
+        DocsCatalog(tmp_path / "backup" / "docs.sqlite") as restored,
+        DocsCatalog(catalog_file()) as today,
+    ):
+        restored.carry_over(today)
+    shutil.rmtree(catalogs)
+    shutil.copytree(tmp_path / "backup", catalogs)
+    with inline_session(modules=MODULES) as s:
+        assert daily(s)["id"] == monday and show(s, monday)["text"] == text
+        assert days(s)["days"][-4]["id"] == friday
+        offer = days(s)["offer"]
+        assert (offer["answered"], [line["text"] for line in offer["lines"]]) == (True, ["Read"])
+        assert rows("SELECT * FROM carried") == []
+        for run in (carried["undo"], since["undo"]):
+            refused(s.dispatch("docs.undo", run_id=run), "CHANGE_NOT_FOUND")
+        for base in (1, 2, late):
+            refused(s.dispatch("docs.draft", id=monday, text="late", base=base), "DRAFT_STALE")
+        again = ok(s.dispatch("docs.daily_carry"))
+        assert ok(s.dispatch("docs.undo", run_id=again["undo"]))["removed"] == 1
+        assert show(s, monday)["text"] == text

@@ -108,7 +108,7 @@ has, and `--sort=-COLUMN` the last first; what has no value there goes last both
 stage goes by its place in the list above. `--wide` adds the kind, the level, the classification,
 how many links it has and whether one of its own is broken. `counts` says how many artifacts each
 value of each filter would leave, given the other filters: what the console's Artifacts screen
-shows beside its list.
+shows beside its list. `--no-trash` leaves out what is in the trash, as `graph` does.
 
 **`@last`** in a field that takes an artifact names the last artifact the tenant's runs touched
 (its id); in a scope field, the last scope, project or lake (its name); in a project field
@@ -258,18 +258,42 @@ personal's text never a tenant's.
 
 ## The graph
 
-`graph` gives the **nodes** (id, type, kind, name, level, stage, status) and **links** (id,
-source, type, target, written_by) that a picture of the work draws: the console's graph
-reads it. With no artifact, it is every artifact of the level the filters keep (the same
-filters as search, every status), and the links between them. With an artifact, it is that
-artifact (first) and its neighbours in both directions, `--depth` steps out (1 to 5), with
-the links walked and those between the neighbours; the filters narrow the neighbours shown,
-never the one asked for.
+`graph` gives the **nodes** (id, type, kind, name, level, stage, status, tags) and **links**
+(id, source, type, target, written_by) that a picture of the work draws: the console's graph
+reads it. With no artifact, it is every artifact of the level the filters keep, the newest change
+first, and the links between them, the newest first. With an artifact, it is that artifact (first) and its
+neighbours in both directions, `--depth` steps out (1 to 5), with the links walked and those
+between the neighbours; the filters narrow the neighbours shown, never the one asked for.
+
+The filters are search's (every status), and those of a picture:
+
+- `--kinds design,runbook,scope`: several at once, each a document's kind, or the type of an
+  artifact that has no kind.
+- `--link-types explains,part_of`: only links of these types, and with an artifact only the
+  neighbours they lead to.
+  The Tab key completes both.
+- `--linked`: only artifacts that a link shown joins to another one. A cut keeps them so: it goes
+  through them in their order (below), and takes one that is linked to one it has, or else that one
+  and the first of those it is linked to, while there is room for both.
+
+`--counted` adds **counts** (filter, value, count): how many artifacts each level, kind,
+type (of those with no kind) and tag has and how many links each type of link, each with every
+other filter but `--linked` as it is given, and how many artifacts (`total`), `links` between them
+and links to `runs` all the filters keep, before a limit cuts. The artifact asked for is always
+among them, as it is in the graph, whatever the filters are. With an artifact, each type of link
+near it is counted, also when another is picked: how many links of that type there would be with
+it picked beside those that are. That is 0 for one that leads nowhere from the artifact, such as a
+`solves` between two of its neighbours.
+
+A page or a script that asks again and again passes `--unless-state`: empty the first time, and then
+the `state` that the last answer had. While the answer would be the same, `unchanged` is true and it
+has no node and no link: that takes less than 0.05 s, also where the whole graph takes a second.
 
 ```sh
 toft --tenant acme artifacts graph                          # the whole level
 toft --tenant acme artifacts graph --type scope --tags finance
 toft --tenant acme artifacts graph work/q3 --depth 2 --json
+toft --tenant acme artifacts graph --kinds design,runbook --linked --counted
 ```
 
 ```python
@@ -280,13 +304,19 @@ links = g.links.to_arrow()  # g.to_arrow() is RESULT_HAS_TABLES: take one of the
 ```
 
 A run is never a node: a link to one keeps `run:RUN_ID` as its target. A link whose target
-artifact is gone is left out (`toft artifacts doctor` lists it). From a tenant, personal's
+artifact is gone is left out (`toft artifacts doctor` lists it), and so is what is in the trash,
+with its links; asked for itself, it is shown with its neighbours. From a tenant, personal's
 artifacts and links are in the graph too, read-only, their ids and names after `personal:`
 (`personal:<id>`, and a personal link's id too); a personal link to a run keeps
 `personal:run:RUN_ID`, a run in personal's history, which `related` shows as `unread`
 (`toft --tenant personal runs show RUN_ID` shows it). From personal, no tenant is ever read,
 so `--level tenant` is `INVALID_PARAMS`, as in `search`.
-More nodes than `--limit` (500) keeps are cut, with the warning `GRAPH_CUT`.
+More nodes than `--limit` (500) keeps are cut, with the warning `GRAPH_CUT`: those changed last
+stay, or with an artifact those nearest to it, and of those as near the ones linked last. Of the
+links between those nodes the newest 4,000 (`--link-limit`) stay, with the warning
+`GRAPH_LINKS_CUT`: one made just now is always there. With `--linked`, one link of each artifact
+goes before the others. Links to runs take none of that room: they are cut on their own, to as
+many (`GRAPH_RUNS_CUT`).
 
 ## Stages
 
@@ -394,5 +424,6 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `PERSONAL_READ_ONLY`, `TENANT_ARCHIVED` | A change to personal from a tenant, or in an archived tenant. |
 | `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. A name, tag or description with a character that shows nothing (a zero-width space). |
 | `GRAPH_CUT` | A warning: `graph` found more artifacts than `--limit` keeps. |
+| `GRAPH_LINKS_CUT`, `GRAPH_RUNS_CUT` | A warning: more links between those artifacts, or to runs, than `--link-limit` keeps. |
 | `SEARCH_INDEX_STALE` | The search index is damaged or gone, and the artifacts are whole: a search (or a change, when the index is gone) fails, its hint `toft artifacts doctor --repair`, which makes it again. From a tenant, personal's broken index is a warning, and personal is left out of the search. |
 | `CATALOG_OUTDATED` | Personal's catalog waits for a personal session to bring it up to date (`toft --tenant personal artifacts doctor`): a warning (and a doctor finding) where a tenant's read leaves personal out, an error from a read that names a personal artifact. |

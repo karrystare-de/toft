@@ -79,10 +79,13 @@ def session(
     environment: str | None = None,
     *,
     worker: str | None = None,
+    modules: tuple[ModuleSpec, ...] | None = None,
     **options: Any,
 ) -> Session:
+    """`modules`: those of another session (`specs`), so that this one finds what that one
+    installed in its runtimes."""
     configs = {"vault": VaultConfig(secret_store=MemorySecrets()), **options.pop("configs", {})}
-    return Session(tenant, environment, configs=configs, specs=specs(worker), **options)
+    return Session(tenant, environment, configs=configs, specs=modules or specs(worker), **options)
 
 
 _KERNEL = """
@@ -90,11 +93,13 @@ import contextlib, json, sys
 sys.path.insert(0, sys.argv[1])
 from tests.unit.runtimes.kernels import halt_at, session, wrote_once
 from toft.testing import ctrl_c
-tenant, environment, operation, params, halts, worker, pressed = json.loads(sys.argv[2])
+call = json.loads(sys.argv[2])
+tenant, environment, operation, params, halts, worker, pressed, reads_personal = call
 halt_at(halts)
 s = session(tenant, environment, worker=worker)
+level = s.personal if reads_personal else s
 with ctrl_c(wrote_once) if pressed else contextlib.nullcontext():
-    result = s.dispatch(operation, **params)
+    result = level.dispatch(operation, **params)
     print(json.dumps([result.status.value, [e.code for e in result.errors]]), flush=True)
 """
 
@@ -104,6 +109,20 @@ SLOW_WORKER = """
 import pathlib, runpy, sys, time
 while not pathlib.Path("begin").exists():
     time.sleep(0.02)
+sys.argv[1:] = []
+runpy.run_module("toft.worker", run_name="__main__")
+"""
+
+# one that ran its job, and keeps its result once a file named `begin` is in its temp scope
+HELD_WORKER = """
+import pathlib, runpy, sys, time
+from toft.dispatch import jobs
+keep = jobs.write_result
+def held(temp, payload):
+    while not pathlib.Path("begin").exists():
+        time.sleep(0.02)
+    keep(temp, payload)
+jobs.write_result = held
 sys.argv[1:] = []
 runpy.run_module("toft.worker", run_name="__main__")
 """
@@ -176,9 +195,9 @@ def wrote_once() -> bool:
 class Kernel:
     """A process with a session in `tenant`, running `operation`; with `halts` no further than
     a step of its worker's start or of telling its end (`halt_at`), with `worker` that code as its
-    worker, and with `pressed` stopped by Ctrl-C after the job's first write. `watch`
-    (the `process_watch` fixture) ends it, and the workers it is asked for (`workers`), if the
-    test fails first."""
+    worker, with `pressed` stopped by Ctrl-C after the job's first write, and with
+    `reads_personal` a call through `s.personal`. `watch` (the `process_watch` fixture) ends it,
+    and the workers it is asked for (`workers`), if the test fails first."""
 
     def __init__(
         self,
@@ -190,9 +209,11 @@ class Kernel:
         halts: str | None = None,
         worker: str | None = None,
         pressed: bool = False,
+        reads_personal: bool = False,
         **params: Any,
     ) -> None:
-        call: Sequence[Any] = (tenant, environment, operation, params, halts, worker, pressed)
+        how: Sequence[Any] = (halts, worker, pressed, reads_personal)
+        call: Sequence[Any] = (tenant, environment, operation, params, *how)
         self._process = subprocess.Popen(
             [sys.executable, "-c", _KERNEL, str(REPO), json.dumps(call)],
             env=dict(os.environ),

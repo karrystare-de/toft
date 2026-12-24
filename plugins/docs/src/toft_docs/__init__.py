@@ -4,8 +4,10 @@ in the docs catalog with every version of it, written, compared, archived and de
 from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
+from toft_docs.carrying import HANDLERS as CARRYING
 from toft_docs.catalog import DocsCatalog
 from toft_docs.configs import DocsConfig
+from toft_docs.daily import HANDLERS as DAILY
 from toft_docs.doctor import Doctor
 from toft_docs.editing import Edit
 from toft_docs.handlers import HANDLERS
@@ -17,7 +19,7 @@ from toft_docs.unsaved import LIBRARY
 MODULE = ModuleSpec(
     "docs",
     DocsConfig,
-    (*HANDLERS, Search, Edit, *TRASH, Doctor),
+    (*HANDLERS, Search, Edit, *TRASH, *DAILY, *CARRYING, Doctor),
     owns_scope=True,
     scope=LIBRARY,
     artifact_types=(DOCUMENT,),

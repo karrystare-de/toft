@@ -194,8 +194,11 @@ def test_each_link_says_which_way_it_goes_and_those_of_others_are_left_out(start
         "links": [{"source": s, "target": t, "type": "derived_from"} for s, t in links],
     }
     at = f"{ORDERS}/links?artifact=T"
-    said = start({"artifacts.graph": drawn}).browser.get(at).json()["links"]
-    assert [(link["id"], link["out"]) for link in said] == [("A", False), ("B", True)]
+    cut = tuple(Issue(f"GRAPH_{of}CUT", "too many", "Narrow it.") for of in ("", "RUNS_"))
+    graph = result("artifacts.graph", drawn, warnings=cut)
+    said = start({"artifacts.graph": graph}).browser.get(at).json()
+    assert [(link["id"], link["out"]) for link in said["links"]] == [("A", False), ("B", True)]
+    assert [one["code"] for one in said["warnings"]] == ["GRAPH_CUT"]  # its runs are not here
 
 
 LOOKS = {

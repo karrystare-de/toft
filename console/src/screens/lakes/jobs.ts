@@ -71,8 +71,8 @@ export function useJob(level: () => string, table: () => string, job: Job, of: (
     if (run && await attempt(() => post(inLevel(level(), 'runs', run, 'cancel')))) tell('Cancelled it: it only read, so nothing changed.')
   }
 
-  /** Why it can't be started here. A job runs in a runtime of the level it reads, and a tenant
-   * takes none of Personal's. An archived tenant's own only reads, and goes on there, but it may
+  /** Why it can't be started here. A tenant's job uses its own things alone, so none of its jobs
+   * may take a table of Personal's. An archived tenant's own only reads, and goes on there, but it may
    * need a runtime that nothing there makes. Elsewhere it makes one. */
   const theirs = () => level() !== 'personal' && table().startsWith('personal:')
   const lacks = shallowRef<Issue | null>(null)

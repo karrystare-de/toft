@@ -132,7 +132,7 @@ def unpin(asked: Action) -> Report:
 
 ROUTES = (
     Route("GET", "artifacts", found, takes=(*FILTERS, "sort", "limit")),
-    Route("GET", "artifacts/counts", counts, takes=FILTERS, opens=False),
+    Route("GET", "artifacts/counts", counts, takes=(*FILTERS, "trash"), opens=False),
     Route("GET", "artifacts/words", words),
     Route("GET", "artifacts/{id}", artifact),
     Route("GET", "artifacts/{id}/runs", runs),

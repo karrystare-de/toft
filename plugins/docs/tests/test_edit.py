@@ -21,7 +21,19 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import toft_home
 from toft.testing import inline_session
 
-from .conftest import MODULES, TEXT, catalog_file, new, ok, refused, runs, show
+from .conftest import (
+    FRIDAY,
+    MODULES,
+    MONDAY,
+    TEXT,
+    catalog_file,
+    daily,
+    new,
+    ok,
+    refused,
+    runs,
+    show,
+)  # fmt: skip
 
 # What an editor does to the file it is given, by name. Each is a program of its own; a
 # line in `log` says it ran.
@@ -40,6 +52,7 @@ EDITORS = {
     "adds a word": "f.write_bytes(f.read_bytes() + b'typed')",
     "links": "f.write_bytes(b'see [[Orders]]')",
     "links, then fails": "f.write_bytes(b'see [[Orders]]'); wait_kept(); sys.exit(3)",
+    "links, and fails at once": "f.write_bytes(b'see [[Orders]]'); sys.exit(3)",
     "saves twice": "f.write_bytes(b'one'); wait_kept(); f.write_bytes(b'two')",
 }
 PROGRAM = """
@@ -62,6 +75,8 @@ def wait_kept():
         if f.read_bytes().decode() in kept:
             return
         time.sleep(0.05)
+    with log.open("a", encoding="utf-8") as out:
+        out.write("NO DRAFT WAS KEPT\\n")  # the `editor` fixture fails the test
     sys.exit("no draft was kept")
 
 
@@ -81,7 +96,9 @@ def editor(monkeypatch, tmp_path, terminal):
 
     monkeypatch.delenv("VISUAL", raising=False)
     monkeypatch.setattr(toft.core.editor, "EVERY_S", 0.05)
-    return set_
+    yield set_
+    log = tmp_path / "log"
+    assert not log.exists() or "NO DRAFT WAS KEPT" not in log.read_text(encoding="utf-8")
 
 
 @pytest.fixture
@@ -426,8 +443,16 @@ def test_a_document_changed_meanwhile_keeps_both_texts_and_says_so(s, editor, me
     assert texts == [TEXT, "another writer's", TEXT + "Đà Nẵng 😀\r\nno end"]
 
 
-@pytest.mark.parametrize("changed_meanwhile", [False, True])
-@pytest.mark.parametrize("what", ["links", "links, then fails"])
+@pytest.mark.parametrize(
+    ("what", "changed_meanwhile"),
+    # no draft is kept when another writer saved meanwhile: nothing to wait for before it fails
+    [
+        ("links", False),
+        ("links", True),
+        ("links, then fails", False),
+        ("links, and fails at once", True),
+    ],
+)
 def test_what_was_written_in_the_editor_is_linked(s, editor, meanwhile, what, changed_meanwhile):
     orders, stock = new(s, "Orders"), new(s, "Stock")
     id_ = new(s, "A", "text")
@@ -482,3 +507,25 @@ def test_a_page_that_asks_again_gets_the_text_only_when_it_was_edited(s):
     after = show(s, id_, unless_edit=drafted["edit"])
     assert after["draft"] is False and after["latest"] == 2
     refused(s.dispatch("docs.show", doc=id_, unless_edit=1, from_version=1), "INVALID_PARAMS")
+
+
+@pytest.mark.parametrize("undone", [False, True])
+def test_lines_carried_over_while_the_editor_is_open_are_in_its_text_too(
+    s, on, editor, meanwhile, undone
+):
+    on(FRIDAY)
+    ok(s.dispatch("docs.save", doc=daily(s)["id"], text="- [ ] Ask Ana\n"))
+    on(MONDAY)
+    id_ = daily(s)["id"]
+    editor("types")
+
+    def carry() -> None:
+        done = ok(s.dispatch("docs.daily_carry"))
+        if undone:
+            ok(s.dispatch("docs.undo", run_id=done["undo"]))
+
+    meanwhile(carry)
+    done = ok(s.dispatch("docs.edit", doc=id_))
+    text = show(s, id_)["text"]
+    assert text.endswith("Đà Nẵng 😀\r\nno end") and done["version"] == show(s, id_)["latest"]
+    assert ("- [ ] Ask Ana" in text) is not undone

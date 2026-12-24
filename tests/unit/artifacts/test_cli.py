@@ -96,6 +96,12 @@ def test_tab_offers_artifact_names_types_and_at_last(made, capsys):
         )
         assert {"tenant", "personal"} <= set(complete("artifacts", command, "--level", ""))
     assert {"derived_from", "mentions"} <= set(complete("artifacts", "link", made["a"], ""))
+    # a graph's filters: what each artifact here is called, and the types there are of a link
+    with Session("acme") as s:
+        reg(s, "plan", "document", who="writer", kind="design")
+    kinds = complete("artifacts", "graph", "--kinds", "")
+    assert {"design", "report", "scope"} <= set(kinds) and "document" not in kinds
+    assert complete("artifacts", "graph", "--link-types", "der") == ["derived_from", ""]
     assert "@last" in complete("storage", "show", "")
 
 

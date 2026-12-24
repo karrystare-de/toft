@@ -10,14 +10,14 @@ import KeyButton from '../components/KeyButton.vue'
 import { labelOf } from '../levels'
 import { broken } from '../opened'
 import { failing } from '../poll'
-import { goingOn, underWay } from '../screens/storage/backups'
+import { goingOn, isRestoring, wrongIn } from '../screens/storage/backups'
 import { visible } from '../text'
 
 const route = useRoute()
 const level = computed(() => String(route.params.level ?? ''))
 const name = computed(() => visible(labelOf(level.value)))
-const restoring = computed(() => (underWay.get(level.value)?.what === 'backup.restore' ? goingOn(level.value, name.value) : null))
-const reasons = computed(() => once([...failing.values()].map(({ failure }) => failure).filter(({ code }) => !(restoring.value && code === 'LEVEL_BUSY'))))
+const restoring = computed(() => (isRestoring(level.value) ? goingOn(level.value, name.value) : null))
+const reasons = computed(() => once([...failing.values()].flatMap(({ failure }) => wrongIn(level.value, failure) ?? [])))
 /** What it kept from being answered is asked again as it ends, and is no error until then. */
 watch(restoring, (now, was) => {
   if (now || !was) return

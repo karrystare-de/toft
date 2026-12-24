@@ -2,9 +2,9 @@
 // Screen 10: one document. Its text is written in an editor and kept as it is typed (`keeper.ts`);
 // beside it are its kind, its tags, its versions and its links. Personal's is read-only in a
 // tenant, and so is one in the trash.
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { get, inLevel, post } from '../../api'
+import { get, inLevel } from '../../api'
 import { useChanges } from '../../changes'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -12,6 +12,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { followLost } from '../../focus'
+import NeighboursGraph from '../../graph/NeighboursGraph.vue'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
@@ -30,66 +31,23 @@ import EditorBox from './EditorBox.vue'
 import { useFollow } from './follow'
 import { openedAt, wasMadeNow } from './fresh'
 import KindRow from './KindRow.vue'
-import { findKeeper, type Keeper, keepText } from './keeper'
 import LinksPanel from './LinksPanel.vue'
 import MoreMenu from './MoreMenu.vue'
+import { useDocument } from './open'
 import SaveLine from './SaveLine.vue'
 import SaveVersion from './SaveVersion.vue'
-import { type Document, titleOf } from './shapes'
 import TrashNote from './TrashNote.vue'
 import UnkeptBox from './UnkeptBox.vue'
 import VersionsPanel from './VersionsPanel.vue'
-import { useDocumentWords } from './words'
 
 const props = defineProps<{ level: string; id: string }>()
 const name = computed(() => visible(labelOf(props.level)))
-const words = useDocumentWords(props.level)
 
-/** What it is now, but for its text: that is the keeper's. */
-const document = shallowRef<Document | null>(null)
-/** A text the page was left with, and that is not kept yet, is there before any answer. */
-const keeper = shallowRef<Keeper | null>(findKeeper(props.level, props.id) ?? null)
-keeper.value?.stay()
 const first = wasMadeNow(props.id)
 const heading = openedAt(props.id)
-const elsewhere = ref(false) // the text that shows was written somewhere else
-const { failure, now } = usePoll<Document>({
-  ask: (signal) => get(inLevel(props.level, 'documents', props.id), { unless_edit: keeper.value?.edit() }, signal),
-  got(answer) {
-    document.value = { ...answer, text: null }
-    if (!keeper.value || keeper.value.ended()) keeper.value = keepText({ level: props.level, document: answer, versionAfter: () => words.value.settings.version_after_s })
-    // who only reads here just gets the text
-    if (!keeper.value.seen(answer) || acts.isRewriting() || keeper.value.state.keptAt === null) return
-    elsewhere.value = true
-    tell(`“${answer.title}” was changed elsewhere: this is its text now.`, { hint: 'Its versions show what changed.' })
-  },
-  every: () => 5000,
-  own: 'failure',
-})
-onBeforeUnmount(() => keeper.value?.leave())
-watch(() => keeper.value?.state.keptAt, () => { elsewhere.value = false })
-watch(() => keeper.value?.state.renames, (now, was) => {
-  if (!now || was === undefined || acts.isRewriting() || keeper.value?.state.keptAt === null) return
-  tell('Something this document links to has another title now: its links say that one.', { hint: 'Its versions show what changed.' })
-}, { flush: 'sync' })
-
-const title = computed(() => (document.value ? titleOf(document.value) : ''))
+const { words, document, keeper, elsewhere, failure, now, title, gone, personal, trashed, fixed, letGo } =
+  useDocument({ level: props.level, id: props.id, isMine: () => acts.isRewriting() })
 useTitle(() => document.value && title.value)
-/** It is not in the level (any more). What was typed here is still shown, when there is any. */
-const gone = computed(() => (failure.value?.code === 'DOCUMENT_NOT_FOUND' ? failure.value : null))
-const personal = computed(() => props.level !== 'personal' && document.value?.level === 'personal')
-const trashed = computed(() => document.value?.status === 'trashed')
-/** Why nothing of it can be changed here. */
-const fixed = computed(() => {
-  if (personal.value) return `Personal’s is read-only in ${name.value}: open it in Personal`
-  if (trashed.value) return 'It is in the trash: restore it first'
-  return notActive(props.level) ?? (document.value?.read_only ? `${name.value} takes no changes now` : null)
-})
-
-// first among the recent ones; a level that can't be changed keeps none, which is no failure
-watch(() => document.value?.id, (id) => {
-  if (id) post(inLevel(props.level, 'artifacts', id, 'visit')).catch(() => undefined)
-}, { immediate: true })
 
 const acts = useActs({ level: () => props.level, document, keeper, now })
 const { making } = acts
@@ -126,23 +84,18 @@ async function copyLink(): Promise<void> {
   if (await attempt(() => navigator.clipboard.writeText(address))) tell('Copied the link to it.')
 }
 
-/** Let what was typed go: the page starts again from what the document holds. */
-async function letGo(): Promise<void> {
-  keeper.value?.drop()
-  keeper.value = null
-  await now()
-}
 const follow = useFollow({
   level: () => props.level, id: () => props.id,
   goTo: (heading) => { if (heading) editorBox.value?.goTo(heading); else tell('It is a link to this document itself.') },
 })
-type Panel = 'backlinks' | 'versions' | 'links'
+type Panel = 'backlinks' | 'versions' | 'links' | 'graph'
 const panel = shallowRef<Panel>('backlinks')
 useKept('panel', panel)
 const panels = computed<{ name: Panel; label: string; keys: string; count?: number }[]>(() => [
   { name: 'backlinks', label: 'Backlinks', keys: 'Alt+Q', count: artifact.value ? backlinksOf(artifact.value.links).length : undefined },
   { name: 'versions', label: 'Versions', keys: 'Alt+I', count: document.value?.versions },
   { name: 'links', label: 'Links', keys: 'Alt+L' },
+  { name: 'graph', label: 'Graph', keys: 'Alt+O' },
 ])
 // what had the focus in one goes with it
 followLost(panel, () => page.value?.querySelector<HTMLElement>('.document-panel .segment[aria-current]'))
@@ -198,7 +151,7 @@ const size = computed(() => {
       <UnkeptBox v-else-if="keeper.state.phase === 'failing'" :keeper="keeper" :title="title" :kind="document?.kind ?? 'note'" @dropped="letGo" />
       <div v-if="!gone || keeper.state.phase !== 'kept'" class="document">
         <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :first="first" :heading="heading" @follow="follow" />
-        <aside v-if="document && !gone" class="document-panel" aria-label="Backlinks, versions and links">
+        <aside v-if="document && !gone" class="document-panel" aria-label="Backlinks, versions, links and graph">
           <div class="segments">
             <KeyButton v-for="one in panels" :key="one.name" :keys="one.keys" look="segment" :current="panel === one.name" @press="panel = one.name">{{ one.label }} <span v-if="one.count !== undefined" class="count">{{ one.count }}</span></KeyButton>
           </div>
@@ -206,6 +159,7 @@ const size = computed(() => {
           <BacklinksPanel v-if="panel === 'backlinks' && (artifact || !notLinked)" :level="level" :links="artifact?.links ?? null" />
           <VersionsPanel v-else-if="panel === 'versions'" :id="document.id" :level="level" :latest="Math.max(document.latest, keeper.state.latest)" :fixed="fixed" :bring-back="acts.restoreVersion" />
           <LinksPanel v-else-if="panel === 'links'" :level="level" :page="artifact" :fixed="fixed" :change="changeArtifact" />
+          <NeighboursGraph v-else-if="panel === 'graph'" :id="document.id" :level="level" :name="title" :links="artifact?.links ?? null" />
         </aside>
       </div>
     </template>

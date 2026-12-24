@@ -608,4 +608,6 @@ it('opens the document that was changed last from the navigation, and documents 
   expect(window.location.pathname).toBe(`/l/acme/documents/${ID}`)
   await page.click(page.button('Links'))
   expect(page.the('section.card', 'From this')).toBeTruthy()
+  await page.press('Alt+P') // Alt+L is the level's, up there
+  expect(page.the('section[aria-label=Links]', '').textContent).toContain('Pick what it links to')
 })

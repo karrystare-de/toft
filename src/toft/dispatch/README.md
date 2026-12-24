@@ -404,6 +404,13 @@ child as another module: `request.caller` is `module`. It is for the module that
 the executor, which acts for a plugin when it applies the writes a job asked for. Any other
 module gets `NOT_EXECUTOR`, whose hint names the executor's module.
 
+`with context.at_home() as home:` gives the executor's module its own context in the session's own
+tenant. It is `context` itself, but for a call that reads personal from a tenant's session
+(`s.personal`): there it acts through the session's own Dispatcher, which the session gives the
+reading one (`Dispatcher(home=...)`). The runtime such a call runs in is made, locked and marked as
+used in the tenant, never in personal. What is dispatched on `home` is a child of the call in
+progress: in its run, its log and its secrets. Any other module is `NOT_EXECUTOR`.
+
 `context.dispatch_as_called(operation, check=True, **params)` makes a call for whoever made the
 call in progress: with no caller when the owner did, with that module's name when a module's
 operation or a job did. The Dispatcher takes the caller from its own record of that call, so a
@@ -684,7 +691,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `PROFILE_PLATFORM_UNOWNED` | No registered plugin's `connector_configs` holds the profile's platform. Raised before the secret is fetched. |
 | `PLATFORM_REMOVED` | The profile is on `local`, a platform toft's predecessor had, and no plugin provides it: local files come in with `toft storage copy-in`. |
 | `PLAN_CYCLE` | A `child` loops back to an operation being planned. The hint shows the loop. The same child planned by two siblings is fine. |
-| `PERSONAL_NOT_COPIED` | A tenant's plan asked for a path in one of personal's scopes (`personal:NAME`). A job uses only its tenant's own files: the hint has the Python that takes a copy. The vault, dataset, queries, lookups and pipelines say the same of a name of personal's, by its form alone. |
+| `PERSONAL_NOT_COPIED` | A tenant's plan asked for a path in one of personal's scopes (`personal:NAME`). A job uses only its tenant's own files: the hint has the Python that takes a copy. The vault, dataset, queries, lookups and pipelines say the same of a name of personal's, by its form alone. So is any question of a job planned through `s.personal` in a tenant's session (a path, a profile), as its ticket would carry the answer; what main runs itself (`planned_in_main`) may ask. |
 | `PLAN_WRITE_IN_DRY_RUN` | `ask` was given `write=True` in a dry run or explain. |
 | `INVALID_ALLOCATE` | `allocate` names a param the deferred operation does not have (with a close name and its params), or one the call also gives. |
 | `PATH_UNDER_NOT_SUPPORTED` | `path_under` was given for an operation other than `storage.write_file`. |

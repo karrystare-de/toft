@@ -7,14 +7,18 @@ import { useKey } from '../src/keys'
 import { changed } from '../src/notices'
 import { GLOBAL, GROUPS } from '../src/screens'
 import { artifactOf, formOf, LOOK, madeOf, REAL, taskOf, TASKS } from './answers'
+import './drawing'
 import { addressesSeen, type Answers, close, later, open, refused, row, settled } from './page'
 
 afterEach(close)
 const RUNS = '/api/levels/acme/runs'
 const DOCS = '/api/levels/acme/documents'
+const LOG = REAL.daily.offered
+const aLog = { [`${DOCS}/${LOG.id}`]: REAL.daily.log, '/api/levels/acme/daily/due': REAL.due }
 const linked = artifactOf('linked')
 const personal = { ...linked, artifact: { ...linked.artifact, id: 'personal:A' } } // with every button
 const STORAGE = '/api/levels/acme/storage'
+const GRAPH = REAL.graph.level
 const [scope] = REAL.storage.scopes.scopes
 const many = { ...REAL.storage.scopes, scopes: Array.from({ length: 120 }, (_, at) => ({ ...scope, id: `S${at}`, name: `s${at}` })) }
 const lots = { ...TASKS, tasks: Array.from({ length: 30 }, (_, at) => ({ ...TASKS.tasks[at % TASKS.tasks.length], id: `T${at}`, due: '2026-12-01', status: 'open' })), counts: { acme: { ...TASKS.counts.acme, done: 40 } } }
@@ -54,6 +58,8 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
       [`${DOCS}/words`]: REAL.documents.words,
     },
   },
+  daily: { at: 'daily', answers: { '/api/levels/acme/daily/today': LOG, ...aLog } },
+  'daily/:day': { at: 'daily/2026-12-11', answers: { '/api/levels/acme/daily/2026-12-11': { ...REAL.daily.earlier, status: 'trashed' } } },
   'presets/:name': {
     at: 'presets/say-why',
     answers: { '/api/levels/acme/presets/say-why': REAL.preset, '/api/levels/acme/presets/say-why/run': { ...madeOf('asks'), dry_run: true } },
@@ -84,6 +90,10 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
   'artifacts/:id': {
     at: `artifacts/personal%3AA`,
     answers: { '/api/levels/acme/artifacts/personal%3AA': personal },
+  },
+  graph: {
+    at: `graph?near=${GRAPH.nodes[0]?.id}&linked=true&picked=${GRAPH.nodes[1]?.id}`,
+    answers: { '/api/levels/acme/graph': GRAPH },
   },
   lakes: { at: 'lakes?show=kept', answers: LAKES },
   'lakes/:name': { at: 'lakes/sales.returns', answers: LAKES },
@@ -151,7 +161,7 @@ it('what is typed in a field of any screen is in no address', async () => {
     close()
   }
   // with these among them, so that this has looked
-  expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'tasks']))
+  expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'graph', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'tasks']))
 }, 30_000)
 const keysOf = (page: Awaited<ReturnType<typeof open>>) =>
   page.all('.keys:not(.focused)').map((hint) => [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'))

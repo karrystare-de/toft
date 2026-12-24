@@ -16,6 +16,7 @@ import os
 import re
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -77,6 +78,7 @@ CHECKOUT = Path(__file__).parents[3].as_posix()
 OF_A_KIT = re.compile(rf'(?:\\")?{re.escape(CHECKOUT)}(/[\w/.-]+)(?:\\")?')
 BACKUP = re.compile(r"personal-\d{4}-\d\d-\d\dT\d{4}")  # its name has when it was made
 VERSION_ID = re.compile(r'"version_id": "([0-9a-f]{16})"')  # of a lake table's version
+STATE = re.compile(r'(?<="state": ")[0-9a-f]{64}')  # of a graph; a word anywhere else
 FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
 OF_BACKUPS = ("backup.create", "backup.restore", "backup.prune")
 
@@ -97,6 +99,7 @@ def settled(value: Any) -> Any:
     text = BACKUP.sub("personal-2026-12-22T1400", text)
     for at, found in enumerate(dict.fromkeys(VERSION_ID.findall(text)), 1):
         text = text.replace(found, f"{at:016x}")  # in what a check was of too
+    text = STATE.sub("0" * 64, text)
     ids = {found: f"01K{at:023d}" for at, found in enumerate(sorted(set(ID.findall(text))), 1)}
     return json.loads(ID.sub(lambda m: ids[m[0]], text))
 
@@ -142,6 +145,7 @@ def artifacts_of(browser: Browser, s: Session) -> dict[str, Any]:
         "changed": browser.post(f"/api/{at}/artifacts/{sales}/tag", {"tags": ["eu"]}).json(),
         "search": get("search?text=sales&part=true"),
         "matches": get("search/matches?text=sales&part=true"),
+        "graph": {"level": get("graph?limit=500"), "near": get(f"graph?id={sales}&limit=60")},
         "views": get("views?counted=true"),
         "operations": [one for one in get("commands")["operations"] if one["name"] in FORMS],
         "forms": {operation: get(f"commands/{operation}") for operation in (*FORMS, *OF_BACKUPS)},
@@ -638,8 +642,56 @@ def tasks_of(browser: Browser) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """What is said of the daily logs: on Friday 11 December 2026 the first one is made, on Monday
+    the next, and lines of the first are carried over into it."""
+    at = "/api/levels/acme"
+
+    def get(path: str) -> Any:
+        return browser.get(f"{at}/{path}").json()
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"{at}/{path}", body).json()
+
+    with monkeypatch.context() as patch:
+
+        def on(day: int) -> None:
+            moment = datetime(2026, 12, day, 12).astimezone(UTC)
+            patch.setattr("toft_docs.clock.now", lambda: moment)
+
+        on(11)
+        none = get("daily/today")
+        friday = post("daily/start")
+        plan = "- [ ] Draft the <b>grants</b>\n  - [ ] for ORDERS\n- [x] Measure\n- [ ] Ask Ana\n"
+        post(f"documents/{friday['id']}/save", text=f"## Plan\n\n{plan}")
+        on(14)
+        before = get("daily/today")
+        started = post("daily/start")
+        offered = get("daily/today")
+        offer = offered["offer"]
+        lines = [line["line"] for line in offer["lines"][:2]]
+        carried = post("daily/carry", lines=lines, of=offer["of"])
+        answered = get("daily/today")
+        writing = {"base": started["edit"], "writer": "w", "number": 1}
+        merged = post(f"documents/{started['id']}/draft", text="## Plan\n\nMine\n", **writing)
+        return {
+            "none": none,
+            "before": before,
+            "started": started,
+            "offered": offered,
+            "carried": carried,
+            "answered": answered,
+            "merged": merged,
+            "earlier": get("daily/2026-12-11"),
+            "left": post("daily/carry", leave=True),
+            "undone": post(f"changes/{carried['undo']}/undo"),
+            "refused": post("daily/carry", lines=lines, of="x"),
+            "log": get(f"documents/{started['id']}"),
+        }
+
+
 @pytest.fixture
-def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
+def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
     """What the console answers of a level with a run of each kind."""
     make_tenants("acme", "old")
     with TenantCommands() as commands:
@@ -697,6 +749,8 @@ def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
                 "queries": queries_of(tmp_path),
                 "lakes": lakes_of(),
                 "tasks": tasks_of(browser),
+                "daily": daily_of(browser, monkeypatch),
+                "due": get("levels/acme/daily/due"),
                 **tenants_of(browser),
                 "promote": promotes(browser),
             }

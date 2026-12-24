@@ -221,6 +221,18 @@ toft.personal.sessions.list()  # reads personal's sessions catalog
   promote what you wrote (code, a query, a document) from the tenant.
 - A read of personal is a call of the tenant session: it fixes the tenant, moves the
   session's expiry and goes into the tenant's run history, never personal's.
+- An `S0` operation that runs in a runtime runs in one of the tenant's own (see the runtimes
+  README, "A read of personal"). It is a job of the tenant's like any other: if its kernel is
+  killed, the tenant's next session finishes it. It takes nothing of personal's with it: one that
+  needs a file, a lake table or a profile there is `PERSONAL_NOT_COPIED`, as a tenant's jobs use
+  only the tenant's own things. Read it into main and keep a copy here, or make the call in a
+  personal session:
+
+  ```python
+  rows = toft.personal.dataset.fetch_all(table="shared.countries")  # main reads it: fine
+  toft.dataset.write("work.countries", value=rows)
+  toft.dataset.stats(table="work.countries")  # a job, on the tenant's own copy
+  ```
 - A personal session, `toft.init(tenant="personal")`, reaches no tenant: every call runs in
   personal, its `s.personal` is the session itself, and the tenant commands are refused, but for
   personal's own settings.
@@ -228,7 +240,8 @@ toft.personal.sessions.list()  # reads personal's sessions catalog
 ## Calls that are running
 
 A call keeps the handlers it started with. When the session changes environment or closes
-while a call runs (from another thread), the old handlers shut down once that call ends. A
+while a call runs (from another thread), the old handlers shut down once that call ends; those
+of the tenant too when the call reads personal, as it runs in the tenant's runtime. A
 call after `close()` is `SESSION_CLOSED`.
 
 An open cursor (`s.<module>.fetch_many(...)`, see `src/toft/api/README.md`) steps through
@@ -362,6 +375,7 @@ tenant with no sessions yet leaves its `catalogs/` folder as it was.
 | `TENANT_REQUIRED`, `TENANT_NOT_FOUND`, `INVALID_NAME` | As in the tenants README. | The tenants, the close name, the rule. |
 | `INVALID_CONFIG` | A config of the wrong class, or for a module that is not registered. | The right class, or the close module name. |
 | `PERSONAL_READ_ONLY` | An S1 or S2 operation on personal from a tenant session. | A personal session, or promote. |
+| `PERSONAL_NOT_COPIED` | A job of a tenant's would take something of personal's: a path, a profile. | A copy in the tenant, or a personal session. |
 | `CATALOG_READ_ONLY`, `CATALOG_MISSING`, `CATALOG_OUTDATED` | A read of personal tried to write, found no catalog, or found an older one. | A personal session. |
 | `SESSION_CLOSED` | A call or `use()` on a closed session. | `toft.init()` |
 | `SESSION_NOT_OPEN` | The session's record was closed or is gone; or the token named was closed or finished. | `toft.init()`; `toft sessions list` |

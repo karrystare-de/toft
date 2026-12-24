@@ -1,4 +1,4 @@
-// What links to a document, of the links of its artifact.
+// What links to a document, and what it links to, of the links of its artifact.
 import type { Link } from '../artifacts/shapes'
 
 export interface Backlink extends Link {
@@ -6,10 +6,13 @@ export interface Backlink extends Link {
   types: string[]
 }
 /** Each artifact that links here once, by its name; what was put away comes after the rest. */
-export function backlinksOf(links: readonly Link[]): Backlink[] {
+export const backlinksOf = (links: readonly Link[]): Backlink[] => endsOf(links, '<-')
+/** The same of those it links to. */
+export const linkedFrom = (links: readonly Link[]): Backlink[] => endsOf(links, '->')
+function endsOf(links: readonly Link[], direction: Link['direction']): Backlink[] {
   const by = new Map<string, Backlink>()
   for (const link of links) {
-    if (link.direction !== '<-') continue
+    if (link.direction !== direction) continue
     const one = by.get(link.id) ?? { ...link, types: [] }
     if (link.type !== 'mentions' && !one.types.includes(link.type)) one.types.push(link.type)
     by.set(link.id, one)

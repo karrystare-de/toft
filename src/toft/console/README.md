@@ -168,8 +168,26 @@ as open until they expire, or until **Finish now**.
   trash** shows until when each can be restored. The console deletes for good what is over its 30
   days (`toft docs gc`) each time it starts, in personal and every tenant that is not archived. A
   level where that fails stops nothing: the terminal says so, and so does its trash.
+- **Knowledge graph** (screen 13) draws every artifact of the level and the links between them:
+  documents as circles, the others as squares, and in a tenant personal's too, with a double edge and
+  the word `personal`. Tick kinds, tags and types of link to narrow it, or hide what has no link; the
+  number beside each is what picking it would leave. Press an artifact to light it up with its links,
+  and twice to open its page. **Only its neighbours** (`Alt`+`N`) draws what is linked to it, 1 to 5
+  steps away. **Light up by name** (`Alt`+`Q`) finds one in the picture. The wheel zooms.
+  Under the mouse one says its whole name, its kind and its level.
+  Without a mouse, `Alt`+`G` goes to the graph: the arrows follow the links, and one with no link
+  that way stays and says so; `Shift` and an arrow goes to the nearest one, linked or not. `PgUp` and
+  `PgDn` go through all of it by name, `Enter` opens the page, `Esc` lets go, and a screen reader hears
+  each one's kind, state and number of links. An artifact is always in the same place, also after a filter,
+  until you reload the page (or have seen 1,500 others there since), and none lies on another. It draws the 500 artifacts that changed last and the newest
+  4,000 links between them, and says what it left out and how to see it. While a backup is restored, it waits as every page of the level
+  does, and then draws the level as restored. A name that has no room is left out until you zoom in.
+  What is in the trash is in no graph, nor is a run: a link to one shows when you pick its artifact.
+- **The graph on an artifact's page** has what is linked to it, up to 60, and leads to the same on
+  screen 13. It is asked for once the page is there; on a document's page, when you open its panel
+  (**Graph**, `Alt`+`O`).
 - **A document's page** (screen 10) is its text in an editor, with its kind, that kind's own fields,
-  its tags, backlinks, versions and links beside it. The Markdown is kept exactly as it is typed or
+  its tags, backlinks, versions, links and graph beside it. The Markdown is kept exactly as it is typed or
   loaded: line ends, tabs, blanks at the end of a line, control characters. What you paste gets the
   line ends the document has. A paragraph of over 100,000 letters is not coloured, so that typing
   stays quick. `Tab` leaves the text, and `Alt`+`E` goes back to it. Tick two versions to compare
@@ -183,6 +201,17 @@ as open until they expire, or until **Finish now**.
   last; in a tenant, what links to one of personal's is the tenant's own and personal's, and in
   personal only personal's. When something a text links to is renamed while its page is open, the
   page shows the new title in it, and says why; what you type meanwhile stays.
+- **Daily log** (screen 11) opens at today's, with the days before it: `Alt`+`P` and `Alt`+`F` step
+  to the days that have a log, `Alt`+`O` comes back to today. Looking makes nothing: **Start today's
+  log** (`Alt`+`M`) makes it from its template, and its **Undo** moves it to the trash. The unticked
+  lines of your last log stand above it, each to be ticked or not; of two that say the same it gives
+  the numbers. `Alt`+`C` carries those that are ticked over into today's plan, with an **Undo**,
+  which says which lines stay and why (later than its notice: `toft docs undo RUN_ID`, for an hour);
+  `Alt`+`L` leaves them all, and **Look again** shows them once more. The text is written and kept
+  as on its document's page, which a link opens. Beside today's are the tasks that are late or due
+  and what runs now; beside every log, what it links to. When a new day begins while the page is
+  open, it stays at its day and says so. Global has no log: it says which levels have started
+  today's.
 - **What you type is kept as you go,** and the line beside the title says so: as a draft within 2
   seconds (up to 15 for a text of several MB), and as a version after 60 seconds without a letter,
   when you leave the page or close the browser, and with **Save version** (`Ctrl`+`S`), which can
@@ -539,7 +568,8 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
 | `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
-| `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`) |
+| `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`, `docs.undo`) |
+| `GET …/graph` | `artifacts.graph` with its counts: at most 500 artifacts and the newest 4,000 links between them (`more_links` says that they have more); with `id`, its neighbours to a `depth` |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` |
 | `GET …/runs/RUN_ID/rerun`, `POST` the same | `runs.kept` for the form; `runs.rerun`, once it is valid and, where it asks, confirmed |
 | `GET …/runs/RUN_ID` (its `asks_for`), `…/command` | `runs.kept`: the call as a command |
@@ -563,6 +593,9 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |
 | `POST …/documents/ID/aside` | `docs.save` with `aside`: a text that another one came before, as a version before the document's own |
 | `POST …/documents/ID/follow` | `artifacts.mentioned`, with recording off: what a `[[link]]` names, by its `target`, as it is written |
+| `GET …/daily`, `…/daily/DAY` | `docs.daily_days`: the log of a day (today's), the days around it, and the lines that can be carried over |
+| `GET …/daily/due` | `work.list` of what is late or due today |
+| `POST …/daily/start`, `…/daily/carry` | `docs.daily`; `docs.daily_carry`, with `lines` and the `of` they were numbered in, or `leave` |
 | `POST …/documents/ID/left` | `docs.draft`, `docs.save`: what a closing page had, whole (`text`) or only what changed (`pieces`) |
 | `GET …/storage/scopes` | `storage.list`, `storage.trash_list`, and the sizes known so far |
 | `GET …/storage/scopes/SCOPE`, `…/files` | `storage.show`; `storage.browse`. Personal's scope is `personal:NAME` |

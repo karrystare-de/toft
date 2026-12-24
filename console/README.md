@@ -27,7 +27,9 @@ CI builds the page again and fails when it is not what is committed.
 | `src/tabs.ts` | The pages that are open, by level: in the page's memory only. The page beside has a router of its own (`shell/SidePane.vue`), so a page asks `useRoute` and `useRouter`, never `window.location`. |
 | `src/levels.ts` | The levels there are. `pageIn(level, 'runs', id)`: every page's address (ESLint refuses one built by hand). |
 | `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `load.ts` does that. `exact.ts`: a text in, and the same one out. `links.ts`: where a `[[link]]` is, and following one; what it names is the server's to say. `sections.ts`: where a section starts. `language`: Markdown (`look.ts`) or SQL (`sql.ts`). |
+| `src/graph/` | A graph of artifacts, on screen 13 and on an artifact's page: `GraphPicture.vue` is the one part that shows one, `NeighboursGraph.vue` an artifact's own. `draw.ts` alone knows Cytoscape.js, which is loaded with the first graph (`load.ts`), and writes the names. `layout.ts` says where each goes, the same each time, in turns that leave the page free; `places.ts` keeps it while the page is open. `look.ts` has the colours, and the words that say the same. |
 | `src/screens/documents/keeper.ts` | `keepText`: what keeps a document's text as it is typed, also once its page was left. The one place that sends one. |
+| `src/screens/documents/open.ts` | `useDocument`: a document that a page has open, with its keeper, and what the page says when it was changed elsewhere. The document's page and the daily log use it. |
 | `src/screens/documents/fresh.ts` | What a document's page opens with: the cursor in a new one's text, or at a section. In the page's memory, for once: a heading is never in an address. |
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. `SqlEditor`: SQL to read and to edit. `DataGrid`: rows of data by the thousand, with the arrows, of which only what is in sight is drawn (`src/grid.ts`). `DiffTable`: what changed between two texts, by line. `KeysWhile`: the keys of a part of a page, only while it shows. |
 | `src/diff.ts` | `diffLines`: the server's diff as lines to show; `changeSaid`: `3 lines added, 1 removed`. |
@@ -52,7 +54,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/copy.ts` | `copyText`: put a text on the clipboard, or say why the browser did not. |
 | `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo, and with what the reader may want next (`act`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. |
 | `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
-| `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers, and `tests/mentions.json` which `[[links]]` it sees in random texts, which the editor must see too. |
+| `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers, and `tests/mentions.json` which `[[links]]` it sees in random texts, which the editor must see too. `tests/outline.json` has the list points and the headings that the server finds in random texts, which the editor must find too. |
 
 ## Add a screen
 
@@ -173,9 +175,15 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   sheets made by script, which the Content-Security-Policy allows, so it stays as strict as it is.
   `src/style.css` doesn't reach in: `src/editor/look.ts` does, with the page's colours by name. A
   key the editor takes is not the page's too (`defaultPrevented`), and `Tab` always leaves it.
+- **What a picture shows, a list says**: a graph is a `listbox` whose options are its artifacts, and
+  the arrows, Enter and Esc go through it. Cytoscape.js would write a `<style>` in the page, which the
+  Content-Security-Policy refuses: `draw.ts` keeps it out, and `src/style.css` says the one thing that
+  is in it (`.graph-drawn`). Look at that again with another version of it, which `package.json` pins.
+  A test has no canvas: `tests/drawing.ts` is a drawing made up, that keeps what it was told to show.
 - **A text that is being typed is never replaced, nor dropped, without a word**: ask the keeper
-  (`flush`) before a change that is about the text, and have it show another one (`seen`). The one
-  change that is made in it is the new title of what it links to (`State.renames`).
+  (`flush`) before a change that is about the text, and have it show another one (`seen`). Only
+  toft's own changes are made in it: the new title of what it links to (`State.renames`), and the
+  lines that are carried over into a daily log (`State.carries`).
 - **The operations are one list** (`screens/tools/tools.ts`), by module (`groups.ts`): a new module needs
   its few words there, with the path of the screen that shows what it works on. A test says when one
   has none.

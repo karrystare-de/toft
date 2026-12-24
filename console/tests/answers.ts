@@ -3,7 +3,9 @@
 // types.
 import type { Changed } from '../src/changes'
 import type { Counts } from '../src/counts'
+import type { GraphAnswer } from '../src/graph/shapes'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
+import type { Carried, Day, Started as LogStarted } from '../src/screens/daily/shapes'
 import type { Aside, Diff, Document, Drafted, Found as Documents, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Call, Listed, Past } from '../src/screens/promote/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
@@ -12,7 +14,7 @@ import type { Operation } from '../src/screens/search/operations'
 import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told as RowsTold } from '../src/screens/queries/shapes'
 import type { Answer as JobAnswer, Fact, Lakes, Last, Link, Table, Versions as TableVersions } from '../src/screens/lakes/shapes'
 import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
-import type { Counts as TaskCounts, Found as Tasks, StatusSet, Updated, Whole } from '../src/screens/tasks/tasks'
+import type { Counts as TaskCounts, Found as Tasks, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Tool } from '../src/screens/tools/tools'
 import type { Issue } from '../src/api'
@@ -38,6 +40,7 @@ interface Real {
   changed: Changed & Warned
   search: Hits & Warned
   matches: { artifacts: number; more: boolean } & Warned
+  graph: { level: GraphAnswer & Warned; near: GraphAnswer & Warned }
   views: Saved & Warned
   operations: Operation[]
   forms: Record<keyof typeof answers.forms, Told<Omit<Form, 'fields'>> & { fields: object[] }>
@@ -92,6 +95,21 @@ interface Real {
     renamed: Renamed & Warned
     reworded: Drafted & Warned
   }
+  daily: {
+    none: Day & Warned
+    before: Day & Warned
+    started: LogStarted & Warned
+    offered: Day & Warned
+    carried: Carried & Warned
+    answered: Day & Warned
+    merged: Drafted & Warned
+    earlier: Day & Warned
+    left: Carried & Warned
+    undone: { removed: number; stay: number } & Warned
+    refused: { error: Issue }
+    log: Document & Warned
+  }
+  due: Told<{ tasks: Task[]; total: number }> & Warned
   tools: {
     list: { operations: Told<Tool>[] } & Warned
     saved: Saved_ & Warned

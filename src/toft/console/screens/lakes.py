@@ -288,6 +288,8 @@ def links(asked: Asked) -> Report:
     read, level, _ = reached(asked, asked.path["table"])
     own = str(asked.given.get("artifact", ""))
     drawn = read("artifacts.graph", id=own)
+    # a table that was written thousands of times has more runs than a graph keeps
+    asked.warnings[:] = [one for one in asked.warnings if one.code != "GRAPH_RUNS_CUT"]
     named = {node["id"]: node for node in drawn["nodes"]}
     found = []
     for link in drawn["links"]:
@@ -337,8 +339,8 @@ _RULES = ("rules", "rules_scope", "rules_file")
 def job(asked: Action) -> Report:
     """Start the job that reads the whole table: its `summary`, or the `check` of its contract.
     A second page that shows the same (`of`: the version, and the contract) gets the job that
-    runs. From a tenant, none of personal's table: a job needs a runtime of the level it reads,
-    and there a tenant takes none."""
+    runs. From a tenant, none of personal's table: a tenant's job uses its own things alone, so
+    each would be PERSONAL_NOT_COPIED, whose hint is no help on a page that can open Personal."""
     _, level, name = reached(asked, asked.path["table"])
     operation = _job(asked.path["job"])
     if level != asked.level:

@@ -16,6 +16,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 |---|---|---|---|
 | `docs.add` | main | S1 | Make a document of a text file from outside toft: a copy of it, or the file moved in. |
 | `docs.archive` | main | S1 | Hide a document from lists, without deleting it; docs unarchive shows it again. |
+| `docs.daily` | main | S1 | Open today's daily log, made from its template the first time you ask for it. |
+| `docs.daily_carry` | main | S1 | Carry unticked checklist lines of your last daily log over into today's plan. |
+| `docs.daily_days` | main | S0 | List the last days, each with its daily log, and say what there is of one of them. |
+| `docs.daily_show` | main | S0 | Show the daily log of a day, or the one before or after it; docs daily makes today's. |
 | `docs.delete` | main | S1 | Move a document to the trash; docs restore brings it back within 30 days. |
 | `docs.diff` | main | S0 | Compare two versions of a document, or its last version with the one before it. |
 | `docs.doctor` | main | S0 | List what is out of step in the level's documents, each with its fix; --repair fixes it. |
@@ -34,6 +38,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.settings` | main | S0 | What a page that edits a document goes by: when to ask for a version, how much it holds. |
 | `docs.show` | main | S0 | Show a document: its text (the draft, when it has one), its kind, fields and tags. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
+| `docs.undo` | main | S1 | Take lines that were carried over into a daily log out of it again, within the hour. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
 
 ## Features
@@ -167,7 +172,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   - A text in the trash is not changed, nor a tenant's that names a personal document: the old title
     still leads there.
   - Someone who writes in one of them goes on: the text they send next gets the same names changed,
-    and the answer has it as it is kept (`text`). `show` with `unless_edit` says so too (`renamed`).
+    and the answer has it as it is kept (`text`, with `renamed`). `show` with `unless_edit` says so
+    too (`renamed`).
   - When it stops halfway (Ctrl-C, a computer that goes off), no link breaks: the old title still
     leads there. The next rename of the document does the rest, or `docs doctor --repair`; and so
     does whatever gives the old title to another document (`rename`, `new`, `add`, `restore`,
@@ -175,6 +181,52 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     keeps writing in is left for later, and the call says so (`DOCUMENT_BEING_WRITTEN`).
   - Another artifact that is renamed (`artifacts`, a query, a pipeline) changes no text: its former
     name goes on naming it.
+- **The daily log** is one document of kind daily log for each day you ask for one, in each level its
+  own: a tenant's and personal's never mix. It is written, kept, searched and linked as any document.
+
+  ```sh
+  toft docs daily                    # today's: made from the template the first time, then opened
+  toft docs edit "Daily log 2026-12-14"
+  toft docs daily-carry --dry-run    # the unticked lines of your last log, with their numbers
+  toft docs daily-carry 3 7          # those two into today's plan; without numbers, all of them
+  toft docs daily-carry --leave      # none, and none is offered again today
+  toft docs undo RUN_ID              # takes them out again, within the hour
+  toft docs daily-show yesterday     # or fri (the last one), 11 Dec, 2026-12-11
+  toft docs daily-show --step previous   # the last one before today, over days with none
+  toft docs daily-days --count 30    # which days have one
+  ```
+
+  - Only `docs.daily` makes a log, and only today's; to look at a day makes nothing
+    (`DAILY_LOG_NOT_FOUND` names the nearest days that have one). A day is this computer's.
+  - **Carrying over.** When today's log is made, the lines of the last one that start with an empty
+    box (`- [ ] Ask Ana`) are offered, and nothing is carried over until you say so. The last one is
+    the nearest earlier day's that is not in the trash, with its draft. The lines go to the end of
+    `## Plan` as one new version, or to the top of a log that has no plan. Text and plain points under
+    a line go along; a box under it is a line of its own. The earlier log is not changed. To pick by
+    number from a list that somebody may have changed since, give its `of` back (`OFFER_CHANGED`).
+  - **Which line is which.** A line is itself by its words, all that is below it, and what it stands
+    under. So two "Follow up" with other notes below them are two lines, and only two that are equal in
+    all of that are one, with `times`. A line is not offered when today's log has it, ticked or
+    not, with all that is below it; you may have written more there since.
+  - **An earlier log that can't be read** stops nothing of today's: you get today's log with a
+    warning (`DAILY_LOG_UNREADABLE`) that names that log and leads to the doctor. Its lines are not
+    offered, and `--leave` ends the warning for the day.
+  - **Someone who writes in today's log meanwhile** goes on: the text they send next gets the lines
+    too, for a day, and loses them with an undo. The answer has the text as it is kept (`text`), as
+    after a rename, and `renamed` says which of the two it was.
+  - **An undo** takes out each line that is still as it was put there, where it was put. A line that
+    you typed or ticked stays, also when it says the same; `stay` counts those of the carried ones
+    that do, and `note` says why. That a rename changed the title in a line does not keep it there.
+    `CHANGED_SINCE` when none can go. For it the catalog keeps where the lines went, not their
+    words, and drops that when you carry lines over again a day later or more.
+  - **The day follows its document.** Renamed, archived or of another kind, it stays that day's log.
+    In the trash, it is not read, stepped to or carried over from; restored, it is the day's again.
+    If you ask for today's log meanwhile, you get a new one, and the old one, restored after
+    that under another title, is a document as any other. Deleted for good, its day can have one
+    again. A copy of it in another level is a document there.
+  - `docs.daily` makes no second document of the day's title: an active one of the kind (`Daily log
+    2026-12-14`, that you made or copied there) is the day's log from then on. One of another kind is
+    not (`DOCUMENT_EXISTS` names it).
 - **`docs.edit`** opens a copy in your editor, waits until it ends, and keeps what you saved as one
   version. Each save on the way is the draft within 2 seconds. An editor with a window has to wait
   for it: toft adds `--wait` to VS Code, Cursor, Sublime Text and Zed; give any other its own
@@ -218,7 +270,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 - **What is private.** A document is kept in the clear in `catalogs/docs.sqlite`, which any SQLite
   tool reads, and toft does not look for a password in its text: keep none there. Run history and
   logs keep ids, version numbers and sizes only, never a title, a text, a tag, a version's name or a
-  file's name; of a search by hand, how long its words were and which filters it had. A search's
+  file's name; of a search by hand, how long its words were and which filters it had; of lines that
+  were carried over, how many. A search's
   snippets are pieces of the texts: whoever reads the output of one reads them. `docs.sqlite` holds
   no text of a document once `gc` has deleted it, and its search index no word of one; a backup made
   before still does. With `docs.edit`, the text is also in a temp folder while the editor is open,

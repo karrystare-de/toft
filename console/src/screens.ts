@@ -5,10 +5,14 @@ import type { Component } from 'vue'
 import ArtifactPage from './screens/artifacts/ArtifactPage.vue'
 import ArtifactsAcross from './screens/artifacts/ArtifactsAcross.vue'
 import ArtifactsPage from './screens/artifacts/ArtifactsPage.vue'
+import DailyAcross from './screens/daily/DailyAcross.vue'
+import DailyPage from './screens/daily/DailyPage.vue'
 import DocumentPage from './screens/documents/DocumentPage.vue'
 import KnowledgeAcross from './screens/documents/KnowledgeAcross.vue'
 import KnowledgePage from './screens/documents/KnowledgePage.vue'
 import LastDocument from './screens/documents/LastDocument.vue'
+import GraphAcross from './screens/graph/GraphAcross.vue'
+import GraphPage from './screens/graph/GraphPage.vue'
 import LakesAcross from './screens/lakes/LakesAcross.vue'
 import LakesPage from './screens/lakes/LakesPage.vue'
 import TablePage from './screens/lakes/TablePage.vue'
@@ -196,6 +200,27 @@ const DOCUMENTS: Screen = {
   across: KnowledgeAcross,
 }
 
+const DAILY: Screen = {
+  number: 11,
+  label: 'Daily log',
+  path: 'daily',
+  about: 'A page for each day.',
+  pages: [
+    { path: 'daily', view: DailyPage, title: 'Daily log' },
+    { path: 'daily/:day', view: DailyPage, title: 'Daily log' },
+  ],
+  across: DailyAcross,
+}
+
+const GRAPH: Screen = {
+  number: 13,
+  label: 'Knowledge graph',
+  path: 'graph',
+  about: 'Every artifact of a level, and the links between them.',
+  pages: [{ path: 'graph', view: GraphPage, title: 'Knowledge graph' }],
+  across: GraphAcross,
+}
+
 export const STORAGE: Screen = {
   number: 33,
   label: 'Storage, Doctor and backups',
@@ -243,9 +268,9 @@ export const GROUPS: Group[] = [
     screens: [
       KNOWLEDGE,
       DOCUMENTS,
-      later(11, 'Daily log', 'daily', 'A page for each day.'),
+      DAILY,
       later(12, 'Library', 'library', 'Books, papers and files that were kept.'),
-      later(13, 'Knowledge graph', 'graph', 'How the documents link to each other.'),
+      GRAPH,
       later(14, 'Templates', 'templates', 'What a new document of each kind starts from.'),
       later(15, 'Review queue', 'review-queue', 'Documents to sort, finish or read again.'),
     ],
