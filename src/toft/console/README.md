@@ -212,6 +212,29 @@ as open until they expire, or until **Finish now**.
   and what runs now; beside every log, what it links to. When a new day begins while the page is
   open, it stays at its day and says so. Global has no log: it says which levels have started
   today's.
+- **Diagrams.** A code block marked `mermaid` in a document is drawn under its text as you type:
+  `flowchart LR`, `sequenceDiagram`, `erDiagram` and `stateDiagram-v2`. Another kind stays text, and
+  a line under it says so. What is wrong with one is said under it, with its line, and the last
+  drawing stays until it is right again. A drawing is a picture: a link or a script in it does
+  nothing, and nothing in it is asked of another computer. One that takes over 4 seconds is given
+  up, and of one text the first 50 are drawn.
+- **Design library** (screen 16) lists every design of the level, and personal's beside them,
+  read-only in a tenant: its stage, the projects that implement it, its baseline and how far its
+  checklist is. Filter by stage, project, level or part of the title, and sort by a heading; `Alt`+`B`
+  shows them by stage. Archived ones show when you pick that stage. Global says how many each level
+  has at each stage, and never which.
+- **New design** (screen 17) shows what each of the five templates brings, its sections, diagrams
+  and review checklist, before you pick one (`Alt`+`K`). **Start from** makes it out of an idea or
+  research: it is linked to that one (`derived_from`), with what it says first under Context. Any
+  other document can be the start too: **Make a design of it…** in its **More**. `Ctrl`+`Enter`
+  makes it and opens it.
+- **A design's page** (screen 18) is a document's page with more around the text. Its stages stand
+  above it; one that usually means the checklist is done asks first while lines are open. The
+  **baseline** is the version agreed on: mark one under **Versions** (`Alt`+`I`), where marking
+  another moves it, and `Alt`+`W` shows what changed since. On the left are its template's sections,
+  and which have nothing written in them yet; press one to go there. The **Checklist** (`Alt`+`F`) is
+  ticked beside the text and is no part of it; you may add lines for this design alone. A tick, a
+  line and the baseline each have an **Undo**, for an hour.
 - **What you type is kept as you go,** and the line beside the title says so: as a draft within 2
   seconds (up to 15 for a text of several MB), and as a version after 60 seconds without a letter,
   when you leave the page or close the browser, and with **Save version** (`Ctrl`+`S`), which can

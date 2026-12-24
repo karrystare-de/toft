@@ -31,12 +31,14 @@ CI builds the page again and fails when it is not what is committed.
 | `src/graph/` | A graph of artifacts, on screen 13 and on an artifact's page: `GraphPicture.vue` is the one part that shows one, `NeighboursGraph.vue` an artifact's own. `draw.ts` alone knows Cytoscape.js, which is loaded with the first graph (`load.ts`), and writes the names. `layout.ts` says where each goes, the same each time, in turns that leave the page free; `places.ts` keeps it while the page is open. `look.ts` has the colours, and the words that say the same. |
 | `src/screens/documents/keeper.ts` | `keepText`: what keeps a document's text as it is typed, also once its page was left. The one place that sends one. |
 | `src/screens/documents/open.ts` | `useDocument`: a document that a page has open, with its keeper, and what the page says when it was changed elsewhere. The document's page and the daily log use it. |
+| `src/screens/designs/` | The design space. A design's page is the document's (`screens/documents/DocumentPage.vue`), with these parts around the text; `design.ts` (`useDesign`) has its baseline and its checklist, asked for apart from the text. The parts come in one file of their own (`designs.ts`), so others import them from `late.ts` there. |
 | `src/screens/documents/fresh.ts` | What a document's page opens with: the cursor in a new one's text, or at a section. In the page's memory, for once: a heading is never in an address. |
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. `SqlEditor`: SQL to read and to edit. `DataGrid`: rows of data by the thousand, with the arrows, of which only what is in sight is drawn (`src/grid.ts`). `DiffTable`: what changed between two texts, by line. `KeysWhile`: the keys of a part of a page, only while it shows. |
 | `src/diff.ts` | `diffLines`: the server's diff as lines to show; `changeSaid`: `3 lines added, 1 removed`. |
 | `src/screens/queries/rows.ts` | `useRows`: the rows of a cursor that the console holds, and that it is closed when their reader goes. |
 | `src/screens/lakes/` | `trust.ts`: how far a table's rows can be trusted, of its newest version, the last write and the last check. `facts.ts`: what a list says of each table, asked a part at a time, by marks. `jobs.ts`: `useJob`, a job of a table that its page finds again; what it found is asked of the console each time. |
 | `src/screens/search/CallBox.vue` | An operation's own form over a page. `sent`: what goes with the call and has no field; `waits`: it stays until the call ended, so a refusal shows beside what was typed; `undone`: the page's own Undo brings back what is lost, so nothing is asked first. |
+| `src/late.ts` | `late(load, what)`: a page or a part that is loaded when it first shows. It says that it is on its way, or why it can't be there. |
 | `src/unsaved.ts` | `askBeforeLosing`: the browser asks before a reload throws away what is typed and kept only in the page. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `sayLast`: what a page says as it goes. `Failure`: why not, with its hint. |
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
@@ -185,6 +187,11 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   (`data:`), so nothing a text says runs, is a link or asks another host. Its text stays above it,
   which is also what it says to a screen reader, and a fault shows under the last picture there was.
   A new Mermaid version, which `package.json` pins, is looked at again with `tests/diagrams.test.ts`.
+- **CodeMirror reads a typed letter back from the page**, and 6.44 loses a line break when a block
+  (`block: true`) stands between two lines, or when several lines come in one piece into a text that
+  is scrolled. So a drawing stands in its fence's last line, and `exact.ts` puts such a piece in
+  itself. What stands in a line has no margin of its own, or a click lands beside its place. Look at
+  this again in a real browser with another version: happy-dom shows only the first of the three.
 - **A text that is being typed is never replaced, nor dropped, without a word**: ask the keeper
   (`flush`) before a change that is about the text, and have it show another one (`seen`). Only
   toft's own changes are made in it: the new title of what it links to (`State.renames`), and the
