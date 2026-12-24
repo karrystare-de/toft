@@ -1708,6 +1708,19 @@ after it.
   short steps, and starts a thread with `start_thread`. The other is what SQLite calls back (the
   artifacts catalog's functions, db's authorizer): SQLite drops what is raised there and says
   only that the statement failed, so Ctrl-C is answered once SQLite is done.
+- Python drops a Ctrl-C itself, with an `Exception ignored in` on the screen, when it comes in
+  code that Python runs of its own accord: a `__del__`, a weakref's callback, one of the garbage
+  collector's *(found after ticket 53: a source of a billion rows was read on, and a CI job hung)*. While a
+  call runs, `sys.unraisablehook` is therefore toft's: it presses again for such a press, which
+  is raised at the next step of the code that Python broke into, once, and prints nothing. It is
+  not raised in the rest of what Python runs in that same step, such as the `__del__` of all that a
+  list held: that would drop it again, and cost each of them its clean-up. A step longer than
+  0.1 s (`DROPS_S`) is broken into. The hook that was there (pytest's, a notebook's) is told of
+  all else, and is put back as the call ends. So it is in a kernel, in the CLI and in a worker
+  that is told to stop; the console runs its calls in threads, which no signal reaches. SIGTERM
+  is treated the same. Accepted gaps: outside any call of toft's Python drops a press as ever, and
+  so do the few places in C that tell nobody (the `close()` that Python calls for a file object
+  nobody holds any more). The next press is then the one that is answered.
 - A pipeline's write that was committed as Ctrl-C came is the run's all the same: dataset says on
   the exception which version it made (`say_committed`), and the run keeps it in its index and
   links the table to itself before it ends, which Ctrl-C waits for (`unbroken`) *(ticket 85)*.

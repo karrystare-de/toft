@@ -28,13 +28,14 @@ and one that is `unbroken` before any. A flag, or a signal handler put in place 
 around each part, would leave a step before it is set in which a press still does harm.
 
 Python runs some code of its own accord, between two steps of any other: a `__del__`, a weakref's
-callback, one of the garbage collector's. It tells `sys.unraisablehook` of what is raised there,
-drops it and goes on, a press too. So while the outermost call runs, that hook is `_ignored`. It
-presses again for a press that was dropped, and nobody is told; the hook that was there is told of
-all else, and is put back. The press is raised as soon as the code goes on that Python broke into,
-or in the middle of a step of it that takes longer than `DROPS_S`. A few places drop a press and
-tell nobody, such as a `close()` that Python calls for a file object nobody holds any more: there
-one is lost, and the next is not.
+callback, one of the garbage collector's. It drops what is raised there, a press too, tells
+`sys.unraisablehook` and goes on. So while the outermost call that `finishes` runs, that hook is
+`_ignored`: it presses again for a press that was dropped, and nobody is told of it. The hook that
+was there is told of all else, and is put back. The press is raised at the next step of the code
+that Python broke into (after a call to C that comes first, as any press is), or in the middle of
+a step that takes longer than `DROPS_S`. A few places in C drop a press and tell nobody, such as
+the `close()` that Python calls for a file object which nobody holds any more: one that comes there
+is still lost, and the person has to press again.
 
 Python's own `threading` knows none of this. Where the main thread waits for another one, it does
 so with an `UnbrokenEvent`, and it starts one with `start_thread`."""
@@ -262,16 +263,14 @@ def _ignored(there: _Hook | None, main: int, what: sys.UnraisableHookArgs) -> No
     if threading.get_ident() != main:  # no press is raised in another thread
         _tell(there, what)
         return
-    handled = _press_in(sys.exception())  # that one was not dropped, whatever is raised after it
-    lost = _press_in(what.exc_value)
-    if lost is handled:
-        lost = None
+    handled = sys.exception()
+    lost = _lost_in(what.exc_value, handled)
     try:
-        if lost is None or lost is not what.exc_value:
+        if lost is None or lost is not what.exc_value:  # an error, or one in place of the press
             _tell(there, what)
     except BaseException as exc:
-        if lost is None and (press := _press_in(exc)) is not handled:
-            lost = press
+        if lost is None:
+            lost = _lost_in(exc, handled)
         if exc is not lost:
             raise
     finally:
@@ -282,6 +281,13 @@ def _ignored(there: _Hook | None, main: int, what: sys.UnraisableHookArgs) -> No
             signum = lost.toft_answered.signum  # type: ignore[attr-defined]
             del lost.toft_answered  # type: ignore[attr-defined]
             _press_again(signum)
+
+
+def _lost_in(dropped: BaseException | None, handled: BaseException | None) -> BaseException | None:
+    """The press that is lost with `dropped`. Not the one that is being `handled` at the moment,
+    which Python puts behind each error that is raised meanwhile: that one was answered."""
+    press = _press_in(dropped)
+    return None if press is _press_in(handled) else press
 
 
 def _tell(there: _Hook | None, what: sys.UnraisableHookArgs) -> None:
