@@ -245,6 +245,59 @@ def test_a_design_from_before_or_by_its_kind_has_the_systems_and_can_be_ticked(s
     assert show(s, id_)["text"] == TEXT
 
 
+def add(s, doc: str, text: str) -> dict[str, Any]:
+    return ok(s.dispatch("docs.design_add_line", doc=doc, text=text))
+
+
+def remove(s, doc: str, line: int) -> dict[str, Any]:
+    return ok(s.dispatch("docs.design_remove_line", doc=doc, line=line))
+
+
+def own(s, doc: str) -> dict[int, str]:
+    return {one["line"]: one["text"] for one in design(s, doc)["checklist"] if one["own"]}
+
+
+def test_a_line_s_number_is_never_another_line_s(s, id_):
+    ana = add(s, id_, "Ask Ana")["line"]
+    gone = remove(s, id_, ana)
+    budget = add(s, id_, "The budget is signed")["line"]
+    assert (ana, budget) == (LINES + 1, LINES + 2)
+    # a page that still shows the first one ticks no other
+    e = refused(s.dispatch("docs.design_tick", doc=id_, line=ana), "LINE_NOT_FOUND")
+    assert "taken away" in e.message and "design-show" in e.hint and ticked(s, id_) == []
+    undo(s, gone["undo"])
+    assert own(s, id_) == {ana: "Ask Ana", budget: "The budget is signed"}
+
+
+def test_an_undone_line_gives_its_number_to_no_other(s, id_):
+    undo(s, add(s, id_, "Ask Ana")["undo"])
+    assert add(s, id_, "The budget is signed")["line"] == LINES + 2
+    never = refused(s.dispatch("docs.design_tick", doc=id_, line=LINES + 3), "LINE_NOT_FOUND")
+    assert "no line of that number" in never.message
+
+
+@pytest.mark.parametrize("kept_before", [True, False], ids=["its own", "none yet"])
+def test_a_restored_level_gives_no_number_again(s, kept_before):
+    from toft_docs.catalog import DocsCatalog
+
+    id_ = new(s, title="Old", kind="design")  # it has no checklist of its own yet
+    if kept_before:
+        tick(s, id_, 1)
+    backup = catalog_file().with_name("backup.sqlite")
+    with closing(sqlite3.connect(catalog_file())) as con, closing(sqlite3.connect(backup)) as to:
+        con.backup(to)
+    lines = [add(s, id_, f"Line {n}")["line"] for n in range(3)]
+    add(s, new(s, title="Made since", kind="design"), "x")  # the backup has no such design
+    remove(s, id_, lines[-1])
+    with DocsCatalog(backup) as restored, DocsCatalog(catalog_file()) as today:
+        restored.carry_over(today)
+    with closing(sqlite3.connect(backup)) as con, closing(sqlite3.connect(catalog_file())) as to:
+        con.backup(to)
+    assert own(s, id_) == {}
+    refused(s.dispatch("docs.design_tick", doc=id_, line=lines[0]), "LINE_NOT_FOUND")
+    assert add(s, id_, "One more")["line"] == lines[-1] + 1
+
+
 # -- undo -------------------------------------------------------------------------------------
 
 
@@ -371,7 +424,7 @@ def test_a_design_deleted_for_good_leaves_nothing_behind(s, on, id_):
     ok(s.dispatch("docs.delete", doc=id_))
     on(MONDAY + timedelta(days=40))
     ok(s.dispatch("docs.gc"))
-    for table in ("designs", "design_lines", "design_changes"):
+    for table in ("designs", "design_lines", "design_numbers", "design_changes"):
         assert rows(f"SELECT count(*) FROM {table}") == [(0,)]
 
 

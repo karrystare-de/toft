@@ -241,6 +241,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             "DROP TABLE daily_logs",
             "DROP TABLE carried",
             "DROP TABLE design_changes",
+            "DROP TABLE design_numbers",
             "DROP TABLE design_lines",
             "DROP TABLE designs",
         ],

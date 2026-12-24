@@ -38,8 +38,9 @@ on.
 `designs` and `design_lines` hold what the owner agreed on about a design, beside its text: which
 template it was made of, which version is its baseline, and its review checklist, a copy of the
 template's with the lines added since (`toft_docs.designs`). A design with no row there was made
-without them; it has the first template's, none ticked. `design_changes` holds what the last
-changes of these replaced, for Undo.
+without them; it has the first template's, none ticked. `design_numbers` has the highest number a
+design ever gave a line: none is given twice, so a page or a script that names one never means
+another. `design_changes` holds what the last changes of these replaced, for Undo.
 
 Each text is the last column of its table: SQLite keeps a long one apart from its row, and reads
 none of it for a statement that names only the columns before it."""
@@ -189,6 +190,11 @@ MIGRATIONS = (
         ticked_at TEXT,
         PRIMARY KEY (document_id, line)
     ) STRICT, WITHOUT ROWID;
+    CREATE TABLE design_numbers (
+        document_id TEXT NOT NULL PRIMARY KEY
+            REFERENCES documents (id) ON UPDATE CASCADE ON DELETE CASCADE,
+        last INTEGER NOT NULL
+    ) STRICT;
     CREATE TABLE design_changes (
         run_id TEXT NOT NULL PRIMARY KEY,
         document_id TEXT NOT NULL REFERENCES documents (id) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -639,6 +645,11 @@ class DocsCatalog(IndexedCatalog):
         sql = "SELECT line, topic, text, own, ticked_at FROM design_lines"
         return self.query(f"{sql} WHERE document_id = ? ORDER BY line", (id_,), row=_design_line)
 
+    def last_number(self, id_: str) -> int:
+        """The highest number that a line of this design ever had."""
+        row = self.one("SELECT last FROM design_numbers WHERE document_id = ?", (id_,))
+        return 0 if row is None else int(row["last"])
+
     def held_of(self, id_: str, line: int | None) -> Any:
         """What is there now of a design's line, or of its baseline: what Undo compares, and puts
         back (`put_back`). None: no such line, or no baseline."""
@@ -857,6 +868,15 @@ class DocsCatalog(IndexedCatalog):
             "ticked_at = excluded.ticked_at",
             (id_, line.line, line.topic, line.text, int(line.own), line.ticked_at),
         )
+        self.count_to(id_, line.line)
+
+    def count_to(self, id_: str, line: int) -> None:
+        """The design gave a line this number: no other line gets it, or a lower one."""
+        self.execute(
+            "INSERT INTO design_numbers (document_id, last) SELECT id, ? FROM documents "
+            "WHERE id = ? ON CONFLICT (document_id) DO UPDATE SET last = max(last, excluded.last)",
+            (line, id_),
+        )
 
     def drop_line(self, id_: str, line: int) -> None:
         self.execute("DELETE FROM design_lines WHERE document_id = ? AND line = ?", (id_, line))
@@ -904,7 +924,8 @@ class DocsCatalog(IndexedCatalog):
         call is at it any more. The text it was to change has another `edit` then, and is no other
         text for that (`was_edit`). A day's log is the one it was then, and nothing that was carried
         over into one can be undone any more, nor is it put into a text (`carried`). A design has
-        the baseline and the ticks it had then, and none of them can be undone either."""
+        the baseline and the ticks it had then, and none of them can be undone either; a line that
+        was added since is gone, and its number is given to no other."""
         with self.transaction():
             self.execute("UPDATE documents SET writer = NULL, number = NULL")
             self.execute("DELETE FROM carried")
@@ -920,6 +941,8 @@ class DocsCatalog(IndexedCatalog):
                     "UPDATE documents SET edit = max(edit, ?) + 1 WHERE id = ?",
                     (row["edit"], row["id"]),
                 )
+            for row in today.query("SELECT * FROM design_numbers") if today is not None else ():
+                self.count_to(row["document_id"], row["last"])
 
     def mend(self, id_: str, at: str) -> None:
         """Make a damaged row whole: no fields where there are none to read, and in the trash

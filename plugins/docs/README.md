@@ -267,8 +267,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   - **The checklist** is a copy of the template's, made with the design: another toft with other
     templates changes no design's. It is not in the text, so a tick makes no version, two pages that
     tick at once lose nothing, and a `- [ ]` in a design's text is always an open question. A line
-    keeps its number. A design that was made without one (before toft had them, by `set-kind`, or of a
-    file) has the system template's, and gets its copy with its first change.
+    keeps its number, and no other line of that design ever gets it: not after one was taken away, nor
+    after an Undo or a restore of the level. A design that was made without one (before toft had them,
+    by `set-kind`, or of a file) has the system template's, and gets its copy with its first change.
   - **Undo.** `docs.undo`, with the run that a report gives as `undo`, takes one of these changes back:
     once, for an hour, and only while what it changed is still so (`CHANGED_SINCE`).
   - **The list** has every design but the archived ones, which `--stages archived` shows. `projects`

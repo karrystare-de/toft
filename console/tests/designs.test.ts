@@ -340,6 +340,19 @@ it('ticks a line at once, records it as a change that can be undone, and says so
   expect(line(page, 'Runbook').checked).toBe(false)
 })
 
+it('says so when the line it ticks was taken away meanwhile, shows it no more, and ticks no other', async () => {
+  const page = await design()
+  its = { ...its, checklist: its.checklist.map((one) => (one.own ? { ...one, line: one.line + 1, text: 'The budget is signed' } : one)) }
+  const gone = 'that line was taken away from the design’s checklist'
+  page.answers[`POST ${AT}/${ID}/tick`] = refused(404, 'LINE_NOT_FOUND', gone, 'See its lines.')
+  const mine = REALS.design.checklist.find((one) => one.own)?.text ?? ''
+  await change(line(page, mine))
+  expect(page.text).toContain(gone)
+  expect(page.text).not.toContain(`Ticked “${mine}”`)
+  expect(page.all('.checklist-line').some((one) => one.textContent?.includes(mine))).toBe(false)
+  expect(line(page, 'The budget is signed').checked).toBe(false)
+})
+
 it('shows a tick before its answer comes, and takes a second line’s meanwhile', async () => {
   const answers = ofDesign()
   const tick = answers[`POST ${AT}/${ID}/tick`] as (asked: Asked) => object

@@ -6,8 +6,9 @@ and what is unticked in the text is an open question, and only that.
 version of a document is ever dropped, so it is always there to compare with.
 
 **The checklist** is a copy of the template's, made with the design, so another toft with other
-templates changes no design's. A line keeps its number. Lines can be added for the one design, and
-only those can be taken away again: one of the template that does not matter is ticked, or left.
+templates changes no design's. A line keeps its number, and no other of the design ever gets it.
+Lines can be added for the one design, and only those can be taken away again: one of the template
+that does not matter is ticked, or left.
 
 A design made without either (before toft had them, of another kind of document, or of a file) has
 the first template's checklist, with nothing ticked, and gets its copy with its first change."""
@@ -269,13 +270,16 @@ class Baseline(DesignChanging):
         return Outcome(report=report, artifacts=(found.id,))
 
 
-def line_of(design: Design, line: int, id_: str) -> LineRow:
+def line_of(catalog: DocsCatalog, design: Design, line: int, id_: str) -> LineRow:
     found = next((one for one in design.lines if one.line == line), None)
     if found is None:
+        had = 0 < line <= catalog.last_number(id_)
         raise HandlerError(
             ErrorCategory.NOT_FOUND,
             "LINE_NOT_FOUND",
-            "that design's checklist has no line of that number",
+            "that line was taken away from the design's checklist"
+            if had
+            else "that design's checklist has no line of that number",
             f"See its lines: toft docs design-show {id_}",
         )
     return found
@@ -292,7 +296,7 @@ class Tick(DesignChanging):
         p, found = request.params, self.to_change(request.params.doc)
 
         def tick(catalog: DocsCatalog, design: Design) -> None:
-            one = line_of(design, p.line, found.id)
+            one = line_of(catalog, design, p.line, found.id)
             if (one.ticked_at is None) != p.off:
                 at = None if p.off else stamp(clock.now())
                 catalog.put_line(found.id, replace(one, ticked_at=at))
@@ -335,7 +339,7 @@ class AddLine(DesignChanging):
                     "Take one away that was added: toft docs design-remove-line DOC LINE",
                 )
             under = {one.topic.casefold(): one.topic for one in design.lines}
-            line = max((one.line for one in design.lines), default=0) + 1
+            line = catalog.last_number(found.id) + 1
             put = under.get(topic.casefold(), topic)
             catalog.put_line(found.id, LineRow(line=line, topic=put, text=text, own=True))
             return line
@@ -356,7 +360,7 @@ class RemoveLine(DesignChanging):
         p, found = request.params, self.to_change(request.params.doc)
 
         def remove(catalog: DocsCatalog, design: Design) -> None:
-            if not line_of(design, p.line, found.id).own:
+            if not line_of(catalog, design, p.line, found.id).own:
                 raise HandlerError(
                     ErrorCategory.INVALID_INPUT,
                     "LINE_OF_TEMPLATE",
