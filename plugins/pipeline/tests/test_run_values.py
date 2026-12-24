@@ -1,10 +1,12 @@
 """A variable's value is in no result's words, no error, no run, no log and no file. A marker is
 given to runs that succeed and that fail, in the right place and in the wrong one; then every
 result, everything logged or written to fd 1 and 2, and every byte under TOFT_HOME is searched
-for it. What is written in the document is its owner's saved text, and is kept with it."""
+for it. What is written in the document is its owner's saved text, and is kept with it. Only the
+answer of a dry run shows the values, to whoever runs it."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import sys
@@ -20,6 +22,7 @@ from .conftest import ok, refused
 from .running import Look, chain, ids, orders, run
 
 MARKER = "SECRET123-of-a-run"
+SHOWN = "variable_values"
 LAKE = ("lake", {"table": "sales.orders"})
 
 
@@ -90,8 +93,12 @@ def test_no_run_of_a_pipeline_writes_a_variable_s_value_anywhere(lakes, caplog, 
     assert "good" in good and ids(lakes, "sales.good") == list(range(6))
     codes = {r.errors[0].code for r in results.values() if r.errors}
     assert {"SQL_ERROR", "UNKNOWN_VARIABLE", "INVALID_VARIABLE", "INVALID_PARAMS"} <= codes
+    # a dry run shows whoever runs it the values, in one place, and nothing else ever does
+    dry = {what for what, res in results.items() if MARKER in str(res.report.get(SHOWN))}
+    assert "good True" in dry and dry <= {f"{case} True" for case in cases}
     for what, res in results.items():
-        assert MARKER not in text_of(res), what
+        rest = {key: value for key, value in res.report.items() if key != SHOWN}
+        assert MARKER not in text_of(dataclasses.replace(res, report=rest)), what
     assert MARKER not in caplog.text
     out, err = capfd.readouterr()
     assert MARKER not in out + err

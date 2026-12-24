@@ -310,7 +310,11 @@ def test_no_variable_of_the_pipeline_reaches_a_source(jobs, local):
     error = refused(save(jobs, step, write("sales.a"), vars={"Region": "US"}), "INVALID_PIPELINE")
     assert "bind `region` has the name of the variable `Region`" in error.message
     unbound = source("source", profile=local, query=BY_REGION)
-    ok(save(jobs, unbound, write("sales.a"), vars={"region": "US"}))
+    error = refused(
+        save(jobs, unbound, write("sales.a"), vars={"region": "US"}), "INVALID_PIPELINE"
+    )
+    assert "`query` names the variable `region`, and no variable reaches a source" in error.message
+    ok(save(jobs, unbound, write("sales.a"), vars={"area": "US"}))
     refused(jobs.dispatch("pipeline.run", name="p"), "BIND_MISMATCH")
 
 
@@ -443,7 +447,8 @@ def test_a_lookup_fills_a_request_and_a_variable_does_not(jobs, api):
     ok(went(jobs, step, write("sales.a")))
     assert ids(jobs) == [1]
     unbound = source("api", profile="crm", path="v1/{{since}}")
-    ok(save(jobs, unbound, write("sales.a"), vars={"since": "HN"}))
+    refused(save(jobs, unbound, write("sales.a"), vars={"since": "HN"}), "INVALID_PIPELINE")
+    ok(save(jobs, unbound, write("sales.a"), vars={"until": "HN"}))
     refused(jobs.dispatch("pipeline.run", name="p"), "BIND_MISMATCH")
     assert api.targets == ["/base/v1/HN"]
 

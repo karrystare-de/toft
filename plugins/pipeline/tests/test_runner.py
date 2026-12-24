@@ -87,6 +87,7 @@ def test_a_lake_s_rows_are_filtered_and_written(lakes):
         "variables": [],
         "writes": [{"step": "s3", "table": "sales.big", "version": 0, "rows": 3}],
         "samples": {},
+        "variable_values": [],
         "verdicts": [],
     }
     assert ids(lakes, "sales.big") == [3, 4, 5]
@@ -490,20 +491,27 @@ def test_only_a_rule_that_failed_is_a_finding(lakes):
 
 
 def test_steps_and_writes_hold_no_row_for_run_history_to_keep_them(lakes):
-    """The rows a report shows are under `samples` and `verdicts` alone."""
+    """What a report shows of rows is under `samples`, `verdicts` and `variable_values` alone."""
     lakes.dispatch("dataset.write", orders(9, note=MARKER), table="sales.notes").raise_for_error()
     source = ("lake", {"table": "sales.notes"})
     ok(run(lakes, source, write()))
     rules = [{"type": "unique", "columns": ["note"]}]
     lakes.dispatch("dataset.contract", table="sales.big", rules=rules).raise_for_error()
-    res = run(lakes, source, write(), write("sales.other"), dry_run=True)
+    cut = {"name": "notes", "columns": ["note"]}
+    steps = (
+        source,
+        ("slice", cut),
+        {"op": "write", "args": {"table": "sales.big"}, "inputs": ["s1"]},
+    )
+    res = run(lakes, *steps, write("sales.other"), dry_run=True)
     refused(res, "CONTRACT_FAILED")
     report = json.loads(json.dumps(res.to_dict()["report"]))
     assert MARKER in json.dumps(report.pop("samples"))
     assert MARKER in json.dumps(report.pop("verdicts"))
+    assert MARKER in json.dumps(report.pop("variable_values"))
     revision = {"id", "name", "rev", "sha256"}
     assert set(report) == revision | {"dry_run", "steps", "failed", "variables", "writes"}
-    assert MARKER not in json.dumps(report) and len(report["steps"]) == 3
+    assert MARKER not in json.dumps(report) and len(report["steps"]) == 4
 
 
 def test_a_dry_run_goes_on_after_a_write_that_is_refused(lakes):

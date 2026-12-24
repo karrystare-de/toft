@@ -312,7 +312,7 @@ class _Run:
     def _select(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
         """An SQL step: its SELECT over its inputs' files, into its own. Its rows are as strict
         as the strictest of what it reads."""
-        own = dict(zip(ready.step.inputs, inputs, strict=False))
+        own = self._own(ready, inputs)
         try:
             count = self._made(ready, ready.args, own)
         except HandlerError as exc:
@@ -323,21 +323,28 @@ class _Run:
             count = self._made(ready, dataclasses.replace(ready.args, on_missing="null"), own)
             self.warnings.append(report.of_step(report.not_looked_up(cut), ready.name, None))
         columns = self.db.show(ready.id, file_name(ready.id))
-        counts = [given.count for given in own.values()]
+        counts = [given.count for _, given in own]
         if ready.op.name == "join" and count > sum(counts):
             multiplied = report.rows_multiplied(count, counts)
             self.warnings.append(report.of_step(multiplied, ready.name, None))
         return self._output(ready, inputs, columns, count)
 
-    def _made(self, ready: Runnable, args: Any, inputs: Mapping[str, _Output]) -> int:
-        """Write what a step's SELECT gives over `inputs` to its file; how many rows it has."""
+    def _made(self, ready: Runnable, args: Any, inputs: Sequence[tuple[str, _Output]]) -> int:
+        """Write what a step's SELECT gives over `inputs`, each after its name, to the step's file;
+        how many rows it has."""
         assert ready.op.select is not None
-        views = tuple(Input(ident(name), given.columns) for name, given in inputs.items())
+        views = tuple(Input(ident(name), given.columns) for name, given in inputs)
         query = ready.op.select(args, views, self.asked.kinds)
         if ready.variable is not None:
             query = dataclasses.replace(query, sql=as_variable(query.sql))
         file = file_name(ready.id)
-        return self.db.make(query, self.values, file, [*inputs], ready.tables)
+        return self.db.make(query, self.values, file, [name for name, _ in inputs], ready.tables)
+
+    @staticmethod
+    def _own(ready: Runnable, read: Sequence[_Output]) -> list[tuple[str, _Output]]:
+        """A step's inputs of all it `read`, each after its name: one it takes twice is there
+        twice."""
+        return list(zip(ready.step.inputs, read, strict=False))
 
     @staticmethod
     def _output(
@@ -351,12 +358,12 @@ class _Run:
     def _slice(self, ready: Runnable, inputs: Sequence[_Output]) -> _Ran:
         """A slice: a part of its input's rows, or of a lake table's, in a file that the steps after
         it read by a name: as a table, or as a variable's values."""
-        own = dict(zip(ready.step.inputs, inputs, strict=False))
+        own = self._own(ready, inputs)
         if ready.reads_lake:
             fetched = self._fetched(ready, lake_file_name(ready.id))
             if fetched.output is None:
                 return fetched
-            own = {ready.id: fetched.output}
+            own = [(ready.id, fetched.output)]
             inputs = [fetched.output, *inputs]
         count = self._made(ready, ready.args, own)
         columns = self.db.show(ready.output, file_name(ready.id))
