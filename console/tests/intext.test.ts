@@ -110,6 +110,27 @@ describe('what a text shows', () => {
     await page.click(shownIn(page)[0] as HTMLElement)
     expect(window.location.pathname).toBe(`/l/acme/library/${SHOWN['![[kick-off.pptx]]']?.id}`)
   })
+  it('leaves a click with Ctrl, Shift or another button to the browser, which opens a tab', async () => {
+    const page = await show(served('![[kick-off.pptx]]'))
+    const [card] = shownIn(page)
+    const taken: boolean[] = []
+    card?.parentElement?.addEventListener('click', (event) => {
+      taken.push(event.defaultPrevented)
+      event.preventDefault() // what a browser would do with it is not tried here
+    })
+    for (const how of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+      card?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...how }))
+    }
+    expect(taken).toEqual([false, false, false, false, false])
+    await settled()
+    expect(window.location.pathname).toBe(`/l/acme/documents/${ID}`)
+  })
+  it('says a title that hides something as it is, also of a picture', async () => {
+    const title = '![[whiteboard.png]]'
+    const one = { ...(SHOWN[title] as Shown), title: 'a\u202egnp.exe' }
+    const page = await show(served(PICTURE, { [`POST ${LEVEL}/documents/${ID}/shown`]: { shown: { [title]: one } } }))
+    expect(shownIn(page)[0]?.querySelector('img')?.alt).toBe('a⟨202E⟩gnp.exe')
+  })
   it('says what is not there: in the trash, missing, or nothing of that name', async () => {
     const text = '![[old.csv]]\n![[grants request]]\n![[Nobody]]\n![[A decision]]'
     const decision: Shown = { id: 'DOC', title: 'A decision', is: 'document', name: null, kind: null, type: null, size: null, status: 'active', restore_by: null, missing: false }

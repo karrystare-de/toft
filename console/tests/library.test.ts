@@ -372,6 +372,17 @@ describe('adding files', () => {
     expect(most).toBe(1)
   })
 
+  it('never reads a very large one only to ask, as it would have to be in memory whole', async () => {
+    const page = await show(adding(planning(() => ({ same_size: true }))))
+    const read = vi.fn(async () => new ArrayBuffer(0))
+    const large = Object.defineProperties(file('disk.img'), { size: { value: 2 ** 28 + 1 }, arrayBuffer: { value: read } })
+    await drop(page, [large])
+    await later(300)
+    await page.press('Ctrl+Enter')
+    expect(read).not.toHaveBeenCalled()
+    expect(page.of('/library/send', 'POST')).toHaveLength(1)
+  })
+
   it('asks about each large file before any is sent, and leaves out the one that gets a no', async () => {
     const page = await show(adding(planning(({ name }) => ({ asks: name.endsWith('.mp4') }))))
     const large = (name: string) => Object.defineProperty(file(name), 'size', { value: 1.5 * 2 ** 30 })
@@ -407,7 +418,8 @@ describe('adding files', () => {
     const page = await show(adding())
     const one = file('a.pdf')
     await drop(page, [one])
-    drag('drop', page.the('dialog', 'Add files'), [one, file('a.pdf', 'another')], ['scans'])
+    // the second is as long as the first, and was saved at another time
+    drag('drop', page.the('dialog', 'Add files'), [one, file('a.pdf', 'b.pdf', 2)], ['scans'])
     await settled()
     expect(rowsOf(page)).toHaveLength(2)
     expect(page.text).toContain('“scans” is a folder: open it and drop the files in it.')
@@ -435,6 +447,23 @@ describe('adding files', () => {
     waiting[0]?.(answer({ title_refused: { code: 'LIBRARY_FILE_EXISTS', message: 'it is taken' } }))
     await settled()
     expect(page.text).not.toContain('it is taken')
+  })
+
+  it.each([true, false])('waits for what the server says of the last title before it adds any (free: %s)', async (free) => {
+    const waiting: ((answer: object) => void)[] = []
+    const page = await show(adding({ [`POST ${AT}/plan`]: () => new Promise((done) => { waiting.push(done) }) }))
+    await drop(page, [file('a.pdf')])
+    await page.press('Ctrl+Enter')
+    await page.fill('Title of a.pdf', 'Another')
+    await later(400)
+    const [last] = waiting.splice(-1)
+    for (const early of waiting) early({ files: [planned({ title: 'a.pdf' })], most: 1, asks_above: 1 })
+    await settled()
+    expect(page.of('/library/send', 'POST')).toEqual([])
+    last?.({ files: [planned({ title: 'Another', title_refused: free ? null : { code: 'LIBRARY_FILE_EXISTS', message: 'it is taken' } })], most: 1, asks_above: 1 })
+    await settled()
+    expect(bodies(page, '/library/send')).toMatchObject(free ? [{ title: 'Another' }] : [])
+    if (!free) expect(page.the('dialog', 'Add files').textContent).toContain('it is taken')
   })
 
   it('keeps the form with what is in it when the server can’t say', async () => {
@@ -585,8 +614,14 @@ describe('files over the page', () => {
     await settled()
     expect(over.defaultPrevented).toBe(true)
     expect(page.text).toContain('Drop to add to acme’s library')
-    drag('dragleave', page.all('main')[0] as Element, [])
-    await settled()
+    const leave = (to: Element | null) => {
+      const event = new Event('dragleave', { bubbles: true })
+      heading.dispatchEvent(Object.defineProperty(event, 'relatedTarget', { value: to }))
+      return settled()
+    }
+    await leave(page.the('button', 'Add files')) // they are over another part of the page
+    expect(page.text).toContain('Drop to add to acme’s library')
+    await leave(null)
     expect(page.text).not.toContain('Drop to add')
   })
 
@@ -633,6 +668,7 @@ describe('the page of a file', () => {
     const [frame] = page.all<HTMLIFrameElement>('iframe')
     expect(frame?.getAttribute('src')).toBe(`/pdf/acme/${PDF.id}#view=FitH`)
     expect(frame?.hasAttribute('sandbox')).toBe(false) // it would switch the viewer off
+    expect(frame?.getAttribute('referrerpolicy')).toBe('no-referrer') // where its links lead hears of no address here
     expect(page.text).toContain('A link in a PDF leaves the console, and the browser asks first.')
     await page.press('Alt+P')
     expect(document.activeElement).toBe(frame)
@@ -660,6 +696,7 @@ describe('the page of a file', () => {
     expect(page.text).toContain('This browser shows no PDF inside a page')
     expect(page.button('Download it')).toBeTruthy()
     expect(page.link('Open in a tab').getAttribute('href')).toBe(`/pdf/acme/${PDF.id}`)
+    expect(page.link('Open in a tab').getAttribute('rel')).toBe('noopener noreferrer')
   })
 
   it('downloads the file without leaving the page', async () => {
@@ -700,6 +737,12 @@ describe('the page of a file', () => {
     await page.press('Alt+P')
     expect(page.all('.file-lines li')).toHaveLength(60)
     expect(page.text).toContain('That is all of it.')
+  })
+
+  it('shows what a line of a text hides, and has it act on nothing', async () => {
+    const line = 'pay\u202e001\u202c \u001b[31mred'
+    const page = await view(of('text'), { [`${AT}/${of('text').id}/text`]: { lines: [line], cut: 0, whole: true, encoding: 'utf-8', sure: true } })
+    expect(textOf(page.all('.file-lines li')[0])).toBe('pay⟨202E⟩001⟨202C⟩ ^[[31mred')
   })
 
   it('says where the preview of a text stops, and what it leaves out', async () => {
