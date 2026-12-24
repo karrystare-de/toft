@@ -30,6 +30,7 @@ from pathlib import Path, PurePath
 from typing import IO, Any, Protocol, Self, overload
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import unbroken
 from toft.core.locks import MAKE_TRIES, drop, try_lock, unlock
 from toft.core.paths import while_held
 from toft.core.scoped_paths import ReadOnlyPath, move_new_file
@@ -544,7 +545,7 @@ class Catalog:
         is a transaction of its own."""
 
         def fetch() -> list[sqlite3.Row]:
-            return self._connection().execute(sql, tuple(args)).fetchall()
+            return _all(self._connection(), sql, tuple(args))
 
         return [_typed(found, row) for found in self._attempt(fetch, self._statement_failed)]
 
@@ -560,11 +561,7 @@ class Catalog:
         """The first row the statement gives, typed as `query` types it, or None."""
 
         def fetch() -> sqlite3.Row | None:
-            cursor = self._connection().execute(sql, tuple(args))
-            try:
-                return cursor.fetchone()
-            finally:
-                cursor.close()  # an unfinished read would hold its snapshot open
+            return _first(self._connection(), sql, tuple(args))
 
         found = self._attempt(fetch, self._statement_failed)
         return None if found is None else _typed(found, row)
@@ -574,6 +571,26 @@ class Catalog:
         overwrote what may not stay: the log still holds it. While another connection reads,
         SQLite leaves the log as it is and raises nothing: the next time empties it."""
         self.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
+# -- running a statement ----------------------------------------------------------------------
+
+# A statement may call a function of ours (`create_function`). SQLite drops what is raised in one
+# and says only that the statement failed, so a Ctrl-C waits until SQLite is done.
+
+
+@unbroken
+def _all(con: sqlite3.Connection, sql: str, args: tuple[Any, ...]) -> list[sqlite3.Row]:
+    return con.execute(sql, args).fetchall()
+
+
+@unbroken
+def _first(con: sqlite3.Connection, sql: str, args: tuple[Any, ...]) -> sqlite3.Row | None:
+    cursor = con.execute(sql, args)
+    try:
+        return cursor.fetchone()
+    finally:
+        cursor.close()  # an unfinished read would hold its snapshot open
 
 
 # -- making a new catalog ---------------------------------------------------------------------

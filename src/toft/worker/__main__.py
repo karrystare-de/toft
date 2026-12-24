@@ -83,6 +83,7 @@ from toft.contracts import (
     Ticket,
 )
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import start_thread
 from toft.core.packages import normal
 from toft.core.processes import kill_group
 from toft.core.redact import StreamScrubber
@@ -356,7 +357,7 @@ def _scrubbed_log(secrets: Callable[[], Iterable[str]]) -> Iterator[None]:
     os.dup2(sink, 2)
     os.close(sink)
     scrubbing = _LogScrubber(source, log, secrets)
-    scrubbing.start()
+    start_thread(scrubbing)
     try:
         yield
     finally:

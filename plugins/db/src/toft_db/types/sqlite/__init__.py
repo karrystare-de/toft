@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 from toft.contracts import Issue
 from toft.core.catalog import read_only_uri
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import unbroken
 from toft.core.scoped_paths import OutsidePath
 from toft.core.shell import word
 from toft_db import rows as arrow
@@ -109,6 +110,14 @@ class _Watch:
         return exc if isinstance(exc, HandlerError) else _refused(self.profile, exc)
 
 
+class _Whole(sqlite3.Connection):
+    """A connection where a Ctrl-C waits until a statement is begun. As it begins, SQLite asks the
+    authorizer (`_refuse_changes`), drops what is raised there, and would say that the SQL asks
+    for more than a read."""
+
+    execute = unbroken(sqlite3.Connection.execute)
+
+
 def _connect(
     database: OutsidePath, profile: str, *, any_thread: bool = False
 ) -> sqlite3.Connection:
@@ -120,6 +129,7 @@ def _connect(
             read_only_uri(database.os_path_to_read(), immutable=True),
             uri=True,
             check_same_thread=not any_thread,
+            factory=_Whole,
         )
     except sqlite3.Error as exc:
         raise _refused(profile, exc) from None
