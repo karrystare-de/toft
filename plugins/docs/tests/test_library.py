@@ -320,6 +320,20 @@ def test_a_tenant_changes_none_of_personals_files(s, personal, operation, params
     assert titles(personal) == ["mine.pdf"]
 
 
+def test_a_tenant_puts_no_file_into_personals_library(s, personal, tmp_path):
+    mine = Path(put(personal, "mine.pdf", PDF)["path"])
+    copy = tmp_path / "mine.pdf"
+    mine.rename(copy)
+    back = s.dispatch("docs.library_put_back", file="personal:mine.pdf", path=str(copy))
+    refused(back, "PERSONAL_READ_ONLY")
+    sent = {"file": "personal:mine.pdf", "name": "mine.pdf", "value": PDF}
+    refused(s.dispatch("docs.library_put", **sent), "PERSONAL_READ_ONLY")
+    refused(
+        s.dispatch("docs.library_add", file=str(copy), title="personal:b"), "PERSONAL_READ_ONLY"
+    )
+    assert not mine.exists() and copy.exists() and files() == []
+
+
 def test_a_tenant_embeds_personals_file_without_a_copy(s, personal):
     mine = put(personal, "mine.pdf", PDF)["id"]
     doc = new(s, "Plan", text="![[personal:mine.pdf]]")
