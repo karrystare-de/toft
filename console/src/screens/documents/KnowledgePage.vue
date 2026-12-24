@@ -19,7 +19,7 @@ import { useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { inWords, visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { countIn, scopeOf } from '../artifacts/filters'
@@ -94,7 +94,7 @@ function choices(filter: 'kind' | 'stage' | 'level', all: string[], label?: (val
   return choicesFrom(picked, some, { order: all, label, total: picked ? null : total.value })
 }
 const kinds = computed(() => choices('kind', words.value.kinds.map((each) => each.name)))
-const stages = computed(() => choices('stage', words.value.kinds.find((each) => each.name === 'idea')?.fields.find((field) => field.name === 'stage')?.choices.filter((each) => each !== 'archived') ?? []))
+const stages = computed(() => choices('stage', words.value.kinds.find((each) => each.name === 'idea')?.fields.find((field) => field.name === 'stage')?.choices.filter((each) => each !== 'archived') ?? [], inWords))
 const levels = computed(() => choices('level', ['tenant', 'personal'], (value) => (value === 'personal' ? 'Personal' : name.value)))
 const STATUSES: Choice[] = [
   { value: '', label: 'In use' }, { value: 'archived', label: 'Archived' }, { value: 'superseded', label: 'Superseded' },

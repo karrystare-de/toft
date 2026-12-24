@@ -3,11 +3,12 @@
 import { get, inLevel } from '../../api'
 import { pageIn } from '../../levels'
 import AcrossLevels from '../../shell/AcrossLevels.vue'
+import { inWords } from '../../text'
 import { allOf, type Counts, many } from './shapes'
 
 async function count(level: string, signal: AbortSignal): Promise<string> {
   const said = await get<Counts>(inLevel(level, 'designs', 'counts'), {}, signal)
-  return [many(allOf(said), 'design'), ...said.counts.filter(({ designs }) => designs).map(({ stage, designs }) => `${designs} ${stage}`)].join(' · ')
+  return [many(allOf(said), 'design'), ...said.counts.filter(({ designs }) => designs).map(({ stage, designs }) => `${designs} ${inWords(stage)}`)].join(' · ')
 }
 </script>
 

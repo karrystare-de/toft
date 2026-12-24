@@ -19,7 +19,7 @@ import { useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { inWords, visible } from '../../text'
 import { ago, midnight, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { titleOf } from '../documents/shapes'
@@ -117,7 +117,7 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
     <div v-if="notActive(level)" class="personal-note">{{ notActive(level) }}</div>
     <div class="row" role="group" aria-label="Stage">
       <span class="muted small">Stage</span>
-      <KeyButton v-for="stage in stages" :key="stage" alike look="chip" :on="picked.includes(stage)" @press="toggle(stage)">{{ visible(stage) }} <span v-if="library" class="count">{{ counts.get(stage) ?? 0 }}</span></KeyButton>
+      <KeyButton v-for="stage in stages" :key="stage" alike look="chip" :on="picked.includes(stage)" @press="toggle(stage)">{{ inWords(stage) }} <span v-if="library" class="count">{{ counts.get(stage) ?? 0 }}</span></KeyButton>
     </div>
     <div class="row">
       <label class="field short">
@@ -169,7 +169,7 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
         </table>
       </div>
       <div v-else class="board by-stage">
-        <section v-for="{ stage, count, cards } in columns" :key="stage" class="column" :aria-label="`${visible(stage)}: ${count}`">
+        <section v-for="{ stage, count, cards } in columns" :key="stage" class="column" :aria-label="`${inWords(stage)}: ${count}`">
           <div class="row"><b class="grow"><StagePill :stage="stage" /></b><span class="count">{{ count }}</span></div>
           <div v-for="line in cards" :key="line.id" class="card design-card">
             <div class="named">

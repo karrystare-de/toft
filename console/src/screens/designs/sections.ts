@@ -12,13 +12,13 @@ const bare = (text: string): string => text.replace(/\s+/g, '')
 function bodies(text: string): Map<string, string> {
   const lines = text.split(/\r\n|\r|\n/)
   const all = lines.join('\n')
-  const headings = [...partsOf(lines)].filter(isHeading)
   const found = new Map<string, string>()
-  headings.forEach(({ after, level, said }, at) => {
-    const next = headings.slice(at + 1).find((one) => one.level <= level)
-    const words = wordsOf(said)
-    if (!found.has(words)) found.set(words, all.slice(after, next?.at))
-  })
+  // from the last one up, with where the next heading of each rank begins: a text may have very many
+  const next = Array.from({ length: 7 }, () => all.length)
+  for (const { at, after, level, said } of [...partsOf(lines)].filter(isHeading).reverse()) {
+    found.set(wordsOf(said), all.slice(after, Math.min(...next.slice(1, level + 1))))
+    next[level] = at
+  }
   return found
 }
 

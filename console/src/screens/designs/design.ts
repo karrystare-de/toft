@@ -21,7 +21,7 @@ export function useDesign(level: () => string, document: ShallowRef<Document | n
   const { now } = usePoll<Design | null>({
     ask: async (signal) => (isDesign.value ? await get<Design>(inLevel(level(), 'designs', id()), {}, signal) : null),
     got: (answer) => { design.value = answer },
-    every: () => (isDesign.value ? 10_000 : null),
+    every: () => 10_000,
     // another version may come after the baseline, and another stage from another page
     key: () => (isDesign.value ? [document.value?.latest, document.value?.fields.stage].join(' ') : ''),
   })

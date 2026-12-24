@@ -76,7 +76,7 @@ it('shows them by stage as well, without asking again, archived ones only when t
   const asked = page.of('/designs').length
   await page.press('Alt+B')
   expect(page.of('/designs').length).toBe(asked)
-  expect(lines(page, '.board .column').map((said) => said?.split(' ')[0]?.replace(/\d.*/, ''))).toEqual(['captured', 'researching', 'designed', 'building', 'validated', 'reusable', 'in_use'])
+  expect(lines(page, '.board .column').map((said) => said?.replace(/ ?\d.*/, ''))).toEqual(['captured', 'researching', 'designed', 'building', 'validated', 'reusable', 'in use'])
   expect(page.the('.column', 'designed: 1').querySelector('a')?.textContent).toBe('Orders <b>extract</b>')
   expect(page.the('.column', 'designed: 1').textContent).toContain('baseline v2 · 22 Dec')
   await page.click(page.the('button', 'archived 0'))
@@ -194,6 +194,15 @@ it('starts from an idea: it is linked to it', async () => {
   const page = await fresh(`?from=${IDEA}`)
   expect(page.text).toContain('Read <b>less</b> · idea')
   expect(page.text).toContain('It gets the link derived_from to that one')
+  await page.fill('Title', 'Orders extract')
+  await page.press('Ctrl+Enter')
+  await isAt(`/l/acme/design/${ID}`)
+  expect(page.of('/documents/new', 'POST').map(({ body }) => body)).toEqual([{ title: 'Orders extract', template: 'system', derived_from: IDEA }])
+})
+
+it('starts from any document that the address names, also one in no list', async () => {
+  const page = await fresh(`?from=${IDEA}`, { [TEXTS]: { documents: [], more: false } })
+  expect(page.text).toContain('Read <b>less</b> · idea')
   await page.fill('Title', 'Orders extract')
   await page.press('Ctrl+Enter')
   await isAt(`/l/acme/design/${ID}`)
@@ -384,6 +393,24 @@ it('shows a tick before its answer comes, and takes a second line’s meanwhile'
   expect([line(page, 'The source account').checked, line(page, 'Runbook').checked]).toEqual([true, true])
 })
 
+it('shows the last of two presses on one line while the first is on its way', async () => {
+  const answers = ofDesign()
+  const tick = answers[`POST ${AT}/${ID}/tick`] as (asked: Asked) => object
+  const waiting: (() => void)[] = []
+  answers[`POST ${AT}/${ID}/tick`] = (asked: Asked) => new Promise((ok) => { waiting.push(() => ok(tick(asked))) })
+  const page = await design(answers)
+  await change(line(page, 'The source account'))
+  await change(line(page, 'The source account'))
+  expect(line(page, 'The source account').checked).toBe(false)
+  waiting[0]?.()
+  await settled()
+  expect(line(page, 'The source account').checked).toBe(false) // the server has it ticked, for now
+  waiting[1]?.()
+  await settled()
+  expect(posted(page, 'tick')).toEqual([{ line: 2, off: false }, { line: 2, off: true }])
+  expect(line(page, 'The source account').checked).toBe(false)
+})
+
 it('takes lines of its own, gives back the text of one that was refused, and takes them out again', async () => {
   const page = await design()
   await page.fill('Under', 'Data')
@@ -435,6 +462,22 @@ it('asks nothing of a design whose checklist is done', async () => {
   expect(posted(page, 'fields')).toEqual([{ fields: { stage: 'reusable' } }])
 })
 
+it('asks nothing between two stages that both mean the checklist is done', async () => {
+  const page = await design(ofDesign({}, { fields: { stage: 'validated' } }))
+  await page.click(page.the('.design-stages button', 'in use'))
+  expect(page.all('dialog')).toEqual([])
+  expect(posted(page, 'fields')).toEqual([{ fields: { stage: 'in_use' } }])
+})
+
+it('compares the baseline with the version that was made just now', async () => {
+  const page = await design()
+  await type(page, ' More.')
+  await vi.waitFor(async () => { await later(250); expect(posted(page, 'save').length).toBe(1) }, { timeout: 5000, interval: 1 })
+  expect(bar(page)).toContain('2 versions since') // at once, and not when the page asks again
+  await page.press('Alt+W')
+  expect(page.of('/diff').at(-1)?.query).toMatchObject({ a: '2', b: '4' })
+})
+
 it('has one baseline: another version takes it over, it can be taken off, and what came since is a diff', async () => {
   const page = await design()
   await page.press('Alt+W')
@@ -477,6 +520,15 @@ it.each([['just now', 0], ['a while ago, and is a draft', 2500]])('marks what wa
   expect(posted(page, 'baseline')).toEqual([{ to_version: latest + 1 }])
   expect(page.the('.notice', '').textContent).toContain(`Version ${latest + 1} is the baseline`)
   expect(bar(page)).toContain('the last version')
+})
+
+it('keeps the focus in its place when the key that had it goes with what it did', async () => {
+  const page = await design(ofDesign({ baseline: null, since: null, latest: 4 }))
+  page.button('Mark version 4').focus()
+  await page.click(page.button('Mark version 4'))
+  expect(focused()).toContain('See what changed')
+  await page.press('Alt+Z')
+  expect(focused()).toContain('Mark version 4')
 })
 
 it('marks nothing when what was typed can’t be kept', async () => {
@@ -620,6 +672,14 @@ it('tells a section that says more than its template from one that does not', ()
   expect(statesOf(text, sections, begun)).toEqual(['written', 'empty', 'gone', 'written'])
 })
 
+it('reads a text of very many headings once, not once for each', () => {
+  const many = Array.from({ length: 60_000 }, (_, i) => `${'#'.repeat(3 + i % 3)} ${i}`).join('\n')
+  const text = `# All\n\n## Options\n\nOne.\n\n## Context\n${many}\n\n## Context\n\n# Decision\n`
+  const began = performance.now()
+  expect(statesOf(text, [{ title: 'Context' }, { title: 'Options' }, { title: 'Decision' }, { title: 'All' }], '')).toEqual(['written', 'written', 'empty', 'written'])
+  expect(performance.now() - began).toBeLessThan(1500) // it took 5.7 s when each looked for its end by itself
+})
+
 it('says so in its place when a part of the page can’t be loaded, and that it is on its way', async () => {
   vi.useFakeTimers()
   const [broken, slow] = [late(() => Promise.reject(new Error('no such file')), 'the design space'), late(() => new Promise(() => {}), 'the design space')]
@@ -628,6 +688,7 @@ it('says so in its place when a part of the page can’t be loaded, and that it 
   app.mount(place)
   await later(300)
   expect(place.textContent).toContain('the design space could not be loaded')
+  expect(place.textContent).toContain('Reload the page. If the console was stopped, start it again with toft console.')
   expect(place.textContent).toContain('Loading the design space…')
   expect(place.textContent).toContain('the rest')
   app.unmount()

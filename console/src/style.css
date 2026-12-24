@@ -94,6 +94,9 @@ header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; 
 .button.chip { height: 26px; border-radius: 13px; font-size: 12px; }
 .button.chip.small { height: 22px; padding: 0 8px; font-size: 11.5px; max-width: 100%; }
 .button.chip:is([aria-pressed=true], [aria-current=true]) { background: var(--ink); border-color: var(--ink); color: #fff; }
+@media (forced-colors: active) { /* the computer's own colours: else only the border's would tell it from the others */
+  .button.chip:is([aria-pressed=true], [aria-current=true]) { background: Highlight; border-color: Highlight; color: HighlightText; forced-color-adjust: none; }
+}
 .button.chip:is([aria-pressed=true], [aria-current=true]) .count, .chips .choice:has(input:checked) .count { color: #d6d7da; }
 .chip-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .button.head { height: auto; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; font-weight: 600; }
