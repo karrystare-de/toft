@@ -598,7 +598,8 @@ with them:
 }
 ```
 
-`toft pipeline save --document "$(cat big_orders.json)"` saves it. With six orders in the table,
+`toft pipeline save --document "$(cat big_orders.json)"` saves it, and with `--dry-run` only says
+whether it would. With six orders in the table,
 of which three are kept, its run gives this report:
 
 ```json

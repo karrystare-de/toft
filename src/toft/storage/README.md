@@ -21,6 +21,7 @@ inside another scope, or above one (`work` while `work/q3` exists), is `SCOPE_NE
 ```sh
 toft storage create work/2026-q3 --purpose "Q3 numbers"
 toft storage create erp --kind lake --alias erp --classification restricted
+toft storage create work/2026-q4 --dry-run   # only says whether it would be made
 toft storage list --under work
 toft storage show work/2026-q3 --size
 toft storage mark work/2026-q3 --status done
