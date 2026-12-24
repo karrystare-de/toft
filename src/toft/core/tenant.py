@@ -17,6 +17,7 @@ from typing import Self
 
 from toft.core.catalog import Catalog
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.level_swap import settle
 from toft.core.names import TENANT_NAME, validate_segment, validate_tenant_name
 from toft.core.paths import CATALOGS, FILES, TEMP, TENANTS, Area
 from toft.core.personal import PERSONAL
@@ -91,12 +92,16 @@ class TenantContext:
 
     def catalog_path(self, module: str) -> Path:
         """Where `module` keeps its catalog: `catalogs/<module>.sqlite`. The module name
-        follows the segment rule, so the path stays in the tenant's catalogs folder."""
+        follows the segment rule, so the path stays in the tenant's catalogs folder. A restore
+        that a kill cut short is finished or undone first (`level_swap.settle`)."""
+        settle(self.root)
         return self.root / CATALOGS / f"{validate_segment(module, 'module name')}.sqlite"
 
     @property
     def files_root(self) -> Path:
-        """Storage's root: the tenant's scopes live here."""
+        """Storage's root: the tenant's scopes live here, once no restore has them half
+        moved (`level_swap.settle`)."""
+        settle(self.root)
         return self.root / FILES
 
     @property
@@ -296,6 +301,12 @@ class TenantCatalog(Catalog):
             "SELECT * FROM settings WHERE tenant = ? AND name = ?",
             (tenant, name),
             row=SettingRecord,
+        )
+
+    def settings(self, tenant: str) -> list[SettingRecord]:
+        """Every setting `tenant` has, by name."""
+        return self.query(
+            "SELECT * FROM settings WHERE tenant = ? ORDER BY name", (tenant,), row=SettingRecord
         )
 
     def setting_changed_by(self, tenant: str, run_id: str) -> SettingRecord | None:

@@ -1158,7 +1158,7 @@ class _Gateway:
     def open(self, level: str, *, dry_run: bool = False) -> Iterator[RunThere]:
         """LEVEL_OUT_OF_REACH for any way but a tenant's into personal; TENANT_LOCKED while
         `TOFT_TENANT` holds this process to its tenant: personal can be read there, and not
-        written in. A dry run opens its catalogs to write too."""
+        written in. A dry run opens its catalogs to write too, so a restore waits for both."""
         self._refuse(level)
         context = TenantContext.at(self._home, level)
         kept = run_store_of(self._specs, self._configs, context)
@@ -1166,12 +1166,12 @@ class _Gateway:
         opened = Dispatcher(context, self._configs, store, opener=self._opener)
         with _registered(opened, self._specs) as there:
             own = {info.name for info in there.operations()}
-            if HOLD in own and not dry_run:  # its temp scopes are a live session's till it ends
+            if HOLD in own:  # its temp scopes are a live session's till it ends
                 there.session_call(HOLD, session=there.session_id).raise_for_error()
             try:
                 yield lambda operation, value, params: there.dispatch(operation, value, **params)
             finally:
-                if SWEEP in own and not dry_run:
+                if SWEEP in own:
                     _sweep(there, closing=True)
 
     def _refuse(self, level: str) -> None:

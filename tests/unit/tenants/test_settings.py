@@ -8,6 +8,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -15,9 +16,11 @@ import pytest
 
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core import catalog
+from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory
+from toft.core.params import Params
 from toft.core.tenant import TenantCatalog, TenantContext, toft_home
-from toft.dispatch import Dispatcher, NullRunStore
+from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 from toft.tenants import MODULE
 from toft.tenants.words import MOST_WORDS, WORD_MAX
 
@@ -617,3 +620,128 @@ def test_an_older_toft_refuses_the_new_list_and_leaves_it_whole(tenants, create)
         pass
     assert e.value.code == "CATALOG_TOO_NEW"
     assert words(tenants) == ["Contoso"]
+
+
+# -- a copy for a backup, and back -----------------------------------------------------------------
+
+COPY, BACK = "tenant.copy_settings", "tenant.restore_settings"
+
+
+@dataclass(frozen=True, kw_only=True)
+class PassOnParams(Params):
+    op: str
+    name: str
+    dry_run: bool = False
+
+
+class AsBackup(Handler):
+    """What a backup does with the settings: it runs `op` as a child, with the call's value."""
+
+    name = "backup.pass_on"
+    module = "backup"
+    safety_tier = "S1"
+    params_cls = PassOnParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p = request.params
+        more = {"dry_run": True} if p.dry_run else {}
+        got = self.context.dispatch(p.op, request.value, name=p.name, **more)
+        return Outcome(value=got.value, report=dict(got.report))
+
+
+def as_backup(name: str = "acme", **how: Any) -> Dispatcher:
+    d = in_level(name, **how)
+    d.register(ModuleSpec("backup", ModuleConfig, (AsBackup,)))
+    return d
+
+
+def copied(name: str = "acme") -> ExecutionResult:
+    with as_backup(name) as d:
+        return d.dispatch(AsBackup.name, op=COPY, name=name)
+
+
+def put_back(copy: Any, name: str = "acme", dry_run: bool = False, **how: Any) -> ExecutionResult:
+    with as_backup(name, **how) as d:
+        return d.dispatch(AsBackup.name, copy, op=BACK, name=name, dry_run=dry_run)
+
+
+def test_a_copy_has_the_tenant_s_words_alone_and_none_that_an_undo_keeps(tenants, create):
+    create("acme"), create("beta")
+    ok(tenants.dispatch(SET, name="acme", words=["taken off", "ORA7"]))
+    ok(tenants.dispatch(SET, name="acme", words=["ORA7", "Straße"]))
+    ok(tenants.dispatch(SET, name="beta", words=["Beta Bank"]))
+    got = copied()
+    assert ok(got) == {"settings": {"promote_words": 2}}  # how many, never which
+    assert json.loads(got.value) == {"promote_words": ["ORA7", "Straße"]}
+    assert json.loads(copied("beta").value) == {"promote_words": ["Beta Bank"]}
+    create("gamma")
+    assert (ok(copied("gamma")), copied("gamma").value) == ({"settings": {}}, b"{}")
+
+
+def test_what_a_copy_has_is_put_back_and_can_be_undone(tenants, create):
+    create("acme")
+    ok(tenants.dispatch(SET, name="acme", words=["ORA7", "Acme"]))
+    copy = copied().value
+    ok(tenants.dispatch(SET, name="acme", words=["acme", "newer", "newest"]))
+    would = ok(put_back(copy, dry_run=True))
+    assert (would["word_count"], would["added"], would["removed"]) == (2, 1, 2)
+    assert (would["changed"], would["undo"]) == (["promote_words"], None)
+    assert words(tenants) == ["acme", "newer", "newest"]  # a dry run
+
+    edit = last_change(tenants)["edit"]
+    done = ok(put_back(copy))
+    assert words(tenants) == ["ORA7", "Acme"]
+    assert last_change(tenants)["edit"] == edit + 1  # a page that edits the list is told
+    assert done == {**would, "dry_run": False, "undo": last_change(tenants)["undo"]}
+    ok(tenants.dispatch(UNDO, name="acme", run_id=done["undo"]))
+    assert words(tenants) == ["acme", "newer", "newest"]
+
+
+def test_the_same_settings_put_back_are_no_change(tenants, create):
+    home = create("acme")
+    ok(tenants.dispatch(SET, name="acme", words=["ORA7"]))
+    before = rows(home)
+    done = ok(put_back(copied().value))
+    assert (done["changed"], done["undo"], rows(home)) == ([], None, before)
+
+
+def test_a_tenant_that_had_no_words_has_none_again(tenants, create):
+    create("acme")
+    ok(tenants.dispatch(SET, name="acme", words=["ORA7"]))
+    assert ok(put_back(b"{}"))["removed"] == 1
+    assert words(tenants) == []
+
+
+@pytest.mark.parametrize(
+    "copy", [b"", b"[]", b'{"promote_words": "ORA7"}', b'{"promote_words": [7]}', b"\xff", None]
+)
+def test_a_copy_that_is_none_changes_nothing_and_is_not_quoted(tenants, create, copy):
+    create("acme")
+    ok(tenants.dispatch(SET, name="acme", words=["ORA7"]))
+    refused = err(put_back(copy))
+    assert refused.code == "SETTINGS_UNREADABLE" and "ORA7" not in str(refused)
+    assert words(tenants) == ["ORA7"]
+
+
+def test_only_the_backup_module_copies_settings_and_only_its_own_level_s(tenants, create):
+    create("acme"), create("beta")
+    for op in (COPY, BACK):
+        with in_level("acme") as d:
+            assert err(d.dispatch(op, name="acme")).code == "CHILD_ONLY"
+        with as_backup("acme") as d:
+            refused = err(d.dispatch(AsBackup.name, b"{}", op=op, name="beta"))
+            assert refused.code == "TENANT_COMMAND_IN_TENANT"
+    assert err(put_back(b"{}", archived=True)).code == "TENANT_ARCHIVED"
+
+
+class AsAnother(AsBackup):
+    name = "another.pass_on"
+    module = "another"
+
+
+@pytest.mark.parametrize("op", [COPY, BACK])
+def test_no_other_module_copies_a_tenant_s_settings_or_puts_them_back(tenants, create, op):
+    create("acme")
+    with in_level("acme") as d:
+        d.register(ModuleSpec("another", ModuleConfig, (AsAnother,)))
+        assert err(d.dispatch(AsAnother.name, b"{}", op=op, name="acme")).code == "NOT_FOR_CALLER"

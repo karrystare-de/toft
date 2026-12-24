@@ -58,6 +58,7 @@ MODULE = ModuleSpec(
     "artifacts",
     ModuleConfig,
     HANDLERS,
+    catalog=ArtifactCatalog,
     names={
         "artifact": NameSource("artifacts.names", key="artifacts"),
         "artifact_type": NameSource("artifacts.types", key="types", field="type"),

@@ -4,8 +4,8 @@ import type { Router } from 'vue-router'
 import { failureOf, inLevel, post } from '../../api'
 import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
-import { follow } from '../../started'
 import type { Started } from '../search/form'
+import { follow } from '../search/started'
 import type { Saved } from './shapes'
 
 /** `01K0ABCDEF…`: the start of a run's id, which stands for it. */
@@ -44,7 +44,7 @@ export const wasStarted = (level: string, runId: string): boolean => asking.dele
 export async function sayRun(level: string, startedId: string, operation: string, router: Router, dry: boolean): Promise<void> {
   let now: Started
   try {
-    now = await follow<Started>(inLevel(level, 'started', startedId), ({ ended, run_id: run }) => ended || run)
+    now = await follow(level, startedId, ({ ended, run_id: run }) => ended || run)
   } catch (error) {
     return tellFailure(failureOf(error))
   }

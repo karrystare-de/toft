@@ -109,7 +109,7 @@ def test_invalid_contract_names_the_contract_in_its_advice():
     assert error.message == "result.errors[0]: missing `code`"
     assert error.hint == (
         "This result is not as toft wrote it: run the call again for a new one, "
-        "or restore the catalog it came from (toft backup restore NAME)."
+        "or restore the level from a backup (toft backup restore NAME)."
     )
     assert invalid_contract("result", "x", "Fix it.").hint == "Fix it."
 

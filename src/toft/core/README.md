@@ -15,12 +15,15 @@ tenant a call runs in:
 | `titles.py` | What the owner calls a document or a task: `checked_title` (one line of 1-200 characters that show, in NFC, that no `personal:` or `@` starts), `closest` (which title may be meant, for a hint) and `of_title` (what artifacts refused of a name, said of a title). |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
-| `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `validate_row_name` (a catalog row's name, such as a lookup's: the segment's pattern alone, as it is no file), `is_reserved`, `slug` and `tenant_slug` (the closest name that follows the rule). |
-| `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, the progress lines of a long copy, or of anything counted. |
+| `names.py` | The name rules: `validate_segment` (a segment of a scope's name), `validate_scope_name` (a whole one; `is_scope_name` and `is_segment` for a name read from a file, which may be anything), `validate_tenant_name` (tenants, environments), `validate_row_name` (a catalog row's name, such as a lookup's: the segment's pattern alone, as it is no file), `is_reserved`, `slug` and `tenant_slug` (the closest name that follows the rule). |
+| `sizes.py` | `human_size` (`3.4 GiB`), `Progress`, the progress lines of a long copy, or of anything counted, and `watched`, which tells a function how far every copy in its block is (the console shows it). |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`; `parse_moment`: an age back from now, or an ISO time; `stamp`: a moment as UTC ISO text to the millisecond, so stamps compare as text. |
 | `days.py` | `parse_day`: a day as a person types it (`24 Dec`, `fri`, `tomorrow`, `2026-12-24`), or its refusal; `monday`, `day_text`. Which day today is, its caller says: the computer's own, never UTC's. |
 | `repeats.py` | `parse_repeat`: a repeat rule, the part of iCalendar's `RRULE` toft has (every day, week, month or year, with an end or none), or its refusal with what to write; `Repeat` keeps it in one form (`text`), says it (`words`: every Mon, Thu) and gives its dates (`dates`). |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps; `for_tenant` gives a tenant's, `existing` gives it only when the file is there (a read makes nothing). |
+| `level_backup.py` | A level's backups as folders (its catalogs, files, secrets and settings): `Level` finds, makes, stages, prunes and deletes them; `Backup` and its `Manifest`. toft-backup's operations are built on it, since a plugin builds no path. |
+| `level_copy.py` | A level copied out and back while others work in it: all catalogs as they were at one moment (`one_moment`), through SQLite's backup API; files gone over again until nothing in them moved (`Copying`), with the SHA-256 of each, a Delta table at one version; what is skipped (`Skips`) and what could not be copied (`LeftOut`); `carry_over`, which hands a restored catalog what it keeps of today's; `caught_running`, how a run ends that a backup caught running. |
+| `level_swap.py` | A level's `catalogs/` and `files/` replaced whole or not at all: `Restore`, its journal, and `settle`, which every access to a level passes and which finishes or undoes what a killed restore left. |
 | `search.py` | Search over a catalog's search index: `search_words` (the words a person typed), `fts_query` (those words as an FTS5 query with no syntax), `HIGHLIGHT` (the mark around a snippet's matched word), `bounded_snippet` (a few words around each match), `snippet_of` (the same made from a long text itself: FTS5's own snippet takes seconds on a text with tens of thousands of matches), `check_limit` (a search's or a list's `limit`), `without_accents` (a text outside a search index as a search compares it: no case, no accents), and `IndexedCatalog`, a catalog with a search index (`SearchIndex`) that tells a doctor what is wrong with it (`index_problem`), makes it again (`rebuild_index`; from the rows, or filled by the caller when the text is in no row), and turns a damaged or missing one, or one with a part gone, into `SEARCH_INDEX_STALE` with the repair command. |
 | `mentions.py` | `[[name]]` in a Markdown text, a link to the artifact of that name: `mentions_in` (each link, and whether a rename may change it), `readings` (what one can mean, the longest name first), `reworded` (the same text with other names in its links), and `escaped`, a name as a link writes it. |
 | `markdown.py` | `code_in`: which parts of a Markdown text are code, where no link is one. It reads the blocks of a text as the console's editor does; where the two may differ it says that a part is doubtful. |
@@ -503,6 +506,15 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
   (`held_catalog`), not one that is open on another thread.
 - **Windows.** A catalog's connection belongs to the thread that opened it. Close it (leave
   its `with` block) before deleting or moving its file: Windows refuses to delete an open file.
+- **A catalog that a restore replaced.** A backup's copy takes the catalog's place, and the
+  tenant's `temp/` and whatever runs stay as they are. A catalog with rows about those (what is
+  in the trash, which sessions are open, which runs still run) defines `carry_over(today)`: it
+  is called on the copy before it goes in, with today's catalog, or None when that can't be
+  read. `take_rows(today, table, where)` copies rows from it. So does one that keeps what a change
+  replaced, for undo: no undo reaches over a restore. Storage's, sessions', runs', artifacts', the
+  datasets', the pipelines', docs' and the tasks' do. Name the class in the module's
+  `ModuleSpec.catalog`: a backup's catalogs are migrated and handed over by it.
+  `tests/unit/test_module_catalogs.py` holds every module to both.
 - **Tests skip fsync.** The root `conftest.py` sets `toft.core.catalog.SYNCHRONOUS` to `OFF`
   for the test process; toft itself and every process it starts keep `FULL`, which survives
   a power cut. A new catalog is flushed once, before it is moved into place, and a catalog

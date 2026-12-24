@@ -5,8 +5,8 @@
 import { computed, type ComputedRef, effectScope, ref, type Ref, shallowRef, watch } from 'vue'
 import { Failure, failureOf, inLevel, type Issue, post, sayLast } from '../../api'
 import { changed, tell } from '../../notices'
-import { follow } from '../../started'
 import { visible } from '../../text'
+import { followAt } from '../search/started'
 import { fromField, inField } from './lines'
 import type { Call, Finding, Made, Thing } from './shapes'
 import { counted, foundAgain } from './words'
@@ -34,7 +34,7 @@ async function run(level: string, what: 'scan' | 'copy', body: object, told: (fa
   const leave = () => sayLast(`${path}/left`, {})
   window.addEventListener('pagehide', leave)
   try {
-    return await follow<Call>(path, ({ ended }) => ended, told)
+    return await followAt<Call>(path, ({ ended }) => ended, { told })
   } finally {
     window.removeEventListener('pagehide', leave)
   }

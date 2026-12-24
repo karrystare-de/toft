@@ -21,7 +21,7 @@ from toft.contracts import Issue
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.names import validate_segment
+from toft.core.names import validate_scope_name
 from toft.core.paths import (
     LAKE_TOML,
     LONG_PATHS_HINT,
@@ -38,7 +38,6 @@ from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import RUNTIMES_FOLDER
 from toft.storage.catalog import SEALED_KINDS, Kind, ScopeRow, StorageCatalog, now
 
-MAX_DEPTH = 8
 # made by toft itself, never by the owner's storage.create
 RESERVED_KINDS: tuple[Kind, ...] = ("runtime", "store", "temp")
 RUNTIMES = "runtimes"  # the module that makes runtimes and the store, and owns them
@@ -125,27 +124,7 @@ class Requester:
         return f"the {module} module's own operations ({', '.join(found)})"
 
 
-# -- names ---------------------------------------------------------------------------------
-
-
-def validate_scope_name(name: object) -> str:
-    """`name` when it is a scope name: at most 8 `/`-separated segments, each following the
-    segment rule (`toft.core.names.validate_segment`). INVALID_NAME otherwise, never repeating
-    the name: it may be anything, a path included (`..`, `C:\\x`, `\\\\host\\share`)."""
-    if not isinstance(name, str):
-        validate_segment(name, "scope name")  # type: ignore[arg-type]
-        raise AssertionError("validate_segment refuses what is not text")
-    parts = name.split("/")
-    if len(parts) > MAX_DEPTH:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "INVALID_NAME",
-            f"the scope name is {len(parts)} segments deep",
-            f"Scope names are at most {MAX_DEPTH} '/'-separated segments: pick a shallower one.",
-        )
-    for part in parts:
-        validate_segment(part, "a segment of the scope name")
-    return name
+# -- text -----------------------------------------------------------------------------------
 
 
 def lone_surrogate(text: str) -> bool:

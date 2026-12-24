@@ -255,7 +255,7 @@ def corrupt(
     """QUERY_CORRUPT, with what still works: saving the text again (`keeps_latest`: it is an
     earlier revision's, so the latest one stays), another revision."""
     read = f"Read another revision by its number ({ranges(others)}), " if others else ""
-    restore = "restore the tenant from a backup (toft backup restore NAME)"
+    restore = "restore the level from a backup (toft backup restore NAME)"
     stays = f", and revision {query.latest} stays the latest" if keeps_latest else ""
     return HandlerError(
         ErrorCategory.RESOURCE,

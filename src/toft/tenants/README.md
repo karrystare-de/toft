@@ -145,6 +145,12 @@ toft tenant set-promote-words acme '[]'                           # clears it
   the list was changed since, yours is refused (`CHANGED_SINCE`) and nothing is lost. The console
   always does.
 
+- **Backups.** A backup of the tenant ([toft-backup](../../../plugins/backup/README.md)) has a copy
+  of its settings, without the list that an undo keeps, and a restore puts them back, which can be
+  undone like any change. So a word you take off the list is still in the backups made before:
+  delete those too when it must be gone. Two steps do it, `tenant.copy_settings` and
+  `tenant.restore_settings`, for the backup module alone (`NOT_FOR_CALLER` for another).
+
 An older toft can't open a tenant list that has settings: it says to upgrade (`CATALOG_TOO_NEW`).
 
 ## Promote: take what you wrote to personal
@@ -315,6 +321,7 @@ to a tenant: every tenant may read it. A personal session reaches no tenant's fo
 | `INVALID_WORD` | A word that can't be kept, or that no text would ever match. | What to do about it, by the word's place. |
 | `TOO_MANY_WORDS` | More than 1,000 words. | Keep the words that give the tenant away. |
 | `CHANGED_SINCE` | The settings were changed since `--base`, or since the change to undo, by its own undo too. | Read them as they are now: `toft tenant settings NAME`. |
+| `SETTINGS_UNREADABLE` | A restore whose backup has settings this toft can't read. | Update toft, or restore another backup. |
 | `CHANGE_NOT_FOUND` | The change to undo is over an hour old, or the settings were never changed. | Set the words as you want them now. |
 | `NOT_PROMOTED` | Something that is data, archived or personal's own was named to promote. | What qualifies. |
 | `PROMOTE_NOT_FOUND`, `PROMOTE_AMBIGUOUS` | Nothing you wrote has that name, or things of two types do. | What qualifies, and how to see them; the types to put before the name. |

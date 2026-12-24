@@ -597,6 +597,9 @@ write to personal, and personal's folder gets none.
   `temp/scopes/` (not through a link), so a call's scratch made and discarded later (a dry
   run's) leaves the tenant's folder as it was (an environment switch's new handlers
   take it before the old ones let go).
+- `storage.temp_held(session)` is the backup module's alone (`NOT_FOR_CALLER`): which other
+  sessions have the level open, by the locks they hold, for a restore, which needs the level
+  to itself.
 - `storage.temp_sweep(session, closing)` is the session's alone (`SESSION_ONLY` for a module).
 - `storage.temp_finish(session)` is the sessions module's alone, as it finishes a session
   that is gone (`SESSIONS_MODULE_ONLY` for another; see the sessions README): it takes that

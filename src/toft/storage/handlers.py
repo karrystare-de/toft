@@ -916,6 +916,24 @@ class TempRelease(_Temp):
         return Outcome(report={"session": p.session, "released": released})
 
 
+class TempHeld(_Temp):
+    """The other sessions that have this tenant open now, in any process: whose lock somebody
+    holds. No catalog is asked, so it says so of a tenant whose catalogs are damaged too."""
+
+    name = "storage.temp_held"
+
+    def on_handle(self, request: Request) -> Outcome:
+        refuse_unless_caller(
+            request,
+            self.name,
+            ("backup",),
+            "Nothing to do here: a restore asks it. toft sessions list shows the open sessions.",
+        )
+        mine = self.context.dispatcher.session_id
+        held = temp_locks.held_sessions(self.tenant)
+        return Outcome(report={"sessions": [s for s in held if s != mine]})
+
+
 class Doctor(StorageHandler):
     """Test storage: temp scopes that stayed, and lakes whose lake.toml is out of step."""
 
@@ -972,5 +990,5 @@ HANDLERS = (
 )
 HANDLERS += (TrashList,)
 HANDLERS += (TempCreate, TempDiscard, TempHold, TempSweep, TempFinish, TempRelease)
-HANDLERS += (TempTakeOver,)
+HANDLERS += (TempTakeOver, TempHeld)
 HANDLERS += (Doctor, SyncArtifact)

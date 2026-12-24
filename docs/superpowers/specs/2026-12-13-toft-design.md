@@ -724,6 +724,8 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
 - `connector_configs`: platform → `ConnectorConfig` class. The plugin whose `connector_configs`
   contains a platform owns that platform's feature;
 - `run_store`: set by the module that keeps run history (`runs`); the session injects it;
+- `catalog`: the class of the module's catalog, when it keeps one: a restore migrates and
+  settles the backup's copy with it (see "Backup") *(ticket 79)*;
 - `executor`: set by the one module that runs runtime operations (`runtimes`). A second module
   that sets it is refused with `EXECUTOR_EXISTS`;
 - `facade`: optional, a class the session wraps the module's generic group facade in, once
@@ -3099,7 +3101,7 @@ to select which package to install")*.
 | transfer | `transfer[sftp]` (paramiko) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | mail | `mail` (pyarrow), `mail[owa]` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | toolkit | `toolkit` (none), `toolkit[<kit>]` (that kit's dependencies) | kits whose dependencies main lacks | list, show, bundle, verify, cache, doctor, and kits whose dependencies main has | `toolkit` | none |
-| backup | none | none | create, list, restore, prune | none | none |
+| backup | none | none | create, list, restore, take_secret, prune, delete, doctor | none | none |
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; later library and context | DocsCatalog; `library` | document, library_file |
@@ -3700,7 +3702,8 @@ person using it.
   (`context.dispatch("vault.import", blob, ...)`, `Request.value`), not a `data` param, as
   `vault.export` gives them back as its value: a value is never a param, so no run, log or
   repr ever holds it, and a value from a top-level call is refused (`INVALID_PARAMS`: a
-  person names a file). Backup (ticket 35) passes export's value to import.
+  person names a file). *(ticket 79:)* Backup's restore does not import: it passes export's
+  value to `vault.restore_secrets` (see "The restore path").
   Exactly one of `path` and `data` (`INVALID_PARAMS` with the hint `--path FILE`); a missing
   file is `FILE_NOT_FOUND`, one that can't be read `IMPORT_NOT_READ` (RESOURCE, naming the
   file and the error's type). `path` is `ask` and asked first. `passphrase` is optional,
@@ -3752,7 +3755,8 @@ person using it.
   can't restore a backup, whose catalogs already hold every profile (every name would be a
   conflict). Backup's restore copies the catalogs back (`vault.sqlite` and `artifacts.sqlite`
   with the rest, so each profile's row and artifact return with its id), then passes the
-  export's bytes and passphrase to a child-only vault operation, built in Task 35. It writes
+  export's bytes and passphrase to a child-only vault operation, `vault.restore_secrets`
+  *(built in ticket 79)*. It writes
   each entry's secret under the entry's `id` when an active profile has that id, and reports
   the rest: an entry whose id no active profile has, and a profile that needs a secret no
   entry gives.
@@ -6644,18 +6648,313 @@ can, otherwise in their own runtime.
 ## Backup (`toft-backup`)
 
 - **Everything runs in main.**
-- **Config.** `BackupConfig(dir="~/.toft-backups", keep_last=10)`.
-- **Operations:** `create(dry_run=False)`, `list`, `restore(name, dry_run=False)`, and
-  `prune`, which keeps `keep_last`.
-- **What a backup holds.** One tenant folder:
+- **Config.** `BackupConfig(dir="~/.toft-backups", keep_last=10)`. `dir` is an `OutsidePath`;
+  one in a git worktree is `PATH_IN_SOURCE_TREE`. The CLI has no settings file, so the
+  variable `TOFT_BACKUP_DIR`, when it is set, is `dir`'s default *(call, ticket 79)*.
+- **Operations:** `create(passphrase, dry_run=False)` (S1), `list` (S0),
+  `restore(name, passphrase, incomplete=False, dry_run=False)` (S2), `prune(dry_run=False)` (S2), which keeps
+  `keep_last`, `delete(name, dry_run=False)` (S2), which deletes the one named,
+  `take_secret(name, profile, passphrase)` (S2), which puts one secret back, and `doctor`.
+- **What a backup holds.** One level's folder:
   - catalogs are copied with SQLite's backup API, which is safe while they are open;
   - keyring entries are exported encrypted through `vault.export` (child); restore copies
     the catalogs back, then puts each secret back under its profile's id (see "Settled when
     it was built (Task 17b)", the restore path);
   - runtime scopes, the package store, temp scopes and `temp/` are skipped. They are
-    rebuildable or throwaway, and each `runtime.toml` is kept *(call)*.
+    rebuildable or throwaway, and each `runtime.toml` is kept *(call)*. In a project,
+    `.venv`, `node_modules` and `__pycache__` are skipped for the same reason;
+  - `tenants.sqlite` is no part of a level, but for the tenant's own settings, of which a
+    backup has a copy *(ticket 94)*. A tenant that is not in the tenant list has no
+    backups to list or restore until `toft tenant create NAME` adds it again. A backup goes
+    back only into the level it was made of (`BACKUP_OF_ANOTHER_LEVEL`): levels are sealed.
 - The old backup operations are the reference for the rest
   (`git show dc3289409f21:<path>`).
+
+### Settled when it was built (ticket 79): what a backup is
+
+- **A folder of its own:** `<dir>/<level>-<date>T<time>/`, e.g. `personal-2026-12-20T0805`
+  (local time; a second one in the same minute ends in `-2`). It holds `catalogs/`, `files/`,
+  `secrets.tftvault` (the export's bytes), `settings.json`, `files.jsonl` (each file's path,
+  size, time and SHA-256) and `backup.json`, the manifest.
+- **The tenant's settings** *(call, with ticket 94)* are kept in the tenant list, one file for
+  every level, so that file is never copied: `tenant.copy_settings`, for the backup module only,
+  gives this tenant's alone. The copy has what each setting holds, never what its last change
+  replaced: that is there for an hour's undo, and is to be gone after it. A promote word can be
+  read in `settings.json` as the level's files can, and in no manifest, report or run, which say
+  how many there are. A word that is taken off the list later stays in the backups made before.
+- **Whole or not there.** `create` works in `<dir>/.making-<name>/` and holds a lock beside
+  it. The manifest is written last, and then the folder is renamed to its name. So a backup
+  cut short is never listed; the next `create` or `prune` of the level removes what a dead
+  one left, and the doctor names it. `delete` and `prune` rename a backup to
+  `.deleting-<name>/` before they empty it, for the same reason.
+- **Others go on working meanwhile** *(call, after the review of losses)*. One pass over a level
+  misses what is moved from a place it has still to see to one it has seen: a scope renamed, a file
+  taken out of the trash, an Office save. So the files are **gone over again until nothing in them
+  moved**, three rounds at most (`level_copy.Copying`): what came or changed is copied again, what
+  went is dropped. What still moves after the third is named, and the backup is not whole.
+- **One moment for all catalogs** (`level_copy.one_moment`). Each catalog's write lock is taken,
+  a read is begun on every one, and the locks are let go some milliseconds later; the copies are
+  made from those reads. While one is busy none is held, so no writer waits for what the backup
+  waits for. A catalog whose writer holds on past the busy timeout is read as it was before that
+  write.
+- **The order.** The secrets; a test of each catalog; the first round over the files, the long
+  one; then, for each later round, the catalogs' moment **before** the round. When a round finds
+  nothing moved, the files are what the catalogs of that moment know, and those are copied. Options:
+  A, the catalogs' moment first and the files after it once; B, this. With A, a document saved
+  during the long copy is in the files and in no list after a restore. **B.** What is saved in the
+  last look itself can still be a file too many, never a row without its file. Each copied catalog
+  passes `PRAGMA integrity_check`; a damaged one stops the backup (`CATALOG_CORRUPT`), because a
+  backup of it would only push out the good ones. A **search index that is broken, and nothing
+  else**, stops none *(with ticket 52)*: it holds nothing of its own, and the level is worked in
+  without it until `toft docs doctor --repair` makes it again, before the backup or after a restore.
+  SQLite's test fails for both, so each table but the index's is tested by itself then.
+- **A lake's table is copied at one version.** First its log (`_last_checkpoint`, then the rest),
+  then the files that the copied log's last version is made of, and what else lies there. When
+  one of them is gone by then (the table was overwritten and vacuumed), the log is copied again,
+  three times at most. A table that others go on writing to is whole all the same, without their
+  later versions. A log that can't be read this way (a checkpoint of Delta's second kind whose
+  commits were cleaned up, a damaged one) is copied as files like any other.
+- **What is left out on purpose is said:** `create` counts what is in the trash, and names the
+  folders that are made again, toft's locks in a lake (`toft.locks`) among them. Whoever writes to
+  a table holds those: they would only make a backup not whole.
+- **What can't be copied is named, and the backup says so.** A link or a junction (never
+  followed), a file another program locks, one that moves or changes in each round: each is
+  a `BACKUP_LEFT_OUT` warning, the call is `partial`, and the manifest keeps the list, so
+  `list` says the backup is not whole. **Its restore is asked for in so many words**: without
+  `incomplete` it is refused (`BACKUP_NOT_WHOLE`, naming what does not come back) and changes
+  nothing, with it the restore is `partial`. The console shows what is missing above a box to tick.
+  A dry run of `create` opens each file and tests each catalog, so it names what the copy would.
+  `TOFT_HOME` and `TOFT_BACKUP_DIR` may lie behind a junction, a symbolic link, a mapped or a
+  `subst` drive: real paths are compared with real paths. A file that is gone by the time the copy
+  comes to it was deleted, and is no loss. **A job that has ended and waits** for a session of its
+  environment is named the same way *(with ticket 94)*: what it made is in its temp scope alone,
+  which no backup copies. In an archived tenant all jobs wait; there no backup is made either
+  (`TENANT_ARCHIVED`), so once it is back they are finished, or named, before anything is backed up. A full disk stops the backup before it starts,
+  when the sizes say so, or half way (`DISK_FULL`), and its folder is removed.
+- **Nothing in a backup's files is trusted.** The folder may be a synced one or another
+  machine's, and anyone may have written in it. So each name in a manifest is held to the rule of
+  what it names, a scope's by `validate_scope_name`, which every other module asks: one that is a
+  path is `BACKUP_DAMAGED`, before anything is touched. No link in a backup is followed. Where a
+  backup lies, not what it says, tells whether it is a level that a restore replaced. A restore
+  deletes nothing by a name it was given: of the level it removes only the empty folder that its
+  own copy left for the package store.
+- **`prune`** deletes only this level's backups as `list` shows them: a folder whose manifest
+  can't be read, another level's, and anything else that lies there stay. So do the backups of
+  a level with the same name in another `TOFT_HOME` or on another machine (a synced folder):
+  the manifest's `origin` is a digest of the machine's name and the level's folder, and
+  `list` marks those `elsewhere`. When none of the newest `keep_last` is whole, the newest
+  whole one is kept too. Three more are **spared, and named with why** (`BACKUP_SPARED`): one that a
+  restore still needs, one that is being made, and one dated after now. The last is of a clock that
+  was wrong: counted, ten of them would push out the one just made.
+- **A backup that a restore needs is not deleted**, by `delete` or by `prune`. While a restore
+  reads one, or reads a replaced level through, it holds `.using-<name>.lock` beside it; a restore
+  that ended before its secrets were back needs its backup until it is run again
+  (`BACKUP_NEEDED`). Options: A, `restore/lock` alone, which another `TOFT_HOME` that keeps its
+  backups in the same folder never sees; B, a lock beside the backup. **B.** Where the folder can't
+  be written to there is no lock, and nothing to delete.
+
+### Settled when it was built (ticket 79): the restore
+
+A restore replaces a level, so it must leave the level as it was or as the backup has it,
+whatever ends it.
+
+- **Options.** A: copy each catalog and file over today's, one after the other. B: stage the
+  whole level beside today's, then swap two folders by renaming. A is short, but each kill
+  leaves a mix that nothing can tell from a good level, and today's data is gone. B needs the
+  room for both and a journal. **B**, as it alone can be undone or finished.
+- **Where.** All in the level's own folder, so that each move is a rename on one volume:
+
+  ```
+  tenants/<level>/
+    catalogs/  files/  temp/
+    restore/lock             # held by the process that restores
+    restore/journal.json     # there while the level is closed (see below)
+    restore/new/             # the stage: catalogs/ and files/ as they will be
+    restore/unfinished.json  # a restore that ended before its secrets and settings were back
+    replaced/<name>/         # the level as it was: catalogs/, files/, secrets.tftvault, settings.json
+  ```
+
+  `temp/` is not swapped: it holds the locks of what runs, and the trash.
+- **The steps.**
+
+  | Step | What it does | A kill here leaves |
+  |---|---|---|
+  | 1. look | the backup's manifest; the passphrase opens its secrets; the keyring works; its settings can be read; nobody has the level open | the level untouched |
+  | 2. stage | copies the backup into `restore/new/`, each file's SHA-256 checked; each catalog passes `integrity_check` and is migrated to this toft by its module's own class | the level untouched; the next restore clears the stage |
+  | 3. close | `journal.json` (`closed`); then looks again who has the level open; exports today's secrets into `replaced/<name>/` under the same passphrase, and copies today's settings there; takes over into the stage what today's catalogs say of `temp/` | the old level: the next call removes the journal |
+  | 4. move | `journal.json` (`moving`, with every rename to come), then the renames: today's `catalogs/` and `files/` to `replaced/<name>/`, the new ones to their places, then the level's own package store back to its place, when the backup has one | the new level: the next call makes the renames that are left |
+  | 5. secrets | `journal.json` (`moved`); the settings back into the tenant list; each secret back under its profile's id | the new level: the next call says its secrets and settings are not back |
+  | 6. open | removes the journal | the new level |
+  | 7. read through | hashes each file of `replaced/<name>/` into its `files.jsonl`, for its next restore; the level is open meanwhile | the new level; the replaced one has no hashes yet |
+
+- **The next call settles it.** `TenantContext.catalog_path` and `files_root`, which every
+  access to a level passes, look for `journal.json` (one `stat`). While its restorer lives
+  (it holds `restore/lock`) a call waits up to ten seconds, then is `LEVEL_BEING_RESTORED`.
+  When the restorer is gone, the call takes the lock, undoes or finishes the restore by the
+  journal, says so on stderr, and goes on. Each rename is made only when its source is there
+  and its target is not, so a settle that is killed is settled again.
+- **A full disk** before the renames is `DISK_FULL`, and the level is as it was. After them nothing
+  needs room: the journal with the renames says as much as `moved` does, and becomes the note that
+  the secrets and settings are not back, when no other can be written. So no level stays shut.
+- **A journal that toft did not write** (empty or zeros after a disk failed, a later toft's)
+  stops no level. The renames are also in `restore/new/journal.json`, written before the first of
+  them, and which of them are made the folders say. So with that copy the restore is finished;
+  without it nothing was renamed, and the level opens as it was. Only with both lost, and a folder
+  moved, does the level stay shut (`LEVEL_HALF_RESTORED`): the hint says which folders to move by
+  hand. Options: A, `toft backup doctor --repair`; B, the next call. **B**: each call opens the
+  level, so a repair that waits to be asked for could not run either. No journal, whatever it
+  says, has a folder in `replaced/` deleted that holds a level.
+- **A rename that is refused** (Windows: a program has a file of the level open) is tried
+  for a few seconds, then every rename made so far is undone and the call is `LEVEL_IN_USE`:
+  the old level, whole. When a settle can't rename either way, the journal stays and each call
+  is `LEVEL_HALF_RESTORED`, which says what to close; nothing opens a half level, or makes an
+  empty catalog in one.
+- **Who may have the level open:** the restoring session alone. Another session (its lock in
+  `temp/sessions/` is held), a job whose worker runs, a call that runs in any process, and a
+  JupyterLab server are `LEVEL_IN_USE`, each named with what ends it. So is a job that has ended
+  and waits to be collected *(call, with ticket 94)*: what it made belongs to the level as it is,
+  and the restored one may not have the scope it goes into. The look comes after
+  the level is closed, so nothing slips in behind it. The console restores with its own
+  session for the level; its other calls there wait (see "the console's Backups"). To open the
+  level again after `sessions.sqlite` itself was damaged, move that file aside first, as
+  `CATALOG_CORRUPT` says: no session opens on a damaged one, so none can restore.
+- **What describes `temp/` stays today's.** `temp/` is left alone, so the rows about it must
+  match it: the trash and the temp scopes (storage), the notes and contracts of the tables in the
+  trash (dataset), the sessions and their running jobs (sessions). A table that is live in the
+  backup keeps its own note, though one of its name was dropped since. Each catalog class says so itself (`Catalog.carry_over(today)`), on the staged
+  copy, before the swap. `ModuleSpec.catalog` names each module's class; a catalog no installed
+  module has is put back as it is, with a warning (`CATALOG_OF_NO_MODULE`). One of today's that
+  can't be read hands nothing over (`CATALOG_NOT_CARRIED_OVER`): it may be why the level is
+  restored.
+- **A document's text from before the restore** may still be in a page or an editor. `docs`
+  takes a text that its own writer sent before, or one made from the edit there is, and both
+  could be true by accident after a restore: the page would put its text in place of the
+  restored one unnoticed. So the docs catalog's `carry_over` counts each document's edits on
+  from the higher of the two, and forgets who wrote it: such a text is `DRAFT_STALE`, and is kept
+  aside as any other *(with ticket 111)*.
+- **Links by name, former titles and the search index** *(with ticket 52)* come back as they
+  were: all catalogs are of one moment, so what a text links to (docs) and the names that lead there
+  (artifacts) agree, and a backup made before there were any is brought up as it is staged. A
+  rename that the backup caught halfway stays so, with every link whole, and `docs.doctor` finds it
+  at once, as no call is at it any more. Its note says which edit of a text it had looked at, so
+  `carry_over` counts that on with the text's own.
+- **A run the backup caught running** was cut short as far as the restored level can know, so
+  `carry_over` ends it: in run history (runs), and in the pipelines' own run index (pipeline).
+  Two ways were there for the index. A: the restore tells the operation that the run
+  `ends_with`, as a finished session does (`runs.session_finished`). B: the pipeline catalog's
+  own `carry_over`. **B** *(call)*: it is in the stage, so a kill leaves both ended or neither,
+  while A is a call after the swap. Without the plugin the index goes back with the run still
+  `running`, as with A.
+- **No secret is lost to a restore** *(call, after the review of losses)*. The OS keyring is one for
+  every `TOFT_HOME` of the person, and the vault's catalog may be what is damaged. So the keyring
+  can have a secret, newer than the backup's, that no copy has. `vault.restore_secrets` gets the
+  export of the level as it was beside the backup's own, and looks at each entry before it writes:
+  none there, or one that is in that export, is written over; the backup's own is left; any other
+  stays, and `SECRET_KEPT` names its profile. When the export can't be made for another reason than
+  a vault that can't be read, the restore stops before the swap. Options for taking the backup's
+  after all. A: a param of `restore`, for all of them. B: `backup.take_secret(name, profile)`, for
+  one, once the person has seen which. **B**: with A one more restore would be needed, and it takes
+  every secret or none. The dry run says which would stay, by today's vault. A profile of today's
+  level that has lost its secret is no warning of a restore: the command that sets it would write
+  over the restored one's.
+- **No undo reaches over a restore** *(call, with ticket 57)*. The artifacts and the work catalog
+  keep what the owner's last changes replaced, for an hour. A: hand it over with the rest, since
+  the catalogs are of one moment and know the same changes. B: erase it. **B**: what one replaced
+  may be a secret typed by mistake, which is kept for an hour and not for as long as a backup (as
+  with the settings). A change of tasks that the backup caught halfway (`begun`) stays, as its
+  other half is in the artifacts catalog of the same moment: `work.doctor` ends it. Today's
+  half-done ones, and the undo of today's, are in the level as it was.
+- **No catalog is forgotten.** `tests/unit/test_module_catalogs.py` reads every catalog's tables
+  and columns, and fails for one that has rows about the trash, temp scopes, sessions, jobs,
+  processes, runs or undos and no `carry_over`.
+- **The restore's own run** began in the history it replaces, so `carry_over` hands over the
+  running runs of this very process (by its pid and its start: a pid is used again), and the
+  restore ends in the new history. When today's history can't be read, that one run is in
+  neither.
+- **Nothing is deleted.** The level as it was is a backup like another: `toft backup list`
+  shows it (`replaced`), `toft backup restore NAME` brings it back, and only `toft backup
+  delete NAME` removes it; `prune` never counts or deletes it. So what was made since the
+  backup is there, not lost. It takes no more room than it did, and its runtimes go with it.
+- **Its files are read through** once the level is open again *(call)*, so its restore finds a
+  file that changed since, as any other does. Before the swap the level would be closed for as
+  long as that takes. When it could not be done (`BACKUP_UNCHECKED`), its first restore does it,
+  and says that nothing tells what changed until then. A damaged catalog, a link or a file with
+  other names that its restore will not bring back is named then too, as for any backup.
+- **Secrets.** `vault.restore_secrets`, for the backup module only, takes the export's bytes
+  as its value, and those of the level as it was. With `dry_run` it only opens them (`EXPORT_NOT_DECRYPTED` for another
+  passphrase). It puts a secret back under its id when an active profile has that id and
+  nothing newer would be lost by it (see "No secret is lost to a restore"), and
+  reports the entries with no such profile and the profiles left without a secret. A keyring
+  entry no restored profile has stays: the replaced level's profile still finds it.
+- **Settings** *(call, with ticket 94)* come back as the backup has them, by
+  `tenant.restore_settings`, for the backup module only. The other way was to leave today's: safer
+  for the promote word list, where a word that is gone is looked for no more, but then a level is
+  not what it was, and a tenant made again would have none. So a restore that takes words off the
+  list warns how many (`PROMOTE_WORDS_TAKEN_OFF`), as its dry run does. It is a change as any
+  other: `toft tenant undo-settings` puts today's list back for an hour, a page that edits the
+  list is `CHANGED_SINCE`, and the replaced level has a copy.
+- **The passphrase of a dry run** is optional: what is there can be listed without it. One that
+  is given is tried, so a wrong one is found before the restore.
+- **A folder for backups that is not there** (its drive was taken out) is told by `list` and
+  `prune` (`BACKUPS_NOT_THERE`), as an empty list would say that there are none. The first backup
+  makes the folder, so the doctor misses it only when its drive is gone or run history has a backup
+  of the level. The default folder, which nobody chose, is told by none of them.
+- **On another machine** nothing differs: the profiles come back with their ids, and the
+  secrets under them. Runtimes are rebuilt from `runtime.toml` when they are next used.
+- **A power cut** is not a kill: a backup's catalogs, secrets, settings, list of files and
+  manifest are flushed to disk before it gets its name, a restore's staged catalogs before the
+  first rename, and each state of its journal; other files only by the system. A file it cost is found by its SHA-256 when it is restored.
+
+### Settled when it was built (ticket 79): where the code is
+
+- **Folders are core's.** A plugin builds no path and reads none of a tenant's own folders
+  (`scripts/architecture.py`), and a backup is about nothing else. *(call:)* So core has
+  `level_copy` (copies files and catalogs out of a level and back), `level_swap` (the renames,
+  their journal, and what every access settles) and `level_backup` (what a backup is: its
+  folder, its manifest, `Level`, which lists, makes, stages and deletes them). The plugin says
+  who may, in which order, with which secrets, and what is reported. A rule that lets one
+  plugin at the folders was the other way: the next plugin would ask for it too.
+- **An operation can need the level to itself** (`Handler.needs_level_alone`): the operation
+  still looks itself, whoever calls it; this only tells the console to step aside.
+
+### Settled when it was built (ticket 79): the console's Backups
+
+- **The tab** lists the level's backups, and makes, restores, prunes and deletes them. Each
+  button makes a dry run, shows what it says in two lists, and only then the operation's own
+  form below it: the passphrase, and the question an S2 operation asks. What the dry run was
+  about can't be changed in that form. A dry run that fails, or that finds nothing to do, has
+  no form.
+- **Against the mockup** *(call)*: the restore's text said that what was made since is lost; it
+  is kept as a replaced level, so it says that, the table marks such a level, and it can be
+  deleted there, as prune never does. The mockup's panel is a box over the page, as every
+  other form of the console is.
+- **A restore runs in the level's own session** *(call)*. The console keeps a session open for
+  each level, and starts a form's call in another, which would find the first in its way.
+  Closing the first and opening it again was the other option: any page that polls would open
+  it again half way. The call is made by the level's one thread instead, sizes that are being
+  counted there are dropped, and what else is asked of the level is `LEVEL_BUSY` after two
+  seconds, not thirty: a browser has six connections to a site, and the other levels need them.
+  How the restore goes is answered without the session: the page that started it says so on every
+  page of the level, and there its own wait is no error.
+- **An open cursor of the Queries screen** *(call, with ticket 100)* has a session of its own, so
+  it would be in the way. A: the restore is refused until the owner has closed each. B: the
+  restore closes them all, a batch on its way too. C: it closes those that wait for their page,
+  and a batch on its way refuses it (`LEVEL_IN_USE`), as any call that runs does. **C**: a cursor
+  that waits costs nothing to open again, while a query may have run for an hour. The page keeps
+  the rows that came, and says that a restore closed the cursor, also when that restore then fails.
+  A session of the console's is named as such, with where to end its call: the owner sees no
+  session there. A dry run closes nothing.
+- **What a closing page left** *(ticket 111)* is in the console's memory while the level is
+  busy, and is tried again in a session of its own. In a restore that would be in the way, or
+  the text would be kept in the level that is replaced a moment later. So a call that has the
+  level to itself first has what was left tried at once, and waits until it is kept (10 s, else
+  it is `LAST_TEXT_WAITS` and nothing was changed), and what is left while it runs is kept after it, in the restored
+  level: as a version `Kept aside`, or not at all when that level has no such document, which
+  the terminal and the page tell. The `docs.gc` that the console starts with is in no level
+  meanwhile either. A backup holds up none of this: it only reads the catalogs.
+- **How far it is** (bytes copied, of how many) shows on the page while it runs, for any call
+  that has a `Progress` (`core.sizes.watched`).
+- **Undo** after "Back up now" deletes that backup (`backup.delete`), as the mockup has it.
 
 ## Notebooks *(owner)*
 
@@ -6756,8 +7055,7 @@ viewer and a data grid.
 - **Safety and admin:** 30 Vault, 31 Promote, 32 Tenants and settings (each tenant's promote
   word list, which can be read only in that tenant; the global schedule always shows tenants as
   busy-only), 33 Storage, Doctor and
-  backups (browse scopes and their files, storage usage, Doctor's findings, backups; until
-  ticket 79 adds the backups, the console calls it "Storage and Doctor").
+  backups (browse scopes and their files, storage usage, Doctor's findings, backups).
 - **Global:** 34 Global schedule and metrics.
 
 The clickable mockups of each batch are linked from the PR that adds this design. They are
@@ -6818,6 +7116,8 @@ once the owner has turned to something else.
     would end the long query of a tab that only sleeps.)*
   - its query is renamed or put in the trash elsewhere. The rows that came stay on the page, which
     says what happened;
+  - a restore from the console needs the level to itself, and the cursor waits for its page: the
+    rows that came stay, and the page says so (see "the console's Backups");
   - eight minutes pass without a request for rows. Asking how it goes is no such
     request, so a page left open does not keep its cursor. The time is the clock's and not the
     process's, so a computer that slept through it closes the cursor as it wakes. The page says

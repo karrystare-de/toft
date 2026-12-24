@@ -348,6 +348,8 @@ def test_the_tenant_commands_are_a_managing_module():
         "tenant.undo_settings": "S1",
         "tenant.promote": "S1",
         "tenant.promote_kinds": "S0",
+        "tenant.copy_settings": "S0",
+        "tenant.restore_settings": "S1",
     }
     assert all(h.__doc__.splitlines()[0].endswith(".") for h in ops.values())  # their help
 

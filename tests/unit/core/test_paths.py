@@ -103,6 +103,17 @@ def test_one_name_spelled_two_ways_has_one_key():
     assert same_name_key("STRASSE") == same_name_key("stra\u00dfe") or not folds
 
 
+@pytest.mark.parametrize("flush", [True, False])
+def test_write_atomic_has_the_file_on_the_disk_before_it_moves_it(tmp_path, monkeypatch, flush):
+    """With `flush`. A power cut then leaves the old file or the new one, never an empty one."""
+    events = []
+    fsync, replace = os.fsync, os.replace
+    monkeypatch.setattr(os, "fsync", lambda fd: (events.append(os.fstat(fd).st_size), fsync(fd)))
+    monkeypatch.setattr(os, "replace", lambda *a: (events.append("moved"), replace(*a)))
+    write_atomic(tmp_path / "f.json", b"12345", flush=flush)
+    assert events == ([5, "moved"] if flush else ["moved"])
+
+
 def test_write_atomic_writes_the_file_whole_and_leaves_nothing_else(tmp_path):
     target = tmp_path / "origin.json"
     write_atomic(target, b'{"a": 1}')

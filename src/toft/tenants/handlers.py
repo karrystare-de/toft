@@ -16,7 +16,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import PERSONAL
 from toft.core.tenant import toft_home
-from toft.dispatch import Handler, HandlerContext, Outcome, Request
+from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_caller
 from toft.tenants import service, settings
 from toft.tenants.configs import TenantConfig
 from toft.tenants.picked import WHAT_QUALIFIES
@@ -412,6 +412,61 @@ class PromoteKinds(Handler):
         return Outcome(report={"kinds": kinds})
 
 
+class CopySettings(_SettingsHandler):
+    """Give a tenant's settings to its backup (a step of toft backup create)."""
+
+    name = "tenant.copy_settings"
+    safety_tier = "S0"
+    hidden = True
+    child_only = True
+
+    def run(self, request: Request) -> Outcome:
+        refuse_unless_caller(
+            request,
+            self.name,
+            ("backup",),
+            "Back the tenant up: toft backup create. See its settings: toft tenant settings NAME.",
+        )
+        copy, sizes = settings.copied(toft_home(), request.params.name)
+        return Outcome(value=copy, report={"settings": sizes})
+
+
+@dataclass(frozen=True, kw_only=True)
+class RestoreSettingsParams(NameParams):
+    dry_run: bool = field(default=False, metadata={"help": "Only say what would change."})
+
+
+class RestoreSettings(_SettingsHandler):
+    """Put a tenant's settings back from its backup (a step of toft backup restore)."""
+
+    name = "tenant.restore_settings"
+    params_cls = RestoreSettingsParams
+    safety_tier = "S1"
+    hidden = True
+    child_only = True
+    history_keys = ("word_count", "added", "removed", "changed", "dry_run")
+
+    def run(self, request: Request) -> Outcome:
+        refuse_unless_caller(
+            request,
+            self.name,
+            ("backup",),
+            "Restore the tenant: toft backup restore NAME. To set its words: toft tenant "
+            "set-promote-words NAME WORDS.",
+        )
+        p = request.params
+        return Outcome(
+            report=settings.put_back(
+                toft_home(),
+                p.name,
+                request.value,
+                dry_run=p.dry_run,
+                run_id=request.run_id,
+                operation=self.name,
+            )
+        )
+
+
 HANDLERS = (
     Create,
     ListTenants,
@@ -423,4 +478,6 @@ HANDLERS = (
     UndoSettings,
     PromoteHere,
     PromoteKinds,
+    CopySettings,
+    RestoreSettings,
 )

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
 from toft.runtimes import doctor, explain, handlers, jobs, maintenance
+from toft.runtimes.catalog import RuntimeCatalog
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.executor import RuntimeExecutor
 from toft.runtimes.names import ARTIFACT_TYPE, MODULE_NAME
@@ -40,6 +41,7 @@ MODULE = ModuleSpec(
         *explain.HANDLERS,
     ),
     artifact_types=(ARTIFACT_TYPE,),
+    catalog=RuntimeCatalog,
     names=NAMES,
     executor=RuntimeExecutor,
 )
