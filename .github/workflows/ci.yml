@@ -138,7 +138,7 @@ jobs:
           echo "The Linux parts: $RESULT"
           [ "$RESULT" = success ]
 
-  # Windows runs the unit tests in ten parts, on ten runners at once: there the tests mostly
+  # Windows runs the unit tests in twelve parts, on as many runners at once: there the tests mostly
   # wait on the disk. Now and then a runner takes up to twice as long as a usual one over the
   # same tests (256 s against 124 s for one of these parts), so a part must be short enough to
   # stay under 5 minutes there too. Each part has Linux's steps (*test-steps) and its own
@@ -151,8 +151,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest]
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-        parts: [10]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        parts: [12]
     defaults:
       run:
         shell: bash
