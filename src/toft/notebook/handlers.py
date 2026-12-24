@@ -27,6 +27,7 @@ from toft.notebook import drift, machine, registration
 SCOPE = "notebooks"  # the module's scope (MODULE.scope), made on first use
 RUNTIME = "notebook"  # the servers' runtime files, in the tenant's temp/
 CONTENTS = "toft.notebook.types.jupyterlab.contents.InsideContentsManager"
+KERNELS = "toft.notebook.types.jupyterlab.kernels.JobsGoOnKernelManager"
 INSTALL_HINT = "Run: uv sync --extra main --extra notebook"
 CODE_HINT = (
     "Install VS Code (https://code.visualstudio.com) and put its `code` command on PATH: its "
@@ -74,6 +75,7 @@ def names(tenant: str) -> jupyter.Names:
         slow="NOTEBOOK_SLOW",
         list_command=f"toft --tenant {tenant} notebook list",
         contents_manager=CONTENTS,
+        kernel_manager=KERNELS,
     )
 
 

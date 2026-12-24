@@ -108,6 +108,8 @@ def test_the_server_listens_on_127_0_0_1_with_a_token_no_root_and_no_terminal(d,
         "--ServerApp.open_browser=False",  # in the background
         "--ServerApp.contents_manager_class="
         "toft.notebook.types.jupyterlab.contents.InsideContentsManager",
+        "--AsyncMappingKernelManager.kernel_manager_class="
+        "toft.notebook.types.jupyterlab.kernels.JobsGoOnKernelManager",
     ):
         assert word in pinned
     token = config["IdentityProvider"]["token"]

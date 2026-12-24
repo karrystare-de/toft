@@ -127,6 +127,21 @@ it('it goes to the notebook in front when the console gives it the keyboard, unl
   expect(activate).toHaveBeenCalledTimes(1)
 })
 
+it('it gives the keyboard back to what had it: a cell that was being written goes on, and no letter is a command', () => {
+  const lab = labPage([file('a.ipynb')])
+  const { activate } = lab.shell.currentWidget as { activate: ReturnType<typeof vi.fn> }
+  const [cell, dialog] = [{ isConnected: true, focus: vi.fn() }, { isConnected: true, focus: vi.fn() }]
+  lab.heard.focusout?.({ target: cell, relatedTarget: null }) // the page has it now
+  lab.say({ toft: 'console', focus: true })
+  expect([cell.focus.mock.calls.length, activate.mock.calls.length]).toEqual([1, 0])
+  lab.heard.focusout?.({ target: dialog, relatedTarget: cell }) // it only went on in there
+  lab.say({ toft: 'console', focus: true })
+  expect([cell.focus.mock.calls.length, dialog.focus.mock.calls.length]).toEqual([2, 0])
+  cell.isConnected = false // it was deleted meanwhile
+  lab.say({ toft: 'console', focus: true })
+  expect([cell.focus.mock.calls.length, activate.mock.calls.length]).toEqual([2, 1])
+})
+
 it('it hears nobody but the console', async () => {
   const lab = labPage([file('a.ipynb', true)])
   lab.say({ toft: 'console', save: 1 }, {}) // another window

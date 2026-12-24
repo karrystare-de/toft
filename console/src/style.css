@@ -774,7 +774,7 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .run-told.is-dry_run { border-color: #dcd3f2; background: #fbfafe; }
 .steps-side { display: grid; grid-template-columns: fit-content(620px) minmax(280px, 1fr); align-items: start; gap: 14px; }
 .steps-side > .card { min-width: 0; }
-.steps-box { position: relative; max-height: max(420px, calc(100vh - 200px)); margin: -3px; padding: 3px; overflow: auto; scrollbar-gutter: stable; }
+.steps-box { position: relative; max-height: max(420px, calc(100vh - 220px)); margin: -3px; padding: 3px; overflow: auto; scrollbar-gutter: stable; }
 .step-diagram { position: relative; }
 .step-diagram ol { margin: 0; padding: 0; list-style: none; }
 .step-diagram li { position: absolute; }
@@ -1021,7 +1021,7 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
 .lab-head > .grow { flex-basis: 340px; }
 .lab-head .button .tip { top: auto; bottom: calc(100% + 6px); } /* below it JupyterLab would cover it */
 .lab-and-jobs { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; }
-.lab-place { flex: 999 1 640px; min-width: 0; min-height: max(640px, calc(100vh - 200px)); display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
+.lab-place { flex: 999 1 640px; min-width: 0; min-height: max(480px, calc(100vh - 220px)); display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
 .lab-place:focus { outline: none; } /* it is JupyterLab that has it then */
 .beside-lab { flex: 1 1 280px; min-width: 260px; display: flex; flex-direction: column; gap: 10px; }
 .lab-ended { border-color: #e3c48d; background: #fffdf8; overflow-wrap: anywhere; }

@@ -65,7 +65,11 @@ private `temp/notebook/` folder, and passes nothing secret on its command line:
 - its kernels get `TOFT_HOME`, `TOFT_TENANT` and the environment `start` ran in
   (`TOFT_ENVIRONMENT`, when it has one), and the tenant's `temp/` as `TEMP`, `TMP` and
   `TMPDIR`, through the kernel spec toft writes in its data folder: main's Python with
-  ipykernel, found before any other `python3` spec.
+  ipykernel, found before any other `python3` spec;
+- a job goes on when its kernel is started again or shut down, and when JupyterLab is stopped.
+  JupyterLab interrupts a kernel before it ends it, which would cancel the job the cell waits
+  for; toft's kernel manager ends such a kernel at once instead, and the notebook's next
+  `toft.init()` takes the job over. *Interrupt Kernel* still cancels it.
 
 ## VS Code
 

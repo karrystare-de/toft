@@ -60,10 +60,15 @@
     await Promise.allSettled(notSaved().filter(canBeSaved).map((one) => one.save()))
     tell({ saved, left: names(notSaved()) })
   }
-  /** The keyboard goes on where it was; at first, in the notebook in front. */
+  let had = null // what had the keyboard when it went out of here: the browser forgets it
+  window.addEventListener('focusout', ({ relatedTarget, target }) => { if (!relatedTarget) had = target }, true)
+  /** The keyboard goes on where it was. In a notebook that is more than convenience: a cell that is
+   * written in takes letters, and one that is only picked takes them as commands (D, D deletes it). */
   function take() {
     const at = document.activeElement
-    if (!at || at === document.body) shell()?.currentWidget?.activate()
+    if (at && at !== document.body) return
+    if (had?.isConnected) had.focus()
+    else shell()?.currentWidget?.activate()
   }
   window.addEventListener('message', ({ data, origin, source }) => {
     if (origin !== CONSOLE || source !== around || data?.toft !== 'console') return

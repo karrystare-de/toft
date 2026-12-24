@@ -186,14 +186,15 @@ class Launched:
 class Names:
     """What the module running the servers calls things: the folder in the tenant's `temp/`
     for their runtime files, the codes of a start that fails or is slow, the command that
-    lists its servers, and its contents manager (a `jupyter_server` class, by import
-    path), if it has one."""
+    lists its servers, and its contents manager and kernel manager (classes of its own
+    in `jupyter_server`'s place, by import path), if it has them."""
 
     runtime: str
     failed: str
     slow: str
     list_command: str
     contents_manager: str | None = None
+    kernel_manager: str | None = None
 
 
 class Processes(Protocol):
@@ -378,7 +379,7 @@ def kernel_spec(tenant: TenantContext) -> dict[str, Any]:
 def pinned(names: Names, *, browser: bool, terminal: bool = False) -> list[str]:
     """The command-line words that pin a server's guarding settings (`PINNED`), its server
     extensions (`EXTENSIONS`, and the terminal's when `terminal` is on, refused otherwise),
-    its contents manager and whether it opens a browser."""
+    its contents and kernel managers and whether it opens a browser."""
     extensions = {**dict.fromkeys(EXTENSIONS, True), TERMINAL: terminal}
     words = {
         **PINNED,
@@ -388,6 +389,8 @@ def pinned(names: Names, *, browser: bool, terminal: bool = False) -> list[str]:
     }
     if names.contents_manager:
         words["ServerApp.contents_manager_class"] = names.contents_manager
+    if names.kernel_manager:
+        words["AsyncMappingKernelManager.kernel_manager_class"] = names.kernel_manager
     return [f"--{key}={value}" for key, value in words.items()]
 
 
