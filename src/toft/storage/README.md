@@ -996,6 +996,7 @@ toft storage build work/fx                      # sdist and wheel into dist/
 toft storage command work/fx -- python -m pip --version
 toft storage open work/fx                       # VS Code, with its code command
 toft storage project_update work/fx --dry-run   # the template's parts it lacks
+toft storage context work/fx                    # copies of its designs and tasks, for agents
 ```
 
 | Operation | Tier | What it does |
@@ -1008,6 +1009,7 @@ toft storage project_update work/fx --dry-run   # the template's parts it lacks
 | `command SCOPE ARGV...` | S2 | main's escape hatch: one program in the project's folder, recorded |
 | `open SCOPE` | S0 | opens the project in VS Code |
 | `project_update SCOPE [--dry-run]` | S1 | adds the template's parts the project lacks |
+| `context SCOPE [--dry-run]` | S1 | writes its context package: read-only copies of what is linked to it |
 
 **Secrets reach a project only through runs toft starts.** The project's `pyproject.toml`
 names what it needs, a variable prefix and a vault profile each:
@@ -1107,6 +1109,34 @@ Code allows comments in its files; toft reads plain JSON, so a `launch.json` or 
 with comments is `BAD_PROJECT`, with what to add by hand (the doctor lists it as a gap). It
 commits nothing; review it with `toft storage git SCOPE -- diff`. `--dry-run` lists what it
 would add and writes nothing.
+
+**`context`** writes a project's context package into its git-ignored `.toft/docs/`, for the
+coding agents that work in it: they read the project's folder and nothing of toft.
+
+```text
+.toft/docs/README.md      what there is, and what was left out and why; it is written last
+.toft/docs/designs/       a file for each design, named after its title in kebab case
+.toft/docs/decisions/
+.toft/docs/documents/     every other kind
+.toft/docs/tasks.md       the open tasks, each with its description and its open subtasks
+```
+
+- **What is copied** is what is linked to the project, whichever way the link leads: `implements`
+  to its design, `part_of` from a task. What only `mentions` it is counted and not copied. What is
+  archived or superseded is named and not copied; what is in the trash is not named at all. A
+  personal document you linked is copied, and marked `personal`.
+- **The texts are those of the documents' pages**, a draft too, which the copy says. What looks like
+  a secret in one is hidden in the copy, with the `CONTEXT_SECRETS_HIDDEN` warning.
+- **Run it again to refresh them.** Every file is written anew, and those of what is linked no more
+  go. toft never reads them back, so an edit there is lost, which the first line of each says. By
+  that line toft knows its own files; any other file there stays, with a warning.
+- **Read-only** is a mark on each file (on Windows its read-only attribute), so that an editor says
+  so before you type into a copy. Whoever may write in the folder may take it off: it is no lock.
+- **It takes** 200 documents, 500 open tasks and 20 MB of text; the rest is named, with the
+  `CONTEXT_CUT` warning.
+
+A new project has the folder with a `README.md` that says how to fill it. "Start a project" on a
+design's page fills it at once.
 
 ## Config
 
@@ -1233,5 +1263,9 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `OPEN_FAILED` | VS Code's `code` command could not start, did not end, or failed; open the folder from VS Code. |
 | `TOFT_NOT_ON_PATH` (warning) | `open` found no `toft` for VS Code's buttons: run `uv sync` in toft's checkout. |
 | `NOT_LOCKED` (warning) | `project_status` of a project with no `uv.lock`. |
+| `CONTEXT_RUNNING` | Another call is writing the same project's context package. |
+| `CONTEXT_PLACE_TAKEN` | A link, or a file toft did not write, is where the context package goes (`.toft/docs`, a folder of it, its `README.md` or `tasks.md`); nothing was written. |
+| `CONTEXT_NOT_WRITTEN` | A file of the context package could not be written (open in another program, or the disk is full); the next `context` writes every file anew. |
+| `CONTEXT_SECRETS_HIDDEN`, `CONTEXT_CUT`, `CONTEXT_OTHER_FILES` (warnings) | What looks like a secret is hidden in some copies; some of what is linked is not copied; files toft did not write are in the folder, and stayed. |
 | `UPDATE_BY_HAND` (warning) | `project_update` could not add a part without changing a line; add it by hand. |
 | `PROJECT_TEMPLATE_GAPS` | A doctor finding: a project lacks parts of the template; `project_update` adds them. |

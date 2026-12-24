@@ -730,6 +730,8 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
   folder only groups the runtimes and the store;
 - `artifact_types`: the artifact types it registers, and `shared_names`: those of them whose
   active artifacts may share a name *(ticket 57)*;
+- `stages`: those of them whose artifacts have a stage, each with the kinds that do and the hidden
+  read that says what is still open of one *(call, ticket 63)*;
 - `connector_configs`: platform → `ConnectorConfig` class. The plugin whose `connector_configs`
   contains a platform owns that platform's feature;
 - `run_store`: set by the module that keeps run history (`runs`); the session injects it;
@@ -6197,6 +6199,11 @@ then runs `git init` with one first commit. Without git installed it fails with
   linked designs, documents and decisions, and its open tasks with their descriptions (where a task's acceptance criteria go),
   into `.toft/docs/` (git-ignored), refreshed on request and never read back (ADR 0003). The
   copies come from `docs` and `work` through child dispatch.
+  - **Settled when it was built** *(calls, ticket 63)*: any link but `mentions` counts, whichever
+    way it leads. The copy is what the document's page shows, a draft too, with what looks like a
+    secret hidden. toft knows its own files by their first line and touches no other there.
+    "Read-only" is the mark on the file, taken off for the refresh: no lock. A new project has the
+    folder with a line on how to fill it, as its `AGENTS.md` sends agents there.
 
 `uv run` installs the `dev` group the first time a task runs, from the index, as projects
 always do. A project's environment never installs from the package store *(owner: strict
@@ -8060,8 +8067,11 @@ starts that time again *(owner, ticket 56)*.
     stays behind, as the versions do.
   - **The baseline and the ticks** are each a recorded change with an Undo for an hour. Who ticked
     is not kept: a level has one owner.
-  - **A stage that means the checklist is done** (`validated`, `reusable`, `in_use`) asks first
-    while lines are open, and never refuses.
+  - **Moving ahead with something open** *(widened in ticket 63)*: a design that moves to any later
+    stage with open questions or open checklist lines moves, and `artifacts.set_stage` warns which
+    they are. The console shows them first, with a "Move anyway" button. An **open question** is an
+    unticked checklist line under a heading "Open questions" of the text (the draft's, when there is
+    one). Only an idea, a design and a project have a stage.
   - **An idea becomes a design** with a link `derived_from`, and with what it says first put under
     Context. The idea stays as it is. Any document can be the start, one of personal's too.
 - **Start a project from this design:** creates a project of the right kind, linked to the

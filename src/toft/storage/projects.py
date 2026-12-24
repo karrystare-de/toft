@@ -744,7 +744,7 @@ def scaffold(
         else:
             made_repo = True
             env = git_variables(tenant, row, root)
-            local = template.local_files(made) - set(source or ())
+            local = template.ignored_files(made) - set(source or ())
             kept_by_git = [p for p in report["files"] if p not in local]
             message = FIRST_COMMIT if source is None else FIRST_OF_SOURCE
             report["first_commit"] = first_commit(found.git, root, env, kept_by_git, message)

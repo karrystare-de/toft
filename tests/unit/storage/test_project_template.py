@@ -416,7 +416,8 @@ def test_creation_ends_with_one_first_commit_holding_every_file(d, files, uv):
     assert git(root, "rev-list", "--count", "HEAD").strip() == "1"
     assert report["first_commit"] == git(root, "rev-parse", "HEAD").strip()
     assert git(root, "status", "--porcelain", "--untracked-files=all") == ""
-    local = [".vscode/tasks.json"]  # it names this tenant and TOFT_HOME: git-ignored
+    # git-ignored: what names this tenant and TOFT_HOME, and the folder of copies toft writes
+    local = [".vscode/tasks.json", ".toft/docs/README.md"]
     assert sorted(git(root, "ls-files").split()) == [f for f in files_in(root) if f not in local]
     assert not (root / ".git/hooks").exists() or not list((root / ".git/hooks").iterdir())
 

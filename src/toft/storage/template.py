@@ -40,6 +40,10 @@ EXTENSIONS = (
     "charliermarsh.ruff",
     "ms-toolsai.jupyter",
 )
+CONTEXT_FOLDER = ".toft/docs"  # what `storage.context` writes (`toft.storage.context`)
+CONTEXT_README = f"{CONTEXT_FOLDER}/README.md"
+CONTEXT_IGNORED = ".toft/"  # the line of `.gitignore` that keeps it out of git
+CONTEXT_MARK = "<!-- toft wrote this file."
 KEEP_DIRS = ("inputs", "outputs", "notebooks")  # kept in git by a .gitkeep
 BENCH_FILE = "benchmarks/bench_import.py"  # a benchmark project's first benchmark
 # VS Code's buttons, each `toft storage <op> SCOPE`: the operations there are; `add` asks for
@@ -157,6 +161,35 @@ def project_tasks(config: ProjectConfig) -> dict[str, str]:
     return {**tasks, **config.tasks}
 
 
+def context_head(scope: str) -> str:
+    """The first line of each file of a context package: toft writes over a file that has it, and
+    leaves any other alone."""
+    return (
+        f"{CONTEXT_MARK} An edit here is lost: change it in toft, then refresh the copies: "
+        f"toft storage context {scope} -->"
+    )
+
+
+def _context_readme(scope: str) -> str:
+    return f"""\
+{context_head(scope)}
+
+# The context package of {scope}
+
+Nothing is here yet. Link this project to its designs, documents, decisions and tasks, and have
+toft write read-only copies of them here:
+
+    toft artifacts link {scope} implements DESIGN
+    toft storage context {scope}
+"""
+
+
+def ignored_files(t: Template) -> set[str]:
+    """The files of a new project that its first commit leaves out: `local_files`, and what says
+    how to fill the context package."""
+    return local_files(t) | {CONTEXT_README}
+
+
 def local_files(t: Template) -> set[str]:
     """The files of a new project git never keeps: what names this machine."""
     return {TASKS_FILE} if t.names_this_machine else set()
@@ -178,6 +211,7 @@ def project_files(t: Template) -> dict[str, str]:
         "CHANGELOG.md": _changelog(t, package),
         "AGENTS.md": _agents(t, package),
         "CLAUDE.md": "@AGENTS.md\n",
+        CONTEXT_README: _context_readme(t.scope),
         f"src/{package}/__init__.py": f'"""The {package} package."""\n',
         "tests/conftest.py": '"""What the tests share: fixtures used by several test files."""\n',
         f"tests/test_{package}.py": _first_test(package),
@@ -193,8 +227,8 @@ def project_files(t: Template) -> dict[str, str]:
 
 def files_of(t: Template, source: dict[str, str]) -> dict[str, str]:
     """The files of a new project made of `source`, another project's: those, with the project's
-    own debug port, and VS Code's buttons when they name this machine and `source` ignores
-    them, as git then keeps none."""
+    own debug port, and those that git keeps none of: what says how to fill the context package,
+    and VS Code's buttons when they name this machine and `source` ignores them."""
     files = dict(source)
     if LAUNCH_FILE in files:
         files[LAUNCH_FILE] = _DEBUG_PORT.sub(rf"\g<1>{t.debug_port}", files[LAUNCH_FILE])
@@ -203,6 +237,8 @@ def files_of(t: Template, source: dict[str, str]) -> dict[str, str]:
     for rel in sorted(local_files(t)):
         if rel not in files and rel in ignored:
             files[rel] = ours[rel]
+    if CONTEXT_IGNORED in ignored:
+        files[CONTEXT_README] = ours[CONTEXT_README]
     return files
 
 

@@ -8,6 +8,7 @@ from dataclasses import replace
 from toft.dispatch import ModuleSpec, NameSource, Staged
 from toft.storage import (
     browsing,
+    context,
     copying,
     envhandlers,
     handlers,
@@ -34,6 +35,7 @@ HANDLERS = (
     + packages.HANDLERS
     + envhandlers.HANDLERS
     + lifecycle.HANDLERS
+    + context.HANDLERS
     + updating.HANDLERS
     + source.HANDLERS
 )
