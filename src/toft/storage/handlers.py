@@ -624,7 +624,7 @@ class TempTakeOverParams(Params):
     scope: str = field(metadata={"help": "The job's temp scope, as its grant record names it."})
 
 
-JOB_TEMPS = "sessions.job_temps"  # the temp scopes of the jobs still running
+JOB_TEMPS = "sessions.job_temps"  # the temp scopes of the jobs that run or are untold
 ENDED_JOBS = "sessions.jobs_to_collect"  # the jobs whose worker and main are both gone
 GONE_ALREADY = "it was gone already"  # what a discard or a takeover says of no temp scope
 
@@ -670,8 +670,9 @@ class _Temp(StorageHandler):
         return self.own(self.context.dispatcher.session_id)
 
     def job_temps(self) -> frozenset[str]:
-        """The temp scopes of the jobs still running, which every sweep keeps (the sessions
-        catalog lists them; a Dispatcher without the sessions module runs no job)."""
+        """The temp scopes of the jobs still running, or whose end is still to be told, which
+        every sweep keeps (the sessions catalog lists them; a Dispatcher without the sessions
+        module runs no job)."""
         modules = self.context.dispatcher.modules()
         if not any(h.name == JOB_TEMPS for m in modules for h in m.handlers):
             return frozenset()
@@ -775,7 +776,7 @@ class TempTakeOver(_Temp):
 
     def _refuse_unless_ended(self, scope: str) -> None:
         """JOB_NOT_ENDED unless `scope` is that of a job whose worker and main are both gone
-        and whose end nobody took, of this session's tenant and environment."""
+        and whose end is still to be told, of this session's tenant and environment."""
         ended = self.context.dispatch(ENDED_JOBS).report["jobs"]
         if not any(job["temp_scope"] == scope for job in ended):
             raise HandlerError(

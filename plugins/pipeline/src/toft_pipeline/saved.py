@@ -50,6 +50,7 @@ from toft.core.search import check_limit
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
 from toft.dispatch.named import NamedArtifacts
+from toft_pipeline import report
 from toft_pipeline._common import WHERE, is_name, refused
 from toft_pipeline.catalog import (
     INTERRUPTED,
@@ -69,6 +70,7 @@ from toft_pipeline.document import (
     unknown_fields,
 )
 from toft_pipeline.ops import OPS
+from toft_pipeline.validation import read_args, source_binds
 
 ARTIFACT_TYPE = "pipeline"
 SHOWN_REVISIONS = 20  # of a pipeline, unless `show` is asked for more
@@ -91,6 +93,7 @@ class SavedRevision:
     sha256: str
     saved_at: str
     new: bool
+    warnings: tuple[Issue, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -165,8 +168,9 @@ class ShownStep(StepLine):
 
 @dataclass(frozen=True, kw_only=True)
 class VariableLine:
-    """A variable, with its value in the document; `required`: it has none, so each run gives
-    it one."""
+    """A variable, or a bind of a source (`kind`), with its value in the document; `required`: it
+    has none, so each run gives it one. A bind that two steps give other values has a line for
+    each."""
 
     name: str
     kind: str
@@ -222,12 +226,14 @@ class SavedPipelines:
         """Validate a document and keep it as a revision of the pipeline it names, the latest
         from now on. The first of a name makes the pipeline and its artifact. A document the
         pipeline has kept before is that revision again: nothing new is stored. A field no
-        document has is refused, as is anything `validate` refuses."""
+        document has is refused, as is anything `validate` refuses. What its steps name and others
+        may change is pinned first (`Op.pin`): a saved query, at the revision it is at now."""
         document = PipelineDocument.from_dict(given, strict=True)
         name = self._name(document.name)
         refuse_change(name.personal, "pipeline.save")
         document = _under(document, name.name)
         document.validate()
+        document, moved = self._pinned(document, name)
         # the catalog opens first: one that can't registers no name
         with (
             PipelineCatalog.for_tenant(self.tenant) as catalog,
@@ -242,7 +248,48 @@ class SavedPipelines:
             sha256=row.sha256,
             saved_at=row.saved_at,
             new=new,
+            warnings=moved,
         )
+
+    def _pinned(
+        self, document: PipelineDocument, name: LevelName
+    ) -> tuple[PipelineDocument, tuple[Issue, ...]]:
+        """The document with what each step pins, and what moved since the latest revision."""
+        pins = {step.id: pin for step in document.steps if (pin := OPS[step.op].pin) is not None}
+        if not pins:
+            return document, ()
+
+        def ask(operation: str, /, **params: Any) -> Mapping[str, Any]:
+            return self.context.dispatch(operation, **params).report
+
+        before, steps, moved = self._latest_args(name), [], []
+        for step in document.steps:
+            pin, op = pins.get(step.id), OPS[step.op]
+            if pin is not None:
+                who = f"step `{step.id}` ({op.name})"
+                try:
+                    kept, said = pin(read_args(op, step.args), before.get(step.id, {}), ask)
+                except HandlerError as exc:
+                    raise HandlerError(
+                        exc.category, exc.code, f"{who}: {exc.message}", exc.hint
+                    ) from None
+                step = dataclasses.replace(step, args={**step.args, **kept})
+                if said is not None:
+                    moved.append(dataclasses.replace(said, message=f"{who}: {said.message}"))
+            steps.append(step)
+        return dataclasses.replace(document, steps=tuple(steps)), tuple(moved)
+
+    def _latest_args(self, name: LevelName) -> Mapping[Any, Mapping[str, Any]]:
+        """The args of each step in the pipeline's latest revision, by the step's id; none of a
+        pipeline that is new, or whose revision can't be read."""
+        pipeline = self.named.active(name)
+        if pipeline is None:
+            return {}
+        with PipelineCatalog.for_tenant(self.tenant) as catalog:
+            latest = catalog.latest(pipeline.id)
+            row = None if latest is None else catalog.revision(pipeline.id, latest)
+            document = None if row is None else _readable(catalog, row, pipeline)
+        return {} if document is None else {step.id: step.args for step in document.steps}
 
     def rename(self, name: str, to: str) -> tuple[str, str]:
         """Give a pipeline another name, in the artifacts catalog; its id, and that name. Its
@@ -317,15 +364,20 @@ class SavedPipelines:
         )
 
     def _status(self, run_id: str, status: str, personal: bool) -> str:
-        """How a run stands. The index says `running` of one whose process was killed too, until
+        return self._standing(run_id, status, personal)[0]
+
+    def _standing(self, run_id: str, status: str, personal: bool) -> tuple[str, Any]:
+        """How a run stands, and what a job of it has done so far, as it says itself (None: it
+        is no job that runs). The index says `running` of one whose process was killed too, until
         a session finishes what that one left; run history tells them apart. It keeps no run of
         personal's for a tenant."""
         if status != RUNNING or personal:
-            return status
+            return status, None
         try:
-            return str(self.context.read("runs.show", run_id=run_id).report["status"])
+            shown = self.context.read("runs.show", run_id=run_id).report
         except HandlerError as exc:
-            return INTERRUPTED if exc.code == "RUN_NOT_FOUND" else status
+            return (INTERRUPTED if exc.code == "RUN_NOT_FOUND" else status), None
+        return str(shown["status"]), shown.get("progress")
 
     def runs(self, name: str, limit: int) -> tuple[str, str, list[RunRow]]:
         """The pipeline's id and name, and its real runs, the newest first, up to `limit`."""
@@ -333,11 +385,16 @@ class SavedPipelines:
         with self._catalog(pipeline) as catalog:
             rows = catalog.runs(pipeline.id, min(limit, _EVERY_RUN))
         personal = pipeline.name.personal
-        runs = [
-            dataclasses.replace(row, status=self._status(row.run_id, row.status, personal))
-            for row in rows
-        ]
-        return pipeline.shown_id, pipeline.name.shown, runs
+        return pipeline.shown_id, pipeline.name.shown, [self._now(row, personal) for row in rows]
+
+    def _now(self, row: RunRow, personal: bool) -> RunRow:
+        """A run as it stands. What a job's steps did is in the index once it is over: until then
+        the job says it."""
+        status, progress = self._standing(row.run_id, row.status, personal)
+        if not isinstance(progress, Mapping):
+            return dataclasses.replace(row, status=status)
+        steps, writes = report.kept(progress)
+        return dataclasses.replace(row, status=status, steps=tuple(steps), writes=tuple(writes))
 
     def show(
         self, name: str, rev: int | None = None, limit: int = SHOWN_REVISIONS
@@ -663,14 +720,16 @@ def _shown_step(step: Step) -> ShownStep:
 
 
 def _variables(document: PipelineDocument) -> tuple[VariableLine, ...]:
-    return tuple(
-        VariableLine(
-            name=name,
-            kind="list" if isinstance(value, list) else "scalar",
-            value=value,
-            required=value is None,
-        )
+    found = [
+        (name, "list" if isinstance(value, list) else "scalar", value)
         for name, value in json_value(document.vars).items()
+    ]
+    for name, values in json_value(source_binds(document.steps)).items():
+        # by its type too, as 1 == True
+        found += [(name, report.BIND, v) for v in {(type(v), v): v for v in values}.values()]
+    return tuple(
+        VariableLine(name=name, kind=kind, value=value, required=value is None)
+        for name, kind, value in found
     )
 
 

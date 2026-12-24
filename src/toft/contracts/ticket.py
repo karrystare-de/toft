@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any, ClassVar
 
 from toft.contracts._wire import WireContract, canonical, json_value
+from toft.contracts.issue import Issue
 from toft.contracts.schema import (
     field_of,
     frozen,
@@ -217,6 +218,28 @@ class PlannedOutside(WireContract):
         )
 
 
+@dataclass(frozen=True)
+class RefusedCall(WireContract):
+    """A runtime child whose plan was refused in main, and why, for a call that was planned all
+    the same (a pipeline's dry run, which tells of every step): the job that makes it is answered
+    with `error`, and the child never runs."""
+
+    WHERE: ClassVar[str] = "refused call"
+
+    call: Call
+    error: Issue
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"call": self.call.to_dict(), "error": self.error.to_dict()}
+
+    @classmethod
+    def from_dict(cls, data: Any, where: str = WHERE) -> RefusedCall:
+        return cls(
+            Call.from_dict(field_of(data, "call", dict[str, Any], where), f"{where}.call"),
+            Issue.from_dict(field_of(data, "error", object, where), f"{where}.error"),
+        )
+
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Ticket(WireContract):
     """Everything a runtime needs to run one job, given at the start: who and where (tenant,
@@ -224,7 +247,8 @@ class Ticket(WireContract):
     module configs it needs, and what it is allowed (answers, children, deferred writes). It
     names the job's temp scope and input value file, and never a path to a tenant's catalogs.
     `outside` holds each outside path main bound for the call and its planned children, which
-    the runtime binds from it (it has no TOFT_HOME to check one against).
+    the runtime binds from it (it has no TOFT_HOME to check one against). `refused` holds the
+    planned children that main's own plan of them refused.
 
     `planned_at` is when main planned the call, with main's own UTC offset (never converted to
     UTC), so the runtime fills `{date}` and `{time}` with main's local time."""
@@ -249,6 +273,7 @@ class Ticket(WireContract):
     children: tuple[Call, ...] = ()
     deferred: tuple[DeferredGrant, ...] = ()
     outside: tuple[PlannedOutside, ...] = ()  # read as none when missing
+    refused: tuple[RefusedCall, ...] = ()  # read as none when missing
     temp: str
     value_in: str | None = None
     planned_at: datetime
@@ -259,7 +284,7 @@ class Ticket(WireContract):
             raise ValueError("planned_at is main's local time with its UTC offset")
         for name in ("plugin_versions", "params", "configs"):
             object.__setattr__(self, name, frozen(getattr(self, name), self.WHERE))
-        for name in ("features", "answers", "children", "deferred"):
+        for name in ("features", "answers", "children", "deferred", "refused"):
             object.__setattr__(self, name, tuple(getattr(self, name)))
 
     def __repr__(self) -> str:  # its params and answers can hold secrets
@@ -284,6 +309,7 @@ class Ticket(WireContract):
             "children": [c.to_dict() for c in self.children],
             "deferred": [d.to_dict() for d in self.deferred],
             "outside": [o.to_dict() for o in self.outside],
+            "refused": [r.to_dict() for r in self.refused],
             "temp": self.temp,
             "value_in": self.value_in,
             "planned_at": self.planned_at.isoformat(),
@@ -315,6 +341,9 @@ class Ticket(WireContract):
             ),
             outside=tuple(
                 PlannedOutside.from_dict(x, at) for at, x in located_items(data, "outside", w)
+            ),
+            refused=tuple(
+                RefusedCall.from_dict(x, at) for at, x in located_items(data, "refused", w)
             ),
             temp=field_of(data, "temp", str, w),
             value_in=field_of(data, "value_in", str | None, w, None),

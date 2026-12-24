@@ -21,7 +21,7 @@ import codecs
 import io
 from collections.abc import Iterable
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import islice
 from typing import IO, TYPE_CHECKING, Any
 
@@ -108,6 +108,7 @@ def kind_by_name(name: str) -> str | None:
 
 def look(item: Input, *, scope: str, config: FilesConfig) -> Look:
     """A look at `item`, a file in `scope`."""
+    item = replace(item, may_change=True)
     kind = kind_by_name(item.label)
     fetch = f"toft files fetch-many {word(scope)} {word(item.label)}"
 
@@ -181,7 +182,7 @@ def _rows(item: Input, kind: str, config: FilesConfig, fetch: str) -> Look:
 
     met: list[Issue] = []
     if kind == "jsonl":
-        item = _FirstLines(item.path, item.label, item.bytes)
+        item = _FirstLines(item.path, item.label, item.bytes, may_change=True)
     with closing(reader(kind)((item,), OPTIONS[kind](), config, met.append)) as tagged:
         try:
             batches = _first(batch for _, batch in tagged)

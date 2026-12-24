@@ -14,9 +14,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from toft.contracts import ExecutionResult, Issue
+from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.rules import RuleNotRun, Verdict, failed_rules, rule_places, warned_rules
+from toft.dispatch.fetch import TRUNCATED
 from toft.dispatch.handler import with_child_run
 from toft_pipeline.ops import StepFile
 from toft_pipeline.steps.joining import LOOKUP_MISSING
@@ -38,7 +39,32 @@ TABLES: Mapping[str, Mapping[str, type]] = {
     "writes": {"step": str, "table": str, "version": int, "rows": int},
 }
 
+# What in a run's result is a name: the pipeline's, a step's, an op's, a table's, a variable's, a
+# rule's type and level. Never a value given for the run, nor what a source or a driver says
+# (`Handler.result_names`)
+NAMES = (
+    "report.id",
+    "report.name",
+    "report.sha256",
+    "report.failed",
+    "report.steps.*.id",
+    "report.steps.*.op",
+    "report.steps.*.findings.*.type",
+    "report.steps.*.findings.*.level",
+    "report.steps.*.error.code",
+    "report.variables.*.name",
+    "report.variables.*.kind",
+    "report.writes.*.step",
+    "report.writes.*.table",
+    "report.samples",
+    "report.verdicts.*.step",
+    "report.verdicts.*.type",
+    "report.verdicts.*.level",
+    "metrics",
+)
+
 _SHOWN = 10  # the most writes, or steps, an issue names
+BIND = "bind"  # the kind of one of a source's binds, beside the variables'
 CHECK_FAILED = "CHECK_FAILED"
 CHECK_WARNING = "CHECK_WARNING"
 # what comes from a rule and rows
@@ -106,12 +132,51 @@ class Write:
         return dataclasses.asdict(self)
 
 
+def kept(report: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """A run's `steps` and `writes`, from its report or a job's progress, as the run index keeps
+    them: no step's columns, as a wide table's are most of it and its lake has them, and of an
+    error its code alone, as its message may quote a secret, which the Dispatcher takes out of the
+    run's own. What is no record of either is left out."""
+    steps = _records(report.get("steps"), "id", "op")
+    writes = _records(report.get("writes"), "step", "table")
+    for line in steps:
+        line.pop("columns", None)
+        if isinstance(error := line.get("error"), Mapping):
+            line["error"] = {"code": error.get("code")}
+    return steps, writes
+
+
+def _records(found: Any, *names: str) -> list[dict[str, Any]]:
+    """The records in `found`, a list as JSON holds one: each says its `names`, in text."""
+    return [
+        dict(line)
+        for line in (found if isinstance(found, list | tuple) else ())
+        if isinstance(line, Mapping) and all(isinstance(line.get(name), str) for name in names)
+    ]
+
+
 def findings(verdicts: Sequence[Mapping[str, Any]]) -> tuple[Finding, ...]:
     """The rules of a check, or of a write's contract, that failed, from all its `verdicts`."""
     return tuple(
         Finding(place, v["type"], v["level"], v["violations"])
         for place, v in enumerate(verdicts, 1)
         if not v["passed"]
+    )
+
+
+def is_cut(result: ExecutionResult) -> bool:
+    """Whether a source's operation says that it gave a part of what it had."""
+    return result.status is Status.PARTIAL or any(w.code == TRUNCATED for w in result.warnings)
+
+
+def source_truncated() -> Issue:
+    return Issue(
+        "SOURCE_TRUNCATED",
+        "the source gave a part of its rows, and has more",
+        "The run stops here, so that no lake takes a part for the whole. If a part is what is "
+        "meant, say how much in the step: max_rows=1000. Else ask for less in each run, such as a "
+        "day of it with a bind.",
+        ErrorCategory.EXTERNAL,
     )
 
 

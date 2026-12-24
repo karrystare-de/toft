@@ -16,7 +16,7 @@ import fnmatch
 import os
 import stat
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any, Protocol, get_args
 
@@ -55,6 +55,10 @@ class Input:
     label: str
     bytes: int
     outside: bool = False  # a copy of a file from outside toft, in the call's temp scope
+    # a look at it (files.show) needs no whole file; an archive's own end tells a part of one
+    may_change: bool = False
+    # its size and time as a read first opened it (`reading.refuse_changed`)
+    read_as: list[tuple[int, int]] = field(default_factory=list, compare=False, repr=False)
 
     @classmethod
     def of(cls, path: ScopedPath, label: str, *, outside: bool = False) -> Input:

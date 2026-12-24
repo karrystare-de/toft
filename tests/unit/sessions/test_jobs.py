@@ -5,7 +5,9 @@ never collected. Driven through a Dispatcher, as those modules drive them: by ch
 
 from __future__ import annotations
 
+import contextlib
 import os
+import sqlite3
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -28,6 +30,7 @@ from ..conftest import job_record
 STEPS = {
     "sessions.job_started": ("runtimes",),
     "sessions.job_ended": ("runtimes",),
+    "sessions.job_told": ("runtimes", "runs"),
     "sessions.jobs_to_collect": ("runtimes", "storage"),
     "sessions.job_temps": ("storage",),
     "sessions.cancel_job": ("runs",),
@@ -46,6 +49,7 @@ PARAMS: dict[str, dict[str, Any]] = {
         "process_started": "x",
     },
     "sessions.job_ended": {"ticket_id": "T", "status": "done"},
+    "sessions.job_told": {"ticket_id": "T"},
     "sessions.jobs_to_collect": {},
     "sessions.job_temps": {},
     "sessions.cancel_job": {"run_id": "R"},
@@ -166,6 +170,59 @@ def test_a_jobs_end_takes_a_known_status_only_and_once(create, tmp_path, gone):
     assert said["report"]["claimed"] is True and said["report"]["status"] == "done"
     again = step(d, "runtimes", ended, ticket_id=job.ticket_id, status="lost")
     assert again["report"]["claimed"] is False and again["report"]["status"] == "done"
+
+
+def test_a_job_whose_end_was_taken_is_a_session_s_until_all_of_it_was_told(create, tmp_path, gone):
+    """Its main may be killed between the two, and the next session goes on: so every sweep keeps
+    its temp scope until then."""
+    d = dispatcher(home := create("acme"))
+    job = recorded(home, job_record(temp=tmp_path, worker=gone, main=gone))
+    step(d, "runtimes", "sessions.job_ended", ticket_id=job.ticket_id, status="done")
+    assert [(j["run_id"], j["status"]) for j in _collected(d)] == [(job.run_id, "done")]
+    assert step(d, "storage", "sessions.job_temps")["report"] == {"scopes": [job.temp_scope]}
+    begun = step(d, "runtimes", "sessions.job_finishing", ticket_id=job.ticket_id)["report"]
+    assert (begun["claimed"], begun["status"], begun["tries"]) == (True, "done", 1)
+    for told in (True, False):  # once
+        said = step(d, "runtimes", "sessions.job_told", ticket_id=job.ticket_id)
+        assert said["report"] == {"told": told}
+    assert _collected(d) == []
+    assert step(d, "storage", "sessions.job_temps")["report"] == {"scopes": []}
+    begun = step(d, "runtimes", "sessions.job_finishing", ticket_id=job.ticket_id)["report"]
+    assert begun["claimed"] is False
+
+
+def test_a_job_that_runs_is_not_told_of_without_its_status(create, tmp_path, gone):
+    d = dispatcher(home := create("acme"))
+    job = recorded(home, job_record(temp=tmp_path, worker=gone, main=gone))
+    said = step(d, "runtimes", "sessions.job_told", ticket_id=job.ticket_id)
+    assert said["report"] == {"told": False} and len(_collected(d)) == 1
+    said = step(d, "runtimes", "sessions.job_told", ticket_id=job.ticket_id, status="lost")
+    assert said["report"] == {"told": True} and _collected(d) == []
+
+
+def test_a_main_that_lives_lets_go_of_a_job_it_could_not_tell_all_of(create, tmp_path, gone):
+    """Its next call finishes it then, as a session after it would."""
+    d = dispatcher(home := create("acme"))
+    me = ProcessIdentity(os.getpid(), start_or_empty(os.getpid()))
+    job = recorded(home, job_record(temp=tmp_path, worker=gone, main=me))
+    step(d, "runtimes", "sessions.job_ended", ticket_id=job.ticket_id, status="done")
+    assert _collected(d) == []  # main still tells of it
+    said = step(d, "runtimes", "sessions.job_told", ticket_id=job.ticket_id, whole=False)
+    assert said["report"] == {"told": False}
+    assert [(j["run_id"], j["let_go"]) for j in _collected(d)] == [(job.run_id, True)]
+
+
+def test_a_job_an_older_toft_ended_is_told_and_one_it_left_running_is_not(create, tmp_path, gone):
+    """An older toft told of an end before it took it, or not at all."""
+    d = dispatcher(home := create("acme"))
+    jobs = [recorded(home, job_record(temp=tmp_path, worker=gone, main=gone)) for _ in range(2)]
+    step(d, "runtimes", "sessions.job_ended", ticket_id=jobs[0].ticket_id, status="done")
+    path = home / "tenants" / "acme" / "catalogs" / "sessions.sqlite"
+    with contextlib.closing(sqlite3.connect(path)) as con:
+        con.executescript(
+            "DROP INDEX jobs_untold; ALTER TABLE jobs DROP COLUMN told; PRAGMA user_version = 4;"
+        )
+    assert [j["run_id"] for j in _collected(dispatcher(home))] == [jobs[1].run_id]
 
 
 def test_only_a_session_of_the_jobs_own_environment_collects_it(create, tmp_path, gone):

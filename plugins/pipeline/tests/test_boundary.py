@@ -231,7 +231,7 @@ def test_explain_names_all_that_the_run_then_does_and_does_none_of_it(lakes):
     assert report["runs_in"] == "main" and report["profiles"] == []
     assert report["children"] == ["dataset.fetch_all", "dataset.write"]
     assert {"pipeline.load", "lookups.get"} <= set(report["reads"])
-    assert report["writes"] == ["artifacts.link", "artifacts.register", "pipeline.record_run"]
+    assert report["writes"] == ["artifacts.ensure", "artifacts.link", "pipeline.record_run"]
     res = lakes.dispatch("pipeline.run", name="p")
     ok(res)
     named = {*report["children"], *report["reads"], *report["writes"]}
@@ -269,7 +269,7 @@ def test_the_plan_names_each_call_with_every_param_it_has(s):
     assert stored.items() <= given["dataset.write"].items()
     # its end is no write the run may make itself: the Dispatcher makes it
     writes = {grant.call.operation: dict(grant.call.params) for grant in plan.deferred}
-    assert sorted(writes) == ["artifacts.link", "artifacts.register"]
+    assert sorted(writes) == ["artifacts.ensure", "artifacts.link"]
     link = {"source": "sales.big", "type": "produced_by", "target": "run:R"}
     assert link.items() <= writes["artifacts.link"].items()
 

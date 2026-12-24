@@ -20,9 +20,10 @@ from toft.storage.catalog import StorageCatalog
 from .conftest import PASSPHRASE, back_up, failed, level, ok, restore, session
 
 
-@pytest.fixture
-def job(filled) -> JobRecord:
-    """A job of the environment dev, its worker and its main gone, its files not in place."""
+@pytest.fixture(params=["its end not taken", "its end taken, and not told"])
+def job(request, filled) -> JobRecord:
+    """A job of the environment dev, its worker and its main gone, its files not in place. Its main
+    may have been killed as it told of the end: the rest is still to be told."""
     tenant, dead, gone = TenantContext.at(toft_home(), "t"), new_id(), "a start long gone"
     with StorageCatalog.for_tenant(tenant) as catalog:
         made, scoped = temp.create(catalog, tenant, "a job", dead, "runtimes")
@@ -51,12 +52,16 @@ def job(filled) -> JobRecord:
     )
     with SessionsCatalog.for_tenant(tenant) as catalog:
         catalog.job_started(waits)
-    return waits
+        if "not taken" in request.param:
+            return waits
+        taken = catalog.job_ended(waits.ticket_id, JobStatus.DONE)
+    assert taken is not None
+    return taken
 
 
 def still_waits(job: JobRecord) -> bool:
     with SessionsCatalog.for_tenant(TenantContext.at(toft_home(), "t")) as catalog:
-        (row,) = catalog.running_jobs()
+        (row,) = catalog.untold_jobs()
     return row == job and (Path(job.temp_folder) / "result.txt").exists()
 
 

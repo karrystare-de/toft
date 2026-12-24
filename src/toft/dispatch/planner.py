@@ -32,7 +32,9 @@ granted.
 An operation that runs in main and says so (`Handler.planned_in_main`) is planned the same way,
 for the Dispatcher to hold its handler to (`Grants.from_plan`): its `child` may name any
 operation, which main plans again when it is called. So this plan keeps no secret and copies
-nothing for a child, and `at_end` says what the operation it ends with is told.
+nothing for a child, and `at_end` says what the operation it ends with is told. One that may
+turn out to be a job (`Handler.may_be_job`) says so with `as_job`: main's plan ends there, and the
+executor plans the call again as a job's, with what this plan heard (`for_job`).
 
 A plan has one time, `planned_at`: main's local time with its UTC offset, fixed when planning
 starts, so the runtime fills `{date}` and `{time}` as main would have, after midnight too.
@@ -53,7 +55,16 @@ from enum import StrEnum
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
-from toft.contracts import Answer, AnsweredPath, Call, DeferredGrant, PlannedOutside, Ticket
+from toft.contracts import (
+    Answer,
+    AnsweredPath,
+    Call,
+    DeferredGrant,
+    Issue,
+    PlannedOutside,
+    RefusedCall,
+    Ticket,
+)
 from toft.core.classification import Classification, check_classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
@@ -154,8 +165,12 @@ class Plan:
     deferred: tuple[DeferredGrant, ...]
     # the outside paths main bound for the call and its children, which the runtime binds
     outside: tuple[PlannedOutside, ...] = ()
+    refused: tuple[RefusedCall, ...] = ()  # the children whose own plan refused them, and why
     runtime: str | None = None  # the runtime the call must run in; None: the executor picks
     made_for: str | None = None  # what that runtime was made for (a pipeline's id)
+    # a call planned in main that said it is a job: main's own plan of it says no more than what
+    # it heard until then, and the executor plans it whole (`Planner.for_job`)
+    as_job: bool = False
     tenant: str | None  # None outside a tenant: such a plan builds no ticket
     environment: str | None
     run_id: str
@@ -219,6 +234,7 @@ class Plan:
             children=self.children,
             deferred=self.deferred,
             outside=self.outside,
+            refused=self.refused,
             temp=self.temp,
             value_in=value_in,
             planned_at=self.planned_at,
@@ -245,6 +261,7 @@ class _State:
     children: dict[str, Call] = field(default_factory=dict)  # by Call.key()
     deferred: list[DeferredGrant] = field(default_factory=list)  # each one grants one write
     outside: dict[str, PlannedOutside] = field(default_factory=dict)  # by the text given
+    refused: dict[str, RefusedCall] = field(default_factory=dict)  # children, by Call.key()
     profiles: dict[str, _Profile] = field(default_factory=dict)  # by name
     would_ask: dict[str, Call] = field(default_factory=dict)  # explain: by Call.key()
     would_defer: list[DeferredGrant] = field(default_factory=list)  # explain
@@ -252,18 +269,27 @@ class _State:
     made_for: str | None = None
     chain: list[str] = field(default_factory=list)  # operations being planned, outermost first
     in_main: bool = False  # main runs the planned call itself, and each child is a call of its own
+    as_job: bool = False  # a call planned in main that is a job after all (`Planner.as_job`)
 
 
 @dataclass
 class Ending:
     """What a plan said of its call's end (`Planner.at_end`), for the Dispatcher to pass on
     even when the rest of the plan was refused; None: nothing is to be written of it. `begin`
-    writes that the call began, once `params` is known."""
+    writes that the call began, once `params` is known.
+
+    Of a call that is a job its executor adds, before the job's temp scope goes, what the job
+    last wrote of its `progress` (`toft.dispatch.progress.write_progress`), and that it was
+    `cancelled` (`toft runs cancel`)."""
 
     params: dict[str, Any] | None = None
     begin: Callable[[], None] | None = None
+    progress: Mapping[str, Any] | None = None
+    cancelled: bool = False
 
     def said(self, params: dict[str, Any]) -> None:
+        if self.params is not None:  # said by the plan before a job's
+            return
         self.params = params
         if self.begin is not None:
             self.begin()
@@ -336,7 +362,7 @@ class Planner:
     @finishes  # so that Ctrl-C leaves run history closed
     def plan(self, handler: type[Handler], params: Params) -> Plan:
         """Plan one call: its base feature, its profile params, then its own `plan` hook."""
-        self._state.in_main = handler.planned_in_main
+        self._state.in_main = handler.planned_in_main and not self._state.as_job
         with self._context.dispatcher.history_kept_open():  # each question is a run of its own
             interruptible(self._plan_handler)(handler, params)
         return self.finish()
@@ -353,8 +379,10 @@ class Planner:
             children=tuple(s.children.values()),
             deferred=tuple(s.deferred),
             outside=tuple(s.outside.values()),
+            refused=tuple(s.refused.values()),
             runtime=s.runtime,
             made_for=s.made_for,
+            as_job=s.as_job,
             tenant=tenant.name if tenant else None,
             environment=tenant.environment if tenant else None,
             run_id=self.run_id,
@@ -419,6 +447,19 @@ class Planner:
                 f"{type(exc).__name__} while planning {handler.name}",
                 f"This is a bug in the {handler.module} plugin's plan() hook; report it{report}.",
             ) from None
+
+    def for_job(self, temp_scope: str) -> Planner:
+        """The planner that plans the same call as a job's, for the executor, once this one's plan
+        said it is one: it hears again what this one heard, and has the plan's one time."""
+        planner, before = copy.copy(self), self._state
+        planner.temp_scope = temp_scope
+        planner._state = _State(
+            planned_at=before.planned_at,
+            answers=dict(before.answers),
+            heard=dict(before.heard),
+            as_job=True,
+        )
+        return planner
 
     def _for_module(self, module: str) -> Planner:
         """A planner that asks as `module` (a child's) and adds to this plan."""
@@ -529,12 +570,16 @@ class Planner:
         scope, tenant = getattr(parsed, "scope", None), self._context.tenant
         if tenant is None or not from_tenant(tenant) or not isinstance(scope, str):
             return
-        if personal_part(scope) is not None:
+        theirs = personal_part(scope)
+        if theirs is not None:
             raise HandlerError(
                 ErrorCategory.PERMISSION,
                 "PERSONAL_NOT_COPIED",
-                "a tenant's jobs use only its own files, and this one asks for personal's",
-                "Take a copy into one of this tenant's scopes, and run the job on that.",
+                f"a tenant's runs and jobs use only its own files, and `{scope}` is personal's",
+                "Take a copy into a scope of this tenant's, in a notebook with s = toft.init(): "
+                f"data = s.personal.dispatch('storage.path', scope={theirs!r}, "
+                "relative='FILE').value.read_bytes(), then s.dispatch('storage.write_file', "
+                "data, scope='SCOPE', path='FILE').",
             )
 
     def _answer(
@@ -567,9 +612,9 @@ class Planner:
         main one marked `child_in_runtime`: dataset's lake reads and writes, ADR 0004); a call
         that is `planned_in_main` may name any operation. It is planned too (its features,
         profiles, questions and writes join this plan), so what refuses it refuses this call;
-        it is granted before that, for a plan that takes its refusal for an answer. Returns the
-        level its rows will have, when it is a fetch that knows it
-        (`FetchHandler.planned_classification`)."""
+        it is granted before that, for a plan that takes its refusal for an answer: the job
+        that calls it then hears that refusal, and it does not run. Returns the level its rows
+        will have, when it is a fetch that knows it (`FetchHandler.planned_classification`)."""
         cls, parsed = self._parse(_Verb.CHILD, operation, params)
         self._context.dispatcher.refuse_by_tenant(cls)
         # its outside paths checked now, as the Dispatcher checks a call's: the runtime binds
@@ -578,10 +623,14 @@ class Planner:
         call = call_of(self._context.module, operation, parsed)
         self._state.children.setdefault(call.key(), call)
         planner = self._for_module(cls.module)
-        planner._plan_handler(cls, parsed)
-        if not issubclass(cls, FetchHandler):
-            return None
-        return cls.planned_classification(parsed, planner.ask)
+        try:
+            planner._plan_handler(cls, parsed)
+            if not issubclass(cls, FetchHandler):
+                return None
+            return cls.planned_classification(parsed, planner.ask)
+        except HandlerError as exc:
+            self._state.refused[call.key()] = RefusedCall(call, Issue.from_error(exc))
+            raise
 
     def defer(
         self,
@@ -634,6 +683,36 @@ class Planner:
             self._state.would_defer.append(DeferredGrant(call))
         elif not self.dry_run:
             self._ending.said(params)
+
+    def as_job(self) -> bool:
+        """Say that the call needs a runtime, for an operation that `may_be_job`: as soon as its
+        plan knows, before it names a child. True: name nothing more and return. The call is a
+        job, and the hook runs again to plan it as one, hearing what it heard now. False: go on, as
+        a job's plan (that second time, and in explain), or as a planned child's, which main
+        plans again as it is called."""
+        state = self._state
+        handler = self._handler(state.chain[-1])
+        if not handler.may_be_job:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "NOT_A_JOB",
+                f"the plan of {handler.name} says it is a job, and {handler.__name__} does not say "
+                "that it may be one",
+                f"Set `may_be_job = True` on {handler.__name__}, or call no `planner.as_job()`.",
+            )
+        if len(state.chain) > 1 or not state.in_main:
+            return False
+        state.as_job = True
+        state.in_main = not self.explain  # explained whole, by this plan
+        return not self.explain
+
+    def reading(self) -> Planner:
+        """A planner to name a child with that a dry run runs all the same, as it only reads (a
+        pipeline's source): its profile's secret and driver are planned as a real call's, which
+        a dry run that reads nothing leaves out. It writes no more than this one."""
+        planner = copy.copy(self)  # the same state
+        planner.call_dry_run = False
+        return planner
 
     def use_runtime(self, name: str, *, made_for: str | None = None) -> None:
         """The call must run in runtime `name` (a pipeline's own, or one its document names),
@@ -832,8 +911,10 @@ class Planner:
 
     def _runs_in_main(self) -> bool:
         """Whether main itself runs the call whose hook plans now, and its children."""
-        chain = self._state.chain
-        return bool(chain) and self._handler(chain[-1]).planned_in_main
+        state = self._state
+        if not state.in_main or not state.chain:
+            return False
+        return self._handler(state.chain[-1]).planned_in_main
 
     def _handler(self, operation: str) -> type[Handler]:
         return self._context.dispatcher.handler_for(operation)

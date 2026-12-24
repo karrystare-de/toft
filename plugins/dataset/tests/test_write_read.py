@@ -48,6 +48,7 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
     ops = {o.name: o for o in d.operations()}
     assert set(ops) == {
         "dataset.write",
+        "dataset.register",
         "dataset.show",
         "dataset.history",
         "dataset.fetch_one",
@@ -75,7 +76,7 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
     }
     assert [n for n, o in ops.items() if not o.help.endswith(".")] == []
     tiers = {n: o.safety_tier for n, o in ops.items() if o.safety_tier != "S0"}
-    changes = ("write", "drop", "restore", "annotate", "contract")
+    changes = ("write", "register", "drop", "restore", "annotate", "contract")
     assert tiers == {f"dataset.{op}": "S1" for op in changes}
     # a job runs the lake write and reads itself, as granted children; a rules file is read
     # in main (dataset.read_rules), never in a runtime
