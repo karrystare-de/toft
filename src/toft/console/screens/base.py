@@ -106,6 +106,14 @@ class Asked:
         """A call a page of this level started (`Action.start`)."""
         return self._place.starts.of(self._place.level, started_id)
 
+    def taken(self, started_id: str) -> Started:
+        """The same, whose answer the console keeps no longer than until the page has it."""
+        return self._place.starts.take(self._place.level, started_id)
+
+    def left(self, started_id: str) -> None:
+        """The page that would ask for its answer is gone, and so is the answer."""
+        self._place.starts.leave(self._place.level, started_id)
+
     def cursor(self, cursor_id: str) -> Cursor:
         """A cursor a page of this level opened (`Action.open`)."""
         return self._place.cursors.of(self._place.level, cursor_id)

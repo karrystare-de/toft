@@ -13,7 +13,6 @@ import pytest
 
 from toft.console.screens import promote as screen
 from toft.contracts import ExecutionResult
-from toft.tenants.written import KINDS
 from toft.testing import inline_session, ok
 
 from ..tenants.test_history import runs
@@ -69,6 +68,7 @@ def test_the_list_has_what_the_owner_wrote_and_none_of_the_data(browser, wrote):
     assert first["updated_at"].endswith("+00:00")
     counts = {one["type"]: one["things"] for one in shown["counts"]}
     assert counts == {"document": 1, "query": 1, "pipeline": 0, "preset": 0, "project": 0}
+    assert [one["many"] for one in shown["counts"]][:3] == ["documents", "queries", "pipelines"]
     assert shown["words"] == 2 and "Contoso" not in json.dumps(shown)
 
 
@@ -89,10 +89,6 @@ def test_loading_the_screen_records_no_run(browser):
         said(browser.get(f"{ACME}/{address}"))
         said(browser.get(f"/api/levels/beta/{address}"))
     assert [runs(level) for level in ("personal", "acme", "beta")] == was
-
-
-def test_the_page_lists_what_promote_takes():
-    assert set(screen.TYPES) == set(KINDS)
 
 
 # -- the dry run --------------------------------------------------------------------------------
@@ -123,6 +119,47 @@ def test_a_dry_run_gives_each_copy_with_its_findings_and_no_credential(browser, 
     assert (run["operation"], run["opened_by"]) == ("tenant.promote", "console")
 
 
+def test_the_console_gives_an_answer_once_and_keeps_no_text_of_it(browser, wrote):
+    """What the owner wrote, and typed, is in the tenant and in the page: not in the console."""
+    body = {"items": [wrote["Order rules"]], "copies": {}, "once": "a"}
+    id_ = said(browser.post(f"{ACME}/promote/scan", body))["started"]
+    at = f"{ACME}/promote/calls/{id_}"
+    by = time.monotonic() + START_S
+    while not said(browser.get(at))["ended"]:
+        assert time.monotonic() < by
+        time.sleep(0.02)
+    refused(browser.get(at), 404, "STARTED_NOT_FOUND")
+    assert "Order rules" not in held(browser)
+    assert said(browser.post(f"{ACME}/promote/scan", body))["started"] == id_  # sent twice
+
+
+def test_a_page_that_goes_takes_the_answer_with_it(browser, wrote):
+    """Whether the call ended before the page went, or ends after it."""
+    for n in range(2):
+        body = {"items": [wrote["Order rules"]], "copies": {}, "once": f"left {n}"}
+        id_ = said(browser.post(f"{ACME}/promote/scan", body))["started"]
+        at = f"{ACME}/promote/calls/{id_}"
+        by = time.monotonic() + START_S
+        while n and "Order rules" not in held(browser):  # it ended
+            assert time.monotonic() < by
+            time.sleep(0.02)
+        said(browser.post(f"{at}/left", {}))
+        refused(browser.get(at), 404, "STARTED_NOT_FOUND")
+        while len([one for one in runs("acme") if one["finished_at"] and scanned(one)]) <= n:
+            assert time.monotonic() < by
+            time.sleep(0.02)
+        assert "Order rules" not in held(browser)
+
+
+def scanned(run: dict[str, Any]) -> bool:
+    return run["operation"] == "tenant.promote"
+
+
+def held(browser: Any) -> str:
+    """All that the console holds of the calls its pages started."""
+    return repr(list(vars(browser.console.starts)["_started"].values()))
+
+
 def test_a_text_too_long_to_show_is_left_out_and_its_findings_are_told(browser, wrote, monkeypatch):
     monkeypatch.setattr(screen, "PART_MAX", 20)
     (rules,) = asked(browser, "scan", [wrote["Order rules"]])["copies"]
@@ -140,6 +177,18 @@ def test_what_is_not_there_is_an_error_with_its_hint(browser):
     (error,) = call["errors"]
     assert error["code"] == "NOT_PROMOTED" and "document:TITLE" in error["hint"]
     assert (call["copies"], call["made"]) == ([], [])
+
+
+def test_a_hint_says_what_to_do_on_the_page_and_names_no_flag(browser, wrote):
+    first = asked(browser, "scan", [wrote["Order rules"]])
+    (warned,) = [one for one in first["warnings"] if one["code"] == "NO_PROMOTE_WORDS"]
+    assert "word list" in warned["hint"]
+    (still,) = asked(browser, "copy", [wrote["Order rules"]], once="b")["errors"]
+    assert still["code"] == "PROMOTE_FINDINGS_OPEN" and still["hint"].startswith("Scan again.")
+    out = {wrote["Order rules"]: {"leave_out": True}}
+    (none,) = asked(browser, "copy", [wrote["Order rules"]], once="c", **out)["errors"]
+    assert (none["code"], none["hint"]) == ("NOTHING_TO_PROMOTE", "Take one along again.")
+    assert not any("--" in one["hint"] for one in (warned, still, none))
 
 
 @pytest.mark.parametrize(
@@ -213,6 +262,7 @@ def test_only_what_a_promote_made_is_listed_with_no_name_once_it_is_gone(start, 
                     run("query.save", "tenant.promote"),
                 ]
             },
+            "tenant.promote_kinds": {"kinds": [{"makes": "query.save"}, {"makes": "docs.new"}]},
             "runs.show": lambda _, run_id: {"artifacts": ["A"] if "query" in run_id else []},
             "artifacts.named": lambda _, ids: {
                 "artifacts": [{"id": i, "type": None, "name": None, "read_only": None} for i in ids]
@@ -256,7 +306,7 @@ def test_the_consoles_own_link_is_a_credential_as_any_other(browser):
 
 def test_an_archived_tenant_is_promoted_from_too(browser, wrote):
     said(browser.post("/api/tenants/acme/archive"))
-    assert said(browser.get(f"{ACME}/promote"))["counts"][1] == {"type": "query", "things": 1}
+    assert said(browser.get(f"{ACME}/promote"))["counts"][1]["things"] == 1
     call = asked(browser, "copy", [wrote["orders"]])
     assert (call["errors"], call["copied"]) == ([], 1)
 

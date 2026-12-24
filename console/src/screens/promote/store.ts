@@ -3,10 +3,10 @@
 // pages of one level are at the same promote. Only a reload or the browser's end would lose the
 // changes, and those ask first.
 import { computed, type ComputedRef, effectScope, ref, type Ref, shallowRef, watch } from 'vue'
-import { Failure, failureOf, type Issue } from '../../api'
+import { Failure, failureOf, inLevel, type Issue, post, sayLast } from '../../api'
 import { changed, tell } from '../../notices'
+import { follow } from '../../started'
 import { visible } from '../../text'
-import { run } from './calls'
 import { fromField, inField } from './lines'
 import type { Call, Finding, Made, Thing } from './shapes'
 import { counted, foundAgain } from './words'
@@ -25,6 +25,20 @@ export interface Done {
   warnings: Issue[]
 }
 export type Promote = ReturnType<typeof newPromote>
+
+/** Start a dry run or the copies, and wait for the end. When the browser's page goes before it, the
+ * console is told that nobody will ask: its answer holds the texts of the copies. */
+async function run(level: string, what: 'scan' | 'copy', body: object, told: (failure: Failure | null) => void): Promise<Call> {
+  const { started } = await post<{ started: string }>(inLevel(level, 'promote', what), { ...body, once: crypto.randomUUID() })
+  const path = inLevel(level, 'promote', 'calls', started)
+  const leave = () => sayLast(`${path}/left`, {})
+  window.addEventListener('pagehide', leave)
+  try {
+    return await follow<Call>(path, ({ ended }) => ended, told)
+  } finally {
+    window.removeEventListener('pagehide', leave)
+  }
+}
 
 function newPromote(level: string) {
   const work = shallowRef<Work>(nothing())

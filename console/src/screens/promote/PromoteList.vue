@@ -21,7 +21,7 @@ import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import type { Listed, Past } from './shapes'
 import type { Promote } from './store'
-import { counted, isTitle, typeOf, TYPES } from './words'
+import { counted, isTitle, typeOf } from './words'
 import { unsaved } from './work'
 
 const props = defineProps<{ promote: Promote }>()
@@ -49,12 +49,17 @@ const { failure } = usePoll({
 })
 const loading = computed(() => listed.value?.of !== JSON.stringify(question()))
 const rows = computed(() => listed.value?.answer.things ?? [])
-const countOf = (of: string) => listed.value?.answer.counts.find((count) => count.type === of)?.things ?? 0
-const matching = computed(() => (listed.value?.answer.counts ?? [])
+const counts = computed(() => listed.value?.answer.counts ?? [])
+const matching = computed(() => counts.value
   .filter(({ type: of }) => !filters.value.type || of === filters.value.type).reduce((sum, { things }) => sum + things, 0))
+/** `Queries` for `query`. */
+const labelOf = (value: string) => {
+  const many = counts.value.find(({ type: of }) => of === value)?.many ?? value
+  return many.charAt(0).toUpperCase() + many.slice(1)
+}
 const choices = computed(() => choicesFrom(
-  filters.value.type, listed.value && Object.keys(TYPES).map((value) => ({ value, count: countOf(value) })),
-  { label: (value) => TYPES[value] ?? value, order: Object.keys(TYPES) },
+  filters.value.type, listed.value && counts.value.map(({ type: value, things }) => ({ value, count: things })),
+  { label: labelOf, order: counts.value.map(({ type: value }) => value) },
 ))
 const shownLine = computed(() => {
   if (!rows.value.length) return ''

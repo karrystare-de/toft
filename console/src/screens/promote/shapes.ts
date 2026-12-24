@@ -12,7 +12,8 @@ export interface Thing {
 }
 export interface Listed {
   things: Thing[]
-  counts: { type: string; things: number }[]
+  /** Every type of thing that promote takes, and what several of it are called. */
+  counts: { type: string; many: string; things: number }[]
   /** How many words the level has for the scan to look for. */
   words: number
 }

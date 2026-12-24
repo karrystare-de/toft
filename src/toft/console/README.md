@@ -334,7 +334,9 @@ refused, so that none is kept.
 
 One request at a time in each level: the next waits its turn, and after 30 s is `LEVEL_BUSY`.
 Levels do not wait for each other. A call started from a form has a session of its own and holds
-up nothing: 20 may run at once, and the answers of the last 50 that ended are kept (`starts.py`).
+up nothing: 20 may run at once, and the answers of the last 50 that ended are kept (`starts.py`). A
+promote's answer holds the texts of the copies, so it is given once and then kept no more, nor
+once the page that would ask for it is gone.
 Sizes and Doctor hold up nothing either: each has a session of its own for each level, and four
 levels' sizes are counted at once. An answer has 100 findings of each doctor at most, and says how
 many more there are. Sizes and what Doctor found are in the console's memory only: they go when it
@@ -435,11 +437,11 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
 | `GET /api/levels/LEVEL/goes-on` | `runs.counts`, `sessions.waiting_jobs`: what archiving it leaves to go on |
 | `GET /api/levels/LEVEL/settings` | `tenant.settings`, of that level alone: the only answer with the promote word list |
-| `POST …/settings/words`, `…/settings/undo` | `tenant.set_promote_words`, for the list as the page showed it (`base`); `tenant.undo_settings` |
-| `GET /api/levels/LEVEL/promote`, `…/promote/count` | `artifacts.find` and `artifacts.counts`, of what the owner wrote; `tenant.settings` for how many words the scan has |
+| `POST …/settings/words`, `…/settings/undo` | `tenant.set_promote_words`, for the list as the page showed it (`base`); `tenant.undo_settings`. Both name the words they took away |
+| `GET /api/levels/LEVEL/promote`, `…/promote/count` | `tenant.promote_kinds`, and `artifacts.find` and `artifacts.counts` of those: what the owner wrote; `tenant.settings` for how many words the scan has |
 | `GET …/promote/before` | `runs.list`, `runs.show` and `artifacts.named`: the last 20 copies that were made |
 | `POST …/promote/scan`, `…/promote/copy` | `tenant.promote`, started beside the page: a dry run with the copies' texts; confirmed |
-| `GET …/promote/calls/ID` | How that call goes, and what it found or made |
+| `GET …/promote/calls/ID`, `POST …/promote/calls/ID/left` | How that call goes, and what it found or made: its answer once; the page goes before it came |
 | `GET /api/levels/LEVEL/runs` | `runs.list`, 50 runs; `before=RUN_ID` for older ones |
 | `GET …/runs/counts` | `runs.counts` |
 | `GET …/runs/RUN_ID` | `runs.show`, `artifacts.named` |

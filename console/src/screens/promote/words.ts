@@ -3,9 +3,6 @@ import type { Verdict } from './work'
 
 export const counted = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
 
-export const TYPES: Record<string, string> = {
-  document: 'Documents', query: 'Queries', pipeline: 'Pipelines', preset: 'Presets', project: 'Projects',
-}
 export const typeOf = ({ type, kind }: { type: string | null; kind?: string | null }): string =>
   type === 'document' && kind ? `document · ${kind}` : type ?? 'gone since'
 /** Whether its name is a text; any other's is what a command takes. */

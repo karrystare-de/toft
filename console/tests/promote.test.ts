@@ -67,10 +67,10 @@ function server(originals = [RULES, QUERY, PROJECT]) {
     '/api/start': () => ({ ...START, levels: START.levels.map((level) => (level.name === 'acme' ? { ...level, status: world.status } : level)) }),
     [AT]: ({ query }: Asked) => {
       const found = world.originals.map((one) => one.thing).filter(({ name }) => name.toLowerCase().includes((query.text ?? '').toLowerCase()))
-      const types = ['document', 'query', 'pipeline', 'preset', 'project']
+      const types = { document: 'documents', query: 'queries', pipeline: 'pipelines', preset: 'presets', project: 'projects' }
       return {
         things: found.filter(({ type }) => !query.type || type === query.type).slice(0, 50), words: world.words,
-        counts: types.map((type) => ({ type, things: found.filter((one) => one.type === type).length })),
+        counts: Object.entries(types).map(([type, many]) => ({ type, many, things: found.filter((one) => one.type === type).length })),
       }
     },
     [`${AT}/before`]: () => ({ copies: world.past, more: false }),
@@ -220,6 +220,21 @@ describe('a dry run', () => {
     await page.click(page.the('.notice button', 'Undo'))
     expect(copyLines(page)[1]).toBe('2Ask KOBOLT-ops first.')
     expect(verdict(page)).toContain('3 findings open')
+  })
+  it('takes no change back once the copy was changed after it', async () => {
+    const page = await open('/l/acme/promote', server().answers)
+    await look(page, 'Order rules')
+    await put(page, 0, 'the team')
+    await type(page.the('.name-field', ''), 'Rules')
+    await page.click(page.the('.notice button', 'Undo'))
+    expect(page.text).toContain('the copy was changed since, so this was not taken back')
+    expect(copyLines(page)[1]).toBe('2Ask the team first.')
+    expect((page.the('.name-field', '') as HTMLInputElement).value).toBe('Rules')
+  })
+  it('shows what a note holds that would act on the page', async () => {
+    const page = await open('/l/acme/promote', server([{ ...RULES, notes: ['1 file stays: a\u202egnp.sql, no text'] }]).answers)
+    await look(page, 'Order rules')
+    expect(page.text).toContain('1 file stays: a⟨202E⟩gnp.sql, no text')
   })
   it('is made again of the copies as they are, until they can be confirmed', async () => {
     const page = await open('/l/acme/promote', server().answers)
@@ -428,6 +443,30 @@ describe('a dry run', () => {
     await later(6000)
     expect(page.text).not.toContain('LEVEL_BUSY')
     expect(verdict(page)).toContain('3 findings open')
+  })
+  it('gives a command that runs for a text that is too long to show, whatever the thing is called', async () => {
+    const { answers } = server()
+    const page = await open('/l/acme/promote', {
+      ...answers, [`${AT}/calls/C0`]: (asked: Asked) => {
+        const call = (answers[`${AT}/calls/C0`] as (asked: Asked) => Call)(asked)
+        return { ...call, copies: call.copies.map((copy) => ({ ...copy, parts: copy.parts.map((part) => ({ ...part, text: null, length: 2_000_000 })) })) }
+      },
+    })
+    await look(page, 'Order rules')
+    expect(page.text).toContain('2,000,000 characters: too many to show here')
+    expect(page.all('code').map((one) => one.textContent)).toContain('toft --tenant acme tenant promote D1 --replace OLD=NEW')
+  })
+  it('has the console let go of an answer that nobody will ask for, and of no other', async () => {
+    const { world, answers } = server()
+    const page = await open('/l/acme/promote', { ...answers, [`POST ${AT}/calls/C1/left`]: {} })
+    await look(page, 'Order rules')
+    window.dispatchEvent(new Event('pagehide'))
+    expect(page.of('/left', 'POST')).toEqual([])
+    world.slow = true
+    await page.press('Alt+S')
+    window.dispatchEvent(new Event('pagehide'))
+    await settled()
+    expect(page.of('/left', 'POST').map(({ path }) => path)).toEqual([`${AT}/calls/C1/left`])
   })
   it('is not there after a reload', async () => {
     const page = await open('/l/acme/promote?step=scan&type=query', server().answers)

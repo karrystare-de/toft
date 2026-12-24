@@ -543,12 +543,15 @@ class _Handler(RequestHandler):
     ) -> dict[str, Any]:
         """What `route` answers of `level`, or of the tenants themselves."""
         work = self._work(level, route, named, await self._given(route))
-        if route.beside:
-            return work(None)
         levels = self.console.levels
-        if level is None:
+        if route.beside:
+            if not route.exact:
+                return work(None)
+            said = await asyncio.to_thread(work, None)  # texts, which may be long to get ready
+        elif level is None:
             return await levels.command(work)
-        said = await (levels.ask if route.opens else levels.look)(level, work)
+        else:
+            said = await (levels.ask if route.opens else levels.look)(level, work)
         if route.exact and any(map(self.console.guard.holds_token, map(str, said.values()))):
             raise SAYS_LINK
         return said

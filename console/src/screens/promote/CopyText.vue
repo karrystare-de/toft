@@ -118,7 +118,7 @@ defineExpose({ show })
     <div v-if="text === null" class="card-foot">
       <p>
         {{ visible(partName) }} has {{ part?.length.toLocaleString('en') }} characters: too many to show here. It is scanned and copied all the same.
-        Change it in a terminal: <TypedCommand :command="`--tenant ${level} tenant promote ${copy.type}:${copy.original} --replace OLD=NEW`" />
+        Change it in a terminal: <TypedCommand :command="`--tenant ${level} tenant promote ${id} --replace OLD=NEW`" />
       </p>
     </div>
     <div v-else-if="editing && draft" class="card-foot stack">

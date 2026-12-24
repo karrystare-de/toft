@@ -8,6 +8,7 @@ every credential covered, so no text of one reaches the page."""
 
 from __future__ import annotations
 
+import dataclasses
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterator, Mapping
@@ -19,17 +20,21 @@ from toft.console.screens.fields import invalid
 from toft.contracts import Issue
 
 PROMOTE = "tenant.promote"
-# what the owner writes, in the order the page has them (`toft.tenants.written`)
-TYPES = ("document", "query", "pipeline", "preset", "project")
 SHOWN = ("id", "type", "kind", "name", "description", "updated_at")
-# the operation that makes the copy of each: the runs of one in the tenant's history, at personal's
-# level, are those that a promote started
-MAKES = frozenset({"docs.new", "query.save", "pipeline.save", "runs.preset_save", "storage.create"})
 BEFORE = 20  # copies made before that the page lists
 RUNS_READ = 1000  # runs at personal's level that are looked through for them
 PART_MAX = 1_000_000  # characters of one text that the page shows
 ALL_MAX = 5_000_000  # and of all of them
 BODY = 6 * ALL_MAX + 1024 * 1024  # the changed ones, sent back
+_WORDS = "Give it its companies, systems, hosts and codes, in its word list (Tenants and settings)."
+# how to go on here, where the operation's own hint says it for the command line
+HINTS = {
+    "NOTHING_TO_PROMOTE": "Take one along again.",
+    "PROMOTE_FINDINGS_OPEN": "Scan again. Then change what is found, or leave that thing out.",
+    "PROMOTE_CHANGED": "Scan again: what you confirm is what you have seen.",
+    "NO_PROMOTE_WORDS": _WORDS,
+    "SHORT_TENANT_NAME": "Read each copy once for a longer word that holds it. " + _WORDS,
+}
 
 
 # -- what there is ---------------------------------------------------------------------------------
@@ -42,35 +47,46 @@ def things(asked: Asked) -> Report:
     counts = _counts(asked, text)
     only = asked.given.get("type")
     rows: list[Report] = []
-    for type_, there in counts.items():
-        if there and only in (None, "", type_):
-            which: Report = {"type": type_, "level": "tenant", "text": text}
+    for one in counts:
+        if one["things"] and only in (None, "", one["type"]):
+            which: Report = {"type": one["type"], "level": "tenant", "text": text}
             rows += asked.read("artifacts.find", **which, wide=True, limit=limit)["artifacts"]
     rows.sort(key=lambda row: (row["updated_at"], row["id"]), reverse=True)
     return {
         "things": [{key: row[key] for key in SHOWN} for row in rows[:limit]],
-        "counts": [{"type": type_, "things": there} for type_, there in counts.items()],
+        "counts": counts,
         "words": len(asked.read("tenant.settings", name=asked.level)["promote_words"]),
     }
 
 
 def count(asked: Asked) -> Report:
     """How many things there are to promote: what another level's page shows of a tenant."""
-    return {"things": sum(_counts(asked).values())}
+    return {"things": sum(one["things"] for one in _counts(asked))}
 
 
-def _counts(asked: Asked, text: str | None = None) -> dict[str, int]:
+def _kinds(asked: Asked) -> list[Report]:
+    """What promote takes, in the order the page has them: each kind's `type`, what `many` of it are
+    called, and the operation that `makes` a copy."""
+    return list(asked.read("tenant.promote_kinds")["kinds"])
+
+
+def _counts(asked: Asked, text: str | None = None) -> list[Report]:
     counts = asked.read("artifacts.counts", level="tenant", text=text)["counts"]
     found = {c["value"]: c["artifacts"] for c in counts if c["filter"] == "type"}
-    return {type_: found.get(type_, 0) for type_ in TYPES}
+    return [
+        {"type": kind["type"], "many": kind["many"], "things": found.get(kind["type"], 0)}
+        for kind in _kinds(asked)
+    ]
 
 
 def before(asked: Asked) -> Report:
     """The copies that were made before, the last first: what each is called in personal now, and
     the promote that made it."""
     listed = asked.read("runs.list", level="personal", all=True, wide=True, limit=RUNS_READ)["runs"]
+    # the runs at personal's level in the tenant's history that a promote started
+    makes = {kind["makes"] for kind in _kinds(asked)}
     made = [
-        run for run in listed if run["parent_operation"] == PROMOTE and run["operation"] in MAKES
+        run for run in listed if run["parent_operation"] == PROMOTE and run["operation"] in makes
     ]
     found = [(run, id_) for run in made[: BEFORE + 1] if (id_ := _made_by(asked, run)) is not None]
     named = asked.read("artifacts.named", ids=[f"personal:{id_}" for _, id_ in found])["artifacts"]
@@ -117,11 +133,12 @@ def _start(asked: Action, **how: bool) -> Report:
 
 def call(asked: Asked) -> Report:
     """How a dry run or a promote goes: whether it `ended`, and then its run, what it found in each
-    copy, the ids of the copies it made, and why it made none."""
-    started = asked.started(asked.path["started_id"])
+    copy, the ids of the copies it made, and why it made none. The console gives the answer once,
+    and keeps no text of it."""
+    started = asked.taken(asked.path["started_id"])
     said: Report = {"ended": started.ended, "run_id": None, "copied": 0, "made": [], "copies": []}
     if (result := started.result) is not None:
-        asked.warnings += result.warnings
+        asked.warnings += [_here(warning) for warning in result.warnings]
         report = result.report
         made = [
             {"id": thing["id"], "copy": f"personal:{thing['copy']}", "name": thing["to"]}
@@ -134,8 +151,19 @@ def call(asked: Asked) -> Report:
     return said | {"errors": [_said(error) for error in errors]}
 
 
+def left(asked: Asked) -> Report:
+    """The page goes before the answer came: the call goes on, and its texts are kept nowhere."""
+    asked.left(asked.path["started_id"])
+    return {}
+
+
+def _here(issue: Issue) -> Issue:
+    return dataclasses.replace(issue, hint=HINTS.get(issue.code, issue.hint))
+
+
 def _said(error: Issue) -> Report:
-    return {"code": error.code, "message": error.message, "hint": error.hint}
+    here = _here(error)
+    return {"code": here.code, "message": here.message, "hint": here.hint}
 
 
 def _copies(copies: Mapping[str, Any]) -> Iterator[Report]:
@@ -180,5 +208,6 @@ ROUTES = (
     Route("GET", "promote/before", before),
     Route("POST", "promote/scan", scan, takes=CALL, body=BODY),
     Route("POST", "promote/copy", copy, takes=CALL, body=BODY),
-    Route("GET", "promote/calls/{started_id}", call, exact=True),
+    Route("GET", "promote/calls/{started_id}", call, exact=True, beside=True),
+    Route("POST", "promote/calls/{started_id}/left", left, beside=True),
 )

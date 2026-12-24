@@ -9,10 +9,10 @@ import { Failure, failureOf, get, inLevel, post } from '../../api'
 import FormBox from '../../components/FormBox.vue'
 import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
+import { follow } from '../../started'
 import { visible } from '../../text'
 import type { Begun, Form, Started, Values } from './form'
 import RunForm from './RunForm.vue'
-import { follow } from './started'
 
 const props = defineProps<{
   level: string; operation: string; filled: Values; then?: (ended?: Started) => unknown
@@ -34,7 +34,7 @@ onMounted(async () => {
   }
 })
 
-const ended = ({ ended: over }: Started) => over
+const endOf = (level: string, id: string) => follow<Started>(inLevel(level, 'started', id), ({ ended }) => ended)
 async function started(id: string): Promise<void> {
   const { level, operation, then, said } = props // the box is gone when it ends
   emit('begun')
@@ -42,7 +42,7 @@ async function started(id: string): Promise<void> {
   tell(`Started ${operation}.`)
   let now: Started | undefined
   try {
-    now = await follow(level, id, ended)
+    now = await endOf(level, id)
     say(now, level, operation, then, said)
   } catch (error) {
     tellFailure(failureOf(error))
@@ -70,7 +70,7 @@ function undoOf({ operation, report }: Started, level: string): (() => Promise<u
 async function restore(level: string, trashId: string): Promise<void> {
   const body = { params: { trash_id: trashId }, once: crypto.randomUUID() }
   const { started: id } = await post<Begun>(inLevel(level, 'commands', 'storage.restore', 'start'), body)
-  const [error] = id ? (await follow(level, id, ended)).errors ?? [] : []
+  const [error] = id ? (await endOf(level, id)).errors ?? [] : []
   if (error) throw new Failure(error)
 }
 </script>
