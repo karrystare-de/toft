@@ -42,7 +42,7 @@ def commands(block: int, more_than: int) -> list[str]:
     """The lines of one of the README's blocks of commands: documents, the daily log, designs and
     the library."""
     blocks = re.findall(r"(?s)```sh\n(.*?)```", README.read_text(encoding="utf-8"))
-    assert len(blocks) == 3
+    assert len(blocks) == 4
     lines = [line.strip() for line in blocks[block].strip().splitlines()]
     assert len(lines) > more_than and all("toft " in line for line in lines)
     return lines
