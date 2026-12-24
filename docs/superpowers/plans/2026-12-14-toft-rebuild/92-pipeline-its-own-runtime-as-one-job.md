@@ -9,7 +9,7 @@ first run. A pipeline whose every step runs in main still runs in main and gets 
 **Blocked by:** 28 Runtime maintenance, explain and Doctor, 30 Jobs outlive their kernel, 85
 Pipeline: handlers, run plan and CLI, 103 Pipeline: sources
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Each pipeline's own runtime", "Locality (decided by the owner)", "Choosing a
 runtime", "Expiry", "Operations", "Sessions", "Planning a call: features and the ticket"
