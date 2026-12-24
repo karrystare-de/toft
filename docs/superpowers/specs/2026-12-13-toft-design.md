@@ -7358,7 +7358,9 @@ once the owner has turned to something else.
   rule, are in the answer of the job. The console's process holds it, in its memory only, with the
   last 50 calls that ended; the page asks for it by the job's id, which it keeps in its own memory by
   table. So it is there when the owner comes back to the table, and gone after a reload, after 50 more
-  calls, or when the console stops. Run history keeps which table and version a summary read
+  calls, or when the console stops. The page says when a result is of other rows: of another
+  version, or of the same number made at another time, as a restore of the level brings numbers
+  again. Run history, which goes back with the level, keeps which table and version a summary read
   (`history_keys`), and of a check how many rows broke each rule. No value is in an address, in the
   browser's storage or in a log. The rows of the table come from a cursor, as a query's do, and only
   when the owner asks for them: a fetch is a run, and opening the page is none.
