@@ -222,9 +222,13 @@ MAKES = {
     "docs.add", "docs.library_add", "docs.library_put", "docs.new", "storage.create",
     "work.create", "work.initiative_create",
 }  # fmt: skip
+# What only another module calls, once it has changed something: a pipeline's run, for a table its
+# job wrote (`tests/unit/runtimes/test_pipeline_jobs.py`).
+CALLED_FOR_A_CHANGE = {"dataset.register"}
 # What says of no artifact that it changed it.
 NAMES_NOTHING = (
-    "db.*", "docs.draft", "files.*", "httpapi.*", "lookups.*", "mail.*", "storage.add",
+    "db.*", "docs.draft", "files.*", "httpapi.*", "lookups.*", "mail.*", "pipeline.prepare",
+    "storage.add",
     "storage.approve_secrets", "storage.build", "storage.command", "storage.copy_in",
     "storage.debug", "storage.format", "storage.git", "storage.lock", "storage.mkdir",
     "storage.project_reset", "storage.project_update", "storage.python_pin", "storage.remove",
@@ -271,6 +275,7 @@ def test_every_operation_has_its_answer():
         answers = [
             one.name in CASES,
             one.name in MAKES,
+            one.name in CALLED_FOR_A_CHANGE,
             any(fnmatchcase(one.name, name) for name in NAMES_NOTHING),
             any(fnmatchcase(one.name, name) for name, report in UPKEEP.items() if not report)
             and one.name not in ASKED_FOR,

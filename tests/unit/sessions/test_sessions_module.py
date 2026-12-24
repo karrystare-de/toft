@@ -231,6 +231,7 @@ def test_the_session_s_own_operations_are_hidden(create):
         "sessions.job_told": True,
         "sessions.jobs_to_collect": True,
         "sessions.job_temps": True,
+        "sessions.jobs_left": True,
         "sessions.running_job": True,
         "sessions.cancel_job": True,
         "sessions.held_jobs": True,  # what `toft.current()` reads, recording no run

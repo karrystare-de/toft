@@ -19,6 +19,7 @@ import pytest
 import toft_echo
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.contracts import ExecutionResult, Issue, Status
+from toft.core import checkout as core_checkout
 from toft.core.checkout import feature_text, split_feature
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import normal
@@ -28,6 +29,7 @@ from toft.runs import MODULE as RUNS
 from toft.runs.catalog import RunsConfig
 from toft.runtimes import MODULE as RUNTIMES
 from toft.runtimes import common as runtimes_common
+from toft.runtimes import handlers as runtimes_handlers
 from toft.runtimes import locks
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
 from toft.sessions import MODULE as SESSIONS
@@ -494,6 +496,7 @@ def checkout_fixture(tmp_path, monkeypatch) -> Path:
     """A checkout of its own (`make_checkout`): the runtimes module reads its catalog there."""
     ck = make_checkout(tmp_path / "checkout")
     monkeypatch.setattr(runtimes_common, "checkout", lambda: ck)
+    monkeypatch.setattr(core_checkout, "checkout", lambda: ck)
     return ck
 
 
@@ -528,6 +531,24 @@ def free(name: str = "default") -> None:
     """Nothing holds runtime `name`: a change gets it at once."""
     with locks.for_change(locks.folder(acme(), name), wait_s=0.1) as gate:
         gate.drain()
+
+
+@pytest.fixture
+def on_wait(monkeypatch) -> Callable[[Callable[[str], None]], None]:
+    """`on_wait(then)`: `then(line)` runs each time a runtime lock's wait starts, after its
+    line is said on stderr (`runtime NAME: waiting for ...`): the signal a test waits on."""
+
+    def install(then: Callable[[str], None]) -> None:
+        real = runtimes_handlers.progress
+
+        def said(name: str, what: str) -> None:
+            real(name, what)
+            if what.startswith("waiting for "):
+                then(what)
+
+        monkeypatch.setattr(runtimes_handlers, "progress", said)
+
+    return install
 
 
 @pytest.fixture

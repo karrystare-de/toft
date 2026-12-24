@@ -97,6 +97,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runs.recent": {},
     "runs.show": {"run_id": "{run}"},
     "runs.touching": {"artifacts": {"one": ["{artifact}"]}},
+    "runtimes.conflicts": "a child of pipeline.save, which its own tests run",
     "runtimes.explain": {
         "operation": "db.fetch_one",
         "params": {"profile": "app", "sql": "SELECT 1"},

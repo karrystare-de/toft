@@ -192,18 +192,14 @@ def test_a_lookup_s_name_is_written_in_the_document(lakes, expr):
     refused(res, "INVALID_PIPELINE")
 
 
-def test_a_runtime_nothing_acts_on_is_refused(lakes):
-    """Ignored, the run would do elsewhere what its owner meant for the server of that name."""
+def test_a_runtime_that_is_not_there_refuses_the_run(lakes):
+    """In another, the run would do elsewhere what its owner meant for the server of that name."""
     document = {**chain(LAKE, write("sales.out")), "runtime": "gpu"}
     ok(lakes.dispatch("pipeline.save", document=document))
     before = lake_files(lakes)
     for given in ({"name": "p"}, {"name": "p", "dry_run": True}):
-        error = refused(lakes.dispatch("pipeline.run", **given), "RUNTIME_NOT_USED")
-        assert "`gpu`" in error.message and "p.runtime = None" in error.hint
-    refused(
-        lakes.dispatch("runtimes.explain", operation="pipeline.run", params={"name": "p"}),
-        "RUNTIME_NOT_USED",
-    )
+        error = refused(lakes.dispatch("pipeline.run", **given), "RUNTIME_NOT_FOUND")
+        assert "'gpu'" in error.message and "toft runtimes create gpu" in error.hint
     assert lake_files(lakes) == before
 
 

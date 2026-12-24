@@ -34,6 +34,7 @@ from toft.dispatch import ModuleSpec, Request, calls, channel
 from toft.dispatch.channel import write_frame
 from toft.dispatch.progress import read_progress
 from toft.modules import MODULES
+from toft.runtimes.catalog import RuntimeCatalog
 from toft.session import Session
 from toft.sessions.catalog import SessionsCatalog
 from toft.sessions.jobs import JobEffectApplied, JobEnded, JobTold
@@ -43,7 +44,7 @@ from toft_pipeline.catalog import PipelineCatalog
 from toft_pipeline.handlers import RecordRun
 
 from ..conftest import started_by
-from .conftest import Defined, FakeStorage
+from .conftest import Defined, FakeStorage, acme
 from .executor_helpers import WAIT_S, Spawns, executor_storage
 
 REPO = Path(__file__).resolve().parents[3]
@@ -51,10 +52,22 @@ REPO = Path(__file__).resolve().parents[3]
 
 class _Built(FakeStorage):
     """The fake `env_*` operations beside real storage: each runtime real storage made is a
-    built one."""
+    built one, and one that another session filled holds what the runtimes catalog says."""
 
     def runtime(self, scope: str) -> Defined:
-        return self.defs.setdefault(scope, Defined())
+        if scope not in self.defs:
+            self.defs[scope] = self._as_left(scope)
+        return self.defs[scope]
+
+    def _as_left(self, scope: str) -> Defined:
+        catalog = RuntimeCatalog.existing(acme())
+        if catalog is None:
+            return Defined()
+        with catalog:
+            row = catalog.get(scope.removeprefix("runtimes/"))
+        if row is None:
+            return Defined()
+        return Defined(list(row.features), list(row.packages), None, row.built_at)
 
 
 def specs(worker: str | None = None) -> tuple[ModuleSpec, ...]:

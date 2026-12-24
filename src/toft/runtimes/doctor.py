@@ -2,7 +2,8 @@
 under a use lock); without, what is wrong with the tenant's runtimes, each with the command
 that fixes it, for `toft doctor` (the design, "Settled when it was built (Task 16b)"). The
 overview changes nothing: it reads the runtimes catalog, each ready runtime's
-`storage.env_status` and the package store's size (`storage.show --size`), and takes no lock.
+`storage.env_status` and the package store's size (`storage.show --size`), and keeps no lock: of a
+runtime whose row says that it is being changed, it looks whether someone holds its change lock.
 
 The temp scopes a call could not discard are storage's to report (`storage.doctor`).
 
@@ -23,6 +24,7 @@ from toft.core.params import Params
 from toft.core.shell import quoted
 from toft.core.sizes import human_size
 from toft.dispatch import Outcome
+from toft.runtimes import locks
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
 from toft.runtimes.common import REMOVING
 from toft.runtimes.ensure import behind
@@ -84,7 +86,7 @@ class Doctor(GcRules, RuntimeUse):
         every = cat.all()
         for row in every:
             try:
-                found += self.findings(row, now)
+                found += self.findings(cat, row, now)
             except HandlerError as exc:  # storage or artifacts could not say: kept, unjudged
                 why = f"could not be looked at: {exc.message}"
                 found.append(Finding(row.name, exc.code, why, exc.hint or ""))
@@ -99,7 +101,7 @@ class Doctor(GcRules, RuntimeUse):
         }
         return Outcome(report=report, warnings=tuple(f.issue() for f in found))
 
-    def findings(self, row: RuntimeRow, now: datetime) -> list[Finding]:
+    def findings(self, cat: RuntimeCatalog, row: RuntimeRow, now: datetime) -> list[Finding]:
         """What is wrong with runtime `row`: its first problem, as a call or gc meets it."""
         name = row.name
         if row.last_error_code == REMOVING:  # calls refuse it until a remove finishes it
@@ -126,8 +128,12 @@ class Doctor(GcRules, RuntimeUse):
             fix = f"Rebuild it from its runtime.toml: toft runtimes reset {name} "
             fix += f"(see it first: toft runtimes show {name})"
             return [Finding(name, "RUNTIME_BROKEN", why, fix)]
-        if row.status != "ready":  # building: a change runs, or a call finishes it
-            return []
+        if row.status == "building":
+            if locks.being_changed(locks.folder(self.tenant, name)) or cat.get(name) != row:
+                return []  # a change of it runs, or one ended just now
+            why = "a change of it was stopped part-way, so its next use rebuilds it first"
+            fix = f"Rebuild it now: toft runtimes reset {name}"
+            return [Finding(name, "RUNTIME_BROKEN", why, fix)]
         return self.ready_findings(row)
 
     def ready_findings(self, row: RuntimeRow) -> list[Finding]:

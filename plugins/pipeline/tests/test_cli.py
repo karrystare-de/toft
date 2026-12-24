@@ -286,10 +286,11 @@ def test_names_revisions_and_variables_complete(cli):
     save(LAKE, ("filter", {"expr": "id > 1"}), name="customers")
     save(LAKE, name="shared", tenant="personal")
     names = ["customers", "daily", "personal:shared", "@last"]
-    for command in ("show", "load", "run", "runs", "rename", "diff"):
+    for command in ("show", "load", "run", "runs", "rename", "diff", "prepare"):
         assert complete(cli, "pipeline", command, "") == names, command
     assert complete(cli, "pipeline", "run", "da") == ["daily"]
-    assert complete(cli, "pipeline", "run", "customers", "--rev", "") == ["1", "2"]
+    for command in ("run", "prepare"):
+        assert complete(cli, "pipeline", command, "customers", "--rev", "") == ["1", "2"]
     assert complete(cli, "pipeline", "diff", "customers", "") == ["1", "2"]
     assert complete(cli, "pipeline", "run", "daily", "--var", "") == ["least="]
     assert complete(cli, "pipeline", "run", "daily", "--var", "le") == ["least="]
@@ -301,12 +302,24 @@ def test_names_revisions_and_variables_complete(cli):
         "diff",
         "list",
         "load",
+        "prepare",
         "rename",
         "run",
         "runs",
         "save",
         "show",
     ]
+
+
+def test_prepare_says_that_there_is_nothing_to_build(cli):
+    daily()
+    code, out, err = cli("pipeline", "prepare", "daily")
+    assert code == 0 and "nothing to build" in out, out + err
+    got = report(cli, "pipeline", "prepare", "@last", "--rev", "1", "--dry-run")
+    assert (got["name"], got["runs_in"], got["runtime"]) == ("daily", "main", None)
+    save(LAKE, name="shared", tenant="personal")
+    code, out, err = cli("pipeline", "prepare", "personal:shared")
+    assert code == 4 and "PERSONAL_NOT_COPIED" in out + err
 
 
 def test_last_is_the_pipeline_saved_renamed_or_run_last(cli):

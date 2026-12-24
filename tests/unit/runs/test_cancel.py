@@ -16,6 +16,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch.jobs import LOG_FILE
 from toft.dispatch.runlog import RunLog
 from toft.runs.catalog import RunHistory, RunsConfig
+from toft.sessions import jobs
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
 
 from .conftest import err, ok, show
@@ -57,6 +58,20 @@ def test_a_cancelled_job_keeps_what_it_wrote_though_its_kernel_is_gone(s, runnin
     )
     assert "hunter2" not in log["log"]  # as any kept log is
     assert log["written"] == len(written) and log["cut"] == 0
+
+
+def test_a_job_whose_worker_could_not_be_ended_is_not_told_of_yet(
+    home, s, running_job, monkeypatch
+):
+    """So its runtime stays its own while the worker runs, and a later session tells the rest."""
+    with monkeypatch.context() as patched:
+        patched.setattr(jobs, "STOP_WAIT_S", 0.1)
+        patched.setattr(jobs, "ask_to_stop", lambda folder: False)
+        patched.setattr(jobs, "end", lambda worker: False)
+        ok(s.dispatch("runs.cancel", run_id=running_job.run_id))
+    assert liveness(running_job.worker) is Liveness.RUNNING
+    now = a_job(home, running_job)
+    assert (now.status, now.told) == (JobStatus.CANCELLED, False)
 
 
 def test_a_cancelled_job_with_no_log_says_so(s, running_job):

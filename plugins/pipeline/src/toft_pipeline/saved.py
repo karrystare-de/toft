@@ -70,10 +70,10 @@ from toft_pipeline.document import (
     unknown_fields,
 )
 from toft_pipeline.ops import OPS
+from toft_pipeline.own_runtime import ARTIFACT_TYPE, refuse_conflict, runs_in
 from toft_pipeline.touches import touched
 from toft_pipeline.validation import source_binds
 
-ARTIFACT_TYPE = "pipeline"
 SHOWN_REVISIONS = 20  # of a pipeline, unless `show` is asked for more
 FIND = "toft artifacts find --type pipeline"
 # opens personal's catalog where it can be written, which brings it up to date
@@ -103,12 +103,14 @@ class SavedRevision:
 class LoadedPipeline:
     """A saved revision: its document, under the name the pipeline has now. `sha256` is of the
     text as it was saved, so it is the revision's, not always the document's: that one may have
-    another name, and lacks the fields this toft does not know (`unread`). `warnings` tell of
-    those, and why a document that does not validate any more can be read, and not run."""
+    another name, and lacks the fields this toft does not know (`unread`). `latest` is the number
+    of the revision that loading its name gives. `warnings` tell of the unread fields, and why a
+    document that does not validate any more can be read, and not run."""
 
     id: str
     name: str
     rev: int
+    latest: int | None
     sha256: str
     saved_at: str
     document: PipelineDocument
@@ -196,7 +198,9 @@ class ShownPipeline:
     for each step and what it takes; then its revisions, the newest first. `count` there are,
     and `revisions` holds as many as were asked for, with the latest and `rev` among them.
     `latest` is the one loading its name gives; `problem` says why there is none, when it was
-    lost. A revision that can't be read has no steps here, and its own `problem` says why."""
+    lost. `runs_in` says where a run of revision `rev` runs, `main` or `runtime`, and `runtime` is
+    the one its document names, if it does. A revision that can't be read has no steps here, and
+    its own `problem` says why."""
 
     id: str
     name: str
@@ -204,6 +208,7 @@ class ShownPipeline:
     latest: int | None
     count: int
     description: str | None
+    runs_in: str | None
     runtime: str | None
     graph: str
     steps: tuple[ShownStep, ...]
@@ -293,13 +298,16 @@ class SavedPipelines:
         self, given: Mapping[str, Any]
     ) -> tuple[LevelName, PipelineDocument, tuple[Issue, ...]]:
         """The name a document is saved under and the document with its pins, once it is fit to be
-        saved, and what moved since the latest revision."""
+        saved, and what moved since the latest revision. One that could never run, as no runtime
+        can have what it needs, is ENV_CONFLICT."""
         document = PipelineDocument.from_dict(given, strict=True)
         name = self._name(document.name)
         refuse_change(name.personal, "pipeline.save")
         document = _under(document, name.name)
         document.validate()
-        return name, *self._pinned(document, name)
+        document, moved = self._pinned(document, name)
+        refuse_conflict(document, self.context)
+        return name, document, moved
 
     def _pinned(
         self, document: PipelineDocument, name: LevelName
@@ -371,6 +379,7 @@ class SavedPipelines:
         shown = pipeline.name.shown
         with self._catalog(pipeline) as catalog:
             row = self._revision(catalog, pipeline, rev)
+            latest = catalog.latest(pipeline.id)
             data, document = _read(catalog, row, pipeline)
         unread = tuple(str(field) for field in unknown_fields(data))
         warnings = ignored(shown, row.rev, unread)
@@ -383,6 +392,7 @@ class SavedPipelines:
             id=pipeline.shown_id,
             name=shown,
             rev=row.rev,
+            latest=latest,
             sha256=row.sha256,
             saved_at=row.saved_at,
             document=_under(document, shown),
@@ -476,6 +486,7 @@ class SavedPipelines:
                 latest=latest,
                 count=len(numbers),
                 description=None if document is None else document.description,
+                runs_in=None if document is None else runs_in(document),
                 runtime=None if document is None else document.runtime,
                 graph="" if document is None else "\n".join(document.graph()),
                 steps=() if document is None else tuple(map(_shown_step, document.shown_order())),

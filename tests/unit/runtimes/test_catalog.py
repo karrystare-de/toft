@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import dataclasses
 import sqlite3
 
 import pytest
 
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext
-from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
+from toft.runtimes.catalog import MIGRATIONS, RuntimeCatalog, RuntimeRow
 
 ROW = RuntimeRow(
     name="pipeline-orders",
@@ -63,6 +64,51 @@ def test_a_row_is_one_per_runtime_and_changes_in_place(tenant):
 def test_status_and_how_it_was_made_take_only_their_words(tenant, column, value):
     with RuntimeCatalog.for_tenant(tenant) as cat, pytest.raises(HandlerError):
         cat.add(RuntimeRow(**{**ROW.to_dict(), "features": (), "packages": (), column: value}))
+
+
+class Before(RuntimeCatalog):
+    """The catalog of a toft that let a pipeline have two."""
+
+    MIGRATIONS = MIGRATIONS[:1]
+
+
+def named(name: str, **more) -> RuntimeRow:
+    return dataclasses.replace(ROW, name=name, scope=f"runtimes/{name}", **more)
+
+
+def test_a_pipeline_has_one_runtime_of_its_own(tenant):
+    with RuntimeCatalog.for_tenant(tenant) as cat:
+        cat.add(ROW)
+        cat.add(named("pipeline-other", made_for="other"))
+        cat.add(named("dev", made_by="manual", made_for=None))
+        cat.add(named("auto-1", made_by="auto", made_for=None))
+        for change in (
+            lambda: cat.add(named("pipeline-orders-2")),
+            lambda: cat.update("pipeline-other", made_for=ROW.made_for),
+        ):
+            with pytest.raises(HandlerError) as caught:
+                change()
+            assert caught.value.code == "CATALOG_DUPLICATE"
+
+
+def test_of_two_that_a_pipeline_has_the_one_that_ran_last_stays_its_own(tenant):
+    """Two runs of a pipeline that was renamed meanwhile made one each."""
+    with Before.for_tenant(tenant) as cat:
+        cat.add(named("pipeline-sales", last_used_at="2026-12-19T11:00:00+00:00"))
+        cat.add(ROW)
+        cat.add(named("pipeline-sales-2", last_used_at=None))
+        cat.add(named("pipeline-other", made_for="other", last_used_at=None))
+        cat.add(named("pipeline-other-2", made_for="other", last_used_at=None))
+        cat.add(named("dev", made_by="manual", made_for=None))
+    with RuntimeCatalog.for_tenant(tenant) as cat:
+        assert {r.name: (r.made_by, r.made_for) for r in cat.all()} == {
+            "pipeline-sales": ("pipeline", "orders"),
+            "pipeline-orders": ("auto", None),
+            "pipeline-sales-2": ("auto", None),
+            "pipeline-other": ("auto", None),
+            "pipeline-other-2": ("pipeline", "other"),
+            "dev": ("manual", None),
+        }
 
 
 def test_an_unknown_column_is_a_bug(tenant):

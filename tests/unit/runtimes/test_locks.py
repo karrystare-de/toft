@@ -84,6 +84,56 @@ def test_a_change_waits_for_a_call_on_another_thread_to_end(tmp_path):
     worker.join(WAIT_S)
 
 
+def test_a_change_waits_for_a_job_whose_main_is_gone(tmp_path):
+    """Its main's lock went with the main, so only the jobs table knows of it."""
+    where, left, said = where_in(tmp_path), ["R1", "R2"], []
+
+    def say(what: str) -> None:
+        said.append(what)
+        left.clear()  # they ended
+
+    with locks.for_change(where, wait_s=WAIT_S, say=say, left=lambda: locks.Jobs(left)) as gate:
+        gate.drain()
+    assert said == [
+        f"waiting for 2 jobs whose sessions are gone using it to end (up to {WAIT_S:g} s)"
+    ]
+    with locks.for_change(where, wait_s=0.1, left=lambda: locks.Jobs(["R3"], ["R4"])) as gate:
+        error = busy(gate.drain)
+    assert "run R3" in error.message and "toft runs cancel R3" in error.hint
+    assert "goes on by itself" in error.hint and "R4" not in str(error) + error.hint
+
+
+def test_a_job_whose_main_is_killed_as_a_change_looks_is_seen(tmp_path):
+    """The locks are looked at first: the job is there by the time its main's lock is gone."""
+    killed = []
+
+    class Dies(LockFolder):
+        def held_uses(self) -> int:
+            killed[:] = ["R1"]
+            return 0
+
+    here = where_in(tmp_path)
+    where = Dies(here.temp, here.area, here.name)
+    with locks.for_change(where, wait_s=0.1, left=lambda: locks.Jobs(killed)) as gate:
+        assert not gate.free()
+        assert "run R1" in busy(gate.drain).message
+
+
+@pytest.mark.parametrize("runs", [["R1"], ["R1", "R2"]])
+def test_a_job_that_may_be_over_is_said_to_be_so_with_what_frees_the_runtime(tmp_path, runs):
+    """Its process number may be another program's by now, which this process can't look at."""
+    said = []
+    left = locks.Jobs(unsure=runs)
+    where = where_in(tmp_path)
+    with locks.for_change(where, wait_s=0.1, say=said.append, left=lambda: left) as gate:
+        assert not gate.free()
+        error = busy(gate.drain)
+    assert "may still" in error.message and "can't be told" in error.hint
+    assert all(f"toft runs cancel {run}" in error.hint for run in runs)
+    assert "by itself" not in error.hint and "by themselves" not in error.hint
+    assert len(said) == 1 and "may still run" in said[0]
+
+
 def test_a_change_is_exclusive_across_threads(tmp_path):
     where = where_in(tmp_path)
     got = []
