@@ -16,7 +16,10 @@ import pytest
 
 import toft_docs
 from toft.core.catalog import held_catalog
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
 from toft.core.tenant import toft_home
+from toft.dispatch import Handler, ModuleSpec, Outcome
 from toft.testing import inline_session, tenant_command
 from toft_docs import carrying, checklist, writing
 from toft_docs.catalog import DocsCatalog
@@ -225,6 +228,33 @@ def test_the_offer_is_answered_once_and_the_rest_can_still_be_asked_for(s, logs)
     assert days(s)["offer"] is None
 
 
+def test_a_new_log_of_the_day_is_offered_the_lines_though_the_one_before_was_answered(s, logs):
+    carry(s, leave=True)
+    assert days(s)["offer"]["answered"] is True
+    ok(s.dispatch("docs.delete", doc=logs[1]))
+    assert daily(s)["id"] != logs[1]
+    offer = days(s)["offer"]
+    assert offer["answered"] is False and len(offer["lines"]) == 2
+
+
+def test_the_lists_show_a_log_that_lines_went_into_or_out_of_first(s, logs):
+    def aged() -> None:
+        with closing(sqlite3.connect(catalog_file(module="artifacts"))) as con, con:
+            con.execute("UPDATE artifacts SET updated_at = '2020-01-01T00:00:00.000+00:00'")
+
+    def first() -> str:
+        return ok(s.dispatch("docs.list"))["documents"][0]["id"]
+
+    aged()
+    done = carry(s)
+    assert first() == logs[1]
+    aged()
+    ok(s.dispatch("docs.save", doc=logs[0], text=OLD + "more\n"))
+    assert first() == logs[0]
+    undo(s, done["undo"])
+    assert first() == logs[1]
+
+
 def test_leaving_the_lines_answers_the_offer_and_changes_no_text(s, logs):
     left = carry(s, leave=True)
     assert (left["carried"], left["left"]) == (0, 2) and "undo" not in left
@@ -277,6 +307,44 @@ def test_an_undo_takes_the_lines_out_again_and_offers_them_again(s, logs):
     assert days(s)["offer"]["answered"] is False
     assert "once" in refused(s.dispatch("docs.undo", run_id=done["undo"]), "CHANGE_NOT_FOUND").hint
     assert carry(s)["carried"] == 2
+
+
+def test_an_undo_takes_the_run_id_as_it_is_typed(s, logs):
+    assert undo(s, f" {carry(s)['undo'].lower()} ")["removed"] == 2
+
+
+class Starter(Handler):
+    """Carries the lines over as a part of its own work."""
+
+    name = "starter.go"
+    module = "starter"
+    params_cls = Params
+    safety_tier = "S1"
+
+    def on_handle(self, request):
+        return Outcome(report=self.context.dispatch("docs.daily_carry").report)
+
+
+def test_a_carry_over_that_another_operation_made_offers_no_undo_of_its_own(on):
+    """`docs.undo` would take back a part of that one's work."""
+    starter = ModuleSpec("starter", ModuleConfig, (Starter,))
+    with inline_session(modules=(*MODULES, starter)) as s:
+        on(FRIDAY)
+        ok(s.dispatch("docs.save", doc=daily(s)["id"], text=OLD))
+        on(MONDAY)
+        daily(s)
+        done = ok(s.dispatch("starter.go"))
+        assert done["carried"] == 2 and "undo" not in done
+
+
+def test_a_log_that_lines_were_carried_into_is_deleted_for_good_with_what_is_kept_of_them(
+    s, on, logs
+):
+    carry(s)
+    ok(s.dispatch("docs.delete", doc=logs[1]))
+    on(MONDAY + timedelta(days=40))
+    assert ok(s.dispatch("docs.gc"))["deleted"] == 1
+    assert rows("SELECT * FROM carried") == []
 
 
 def test_an_undo_keeps_what_was_typed_and_ticked_since(s, logs):
@@ -392,6 +460,27 @@ def test_a_rename_and_a_carry_over_are_both_done_to_a_text_typed_before_them(s, 
     assert sent["text"] == after and sent["renamed"] is False
 
 
+def test_a_rename_of_what_a_carried_line_names_reaches_a_text_typed_before_both(s, logs):
+    """In the order they were made: the line comes with its old title, and is renamed then."""
+    friday, monday = logs
+    new(s, "Orders")
+    ok(s.dispatch("docs.save", doc=friday, text="- [ ] Load [[Orders]]\n"))
+    base = show(s, monday)["edit"]
+    carry(s)
+    ok(s.dispatch("docs.rename", doc="Orders", to="Sales"))
+    sent = draft(s, monday, TODAY + "typed\n", base=base)
+    assert sent["text"] == TODAY.replace("\n## Log", "\n- [ ] Load [[Sales]]\n\n## Log") + "typed\n"
+
+
+def test_lines_that_came_and_went_again_are_nothing_to_a_text_typed_before_both(s, logs):
+    """Also when one that says the same was typed there: it is the writer's own."""
+    base = show(s, logs[1])["edit"]
+    undo(s, carry(s)["undo"])
+    typed = TODAY.replace("## Log", "- [ ] Ask Ana for the key\n\n## Log")
+    assert draft(s, logs[1], typed, base=base).get("text") is None
+    assert show(s, logs[1])["text"] == typed
+
+
 def test_a_strangers_text_is_still_refused(s, logs):
     """Somebody else wrote, and the lines came: the text that saw neither is no plain replay."""
     _, monday = logs
@@ -501,6 +590,7 @@ def test_the_second_of_two_carry_overs_at_once_carries_over_what_is_left(s, logs
     nothing = carry(s, lines=[6])
     assert first[0]["carried"] == 1 and nothing["carried"] == 0 and nothing["lines"] == []
     assert "undo" not in nothing and "just now" in nothing["note"]
+    assert len(rows("SELECT * FROM carried")) == 4  # two carry-overs, one undo, and this one
     assert show(s, logs[1])["text"] == text
 
 

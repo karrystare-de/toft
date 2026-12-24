@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { keepers } from '../src/screens/documents/keeper'
 import type { Day } from '../src/screens/daily/shapes'
 import type { Document } from '../src/screens/documents/shapes'
+import type { Task } from '../src/screens/tasks/tasks'
 import { artifactOf, REAL } from './answers'
 import { type Answers, type Asked, close, focused, later, open, refused, settled, type ShownPage, START } from './page'
 
@@ -202,6 +203,83 @@ describe('the focus goes on', () => {
   })
 })
 
+it('closes the box again when a part of the rest was carried over', async () => {
+  const page = await show(DAILY.answered)
+  await page.press('Alt+C')
+  expect(page.all('.carry label')).toHaveLength(1)
+  await page.press('Alt+C')
+  expect(posted(page, '/daily/carry')).toHaveLength(1)
+  expect(page.all('.carry')).toEqual([]) // though the last log has another one still
+  expect(page.button('Look again')).toBeTruthy()
+})
+
+it('carries nothing over while two texts are apart', async () => {
+  const stale = refused(409, 'DRAFT_STALE', 'its text was changed since', 'Say which goes on.')
+  const page = await show(undefined, {
+    [`POST ${AT}/documents/${ID}/draft`]: () => { log = { ...log, text: 'Theirs\n', edit: 7 }; return stale },
+    [`POST ${AT}/documents/${ID}/aside`]: { mine: 2, theirs: 3 },
+  })
+  await type(page, 'Mine\n')
+  await later(3000)
+  expect(page.button('Carry over').textContent).toContain('Say first which of the two texts goes on')
+  await page.press('Alt+C')
+  expect(posted(page, '/daily/carry')).toEqual([])
+})
+
+it('shows what a line hides', async () => {
+  const { offer } = DAILY.offered
+  const page = await show({ ...DAILY.offered, offer: offer && { ...offer, lines: [{ line: 3, text: 'Pay \u202eten', under: null, times: 1, key: 'a' }] } })
+  const said = page.all('.carry label')[0]?.textContent ?? ''
+  expect(said).toContain('Pay ')
+  expect(said).not.toContain('\u202e')
+})
+
+it('says of a log that was started elsewhere meanwhile what it is, with no Undo of it', async () => {
+  const page = await open('/l/acme/daily', served(DAILY.before, { [`POST ${AT}/daily/start`]: () => { day = DAILY.offered; return { ...DAILY.started, made: false } } }))
+  await page.press('Alt+M')
+  await written(page)
+  expect(page.the('.notice', 'started elsewhere').textContent).not.toContain('Undo')
+})
+
+it('leads on from the text of a log that goes to the trash elsewhere', async () => {
+  const page = await show()
+  editor(page).focus()
+  day = { ...DAILY.offered, status: 'trashed', offer: null }
+  await later(11_000)
+  expect(page.text).toContain('Today’s log is in the trash')
+  expect(focused()).toContain('Previous')
+})
+
+it('asks for its links again with each version', async () => {
+  const page = await show()
+  const asked = () => page.of(`/artifacts/${ID}`, 'GET').length
+  const before = asked()
+  await type(page, '[[Orders]]\n')
+  await page.press('Ctrl+S')
+  await page.press('Enter')
+  await settled()
+  expect(posted(page, `${ID}/save`)).toHaveLength(1)
+  expect(asked()).toBe(before + 1)
+})
+
+it('lists the tasks that are due as the board does', async () => {
+  const [task] = REAL.due.tasks as Task[]
+  const tasks = [{ due: '2026-12-14' }, { due: '2026-12-01', priority: 'low' }, { due: '2026-12-01', priority: 'high' }]
+    .map((one, n) => ({ ...task, ...one, id: `01K0000000000000000000009${n}`, title: `Task ${n}` }))
+  const page = await show(undefined, { [`${AT}/daily/due`]: { ...REAL.due, tasks, total: 3 } })
+  expect(page.all('aside a').map((one) => one.textContent).filter((one) => one?.startsWith('Task'))).toEqual(['Task 2', 'Task 1', 'Task 0'])
+})
+
+it('keeps what was typed as the page is left, and nothing goes on after that', async () => {
+  const page = await show()
+  await type(page, 'Typed\n')
+  await page.press('Alt+P')
+  await written(page)
+  await later(100)
+  expect(log.text).toBe('## Plan\nTyped\n')
+  expect([...keepers].map((one) => one.id)).not.toContain(ID)
+})
+
 it('sends what was typed before the lines go into it', async () => {
   const page = await show()
   await type(page, 'Typed\n')
@@ -290,7 +368,7 @@ it('says how many more there are than it lists', async () => {
   const { offer } = DAILY.offered
   const page = await show({ ...DAILY.offered, offer: offer && { ...offer, more: 40 } })
   expect(page.the('.carry', '').textContent).toContain('43 unticked lines in your last log')
-  expect(page.text).toContain('The other 40 stay there: Look again lists them after these.')
+  expect(page.text).toContain('The other 40 are not listed: once these went over, Look again lists them.')
 })
 
 describe('lines that say the same', () => {

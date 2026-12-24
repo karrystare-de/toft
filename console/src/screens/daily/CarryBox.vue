@@ -32,7 +32,7 @@ const picked = computed(() => props.offer.lines.filter(isPicked).map(({ line }) 
       <input type="checkbox" :checked="isPicked(line)" @change="toggle(line)">
       <span>{{ visible(line.text) }} <span v-if="besides(line)" class="muted small">{{ besides(line) }}</span></span>
     </label>
-    <span v-if="offer.more" class="muted small">The other {{ offer.more }} stay there: Look again lists them after these.</span>
+    <span v-if="offer.more" class="muted small">The other {{ offer.more }} are not listed: once these went over, Look again lists them.</span>
     <div class="row">
       <KeyButton ref="carryButton" keys="Alt+C" look="main" :unavailable="stopped ?? (picked.length ? null : 'Tick a line first')" @press="emit('carry', picked)">Carry over to today’s plan</KeyButton>
       <KeyButton keys="Alt+L" :unavailable="stopped" @press="emit('leave')">Leave them</KeyButton>

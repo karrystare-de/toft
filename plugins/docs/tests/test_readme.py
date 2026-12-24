@@ -32,12 +32,12 @@ def test_the_readme_s_example_makes_a_document_and_compares_its_versions(s, monk
     assert show(s, "Kafka naming")["kind"] == "decision"
 
 
-def commands(block: int) -> list[str]:
+def commands(block: int, more_than: int) -> list[str]:
     """The lines of one of the README's two blocks of commands: documents, and the daily log."""
     blocks = re.findall(r"(?s)```sh\n(.*?)```", README.read_text(encoding="utf-8"))
     assert len(blocks) == 2
     lines = [line.strip() for line in blocks[block].strip().splitlines()]
-    assert len(lines) > 8 and all("toft docs" in line for line in lines)
+    assert len(lines) > more_than and all("toft docs" in line for line in lines)
     return lines
 
 
@@ -51,7 +51,7 @@ def editor(monkeypatch, tmp_path) -> None:
 
 
 def test_each_command_the_readme_shows_runs(cli, editor, monkeypatch, tmp_path):
-    text, lines = README.read_text(encoding="utf-8"), commands(0)
+    text, lines = README.read_text(encoding="utf-8"), commands(0, 12)
     said = [part for line in lines for part in line.split("#")[1:] if "toft " in part]
     others = re.findall(r"`(toft [^`]+ [^`]+ [^`]+)`", " ".join(text.split()))
     monkeypatch.chdir(tmp_path)
@@ -74,7 +74,7 @@ def test_each_command_the_readme_shows_of_the_daily_log_runs(cli, on, editor):
     assert cli("docs", "save", "Daily log 2026-12-13", "--text", text)[0] == 0
     on(MONDAY)
     run_id = ""
-    for line in commands(1):
+    for line in commands(1, 8):
         words = shlex.split(line.replace("RUN_ID", run_id), comments=True)
         code, out, err = cli(*words[1:])
         assert code == 0, (line, out, err)

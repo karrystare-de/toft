@@ -208,6 +208,15 @@ def test_the_days_say_which_of_them_has_a_log(s, on):
     refused(s.dispatch("docs.daily_days", count=367), "INVALID_PARAMS")
 
 
+@pytest.mark.parametrize("count", [1, 2, 7])
+def test_the_days_that_are_looked_at_have_the_one_that_was_asked_for(s, on, count):
+    for back in range(count + 3):
+        day = (MONDAY - timedelta(days=back)).isoformat()
+        looked = [d["day"] for d in days(s, day, count=count)["days"]]
+        assert day in looked and len(looked) == count
+        assert (looked[-1] == MONDAY.isoformat()) == (back < count)
+
+
 def test_a_day_without_a_log_is_refused_with_the_way_to_the_nearest(s, on):
     assert "toft docs daily" in refused(s.dispatch("docs.daily_show"), "DAILY_LOG_NOT_FOUND").hint
     logs_on(s, on, date(2026, 12, 10), MONDAY)
@@ -329,6 +338,15 @@ def test_a_day_whose_document_another_program_deleted_can_have_a_log_again(s, on
     fresh = daily(s)
     assert fresh["made"]
     assert rows("SELECT document_id FROM daily_logs") == [(fresh["id"],)]
+
+
+def test_a_document_that_has_no_version_any_more_is_no_days_log(s, on):
+    old = daily(s)["id"]
+    ok(s.dispatch("docs.rename", doc=old, to="Gone soon"))
+    with closing(sqlite3.connect(catalog_file())) as con, con:
+        con.execute("DELETE FROM versions WHERE document_id = ?", (old,))
+    assert days(s)["id"] is None
+    assert daily(s)["id"] != old
 
 
 def test_a_log_whose_artifact_is_lost_says_how_to_get_it_back(s, on):
