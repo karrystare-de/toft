@@ -274,9 +274,9 @@ describe('a copy', () => {
     expect(page.the('.vault-clip', '').textContent).toContain('toft can’t say whether partner’s secret is still on the clipboard')
   })
   it('on a machine without a clipboard says what to do, and that nothing was copied', async () => {
-    const page = await show('vault', server(), { [`POST ${LEVEL}/vault/profile/partner/copy`]: refused(400, 'NO_CLIPBOARD', 'this machine has no clipboard that toft can use', 'Use the profile by its name.') })
+    const page = await show('vault', server(), { [`POST ${LEVEL}/vault/profile/partner/copy`]: refused(503, 'CLIPBOARD_UNAVAILABLE', 'there is no clipboard that this process may use', 'Run it in a terminal of your own desktop.') })
     await page.click(inRow(page, 'partner', 'Copy secret'))
-    expect(notice(page)).toContain('Use the profile by its name.')
+    expect(notice(page)).toContain('Run it in a terminal of your own desktop.')
     expect(notice(page)).not.toContain('is on the clipboard')
     expect(page.text).not.toContain('Copied:')
   })

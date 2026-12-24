@@ -70,6 +70,7 @@ run and asks the keyring nothing:
   warning, never "nothing". A saved query names a platform and no profile, so none is there.
 - `forms`: what a form asks for on each platform, in the platform's own words.
 - `check_settings`: whether settings that are typed may be kept, by the rule below.
+
 Every profile is an artifact of type `profile`, so a name argument takes `@last` (the profile
 added or changed last) and Tab completes the names. Names are compared without case, as
 artifacts compare theirs: with `erp` active, `vault add Erp` is `PROFILE_EXISTS` naming
@@ -163,7 +164,8 @@ keyring's tool.
 `toft vault copy erp` puts the profile's secret on this machine's clipboard, for you to paste where
 it is asked for, and shows it nowhere: it is in no report, run, log, error or file, and the run
 keeps the profile's name and the field (`--field secret`, the only one there is). The console's
-copy button is this operation, so a page never gets the secret.
+copy button (**Vault**, `Alt`+`C` on a profile's page) is this operation, so a page never gets the
+secret.
 
 - **It is taken off after 30 seconds**, unless you copied something else meanwhile, which is
   left alone. Copying a second time starts a new 30 seconds.

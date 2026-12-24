@@ -3921,6 +3921,9 @@ profile name and the field.
 - **A page asks no keyring.** What the vault's screen shows of a secret is a word: `set`, or that
   the profile's last test found it gone. What names a profile is told by each module that keeps
   such names (`<module>.names_profile`).
+- **A secret's field shows nothing**, not even how long the secret is, in the vault's forms and in the
+  run form: beside it stands `typed, hidden`. Archiving a profile deletes its secret, so its yes has a
+  key of its own (`Alt+Y`) and its notice has no Undo.
 
 ## Dataset (`toft-dataset`)
 
