@@ -61,8 +61,8 @@ class Starts:
         *,
         personal: bool = False,
     ) -> Started:
-        """Start a call, or find the one this `once` started. `personal`: a read of personal
-        from `level`, which has its run."""
+        """Start a call, or find the one this `once` started. `personal`: at personal, as
+        `level` reaches it; the run is the level's."""
         with self._lock:
             if self._closed:
                 raise stopping()

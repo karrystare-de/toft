@@ -178,8 +178,8 @@ class Action(Asked):
         self, operation: str, params: Mapping[str, Any], once: str, *, personal: bool = False
     ) -> Started:
         """Start a recorded run and wait for nothing: `started` says how it went. The same
-        `once` again starts nothing more. `personal`: it reads personal, and is a run of the
-        level's."""
+        `once` again starts nothing more. `personal`: at personal, as `do` has it; the run is
+        the level's."""
         starts = self._place.starts
         return starts.start(self._place.level, operation, params, once, personal=personal)
 
