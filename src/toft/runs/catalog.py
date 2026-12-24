@@ -484,14 +484,21 @@ class RunHistory:
         log: RunLog | None,
         moment: datetime,
     ) -> int:
-        """Record the run's end and keep its log; how many old logs were pruned. A run
+        """Record the run's end and keep its log; how many old logs were pruned. The first end it
+        gets stays, its log too, as a job's end may be told twice; but a cancel stands over any. One
         cancelled already (`toft runs cancel`) stays cancelled: only its log is kept."""
-        cat.execute(
+        ended = cat.execute(
             "UPDATE runs SET status = ?, finished_at = ?, result_json = ?, "
             "artifacts_json = coalesce(?, artifacts_json), runtime = coalesce(?, runtime) "
-            "WHERE id = ? AND status != 'cancelled'",
-            (status, stamp(finished_at), result_json, artifacts_json, runtime, run_id),
+            "WHERE id = ? AND (status = 'running' OR (? = 'cancelled' AND status != ?)) "
+            "RETURNING id",
+            (status, stamp(finished_at), result_json, artifacts_json, runtime, run_id)
+            + (status, status),
         )
+        if not ended and not cat.query(
+            "SELECT id FROM runs WHERE id = ? AND status = 'cancelled'", (run_id,)
+        ):
+            return 0
         if log is None:
             return 0
         cat.execute("UPDATE runs SET log_written = ? WHERE id = ?", (log.written, run_id))

@@ -32,9 +32,10 @@ from toft.dispatch.fetch import Ask, Asking
 from toft.dispatch.files import onto_disk
 from toft.dispatch.http import Answer, Body, Call, HttpClient, status_text
 from toft.dispatch.jsonrows import JsonRows, Limits, Record
+from toft.dispatch.paging import Paginate
 from toft.dispatch.profiles import RESOLVE, job_profile, level_from, level_of, planned_profile
 from toft_httpapi import errors
-from toft_httpapi.configs import HttpApiConfig, Paginate
+from toft_httpapi.configs import HttpApiConfig
 from toft_httpapi.engines import HttpProfile, clear_text_warnings, open_client, read_profile
 from toft_httpapi.names import disposition_name
 from toft_httpapi.paging import Page, Pages, page_query

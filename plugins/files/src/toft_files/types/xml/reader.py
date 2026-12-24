@@ -269,7 +269,7 @@ def _events(item: Input) -> Iterator[tuple[str, Any]]:
     from defusedxml.ElementTree import ParseError, iterparse
 
     try:
-        with opened(item, CODE) as file:
+        with opened(item, CODE, whole=True) as file:
             yield from iterparse(file, events=("start", "end"))
     except DefusedXmlException:
         raise unsafe_xml(item.label, UNSAFE_HINT) from None

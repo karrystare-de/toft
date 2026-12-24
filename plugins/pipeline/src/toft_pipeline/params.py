@@ -107,10 +107,10 @@ class RunParams(Params):
     vars: Mapping[str, Any] = field(
         default_factory=dict,
         metadata={
-            "help": "A value for one of the pipeline's variables, in place of its own: "
-            "since=2026-03-01. It is JSON when it reads as JSON (12, true, null, [1,2]), else "
-            "text; text that reads as JSON goes in quotes of its own: 'flag=\"true\"'. Run "
-            "history, logs and errors never keep one.",
+            "help": "A value for one of the pipeline's variables, or for a bind of its sources, "
+            "in place of its own: since=2026-03-01. It is JSON when it reads as JSON (12, true, "
+            "null, [1,2]), else text; text that reads as JSON goes in quotes of its own: "
+            "'flag=\"true\"'. Run history, logs and errors never keep one.",
             "flag": "var",
             "complete": VARIABLE,
             "unrecorded": True,

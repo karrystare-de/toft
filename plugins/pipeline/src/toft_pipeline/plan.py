@@ -7,6 +7,10 @@ is saved, renamed or set meanwhile. `plan_steps` then names the operation of eac
 write with every param it will have, and the run may make those calls and no other
 (NOT_GRANTED).
 
+A document with a step whose operation runs in a runtime makes the whole run one job there
+(`Ready.is_job`). Main then plans it once more as the job's, with the same code and the answers it
+has, and the job goes by the answers in its ticket.
+
 What is wrong with a call (an unknown variable, a name another pipeline has now) is refused by
 `asked`; what is wrong with the pipeline or what it reaches (a step this toft can't run, a table
 that is gone, rows too strict for their lake), by `ready` and `plan_steps`. The first is no run of
@@ -19,8 +23,10 @@ Light: no driver."""
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
-from collections.abc import Callable, Mapping, Sequence
+import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -34,30 +40,41 @@ from toft.dispatch.fetch import LAKE_TABLE
 from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import PipelineDocument, Step
-from toft_pipeline.ops import OPS, Call, Op, OpKind, StepFile, child_call, file_name
+from toft_pipeline.ops import (
+    OPS,
+    Ask,
+    Call,
+    Op,
+    OpKind,
+    SavedStep,
+    StepFile,
+    child_call,
+    file_name,
+)
 from toft_pipeline.params import RunParams
 from toft_pipeline.saved import ignored
-from toft_pipeline.validation import expressions, read_args, variable_kinds
-
-# Asks main a question while the run is planned (`planner.ask`), and gives the run the answer
-type Ask = Callable[..., Mapping[str, Any]]
+from toft_pipeline.validation import expressions, read_args, source_binds, variable_kinds
 
 LAKE_WRITE = "dataset.write"
 _NO_TABLE = ("TABLE_NOT_FOUND", "TABLE_VERSION_NOT_FOUND")
 # what a variable may be given: what JSON has for one value, and what a notebook has beside it
 _ONE_VALUE = (str, bool, int, float, Decimal, dt.date, dt.time, type(None))
+_BOUND = (str, bool, int, float, type(None))  # and a bind: what a source's operation takes
 
 
 @dataclass(frozen=True, kw_only=True)
 class Asked:
     """What a call of `pipeline.run` asks for: the document, each variable's kind and value, and
     which revision it is (`id`, `rev` and `sha256`: None for a document that was never saved).
+    `binds` has the values given for binds of the document's sources; the document's own are in
+    the steps' args.
     `cap` is a dry run's rows of each source, None in a real run, and `allow` the level this run
     may write into a lake that holds less strict rows."""
 
     document: PipelineDocument
     kinds: Mapping[str, VariableKind]
     values: Mapping[str, Any] = field(repr=False)
+    binds: Mapping[str, Any] = field(repr=False)
     cap: int | None
     allow: Classification | None = None
     id: str | None = None
@@ -72,11 +89,13 @@ class Asked:
 
 @dataclass(frozen=True)
 class Runnable:
-    """A step with its op and its args, read."""
+    """A step with its op and its args, read. `known` is what main worked out of its call: its
+    binds' values in this run, and a saved query's SQL."""
 
     step: Step
     op: Op
     args: Any
+    known: Mapping[str, Any] = field(default_factory=dict, repr=False)
 
     @property
     def id(self) -> str:
@@ -97,7 +116,15 @@ class Runnable:
 
     def call(self, asked: Asked, rows: StepFile | None = None) -> Call:
         """What the step runs, for a source or a write (`child_call`)."""
-        return child_call(self.id, self.op, self.args, rows=rows, cap=asked.cap, allow=asked.allow)
+        return child_call(
+            self.id,
+            self.op,
+            self.args,
+            rows=rows,
+            cap=asked.cap,
+            allow=asked.allow,
+            known=self.known,
+        )
 
     def rows(
         self, inputs: Sequence[StepFile], level: Classification | str | None = None
@@ -130,6 +157,22 @@ class Ready:
         read = {lookup_parameter(name): value for name, value in self.lookups.items()}
         return {**self.asked.values, **read}
 
+    @property
+    def constants(self) -> list[Any]:
+        """The values the document itself holds for the binds of its sources."""
+        held = source_binds(self.asked.document.steps)
+        return [value for values in held.values() for value in values]
+
+    @property
+    def is_job(self) -> bool:
+        """Whether the run is one job in a runtime: a step of it calls what only runs there."""
+        return any(step.op.in_runtime for step in self.steps)
+
+    @property
+    def lake_tables(self) -> dict[str, str]:
+        """The lake table each write step writes, by the step's id."""
+        return {step.id: step.lake_table for step in self.steps if step.lake_table is not None}
+
 
 # -- what was asked for ----------------------------------------------------------------------
 
@@ -150,12 +193,13 @@ def asked(p: RunParams, ask: Ask, config: PipelineConfig) -> Asked:
             raise _renamed(saved["name"])
         document = PipelineDocument.from_dict(saved["document"])
     kinds = variable_kinds(document.vars)
-    values, warnings = _values(document, kinds, p.vars, p.dry_run)
+    values, binds, warnings = _values(document, kinds, p.vars, p.dry_run)
     unread = saved.get("ignored")
     return Asked(
         document=document,
         kinds=kinds,
         values=values,
+        binds=binds,
         cap=cap,
         allow=p.allow_classification,
         **{name: saved.get(name) for name in ("id", "rev", "sha256")},
@@ -179,32 +223,52 @@ def _values(
     kinds: Mapping[str, VariableKind],
     given: Mapping[str, Any],
     dry_run: bool,
-) -> tuple[dict[str, Any], list[Issue]]:
-    """Each variable's value: the one given, else the document's own. One that has neither is
-    refused, as a comparison with null is never true: the run would keep no rows, and say
-    nothing."""
+) -> tuple[dict[str, Any], dict[str, Any], list[Issue]]:
+    """Each variable's value, the one given, else the document's own, and the values given for
+    binds of the document's sources. A variable or a bind that has neither is refused, as a
+    comparison with null is never true: the run would keep no rows, and say nothing."""
+    held = source_binds(document.steps)
     for place, name in enumerate(given, 1):
-        if name not in kinds:
-            raise _unknown(place, name, sorted(kinds))
-        _refuse_kind(name, given[name], kinds[name])
-    values = {**document.vars, **given}
-    missing = [name for name in kinds if values[name] is None and name not in given]
-    if missing:
-        raise _not_given(missing, dry_run)
+        if name in kinds:
+            _refuse_kind(name, given[name], kinds[name])
+        elif name in held:
+            _refuse_unbound(name, given[name])
+        else:
+            raise _unknown(place, name, sorted(kinds), sorted(held))
+    variables = {name: given.get(name, value) for name, value in document.vars.items()}
+    missing = [name for name in kinds if variables[name] is None and name not in given]
+    unbound = [name for name in held if None in held[name] and name not in given]
+    if missing or unbound:
+        raise _not_given(missing, unbound, dry_run)
     warnings = [_null(name) for name in kinds if name in given and given[name] is None]
-    return values, warnings
+    warnings += [_null_bind(name) for name in held if name in given and given[name] is None]
+    return variables, {name: given[name] for name in held if name in given}, warnings
 
 
-def _unknown(place: int, name: str, known: Sequence[str]) -> HandlerError:
+def _unknown(place: int, name: str, known: Sequence[str], binds: Sequence[str]) -> HandlerError:
     hint = "The pipeline has no variables: `vars` in its document declares them."
-    if known:
-        hint = f"The pipeline's variables are {_listed(known)}."
-        hint = f"{did_you_mean(name, known)} {hint}".lstrip()
+    if known or binds:
+        ones = [f"The pipeline's variables are {_listed(known)}."] if known else []
+        ones += [f"The binds of its sources are {_listed(binds)}."] if binds else []
+        hint = f"{did_you_mean(name, [*known, *binds])} {' '.join(ones)}".lstrip()
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "UNKNOWN_VARIABLE",
         f"variable {place} of those given is none of the pipeline's",
         hint,
+    )
+
+
+def _refuse_unbound(name: str, value: Any) -> None:
+    """Refuse what no source's operation takes for a bind."""
+    if isinstance(value, _BOUND) and not (isinstance(value, float) and not math.isfinite(value)):
+        return
+    raise HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "INVALID_VARIABLE",
+        f"the bind `{name}` takes text, a number, true, false or null, and was given another value",
+        "Give a date or a decimal as text and convert it in the query, such as "
+        f"to_date(:{name}, 'YYYY-MM-DD') on Oracle or cast(%({name})s as date) on PostgreSQL.",
     )
 
 
@@ -231,8 +295,14 @@ def _refuse_kind(name: str, value: Any, kind: VariableKind) -> None:
     )
 
 
-def _not_given(missing: Sequence[str], dry_run: bool) -> HandlerError:
+def _not_given(variables: Sequence[str], binds: Sequence[str], dry_run: bool) -> HandlerError:
+    missing = [*variables, *binds]
     several = len(missing) > 1
+    what = " and the ".join(
+        f"{kind}{'s' * (len(names) > 1)} {_listed(names)}"
+        for kind, names in (("variable", variables), ("bind", binds))
+        if names
+    )
     named = " ".join(f"--var {name}=VALUE" for name in missing[:3])
     call = f"p.run({missing[0]}=...)"
     if dry_run:
@@ -240,7 +310,7 @@ def _not_given(missing: Sequence[str], dry_run: bool) -> HandlerError:
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "VARIABLE_NOT_GIVEN",
-        f"the variable{'s' * several} {_listed(missing)} {'have' if several else 'has'} no value "
+        f"the {what} {'have' if several else 'has'} no value "
         "in the document, and the run gives none",
         f"Give {'each' if several else 'it'} a value: {named}, or {call}. A comparison with null "
         "is never true, so a run without one could keep no rows; --var NAME=null says that null "
@@ -254,6 +324,15 @@ def _null(name: str) -> Issue:
         f"the variable `{name}` is null in this run",
         f"A comparison with null is never true, so a filter on it keeps no rows. Test for it in "
         f"the expression (is_null(:{name}) or ...), or give it a value.",
+    )
+
+
+def _null_bind(name: str) -> Issue:
+    return Issue(
+        "NULL_VARIABLE",
+        f"the bind `{name}` is null in this run",
+        "A comparison with null is never true, so a query that compares with it gives no rows. "
+        "Test for null in the query, or give it a value.",
     )
 
 
@@ -286,6 +365,7 @@ def ready(run: Asked, ask: Ask) -> Ready:
             "Name each value in the expression instead, as in status in ('new', 'paid').",
         )
     steps = tuple(_runnable(step) for step in document.order())
+    steps = tuple(_resolved(step, run, ask) for step in steps)
     lookups: dict[str, Any] = {}
     for step in steps:
         for _, text in expressions(step.op, step.step.args):
@@ -307,6 +387,23 @@ def _runnable(step: Step) -> Runnable:
             "Run a pipeline without it, or a newer toft.",
         )
     return made
+
+
+def _resolved(step: Runnable, run: Asked, ask: Ask) -> Runnable:
+    """The step with what main knows of its call: the values this run gives its binds, and what
+    its op has to ask."""
+    op, known = step.op, {}
+    binds: dict[str, Any] = {}
+    if op.binds is not None:
+        binds = {n: run.binds.get(n, value) for n, value in getattr(step.args, op.binds).items()}
+        known[op.binds] = binds
+    if op.resolve is not None:
+        saved = None if run.rev is None else SavedStep(run.document.name, step.id)
+        try:
+            known.update(op.resolve(step.args, binds, saved, ask))
+        except HandlerError as exc:
+            raise _of(step, exc, exc.hint) from None
+    return dataclasses.replace(step, known=known)
 
 
 def _lookup(step: Runnable, name: str, ask: Ask) -> Any:
@@ -331,16 +428,25 @@ def _of(step: Runnable, exc: HandlerError, hint: str | None) -> HandlerError:
     return HandlerError(exc.category, exc.code, f"{step.name}: {exc.message}", hint)
 
 
+def lake_tables(document: PipelineDocument) -> dict[str, str]:
+    """The lake table each write step of a document writes, by the step's id."""
+    steps = [Runnable(s, OPS[s.op], read_args(OPS[s.op], s.args)) for s in document.order()]
+    return {step.id: step.lake_table for step in steps if step.lake_table is not None}
+
+
 # -- what it calls ---------------------------------------------------------------------------
 
 
 def plan_steps(run: Ready, planner: Planner) -> None:
     """Name each call the run makes: every source's and every write's, with the level its rows
-    will have, and the link of each lake table to the run. What refuses one of them refuses the
-    run here, before it reads a row or writes one.
+    will have, and the link of each lake table to the run (a job's are made by what is told of its
+    end, `pipeline.record_run`). What refuses one of them refuses the run here, before it reads a
+    row or writes one.
 
     A dry run is for finding all that is wrong, so it takes no such refusal for its answer: the
-    call is named all the same, and its step says what is wrong when it comes."""
+    call is named all the same, and its step says what is wrong when it comes. It reads each
+    source as a real run does, so what that needs is planned too."""
+    reading = planner.reading()
     made: dict[str, StepFile] = {}  # by the step's id
     tables: dict[str, Runnable] = {}  # each lake table written so far, with its step
     for step in run.steps:
@@ -350,14 +456,14 @@ def plan_steps(run: Ready, planner: Planner) -> None:
             rows = inputs[0] if step.op.kind is OpKind.WRITE else None
             call = step.call(run.asked, rows)
             try:
-                level = planner.child(call.operation, **call.params)
+                level = (planner if rows else reading).child(call.operation, **call.params)
             except HandlerError as exc:
                 if not run.asked.dry_run:
                     raise _step_refused(step, exc, rows, call, tables) from None
         if step.lake_table is not None:
             tables.setdefault(step.lake_table, step)
         made[step.id] = step.rows(inputs, level)
-    for table in tables:
+    for table in () if run.is_job else tables:
         planner.defer("artifacts.link", **produced_by(table, planner.run_id))
 
 

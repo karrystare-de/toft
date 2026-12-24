@@ -12,6 +12,7 @@ with a HandlerError whose message names the file, the column and the row, never 
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from typing import IO, TYPE_CHECKING, Protocol
@@ -196,19 +197,47 @@ def unreadable(code: str, label: str, exc: BaseException) -> HandlerError:
 
 
 @contextmanager
-def opened(item: Input, code: str) -> Iterator[IO[bytes]]:
-    """`item` open to read its bytes, through its scoped path (a link swapped in, or a hard
-    link, is refused naming it); a file the OS will not open, or a read of it that fails
-    part way, is `unreadable` with `code`."""
+def opened(item: Input, code: str, *, whole: bool = False) -> Iterator[IO[bytes]]:
+    """`item` open to read all of its bytes, through its scoped path (a link swapped in, or a
+    hard link, is refused naming it); a file the OS will not open, or a read of it that fails
+    part way, is `unreadable` with `code`. One that is not as it was when it was first opened,
+    in this read or as it ends, is SOURCE_CHANGED, whatever else was wrong with it: what was
+    read may be a part of it (not for one that `may_change`). `whole`: the reader goes once
+    through the file, so it ends at its last byte. A read that stops early (`max_rows`) asks
+    nothing."""
     try:
         raw = item.open()
     except OSError as exc:
         raise unreadable(code, item.label, exc) from None
     with raw:
+        refuse_changed(item, raw)
         try:
             yield raw
-        except OSError as exc:
-            raise unreadable(code, item.label, exc) from None
+        except Exception as exc:  # raised again, unless the change is its cause
+            refuse_changed(item, raw)
+            if isinstance(exc, OSError):
+                raise unreadable(code, item.label, exc) from None
+            raise
+        refuse_changed(item, raw, raw.tell() if whole else None)
+
+
+def refuse_changed(item: Input, raw: IO[bytes], end: int | None = None) -> None:
+    """SOURCE_CHANGED when `raw`, `item` open, has another size or time than as it was first
+    opened, or when a read from its start met its `end` elsewhere than at that size."""
+    if item.may_change:
+        return
+    found = os.fstat(raw.fileno())
+    now = (found.st_size, found.st_mtime_ns)
+    if not item.read_as:
+        item.read_as.append(now)
+    if now != item.read_as[0] or (end is not None and end != now[0]):
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "SOURCE_CHANGED",
+            f"{item.label} changed while it was read",
+            "Something wrote to it meanwhile, so what was read may be a part of it: read it "
+            "again once it is finished. For a file that never is (a log), read a copy.",
+        )
 
 
 def unsafe_xml(label: str, hint: str) -> HandlerError:

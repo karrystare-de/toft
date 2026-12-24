@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import itertools
 import json
-import os
 import signal
 import sys
 import threading
@@ -16,12 +15,11 @@ from typing import Any
 
 import pytest
 
-from toft.contracts import Issue
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.dispatch import Handler, ModuleSpec, Outcome
-from toft.testing import ctrl_c, ctrl_c_at, inline_session
+from toft.testing import ctrl_c, ctrl_c_at, finish_dead_sessions, inline_session
 from toft_pipeline.catalog import PipelineCatalog
 from toft_pipeline.saved import SavedPipelines
 
@@ -51,16 +49,6 @@ def linked(s: Any, table: str) -> list[str]:
 def held_by(s: Any, kept: dict[str, Any]) -> str:
     """The token of the session a run was in."""
     return ok(s.dispatch("runs.show", run_id=kept["run_id"]))["session_id"]
-
-
-def finish_dead_sessions(s: Any) -> list[Issue]:
-    """Finish the sessions of killed processes: what that warns of."""
-    warned: list[Issue] = []
-    for held in ok(s.dispatch("sessions.list"))["sessions"]:
-        if held["pid"] != os.getpid():
-            done = s.dispatch("sessions.finish", token=held["token"]).raise_for_error()
-            warned += done.warnings
-    return warned
 
 
 def test_a_run_is_kept_with_what_its_steps_did_and_wrote(lakes):

@@ -66,6 +66,7 @@ class Capture:
     def __init__(self, limit: int) -> None:
         self.limit = limit
         self._secrets: set[str] = set()
+        self._open: set[str] = set()  # what is no secret as a param of a call made in this one
         self._parts: list[str] = []
         self._held = 0  # characters in _parts
         self._written = 0  # bytes written in all
@@ -92,6 +93,17 @@ class Capture:
         with self._lock:
             self._secrets.update(values)
             self._margin = max(self._margin, reach)
+
+    def add_params(self, values: Iterable[str]) -> None:
+        """`add_secrets`, of a run's params: but for those that are open (`mark_open`)."""
+        with self._lock:
+            closed = [v for v in values if v not in self._open]
+        self.add_secrets(closed)
+
+    def mark_open(self, values: Iterable[str]) -> None:
+        """These are no secrets as params of the calls made from now on."""
+        with self._lock:
+            self._open.update(values)
 
     def write(self, text: str) -> None:
         size = _size(text)

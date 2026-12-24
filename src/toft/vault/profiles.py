@@ -12,6 +12,7 @@ from typing import Any
 from toft.core.classification import Classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import validate_tenant_name
+from toft.core.personal import own_part
 from toft.core.redact import holds_credential, is_secret_name
 from toft.vault.catalog import ProfileRow, VaultCatalog
 
@@ -199,6 +200,20 @@ def find(cat: VaultCatalog, name: str) -> ProfileRow:
         "PROFILE_NOT_FOUND",
         f"no profile {name!r}",
         f"{near} See them: toft vault list; add one: {ADD_HINT}".lstrip(),
+    )
+
+
+def not_copied(name: str) -> HandlerError:
+    """PERSONAL_NOT_COPIED: a call in a tenant named one of personal's profiles
+    (`personal:NAME`), and a tenant's runs and jobs use only its own (Copy to use)."""
+    theirs = own_part(name)
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "PERSONAL_NOT_COPIED",
+        f"a tenant's runs and jobs use only its own profiles, and `{name}` is personal's",
+        f"Add it here and use that: toft vault add {theirs} --platform PLATFORM. Or bring in all "
+        "of personal's, with their secrets: toft --tenant personal vault export --path FILE, then "
+        "toft vault import --path FILE --on-conflict skip.",
     )
 
 
