@@ -375,7 +375,7 @@ say which group a row is in; without it all rows are one.
 | `window` | `order_by`, `outputs`, `per`, `descending` | Adds the columns of `outputs`, `{name: "cumsum(amount)"}`, in the order of their names. Each is worked out along the rows of the group, in the order of `order_by`. `descending` is one for all its columns, or a list with one for each. |
 | `ratio_to_total` | `column`, `out`, `per` | Adds which part a value is of its group's sum, in the column `out`: 0.25 is a quarter. Null when the sum is 0. |
 | `pct_change` | `column`, `order_by`, `out`, `per` | Adds how much a value is above the one in the row before, as a part of that one: 0.1 is 10 % more. Null in the first row of each group, beside a null, and after a 0. |
-| `cagr` | `start`, `end`, `periods`, `out` | Adds the compound growth rate, `(end / start) ** (1 / periods) - 1`, of two columns; `periods` is a number or a column. From 100 to 121 in 2 years is 0.1. Null when `start` or `periods` is not above 0, or `end` is below 0. |
+| `cagr` | `start`, `end`, `periods`, `out` | Adds the compound growth rate, `(end / start) ** (1 / periods) - 1`, of two columns; `periods` is a number or a column. From 100 to 225 in 2 years is 0.5. Null when `start` or `periods` is not above 0, or `end` is below 0. |
 
 ```pycon
 >>> days = pa.table({"shop": ["HN", "SG", "HN", "HN"], "day": [2, 1, 1, 3], "sold": [30, 7, 20, 15]})
@@ -1069,7 +1069,11 @@ don't compress: those that do hold less, and say little. Each line is three runs
   `trim` and `blank_to_null` 7 s for one column of text; `dedupe`, `sort`, `join` and `lookup`
   3 to 5 s, and `top_n` for each of a million groups 7 s. The most memory was a full join's, 1.0
   GiB. With a limit of 512 MiB they spill to the run's temp folder, and hold under 600 MiB: a sort
-  took 8 s so, and a join 10 s.
+  took 8 s so, and a join 10 s. In memory, of rows with ten columns, a `group_by` in 700,000 groups
+  took 1 to 3 s and up to 600 MiB, and a running total 8 s and 1.3 GiB.
+- **A pivot of many values** takes longer with each column it makes: 1,000 of a million rows took
+  1 s, and 5,000 of 200,000 rows 4 to 6 s. A `cube` takes ten keys at most, as each more makes
+  twice as many totals.
 - **When it isn't enough** the step fails with `SQL_ERROR` and a hint to read fewer or narrower
   columns, to raise `memory_bytes` or to lower `threads`.
 - **What memory does not hold goes to files** in the run's temp folder. On Windows another
