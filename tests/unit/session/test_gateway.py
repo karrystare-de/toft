@@ -92,6 +92,40 @@ class Tell(Handler):
         return Outcome(report={"count": 1, "text": "zQ7 is what it says"})
 
 
+@dataclass(frozen=True, kw_only=True)
+class EnterParams(Params):
+    word: str = field(metadata={"help": "A made-up password.", "secret": True})
+
+
+class Enter(Handler):
+    """Take a password."""
+
+    name = "probe.enter"
+    module = "probe"
+    safety_tier = "S0"
+    params_cls = EnterParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"length": len(request.params.word)})
+
+
+class Repeats(Handler):
+    """Give personal a password, and say it afterwards."""
+
+    name = "tenant.repeats"
+    module = "tenant"
+    safety_tier = "S1"
+    history_keys = ("note",)
+
+    def on_handle(self, request: Request) -> Outcome:
+        with self.context.at_level("personal") as there:
+            there.dispatch("probe.enter", word=ENTERED)
+        return Outcome(report={"note": f"gave {ENTERED}"})
+
+
+ENTERED = "Vq9-tern-Lx27"
+
+
 class Stop(Handler):
     """The owner presses Ctrl-C while it runs."""
 
@@ -132,9 +166,11 @@ def specs(monkeypatch) -> tuple[ModuleSpec, ...]:
     """toft's modules with artifacts and run history, the probe, and handlers that use the
     gateway in place of the tenants module's own."""
     own = next(m for m in MANAGING if m.name == "tenant")
-    across = ModuleSpec("tenant", own.config_cls, (*own.handlers, Across, Keep), names=own.names)
+    across = ModuleSpec(
+        "tenant", own.config_cls, (*own.handlers, Across, Keep, Repeats), names=own.names
+    )
     rest = tuple(m for m in MANAGING if m.name != "tenant")
-    probe = replace(PROBE, handlers=(*PROBE.handlers, Tell, Stop, Scratch))
+    probe = replace(PROBE, handlers=(*PROBE.handlers, Tell, Enter, Stop, Scratch))
     found = (*rest, across, ARTIFACTS, RUNS, probe, ModuleSpec("other", ModuleConfig, (Tries,)))
     monkeypatch.setattr(modules, "MODULES", found, raising=False)
     return found
@@ -232,6 +268,14 @@ def test_both_histories_keep_of_its_report_what_it_says_they_may(acme, home) -> 
     for level in ("acme", "personal"):
         (told,) = [row for row in rows(home, level) if row["operation"] == "probe.tell"]
         assert "zQ7" not in json.dumps(told) and "count" in json.dumps(told)
+
+
+def test_a_secret_given_to_it_is_in_neither_history(acme, home) -> None:
+    """Nor what the call says of it afterwards."""
+    ok(acme.dispatch("tenant.repeats"))
+    assert [r["operation"] for r in rows(home, "acme")] == ["tenant.repeats", "probe.enter"]
+    for level in ("acme", "personal"):
+        assert ENTERED not in json.dumps(rows(home, level))
 
 
 def test_one_that_is_interrupted_is_so_in_both_histories(acme, home) -> None:
