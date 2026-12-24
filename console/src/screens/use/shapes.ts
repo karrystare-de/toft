@@ -9,8 +9,9 @@ import { openIn, type Opened } from '../artifacts/address'
 const USED = ['document', 'query', 'pipeline', 'preset']
 export const isUsed = (type: string | null): boolean => !!type && USED.includes(type)
 
-/** Something of personal's, as a tenant sees it: `id` and `name` have `personal:` before them. */
-export interface Theirs { id: string; type: string; name: string; status?: string }
+/** Something of personal's, as a tenant sees it: `id` and `name` have `personal:` before them.
+ * `kind`: a document's. */
+export interface Theirs { id: string; type: string; name: string; status?: string; kind?: string | null }
 /** What a copy would be. */
 export interface Look {
   type: string
@@ -44,8 +45,9 @@ export interface Original {
 export const bare = (name: string): string => name.replace(/^personal:/, '')
 
 const BY_NAME: Record<string, string> = { query: 'queries', preset: 'presets' }
-/** The page that shows it: a query and a preset have one of their own while they are active. */
-export function showing(level: string, of: Opened): string {
+/** The page that shows it: a design has its own, and a query and a preset while they are active. */
+export function showing(level: string, of: Opened & { kind?: string | null }): string {
+  if (of.type === 'document' && of.kind === 'design') return pageIn(level, 'design', of.id)
   const screen = (of.status ?? 'active') === 'active' ? BY_NAME[of.type ?? ''] : undefined
   return screen && of.name ? pageIn(level, screen, of.name) : openIn(level, of)
 }

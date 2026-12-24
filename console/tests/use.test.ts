@@ -176,6 +176,12 @@ describe('the button', () => {
     expect(copies(page)).toEqual([{ of: 'personal:P', to: 'House rules' }])
     expect(window.location.pathname).toBe(`/l/acme/documents/${said.document.id}`)
   })
+  it('opens the copy of a design on the page of a design', async () => {
+    const page = await openDocument({ [`${AT}/documents/personal%3AP`]: { ...document, kind: 'design' }, [`${AT}/designs/personal%3AP`]: REAL.designs.design })
+    await page.press('Alt+U')
+    await page.press('Enter')
+    expect(window.location.pathname).toBe(`/l/acme/design/${said.document.id}`)
+  })
   it('is on the artifact’s page of each type that is copied, and of no other', async () => {
     for (const type of ['query', 'pipeline', 'preset', 'document']) {
       expect(isOff(await artifact(type), 'Use here')).toBe(false)

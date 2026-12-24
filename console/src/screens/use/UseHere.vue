@@ -53,7 +53,7 @@ async function take(to: string): Promise<Failure | null> {
     return null
   }
   const goes = isHere() && !many
-  const address = showing(level, copy)
+  const address = showing(level, { ...copy, kind: of.kind })
   const isShown = () => router.currentRoute.value.path === router.resolve(address).path
   async function takeBack(): Promise<void> {
     await post(inLevel(level, 'artifacts', copy.id, 'status'), { status: 'archived' })

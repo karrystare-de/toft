@@ -3,6 +3,7 @@ of the original, all of it over real sessions."""
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -11,7 +12,7 @@ import pytest
 from toft.testing import inline_session, ok
 
 from ..tenants.test_history import runs
-from .conftest import over_own_sessions
+from .conftest import START_S, over_own_sessions
 from .test_tenants_screen import refused, said
 
 ACME, PERSONAL = ("/api/levels/acme", "/api/levels/personal")
@@ -113,3 +114,22 @@ def test_personal_takes_nothing_from_itself(browser, theirs):
     body = {"of": f"personal:{theirs['orders']}"}
     for path in ("use/look", "use"):
         refused(browser.post(f"{PERSONAL}/{path}", body), 400, "USE_IN_TENANT")
+
+
+def test_a_run_of_it_is_made_again_from_its_page_which_asks_for_the_name(browser, theirs):
+    said(copy(browser, theirs["orders"], to="orders"))
+    run = next(run for run in runs("acme") if run["operation"] == "tenant.use_here")
+    at = f"{ACME}/runs/{run['run_id']}"
+    assert said(browser.get(at))["no_rerun"] is None  # as it is of a tenant command
+    form = said(browser.get(f"{at}/rerun"))
+    assert [one["field"] for one in form["again"]] == ["name", "to"]
+    body = {"params": {"name": "personal:orders", "to": "again"}, "once": "a", "confirmed": []}
+    began = said(browser.post(f"{at}/rerun", body))
+    assert began["started"], began
+    by = time.monotonic() + START_S
+    while not (call := said(browser.get(f"{ACME}/started/{began['started']}")))["ended"]:
+        assert time.monotonic() < by
+        time.sleep(0.02)
+    assert not call.get("errors")
+    earlier = look(browser, theirs["orders"])["earlier"]
+    assert [one["name"] for one in earlier] == ["again", "orders"]
