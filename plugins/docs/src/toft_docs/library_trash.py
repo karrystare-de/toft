@@ -14,8 +14,9 @@ from toft_docs import clock
 from toft_docs.documents import TRASH_DAYS, Documents, restore_by
 from toft_docs.library import WORDS, LibraryChange, LibraryFile, Shelf
 from toft_docs.library_params import LibraryParams, LibraryRestoreParams
+from toft_docs.library_titles import LibraryTitles
 from toft_docs.linking import linked_to
-from toft_docs.titles import activate, put_away, rename
+from toft_docs.titles import put_away, rename
 
 RESTORE_AS = "Bring it back under another title: toft docs library-restore {id} --as NEW-TITLE"
 
@@ -72,7 +73,7 @@ class LibraryRestore(LibraryChange):
                 "Its file is there until toft docs gc deletes it for good: toft docs library-show "
                 f"{found.id} says where. Add it again: toft docs library-add FILE",
             )
-        self.bring_back(found, title)
+        self.bring_back(found, title, take_over=p.take_over)
         with library.to_write() as catalog:
             catalog.set_library_trashed(found.id, None)
         back = library.by_id(found.id)
@@ -81,16 +82,20 @@ class LibraryRestore(LibraryChange):
         shared = self.shared(back.title) if back.about["status"] == "active" else ()
         return Outcome(report=report, warnings=shared, artifacts=(back.id,))
 
-    def bring_back(self, found: LibraryFile, title: str | None) -> None:
-        """Make its artifact active again, under `title` when one is given; one archived on
-        purpose before it was deleted stays archived."""
-        listed = found.about["archived_because"] == "gone"
-        documents, names = self.documents, self.library
-        if title is not None:
-            rename(documents, found.id, title, found.title, active=listed, names=names)
-        elif listed:
-            otherwise = RESTORE_AS.format(id=found.id)
-            activate(documents, found.id, found.title, otherwise, names=names)
+    def bring_back(self, found: LibraryFile, title: str | None, *, take_over: bool) -> None:
+        """Give its artifact its title again, or `title` when one is given, and make it active; one
+        archived on purpose before it was deleted stays archived."""
+        otherwise = RESTORE_AS.format(id=found.id)
+        titles, title = LibraryTitles(self.library, self.documents), title or found.title
+        titles.refuse_taken(title, otherwise, but=found.id)
+        titles.refuse_shown(
+            title, take_over=take_over, of=found.id,
+            otherwise="bring this one back under another title (--as NEW-TITLE)",
+        )  # fmt: skip
+        rename(
+            self.documents, found.id, title, found.title, names=self.library, otherwise=otherwise,
+            active=found.about["archived_because"] == "gone",
+        )  # fmt: skip
 
 
 def empty(documents: Documents, before: str, warnings: list[Issue]) -> tuple[int, int]:

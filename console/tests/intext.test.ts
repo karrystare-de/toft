@@ -18,7 +18,7 @@ let now: Document & { text: string }
 let made = 0
 
 const planned = (file: Offered, more: Partial<Planned> = {}): Planned =>
-  ({ title: file.title ?? file.name, free: null, there: null, same_size: false, asks: false, refused: null, title_refused: null, ...more })
+  ({ title: file.title ?? file.name, free: null, there: null, same_size: false, asks: false, refused: null, title_refused: null, takes_over: null, ...more })
 /** A document with `text`, and a library that takes files; `plan` says more of one. */
 function served(text: string, more: Answers = {}, plan: (file: Offered) => Partial<Planned> = () => ({})): Answers {
   now = { ...DOCS.document, text }
@@ -150,7 +150,7 @@ describe('a file that comes into a text', () => {
     cursor(page, 4)
     await give(page, 'paste', [file('board.png'), file('plan.pdf')])
     expect(textIn(page)).toBe('One ![[board.png]]\n![[plan.pdf]]two.')
-    expect(bodies(page, '/library/send')).toMatchObject([{ name: 'board.png', title: 'board.png', bytes: 'board.png' }, { name: 'plan.pdf' }])
+    expect(bodies(page, '/library/send')).toEqual([{ name: 'board.png', confirm: false, bytes: 'board.png' }, { name: 'plan.pdf', confirm: false, bytes: 'plan.pdf' }])
     expect(notice.value).toMatchObject({ text: 'Added 2 files to acme’s library, and the text shows them.' })
     await later(3000)
     expect(now.text).toBe('One ![[board.png]]\n![[plan.pdf]]two.') // it is kept as anything that is typed
@@ -166,11 +166,13 @@ describe('a file that comes into a text', () => {
     await give(page, 'drop', [file('image.png')]) // a drop is of a file that has its name
     expect(textIn(page)).toContain('![[image.png]]')
   })
-  it('gets a free title when its own is taken', async () => {
+  it('gets a free title when its own is taken, as it is added: another may have got it by then', async () => {
     const taken = said.plan.files[4] as Planned
-    const page = await show(served('', {}, ({ title }) => (title === 'Whiteboard.png' ? taken : {})))
+    const page = await show(served('', {
+      [`POST ${LEVEL}/library/send`]: { ...said.added, id: 'NEW', name: 'Whiteboard.png', title: 'Whiteboard (2).png', added: true, embed: '![[Whiteboard (2).png]]' },
+    }, () => taken))
     await give(page, 'drop', [file('Whiteboard.png')])
-    expect(bodies(page, '/library/send')).toMatchObject([{ name: 'Whiteboard.png', title: 'Whiteboard (2).png' }])
+    expect(bodies(page, '/library/send')).toEqual([{ name: 'Whiteboard.png', confirm: false, bytes: 'Whiteboard.png' }])
     expect(textIn(page)).toBe('![[Whiteboard (2).png]]')
   })
   it('that is there already is only shown, and its Undo leaves it where it is', async () => {

@@ -12,6 +12,9 @@ export interface Given {
   bytes: number
   from: File | string
   title: string
+  /** Whether that is its own title, of its name: it is numbered then, as it is added, when another
+   * file has it by that time. */
+  own: boolean
   /** What it is known by; '' for one that is not read here: the server finds out as it comes. */
   sha256: string | null
   /** Whether it is being read, to see whether it is here already. */
@@ -20,16 +23,21 @@ export interface Given {
   said: Planned | null
 }
 export const givenOf = (file: File, name = file.name): Given =>
-  ({ name, bytes: file.size, from: file, title: name, sha256: null, reading: false, said: null })
+  ({ name, bytes: file.size, from: file, title: name, own: true, sha256: null, reading: false, said: null })
 
 /** Ask what adding `files` would do, and write it in each. One that is as large as a file that is
  * here is read to its end, and asked about again: it may be the same. Nothing is written once
  * `signal` says that it is of no use. */
 export async function weigh(level: string, files: Given[], signal: AbortSignal): Promise<Plan> {
   const ask = async (): Promise<Plan> => {
-    const offered: Offered[] = files.map(({ name, bytes, sha256, title }) => ({ name, bytes, sha256: sha256 || null, title }))
+    const offered: Offered[] = files.map(({ name, bytes, sha256, title, own }) => ({ name, bytes, sha256: sha256 || null, ...(!own && { title }) }))
     const plan = await post<Plan>(inLevel(level, 'library', 'plan'), { files: offered }, { signal })
-    if (!signal.aborted) files.forEach((file, at) => { file.said = plan.files[at] ?? null })
+    if (!signal.aborted) {
+      files.forEach((file, at) => {
+        file.said = plan.files[at] ?? null
+        if (file.own) file.title = file.said?.title ?? file.title // as a title can be
+      })
+    }
     return plan
   }
   const plan = await ask()

@@ -8,7 +8,9 @@ import { visible } from '../../text'
 import type { Taken } from './acts'
 
 const props = defineProps<{ begin: string; act: string; making: string | null; taken: Taken | null }>()
-const emit = defineEmits<{ save: [title: string]; cancel: []; typed: [] }>()
+/** `anyway`: with the title that was refused, as the documents that show another file by it are to
+ * show this one. */
+const emit = defineEmits<{ save: [title: string]; anyway: [title: string]; cancel: []; typed: [] }>()
 useOwnKeys()
 const text = ref(props.begin)
 const box = useTemplateRef('box')
@@ -34,6 +36,7 @@ function take(free: string): void {
       <div class="fix">
         <b>How to fix:</b> {{ taken.free ? 'give it another title.' : visible(taken.failure.hint ?? 'give it another title.') }}
         <KeyButton v-if="taken.free" alike small @press="take(taken.free)">Use “{{ visible(taken.free) }}”</KeyButton>
+        <KeyButton v-if="taken.anyway" alike small @press="emit('anyway', text.trim())">Have them show this one</KeyButton>
       </div>
     </div>
     <slot />

@@ -492,9 +492,9 @@ def renamed(
 
 def refuse_taken(names: Titled[Any], found: Named, title: str) -> None:
     """What renaming it would refuse: DOCUMENT_EXISTS."""
-    others = [one for one in names.with_title(title) if one["id"] != found.id]
-    if found.about["status"] == "active" and any(one["status"] == "active" for one in others):
-        raise taken(names, title, "Pick another title.")
+    listed = found.about["status"] == "active"
+    if (listed or names.keeps_title) and names.holder(title, but=found.id) is not None:
+        raise taken(names, title, "Pick another title.", but=found.id)
 
 
 def renamed_report(documents: Documents, links: Mapping[str, int], *, dry_run: bool) -> Report:

@@ -1564,7 +1564,10 @@ after it.
   - **`links`:** id, source_id, type, target, created_at, written_by (`owner` or the module
     that wrote it);
   - **`former_names`:** what an artifact was called before *(ticket 52)*. A `[[former name]]` in a
-    text names it until another artifact has that name; no other lookup reads them;
+    text names it until another artifact has that name; no other lookup reads them. For a name that is
+    one artifact's alone, also while it is put away (`instead_of` of `artifacts.register` and
+    `artifacts.rename`: the library's files), a row whose artifact has that very name says that
+    another took it *(ticket 53)*;
   - **`views`:** saved views (a name, a filter, columns and a sort), pins and recent items,
     per level *(call)*.
 - **Search.** An FTS5 index over names, descriptions and tags. `artifacts.search` returns
@@ -7599,11 +7602,22 @@ How it does that *(calls, ticket 53)*:
   two of them.
 - **The type is what the first bytes say,** never the name's ending, and it is read again each time
   the file is shown.
-- **Titles are unique among a level's library files.** The title defaults to the file's name, and gets
-  a number when another has it (`notes (2).pdf`); a title that the owner gave is refused instead. A
-  document may share it, which warns (`TITLE_SHARED`). `![[name]]` looks for a library file first, in
-  the trash too, and `[[name]]` for a document first. A rename puts the new title in the texts that
-  mean this file, and leaves those that mean the document.
+- **Titles are unique among a level's library files.** A title belongs to its file until that is in the
+  trash, also while it is archived or superseded. The title defaults to the file's name, and gets
+  a number when another has it (`notes (2).pdf`); a title that the owner gave is refused instead, with
+  the file that has it. A document may share it, which warns (`TITLE_SHARED`). `![[name]]` looks for a
+  library file first, in the trash too, and `[[name]]` for a document first. A rename puts the new
+  title in the texts that mean this file, and leaves those that mean the document.
+- **A document never turns to another file by itself.** What `![[name]]` shows is the last library
+  file that got the name, wherever that is by now, and nothing once that one is deleted for good.
+  One in the trash gives its title up, but while documents show it, also documents in the trash, no
+  other file gets that title without the owner's word. A default title has a number then, and one
+  that is asked for is refused with how many documents would show the other file
+  (`LIBRARY_FILE_TITLE_SHOWN`), unless `take_over` says that this is meant. The form for adding says
+  it beforehand. Only a rename to such a title goes on, with a warning. Personal's files are shown by
+  tenants' documents too, which personal can't read, so there every title in the trash counts as
+  shown. One case is left: of two files called `C#.pdf` and `C#.pdf#2.pdf`, the first is what a text
+  shows once the second is deleted for good, as the rest reads as a heading then.
 - **A missing file is given back** with `docs.library_put_back`, or on its page. Its SHA-256 has to be
   the one that was kept; another file is refused with both sizes (`LIBRARY_FILE_OTHER`), and never
   taken.

@@ -453,6 +453,7 @@ def library_of(browser: Browser, folder: Path) -> dict[str, Any]:
         {"name": "board.png", "bytes": 7, "title": "Whiteboard.png"},
         {"name": "night.mp4", "bytes": 3 * 2**29},
         {"name": "archive.zip", "bytes": 2**40},
+        {"name": "old.csv", "bytes": 9},  # another one: a document shows the one in the trash
     ]
     said = {
         "added": made,

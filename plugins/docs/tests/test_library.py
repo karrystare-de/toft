@@ -177,7 +177,11 @@ def test_the_embed_of_a_file_is_what_a_text_here_shows_it_with(s, personal):
     old = put(s, "paper.pdf", PDF)["id"]
     ok(s.dispatch("artifacts.set_status", id=old, status="archived"))
     assert shown(s, old)["embed"] == "![[paper.pdf]]"
-    put(s, "paper.pdf", PDF * 2)
+    assert put(s, "paper.pdf", PDF * 2)["embed"] == "![[paper (2).pdf]]"
+    assert shown(s, old)["embed"] == "![[paper.pdf]]"
+    ok(s.dispatch("docs.library_delete", file=old))
+    assert shown(s, old)["embed"] == "![[paper.pdf]]"
+    put(s, "paper.pdf", PDF * 3)
     assert shown(s, old)["embed"] is None  # its title is another's
 
 

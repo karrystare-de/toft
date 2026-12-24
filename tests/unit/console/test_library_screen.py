@@ -99,6 +99,25 @@ def test_what_refuses_a_file_says_so_and_nothing_of_it_stays(real):
     assert on_disk() == before
 
 
+def test_a_document_shows_another_file_only_when_the_page_says_so(real):
+    old = sent(real, PDF, "plan.pdf")
+    doc = {"title": "Doc", "kind": "concept", "text": "See ![[plan.pdf]]"}
+    real.post(ACME + "documents/new", doc)
+    real.post(ACME + f"library/{old}/delete")
+    asked = {"files": [{"name": "plan.pdf", "bytes": 9}]}
+    (said,) = real.post(ACME + "library/plan", asked).json()["files"]
+    assert (said["takes_over"]["id"], said["takes_over"]["by"]) == (old, "1 document")
+    assert said["free"] == "plan (2).pdf" and said["title_refused"] is None
+    refused = send(real, PNG, title="plan.pdf")
+    assert (refused.status, refused.error["code"]) == (409, "LIBRARY_FILE_TITLE_SHOWN")
+    new = sent(real, PNG, "a.png", title="plan.pdf", take_over=True)
+    real.post(ACME + f"library/{new}/delete")
+    back = real.post(ACME + f"library/{old}/restore")
+    assert (back.status, back.error["code"]) == (409, "LIBRARY_FILE_TITLE_SHOWN")
+    back = real.post(ACME + f"library/{old}/restore", {"take_over": True})
+    assert (back.status, back.json()["title"]) == (200, "plan.pdf")
+
+
 class Slow:
     """A page that sends its file a part at a time."""
 

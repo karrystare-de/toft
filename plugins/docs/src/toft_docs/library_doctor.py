@@ -17,10 +17,11 @@ from toft.core.personal import from_tenant
 from toft.core.sizes import human_size
 from toft.dispatch.doctor import Finding
 from toft_docs.documents import EVERY, Documents, left_halfway, past_restoring
-from toft_docs.library import LibraryFiles, Shelf, look_at, seen_of, title_of
-from toft_docs.library_adding import Details, keep, register
+from toft_docs.library import LibraryFiles, Shelf, look_at, title_of
+from toft_docs.library_adding import keep
 from toft_docs.library_catalog import LibraryRow
 from toft_docs.library_params import LIBRARY_FILE
+from toft_docs.library_titles import LibraryTitles
 from toft_docs.linking import settle
 from toft_docs.titles import put_away
 
@@ -148,16 +149,16 @@ def take_in(documents: Documents, library: LibraryFiles, place: str) -> None:
             if its is not None and look_at(its).sha256 == looked.sha256:
                 shelf.remove(place)
                 return
-    title = library.free_title(title_of(name))
-    id_, *_ = register(library, documents, title, looked, Details())
+    titles = LibraryTitles(library, documents)
+    id_, *_ = titles.register(titles.free(title_of(name)), looked.type.kind)
     keep(documents, id_, place, name, looked, None)
 
 
 def list_again(documents: Documents, library: LibraryFiles, row: LibraryRow) -> None:
     """List a file whose artifact is gone again, under a new id: only storage's artifacts keep an
     id they are given."""
-    title = library.free_title(title_of(row.name))
-    id_, *_ = register(library, documents, title, seen_of(row), Details())
+    titles = LibraryTitles(library, documents)
+    id_, title, _ = titles.register(titles.free(title_of(row.name)), row.type.kind)
     with documents.to_write() as catalog, catalog.transaction():
         catalog.rekey_library_file(row.id, id_)
     if row.trashed_at is not None:

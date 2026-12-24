@@ -71,7 +71,7 @@ export function useBringing(level: string, fixed: () => string | null | undefine
       else {
         const no = refusedFor(file, most)
         if (no) issues.push(no)
-        else coming[at] = { name: file.name, bytes: file.bytes, from: file.from, title: titleOf(file), back: !!there, confirm: false }
+        else coming[at] = { name: file.name, bytes: file.bytes, from: file.from, title: file.title, own: true, back: !!there, confirm: false }
       }
     }
     const going = Object.entries(coming)
@@ -145,7 +145,6 @@ export function useBringing(level: string, fixed: () => string | null | undefine
 }
 
 const wordsOf = (titles: readonly string[]): string => (titles.length === 1 ? briefly(titles[0] ?? '') : counted(titles.length, 'file'))
-const titleOf = ({ said, title }: Given): string => (said?.title_refused ? said.free : said?.title) ?? title
 /** Why a file is not added from here, when it isn't. */
 function refusedFor({ name, bytes, said }: Given, most: number): Issue | null {
   const of = briefly(visible(name))

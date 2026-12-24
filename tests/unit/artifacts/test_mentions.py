@@ -129,6 +129,92 @@ def test_what_a_text_shows_is_a_library_file_first(s, a):
     assert named(s, a, "![[Orders.png]]") == newer
 
 
+def shown(s: Session, a: str, name: str) -> str | None:
+    return named(s, a, f"![[{name}]]")
+
+
+def file(s: Session, name: str, *instead_of: str) -> str:
+    """A library file that takes its name from no other but these."""
+    return reg(s, name, "library_file", "writer", instead_of=list(instead_of))
+
+
+def put_away(s: Session, id_: str, **kw: Any) -> None:
+    ok(as_(s, "writer", "artifacts.set_status", id=id_, status="archived", **kw))
+
+
+def renames(s: Session, id_: str, name: str, *instead_of: str, **kw: Any) -> None:
+    ok(as_(s, "writer", "artifacts.rename", id=id_, name=name, instead_of=list(instead_of), **kw))
+
+
+def test_a_name_is_taken_from_those_that_are_said_and_from_no_other(s, a):
+    first = file(s, "plan.pdf")
+    register = {"type": "library_file", "name": "PLAN.pdf"}
+    err(as_(s, "writer", "artifacts.register", **register, instead_of=[first]), "ARTIFACT_EXISTS")
+    put_away(s, first)  # it is out of the lists, and its name is its own all the same
+    e = err(as_(s, "writer", "artifacts.register", **register, instead_of=[]), "ARTIFACT_EXISTS")
+    assert first in e.hint
+    other = file(s, "other.pdf")
+    rename = {"id": other, "name": "plan.pdf"}
+    err(as_(s, "writer", "artifacts.rename", **rename, instead_of=[]), "ARTIFACT_EXISTS")
+    assert shown(s, a, "plan.pdf") == first and shown(s, a, "other.pdf") == other
+    second = file(s, "plan.pdf", first)
+    assert shown(s, a, "plan.pdf") == second
+
+
+@pytest.mark.parametrize("because", ["chosen", "gone"])
+def test_a_name_that_was_given_up_names_the_one_it_went_to_wherever_that_is(s, a, because):
+    """Not another one again, as that is put away, or is deleted for good."""
+    first = file(s, "plan.pdf")
+    put_away(s, first)
+    second = file(s, "plan.pdf", first)
+    put_away(s, second, because=because)
+    assert shown(s, a, "plan.pdf") == named(s, a, "plan.pdf") == second
+    ok(as_(s, "writer", "artifacts.remove", id=second))
+    assert shown(s, a, "plan.pdf") is None
+    renames(s, first, "plan.pdf", active=True)  # it takes its name back
+    assert shown(s, a, "plan.pdf") == first
+
+
+def test_a_name_that_was_given_up_is_none_its_artifact_had(s, a):
+    first = file(s, "plan.pdf")
+    put_away(s, first)
+    second = file(s, "plan.pdf", first)
+    renames(s, first, "old plan.pdf")
+    ok(as_(s, "writer", "artifacts.remove", id=second))
+    assert shown(s, a, "plan.pdf") is None and shown(s, a, "old plan.pdf") == first
+
+
+def test_an_artifact_that_had_the_name_once_has_it_no_more_as_another_takes_it(s, a):
+    first = file(s, "plan.pdf")
+    renames(s, first, "old plan.pdf")
+    assert shown(s, a, "plan.pdf") == first
+    second = file(s, "plan.pdf")
+    renames(s, second, "new plan.pdf")
+    assert shown(s, a, "plan.pdf") == second  # the last one that had it
+    renames(s, first, "plan.pdf")
+    renames(s, first, "old plan.pdf")
+    assert shown(s, a, "plan.pdf") == first
+    ok(as_(s, "writer", "artifacts.remove", id=first))
+    assert shown(s, a, "plan.pdf") is None and shown(s, a, "new plan.pdf") == second
+
+
+def test_what_the_links_would_name_were_there_a_new_one_of_a_name(s, a):
+    first, note = file(s, "plan.pdf"), doc(s, "plan.pdf")
+    put_away(s, first)
+    links = ["![[Plan.pdf]]", "plan.pdf", "library_file:plan.pdf", "![[plan.pdf#a.pdf]]", "x"]
+
+    def then(name: str) -> dict[str, str | None]:
+        asked = {"texts": {a: links}, "as_new": {"library_file": name}}
+        (text,) = ok(s.dispatch("artifacts.mentioned", **asked))["texts"]
+        return {link: means and means["id"] for link, means in text["means"].items()}
+
+    assert then("PLAN.pdf") == dict(zip(links, ("NEW", note, "NEW", "NEW", None), strict=True))
+    assert then("plan.pdf#a.pdf") == dict(
+        zip(links, (first, note, first, "NEW", None), strict=True)
+    )
+    assert shown(s, a, "plan.pdf") == first
+
+
 def test_the_longest_start_that_is_a_name_is_what_is_named(s, a):
     c = doc(s, "C")
     assert named(s, a, "C# notes") == c

@@ -87,6 +87,7 @@ class LibraryFiles(Titled[LibraryFile]):
     personal's."""
 
     words = WORDS
+    keeps_title = True  # while it is archived too: what documents show is one file
 
     def of(self, about: Mapping[str, Any], *, personal: bool) -> LibraryFile:
         id_ = Named(about, personal).id
@@ -129,30 +130,40 @@ class LibraryFiles(Titled[LibraryFile]):
                 found.append(one)
         return found
 
-    def free_title(self, title: str, beside: Collection[str] = ()) -> str:
-        """`title`, or `a (2).pdf` of it: with the first number that leaves it free, also of the
-        titles `beside` it (casefolded)."""
-        ending = ending_of(title)
-        stem = title.removesuffix(ending)
-        if title.casefold() not in beside and self.active_with(title) is None:
-            return title
-        self.unsaid(stem[:100])
+    def holder(self, title: str, *, but: str | None = None) -> dict[str, Any] | None:
+        """The one that has the title and is not in the trash, active or not."""
+        rows = self.with_title(title)
+        gone = self.gone(r["id"] for r in rows)
+        return next((r for r in rows if r["id"] not in gone and r["id"] != but), None)
+
+    def instead_of(self, title: str) -> list[str]:
+        """Those in the trash that have the title."""
+        return sorted(self.gone(r["id"] for r in self.with_title(title)))
+
+    def gone(self, ids: Iterable[str]) -> set[str]:
+        """Those of the level's own that are in the trash."""
+        wanted = list(ids)
+        catalog = self.catalog() if wanted else None
+        if catalog is None:
+            return set()
+        with catalog:
+            return self.in_trash(catalog, wanted)
+
+    def held(self, part: str) -> set[str]:
+        """The titles, casefolded, that hold `part` and that no other file can get."""
+        self.unsaid(part)
         found = self.context.dispatch(
-            "artifacts.find", type=LIBRARY_FILE, name=stem[:100], status="active", limit=EVERY,
+            "artifacts.find", type=LIBRARY_FILE, name=part, status="all", limit=EVERY,
             level="tenant" if from_tenant(self.tenant) else "personal",
-        )  # fmt: skip
-        taken = {str(r["name"]).casefold() for r in found.report["artifacts"]} | {*beside}
-        self.unsaid(*taken)
-        number, free = 1, title
-        while free.casefold() in taken:
-            number += 1
-            after = f" ({number}){ending}"
-            free = stem[: TITLE_MAX - len(after)] + after
-        return free
+        ).report["artifacts"]  # fmt: skip
+        gone = self.gone(r["id"] for r in found)
+        titles = {str(r["name"]).casefold() for r in found if r["id"] not in gone}
+        self.unsaid(*titles)
+        return titles
 
     def embed(self, id_: str, title: str, *, personal: bool = False) -> str | None:
         """What a document says to show the file: `![[its title]]`. None when no text can: the
-        title of one that is put away is another's by now."""
+        title of one in the trash may be another's by now."""
         ref = PREFIX + id_ if personal else id_
         link = f"![[{escaped(own_part(title))}]]"  # as a text of its own level says it
         said = self.context.dispatch("artifacts.mentioned", texts={ref: [link]}).report["texts"]

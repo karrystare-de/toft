@@ -12,9 +12,10 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.paths import home_hidden
 from toft.core.sizes import human_size
 from toft.dispatch import Outcome, Request
-from toft_docs.library import WORDS, LibraryRead, Shelf
-from toft_docs.library_adding import ANOTHER, OnDisk, own_title, said
+from toft_docs.library import LibraryRead, Shelf
+from toft_docs.library_adding import OnDisk, said
 from toft_docs.library_params import LibraryLookParams, LibraryPlanParams
+from toft_docs.library_titles import LibraryTitles, own_title
 
 FILES_MAX = 200  # of one form
 
@@ -76,6 +77,7 @@ class LibraryPlan(LibraryRead):
         out: Said = {
             "title": title, "free": None, "there": None, "same_size": False,
             "asks": size > limits["asks_above"], "refused": None, "title_refused": None,
+            "takes_over": None,
         }  # fmt: skip
         twins = self.library.of_size(size)
         out["same_size"] = bool(twins)
@@ -105,11 +107,12 @@ class LibraryPlan(LibraryRead):
 
     def titled(self, out: Said, name: str, title: str | None, titles: set[str]) -> None:
         """Give it its title, the file's own name when the page says none, or refuse one that is
-        taken: a form shows both, and the owner picks."""
-        library = self.library
-        title = library.new_title(title, self.name) if title is not None else own_title(name)
+        taken: a form shows both, and the owner picks. One by which documents show another file
+        is said (`takes_over`), with one that is `free` of that too."""
+        own = LibraryTitles(self.library, self.documents)
+        title = self.library.new_title(title, self.name) if title is not None else own_title(name)
         out["title"] = title
-        out["free"] = library.free_title(title, titles)
+        out["free"] = own.free(title, titles)
         if title.casefold() in titles:
             raise HandlerError(
                 ErrorCategory.CONFLICT,
@@ -117,11 +120,14 @@ class LibraryPlan(LibraryRead):
                 "another file here is to have that title",
                 "Two can't share one: ![[TITLE]] in a document shows one of them.",
             )
-        holder = library.active_with(title)
-        row = library.row(holder) if holder is not None else None
-        if holder is not None and (row is None or row.trashed_at is None):  # else half deleted
-            raise WORDS.exists(holder, ANOTHER)
-        out["free"] = None
+        own.refuse_taken(title)
+        if (other := own.shown_by(title)) is not None:
+            out["takes_over"] = {
+                "id": other.id, "trashed": other.trashed, "documents": other.documents,
+                "by": other.by,
+            }  # fmt: skip
+        else:
+            out["free"] = None
 
 
 def checked(one: Said) -> tuple[str, int, str | None, str | None]:

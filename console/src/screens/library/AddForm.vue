@@ -18,7 +18,7 @@ import { isBack, outOf, type Row, tagsIn, useAdding } from './adding'
 import { addCommand, whole } from './command'
 import { addFiles } from './copying'
 import GivePlace from './GivePlace.vue'
-import { bareOf, briefly, counted } from './shapes'
+import { bareOf, briefly, counted, type TakesOver } from './shapes'
 import TypeSign from './TypeSign.vue'
 import { AT_ONCE } from './weighing'
 
@@ -68,14 +68,20 @@ function drop(row: Row): void {
   void nextTick(() => ((next && titleOf(next)) ?? place.value)?.focus())
 }
 const restoring = ref(false)
-/** Take the one that is here out of the trash, in place of adding it again. */
-async function restore(row: Row): Promise<void> {
-  const there = row.said?.there
-  if (!there || restoring.value) return
+/** Take one out of the trash: the same file, in place of adding it again, or the one that
+ * documents show by the title that this one is to have. */
+async function restore(id: string): Promise<void> {
+  if (restoring.value) return
   restoring.value = true
-  if (await attempt(() => post(inLevel(props.level, 'library', there.id, 'restore'), {}))) await adding.settle()
+  if (await attempt(() => post(inLevel(props.level, 'library', id, 'restore'), {}))) await adding.settle()
   restoring.value = false
 }
+/** What becomes of the documents that show another file by a title, once this one has it. */
+function switches({ by, documents, trashed }: TakesOver): string {
+  const one = documents === 1
+  return `${visible(by)} ${one ? 'shows' : 'show'} another file by that title, which ${trashed ? 'is in the trash' : 'had it before'}. Once this one has it, ${one ? 'it shows' : 'they show'} this one instead.`
+}
+const onItsWay = computed(() => (restoring.value ? 'It is on its way back' : null))
 
 const asking = ref<Row | null>(null)
 const working = ref(false)
@@ -139,6 +145,13 @@ const moved = computed(() => going.value.some((row) => row.move))
               <span v-if="row.move" class="small waits">It goes from there once its copy is whole. No Undo brings it back.</span>
               <span v-if="row.said?.asks && row.yes === null && limit" class="small waits">{{ humanSize(row.bytes) }} is more than {{ humanSize(limit) }}: toft asks before it copies it.</span>
               <span v-if="row.reading" class="small muted">Looking whether it is here already…</span>
+              <div v-if="row.said?.takes_over" class="small waits stack tight" role="alert">
+                <span>{{ switches(row.said.takes_over) }}</span>
+                <div class="row">
+                  <KeyButton v-if="row.said.free" alike small @press="adding.retitle(row, row.said?.free ?? ''); toTitle(row)">Call it “{{ visible(row.said.free) }}”</KeyButton>
+                  <KeyButton v-if="row.said.takes_over.trashed" alike small :unavailable="onItsWay" @press="restore(row.said.takes_over.id)">Restore the other one</KeyButton>
+                </div>
+              </div>
               <div v-if="adding.wrong(row)" class="error small" role="alert">
                 <span>{{ visible(adding.wrong(row)?.message ?? '') }}</span>
                 <div class="fix">
@@ -156,7 +169,7 @@ const moved = computed(() => going.value.some((row) => row.move))
                 </template>
                 <template v-else-if="outOf(row) === 'trash'">
                   <span>Here already, in the trash, as {{ briefly(visible(row.said?.there?.title ?? '')) }}.</span>
-                  <KeyButton alike small :unavailable="restoring ? 'It is on its way back' : null" @press="restore(row)">Restore it instead<span class="hidden">, {{ visible(row.name) }}</span></KeyButton>
+                  <KeyButton alike small :unavailable="onItsWay" @press="restore(row.said?.there?.id ?? '')">Restore it instead<span class="hidden">, {{ visible(row.name) }}</span></KeyButton>
                 </template>
                 <template v-else-if="outOf(row) === 'no'">
                   <span>Left out: you said no to {{ humanSize(row.bytes) }}.</span>

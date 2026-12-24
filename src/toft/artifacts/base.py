@@ -5,6 +5,7 @@ taken, and how status and stage move together)."""
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Collection
 from typing import Any, ClassVar
 
 from toft.artifacts.catalog import OWNER, ArtifactCatalog, ArtifactRow, Journal, LinkRow, now
@@ -127,8 +128,29 @@ def owned(row: ArtifactRow, caller: str | None) -> None:
         )
 
 
-def exists_error(cat: ArtifactCatalog, type_: str, name: str) -> HandlerError:
-    """ARTIFACT_EXISTS: an active `type_` already has `name` (in any case); the hint names it."""
+def take_name(cat: ArtifactCatalog, row: ArtifactRow, instead_of: Collection[str]) -> None:
+    """Give `row`, which has its name already, that name alone: ARTIFACT_EXISTS when another of
+    its type has it, of any status, but for those that give it up (`instead_of`, their ids). Run
+    it in a transaction."""
+    key = name_key(row.name)
+    for other in cat.named(key, row.type):
+        if other.id != row.id and other.id not in instead_of:
+            raise exists_error(cat, row.type, other.name, other)
+    cat.take_name(row, key)
+
+
+def exists_error(
+    cat: ArtifactCatalog, type_: str, name: str, other: ArtifactRow | None = None
+) -> HandlerError:
+    """ARTIFACT_EXISTS: an active `type_` already has `name` (in any case), or `other` does; the
+    hint names it."""
+    if other is not None and other.status != "active":
+        return HandlerError(
+            ErrorCategory.CONFLICT,
+            "ARTIFACT_EXISTS",
+            f"a {type_} {name!r} already exists, which is {other.status}",
+            f"{other.id} ({other.name}) has that name. Pick another name",
+        )
     other = cat.active_named(type_, name_key(name))
     held = f"{other.id} ({other.name}) has that name" if other else "Another one has that name"
     archive = f"toft artifacts set_status {other.id if other else 'ID'} archived"

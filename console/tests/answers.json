@@ -661,6 +661,7 @@
         "stage": null,
         "unsorted": false,
         "id": "01K00000000000000000000003",
+        "instead_of": null,
         "dry_run": false
       },
       "result": {
@@ -7585,7 +7586,8 @@
           "same_size": false,
           "asks": false,
           "refused": null,
-          "title_refused": null
+          "title_refused": null,
+          "takes_over": null
         },
         {
           "title": null,
@@ -7600,7 +7602,8 @@
           "same_size": true,
           "asks": false,
           "refused": null,
-          "title_refused": null
+          "title_refused": null,
+          "takes_over": null
         },
         {
           "title": "same size.pdf",
@@ -7609,7 +7612,8 @@
           "same_size": true,
           "asks": false,
           "refused": null,
-          "title_refused": null
+          "title_refused": null,
+          "takes_over": null
         },
         {
           "title": null,
@@ -7624,7 +7628,8 @@
           "same_size": true,
           "asks": false,
           "refused": null,
-          "title_refused": null
+          "title_refused": null,
+          "takes_over": null
         },
         {
           "title": "Whiteboard.png",
@@ -7637,7 +7642,8 @@
             "code": "LIBRARY_FILE_EXISTS",
             "message": "another library file has that title already (titles are compared in any case)",
             "hint": "See it: toft docs library-show 01K00000000000000000000119. Pick another title with --title, or leave it out: the file's name is numbered then."
-          }
+          },
+          "takes_over": null
         },
         {
           "title": "night.mp4",
@@ -7646,7 +7652,8 @@
           "same_size": false,
           "asks": true,
           "refused": null,
-          "title_refused": null
+          "title_refused": null,
+          "takes_over": null
         },
         {
           "title": null,
@@ -7659,7 +7666,23 @@
             "message": "the file holds 1.0 TiB, over the 10.0 GiB copy limit",
             "hint": "Raise StorageConfig.max_copy_bytes (10.0 GiB now) above the file's size: toft.init(storage=StorageConfig(max_copy_bytes=N))."
           },
-          "title_refused": null
+          "title_refused": null,
+          "takes_over": null
+        },
+        {
+          "title": "old.csv",
+          "free": "old (2).csv",
+          "there": null,
+          "same_size": false,
+          "asks": false,
+          "refused": null,
+          "title_refused": null,
+          "takes_over": {
+            "id": "01K00000000000000000000127",
+            "trashed": true,
+            "documents": 1,
+            "by": "1 document"
+          }
         }
       ],
       "most": 10737418240,

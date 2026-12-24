@@ -83,8 +83,9 @@ async function renamed(): Promise<void> {
   renameButton.value?.focus()
 }
 const rename = async (to: string) => { if (await acts.rename(to)) await renamed() }
-/** Whether its own title is taken by now: it comes back under another. */
-const naming = computed(() => trashed.value && taken.value?.failure.code === 'LIBRARY_FILE_EXISTS')
+/** Whether its own title is taken by now, or documents show another file by it: it comes back under
+ * another. */
+const naming = computed(() => trashed.value && (taken.value?.anyway || taken.value?.failure.code === 'LIBRARY_FILE_EXISTS'))
 const wasNaming = ref(false)
 watch(naming, (is) => { if (is) wasNaming.value = true })
 watch(trashed, () => { wasNaming.value = false; renaming.value = false })
@@ -162,7 +163,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
           <span class="grow"><b>In the trash.</b> It goes for good on <span :title="wholeMoment(file.restore_by)">{{ goneOn(file.restore_by) }}</span>.</span>
           <KeyButton v-if="!wasNaming && !theirs" ref="restoreButton" keys="Alt+W" look="main" :unavailable="notActive(level) ?? making" @press="acts.restore()">Restore</KeyButton>
         </div>
-        <RenameFile v-if="wasNaming" :begin="title" act="Restore as this" :making="making" :taken="taken" @save="acts.restore" @typed="acts.forgive" @cancel="keepAway" />
+        <RenameFile v-if="wasNaming" :begin="title" act="Restore as this" :making="making" :taken="taken" @save="acts.restore" @anyway="acts.restore($event, true)" @typed="acts.forgive" @cancel="keepAway" />
         <ErrorBox v-else-if="taken" :issue="taken.failure" />
       </div>
       <p v-else-if="file.status === 'superseded'" class="warnings">

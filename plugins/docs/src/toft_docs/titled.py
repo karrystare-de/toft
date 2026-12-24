@@ -68,12 +68,13 @@ class Words:
             f"Bring it back first: {self.restore} {id_}",
         )
 
-    def exists(self, holder: str | None, otherwise: str) -> HandlerError:
-        """Another active one (`holder`, its id) has the title."""
+    def exists(self, holder: str | None, otherwise: str, status: str = "active") -> HandlerError:
+        """Another one (`holder`, its id) has the title."""
+        away = "" if status == "active" else f", one that is {status}"
         return self.error(
             ErrorCategory.CONFLICT,
             "EXISTS",
-            f"another {self.one} has that title already (titles are compared in any case)",
+            f"another {self.one} has that title already{away} (titles are compared in any case)",
             f"See it: {self.show} {holder or 'TITLE'}. {otherwise}",
         )
 
@@ -289,6 +290,20 @@ class Titled[T: Named](ABC):
         """The id of the active one of the level that has the title."""
         rows = self.with_title(title)
         return next((str(r["id"]) for r in rows if r["status"] == "active"), None)
+
+    # one that is put away keeps its title: no other gets it (else another may have it by then)
+    keeps_title: ClassVar[bool] = False
+
+    def holder(self, title: str, *, but: str | None = None) -> dict[str, Any] | None:
+        """The one of the level, its id and its status, that keeps every other from the title;
+        `but`: the one that is to get it."""
+        rows = self.with_title(title)
+        return next((r for r in rows if r["status"] == "active" and r["id"] != but), None)
+
+    def instead_of(self, title: str) -> list[str] | None:
+        """What `artifacts.register` and `rename` are told of a title that is one's alone: those
+        that have it and give it up. None where one that is put away does without a word."""
+        return None
 
     def not_found(self, title: str, *, personal: bool) -> HandlerError:
         """`..._NOT_FOUND`, with the closest title there is: one that holds what was typed, or a

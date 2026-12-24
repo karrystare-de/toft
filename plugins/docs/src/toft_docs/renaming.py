@@ -85,10 +85,12 @@ def naming(documents: Documents, id_: str, was: str, title: str) -> list[Naming]
     return found
 
 
-def naming_texts(documents: Documents, name: str) -> tuple[dict[str, Counter[str]], dict[str, int]]:
-    """The documents, but for those in the trash, whose current text has a link that can mean
-    `name`: its targets that can, each with how often a rename could change it, and which edit
-    the text is."""
+def naming_texts(
+    documents: Documents, name: str, *, trashed: bool = False
+) -> tuple[dict[str, Counter[str]], dict[str, int]]:
+    """The documents, but for those in the trash (unless `trashed`), whose current text has a link
+    that can mean `name`: its targets that can, each with how often a rename could change it, and
+    which edit the text is."""
     catalog = documents.catalog()
     said: dict[str, Counter[str]] = {}
     edits: dict[str, int] = {}
@@ -97,7 +99,7 @@ def naming_texts(documents: Documents, name: str) -> tuple[dict[str, Counter[str
     with catalog:
         for one in sorted({*catalog.drafts(), *catalog.mentioning([name])}):
             now = unless_damaged(partial(catalog.current, one))
-            if now is not None and now.row.trashed_at is None:
+            if now is not None and (trashed or now.row.trashed_at is None):
                 targets = Counter(targets_of(now.text, name))
                 if targets:
                     said[one], edits[one] = targets, now.row.edit

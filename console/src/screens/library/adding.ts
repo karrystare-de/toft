@@ -82,15 +82,15 @@ export function useAdding(level: string) {
   async function takePath(path: string): Promise<void> {
     const file = await post<Looked>(inLevel(level, 'library', 'look'), { path })
     if (rows.value.some((row) => row.from === file.path)) return
-    put([{ name: file.name, title: file.name, bytes: file.bytes, from: file.path, path: file.path, sha256: file.sha256, reading: false, said: null }])
+    put([{ name: file.name, title: file.name, own: true, bytes: file.bytes, from: file.path, path: file.path, sha256: file.sha256, reading: false, said: null }])
   }
   function drop(row: Row): void {
     rows.value = rows.value.filter((one) => one.key !== row.key)
     void look()
   }
   function retitle(row: Row, title: string, how: 'typed' | 'whole' = 'whole'): void {
-    row.title = title
-    if (row.said) row.said = { ...row.said, title_refused: null, free: null } // it was of another
+    Object.assign(row, { title, own: false })
+    if (row.said) row.said = { ...row.said, title_refused: null, takes_over: null, free: null } // it was of another
     clearTimeout(timer)
     if (how === 'whole') void look()
     else timer = window.setTimeout(() => void look(), PAUSE)
@@ -118,9 +118,9 @@ export function useAdding(level: string) {
     return done
   }
   const files = (): Coming[] => going.value.map((row) => {
-    const { name, bytes, from, move, yes } = row
+    const { name, bytes, from, move, yes, own, said } = row
     const back = isBack(row)
-    return { name, bytes, title: back ? row.said?.there?.title ?? name : row.title.trim(), from, move, back, confirm: yes === true }
+    return { name, bytes, title: back ? said?.there?.title ?? name : row.title.trim(), own, takeOver: !!said?.takes_over, from, move, back, confirm: yes === true }
   })
   return { rows, going, limit, failure, looking, over, take, takePath, drop, retitle, wrong, next, settle, files }
 }

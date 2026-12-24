@@ -12,10 +12,11 @@ export function quoted(text: string): string | null {
 }
 
 /** What adds the one file of a form that is named by its path. */
-export function addCommand(level: string, { from, name, title, move, yes }: Row, { source, tags }: Details): string | null {
+export function addCommand(level: string, { from, title, own, said, move, yes }: Row, { source, tags }: Details): string | null {
   const words = [
     '--tenant', level, 'docs', 'library-add', String(from),
-    ...(title.trim() && title.trim() !== name ? ['--title', title.trim()] : []),
+    ...(title.trim() && !own ? ['--title', title.trim()] : []),
+    ...(said?.takes_over ? ['--take-over'] : []),
     ...(source ? ['--source', source] : []),
     ...(tags?.length ? ['--tags', tags.join(',')] : []),
     ...(move ? ['--mode', 'move'] : []),

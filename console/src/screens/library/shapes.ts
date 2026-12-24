@@ -66,7 +66,11 @@ export interface Lines { lines: string[]; cut: number; whole: boolean; encoding:
 export interface Offered { name: string; bytes: number; sha256?: string | null; title?: string }
 /** The library file that holds the same already. */
 export interface There { id: string; title: string; status: string; missing: boolean; embed: string | null }
-/** What adding a file would do: `free` is a title nobody has, when its own is taken. */
+/** The file that documents show by a title, and that would not be the one they show any more:
+ * `by` says how many documents do. */
+export interface TakesOver { id: string; trashed: boolean; documents: number; by: string }
+/** What adding a file would do: `free` is a title nobody has, when its own is taken, or documents
+ * show another file by it. */
 export interface Planned {
   title: string | null
   free: string | null
@@ -75,6 +79,7 @@ export interface Planned {
   asks: boolean
   refused: Issue | null
   title_refused: Issue | null
+  takes_over: TakesOver | null
 }
 export interface Plan { files: Planned[]; most: number; asks_above: number }
 /** A file at a path of this computer. */

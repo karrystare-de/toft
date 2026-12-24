@@ -36,9 +36,11 @@ def rename(
     *,
     active: bool = False,
     names: Titled[Any] | None = None,
+    otherwise: str = "Pick another title.",
 ) -> None:
     """Give the one that has the title `was` another, and list it again with it when `active`: in
-    one change, so one that is refused leaves nothing. DOCUMENT_RENAMED when someone else did
+    one change, so one that is refused leaves nothing. DOCUMENT_EXISTS when another one has it,
+    which says what to do `otherwise`. DOCUMENT_RENAMED when someone else did
     meanwhile: theirs stays."""
     names = names or documents
     names.with_title(title)  # a refusal would name the one that has it
@@ -46,8 +48,9 @@ def rename(
     documents.left.titles.add(was)
     try:
         documents.context.dispatch(
-            "artifacts.rename", id=id_, name=title, expected=was, active=active
-        )
+            "artifacts.rename", id=id_, name=title, expected=was, active=active,
+            instead_of=names.instead_of(title),
+        )  # fmt: skip
     except HandlerError as exc:
         if exc.code == "ARTIFACT_RENAMED":
             words = names.words
@@ -59,28 +62,20 @@ def rename(
             ) from None
         if exc.code != "ARTIFACT_EXISTS":
             raise of_title(exc) from None
-        raise taken(names, title, "Pick another title.") from None
+        raise taken(names, title, otherwise, but=id_) from None
 
 
-def activate(
-    documents: Documents,
-    id_: str,
-    title: str,
-    otherwise: str,
-    *,
-    names: Titled[Any] | None = None,
-) -> None:
-    """List one that was put away again, under its title: DOCUMENT_EXISTS when another active one
-    has that by now, which says what to do `otherwise`."""
-    names = names or documents
-    names.with_title(title)  # a refusal would name the one that has it
+def activate(documents: Documents, id_: str, title: str, otherwise: str) -> None:
+    """List a document that was put away again, under its title: DOCUMENT_EXISTS when another
+    active one has that by now, which says what to do `otherwise`."""
+    documents.with_title(title)  # a refusal would name the one that has it
     give(documents, title)
     try:
         documents.context.dispatch("artifacts.set_status", id=id_, status="active")
     except HandlerError as exc:
         if exc.code != "ARTIFACT_EXISTS":
             raise
-        raise taken(names, title, otherwise) from None
+        raise taken(documents, title, otherwise) from None
 
 
 def set_stage(documents: Documents, found: Document, stage: str) -> None:
@@ -113,5 +108,9 @@ def put_away(documents: Documents, id_: str, title: str, *, trashed: bool = Fals
     documents.left.titles.add(title)
 
 
-def taken(names: Titled[Any], title: str, otherwise: str) -> HandlerError:
-    return names.words.exists(names.active_with(title), otherwise)
+def taken(
+    names: Titled[Any], title: str, otherwise: str, *, but: str | None = None
+) -> HandlerError:
+    """What refuses a title that another one has: one that is put away says so."""
+    holder = names.holder(title, but=but) or {"id": None, "status": "active"}
+    return names.words.exists(holder["id"], otherwise, holder["status"])

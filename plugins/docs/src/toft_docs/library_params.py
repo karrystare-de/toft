@@ -14,7 +14,7 @@ from toft_docs.params import LISTED
 
 LIBRARY_FILE = "library_file"  # the artifact type, and the `complete` type: the titles
 SOURCE_MAX = 1000
-TITLE_HELP = "Its title: one line, that of no other library file here that is not archived."
+TITLE_HELP = "Its title: one line, that of no other library file here, but for one in the trash."
 SOURCE_HELP = "Where it came from: an address, a book, who sent it."
 
 FILE: dict[str, Any] = {
@@ -46,6 +46,16 @@ def _mode() -> Any:
     )
 
 
+def _take_over() -> Any:
+    return field(
+        default=False,
+        metadata={
+            "help": "Have the documents that show another library file by this title, one in the "
+            "trash say, show this one."
+        },
+    )
+
+
 def _confirm() -> Any:
     return field(
         default=False,
@@ -66,7 +76,7 @@ class DetailsParams(Params):
         default=None,
         metadata={
             "help": f"{TITLE_HELP} Default: the file's name, with a number after it when "
-            "another one has that.",
+            "another one has that, or documents show one in the trash by it.",
             "unrecorded": True,
         },
     )
@@ -78,6 +88,7 @@ class DetailsParams(Params):
     description: str | None = field(
         default=None, metadata={"help": "What it is about.", "unrecorded": True}
     )
+    take_over: bool = _take_over()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -220,3 +231,4 @@ class LibraryRestoreParams(LibraryParams):
             "unrecorded": True,
         },
     )
+    take_over: bool = _take_over()

@@ -26,7 +26,6 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.paths import home_hidden, seen
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.sizes import human_size
-from toft.core.titles import checked_title, of_title
 from toft.dispatch import HandlerContext, Outcome, Request
 from toft.dispatch.files import onto_disk
 from toft_docs import clock
@@ -37,7 +36,6 @@ from toft_docs.library import (
     WORDS,
     LibraryChange,
     LibraryFile,
-    LibraryFiles,
     Seen,
     Shelf,
     checked_source,
@@ -45,21 +43,18 @@ from toft_docs.library import (
     new_place,
     read_through,
     seen_of,
-    title_of,
 )
 from toft_docs.library_catalog import LibraryRow
 from toft_docs.library_params import (
-    LIBRARY_FILE,
     DetailsParams,
     LibraryAddParams,
     LibraryPutBackParams,
     LibraryPutParams,
 )
+from toft_docs.library_titles import LibraryTitles, own_title
 from toft_docs.titled import REPAIR
-from toft_docs.titles import give, put_away
 from toft_docs.unsaved import LIBRARY
 
-ANOTHER = "Pick another title with --title, or leave it out: the file's name is numbered then."
 # what storage says of a copy names its own command: here the file is added by docs'
 _HINTS = {
     "COPY_NOT_CONFIRMED": "Nothing was added. Run it again with --confirm (confirm=True), or "
@@ -383,6 +378,10 @@ class Adding(LibraryChange):
 
     history_keys = ("id", "bytes", "added", "moved", "dry_run")
 
+    @property
+    def titles(self) -> LibraryTitles:
+        return LibraryTitles(self.library, self.documents)
+
     def details(self, p: DetailsParams) -> Details:
         """Everything the owner said, refused now if it can't be kept."""
         title = None
@@ -405,11 +404,12 @@ class Adding(LibraryChange):
             looked = looked or incoming.look()
             if twin.whole.sha256 == looked.sha256 and not shelf.changed(twin.whole):
                 return self.there_already(shelf, incoming, twin, details, dry_run=dry_run)
-        title = details.title
+        titles, title = self.titles, details.title
         if title is not None:
-            self.refuse_taken(title)
+            titles.refuse_taken(title)
+            titles.refuse_shown(title, take_over=p.take_over)
         else:
-            title = self.library.free_title(own_title(incoming.name))
+            title = titles.free(own_title(incoming.name), take_over=p.take_over)
         self.library.unsaid(title)
         shared = self.shared(title)
         shelf.refuse_owners()
@@ -425,7 +425,10 @@ class Adding(LibraryChange):
         with self.undone(shelf, stored, incoming):
             placed = incoming.store(stored)
             looked = placed.looked or look_at(shelf.to_write(stored))
-            id_, title, numbered = register(self.library, self.documents, title, looked, details)
+            id_, title, numbered = titles.register(
+                title, looked.type.kind, tags=details.tags, description=details.description,
+                take_over=p.take_over,
+            )  # fmt: skip
             source = details.source if details.source is not None else incoming.came_from
             keep(self.documents, id_, stored, incoming.name, looked, source)
         report = Report(self.report(id_, title, incoming.name, looked, added=True))
@@ -551,18 +554,6 @@ class Adding(LibraryChange):
 
     # -- its artifact and its row --------------------------------------------------------------
 
-    def refuse_taken(self, title: str) -> None:
-        """LIBRARY_FILE_EXISTS when another active one has the title. One whose delete stopped
-        halfway gives it up."""
-        holder = self.library.active_with(title)
-        if holder is None:
-            return
-        row = self.library.row(holder)
-        if row is not None and row.trashed_at is not None:
-            put_away(self.documents, holder, title, trashed=True)
-            return
-        raise WORDS.exists(holder, ANOTHER)
-
     @contextmanager
     def undone(
         self, shelf: Shelf, stored: str, incoming: Incoming, *, back: bool = False
@@ -603,44 +594,6 @@ class Adding(LibraryChange):
             "size": human_size(looked.bytes),
             "added": added,
         }
-
-
-def own_title(name: str) -> str:
-    """The title a file gets of its name. One that looks like a secret can't be a title."""
-    title = title_of(name)
-    try:
-        refuse_secret(title, "title")
-        return checked_title(title, "title", WORDS.example)
-    except HandlerError as exc:
-        hint = "Give the file a title: --title 'Kafka slides'"
-        message = exc.message.replace("`title`", "the file's name, which is its title,", 1)
-        raise HandlerError(exc.category, exc.code, message, hint) from None
-
-
-def register(
-    library: LibraryFiles, documents: Documents, title: str, looked: Seen, details: Details
-) -> tuple[str, str, bool]:
-    """Make a stored file's artifact: its id, its title, and whether that is numbered, as another
-    file got the one it was to have since that was looked at."""
-    numbered = False
-    while True:
-        give(documents, title)
-        made = library.context.dispatch(
-            "artifacts.register",
-            check=False,
-            type=LIBRARY_FILE,
-            name=title,
-            kind=looked.type.kind,
-            tags=details.tags,
-            description=details.description,
-        )
-        if made.ok:
-            return str(made.report["id"]), title, numbered
-        if made.errors[0].code != "ARTIFACT_EXISTS":
-            error = made.errors[0]
-            raise of_title(HandlerError(error.category, error.code, error.message, error.hint))
-        title, numbered = library.free_title(title), True
-        library.unsaid(title)
 
 
 def keep(
@@ -730,8 +683,9 @@ class LibraryPut(Adding):
             self.missing(p.file)
             with incoming.received():
                 return self.put_back(incoming, p.file)
-        if (title := self.details(p).title) is not None:
-            self.refuse_taken(title)
+        if (title := self.details(p).title) is not None:  # before a byte of it comes
+            self.titles.refuse_taken(title)
+            self.titles.refuse_shown(title, take_over=p.take_over)
         with incoming.received():
             return self.add(incoming, p)
 

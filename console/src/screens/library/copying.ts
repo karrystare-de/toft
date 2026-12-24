@@ -15,6 +15,10 @@ export interface Coming {
   name: string
   bytes: number
   title: string
+  /** Whether that is only its name's: the server gives it a number when another has it by then. */
+  own?: boolean
+  /** Whether its reader knows that documents show another file by its title, and will show this. */
+  takeOver?: boolean
   from: File | string
   move?: boolean
   /** Whether its reader said yes to its size. */
@@ -99,8 +103,10 @@ export class Queue {
   }
 
   async #one(file: Coming, { source, tags }: Details): Promise<Added> {
-    const { from, name, title, confirm, move, back, of } = file
-    const said = back ?? of ? { confirm } : { title, confirm, ...(source && { source }), ...(tags?.length && { tags }) }
+    const { from, name, title, own, takeOver, confirm, move, back, of } = file
+    const said = back ?? of
+      ? { confirm }
+      : { ...(!own && { title }), ...(takeOver && { take_over: true }), confirm, ...(source && { source }), ...(tags?.length && { tags }) }
     const told = (gone: number) => { if (this.now.value?.file === file) this.now.value = { ...this.now.value, gone } }
     if (typeof from === 'string') {
       const params = { ...said, mode: move ? 'move' : 'copy', once: crypto.randomUUID() }

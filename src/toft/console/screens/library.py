@@ -15,7 +15,7 @@ from toft.console.screens.commands import once_of
 from toft.console.transfers import Going
 from toft.core.errors import ErrorCategory, HandlerError
 
-DETAILS = ("title", "source", "tags", "description")
+DETAILS = ("title", "source", "tags", "description", "take_over")
 PDF = "application/pdf"
 
 
@@ -131,6 +131,6 @@ ROUTES = (
     _changing("rename", ("to",)),
     _changing("set_source", ("source",)),
     _changing("delete"),
-    _changing("restore", ("as_",)),
+    _changing("restore", ("as_", "take_over")),
     Route("POST", "library/{id}/put-back", put_back, takes=("path", "mode", "confirm", "once")),
 )

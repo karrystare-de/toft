@@ -25,17 +25,17 @@ const said_ = () => `${notice.value?.text ?? ''} ${notice.value?.hint ?? ''}`.tr
 
 /** What adding a file does, when nothing is in its way. */
 const planned = (more: Partial<Planned> = {}): Planned =>
-  ({ title: null, free: null, there: null, same_size: false, asks: false, refused: null, title_refused: null, ...more })
+  ({ title: null, free: null, there: null, same_size: false, asks: false, refused: null, title_refused: null, takes_over: null, ...more })
 /** A server that plans files as `by` says of each. */
 const planning = (by: (file: Offered) => Partial<Planned> = () => ({})): Answers => ({
-  [`POST ${AT}/plan`]: ({ body }: Asked) => ({ files: (body as { files: Offered[] }).files.map((file) => planned({ title: file.title ?? null, ...by(file) })), most: 10 * 2 ** 30, asks_above: 2 ** 30 }),
+  [`POST ${AT}/plan`]: ({ body }: Asked) => ({ files: (body as { files: Offered[] }).files.map((file) => planned({ title: file.title ?? file.name, ...by(file) })), most: 10 * 2 ** 30, asks_above: 2 ** 30 }),
 })
 let made = 0
 /** A server that adds what comes, each under an id of its own. */
 const adding = (more: Answers = {}): Answers => ({
   ...planning(),
   [`POST ${AT}/send`]: ({ body }: Asked) => {
-    const { name, title } = body as { name: string; title: string }
+    const { name, title = name } = body as { name: string; title?: string }
     return { ...said.added, id: `NEW${(made += 1)}`, name, title, added: true, moved: false }
   },
   ...more,
@@ -226,7 +226,7 @@ describe('adding files', () => {
     await drop(page, [file('plan.pdf', 'of the year'), file('board.jpg')])
     expect(page.the('dialog', 'Add files to acme’s library')).toBeTruthy()
     expect(bodies(page, '/library/plan')).toEqual([{ files: [
-      { name: 'plan.pdf', bytes: 11, sha256: null, title: 'plan.pdf' }, { name: 'board.jpg', bytes: 9, sha256: null, title: 'board.jpg' },
+      { name: 'plan.pdf', bytes: 11, sha256: null }, { name: 'board.jpg', bytes: 9, sha256: null },
     ] }])
     expect((document.activeElement as HTMLInputElement).getAttribute('aria-label')).toBe('Title of plan.pdf')
     await page.fill('Title of plan.pdf', ' The plan ')
@@ -236,7 +236,7 @@ describe('adding files', () => {
     await page.press('Ctrl+Enter')
     expect(bodies(page, '/library/send')).toEqual([
       { name: 'plan.pdf', title: 'The plan', confirm: false, source: 'By mail', tags: ['lake', 'meetings'], bytes: 'of the year' },
-      { name: 'board.jpg', title: 'board.jpg', confirm: false, source: 'By mail', tags: ['lake', 'meetings'], bytes: 'board.jpg' },
+      { name: 'board.jpg', confirm: false, source: 'By mail', tags: ['lake', 'meetings'], bytes: 'board.jpg' },
     ])
     expect(page.all('dialog')).toEqual([])
     expect(notice.value?.text).toBe('Added 2 files to acme’s library.')
@@ -289,13 +289,41 @@ describe('adding files', () => {
 
   it('takes the free title that it offers', async () => {
     const taken = said.plan.files[4] as Planned
-    const page = await show(adding(planning(({ title }) => (title === 'Whiteboard.png' ? taken : {}))))
+    const page = await show(adding(planning(({ title }) => (title === undefined ? taken : {}))))
     await drop(page, [file('Whiteboard.png')])
     await page.click(page.button('Call it “Whiteboard (2).png”'))
     expect(page.all('.to-add .error')).toEqual([])
     await page.press('Ctrl+Enter')
     expect(bodies(page, '/library/send')).toMatchObject([{ name: 'Whiteboard.png', title: 'Whiteboard (2).png' }])
     expect(notice.value?.text).toBe('Added “Whiteboard (2).png” to acme’s library.')
+  })
+
+  it('says beforehand which documents would show another file than now, and adds it when that is meant', async () => {
+    const shown = said.plan.files.at(-1) as Planned
+    expect(shown.takes_over).toMatchObject({ id: OLD.id, trashed: true, documents: 1 })
+    const page = await show(adding(planning(({ title }) => (title === undefined ? shown : {}))))
+    await drop(page, [file('old.csv')])
+    expect(page.the('[role=alert]', '1 document shows another file by that title, which is in the trash. Once this one has it, it shows this one instead.')).toBeTruthy()
+    await page.press('Ctrl+Enter')
+    expect(bodies(page, '/library/send')).toMatchObject([{ name: 'old.csv', take_over: true }])
+    await drop(page, [file('old.csv')])
+    await page.click(page.button('Call it “old (2).csv”'))
+    await page.press('Ctrl+Enter')
+    expect(bodies(page, '/library/send')[1]).toEqual({ name: 'old.csv', title: 'old (2).csv', confirm: false, bytes: 'old.csv' })
+  })
+
+  it('brings the file back that documents show by the title, in place of taking it from them', async () => {
+    const shown = said.plan.files.at(-1) as Planned
+    const taken = said.plan.files[4] as Planned
+    let back = false
+    const page = await show(adding({
+      ...planning(() => (back ? taken : shown)),
+      [`POST ${AT}/${OLD.id}/restore`]: () => { back = true; return { id: OLD.id, title: 'old.csv' } },
+    }))
+    await drop(page, [file('old.csv')])
+    await page.click(page.button('Restore the other one'))
+    expect(page.the('[role=alert]', 'another library file has that title already')).toBeTruthy()
+    expect(page.button('Call it “Whiteboard (2).png”')).toBeTruthy()
   })
 
   it('restores one from the trash in place of adding it again', async () => {
@@ -509,7 +537,7 @@ describe('a file at a path', () => {
     expect(textOf(rowsOf(page)[0])).toContain(PATH)
     expect(page.text).toContain(`toft --tenant acme docs library-add '${PATH}'`)
     await page.press('Ctrl+Enter')
-    expect(bodies(page, '/library/add')).toEqual([{ title: 'dba answers.pdf', confirm: false, mode: 'copy', file: PATH, once: expect.any(String) }])
+    expect(bodies(page, '/library/add')).toEqual([{ confirm: false, mode: 'copy', file: PATH, once: expect.any(String) }])
     await later(500)
     expect(textOf(page.all('.copying')[0])).toContain('5 B of 17 B (29%)')
     expect(textOf(page.all('.copying')[0])).toContain('It goes on when you leave this page.')
@@ -765,6 +793,28 @@ describe('the page of a file', () => {
     expect(bodies(page, '/restore')).toEqual([{}, { as_: 'old (2).csv' }])
     expect(notice.value?.text).toBe('“old (2).csv” is back (docs.library_restore).')
     expect(page.the('h1', 'old (2).csv')).toBeTruthy()
+  })
+
+  it('comes back in place of another that documents show, when its reader means that', async () => {
+    const old = of('trashed')
+    let now: LibraryFile = old
+    const page = await view(old, {
+      [`${AT}/${old.id}`]: () => now,
+      [post(old, 'restore')]: ({ body }: Asked) => {
+        if (!(body as { take_over?: boolean }).take_over) return refused(400, 'LIBRARY_FILE_TITLE_SHOWN', '2 documents show another library file by that title', 'If so: --take-over.')
+        now = { ...old, status: 'active' }
+        return { id: old.id }
+      },
+      ...planning(() => ({ free: 'old (2).csv' })),
+    })
+    await page.press('Alt+W')
+    expect(page.the('[role=alert]', '2 documents show another library file by that title')).toBeTruthy()
+    expect(page.button('Use “old (2).csv”')).toBeTruthy()
+    await later(500)
+    await page.click(page.button('Have them show this one'))
+    expect(bodies(page, '/restore')).toEqual([{}, { as_: old.title, take_over: true }])
+    expect(notice.value?.text).toBe('“old.csv” is back (docs.library_restore).')
+    expect(page.text).not.toContain('Have them show this one')
   })
 
   it('is archived and back with one key each', async () => {
