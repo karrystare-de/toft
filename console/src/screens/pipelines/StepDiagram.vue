@@ -13,7 +13,7 @@ const props = defineProps<{ steps: readonly Step[]; shown: Map<string, Shown>; p
 const emit = defineEmits<{ pick: [id: string] }>()
 const drawing = computed(() => drawingOf(props.steps))
 const box = useTemplateRef('box')
-const boxOf = (at: number) => box.value?.querySelectorAll<HTMLElement>('.step')[at]
+const boxOf = (at: number) => box.value?.querySelectorAll<HTMLElement>('.diagram-step')[at]
 
 /** The step that Tab comes to: the one that is picked, else the last that had the focus. */
 const at = ref(0)
@@ -63,9 +63,9 @@ const said = ({ id, op }: Step) => {
 
 <template>
   <div ref="box" class="steps-box" role="group" aria-label="Step diagram" @keydown="moved">
-    <div class="steps" :style="{ width: `${drawing.width}px`, height: `${drawing.height}px` }">
+    <div class="step-diagram" :style="{ width: `${drawing.width}px`, height: `${drawing.height}px` }">
       <svg class="step-lines" aria-hidden="true" :width="drawing.width" :height="drawing.height">
-        <g v-for="line in drawing.lines" :key="`${line.fromAt} ${line.toAt}`" :class="{ lit: picked !== null && [line.from, line.to].includes(picked) }">
+        <g v-for="line in drawing.lines" :key="`${line.fromAt} ${line.toAt}`" :class="{ 'is-lit': picked !== null && [line.from, line.to].includes(picked) }">
           <path class="step-line" :d="line.path" />
           <path class="step-head" :d="`M${line.end.x - 4.5} ${line.end.y - 6}h9L${line.end.x} ${line.end.y}z`" />
         </g>
@@ -73,7 +73,7 @@ const said = ({ id, op }: Step) => {
       <ol>
         <li v-for="(node, place) in drawing.nodes" :key="node.at" :style="{ left: `${node.x}px`, top: `${node.y}px`, width: `${drawing.node}px` }">
           <KeyButton
-            alike look="bare" class="step" :class="`is-${shown.get(node.id)?.state}`" :current="node.id === picked" :tabindex="place === at ? 0 : -1" :aria-label="steps[place] && said(steps[place])"
+            alike look="bare" class="diagram-step" :class="`is-${shown.get(node.id)?.state}`" :current="node.id === picked" :tabindex="place === at ? 0 : -1" :aria-label="steps[place] && said(steps[place])"
             :title="visible(node.id)" @press="emit('pick', node.id)" @focus="at = place"
           >
             <span class="step-name"><span class="mono">{{ visible(node.id) }}</span><span class="step-op">{{ visible(steps[place]?.op ?? '') }}</span></span>

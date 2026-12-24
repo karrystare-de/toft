@@ -137,6 +137,11 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    not grow: `src/screens/<name>/pages.ts` exports the views, `load.ts` wraps each in `lazily`, and
    `screens.ts` takes them from there. `tests/page.ts` imports `pages.ts`, so a test needs no wait.
 
+   Its styles are a part of `src/style.css`, which is one file for the whole console: a class with a
+   common name (`bar`, `steps`, `narrow`) reaches every page. Give those of the screen names of its own,
+   under a comment with the screen's name, and put that in `OWN` in `tests/styles.test.ts`: it fails when
+   another page has one of them.
+
 3. Test it through the whole page: `await open('/l/acme/notebooks', { '/api/levels/acme/notebooks': … })`
    gives a page to read, `click` and `press` keys on, and what the server was asked. An error the
    page throws fails its test. What an empty level answers to every page is in `NOTHING`

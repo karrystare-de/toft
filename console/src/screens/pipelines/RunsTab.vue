@@ -38,7 +38,7 @@ const from = ({ opened_by: opener, notebook }: Run) =>
               </td>
               <td>{{ isRunning(run) ? 'running' : visible(tookOf(run)) || '–' }}</td>
               <td>{{ run.rev === null ? '–' : `rev ${run.rev}` }}</td>
-              <td class="small" :class="{ 'says-failed': resultOf(run).failed }">{{ visible(resultOf(run).text) }}</td>
+              <td class="small" :class="{ 'went-failed': resultOf(run).failed }">{{ visible(resultOf(run).text) }}</td>
               <td><RouterLink v-if="run.run_id" class="mono small" :to="pageIn(runsIn, 'runs', run.run_id)">{{ run.run_id }}</RouterLink></td>
             </tr>
           </tbody>

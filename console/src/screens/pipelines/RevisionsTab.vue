@@ -80,7 +80,7 @@ const whatOf = ({ what, before: was, after }: Change) =>
         <tbody>
           <tr v-for="one in listed" :key="one.rev">
             <td><KeyButton alike look="head" :label="`What rev ${one.rev} changed`" @press="emit('compare', String(before(one.rev) ?? one.rev), String(one.rev))">rev {{ one.rev }}</KeyButton></td>
-            <td><span :title="wholeMoment(one.saved_at)">{{ startedAt(one.saved_at) }}</span><div v-if="one.problem" class="says-failed small">can’t be run by this toft</div></td>
+            <td><span :title="wholeMoment(one.saved_at)">{{ startedAt(one.saved_at) }}</span><div v-if="one.problem" class="went-failed small">can’t be run by this toft</div></td>
             <td class="amount"><RouterLink :to="withQuery(pageIn(level, 'pipelines', name), { rev: one.rev })" :aria-label="`Draw rev ${one.rev}`">{{ one.steps === null ? 'draw' : number(one.steps) }}</RouterLink></td>
           </tr>
         </tbody>
@@ -108,10 +108,10 @@ const whatOf = ({ what, before: was, after }: Change) =>
       <ErrorBox v-else-if="failure" :issue="failure" />
       <template v-else-if="diff">
         <p class="muted" role="status">{{ diff.changes.length ? many(diff.changes.length, 'change') : 'Nothing changed between them.' }}</p>
-        <div v-for="(one, at) in diff.changes" :key="at" class="change">
-          <div class="change-what"><b v-if="one.step" class="mono">{{ visible(one.step) }}</b> {{ whatOf(one) }}</div>
-          <div v-if="one.before !== null" class="change-side is-removed"><span aria-hidden="true">−</span><span class="hidden">before</span><span>{{ visible(one.before) }}</span></div>
-          <div v-if="one.after !== null" class="change-side is-added"><span aria-hidden="true">+</span><span class="hidden">after</span><span>{{ visible(one.after) }}</span></div>
+        <div v-for="(one, at) in diff.changes" :key="at" class="rev-change">
+          <div class="rev-change-what"><b v-if="one.step" class="mono">{{ visible(one.step) }}</b> {{ whatOf(one) }}</div>
+          <div v-if="one.before !== null" class="rev-change-side is-removed"><span aria-hidden="true">−</span><span class="hidden">before</span><span>{{ visible(one.before) }}</span></div>
+          <div v-if="one.after !== null" class="rev-change-side is-added"><span aria-hidden="true">+</span><span class="hidden">after</span><span>{{ visible(one.after) }}</span></div>
         </div>
       </template>
       <p v-else class="muted" role="status">Comparing them…</p>

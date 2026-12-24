@@ -94,7 +94,7 @@ p.save()              # revision 1, listed here</pre>
           <input ref="textBox" v-model="text" type="search" aria-label="Filter pipelines" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Filter by name, table or query">
           <KeyHint keys="Alt+Q" />
         </label>
-        <div class="row tight" role="group" aria-label="Last run">
+        <div class="row tight run-chips" role="group" aria-label="Last run">
           <KeyButton v-for="[group, label] in shows" :key="group" alike look="chip" :current="filters.show === group" @press="pick({ show: group })">{{ label }}<span class="count">{{ number(count(group)) }}</span></KeyButton>
         </div>
         <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear</KeyButton>
@@ -119,11 +119,11 @@ p.save()              # revision 1, listed here</pre>
                   <span class="after small" :title="wholeMoment(line.last.started_at)">{{ when(line.last) }}</span>
                 </template>
                 <span v-else class="pill is-quiet">never run</span>
-                <div v-if="noteOf(line).text" class="small" :class="`says-${noteOf(line).look}`">{{ visible(noteOf(line).text) }}</div>
+                <div v-if="noteOf(line).text" class="small" :class="`went-${noteOf(line).look}`">{{ visible(noteOf(line).text) }}</div>
               </td>
               <td>
-                <span v-if="line.before.length" class="bars" role="img" :aria-label="barsSaid(line)">
-                  <span v-for="one in before(line)" :key="one.run_id" class="bar" :class="`ran-${one.status}`" :title="`${startedAt(one.started_at)}: ${visible(statusLabel(one.status))}`" />
+                <span v-if="line.before.length" class="ran-bars" role="img" :aria-label="barsSaid(line)">
+                  <span v-for="one in before(line)" :key="one.run_id" class="ran-bar" :class="`ran-${one.status}`" :title="`${startedAt(one.started_at)}: ${visible(statusLabel(one.status))}`" />
                 </span>
                 <span v-else class="muted small">none</span>
               </td>

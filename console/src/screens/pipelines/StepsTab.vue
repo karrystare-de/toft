@@ -61,7 +61,7 @@ const took = (id: string) => { const of = went(id)?.seconds; return of == null ?
 
 <template>
   <div class="stack">
-    <div v-if="chips.length" class="row tight" role="group" aria-label="Which run to show">
+    <div v-if="chips.length" class="row tight run-chips" role="group" aria-label="Which run to show">
       <KeyButton v-for="each in chips" :key="each.run_id" alike look="chip" :current="isShown(each)" @press="emit('show', each.run_id)">
         <StatusDot :status="each.dry_run && each.status === 'success' ? 'dry_run' : each.status" /><span :title="wholeMoment(each.started_at)">{{ startedAt(each.started_at) }}</span><span class="count">{{ visible(saidOf(each)) }}</span>
       </KeyButton>
@@ -69,7 +69,7 @@ const took = (id: string) => { const of = went(id)?.seconds; return of == null ?
     </div>
     <ToldCard :level="level" :told="told" :opens="!!run?.run_id" :runs="canRun" @open="emit('open')" @more="emit('dry')" />
     <div class="steps-side">
-      <section class="card steps-card" aria-label="Steps">
+      <section class="card" aria-label="Steps">
         <div class="row tight"><h2>Steps</h2><span class="muted small">rev {{ pipeline.rev }}, as saved</span></div>
         <p v-if="!pipeline.steps.length" class="muted">Its document can’t be read.</p>
         <StepDiagram v-else :steps="pipeline.steps" :shown="shown" :picked="step" @pick="emit('pick', $event === step ? null : $event)" />
@@ -86,10 +86,10 @@ const took = (id: string) => { const of = went(id)?.seconds; return of == null ?
               <thead><tr><th scope="col">Step</th><th scope="col" class="amount">Rows</th><th scope="col" class="amount">Took</th><th scope="col">Findings</th></tr></thead>
               <tbody>
                 <tr v-for="each in pipeline.steps" :key="each.id">
-                  <td><KeyButton alike look="head" class="mono" @press="emit('pick', each.id)">{{ visible(each.id) }}</KeyButton> <span class="muted small">{{ visible(each.op) }}</span><div class="small narrow" :class="`says-${shown.get(each.id)?.state}`">{{ found(each.id) }}</div></td>
+                  <td><KeyButton alike look="head" class="mono" @press="emit('pick', each.id)">{{ visible(each.id) }}</KeyButton> <span class="muted small">{{ visible(each.op) }}</span><div class="small found-under" :class="`went-${shown.get(each.id)?.state}`">{{ found(each.id) }}</div></td>
                   <td class="amount">{{ rows(each.id) }}</td>
                   <td class="amount">{{ took(each.id) }}</td>
-                  <td class="small" :class="`says-${shown.get(each.id)?.state}`">{{ found(each.id) }}</td>
+                  <td class="small" :class="`went-${shown.get(each.id)?.state}`">{{ found(each.id) }}</td>
                 </tr>
               </tbody>
             </table>

@@ -21,7 +21,7 @@ const show = (page: Pipeline, more: Answers = {}, query = '') => open(addressOf(
 /** What an element says, but for the key that each button shows with the focus; TIME for the moment of every run. */
 const textOf = (element: Element | undefined | null) => {
   const copy = element?.cloneNode(true) as Element | undefined
-  for (const key of copy?.querySelectorAll('.focused, .keys, .narrow') ?? []) key.remove()
+  for (const key of copy?.querySelectorAll('.focused, .keys, .found-under') ?? []) key.remove()
   for (const cell of copy?.querySelectorAll('td, th, dt, dd, div, p, li, .pill, code, h2, h3, button, .strong') ?? []) cell.append(' ')
   return (copy?.textContent ?? '').replace(/\d\d:00:00/g, 'TIME').replace(/\s+/g, ' ').trim()
 }
@@ -33,7 +33,7 @@ const editorOf = async (page: ShownPage) => {
 const cellsOf = (page: ShownPage, grid: string) => page.all(`[role=grid][aria-label="${grid}"] .grid-row`).map((row) => [...row.querySelectorAll('[role=gridcell]')].map((cell) => cell.textContent?.trim()))
 const tipOf = (button: HTMLElement) => button.querySelector('.tip')?.textContent?.trim()
 const rowsOf = (page: ShownPage, table: string) => page.all(`table[aria-label="${table}"] tbody tr`).map(textOf)
-const stepsOf = (page: ShownPage) => page.all('.step').map((step) => `${step.className.match(/is-(\w+)/)?.[1]}: ${step.getAttribute('aria-label')}`)
+const stepsOf = (page: ShownPage) => page.all('.diagram-step').map((step) => `${step.className.match(/is-(\w+)/)?.[1]}: ${step.getAttribute('aria-label')}`)
 const toldOf = (page: ShownPage) => textOf(page.all('.run-told')[0])
 const cardOf = (page: ShownPage) => textOf(page.all('.step-card')[0])
 const lastOf = (page: ShownPage, path: string) => page.of(path).at(-1)?.query
@@ -64,7 +64,7 @@ describe('the list', () => {
     expect(rows.join(' ')).not.toMatch(/\bnull\b|undefined|NaN/)
     expect(page.link('sales.by_region').getAttribute('href')).toBe('/l/acme/lakes/sales.by_region')
     expect(page.link('personal:year').getAttribute('href')).toBe('/l/acme/pipelines/personal%3Ayear')
-    expect(page.all('.bar')).toHaveLength(1)
+    expect(page.all('.ran-bar')).toHaveLength(1)
     expect(page.asked.every(({ method }) => method === 'GET')).toBe(true) // looking starts nothing
   })
   it('says first which of the level’s own failed, where, and what it had written, and opens it by a key', async () => {
@@ -83,10 +83,10 @@ describe('the list', () => {
   it('shows the runs before the last with the newest at the right, and what stopped when something did', async () => {
     const before = ['success', 'failed', 'success'].map((status, at) => ({ run_id: `R${at}`, status, started_at: '2025-03-04T05:06:07+00:00' }))
     const page = await open('/l/acme/pipelines', listOf(lineOf('by_region', { before })))
-    expect(page.all('.bar').map((bar) => bar.className)).toEqual(['bar ran-success', 'bar ran-failed', 'bar ran-success'])
+    expect(page.all('.ran-bar').map((bar) => bar.className)).toEqual(['ran-bar ran-success', 'ran-bar ran-failed', 'ran-bar ran-success'])
     page.answers[`${AT}/pipelines`] = { pipelines: [lineOf('by_region', { before: before.slice(1) })], more: 0 }
     await later(16_000)
-    expect(page.all('.bar').map((bar) => bar.className)).toEqual(['bar ran-success', 'bar ran-failed'])
+    expect(page.all('.ran-bar').map((bar) => bar.className)).toEqual(['ran-bar ran-success', 'ran-bar ran-failed'])
     expect(page.all('button.chip').map(textOf).join()).not.toContain('Stopped')
     close()
     const { last } = lineOf('nightly')
@@ -170,7 +170,7 @@ describe('the page of a pipeline', () => {
     expect(cardOf(page)).toContain('sane check failed')
     expect(cardOf(page)).toMatch(/CHECK_FAILED ?step `sane` \(check\): 1 rule failed: rule 1 \(not_null\): 1 violation/)
     expect(rowsOf(page, 'Findings')).toEqual(['1 not_null error 1', '2 not_null warn 1'])
-    expect(page.all('.step[aria-current=true]').map((step) => step.title)).toEqual(['sane'])
+    expect(page.all('.diagram-step[aria-current=true]').map((step) => step.title)).toEqual(['sane'])
     // every step instead, which stays so on a reload
     await page.press('Alt+S')
     expect(rowsOf(page, 'Every step')).toHaveLength(4)
@@ -185,11 +185,11 @@ describe('the page of a pipeline', () => {
     expect(editor.state.readOnly).toBe(true)
     await page.click(page.the('.step-card dd button', 'sane'))
     expect(location.search).toBe('?step=sane')
-    await page.click(page.the('.step', 'store'))
+    await page.click(page.the('.diagram-step', 'store'))
     expect(page.the('.step-card dd a', 'sales.by_region version 0').getAttribute('href')).toBe('/l/acme/lakes/sales.by_region')
     expect(cardOf(page)).toContain('mode overwrite')
     expect(cardOf(page)).not.toContain('table') // the link beside it names the table
-    await page.click(page.the('.step', 'store')) // again: every step
+    await page.click(page.the('.diagram-step', 'store')) // again: every step
     expect(rowsOf(page, 'Every step')).toHaveLength(5)
   })
   it('shows a step’s SQL only as its own: not that of the step before it, nor why that failed', async () => {
@@ -199,7 +199,7 @@ describe('the page of a pipeline', () => {
     const page = await show(two, { [SQL]: ({ query }: Asked) => (query.step === 'big' ? new Promise((ok) => { tell = ok }) : said.sql) }, '?step=regions')
     const nameOf = (editor: EditorView) => editor.contentDOM.getAttribute('aria-label')
     expect(nameOf(await editorOf(page))).toBe('The SQL of step regions')
-    await page.click(page.the('.step', 'big'))
+    await page.click(page.the('.diagram-step', 'big'))
     expect(page.the('h2.mono', '').textContent).toBe('big')
     expect(page.all('.sql')).toEqual([])
     expect(cardOf(page)).toContain('Asking for its SQL…')
@@ -213,19 +213,19 @@ describe('the page of a pipeline', () => {
     expect(page.of('/sql')).toHaveLength(2)
     // one that can't be had is said of its own step alone
     page.answers[SQL] = ({ query }: Asked) => (query.step === 'big' ? refused(500, 'LOST', 'no SQL of big', '') : new Promise(() => undefined))
-    await page.click(page.the('.step', 'orders'))
-    await page.click(page.the('.step', 'big'))
+    await page.click(page.the('.diagram-step', 'orders'))
+    await page.click(page.the('.diagram-step', 'big'))
     expect(cardOf(page)).toContain('no SQL of big')
-    await page.click(page.the('.step', 'regions'))
+    await page.click(page.the('.diagram-step', 'regions'))
     expect(cardOf(page)).not.toContain('no SQL of big')
     expect(cardOf(page)).toContain('Asking for its SQL…')
   })
   it('is all in the diagram by the arrows, which is one stop of the Tab key', async () => {
     const page = await show(NIGHTLY, {}, '?step=-')
     const on = () => (document.activeElement as HTMLElement).title
-    const stops = () => page.all('.step').filter((step) => step.tabIndex === 0).map((step) => step.title)
+    const stops = () => page.all('.diagram-step').filter((step) => step.tabIndex === 0).map((step) => step.title)
     expect(stops()).toEqual(['orders'])
-    page.all('.step')[0]?.focus()
+    page.all('.diagram-step')[0]?.focus()
     await page.press('ArrowDown')
     expect(on()).toBe('copy')
     await page.press('ArrowRight')
@@ -259,7 +259,7 @@ describe('the page of a pipeline', () => {
     let answer: (page: Pipeline) => void = () => undefined
     const page = await show(REGIONS, { [pathOf('by_region')]: ({ query }: Asked) => (query.rev === '1' ? new Promise((ok) => { answer = ok }) : REGIONS) })
     await page.click(page.all('.chip')[2] as HTMLElement)
-    expect(page.all('.step')).toEqual([])
+    expect(page.all('.diagram-step')).toEqual([])
     expect(page.text).toContain('Asking for rev 1…')
     answer(said.earlier)
     await settled()
@@ -323,21 +323,21 @@ describe('the page of a pipeline', () => {
     const page = await show({ ...REGIONS, steps }, { [pathOf('by_region', 'runs')]: { runs: [dry, ran], more: false } }, '?step=orders')
     expect(page.link('orders_of').getAttribute('href')).toBe('/l/acme/queries/orders_of')
     expect(cardOf(page)).toContain('Rows 1,000 (from the first 1,000 of a source)')
-    await page.click(page.the('.step', 'big'))
+    await page.click(page.the('.diagram-step', 'big'))
     expect(cardOf(page)).toContain('This toft has no op teleport, so it can’t tell them.')
-    await page.click(page.the('.step', 'sane'))
+    await page.click(page.the('.diagram-step', 'sane'))
     expect(rowsOf(page, 'Findings')).toEqual(['1 range warn could not run', '2 unique warn 0'])
   })
   it('lights up the lines of the step that is picked, and scrolls the diagram to it, not the page', async () => {
     const page = await show(REGIONS)
-    expect(page.all('.lit')).toHaveLength(0)
+    expect(page.all('.is-lit')).toHaveLength(0)
     const box = page.the('.steps-box', '')
-    Object.defineProperty(page.the('.step', 'store'), 'offsetTop', { value: 900 })
+    Object.defineProperty(page.the('.diagram-step', 'store'), 'offsetTop', { value: 900 })
     await page.click(page.the('button.head', 'store'))
-    expect(page.all('.lit')).toHaveLength(1)
+    expect(page.all('.is-lit')).toHaveLength(1)
     expect(box.scrollTop).toBe(912)
-    await page.click(page.the('.step', 'sane'))
-    expect(page.all('.lit')).toHaveLength(2)
+    await page.click(page.the('.diagram-step', 'sane'))
+    expect(page.all('.is-lit')).toHaveLength(2)
   })
   it('that never ran draws what its document says, and how to begin', async () => {
     const page = await show(NEW)
@@ -528,7 +528,7 @@ describe('the runs and the revisions', () => {
   it('says what changed between two revisions, step by step, and draws either', async () => {
     const page = await show(REGIONS, {}, '?tab=revisions')
     expect(lastOf(page, '/diff')).toEqual({ a: '1', b: '2' })
-    const boxes = page.all('.change').map(textOf)
+    const boxes = page.all('.rev-change').map(textOf)
     expect(boxes).toHaveLength(6)
     expect(boxes[2]).toBe('store args.table −beforesales.big +aftersales.by_region')
     expect(boxes[4]).toContain('sane a new step')
@@ -550,7 +550,7 @@ describe('the runs and the revisions', () => {
       tell.get(`${a}-${b}`)?.({ a, b, changes: [{ step: `of-${a}-${b}`, what: 'op', before: 'x', after: 'y' }] })
       await settled()
     }
-    const boxes = () => page.all('.change').map((box) => textOf(box).split(' ')[0])
+    const boxes = () => page.all('.rev-change').map((box) => textOf(box).split(' ')[0])
     await answer(2, 3)
     expect(boxes()).toEqual(['of-2-3'])
     await page.click(page.button('What rev 2 changed'))
@@ -761,7 +761,7 @@ describe('running it', () => {
     expect(cellsOf(page, 'Rows that break rule 1')).toEqual([['2', 'null', 's']])
     expect(page.text).toContain('run history keeps none')
     expect(toldOf(page)).not.toContain('Run history keeps no rows')
-    await page.click(page.the('.step', 'copy'))
+    await page.click(page.the('.diagram-step', 'copy'))
     expect(cardOf(page)).toContain('nothing: a dry run writes nothing')
     expect(cardOf(page)).not.toContain('Rows that break rule') // those are another step's
     expect(cardOf(page)).toContain('The first 3 rows after it')
