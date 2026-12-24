@@ -1,5 +1,5 @@
 """Screens 16, 17 and 18: the Design library, a new design, and what a design has beside its text:
-its baseline and its review checklist.
+its baseline, its review checklist and the project that is started from it.
 
 A design is a document: it is made, read, written and undone as any (`screens/documents.py`), and
 its page is the document's, with these asked for besides. The checklist is asked for apart from the
@@ -88,6 +88,11 @@ def _changing(operation: str, path: str, takes: tuple[str, ...]) -> Route:
     return Route("POST", f"designs/{{id}}/{path}", answer, takes=takes)
 
 
+def start(asked: Action) -> Report:
+    """Start a project from the design; its lines are numbers, and no text to read as one."""
+    return asked.do("docs.start_project", from_cli=False, doc=asked.path["id"], **asked.given)
+
+
 ROUTES = (
     Route(
         "GET",
@@ -111,4 +116,10 @@ ROUTES = (
     _changing("design_tick", "tick", ("line", "off")),
     _changing("design_add_line", "lines/add", ("text", "topic")),
     _changing("design_remove_line", "lines/remove", ("line",)),
+    Route(
+        "POST",
+        "designs/{id}/start",
+        start,
+        takes=("name", "kind", "leave_out", "base", "keep_stage"),
+    ),
 )

@@ -46,11 +46,12 @@ export function useActs({ level, document, keeper, now }: Page) {
     const said = Object.entries(fields).map(([field, value]) => `${field} ${value}`).join(', ')
     return change(id(), ['fields', { fields }], () => ({ text: `“${title()}”: ${said} (docs.set_fields).`, back: ['fields', { fields: was }] }))
   }
-  /** Move a design to a stage, after a move that is being made: who presses two means the second. */
-  function moveTo(stage: string): Promise<boolean> {
+  /** Move a design to a stage, after a move that is being made: who presses two means the second.
+   * `known`: what is still open of it was shown before. */
+  function moveTo(stage: string, known: readonly string[] = []): Promise<boolean> {
     let was = ''
     const first = async () => { was = document.value?.fields.stage ?? '' }
-    return inTurn(id(), ['fields', { fields: { stage } }], () => ({ text: `“${title()}”: stage ${inWords(stage)} (docs.set_fields).`, back: ['fields', { fields: { stage: was } }] }), { first })
+    return inTurn(id(), ['fields', { fields: { stage } }], () => ({ text: `“${title()}”: stage ${inWords(stage)} (docs.set_fields).`, back: ['fields', { fields: { stage: was } }] }), { first, known })
   }
   const toggleArchive = () => (document.value?.status === 'archived'
     ? change(id(), ['unarchive'], () => ({ text: `“${title()}” is in lists again (docs.unarchive).`, back: ['archive'] }))

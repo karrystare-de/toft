@@ -133,7 +133,7 @@ const facts = computed(() => {
         <section class="card" aria-label="Details">
           <h2>Details</h2>
           <InitiativeField v-if="artifact.type !== 'initiative'" :id="artifact.id" :level="level" :page="page" :fixed="fixed" :making="making" :change="change" />
-          <StageField :artifact="artifact" :stages="words.stages" :fixed="fixed" :change="change" :making="making" />
+          <StageField :artifact="artifact" :stages="words.stages" :unfinished="page?.unfinished ?? []" :fixed="fixed" :change="change" :making="making" />
           <dl>
             <template v-if="artifact.superseded_by">
               <dt>Superseded by</dt>

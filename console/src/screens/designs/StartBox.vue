@@ -1,0 +1,103 @@
+<script setup lang="ts">
+// Starts a project from a design, over its page: what it is called and is, and which of the open
+// questions become its first tasks. One whose start stopped halfway is only gone on with.
+import { computed, onMounted, ref, shallowRef } from 'vue'
+import { RouterLink } from 'vue-router'
+import { Failure, get, inLevel } from '../../api'
+import { type Change, useRefused } from '../../changes'
+import CheckRow from '../../components/CheckRow.vue'
+import ChoiceRow from '../../components/ChoiceRow.vue'
+import ErrorBox from '../../components/ErrorBox.vue'
+import FormBox from '../../components/FormBox.vue'
+import KeyButton from '../../components/KeyButton.vue'
+import { labelOf, pageIn } from '../../levels'
+import { usePoll } from '../../poll'
+import { inWords, visible } from '../../text'
+import type { DesignActs } from './design'
+import { BUILDING, type Design, isAhead, many, PROJECT_KINDS, STAGES, type ProjectMade } from './shapes'
+import { forget, pickedFor } from './starting'
+
+const props = defineProps<{ level: string; design: Design; acts: DesignActs; change: Change; making: string | null }>()
+const emit = defineEmits<{ close: [] }>()
+const picked = pickedFor(props.level, props.design.id)
+const name = computed({ get: () => picked.name ?? props.design.project_name ?? '', set: (typed) => { picked.name = typed } })
+const kind = computed({ get: () => picked.kind ?? props.design.project_kind ?? '', set: (one) => { picked.kind = one } })
+const questions = computed(() => props.design.questions.map(({ text }) => text))
+const asTasks = computed({
+  get: () => questions.value.filter((text) => !picked.out.includes(text)),
+  set: (texts) => { picked.out = questions.value.filter((text) => !texts.includes(text)) },
+})
+const moves = computed({ get: () => !picked.keep_stage, set: (on) => { picked.keep_stage = !on } })
+const halfway = computed(() => props.design.unfinished_start)
+
+/** Those the design is in: what is made goes in them too. */
+const initiatives = shallowRef<string[]>([])
+usePoll<{ initiatives: { id: string; name: string }[] }>({
+  ask: (signal) => get(inLevel(props.level, 'initiatives', 'of', props.design.id), {}, signal),
+  got: (answer) => { initiatives.value = answer.initiatives.filter(({ id }) => !id.startsWith('personal:')).map((one) => `“${visible(one.name)}”`) },
+  every: () => null,
+})
+
+const { refused, refuse } = useRefused()
+/** Why the design as it stands here may not be what it says. */
+const notRead = ref<string | null>('Reading what the design says now')
+async function read(): Promise<void> {
+  notRead.value = 'Reading what the design says now'
+  notRead.value = await props.acts.fresh().then(() => null, () => 'What you typed last is not kept yet: see above its text why')
+}
+onMounted(read)
+
+const isMaking = ref(false)
+const cannot = computed(() => {
+  if (isMaking.value) return 'It is being made'
+  if (notRead.value ?? props.making) return notRead.value ?? props.making
+  if (halfway.value) return null
+  return !name.value.trim() ? 'Give the project a name first' : kind.value ? null : 'Say what kind of project it is first'
+})
+async function make(): Promise<void> {
+  if (cannot.value) return
+  isMaking.value = true
+  refused.value = null
+  const { id, title, edit } = props.design
+  const asked = halfway.value ? { name: halfway.value } : {
+    name: name.value.trim(), kind: kind.value, base: edit, keep_stage: picked.keep_stage,
+    leave_out: props.design.questions.filter(({ text }) => picked.out.includes(text)).map(({ line }) => line),
+  }
+  const done = await props.change<ProjectMade>(['designs', id, 'start'], asked, saidOf, (failure) => {
+    void read() // it may say something else by now, or be halfway
+    refuse(failure.code === 'TEXT_CHANGED' ? new Failure({ ...failure, message: failure.message, hint: SEE }) : failure, `No project was started from “${title}”`)
+  })
+  isMaking.value = false
+  if (!done) return
+  forget(props.level, id)
+  emit('close')
+}
+const SEE = 'The questions here are those it has now. Look at them, and make it again.'
+const saidOf = ({ project, tasks, stage, stage_was }: ProjectMade) => [
+  `Made the project ${project}`, tasks.length ? ` with ${many(tasks.length, 'task')}` : '',
+  stage && stage !== stage_was ? `; the design is ${inWords(stage)} now` : '', ' (docs.start_project).',
+].join('')
+</script>
+
+<template>
+  <FormBox title="Start a project from this design" @cancel="emit('close')">
+    <p v-if="halfway">Starting the project <b>{{ halfway }}</b> from this design stopped halfway. Go on with it, as it was asked for then; what is not as you want it, you can change once it is made.</p>
+    <template v-else>
+      <p class="muted">The project is made in {{ visible(labelOf(level)) }} and linked to “{{ visible(design.title) }}” by implements. It gets a copy of the design and of its tasks, for coding agents to read.</p>
+      <label class="stack">Project name<input v-model="name" class="line mono" type="text" maxlength="200" autocomplete="one-time-code" form="nowhere" spellcheck="false"></label>
+      <ChoiceRow v-model="kind" name="Kind" keys="Alt+K" chips named :choices="PROJECT_KINDS.map((one) => ({ value: one, label: one }))" />
+      <CheckRow v-if="questions.length" v-model="asTasks" name="A task for each open question" keys="Alt+Q" :choices="questions.map((text) => ({ value: text, label: text }))" />
+      <p v-else-if="!notRead" class="muted">It has no open question: the project starts with no task.</p>
+      <label v-if="isAhead(STAGES, design.stage, BUILDING)" class="choice ticked"><input v-model="moves" type="checkbox"><span class="choice-label">Move this design from {{ inWords(design.stage || STAGES[0]) }} to building</span></label>
+      <p v-if="initiatives.length" class="muted small">The project and its tasks go in {{ initiatives.join(' and ') }} too, as this design is.</p>
+    </template>
+    <ErrorBox v-if="refused" :issue="refused">
+      <RouterLink v-if="refused.code === 'START_UNFINISHED'" :to="pageIn(level, 'storage', 'doctor')">Open Doctor</RouterLink>
+    </ErrorBox>
+    <div class="row ends">
+      <span class="grow muted" role="status">{{ isMaking ? 'Making it. You can close this: a notice says when it is there.' : '' }}</span>
+      <KeyButton keys="Escape" @press="emit('close')">{{ isMaking ? 'Close' : 'Cancel' }}</KeyButton>
+      <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="make">{{ halfway ? 'Go on with it' : 'Create project' }}</KeyButton>
+    </div>
+  </FormBox>
+</template>

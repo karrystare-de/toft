@@ -450,6 +450,30 @@ def designs_of(browser: Browser) -> dict[str, Any]:
     }
 
 
+def starts_of(browser: Browser) -> dict[str, Any]:
+    """What is said as a project is started from a design with two open questions."""
+    at, text = "/api/levels/acme/", "- [ ] Which <b>schema</b>?\n- [x] Who owns it\n- [ ] UTC?\n"
+    given = {"title": "Refunds feed", "text": f"## Open questions\n\n{text}", "template": "api"}
+    design = browser.post(f"{at}documents/new", given).json()["id"]
+    before = browser.get(f"{at}designs/{design}").json()
+
+    def start(**given: Any) -> Any:
+        return browser.post(f"{at}designs/{design}/start", {"base": before["edit"], **given}).json()
+
+    fields = browser.get(f"{at}commands/docs.start_project").json()["fields"]
+    return {
+        "kinds": next(one["choices"] for one in fields if one["name"] == "kind"),
+        "design": before,
+        "document": browser.get(f"{at}documents/{design}").json(),
+        "page": browser.get(f"{at}artifacts/{design}").json(),
+        "name_taken": start(name="orders-lake"),
+        "name_invalid": start(name="Refunds feed"),
+        "text_changed": start(base=99),
+        "started": start(leave_out=[before["questions"][0]["line"]]),
+        "started_page": browser.get(f"{at}artifacts/{design}").json(),
+    }
+
+
 def library_of(browser: Browser, folder: Path) -> dict[str, Any]:
     """What is said of library files: one of each kind, one of personal's, one in the trash, and
     one that lost its file; what documents show of them, and what adding more would do."""
@@ -1061,7 +1085,8 @@ def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
                 "promote": promotes(browser),
                 "designs": designs_of(browser),
                 "library": library_of(browser, tmp_path / "files"),
-                "pipelines": pipelines_of(),  # the last, so the other ids stay as they were
+                "pipelines": pipelines_of(),
+                "starts": starts_of(browser),  # the last, so the other ids stay as they were
             }
         )
 
