@@ -246,6 +246,10 @@ as open until they expire, or until **Finish now**.
   reason, and is sent again: so it is when its tenant is archived meanwhile, until the tenant is
   back. The browser asks before it closes a page whose text is not kept yet.
 
+  An error in the page can keep a letter out of the text, though you see it. The line then says "The
+  editor did not take what you typed last: copy it, and reload the page", and never "Saved". The
+  same is said under the SQL of a query.
+
   **What can't be kept:**
   - what you typed in the last 2 seconds (up to 15 in a text of several MB, or while two texts wait
     for your choice), when the browser or the machine is killed, or when you close the page just
