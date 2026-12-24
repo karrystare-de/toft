@@ -460,7 +460,8 @@ True
   digits, half of a character pair, and, in JSON text, a key written twice or a number with
   more digits than a double keeps.
 - **Steps come back in a working order** (`order()`): each after its inputs, and otherwise as
-  the document lists them.
+  the document lists them. What shows a pipeline lists them so too, whatever order its
+  document has them in: `show`, a notebook, and the console's page of it.
 - **`validate()`** says whether a document may be saved or run, before a row is read. It
   refuses with `INVALID_PIPELINE`, naming the step: a cycle, an input that is no step, an id
   that is taken twice or breaks the rule, an op toft does not have, another number of inputs

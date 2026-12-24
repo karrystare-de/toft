@@ -439,9 +439,9 @@ class SavedPipelines:
     def show(
         self, name: str, rev: int | None = None, limit: int = SHOWN_REVISIONS
     ) -> ShownPipeline:
-        """Revision `rev` of the pipeline (its latest), and its newest revisions, up to `limit`,
-        each with its steps' ops and inputs. One that can't be read or loaded is shown with
-        why."""
+        """Revision `rev` of the pipeline (its latest) with its steps as they run, and its newest
+        revisions, up to `limit`, each with its steps' ops and inputs. One that can't be read or
+        loaded is shown with why."""
         check_limit(limit)
         pipeline = self._found(self._name(name))
         with self._catalog(pipeline) as catalog:
@@ -464,7 +464,7 @@ class SavedPipelines:
                 description=None if document is None else document.description,
                 runtime=None if document is None else document.runtime,
                 graph="" if document is None else "\n".join(document.graph()),
-                steps=() if document is None else tuple(map(_shown_step, document.steps)),
+                steps=() if document is None else tuple(map(_shown_step, document.shown_order())),
                 variables=() if document is None else _variables(document),
                 revisions=tuple(_revision_line(catalog, row, pipeline) for row in rows),
                 problem=None if loaded else Issue.from_error(_no_latest(catalog, pipeline)),
