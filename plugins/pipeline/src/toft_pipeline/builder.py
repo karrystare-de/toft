@@ -23,7 +23,7 @@ import html
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
-from itertools import islice
+from itertools import islice, takewhile
 from typing import Any, Protocol, Self
 
 from toft.core.errors import did_you_mean, with_names
@@ -237,6 +237,7 @@ class Pipeline:
     def _take(self, op: Op, on: WorksOn, /, *given: Any, **named: Any) -> Handle | Pipeline:
         """Add a step of `op`, as a call of its method asks for it."""
         with hinted():
+            given = self._with_tables(op, given)
             asked = read_call(op, *rows_first(op, given, named, on), is_input, on)
             args = {k: v for k, v in asked.args.items() if v is not None or k != op.lake}
             inputs = tuple(
@@ -262,8 +263,21 @@ class Pipeline:
             )
         return last
 
+    def _with_tables(self, op: Op, given: Sequence[Any]) -> Sequence[Any]:
+        """What is `given` by place, with a handle for each name of a temporary table among the
+        first ones, when `op` takes several inputs: `rows.join("big", on=["id"])`. The text that
+        stands first in a call of any other op is its arg."""
+        if op.max_inputs in (0, 1):
+            return given
+        found = [Handle(self, one) if self._is_table(one) else one for one in given]
+        first = [*takewhile(is_input, found)]
+        return (*first, *given[len(first) :])
+
+    def _is_table(self, given: Any) -> bool:
+        return isinstance(given, str) and given in self._document.names.tables
+
     def _id_of(self, place: int, given: Any, usage: str) -> str:
-        if isinstance(given, str) and given in self._document.names.tables:
+        if self._is_table(given):
             return given
         if not isinstance(given, Handle):
             raise bad_args(
@@ -364,7 +378,9 @@ class Pipeline:
         """Refuse a name the document has no variable and no bind of: the run would ignore it, and
         write."""
         known = self._given_by_name
-        for name in sorted(given.keys() - set(known), key=lambda n: n not in _NO_VARIABLES):
+        tables = self._document.names.tables  # the run says why one takes no value
+        others = given.keys() - {*known, *tables}
+        for name in sorted(others, key=lambda n: n not in _NO_VARIABLES):
             hint = "The pipeline has no variables: `vars` declares them."
             if known:
                 own = sorted(self._document.names.kinds)
@@ -404,9 +420,16 @@ class Pipeline:
         return self._page(self._title())
 
     def _page(self, title: str) -> str:
+        document = self._document
+        kept = {step.id: step.made.name for step in document.steps if step.made is not None}
         steps = [
-            {"id": step.id, "op": step.op, "takes": ", ".join(step.inputs) or None}
-            for step in self._document.steps
+            {
+                "id": step.id,
+                "op": step.op,
+                **({"keeps": kept.get(step.id)} if kept else {}),
+                "takes": ", ".join(step.inputs) or None,
+            }
+            for step in document.steps
         ]
         table = f"\n{self._operations.as_rows(steps)._repr_html_()}" if steps else ""
         return f"<p>{html.escape(title)}</p>{table}"
@@ -478,11 +501,12 @@ def _step_method(op: Op, call: Callable[..., Any], on: WorksOn) -> Callable[...,
     if op.makes is None:
         note = f"Adds a step and returns its handle. {_whose_rows(op, on)}"
         return method(op, call, on=on, returns=Handle, note=note, named=True)
-    goes_on = "this step's handle" if on.own else "the handle of the step whose rows go on"
+    goes_on = "this step's handle" if on.own else "the handle of the rows it takes, or the pipeline"
     note = f"Adds a step beside the chain and returns {goes_on}."
     if op.max_inputs != 0:
         note += f" {_whose_rows(op, on)}"
-    return method(op, call, on=on, returns=Handle, note=note, named=True)
+    returns = Handle if on.own else Handle | Pipeline
+    return method(op, call, on=on, returns=returns, note=note, named=True)
 
 
 def _whose_rows(op: Op, on: WorksOn) -> str:

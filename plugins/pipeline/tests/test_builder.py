@@ -216,7 +216,8 @@ def test_every_op_has_a_method_with_a_real_signature(pl):
         for owner in (p, handle):
             method = getattr(owner, name)
             assert method.__name__ == name and method.__doc__, name
-            assert inspect.signature(method).return_annotation is Handle
+            gives = Handle | Pipeline if owner is p and OPS[name].makes else Handle
+            assert inspect.signature(method).return_annotation == gives, name
     for owner in (p, handle):
         assert len(dir(owner)) == len(set(dir(owner)))  # each once, for Tab
 
@@ -231,6 +232,174 @@ def test_an_option_block_is_held_as_the_fields_that_say_something(pl):
     p = pl.Pipeline("x")
     p.fake_file("a", csv=CsvOptions(delimiter=";"))
     assert p.document.to_dict()["steps"][0]["args"] == {"table": "a", "csv": {"delimiter": ";"}}
+
+
+# -- slices and constants, beside the chain ------------------------------------------------------
+
+
+def test_a_chain_goes_on_past_a_slice_and_a_constant(lakes, pl):
+    p = pl.Pipeline("x")
+    end = (
+        p.var("least", 1)
+        .lake("sales.orders")
+        .slice("ids", columns=["id"], where="id > :least", length=2)
+        .var("few", [3, 9])
+        .filter("id in :ids or id in :few")
+        .write("sales.some")
+    )
+    assert isinstance(end, Handle) and end.id == "s6"
+    assert p.document.graph() == [
+        "s1: var least",
+        "s2: lake",
+        "s3: slice ids <- s2",
+        "s4: var few",
+        "s5: filter <- s2",
+        "s6: write <- s5",
+    ]
+    p.save()
+    p.run()
+    assert ids(lakes, "sales.some") == [2, 3]
+    listed = pl.Pipeline(
+        "x",
+        [
+            pl.var("least", 1),
+            pl.lake("sales.orders"),
+            pl.slice("ids", columns=["id"], where="id > :least", length=2),
+            pl.var("few", [3, 9]),
+            pl.filter("id in :ids or id in :few"),
+            pl.write("sales.some"),
+        ],
+    )
+    assert listed.document == p.document
+
+
+def test_a_slice_cuts_what_from_says(pl):
+    p = pl.Pipeline("x")
+    rows, other = p.lake("sales.orders"), p.lake("hr.staff")
+    kept = [
+        rows.slice("a", columns=["id"]),
+        rows.slice("b", from_=other, columns=["id"]),
+        rows.slice("c", other, columns=["id"]),
+        rows.slice("d", "hr.staff", columns=["id"]),
+        p.slice("e", columns=["id"]),
+        p.slice(rows, "f", columns=["id"]),
+        p.slice("g", from_=rows, columns=["id"]),
+        p.slice("h", from_="hr.staff@2", columns=["id"]),
+    ]
+    assert [one.id if isinstance(one, Handle) else one for one in kept] == [
+        *["s1"] * 4,
+        "s2",
+        "s1",
+        "s1",
+        p,
+    ]
+    steps = p.document.to_dict()["steps"][2:]
+    assert [(step["inputs"], step["args"].get("from_")) for step in steps] == [
+        (["s1"], None),
+        (["s2"], None),
+        (["s2"], None),
+        ([], "hr.staff"),
+        (["s2"], None),
+        (["s1"], None),
+        (["s1"], None),
+        ([], "hr.staff@2"),
+    ]
+
+
+def test_a_table_is_taken_by_its_name(lakes, pl):
+    p = pl.Pipeline("x")
+    rows = p.lake("sales.orders").slice("big", columns=["id", "day"], where="id > 3")
+    both = rows.join("big", on=["id"], how="semi").select(["id", "day"]).union("big")
+    both.write("sales.x")
+    p.slice("big", name="last", columns=["id"], offset=1)
+    p.save()
+    p.run()
+    assert ids(lakes, "sales.x") == [4, 5, 4, 5]
+    assert p.document.steps[-1].inputs == ("big",)
+
+
+def test_a_run_gives_a_slice_and_a_constant_a_value(lakes, pl):
+    p = pl.Pipeline("x")
+    p.var("least", 1).lake("sales.orders").slice("ids", columns=["id"]).slice("big").filter(
+        "id in :ids and id > :least"
+    ).write("sales.x", mode="overwrite")
+    p.save()
+    p.run()
+    assert ids(lakes, "sales.x") == [2, 3, 4, 5]
+    p.run(ids=[0, 3, 4], least=3)
+    assert ids(lakes, "sales.x") == [4]
+    shown = {line["name"]: line["value"] for line in p.dry_run(vars={"ids": [5]})["values"]}
+    assert shown == {"ids": [5], "least": 1}
+    refusal(lambda: p.run(ids=3), "INVALID_VARIABLE")
+    refusal(lambda: p.run(big=[3]), "INVALID_VARIABLE")
+    said = refusal(lambda: p.run(idz=[3]), "INVALID_PARAMS").hint
+    assert "Did you mean `ids`?" in said and "The pipeline's variables are ids, least." in said
+
+
+@pytest.mark.parametrize(
+    ("build", "code", "said", "fix"),
+    [
+        (lambda p: p.slice("ids"), "INVALID_PIPELINE", "no step yet whose rows", "a source"),
+        (
+            lambda p: p.lake("a.b").filter("id in :ids"),
+            "INVALID_PIPELINE",
+            "`ids` is no variable here",
+            "`slice` step",
+        ),
+        (
+            lambda p: p.slice("ids", from_="orders"),
+            "INVALID_PIPELINE",
+            "`from_` is no lake table",
+            "p.slice(rows, ...)",
+        ),
+        (
+            lambda p: p.slice(p.lake("a.b"), "ids", from_="a.c"),
+            "INVALID_PIPELINE",
+            "rows to take and a lake table",
+            "`from_`",
+        ),
+        (
+            lambda p: p.lake("a.b").slice("ids").var("IDS", 1),
+            "INVALID_PIPELINE",
+            "it makes `IDS`, and step `s2` makes `ids`",
+            "another name",
+        ),
+        (
+            lambda p: p.lake("a.b").slice("s1"),
+            "INVALID_PIPELINE",
+            "its table `s1` is called as step `s1` is",
+            "another name",
+        ),
+        (
+            lambda p: p.lake("a.b").slice("big").join("bigg", on=["id"]),
+            "INVALID_PARAMS",
+            "input 2 is text",
+            "temporary table of a slice is taken by its name",
+        ),
+    ],
+)
+def test_a_wrong_slice_is_refused_as_it_is_added(pl, build, code, said, fix):
+    p = pl.Pipeline("x")
+    before = len(p.document.steps)
+    error = refusal(lambda: build(p), code)
+    assert said in error.message and fix in error.hint
+    assert before == 0
+
+
+def test_a_slice_that_takes_an_older_step_s_name_is_not_added(pl):
+    p = pl.Pipeline("x")
+    rows = p.lake("sales.orders").sql("select * from s1 as big", id="old")
+    steps = p.document.steps
+    refusal(lambda: rows.slice("big", columns=None), "INVALID_PIPELINE")
+    assert p.document.steps == steps
+
+
+def test_the_name_a_slice_keeps_is_shown(pl):
+    p = pl.Pipeline("x")
+    p.lake("sales.orders").slice("ids", columns=["id"], where=f"note == '{SECRET}'")
+    assert "s2: slice ids <- s1" in repr(p)
+    page = p._repr_html_()
+    assert "<th>keeps</th>" in page and "<td>ids</td>" in page and SECRET not in page
 
 
 # -- what is wrong shows where it was written ----------------------------------------------------
