@@ -162,17 +162,21 @@ When parts get slow, look for the cause before you refresh the times or add a pa
   is another number on each branch, as a new file deals the others anew. Run the slow part with
   `--durations=20` on its own system: a test may cost ten times more there than on Windows.
 - The estimates are rough, and tests get slower, so in time the parts drift apart: refresh the
-  times when the same part is the slowest run after run.
+  times when the same part is the slowest run after run, or many test files are new.
 
-To refresh them, run the whole suite once with `--store-durations`, with four workers as a CI
-runner has, and commit `tests/durations.json`. The committed times are the mean of CI's Linux,
-macOS and Windows runners, each system's times first scaled to the same total: the times of one
-system balance the parts of another less well. So do times from your own machine, but every
-test still runs exactly once.
+Each part says how long its files took, the slowest first, at the end of its log ("Time of each
+test file"). To refresh the stored times from what CI's last five green runs on `main` took, run
+this and commit `tests/durations.json`:
 
 ```sh
-uv run pytest -m "not integration and not e2e" -n 4 --dist worksteal --store-durations
+uv run python scripts/refresh_durations.py
 ```
+
+It reads those logs with GitHub's `gh`, signed in, and says how long the parts of each system took.
+Give it the ids of runs to use those instead, a branch's too: three or more, so that one slow
+runner does not count. Each system's times are scaled to the same total and their mean is
+stored, as the times of one system balance the parts of another less well. When the file conflicts
+with another branch's, take either side and run it again.
 
 ## Read
 
