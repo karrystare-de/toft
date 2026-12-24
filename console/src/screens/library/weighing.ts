@@ -34,7 +34,10 @@ export async function weigh(level: string, files: Given[], signal: AbortSignal):
   }
   const plan = await ask()
   const unread = files.filter(({ said, sha256, from }) => said?.same_size && !said.there && sha256 === null && typeof from !== 'string')
-  await Promise.all(unread.map(read))
+  for (const file of unread) {
+    if (signal.aborted) return plan
+    await read(file) // one at a time: it is in the page's memory meanwhile
+  }
   return !signal.aborted && unread.some(({ sha256 }) => sha256) ? ask() : plan
 }
 /** Read a file to its end, for what it is known by. One that can't be read says so when it is

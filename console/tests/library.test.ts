@@ -328,6 +328,22 @@ describe('adding files', () => {
     expect((bodies(page, '/library/plan').at(-1) as { files: Offered[] }).files[0]?.sha256).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
   })
 
+  it('reads such files one after the other, as each is in the page’s memory meanwhile', async () => {
+    const page = await show(adding(planning(({ name, sha256 }) => ({ same_size: true, there: sha256 && name === 'c.pdf' ? { id: TYPES.id, title: 'Number types', status: 'active', missing: false, embed: '![[Number types]]' } : null }))))
+    let [now, most] = [0, 0]
+    const slow = (name: string) => Object.assign(file(name, name), {
+      arrayBuffer: async () => {
+        most = Math.max(most, now += 1)
+        await Promise.resolve()
+        now -= 1
+        return new TextEncoder().encode(name).buffer
+      },
+    })
+    await drop(page, ['a.pdf', 'b.pdf', 'c.pdf'].map(slow))
+    await vi.waitFor(() => { expect(textOf(rowsOf(page)[2])).toContain('Here already, as “Number types”') })
+    expect(most).toBe(1)
+  })
+
   it('asks about each large file before any is sent, and leaves out the one that gets a no', async () => {
     const page = await show(adding(planning(({ name }) => ({ asks: name.endsWith('.mp4') }))))
     const large = (name: string) => Object.defineProperty(file(name), 'size', { value: 1.5 * 2 ** 30 })
@@ -510,7 +526,7 @@ describe('a file at a path', () => {
     if (select) select.selectedIndex = 1
     select?.dispatchEvent(new Event('change', { bubbles: true }))
     await settled()
-    expect(textOf(rowsOf(page)[0])).toContain('It goes from there once its copy is checked. No Undo brings it back.')
+    expect(textOf(rowsOf(page)[0])).toContain('It goes from there once its copy is whole. No Undo brings it back.')
     expect(page.text).toContain(`library-add '${PATH}' --mode move`)
     await page.press('Ctrl+Enter')
     expect(bodies(page, '/library/add')).toMatchObject([{ mode: 'move' }])

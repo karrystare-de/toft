@@ -79,7 +79,7 @@ function leave(): void {
           </select>
           <span class="muted">{{ humanSize(given.bytes) }}</span>
         </div>
-        <p v-if="move" class="small waits">It goes from there once its copy is checked. No Undo brings it back.</p>
+        <p v-if="move" class="small waits">It goes from there once its copy is whole. No Undo brings it back.</p>
         <progress v-if="now" :value="now.gone" :max="given.bytes || 1" :aria-label="`${humanSize(now.gone)} of ${humanSize(given.bytes)}`" />
       </div>
       <ErrorBox v-if="refused" :issue="refused">

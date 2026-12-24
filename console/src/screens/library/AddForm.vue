@@ -136,7 +136,7 @@ const moved = computed(() => going.value.some((row) => row.move))
                 <span class="muted">{{ humanSize(row.bytes) }}</span>
               </div>
               <span v-if="row.path !== null" class="mono muted under">{{ visible(row.path) }}</span>
-              <span v-if="row.move" class="small waits">It goes from there once its copy is checked. No Undo brings it back.</span>
+              <span v-if="row.move" class="small waits">It goes from there once its copy is whole. No Undo brings it back.</span>
               <span v-if="row.said?.asks && row.yes === null && limit" class="small waits">{{ humanSize(row.bytes) }} is more than {{ humanSize(limit) }}: toft asks before it copies it.</span>
               <span v-if="row.reading" class="small muted">Looking whether it is here already…</span>
               <div v-if="adding.wrong(row)" class="error small" role="alert">
