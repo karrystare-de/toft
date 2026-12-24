@@ -698,6 +698,13 @@ def test_the_dry_run_says_what_a_copy_names_and_does_not_bring(s, personal):
     assert set(notes.values()) >= {"document:Order rules", "pipeline:daily", "preset:get_orders"}
 
 
+def test_a_preset_s_lookups_and_scope_are_told(s):
+    call = {"profile": "shop", "path": "v1/{{lookup:branch}}", "to_scope": "raw"}
+    ok(s.dispatch("runs.preset_save", name="day", operation="httpapi.download", params=call))
+    notes = " ".join(one_copy(s, "preset:day")["notes"])
+    assert "lookup branch, which stays" in notes and "folder of files raw, which stays" in notes
+
+
 def test_what_a_thing_is_linked_with_stays_and_the_dry_run_says_what_it_is(s, personal):
     rules, other = note(s, text="See [[Columns]].\n"), query(s, "orders")
     alone = note(s, "Columns")

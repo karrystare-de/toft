@@ -467,8 +467,14 @@ def test_a_password_that_is_a_word_of_every_page_is_covered_only_where_it_is_the
         assert got.text.startswith("db_password: '‹password, covered›'\n")
 
 
+def test_a_password_that_is_a_word_for_one_is_covered_only_where_it_is_the_password() -> None:
+    connection = "Server=db01;User Id=ann;Password=token;\n"
+    assert found(f"{connection}Ask for a token.\n") == ["credential:1:connection string"]
+
+
 def test_a_very_short_word_is_looked_for_as_it_is_written() -> None:
-    assert found("ask him: hm, h m, h-m, H&M", "H&M") == ["word:1:H&M"]
+    assert found("r2, r 2 and R-2", "R-2") == ["word:1:R-2"]
+    assert found("r21, r 21 and R-21", "R-21") == ["word:1:r21", "word:1:r 21", "word:1:R-21"]
 
 
 def test_a_key_of_many_lines_is_covered_and_the_lines_keep_their_numbers() -> None:
