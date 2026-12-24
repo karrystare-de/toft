@@ -567,6 +567,10 @@ skip     list    [3]          1
 - **A variable's value is never SQL.** A list is a file of the run, `v` its one column, that DuckDB
   reads as a table, so a million values cost no more than any other rows. One value is bound as a
   parameter. Text in quotes, `$ids` or a column called like the variable change nothing.
+- **In a `sql` step a `:n` is the variable where a value begins:** `id > :n`, `limit :n`, `[:n, 5]`.
+  Right after a value, and in a slice, the colon is DuckDB's own, blanks or not, and `n` a column:
+  `l[1:n]`, `l[:n]`, `{'k' :n}`, `total :n`. Write `l[1:(:n)]` for the variable there, and
+  `interval (:n) day`.
 - **A list with no value** is a list: `in` keeps no row then, and `not in` every one. **One value** is
   exactly that: a slice with `scalar` that has no row, or two, is `NOT_ONE_VALUE`. In a dry run
   that read only a part of the source, no row is a null and a `NO_VALUE_YET` warning. A list, a

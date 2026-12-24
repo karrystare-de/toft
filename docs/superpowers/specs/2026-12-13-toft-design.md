@@ -6561,9 +6561,16 @@ the args and an example.
   Python it is not). It costs some 0.1 s for a million values beside two million rows.
   *Rejected:* `EXISTS` with `v = x`, which needs the text of `x`, and a `sql` step has none to
   give; and refusing the pairs of types that no DECIMAL holds together, as each `sum` makes one.
-- **`:name` in a `sql` step** is a variable where DuckDB would read a word, and not in a text, a
-  comment or a quoted name, nor right after a word (`l[1:n]`, `a::int`). DuckDB's own `$1` and `?`
-  are refused.
+- **`:name` in a `sql` step** is a variable where a value begins: after an operator, a comma, an
+  opening bracket or a word that a value follows (`and`, `limit`, `between`). Everywhere else the
+  colon is DuckDB's own and the text goes to it as it is, also with a variable called so: in a
+  text, a comment or a quoted name, after a value or a name (`{'k' :n}`, `l[1 :n]`, `total :n`,
+  `a::int`), and as a bound of a slice (`l[:n]`, `l[1: :n]`). A `(` begins a value, so
+  `l[1:(:n)]` is how to name the variable there, and an error about such a colon says it. An
+  unknown name is refused only where a value begins. *Measured* against DuckDB 2.0.1's parser with
+  400,000 random texts of its keywords, of which it reads 36,000: no colon that DuckDB reads as its
+  own was taken, but beside a bare `*` in a slice, which its binder refuses. DuckDB's own `$1` and
+  `?` are refused.
 - **A step that reads a list puts its rows in order again:** DuckDB makes a join of `in` with a
   subquery, and gave even six rows in another order.
 - **No source names a variable.** `:x`, or `{{x}}`, in any arg of a source step, in a key too, or in

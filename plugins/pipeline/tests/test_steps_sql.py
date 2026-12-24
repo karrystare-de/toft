@@ -4,8 +4,11 @@ and a column that has no name of its own is refused, as DuckDB would call it by 
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 
+import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -280,13 +283,27 @@ def test_a_field_of_a_struct_in_the_input_is_a_name(lakes):
 
 def asked(s: Any, query: str, table: pa.Table = ORDERS, **vars: Any) -> dict[str, list[Any]]:
     """What a `sql` step gives over `table` in a run that is given `vars`."""
+    return each_asked(s, [query], table, **vars)[0]
+
+
+def each_asked(
+    s: Any, queries: Sequence[str], table: pa.Table, **vars: Any
+) -> list[dict[str, list[Any]]]:
+    """What a `sql` step with each of `queries` gives, all in one run."""
     Numbers.held = (table,)
-    steps = (("numbers", {"n": 1}), ("sql", {"query": query}), ("look", {}))
+    asks = [
+        step
+        for n, query in enumerate(queries)
+        for step in (
+            {"id": f"q{n}", "op": "sql", "args": {"query": query}, "inputs": ["s1"]},
+            {"id": f"w{n}", "op": "look", "args": {}, "inputs": [f"q{n}"]},
+        )
+    ]
     try:
-        run(s, *steps, vars=vars).raise_for_error()
+        run(s, ("numbers", {"n": 1}), *asks, vars=vars).raise_for_error()
     finally:
         Numbers.held = ()
-    return Look.seen[-1].table.to_pydict()
+    return [seen.table.to_pydict() for seen in Look.seen[-len(queries) :]]
 
 
 @pytest.mark.parametrize(
@@ -311,6 +328,111 @@ def asked(s: Any, query: str, table: pa.Table = ORDERS, **vars: Any) -> dict[str
 def test_a_query_reads_a_variable_outside_its_texts_and_comments(lakes, query, found):
     vars = {"least": 2, "r": "n", "rs": ["n", "s"], "one": 1}
     assert asked(lakes, query, **vars) == {"id": found}
+
+
+FAR = pa.table({
+    "id": [1, 2, 3, 4], "n": [0, 1, 2, 3], "y": [1, 1, 2, 2], "note": ["abcdef"] * 4,
+    "l": [[10, 20, 30]] * 4, "total": [5, 6, 7, 8],
+})  # fmt: skip
+
+
+COLONS = [
+    "select id, l[:n] as r from input",
+    "select id, l[ /* to */ :n ] as r from input",
+    "select id, l[1 :n] as r from input",
+    "select id, l[1 /* to */ :n] as r from input",
+    "select id, l[1 -- to\n :n] as r from input",
+    "select id, l[id - 1 :n] as r from input",
+    "select id, l[(1) :n] as r from input",
+    "select id, l[1:-:y] as r, l[:-:y] as s, l[1 :n :y] as t from input",
+    "select id, l[1: :y] as r, l[: :y] as s, l[:n][:y] as t from input",
+    "select id, list_transform(l, lambda x, :n) as r from input",
+    "select id, l[1:3][:n] as r, (l)[:n] as s, [1, 2, 3][:n] as t from input",
+    "select id, {'k': l}.k[:n] as r from input",
+    "select id, note[:n] as r, 'abcdef'[:n] as s from input",
+    "select id, {'k' :n} as r, {k :n} as s, {\"k\" :n} as t from input",
+    "select r :n, id from input",
+    'select "r s" :n, id from input',
+    "select distinct on (id) r :n from input order by id",
+    "select id, list_transform(l, lambda n :n + 1) as r from input",
+    "select id, list_transform(l, lambda q :total) as r from input",
+    "select r.id from r :input",
+    "select '10 :n' as r, id -- :n\n from input /* :n */ where 'a' <> $$ :n$$",
+    "select between :n, interval :id, row :y, date :l from input",
+    "select id, case when true then l end[:n] as r from input",
+]
+
+
+def test_a_colon_that_is_duckdb_s_own_stays_so(lakes):
+    """Also when what follows it is called as a variable is: DuckDB alone gives the same rows."""
+    con = duckdb.connect()
+    con.register("input", FAR)
+    got = each_asked(lakes, COLONS, FAR, n=2, y=2, id=9, total=9, input=9)
+    for query, rows in zip(COLONS, got, strict=True):
+        assert rows == con.execute(query).to_arrow_table().to_pydict(), query
+
+
+VALUES = [
+    ("select l[1:(:n)] as id from input where id = 1", [[10, 20]]),
+    ("select l[:(:n)] as id from input where id = 1", [[10, 20]]),
+    ("select l[(:n):] as id from input where id = 1", [[20, 30]]),
+    ("select {'k' :(:n)}.k as id from input where id = 1", [2]),
+    ("select {'k': :n}.k as id from input where id = 1", [2]),
+    ("select id : :n from input where id = 1", [2]),
+    ("select l[1:3: :n] as id from input where id = 1", [[10, 30]]),
+    ("select array[:n, 7] as id, map {:n : :n} as m from input where id = 1", [[2, 7]]),
+    ("select list_transform(l, lambda q: :n) as id from input where id = 1", [[2, 2, 2]]),
+    ("select id from input where id between :n and :n or not id not between :n and :n", [2]),
+    ("select id from input where id is not distinct from :n", [2]),
+    ("select id from input where case when id = :n then :yes else :no end", [2]),
+    (
+        "select id from input where note like :e escape :b order by id limit :n offset :n",
+        [3, 4],
+    ),
+    ("select id from (select 2 as id) group by all having max(id) >= :n", [2]),
+    ("select substring('abcd' from :n for :n) as id", ["bc"]),
+    ("select sum(id) over (order by id rows :n preceding) as id from input limit 1", [1]),
+    ("select [x for x in l if :yes] as id from input where id = 1", [[10, 20, 30]]),
+    ("select 6 / :n - :n * -:n as id", [7.0]),
+    (
+        "select (timestamp '2026-03-01 00:00' at time zone :tz)::text as id",
+        ["2026-03-01 00:00:00+00"],
+    ),
+    ("select l[1:n] as m, id - :n as id from input where id=:n", [0]),
+    ("select case when:yes then:n else:n end as id from input where id in(1)and:yes", [2]),
+]
+
+
+def test_a_variable_stands_where_a_value_begins(lakes):
+    vars = {"n": 2, "yes": True, "no": False, "e": "abc%", "b": "!", "tz": "UTC"}
+    got = each_asked(lakes, [query for query, _ in VALUES], FAR, **vars)
+    for (query, found), rows in zip(VALUES, got, strict=True):
+        assert rows["id"] == found, query
+
+
+@pytest.mark.parametrize(
+    ("query", "says", "fixed", "found"),
+    [
+        ("select [7, 8, 9][:m] as a from input where id = 1", '"m" not found', ":(:m)", [[7, 8]]),
+        ("select {'k' :m}.k as a from input where id = 1", '"m" not found', ":(:m)", [2]),
+        (
+            "select date '2026-03-01' + interval :m day as a from input where id = 1",
+            "syntax error",
+            "(:m)",
+            None,
+        ),
+    ],
+)
+def test_an_error_about_a_colon_of_duckdb_s_says_how_the_variable_is_written_there(
+    lakes, query, says, fixed, found
+):
+    steps = (("numbers", {"n": 3}), ("sql", {"query": query}))
+    error = refused(run(lakes, *steps, vars={"n": 2}), "SQL_ERROR")
+    assert says in error.message and "(:m)" not in error.hint  # no variable is called so
+    error = refused(run(lakes, *steps, vars={"m": 2}), "SQL_ERROR")
+    assert "(:m)" in error.hint
+    got = asked(lakes, query.replace(":m", fixed), m=2)["a"]
+    assert got == (found or [datetime(2026, 3, 3)])
 
 
 def test_a_value_given_to_a_query_is_never_sql(lakes):

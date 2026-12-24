@@ -38,14 +38,16 @@ from toft.core.dsl import LIST_COLUMN, VariableKind
 from toft.core.errors import HandlerError
 from toft.core.interrupts import committed, finishes, interruptible, unbroken
 from toft.core.rules import RuleNotRun
-from toft.core.sql import ident
+from toft.core.sql import SQL_ERROR, ident
 from toft.dispatch.calls import own_temp
 from toft.dispatch.dispatcher import unexpected_error
 from toft.dispatch.handler import HandlerContext, Outcome, Request
 from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
+from toft_pipeline.names import own_sql
 from toft_pipeline.ops import Call, Input, OpKind, StepFile, file_name, lake_file_name
 from toft_pipeline.plan import Ready, Runnable, keep_rows, read_by
+from toft_pipeline.sql_names import unread
 from toft_pipeline.steps.joining import LOOKUP_MISSING
 from toft_pipeline.validation import source_binds
 from toft_pipeline.values import as_variable
@@ -337,8 +339,13 @@ class _Run:
         query = ready.op.select(args, views, self.asked.kinds)
         if ready.variable is not None:
             query = dataclasses.replace(query, sql=as_variable(query.sql))
-        file = file_name(ready.id)
-        return self.db.make(query, self.values, file, [name for name, _ in inputs], ready.tables)
+        names = [name for name, _ in inputs]
+        try:
+            return self.db.make(query, self.values, file_name(ready.id), names, ready.tables)
+        except HandlerError as exc:
+            for _, text in own_sql(ready.op, ready.step.args) if exc.code == SQL_ERROR else ():
+                exc.hint = unread(text, self.asked.kinds, exc.message) or exc.hint
+            raise
 
     @staticmethod
     def _own(ready: Runnable, read: Sequence[_Output]) -> list[tuple[str, _Output]]:
