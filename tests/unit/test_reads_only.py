@@ -113,6 +113,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "storage.show": {"scope": "raw", "size": True},
     "storage.trash_list": {},
     "tenant.list": {},
+    "tenant.made_from": {"id": "{artifact}"},
+    "tenant.personal_things": {"typed": "personal:"},
     "tenant.promote_kinds": {},
     "tenant.settings": {"name": "acme"},
     "tenant.show": {"name": "acme"},

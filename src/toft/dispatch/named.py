@@ -7,6 +7,10 @@ personal's (`personal:NAME`, read-only), by child dispatch of `artifacts.find`; 
 none is refused with the plugin's own code, saying what became of an archived one, or with the
 closest name. `ranges` says revision numbers in a few words.
 
+**Copy to use.** A tenant reads personal's and runs none of them: `not_copied` is the refusal of
+all that keep something by name, with the command that takes a copy (`toft use`), and `to_run`
+says whether a read by another module is for a run.
+
 **A save is two steps, and never goes back.** `for_save` gives the artifact, registered when
 there is none of its name, and then the plugin keeps the revision under its id, in its own
 catalog's transaction. The first step is operations, which write to catalogs of their own, so it
@@ -34,6 +38,7 @@ from toft.core.personal import (
     refuse_change,
 )
 from toft.core.tenant import TenantContext
+from toft.dispatch.gateway import GATEWAY_MODULE
 
 if TYPE_CHECKING:
     from toft.dispatch.handler import HandlerContext
@@ -81,6 +86,24 @@ class NamedArtifact:
         """Where it can be saved, after the name to save it by: a tenant only reads
         personal's."""
         return f"`{self.name.name}`{' in a personal session' if self.name.personal else ''}"
+
+
+def to_run(caller: str | None) -> bool:
+    """Whether a read of one of them is for what another module or a job runs. The owner's own is
+    not, and neither is the tenants module's: that takes the copy which runs."""
+    return caller not in (None, GATEWAY_MODULE)
+
+
+def not_copied(name: LevelName, what: str) -> HandlerError:
+    """PERSONAL_NOT_COPIED: a run or a job's plan in a tenant asked for personal's `name`, a
+    `what` (query)."""
+    shown = LevelName(name.name, personal=True).shown
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "PERSONAL_NOT_COPIED",
+        f"`{shown}` is personal's {what}, and a tenant's runs and jobs use only the tenant's own",
+        f"Use here takes a copy into this tenant, and the copy runs: toft use {shown}",
+    )
 
 
 type Found = tuple[list[NamedArtifact], tuple[Issue, ...]]

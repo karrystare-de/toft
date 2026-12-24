@@ -21,7 +21,7 @@ from toft.contracts import Issue
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
-from toft.core.names import validate_scope_name
+from toft.core.names import free_names, validate_scope_name
 from toft.core.paths import (
     LAKE_TOML,
     LONG_PATHS_HINT,
@@ -141,17 +141,6 @@ def validate_text(value: str | None, field: str) -> None:
             f"`{field}` is not valid Unicode (it has a lone surrogate)",
             f"Fix the text of `{field}`.",
         )
-
-
-def free_names(base: str, taken: Callable[[str], bool], n: int = 3) -> list[str]:
-    """Up to `n` free names `base-2`, `base-3`, ..."""
-    found: list[str] = []
-    for i in range(2, 1000):
-        if len(found) == n:
-            break
-        if not taken(candidate := f"{base}-{i}"):
-            found.append(candidate)
-    return found
 
 
 # -- rows ----------------------------------------------------------------------------------

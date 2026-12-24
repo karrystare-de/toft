@@ -51,7 +51,7 @@ from toft.core.personal import (
 from toft.core.redact import Scrubber
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext, OperationInfo, Outcome, Request
-from toft.dispatch.named import NamedArtifact, NamedArtifacts
+from toft.dispatch.named import NamedArtifact, NamedArtifacts, not_copied
 from toft.runs.again import (
     KEPT,
     PRESET_RUN,
@@ -458,15 +458,7 @@ def runnable(context: HandlerContext, text: str, saved_at: str | None = None) ->
     at = presets.at(name)
     tenant = presets.tenant
     if name.personal or (not from_tenant(tenant) and tenant.read_only):
-        shown = LevelName(name.name, personal=True).shown
-        assert at.row is not None
-        raise HandlerError(
-            ErrorCategory.PERMISSION,
-            "PERSONAL_NOT_COPIED",
-            f"`{shown}` is personal's preset, and a tenant's runs use only the tenant's own",
-            f"Copy it first, then run the copy: toft runs preset_show {shown} gives its params, "
-            f"for toft runs preset_save {name.name} {at.row.operation} ...",
-        )
+        raise not_copied(name, "preset")
     if saved_at is not None and at.row is not None and at.row.saved_at != saved_at:
         raise HandlerError(
             ErrorCategory.CONFLICT,

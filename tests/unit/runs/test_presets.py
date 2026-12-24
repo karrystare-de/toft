@@ -609,13 +609,13 @@ def test_a_tenant_lists_personals_and_runs_none_until_it_has_a_copy(of_personal,
         assert shown["params"]["name"] == "pens"
         e = err(run(s, "personal:pens"))
         assert (e.code, e.category) == ("PERSONAL_NOT_COPIED", ErrorCategory.PERMISSION)
-        assert "toft runs preset_save pens shop.order" in e.hint
+        assert "Use here" in e.hint and "toft use personal:pens" in e.hint
         e = err(s.personal.dispatch("runs.preset_run", name="pens"))
         assert e.code == "PERSONAL_NOT_COPIED"
         e = err(save(s, "personal:new"))
         assert e.code == "PERSONAL_READ_ONLY"
         assert SEEN == []
-        ok(save(s, "pens", shown["operation"], given=shown["params"]))  # the copy, and it runs
+        ok(s.dispatch("tenant.use_here", name="personal:pens"))  # the copy, and it runs
         ok(run(s))
         e = err(run(s, "personal:pesn"))
         assert "`personal:pens`" in e.hint

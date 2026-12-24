@@ -168,9 +168,10 @@ _TOLD = frozenset(("run", "status"))  # what the operation a call ends with is t
 SESSION_CALLER = "session"  # the caller of what a session runs for itself (its temp sweep)
 SESSIONS_MODULE = "sessions"  # the module that records sessions, and finishes the gone ones
 RUNS_MODULE = "runs"  # the module that makes a call again, as whoever asked for it
-# toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`):
-# a module of one of these names would make every command fail to parse
-CLI_COMMANDS = ("completion", "doctor", "console")
+# toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`), and
+# its short words for an operation (`toft use`): a module of one of these names would make every
+# command fail to parse
+CLI_COMMANDS = ("completion", "doctor", "console", "use")
 # the plain folder in a tenant's files that holds the runtimes and the package store, which
 # the runtimes module makes through storage: no scope, and no module's own scope either
 RUNTIMES_FOLDER = "runtimes"

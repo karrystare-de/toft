@@ -25,7 +25,7 @@ import toft
 from toft import modules
 from toft.api import command_groups
 from toft.cli.bash_line import read_line
-from toft.cli.commands import TOP_COMMANDS, top_command
+from toft.cli.commands import SHORT, TOP_COMMANDS, short_for, top_command
 from toft.cli.complete import LazyRunner, NameFinder, complete
 from toft.cli.escaped import ESCAPED, unescaped
 from toft.cli.flags import (
@@ -378,19 +378,27 @@ def build_parser(ops: list[OperationInfo]) -> Parser:
         opsub = gp.add_subparsers(dest="op", metavar="OPERATION")
         for name, info in sorted(members.items()):
             dashed = [name.replace("_", "-")] if "_" in name else []  # `fetch-many` works too
-            # argparse fills %(...)s in a listed help, not in a description without %(prog)
-            listed = info.help.replace("%", "%%")
-            opsub.add_parser(
-                name,
-                aliases=dashed,
-                help=listed,
-                description=f"{info.help} {info.more_help}".rstrip(),
-                fill=partial(_fill, info=info),
-            )
+            _add_operation(opsub, name, info, dashed)
     for command in TOP_COMMANDS:
         added = sub.add_parser(command.name, help=command.help, description=command.help)
         command.add_arguments(added)  # it may say more in its description
+    for word in SHORT:
+        if (info := short_for(word, ops)) is not None:
+            _add_operation(sub, word, info)
     return parser
+
+
+def _add_operation(
+    to: argparse._SubParsersAction[Any], word: str, info: OperationInfo, aliases: Sequence[str] = ()
+) -> None:
+    to.add_parser(
+        word,
+        aliases=list(aliases),
+        # argparse fills %(...)s in a listed help, not in a description without %(prog)
+        help=info.help.replace("%", "%%"),
+        description=f"{info.help} {info.more_help}".rstrip(),
+        fill=partial(_fill, info=info),
+    )
 
 
 # -- running a command -----------------------------------------------------------------------

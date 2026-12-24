@@ -28,6 +28,7 @@ from toft.core.interrupts import unbroken
 from toft.core.search import check_limit
 from toft.dispatch import Handler, HandlerContext, Outcome, Planner, Request
 from toft.dispatch.dispatcher import refuse_unless_caller
+from toft.dispatch.named import to_run
 from toft.dispatch.progress import write_progress
 from toft_pipeline import report
 from toft_pipeline.catalog import RUNNING, PipelineCatalog, RevisionRow
@@ -138,7 +139,7 @@ class Load(PipelineHandler):
 
     def on_handle(self, request: Request[LoadParams]) -> Outcome:
         p, saved = request.params, self.saved
-        if request.caller is not None:  # a run's plan: it runs only its own level's
+        if to_run(request.caller):  # a run's plan: it runs only its own level's
             saved.refuse_personal(p.name)
         loaded = saved.load(p.name, p.rev)
         kept = {

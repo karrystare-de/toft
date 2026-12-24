@@ -49,7 +49,7 @@ from toft.core.personal import (
 from toft.core.search import check_limit
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
-from toft.dispatch.named import NamedArtifacts
+from toft.dispatch.named import NamedArtifacts, not_copied
 from toft_pipeline import report
 from toft_pipeline._common import WHERE, is_name, refused
 from toft_pipeline.catalog import (
@@ -362,14 +362,7 @@ class SavedPipelines:
         tenant's runs use only its own, so changing personal's changes none of them."""
         named = self._name(name)
         if named.personal:
-            raise HandlerError(
-                ErrorCategory.PERMISSION,
-                "PERSONAL_NOT_COPIED",
-                f"a tenant runs only its own pipelines, and `{named.shown}` is personal's",
-                f"Take a copy into this tenant and run that, in a notebook: p = "
-                f"toft.pipeline.load({named.shown!r}); p.name = {named.name!r}; p.save(); "
-                "p.run().",
-            )
+            raise not_copied(named, "pipeline")
 
     def load(self, name: str, rev: int | None = None) -> LoadedPipeline:
         """The pipeline's latest revision, or revision `rev`. A stored text that is not the one
