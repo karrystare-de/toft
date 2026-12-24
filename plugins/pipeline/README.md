@@ -647,7 +647,7 @@ worker: its other steps too, and its writes. It is still one run, with one id, i
 
 **The runs of a pipeline.** `toft pipeline runs NAME` lists its real runs, the newest first:
 the revision, how each ended, what each step did and what was written. A listing shows each
-pipeline's last run.
+pipeline's last run. In `toft console`, Pipelines draws the steps of each run and starts new ones.
 
 - **Each real run is there once,** however it ends: one that its plan refused, one that fails at
   its first step, one that is stopped. It is there as soon as toft has read the document, before

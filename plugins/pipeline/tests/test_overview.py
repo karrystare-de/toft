@@ -11,6 +11,7 @@ import pytest
 from toft.core.tenant import TenantContext, toft_home
 from toft.testing import inline_session
 from toft_pipeline.catalog import PipelineCatalog
+from toft_pipeline.document import digest
 
 from .conftest import ok, refused
 from .running import NoArgs, chain, orders, run
@@ -112,13 +113,31 @@ def test_one_that_cant_be_read_shows_with_why_and_hides_no_other(lakes):
     ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("sales.a"), name="good")))
     ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("sales.a"), name="changed")))
     ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("sales.a"), name="newer")))
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("sales.a"), name="other")))
     of = {name: line["id"] for name, line in overview(lakes).items()}
+    another = "UPDATE revisions SET document = replace(document, 'sales.a', 'sales.z')"
+    edit(f"{another} WHERE pipeline_id = ?", of["other"])  # a document, but not the one saved
     edit("UPDATE revisions SET document = 'x' WHERE pipeline_id = ?", of["changed"])
     edit("UPDATE revisions SET ops = 'lake teleport' WHERE pipeline_id = ?", of["newer"])
     found = overview(lakes)
     assert found["good"]["writes"] == ["sales.a"] and found["good"]["problem"] is None
-    assert (found["changed"]["steps"], found["changed"]["writes"]) == (None, [])
+    for name in ("changed", "other"):
+        assert (found[name]["steps"], found[name]["writes"]) == (None, [])
     assert found["newer"]["problem"]["code"] == "INVALID_PIPELINE"
+
+
+def test_a_document_of_a_newer_kind_hides_no_other(lakes):
+    """As it was saved, by a toft whose documents this one can't read."""
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("sales.a"), name="good")))
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("sales.a"), name="next")))
+    text = json.dumps({**chain(LAKE, write("sales.a"), name="next"), "schema_version": 99})
+    edit(
+        "UPDATE revisions SET document = ?, sha256 = ? WHERE pipeline_id = ?",
+        text, digest(text.encode()), overview(lakes)["next"]["id"],
+    )  # fmt: skip
+    found = overview(lakes)
+    assert found["good"]["writes"] == ["sales.a"]
+    assert (found["next"]["steps"], found["next"]["writes"]) == (None, [])
 
 
 def test_a_step_whose_op_this_toft_lacks_is_passed_over(lakes):

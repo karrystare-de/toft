@@ -4,6 +4,7 @@ tenant."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import time
@@ -13,7 +14,9 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from toft.console.rows import CELL_MAX
 from toft.console.screens import pipelines
+from toft.console.screens.verdicts import rows_shown
 from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory
 from toft.core.ids import new_id
@@ -173,6 +176,34 @@ def test_the_level_has_no_history_of_personals_runs(start):
     assert "runs.list" not in {operation for _, operation, _ in up.calls}
 
 
+def test_older_runs_of_personals_are_said_to_be_there_though_history_tells_none(start):
+    """The index is asked for one more than the page shows, and only that says so."""
+    kept = [kept_run("R3"), kept_run("R2"), kept_run("R1")]
+
+    def index(session: Any, limit: int, **params: Any) -> dict[str, Any]:
+        return {"id": "personal:ID", "name": "personal:year", "runs": kept[:limit]}
+
+    get = start({"pipeline.runs": index}).browser.get
+    at = f"{ACME}pipelines/pipeline/personal:year/runs"
+    two, three = get(f"{at}?limit=2").json(), get(f"{at}?limit=3").json()
+    assert [run["run_id"] for run in two["runs"]] == ["R3", "R2"] and two["more"] is True
+    assert len(three["runs"]) == 3 and three["more"] is False
+
+
+def test_a_very_long_value_in_a_row_is_cut_to_what_a_grid_shows():
+    ((cell, null),) = rows_shown([{"note": "x" * 5000, "gone": None}])["rows"]
+    assert len(cell) == CELL_MAX < 5000 and cell.endswith("…") and null is None
+
+
+def test_a_very_long_sql_is_cut_and_says_by_how_much(start):
+    query = "select 1 " + "x" * pipelines.SQL_MAX
+    sha256 = hashlib.sha256(query.encode()).hexdigest()
+    step = {"id": "s1", "op": "sql", "args": {"query": query}, "inputs": []}
+    up = start({"pipeline.load": {"document": {"steps": [step]}}})
+    said = up.browser.get(f"{DAILY}/sql?rev=1&step=s1&sha256={sha256}").json()
+    assert (said["sql"], said["more"]) == (query[: pipelines.SQL_MAX], 9)
+
+
 def test_what_changed_is_said_as_text_with_its_line_breaks(start):
     changes = [
         {"step": "s1", "what": "args.query", "before": json.dumps("select 1"),
@@ -313,6 +344,7 @@ def test_a_dry_run_shows_the_first_rows_and_history_keeps_none(page):
     ]  # fmt: skip
     assert told["verdicts"][1]["sample"]["rows"][0] == ["0", "name 0"]
     assert told["errors"][0]["code"] == "CHECK_FAILED"
+    assert not {"report", "cut"} & {*told}  # the rows go to the page once, cut to a grid's cells
     (kept,) = page.get(f"{ACME}pipelines/pipeline/strict/runs").json()["runs"]
     assert (kept["dry_run"], kept["steps"], kept["status"]) == (True, None, "failed")
     assert listed(page)["strict"]["last"] is None  # a dry run is no run of it
