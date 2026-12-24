@@ -16,7 +16,7 @@ import pytest
 
 from toft.console.rows import CELL_MAX
 from toft.console.screens import pipelines
-from toft.console.screens.verdicts import rows_shown
+from toft.console.screens.verdicts import rows_shown, verdict_shown
 from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory
 from toft.core.ids import new_id
@@ -88,7 +88,7 @@ def test_an_arg_and_a_variable_are_text_that_loses_no_digit(start):
     ]  # fmt: skip
 
 
-LOOKS = ["pipelines", "pipelines/count", *(f"pipelines/pipeline/daily{rest}" for rest in (
+LOOKS = ["", "/count", f"/answer/{'0' * 26}", *(f"/pipeline/daily{rest}" for rest in (
     "", "/runs", "/revisions", "/diff?a=1&b=2", "/sql?rev=1&step=s1&sha256=x",
 ))]  # fmt: skip
 
@@ -116,8 +116,9 @@ def test_no_look_waits_for_a_call_of_the_level_nor_holds_one_up(start, look):
     try:
         assert making.wait(30)
         began = time.monotonic()
-        reply = up.browser.get(ACME + look)
-        assert reply.status == 200 or reply.error["code"] == "STEP_SQL_NOT_FOUND"
+        reply = up.browser.get(f"{ACME}pipelines{look}")
+        none = ("STEP_SQL_NOT_FOUND", "STARTED_NOT_FOUND")
+        assert reply.status == 200 or reply.error["code"] in none
         assert time.monotonic() - began < 20 and not go.is_set()
     finally:
         go.set()
@@ -164,6 +165,18 @@ def test_a_dry_run_is_among_the_runs_and_one_the_index_lacks_is_no_dry_run(start
     limit_asked = 2
     two = up.browser.get(f"{DAILY}/runs?limit={limit_asked}").json()
     assert [run["run_id"] for run in two["runs"]] == ["R5", "R4"] and two["more"] is True
+
+
+def test_older_runs_are_said_to_be_there_though_the_index_has_none(start):
+    index = {"id": "ID", "name": "daily", "runs": []}
+
+    def history(session: Any, where: str, limit: int, **params: Any) -> dict[str, Any]:
+        return {"runs": [ran("R3"), ran("R2"), ran("R1")][:limit]}
+
+    get = start({"pipeline.runs": index, "runs.list": history}).browser.get
+    two, three = get(f"{DAILY}/runs?limit=2").json(), get(f"{DAILY}/runs?limit=3").json()
+    assert [run["run_id"] for run in two["runs"]] == ["R3", "R2"] and two["more"] is True
+    assert len(three["runs"]) == 3 and three["more"] is False
 
 
 def test_a_run_from_before_the_dry_runs_that_are_read_is_not_said_to_be_real(start, monkeypatch):
@@ -213,6 +226,20 @@ def test_older_runs_of_personals_are_said_to_be_there_though_history_tells_none(
 def test_a_very_long_value_in_a_row_is_cut_to_what_a_grid_shows():
     ((cell, null),) = rows_shown([{"note": "x" * 5000, "gone": None}])["rows"]
     assert len(cell) == CELL_MAX < 5000 and cell.endswith("…") and null is None
+
+
+def test_what_a_rule_says_of_its_rows_is_cut_as_a_cell_is():
+    said = verdict_shown(2, {"type": "range", "passed": False, "detail": "x" * 5000})
+    assert (said["place"], said["type"], len(said["detail"])) == (2, "range", CELL_MAX)
+
+
+def test_a_very_long_side_of_a_change_is_cut(start):
+    long = "x" * (pipelines.SQL_MAX + 1)
+    changes = [{"step": "s", "what": "op", "before": json.dumps(long), "after": f"[{long}]"}]
+    said = start({"pipeline.diff": {"changes": changes}}).browser.get(f"{DAILY}/diff?a=1&b=2")
+    (one,) = said.json()["changes"]
+    assert len(one["before"]) == len(one["after"]) == pipelines.SQL_MAX
+    assert one["before"].endswith("…")
 
 
 def test_a_very_long_sql_is_cut_and_says_by_how_much(start):
@@ -410,6 +437,14 @@ def test_a_dry_run_shows_the_first_rows_and_history_keeps_none(page):
     assert listed(page)["strict"]["last"] is None  # a dry run is no run of it
 
 
+def test_a_dry_run_that_leaves_no_row_still_says_the_columns(page):
+    with session("acme") as s:
+        none = document("none", READ, ("filter", {"expr": "id > 100"}), WRITE)
+        ok(s.dispatch("pipeline.save", document=none))
+    _, told = run(page, "none", dry_run=True)
+    assert told["samples"]["s2"] == {"columns": ["id", "name"], "rows": []}
+
+
 def test_a_value_given_for_a_run_is_kept_nowhere(page):
     with session("acme") as s:
         keep = ("filter", {"expr": "name != :who"})
@@ -421,6 +456,15 @@ def test_a_value_given_for_a_run_is_kept_nowhere(page):
     shown = page.get(f"{ACME}pipelines/pipeline/who/runs").json()
     assert GIVEN not in json.dumps([said, told, dry, shown])
     assert GIVEN.encode() not in kept_under(toft_home())
+
+
+def test_one_whose_value_holds_a_link_into_the_console_is_not_shown_without_it(page):
+    """The page would say another value than the document has."""
+    with session("acme") as s:
+        made = document("linked", READ, KEEP, WRITE, vars={"low": page.console.link})
+        ok(s.dispatch("pipeline.save", document=made))
+    error = page.get(f"{ACME}pipelines/pipeline/linked").error
+    assert error["code"] == "HOLDS_LINK" and error["hint"]
 
 
 def test_the_sql_of_a_step_is_found_by_its_sha256(page):

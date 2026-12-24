@@ -3,15 +3,18 @@ runs before it did, and which tables and queries it reads and writes."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from typing import Any
 
 import pytest
 
+from toft.contracts import Issue
 from toft.core.tenant import TenantContext, toft_home
 from toft.testing import inline_session
 from toft_pipeline.catalog import PipelineCatalog
 from toft_pipeline.document import digest
+from toft_pipeline.saved import SavedPipelines
 
 from .conftest import ok, refused
 from .running import NoArgs, chain, orders, run
@@ -138,6 +141,36 @@ def test_a_document_of_a_newer_kind_hides_no_other(lakes):
     found = overview(lakes)
     assert found["good"]["writes"] == ["sales.a"]
     assert (found["next"]["steps"], found["next"]["writes"]) == (None, [])
+
+
+def test_a_run_that_is_taken_away_as_it_is_read_hides_no_pipeline(lakes, monkeypatch):
+    ok(run(lakes, LAKE, write("sales.a")))
+    with monkeypatch.context() as patched:
+        patched.setattr(PipelineCatalog, "run", lambda self, run_id: None)
+        line = overview(lakes)["p"]
+    assert (line["last"], line["writes"]) == (None, ["sales.a"])
+
+
+def test_args_that_this_toft_cant_read_name_nothing(lakes):
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("sales.a"))))
+    newer = chain(("lake", {"table": "sales.orders", "how": "newer"}), write("sales.a"))
+    text = json.dumps(newer)
+    edit("UPDATE revisions SET document = ?, sha256 = ?", text, digest(text.encode()))
+    line = overview(lakes)["p"]
+    assert (line["steps"], line["reads"], line["writes"]) == (2, [], ["sales.a"])
+
+
+def test_what_the_list_warns_of_is_said_here_too(lakes, monkeypatch):
+    """Such as personal's artifacts catalog, which an older toft made."""
+    warning = Issue("CATALOG_OUTDATED", "personal's is older", "Open it.")
+
+    class Warned(SavedPipelines):
+        def listing(self) -> Any:
+            return dataclasses.replace(super().listing(), warnings=(warning,))
+
+    with monkeypatch.context() as patched:
+        patched.setattr("toft_pipeline.overview.SavedPipelines", Warned)
+        assert lakes.read("pipeline.overview").warnings == (warning,)
 
 
 def test_a_step_whose_op_this_toft_lacks_is_passed_over(lakes):
