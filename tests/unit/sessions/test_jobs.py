@@ -263,7 +263,9 @@ def test_a_cancelled_job_is_left_until_its_worker_is_gone(
     step(d, "runtimes", "sessions.job_ended", ticket_id=job.ticket_id, status="cancelled")
     left = ("runtimes", "sessions.jobs_left")
     assert step(d, *left, runtime="default")["report"]["runs"] == [job.run_id]
-    process_watch(worker.pid).end()
+    killed = process_watch(worker.pid)
+    killed.end()
+    assert killed.gone_within(30)
     assert step(d, *left, runtime="default")["report"]["runs"] == []
 
 

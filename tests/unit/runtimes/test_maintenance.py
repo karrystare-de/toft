@@ -145,8 +145,8 @@ def test_default_cannot_be_removed(make_d, storage):
 def test_gc_dry_run_lists_expired_auto_and_orphaned_pipeline_runtimes(make_d, storage):
     d = make_d(runtimes=RuntimesConfig(busy_wait_s=0.2))
     pipelines(d)
-    register = {"operation": "artifacts.register", "type": "pipeline"}
-    kept, due = (ok(as_(d, "pipeline", **register, name=n))["id"] for n in ("kept", "due"))
+    register = ("pipeline", "artifacts.register")
+    kept, due = (ok(as_(d, *register, type="pipeline", name=n))["id"] for n in ("kept", "due"))
     for name in ("default", "old", "auto-1a2b", "auto-fresh", "pipeline-sales"):
         ok(d.dispatch("runtimes.create", name=name))
     for name in ("pipeline-kept", "pipeline-due", "dev"):
