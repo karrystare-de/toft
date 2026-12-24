@@ -4,9 +4,9 @@ import { notice } from '../src/notices'
 import { start } from '../src/levels'
 import { forgetTyped } from '../src/screens/lakes/contract'
 import { forgetFacts } from '../src/screens/lakes/facts'
-import { forgetJobs } from '../src/screens/lakes/jobs'
+import { endOf, forgetJobs } from '../src/screens/lakes/jobs'
 import { forgetNotes } from '../src/screens/lakes/notes'
-import type { Fact, Lake, Last, Summary, Table, Write } from '../src/screens/lakes/shapes'
+import type { Answer, Fact, Lake, Last, Summary, Table, Write } from '../src/screens/lakes/shapes'
 import type { Form } from '../src/screens/search/form'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, focused, later, open, refused, settled, type ShownPage, START } from './page'
@@ -487,6 +487,7 @@ describe('the columns', () => {
     expect(page.link('Open its run').getAttribute('href')).toBe('/l/acme/runs/JOB')
     await page.press('Alt+S') // a second press starts none
     expect(page.of('/job/summary', 'POST')).toHaveLength(1)
+    expect(page.of('/job/summary', 'POST')[0]?.body).toMatchObject({ of: ORDERS.version_id }) // nor one of another page
     await end()
     expect(rowsOf(page, 'Columns')).toEqual(['idint640414', 'statusstring3 (75.0%)1openopen'])
     expect(page.text).toContain('Shown here only: run history keeps no values.')
@@ -653,6 +654,27 @@ describe('the contract', () => {
     expect(textOf(page.the('section', 'Trust'))).toContain('not checked yetIts rows may be too old for its contract.')
     expect(page.button('Check now')).toBeTruthy()
   })
+  it('tells who does not see it that a job ended, and that the trust word is another', async () => {
+    const heard = (page: ShownPage) => page.all('.page > [role=status]').map(textOf)
+    const table = own('sales.returns')
+    const { more, end } = jobs(table.table, 'check', { ...said.checked, verdicts: said.checked.verdicts?.slice(0, 1) })
+    const page = await show(table, { ...more, [`${AT}/lakes/last`]: NEVER }, '?tab=contract')
+    expect(heard(page)).toEqual(['']) // it is there before it says something, or nobody hears it
+    await page.press('Alt+K')
+    expect(heard(page)).toEqual([''])
+    await end()
+    expect(heard(page)).toEqual(['The check has ended: every rule is kept.'])
+    page.answers[`${AT}/lakes/last`] = lastOf(table, write())
+    await later(15_100)
+    expect(heard(page)).toEqual(['sales.returns: last write refused.'])
+  })
+  it.each([
+    ['The check has ended: 2 rules are not kept.', { verdicts: [{ passed: false }, { passed: true }, { passed: false }] }],
+    ['The check was cancelled.', { errors: [{ code: 'JOB_CANCELLED' }] }],
+    ['The check did not end well.', { errors: [{ code: 'NO_RUNTIME' }] }],
+  ])('says how a check ended: %s', (says, how) => {
+    expect(endOf('check', { verdicts: null, columns: null, ...how } as unknown as Answer)).toBe(says)
+  })
   it('a check that finds a broken rule is what it found, and no error of the job', async () => {
     const failed = { ...said.checked, status: 'failed', errors: [{ code: 'RULE_FAILED', message: 'one failed', hint: 'Look.' }] }
     const { more, end } = jobs(CHECKED.table, 'check', failed)
@@ -807,20 +829,37 @@ describe('the contract', () => {
 describe('the history', () => {
   it('lists each version newest first with when, how, the rows it added and its run', async () => {
     const versions = [
-      { version: 2, at: '2026-12-22T14:00:00Z', operation: 'WRITE', rows: 1200, run_id: null },
-      { version: 1, at: '2026-12-21T14:00:00Z', operation: 'MERGE', rows: null, run_id: 'R1' },
+      { version: 2, at: '2026-12-22T14:00:00Z', operation: 'WRITE', rows: 1200, run_id: null, maker: null },
+      { version: 1, at: '2026-12-21T14:00:00Z', operation: 'MERGE', rows: null, run_id: 'R1', maker: null },
     ]
     const page = await show({ ...ORDERS, version: 2 }, { [`${pathOf(ORDERS.table)}/history`]: { versions, more: false } }, '?tab=history')
     const rows = rowsOf(page, 'Versions')
     expect(rows[0]).toMatch(/^2 now.*WRITE1,200outside toft: no run made it$/)
     expect(rows[1]).toMatch(/^1.*MERGE–R1$/)
     expect(page.link('R1').getAttribute('href')).toBe('/l/acme/runs/R1')
+    await page.press('Alt+O') // of the run that the trust card is about
+    expect(window.location.pathname).toBe(`/l/acme/runs/${ORDERS.run_id}`)
+    window.history.back()
+    await later(100)
     expect(page.text).toContain('sales.orders@1')
     expect(changes(page)).toEqual([])
   })
+  it.each([
+    ['pipeline orders_daily', { parent_operation: 'pipeline.run', parent_about: 'orders_daily', opened_by: 'cli' }],
+    ['dataset.fetch_all', { parent_operation: 'dataset.fetch_all', parent_about: 'sales.orders', opened_by: 'cli' }],
+    ['notebook sales.ipynb', { opened_by: 'notebook', notebook: 'sales.ipynb' }],
+    ['the CLI', { opened_by: 'cli' }],
+    ['', {}],
+  ])('says who made a version, beside its run: %s', async (who, made) => {
+    const maker = { opened_by: null, notebook: null, parent_operation: null, parent_about: null, ...made }
+    const versions = [{ version: 1, at: null, operation: 'WRITE', rows: 1, run_id: 'R1', maker }]
+    const page = await show(ORDERS, { [`${pathOf(ORDERS.table)}/history`]: { versions, more: false } }, '?tab=history')
+    expect(page.all('.versions th').map(textOf).slice(-2)).toEqual(['Rows written', 'Made by'])
+    expect(textOf(page.all('.versions td').at(-1))).toBe(`${who} R1`.trim())
+  })
   it('has older ones a press away, and a new one as soon as the page knows of it', async () => {
     let version = 3
-    const history = ({ query }: Asked) => ({ versions: Array.from({ length: Math.min(Number(query.limit), 400) }, (_, at) => ({ version: version + 397 - at, at: null, operation: 'WRITE', rows: 1, run_id: 'R' })), more: Number(query.limit) < 400 })
+    const history = ({ query }: Asked) => ({ versions: Array.from({ length: Math.min(Number(query.limit), 400) }, (_, at) => ({ version: version + 397 - at, at: null, operation: 'WRITE', rows: 1, run_id: 'R', maker: null })), more: Number(query.limit) < 400 })
     const page = await show(ORDERS, { [pathOf(ORDERS.table)]: () => ({ ...ORDERS, version, mark: `${version}` }), [`${pathOf(ORDERS.table)}/history`]: history }, '?tab=history')
     const first = rowsOf(page, 'Versions').length
     await page.press('Alt+L')

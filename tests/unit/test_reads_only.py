@@ -74,6 +74,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runs.list": {"all": True, "wide": True},
     "runs.log": {"run_id": "{job}"},
     "runs.preset_show": {"name": "raw"},
+    "runs.makers": {"runs": ["{run}"]},
     "runs.presets": {},
     "runs.recent": {},
     "runs.show": {"run_id": "{run}"},

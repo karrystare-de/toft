@@ -11,7 +11,7 @@ import { MOST, useSortedList } from '../../list'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import type { Table, Versions } from './shapes'
-import { bare, number, readInTenant } from './words'
+import { bare, maker, number, readInTenant } from './words'
 
 const props = defineProps<{ level: string; table: Table }>()
 const { rows, more, failure, loadingMore, full, loadMore, now } = useSortedList({
@@ -34,14 +34,14 @@ const earlier = computed(() => {
   <div class="stack">
     <div v-if="rows.length" class="scroll">
       <table class="versions" aria-label="Versions">
-        <thead><tr><th scope="col">Version</th><th scope="col">When</th><th scope="col">Operation</th><th scope="col" class="amount">Rows added</th><th scope="col">Run</th></tr></thead>
+        <thead><tr><th scope="col">Version</th><th scope="col">When</th><th scope="col">Operation</th><th scope="col" class="amount">Rows written</th><th scope="col">Made by</th></tr></thead>
         <tbody>
           <tr v-for="one in rows" :key="one.version">
             <td><b>{{ one.version }}</b> <span v-if="one.version === table.version" class="pill is-running">now</span></td>
             <td :title="wholeMoment(one.at)">{{ startedAt(one.at) }}</td>
             <td class="mono">{{ visible(one.operation ?? '–') }}</td>
             <td class="amount">{{ one.rows === null ? '–' : number(one.rows) }}</td>
-            <td><RouterLink v-if="one.run_id" class="mono" :to="pageIn(table.level, 'runs', one.run_id)">{{ visible(one.run_id) }}</RouterLink><span v-else>outside toft: no run made it</span></td>
+            <td><template v-if="one.run_id">{{ one.maker ? `${visible(maker(one.maker))} ` : '' }}</template><RouterLink v-if="one.run_id" class="mono" :to="pageIn(table.level, 'runs', one.run_id)">{{ visible(one.run_id) }}</RouterLink><span v-else>outside toft: no run made it</span></td>
           </tr>
         </tbody>
       </table>

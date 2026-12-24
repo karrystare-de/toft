@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One table of a lake: whether its rows can be used, its note, its columns, its contract, its
 // history and its rows. Personal's is read-only in a tenant, and has its jobs in Personal.
-import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -22,13 +22,13 @@ import ColumnsTab from './ColumnsTab.vue'
 import ContractTab from './ContractTab.vue'
 import { useLast } from './facts'
 import HistoryTab from './HistoryTab.vue'
-import { useJob } from './jobs'
+import { endOf, useJob } from './jobs'
 import NoteBox from './NoteBox.vue'
 import { draftOf } from './notes'
 import RowsTab from './RowsTab.vue'
 import type { Table } from './shapes'
 import TableSide from './TableSide.vue'
-import { trustOf } from './trust'
+import { labelOf as wordOf, trustOf } from './trust'
 import TrustCard from './TrustCard.vue'
 import { bare, many, number, readInTenant, writer } from './words'
 
@@ -59,8 +59,11 @@ const judged = computed(() => table.value && trustOf(table.value, last.value, Da
 // a write that ended made a version, or none
 watch(() => judged.value?.lastWrite?.status, (is, was) => { if (was === 'running' && is) void now() })
 
-const summary = useJob(() => props.level, () => props.name, 'summary')
-const check = useJob(() => props.level, () => props.name, 'check')
+/** What changed without a press, for who does not see it: how a job ended, and another trust word. */
+const heard = ref('')
+watch(() => judged.value?.trust, (is, was) => { if (is && was && was !== 'looking') heard.value = `${visible(props.name)}: ${wordOf(is)}.` })
+const summary = useJob(() => props.level, () => props.name, 'summary', () => table.value?.version_id, (how) => { heard.value = endOf('summary', how) })
+const check = useJob(() => props.level, () => props.name, 'check', () => table.value?.contract.checked_as, (how) => { heard.value = endOf('check', how) })
 const { running: checking, cannot: cannotCheck } = check
 watch(() => check.now.value?.ended, (is) => { if (is) void askLast() })
 const changedNow = () => Promise.all([now(), askLast()])
@@ -133,6 +136,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
         <KeyButton v-if="typed" keys="Alt+U" @press="copyNote">Copy the note you typed</KeyButton>
       </div>
     </div>
+    <p class="hidden" role="status">{{ heard }}</p>
     <template v-if="table && judged">
       <div v-if="theirs" class="personal-note">
         <span class="grow"><b>Personal · read-only in {{ levelName }}.</b> You can read its rows here. Its note, its contract and its rows change only in Personal, where a job can also summarize or check them.</span>
@@ -150,7 +154,7 @@ const [lake, own] = [computed(() => bare(props.name).split('.')[0] ?? ''), compu
         </div>
         <KeyButton keys="Alt+U" @press="copyName">{{ theirs ? 'Copy the call that reads it' : 'Copy name' }}</KeyButton>
       </div>
-      <TrustCard :level="level" :table="table" :judged="judged">
+      <TrustCard :level="level" :table="table" :judged="judged" :keyed="tab !== 'rows'">
         <KeyButton
           v-if="canCheck && tab !== 'contract'" keys="Alt+K" small look="main"
           :unavailable="checking ? 'A job checks it now' : cannotCheck && visible(cannotCheck)" @press="checkNow"

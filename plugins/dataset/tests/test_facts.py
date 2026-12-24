@@ -13,11 +13,12 @@ import pytest
 
 from toft.core.rules import RuleLevel, Verdict
 from toft.dispatch import HISTORY_TEXT_MAX
-from toft.testing import ok
+from toft.testing import folder_link, ok
 from toft_dataset import facts as facts_module
 from toft_dataset.rulesets import UNABLE, broken
 
 from .conftest import (
+    LINK_KINDS,
     UNIQUE,
     artifact_ids,
     as_json,
@@ -193,6 +194,50 @@ def test_the_names_of_a_very_wide_table_are_cut_and_counted(t, monkeypatch):
     monkeypatch.setattr(facts_module, "COLUMNS", 3)
     found = fact(t)
     assert found["columns"] == ["id", "amt", "ts"] and found["more_columns"] == 1
+
+
+def test_a_long_note_and_a_long_name_are_cut_and_a_list_names_no_version(t):
+    ok(t.dispatch("dataset.annotate", table="sales.orders", note="n" * 4000))
+    ok(write(t, "sales.wide", pa.table({"c" * 900: [1]})))
+    assert fact(t)["note"] == "n" * 299 + "…"
+    assert fact(t, "sales.wide")["columns"] == ["c" * 200]
+    assert fact(t, "sales.orders@0")["problem"]["code"] == "TABLE_VERSION_INVALID"
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_a_link_in_the_place_of_a_table_is_refused_and_not_followed(t, kind):
+    folder_link(lake_folder(t) / "copy", lake_folder(t) / "orders", kind)
+    assert fact(t, "sales.copy")["problem"]["code"] == "TABLE_IS_LINK"
+
+
+def test_a_write_while_the_table_is_read_makes_the_mark_an_old_one(t, monkeypatch):
+    """The mark is taken first: taken last, it would say that the page knows that write."""
+    for operation, params in (("show", {"table": "sales.orders"}), ("facts", None)):
+        real = facts_module.delta_engine().describe
+
+        def meanwhile(found: Any, real: Any = real) -> Any:
+            said = real(found)
+            ok(write(t, "sales.orders", orders(1)))
+            return said
+
+        with monkeypatch.context() as patch:
+            patch.setattr(facts_module.delta_engine(), "describe", meanwhile)
+            res = ok(t.read(f"dataset.{operation}", **(params or {"tables": ["sales.orders"]})))
+        said = res.report if params else res.report["tables"][0]
+        (now,) = facts(t, marks=(said["mark"],))["tables"]
+        assert now["version"] == said["version"] + 1 and not now.get("same")
+
+
+def test_the_notes_are_closed_again_also_when_a_table_fails(t, monkeypatch):
+    closed = []
+    real = facts_module.DatasetCatalog.close
+    ok(t.dispatch("dataset.annotate", table="sales.orders", note="x"))
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            facts_module.DatasetCatalog, "close", lambda self: closed.append(1) or real(self)
+        )
+        facts(t, "sales.orders", "sales.gone")
+        assert closed
 
 
 def test_a_table_whose_files_do_not_say_their_rows_has_no_number_of_them(t):

@@ -150,6 +150,99 @@ def test_what_a_part_leaves_is_named_and_the_next_part_waits(start):
     assert len(up.calls) == 1
 
 
+def test_what_a_part_leaves_of_personals_tables_has_the_name_that_the_page_asked_for(start):
+    up = start({"personal:dataset.facts": {"tables": [{"table": "mine.a"}], "left": ["mine.b"]}})
+    names = ["personal:mine.a", "personal:mine.b"]
+    said = up.browser.post(ACME + "lakes/facts", {"tables": names, "marks": ["", ""]}).json()
+    assert [row["table"] for row in said["tables"]] == names[:1] and said["left"] == names[1:]
+
+
+def test_an_archived_lake_and_many_entries_that_are_no_table_are_said(start):
+    skipped = [Issue("TABLE_SKIPPED", f"'work/old/{n}' is not listed", "Look.") for n in range(14)]
+    tables = result("dataset.tables", {"tables": [table("old.a")]}, status=Status.SUCCESS,
+                    warnings=tuple(skipped))  # fmt: skip
+    scopes = [lake("old", status="archived"), lake("sales")]
+    said = start({"storage.list": {"scopes": scopes}, "dataset.tables": tables}).browser.get(
+        ACME + "lakes"
+    ).json()  # fmt: skip
+    assert [one["archived"] for one in said["lakes"]] == [True, False]
+    assert len(said["warnings"]) == lakes.SKIPPED + 1
+    assert said["warnings"][-1]["message"].startswith("4 more entries")
+
+
+def test_a_very_wide_table_and_a_very_long_rule_are_cut_and_say_so(start, monkeypatch):
+    monkeypatch.setattr(lakes, "COLUMNS", 2)
+    rules = [{"type": "sql", "sql": "é" * 600, "level": "error"}]
+    shown = {
+        "table": "sales.a", "level": "internal", "contract": {"count": 1, "rules": rules},
+        "columns": [{"name": name, "type": "int64"} for name in "abcde"],
+    }  # fmt: skip
+    said = start({"dataset.show": shown}).browser.get(ACME + "lakes/table/sales.a").json()
+    assert ([column["name"] for column in said["columns"]], said["more_columns"]) == (["a", "b"], 3)
+    (rule,) = said["contract"]["rules"]
+    assert len(rule["holds"]) == lakes.HOLDS_MAX and rule["holds"].endswith("…")
+    assert "é" * 600 in said["contract"]["text"]  # as it was typed, to be edited
+
+
+def test_each_link_says_which_way_it_goes_and_those_of_others_are_left_out(start):
+    def node(id_: str) -> dict[str, Any]:
+        return {"id": id_, "type": "lake_table", "name": id_.lower(), "status": "active"}
+
+    links = [("A", "T"), ("T", "B"), ("A", "B"), ("T", "T")]
+    drawn = {
+        "nodes": [node(id_) for id_ in "TAB"],
+        "links": [{"source": s, "target": t, "type": "derived_from"} for s, t in links],
+    }
+    at = f"{ORDERS}/links?artifact=T"
+    said = start({"artifacts.graph": drawn}).browser.get(at).json()["links"]
+    assert [(link["id"], link["out"]) for link in said] == [("A", False), ("B", True)]
+
+
+LOOKS = {
+    "the list": ("GET", "lakes"),
+    "the count": ("GET", "lakes/count"),
+    "the last runs": ("GET", "lakes/last"),
+    "the facts": ("POST", "lakes/facts"),
+    "a table": ("GET", "lakes/table/sales.orders"),
+    "its history": ("GET", "lakes/table/sales.orders/history"),
+    "its links": ("GET", "lakes/table/sales.orders/links?artifact=A"),
+    "why a job can't start": ("GET", "lakes/table/sales.orders/job/check"),
+}
+
+
+@pytest.mark.parametrize("look", LOOKS)
+def test_no_look_waits_for_a_call_of_the_level_nor_holds_one_up(start, look):
+    making, go = threading.Event(), threading.Event()
+
+    def slow(session: Any, **params: Any) -> dict[str, Any]:
+        making.set()
+        assert go.wait(30)
+        return {"runs": []}
+
+    shown = {"table": "sales.orders", "level": "internal", "contract": {"count": 0}, "columns": []}
+    up = start({
+        "runs.list": slow,
+        "runs.latest": {"latest": [], "by_param": []},
+        "dataset.show": shown,
+        "dataset.history": {"versions": []},
+        "dataset.facts": {"tables": [], "left": []},
+        "artifacts.graph": {"nodes": [], "links": []},
+    })  # fmt: skip
+    call = threading.Thread(target=up.browser.get, args=(ACME + "runs",))
+    call.start()
+    method, path = LOOKS[look]
+    try:
+        assert making.wait(30)
+        began = time.monotonic()
+        body = b'{"tables": [], "marks": []}' if method == "POST" else None
+        assert up.browser.ask(method, ACME + path, body).status == 200
+        assert time.monotonic() - began < 20 and not go.is_set()
+    finally:
+        go.set()
+        call.join(30)
+    assert not call.is_alive()
+
+
 @pytest.mark.parametrize(
     "asked",
     [
@@ -301,6 +394,26 @@ def test_no_value_of_a_table_is_in_what_a_look_says(page):
     assert page.get(f"{ORDERS}/history").json()["versions"][0]["operation"] == "MERGE"
 
 
+def test_the_history_says_who_made_each_version(page):
+    with inline_session("acme") as s:
+        ok(s.dispatch("dataset.fetch_all", table="sales.orders", to="sales.copied"))
+    (first,) = page.get(f"{ORDERS}/history").json()["versions"]
+    assert first["maker"]["run_id"] == first["run_id"]
+    assert first["maker"]["parent_operation"] is None
+    (copied,) = page.get(f"{ACME}lakes/table/sales.copied/history").json()["versions"]
+    assert copied["maker"]["parent_operation"] == "dataset.fetch_all"
+    (theirs,) = page.get(f"{ACME}lakes/table/{BUDGET}/history").json()["versions"]
+    assert theirs["run_id"] and theirs["maker"] is None  # its run is in Personal's history
+
+
+def test_a_note_that_holds_the_consoles_own_link_is_not_shown_nor_sent_back_changed(page):
+    """Elsewhere it is taken out of an answer: what is left here would be saved as the note."""
+    with inline_session("acme") as s:
+        note = f"See {page.console.link} for more."
+        ok(s.dispatch("dataset.annotate", table="sales.orders", note=note))
+    assert page.get(ORDERS).error["code"] == "HOLDS_LINK"
+
+
 def test_a_long_history_gives_a_part_and_says_that_there_is_more(page):
     with inline_session("acme") as s:
         for _ in range(3):
@@ -442,10 +555,44 @@ def test_the_form_that_sets_a_contract_never_replaces_one_that_its_page_did_not_
 # -- its jobs --------------------------------------------------------------------------------------
 
 
-def do(page: Browser, job: str, table: str = "sales.orders", once: str = "1") -> dict[str, Any]:
-    reply = page.post(f"{ACME}lakes/table/{table}/job/{job}", {"once": once})
+def do(page: Browser, job: str, table: str = "sales.orders", once: str = "1",
+       of: str = "") -> dict[str, Any]:  # fmt: skip
+    reply = page.post(f"{ACME}lakes/table/{table}/job/{job}", {"once": once, "of": of})
     assert reply.status == 200, reply.text
     return reply.json()
+
+
+def test_a_second_page_that_shows_the_same_gets_the_job_that_runs(start):
+    """Two tabs on one table started a job each, and both read all of it."""
+    go = threading.Event()
+
+    def slow(session: Any, table: str) -> dict[str, Any]:
+        assert go.wait(30)
+        return {}
+
+    up = start({"dataset.check": slow, "dataset.stats": slow})
+
+    def begun(once: str, level: str = "acme", table: str = "sales.orders", job: str = "check",
+              of: str = "C@1.a") -> str:  # fmt: skip
+        body = {"once": once, "of": of}
+        reply = up.browser.post(f"/api/levels/{level}/lakes/table/{table}/job/{job}", body)
+        return reply.json()["started"]
+
+    try:
+        first = begun("1")
+        assert begun("2") == begun("3") == first
+        others = [
+            begun("4", of="C@2.b"),  # that page shows other rows, or another contract
+            begun("5", table="sales.lines"),
+            begun("6", job="summary"),
+            begun("7", level="beta"),
+        ]
+        assert len({first, *others}) == 5
+    finally:
+        go.set()
+    until(lambda: up.browser.get(f"{ACME}started/{first}").json()["ended"])
+    assert begun("2") == first  # that press, sent again
+    assert begun("8") != first  # and one that ended is no job that runs
 
 
 def test_a_summary_is_a_job_whose_values_are_in_its_answer_alone(page):
@@ -518,6 +665,7 @@ def test_a_check_says_how_each_rule_went_with_the_rows_that_break_it(page):
         (1, True, 0), (2, True, 0), (3, False, 2),
     ]  # fmt: skip
     broken = said["verdicts"][2]["sample"]
+    assert len(broken["rows"]) == 2
     assert broken["columns"] == ["id", "name"] and ["1", "name 1"] in broken["rows"]
     # and the list finds it, by the contract and the version it was of
     now = shown(page)["contract"]["checked_as"]
@@ -543,6 +691,7 @@ def test_the_answer_of_a_job_that_the_console_let_go_of_says_where_its_run_is(pa
     assert error["code"] == "STARTED_NOT_FOUND" and error["hint"]
     assert page.post(f"{ORDERS}/job/drop", {"once": "1"}).error["code"] == "INVALID_REQUEST"
     assert page.post(f"{ORDERS}/job/summary", {}).error["code"] == "INVALID_REQUEST"
+    assert page.post(f"{ORDERS}/job/summary", {"once": "1"}).error["code"] == "INVALID_REQUEST"
 
 
 # -- its rows --------------------------------------------------------------------------------------
@@ -578,7 +727,7 @@ def test_personals_table_is_read_from_a_tenant_and_not_changed(page):
 @pytest.mark.parametrize("job", ["summary", "check"])
 def test_a_job_of_personals_table_is_refused_in_a_tenant_and_says_where_it_runs(page, job):
     before = len(runs())
-    refused = page.post(f"{ACME}lakes/table/{BUDGET}/job/{job}", {"once": "1"}).error
+    refused = page.post(f"{ACME}lakes/table/{BUDGET}/job/{job}", {"once": "1", "of": ""}).error
     assert refused["code"] == "RUNS_IN_PERSONAL"
     assert (
         f"toft --tenant personal {lakes.JOBS[job].replace('.', ' ')} mine.budget" in refused["hint"]

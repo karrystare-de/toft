@@ -19,8 +19,10 @@ const started = shallowReactive(new Map<string, Started>())
 export const forgetJobs = (): void => started.clear()
 
 export type OneJob = ReturnType<typeof useJob>
-/** The last job of its kind that was started on a table, and how it goes while the page shows it. */
-export function useJob(level: () => string, table: () => string, job: Job) {
+/** The last job of its kind that was started on a table, and how it goes while the page shows it.
+ * `of`: what of the table the page shows; another page that shows the same gets the same job.
+ * `over`: told when one that the page saw run has ended. */
+export function useJob(level: () => string, table: () => string, job: Job, of: () => string | null | undefined, over: (how: Answer) => void = () => undefined) {
   const key = () => [level(), table(), job].join(' ')
   const kept = computed(() => started.get(key()))
   const now = shallowRef<Answer | null>(null)
@@ -28,9 +30,15 @@ export function useJob(level: () => string, table: () => string, job: Job) {
   const starting = ref(false)
   const running = computed(() => starting.value || (!!kept.value && !now.value?.ended))
 
+  let ran = false
   const { failure } = usePoll<Answer | null>({
     ask: async (signal) => (kept.value ? get<Answer>(inLevel(level(), 'lakes', 'answer', kept.value.id), {}, signal) : null),
-    got: (answer) => { now.value = answer },
+    got: (answer) => {
+      now.value = answer
+      if (!answer) return
+      if (answer.ended && ran) over(answer)
+      ran = !answer.ended
+    },
     every: () => (kept.value && !now.value?.ended ? 1000 : null),
     key: () => kept.value?.id,
     own: 'all', // its card says both
@@ -47,9 +55,10 @@ export function useJob(level: () => string, table: () => string, job: Job) {
     starting.value = true
     refused.value = null
     try {
-      const { started: id } = await post<Begun>(inLevel(there, 'lakes', 'table', name, 'job', job), { once: crypto.randomUUID() })
+      const { started: id } = await post<Begun>(inLevel(there, 'lakes', 'table', name, 'job', job), { once: crypto.randomUUID(), of: of() ?? '' })
       if (!id) return
       now.value = null
+      ran = true
       started.set(mine, { id, at: new Date().toISOString() })
     } catch (error) {
       refused.value = failureOf(error)
@@ -76,4 +85,11 @@ export function useJob(level: () => string, table: () => string, job: Job) {
   const cannot = computed(() =>
     (theirs() ? 'A job that reads Personal’s runs in Personal: open it there' : lacks.value ? `${lacks.value.message} (${lacks.value.hint})` : null))
   return { now, kept, running, refused, cannot, start, cancel }
+}
+/** How a job ended, in a sentence. */
+export function endOf(job: Job, { errors, verdicts, columns }: Answer): string {
+  if (errors?.some(({ code }) => code === 'JOB_CANCELLED')) return `The ${job} was cancelled.`
+  const broken = verdicts?.filter(({ passed }) => !passed).length
+  if (broken !== undefined) return `The check has ended: ${broken ? `${broken} rule${broken === 1 ? ' is' : 's are'} not kept.` : 'every rule is kept.'}`
+  return columns ? 'The summary is there.' : `The ${job} did not end well.`
 }

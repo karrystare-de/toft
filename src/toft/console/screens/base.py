@@ -200,15 +200,19 @@ class Action(Asked):
         *,
         personal: bool = False,
         alone: bool = False,
+        alike: str | None = None,
     ) -> Started:
         """Start a recorded run, in `environment` when it needs one, and wait for nothing:
         `started` says how it went. The same `once` again starts nothing more. `personal`: at
         personal, as `do` has it; the run is the level's. `alone`: it must have the level to
         itself (`OperationInfo.needs_level_alone`), so nothing of the console's stays in its way,
-        and it is made in the level's own session."""
+        and it is made in the level's own session. `alike`: a call that still runs and was
+        started with the same words is this one (`Starts.start`)."""
         starts = self._place.starts
         if not alone:
-            return starts.start(self.level, operation, params, once, environment, personal=personal)
+            return starts.start(
+                self.level, operation, params, once, environment, personal=personal, alike=alike
+            )
         own = self._place.worker()
         self._place.sizes.give_way(self.level)
         return starts.start(self.level, operation, params, once, own=own, held=self._place.held)

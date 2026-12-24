@@ -44,6 +44,7 @@ class Started:
     level: str
     operation: str
     alone: bool = False  # it has the level to itself
+    alike: str | None = None  # what another page would ask for in the same words, and need not
     id: str = dataclasses.field(default_factory=new_id)
     token: str | None = None
     run_id: str | None = None
@@ -79,16 +80,23 @@ class Starts:
         own: Worker[LevelSession] | None = None,
         held: Callable[[], AbstractContextManager[None]] = nullcontext,
         personal: bool = False,
+        alike: str | None = None,
     ) -> Started:
-        """Start a call, or find the one this `once` started; in `environment`, or in the
-        console's own. `own`: the level's worker, for a call that must have the level to itself,
-        and is made in the block `held` gives. `personal`: at personal, as `level` reaches it;
-        the run is the level's."""
+        """Start a call, or find the one this `once` started, or one of the level's that still
+        runs and is `alike` (what another page asked for in the same words); in `environment`, or
+        in the console's own. `own`: the level's worker, for a call that must have the level to
+        itself, and is made in the block `held` gives. `personal`: at personal, as `level`
+        reaches it; the run is the level's."""
         with self._lock:
             if self._closed:
                 raise stopping()
             if (before := self._started.get((level, once))) is not None:
                 return before
+            if alike is not None:
+                for one in self._started.values():
+                    if (one.level, one.alike) == (level, alike) and not (one.ended or one.gone):
+                        self._started[level, once] = one
+                        return one
             self._workers = [worker for worker in self._workers if worker.open]
             if len(self._workers) >= AT_ONCE:
                 raise HandlerError(
@@ -98,7 +106,9 @@ class Starts:
                     "Start it again when one has ended: Runs and jobs lists them.",
                 )
             self._forget()
-            started = self._started[level, once] = Started(level, operation, alone=own is not None)
+            started = self._started[level, once] = Started(
+                level, operation, alone=own is not None, alike=alike
+            )
             worker = own or Worker(f"{level}-started", lambda: self._session(level, environment))
             if own is None:
                 self._workers.append(worker)

@@ -4972,7 +4972,15 @@
           "at": "2026-12-22T14:00:00.000+00:00",
           "operation": "WRITE",
           "rows": 1,
-          "run_id": "01K00000000000000000000078"
+          "run_id": "01K00000000000000000000078",
+          "maker": {
+            "run_id": "01K00000000000000000000078",
+            "operation": "dataset.write",
+            "opened_by": "script",
+            "notebook": null,
+            "parent_operation": null,
+            "parent_about": null
+          }
         }
       ],
       "more": true,

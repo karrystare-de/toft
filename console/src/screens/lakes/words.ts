@@ -1,8 +1,8 @@
 // How the pages of the lakes say a number, a moment, and who wrote a version.
 import { visible } from '../../text'
 import { startedAt } from '../../time'
-import { madeBy } from '../runs/filters'
-import type { Ran, Written } from './shapes'
+import { madeBy, openedBy } from '../runs/filters'
+import type { Maker, Ran, Written } from './shapes'
 
 export const number = (n: number): string => n.toLocaleString('en')
 export const many = (n: number, one: string): string => `${number(n)} ${one}${n === 1 ? '' : 's'}`
@@ -11,6 +11,13 @@ export const many = (n: number, one: string): string => `${number(n)} ${one}${n 
 export function writer({ outside, run_id: id }: Pick<Written, 'outside' | 'run_id'>, write: Ran | undefined): string {
   if (outside) return 'by a program outside toft'
   return write && write.run_id === id ? visible(madeBy(write)) : ''
+}
+/** Who made a version: `pipeline orders_daily`, `notebook sales.ipynb`, `the CLI`; '' when it is not known. */
+export function maker(made: Maker | null): string {
+  if (!made) return ''
+  const { parent_operation: parent, parent_about: of, opened_by: opener, notebook } = made
+  if (parent) return parent === 'pipeline.run' && of ? `pipeline ${of}` : parent
+  return opener === 'notebook' && notebook ? `notebook ${notebook}` : opener ? openedBy(opener) : ''
 }
 /** `yesterday 06:31 by pipeline.run`. */
 export const written = (of: Pick<Written, 'at' | 'outside' | 'run_id'>, write: Ran | undefined): string =>

@@ -563,7 +563,7 @@ def lakes_of() -> dict[str, Any]:
         wants = [{"type": "accepted_values", "column": "status", "values": ["open"]}]
         contract("sales.checked", "1", rules=json.dumps([*unique, *wants, {"type": "row_count",
                  "max": 2, "level": "warn"}]))  # fmt: skip
-        checked = answered(post("/table/sales.checked/job/check", once="2"))
+        checked = answered(post("/table/sales.checked/job/check", once="2", of=""))
         listed = get()
         names = [table["table"] for lake in listed["lakes"] for table in lake["tables"]]
         facts = post("/facts", tables=names, marks=[""] * len(names))
@@ -580,8 +580,8 @@ def lakes_of() -> dict[str, Any]:
             "gone": one("sales.gone"),
             "noted": post("/table/sales.loose/note", note="What nobody asked for.", was=""),
             "note_conflict": post("/table/sales.orders/note", note="Mine", was=""),
-            "begun": post("/table/sales.orders/job/summary", once="3"),
-            "summary": answered(post("/table/sales.orders/job/summary", once="3")),
+            "begun": post("/table/sales.orders/job/summary", once="3", of=""),
+            "summary": answered(post("/table/sales.orders/job/summary", once="3", of="")),
             "checked": checked,
             "contract_form": browser.get("/api/levels/harbor/commands/dataset.contract").json(),
             "set": contract("sales.loose", "4", rules=json.dumps(unique)),

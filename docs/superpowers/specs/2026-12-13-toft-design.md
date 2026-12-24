@@ -7463,7 +7463,9 @@ once the owner has turned to something else.
   is typed there is kept as a note's text is, in the page's memory: Escape and another screen leave
   it, a reload asks first, and the form says when the contract is another since.
 - **Jobs.** `dataset.stats` and `dataset.check` are started as any call the page doesn't wait for, and
-  are recorded jobs. A second press while one runs starts none. Of personal's table a tenant starts
+  are recorded jobs. A second press while one runs starts none, nor does another page's that shows
+  the same version and the same contract: the server gives it the job that runs
+  (`Starts.start(alike=)`). How it ended is said in a live region too, as is another trust word. Of personal's table a tenant starts
   none (`RUNS_IN_PERSONAL`): a job needs a runtime of the level it reads, and a tenant's session,
   which only reads personal, takes none there *(found by ticket 110, not mended)*. The button says
   so, and the page opens in Personal. Its rows are read in main, as a run of the tenant's. An
@@ -7480,6 +7482,9 @@ once the owner has turned to something else.
   shows after a reload too. No value is in an address, in the
   browser's storage or in a log. The rows of the table come from a cursor, as a query's do, and only
   when the owner asks for them: a fetch is a run, and opening the page is none.
+- **The history** says who made each version, by its run: the pipeline by its name, the operation that
+  the write was a part of, the notebook, or the CLI (`runs.makers`, one read for all). Its number of
+  rows is what the operation wrote: a merge's counts the rows it changed as well as those it added.
 - **A table that is gone** (dropped, renamed, its lake in the trash) shows the error with its hint in
   place of its page, with a way back to the list. The rows that had come stay, and a note that was
   typed can be copied. A table that can't be read says why in its line of the list, and the others

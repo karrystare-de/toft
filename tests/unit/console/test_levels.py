@@ -17,7 +17,7 @@ import pytest
 
 import toft
 from toft.cli.main import main
-from toft.console.levels import APART, APART_OF_ONE
+from toft.console.levels import APART, APART_OF_ONE, Levels
 from toft.console.pages import Pages
 from toft.console.server import Console, Limits
 from toft.core.errors import ErrorCategory, HandlerError
@@ -513,6 +513,39 @@ def test_a_call_that_has_the_level_alone_waits_until_its_readers_are_closed(star
     assert closing.wait(START_S) and not readers[0].closed
     up.browser.console.levels.give_way("acme")
     assert readers[0].closed
+
+
+def test_a_call_that_has_one_level_alone_waits_for_no_other_levels_readers(start, held):
+    up = start(open_reader=held.reader)
+    with ThreadPoolExecutor(1) as pool:
+        asked = pool.submit(up.browser.get, f"/api/levels/beta/{BESIDE}")
+        assert until(lambda: held.now == ["beta"])
+        began = time.monotonic()
+        up.browser.console.levels.give_way("acme")
+        assert time.monotonic() - began < 5 and not held.sessions[0].closed
+        held.go.set()
+        assert asked.result(START_S).status == 200
+
+
+def test_a_console_that_stopped_opens_no_reader():
+    """A look that was asked just before: the list of the levels was answered as it stopped."""
+    commands = FakeSession("", {"tenant.list": TENANTS})
+    levels = Levels(pytest.fail, pytest.fail, lambda: commands, busy_s=1, alone_s=1)
+
+    async def look() -> None:
+        listed = levels.listed
+
+        async def stops() -> Any:
+            found = await listed()
+            levels.close(1)
+            return found
+
+        levels.listed = stops  # type: ignore[method-assign]
+        await levels.apart("acme", pytest.fail, asyncio.get_running_loop().create_future())
+
+    with pytest.raises(HandlerError) as stopped:
+        asyncio.run(look())
+    assert stopped.value.code == "CONSOLE_STOPPING"
 
 
 def test_pages_come_from_a_folder_read_once(web):

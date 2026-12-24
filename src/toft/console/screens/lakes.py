@@ -271,10 +271,16 @@ def _between(rule: Mapping[str, Any]) -> str:
 
 
 def history(asked: Asked) -> Report:
-    """The table's newest versions, the newest first, up to `limit`."""
-    read, _, name = reached(asked, asked.path["table"])
+    """The table's newest versions, the newest first, up to `limit`, each with the `maker` of its
+    run; None when the level's own history has no such run. A tenant does not read personal's."""
+    read, level, name = reached(asked, asked.path["table"])
     limit = limit_of(asked)
-    return limited("versions", read("dataset.history", table=name, limit=limit + 1), limit)
+    found = limited("versions", read("dataset.history", table=name, limit=limit + 1), limit)
+    versions = found["versions"]
+    ids = [one["run_id"] for one in versions if one["run_id"]] if level == asked.level else []
+    made = asked.read("runs.makers", runs=ids)["runs"] if ids else []
+    makers = {row["run_id"]: row for row in made}
+    return {**found, "versions": [{**v, "maker": makers.get(v["run_id"])} for v in versions]}
 
 
 def links(asked: Asked) -> Report:
@@ -331,8 +337,9 @@ _RULES = ("rules", "rules_scope", "rules_file")
 
 def job(asked: Action) -> Report:
     """Start the job that reads the whole table: its `summary`, or the `check` of its contract.
-    From a tenant, none of personal's table: a job needs a runtime of the level it reads, and
-    there a tenant takes none."""
+    A second page that shows the same (`of`: the version, and the contract) gets the job that
+    runs. From a tenant, none of personal's table: a job needs a runtime of the level it reads,
+    and there a tenant takes none."""
     _, level, name = reached(asked, asked.path["table"])
     operation = _job(asked.path["job"])
     if level != asked.level:
@@ -343,7 +350,8 @@ def job(asked: Action) -> Report:
             f"Open the table in Personal, or run: toft --tenant personal "
             f"{operation.replace('.', ' ')} {name}",
         )
-    return begun(started=asked.start(operation, {"table": name}, _once(asked)).id)
+    alike = json.dumps([operation, name, _text_of(asked, "of")])
+    return begun(started=asked.start(operation, {"table": name}, _once(asked), alike=alike).id)
 
 
 def ready(asked: Asked) -> Report:
@@ -454,5 +462,5 @@ ROUTES: Sequence[Route] = (
           takes=(*_RULES, "clear", "replaces", "once"), body=BODY),
     Route("POST", f"{TABLE}/rows", rows, takes=("once",)),
     Route("GET", f"{TABLE}/job/{{job}}", ready, apart=True),
-    Route("POST", f"{TABLE}/job/{{job}}", job, takes=("once",)),
+    Route("POST", f"{TABLE}/job/{{job}}", job, takes=("once", "of")),
 )  # fmt: skip

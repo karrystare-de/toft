@@ -2,9 +2,11 @@
 // Whether the rows of a table can be used as they are, and why: what its last write or check came
 // to, in words, with the error of the one that did not go well.
 import { computed, shallowRef } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { get, inLevel, type Issue } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
+import KeyHint from '../../components/KeyHint.vue'
+import { ariaKeys, useKey } from '../../keys'
 import { pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -16,7 +18,11 @@ import { type Judged, lookOf, type Trust, type Went } from './trust'
 import TrustPill from './TrustPill.vue'
 import { many, written } from './words'
 
-const props = defineProps<{ level: string; table: Table; judged: Judged }>()
+const props = defineProps<{
+  level: string; table: Table; judged: Judged
+  /** Whether its key opens the run: the rows have a run of their own. */
+  keyed?: boolean
+}>()
 const trust = computed(() => props.judged.trust)
 const write = computed(() => props.judged.lastWrite)
 const tested = computed(() => props.judged.tested)
@@ -77,6 +83,10 @@ const about = computed(() => {
   if (tested.value?.by === 'check' && tested.value.run) return { run: tested.value.run, level: props.level }
   return props.table.run_id ? { run: props.table.run_id, level: props.table.level } : null
 })
+const router = useRouter()
+const address = computed(() => about.value && pageIn(about.value.level, 'runs', about.value.run))
+const has = computed(() => props.keyed && !!address.value)
+useKey(() => (has.value ? 'Alt+O' : undefined), () => { if (address.value) void router.push(address.value) })
 const WRONG: Trust[] = ['refused', 'failed', 'broken']
 const wrong = computed(() => (WRONG.includes(trust.value) ? about.value?.run ?? '' : ''))
 const errors = shallowRef<{ of: string; errors: Issue[] }>({ of: '', errors: [] })
@@ -96,7 +106,7 @@ usePoll({
     <div class="row">
       <TrustPill :trust="trust" />
       <span class="grow"><b>{{ said[0] }}</b> {{ said[1] }}</span>
-      <RouterLink v-if="about" class="button small" :to="pageIn(about.level, 'runs', about.run)">Open the run</RouterLink>
+      <RouterLink v-if="address" class="button small" :to="address" :aria-keyshortcuts="has ? ariaKeys('Alt+O') : undefined">Open the run<KeyHint v-if="has" keys="Alt+O" /></RouterLink>
       <slot />
     </div>
     <template v-if="wrong && errors.of === wrong"><ErrorBox v-for="(issue, at) in errors.errors" :key="at" :issue="issue" /></template>
