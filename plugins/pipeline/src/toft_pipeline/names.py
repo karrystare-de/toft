@@ -24,6 +24,7 @@ from toft.core.params import Params
 from toft.core.params import parse as parse_params
 from toft_pipeline._common import entries, expression_at, place_of
 from toft_pipeline.ops import OPS, Made, Op, OpKind
+from toft_pipeline.over_rows import read_call
 from toft_pipeline.sql_names import variables, words
 
 if TYPE_CHECKING:
@@ -55,14 +56,24 @@ def read_args(op: Op, args: Mapping[str, Any]) -> Params:
 
 
 def expressions(op: Op, args: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
-    """Each expression in an op's `args`, after where it is: `` `columns`, `total` ``."""
+    """Each expression over a row in an op's `args`, after where it is: `` `columns`, `total` ``.
+    Of a call over many rows it is what the call takes."""
     for name in op.expressions:
-        value = args.get(name)
-        if isinstance(value, str):
-            yield f"`{name}`", value
-        elif value is not None:
-            for n, (key, text) in enumerate(entries(value), 1):
-                yield place_of(name, n, key), text
+        yield from _texts(name, args.get(name))
+    for name in op.calls:
+        for place, text in _texts(name, args.get(name)):
+            of = read_call(text, place).of
+            if of is not None:
+                yield place, of
+
+
+def _texts(name: str, value: Any) -> Iterator[tuple[str, str]]:
+    """Each text of the arg `name`: one, a list of them, or a mapping of a name to each."""
+    if isinstance(value, str):
+        yield f"`{name}`", value
+    elif value is not None:
+        for n, (key, text) in enumerate(entries(value), 1):
+            yield place_of(name, n, key), text
 
 
 def own_sql(op: Op, args: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
@@ -103,7 +114,7 @@ def made_by(step: Step) -> Made | None:
 def variables_read(step: Step) -> tuple[str, ...]:
     """The variables a step's args name, each once; none when they are wrong."""
     op = OPS.get(step.op)
-    if op is None or not (op.expressions or op.sql):
+    if op is None or not (op.expressions or op.calls or op.sql):
         return ()
     try:
         _ = step.read  # so each text of theirs is one

@@ -16,10 +16,10 @@ from typing import Any
 from toft.core.dsl import Compiled, VariableKind, to_sql
 from toft.core.errors import did_you_mean
 from toft.core.params import Params
-from toft.core.sql import RaisedError, ident
+from toft.core.sql import VALUE_NOT_TAKEN, RaisedError, fitted, ident
 from toft_pipeline._common import bad_args, expression_at, is_text, place_of
 from toft_pipeline.ops import Columns, Input, Op, OpKind, Select, register
-from toft_pipeline.steps.types import said
+from toft_pipeline.steps.types import common, said
 
 _SHOWN = 20  # the most columns a hint lists
 ITS_INPUT = "its input"
@@ -226,6 +226,12 @@ class Parts:
         self._parts: list[Compiled] = []
         self._raises: list[RaisedError] = []
 
+    def typed(self, text: str, place: str) -> tuple[str, str]:
+        """`expression`, and the DuckDB type of what it gives."""
+        sql = self.expression(text, place)
+        assert self._rows.type_of is not None  # wherever a step runs, DuckDB is asked
+        return sql, self._rows.type_of(self._parts[-1])
+
     def expression(self, text: str, place: str) -> str:
         """The SQL of the expression at `place`, which its errors begin with."""
         with expression_at(place):
@@ -245,6 +251,19 @@ class Parts:
         raised = RaisedError(code, message, hint)
         self._raises.append(raised)
         return raised.sql
+
+    def in_one_type(
+        self, values: Sequence[str], types: Sequence[str], of: str, hint: str
+    ) -> list[str]:
+        """The SQL of each of `values`, of these `types`, as the one type for all of them, which is
+        the type for `of`: each number as it is, or VALUE_NOT_TAKEN."""
+        made_type = common(types)
+        if made_type is None:
+            return [*values]
+        what = f"a number has too many digits for {made_type}, the type for {of}"
+        error = self.error(VALUE_NOT_TAKEN, what, hint)
+        pairs = zip(values, types, strict=True)
+        return [fitted(value, type_, made_type, error) for value, type_ in pairs]
 
     def select(self, columns: str, tests: Iterable[str] = ()) -> Compiled:
         """The SELECT of `columns` from the rows that each of `tests` keeps, in their order. A list

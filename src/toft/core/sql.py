@@ -46,6 +46,7 @@ _NO_ROOM = frozenset({"outofmemory", "io"})
 # decimals would need more digits after the point than a decimal has
 _NO_CALCULATION = re.compile(r"""(?:argument types '|function call ")[-+*/]\(""")
 _TOO_FINE = "Needed scale "
+_TOO_LARGE = "Out of Range Error: Overflow in "  # of a calculation or a sum: the numbers follow
 NUMBER_OVERFLOW = "NUMBER_OVERFLOW"
 
 _JSON_PATH = re.compile(r"(JSON path error)\b.*", re.DOTALL)
@@ -269,7 +270,8 @@ def sql_error(
     to keep in run history. One of `raises`, which `sql` raises itself, is that error, in its
     own words. Errors about the SQL text and the schema keep DuckDB's words,
     without the query excerpt and what they repeat of its texts and values
-    (`without_literals`); the sandbox's refusal is SQL_SANDBOX_REFUSED; any other error names
+    (`without_literals`); the sandbox's refusal is SQL_SANDBOX_REFUSED, and a number that grew too
+    large NUMBER_OVERFLOW; any other error names
     its type only, because DuckDB puts row values in conversion, constraint and range errors. A
     failure while a result streams comes as Arrow's OSError: it names DuckDB's kind instead,
     when that is on the allowlist."""
@@ -298,6 +300,14 @@ def sql_error(
             "decimal holds",
             "Cast one of them to a decimal with fewer digits after the point first, or to a "
             "double.",
+        )
+    if words.startswith(_TOO_LARGE):
+        return HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            NUMBER_OVERFLOW,
+            "a number became too large for the type it is worked out in",
+            "Cast it to a type that holds more first: a whole number to decimal(38,0), a decimal "
+            "to a double when some 15 digits are enough. Or leave out the rows with the largest.",
         )
     if kind == SANDBOX_ERROR:
         return HandlerError(

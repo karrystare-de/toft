@@ -283,6 +283,16 @@ FUNCTIONS: dict[str, Function] = {
     "len": Function(1, 1),
 }
 
+# What takes many rows, and so is no function of an expression, which reads one: a pipeline's step
+# writes each as a call of its own (`outer_call`), with an expression for what it takes
+AGGREGATES = (
+    "sum", "avg", "min", "max", "count", "count_distinct", "median", "geomean", "product",
+)  # fmt: skip
+WINDOW_FUNCTIONS = (
+    "row_number", "rank", "dense_rank", "lag", "lead", "first", "last", "cumsum", "cumcount",
+    "cummin", "cummax", "cumprod", "moving_avg",
+)  # fmt: skip
+
 
 # -- variables --------------------------------------------------------------------------------
 
@@ -353,6 +363,18 @@ class Expression:
         calls = [node for node in ast.walk(self.tree) if _is_lookup(node)]
         calls.sort(key=lambda node: (node.lineno, node.col_offset))
         return tuple(dict.fromkeys(_lookup_name(node) for node in calls))
+
+    @property
+    def columns(self) -> tuple[str, ...]:
+        """The names it takes for columns, each once, in the order they are written."""
+        calls = {id(node.func) for node in ast.walk(self.tree) if isinstance(node, ast.Call)}
+        names = [
+            node
+            for node in ast.walk(self.tree)
+            if isinstance(node, ast.Name) and id(node) not in calls and not self.variable(node)
+        ]
+        names.sort(key=lambda node: (node.lineno, node.col_offset))
+        return tuple(dict.fromkeys(node.id for node in names))
 
     def variable(self, node: ast.AST) -> str | None:
         """The variable `node` is, else None."""
@@ -476,11 +498,72 @@ def to_sql(
     return _Compiler(expression, frozenset(columns), kinds, place, types, type_of).compiled()
 
 
-def _read(expr: object, stored: bool) -> Expression:
+@dataclass(frozen=True)
+class OuterCall:
+    """A text that is one call: the name it calls, and each argument as it is written, an
+    expression of its own or a `*`."""
+
+    name: str
+    args: tuple[str, ...]
+
+
+_ONE_CALL = "Write one call and nothing around it, such as sum(price * qty)."
+_BLANK = frozenset(
+    {tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT, tokenize.INDENT, tokenize.DEDENT}
+    | {tokenize.ENDMARKER}
+)
+
+
+def outer_call(expr: str) -> OuterCall:
+    """`expr` as the one call it is, for a caller that has functions of its own: whether there is
+    one of that name, and what it takes, is the caller's to say. An argument is read by none
+    here."""
+    text = _source(expr)
+    tokens = [token for token in _tokens(text) if token.type not in _BLANK]
+    starts = [0]
+    for line in io.StringIO(text).readlines():  # the lines tokenize read: split at \n only
+        starts.append(starts[-1] + len(line))
+
+    def at(place: tuple[int, int]) -> int:
+        return starts[place[0] - 1] + place[1]
+
+    depth, begins, args = 0, 0, []
+    for n, token in enumerate(tokens):
+        mark = token.string if token.type == tokenize.OP else ""
+        if (n == 0 and token.type != tokenize.NAME) or (n == 1 and mark != "("):
+            break
+        if mark and mark in "([{":
+            depth += 1
+            begins = begins or at(token.end)
+        elif mark and mark in ")]}":
+            depth -= 1
+        if (mark == "," and depth == 1) or (n > 1 and depth == 0):
+            args.append(_one_line(text[begins : at(token.start)]))
+            begins = at(token.end)
+        if n > 1 and depth == 0:
+            if n + 1 < len(tokens):
+                break
+            return OuterCall(tokens[0].string, () if args == [""] else tuple(args))
+    raise ExpressionError("that is not one call of a function", _ONE_CALL)
+
+
+def _one_line(text: str) -> str:
+    """An argument as an expression of its own: in brackets when it is on several lines, as the
+    brackets of the call were what kept them together."""
+    text = text.strip()
+    return f"({text}\n)" if "\n" in text else text
+
+
+def _source(expr: object) -> str:
+    """The text of an expression as Python reads one."""
     if not isinstance(expr, str) or not expr.strip():
         raise ExpressionError("the expression must be non-empty text", _SHAPE_HINT)
     # Python reads \r\n and \r as \n in source; the marks count lines as it does
-    text = expr.strip().replace("\r\n", "\n").replace("\r", "\n")
+    return expr.strip().replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _read(expr: object, stored: bool) -> Expression:
+    text = _source(expr)
     tokens = _tokens(text)
     source, marks = _mark_variables(text, tokens)
     _refuse_look_alikes(tokens)
@@ -761,6 +844,13 @@ def _called(node: ast.Call) -> str:
             f"Call a function by its name. The functions are {', '.join(FUNCTIONS)}.",
         )
     name = node.func.id
+    if name in AGGREGATES or name in WINDOW_FUNCTIONS:
+        step, arg = ("window", "outputs") if name in WINDOW_FUNCTIONS else ("group_by", "agg")
+        raise ExpressionError(
+            f"{name} takes the values of many rows, and this reads one row at a time",
+            f"Write it as a call of its own in the `{arg}` of a `{step}` step, and calculate with "
+            "what it gives in a step after that one.",
+        )
     if name not in FUNCTIONS:
         close = close_names(name, FUNCTIONS)
         hint = f"Did you mean {', '.join(close)}? " if close else ""
