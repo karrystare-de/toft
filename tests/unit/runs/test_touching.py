@@ -127,9 +127,8 @@ def test_a_child_run_tells_what_it_changed_and_its_parent_the_rest(s, home):
     (child, parent) = rows(home, "SELECT * FROM runs WHERE module = 'maker' "
                            "ORDER BY id DESC")  # fmt: skip
     assert child["parent_run_id"] == parent["id"]
-    assert touching(s, {"g": ["P", "T"]}, limit=5) == {
-        "g": [(parent["id"], ["P"]), (child["id"], ["T"])]  # the child ended first
-    }
+    both = touching(s, {"g": ["P", "T"]}, limit=5)["g"]  # in any order: they may end as one
+    assert dict(both) == {parent["id"]: ["P"], child["id"]: ["T"]} and len(both) == 2
     assert touching(s, {"g": ["T"]}, limit=5) == {"g": [(child["id"], ["T"])]}
 
 
