@@ -11,7 +11,7 @@ import importlib
 import sys
 import types
 from importlib.metadata import version
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 if TYPE_CHECKING:
     from toft.core.config import ModuleConfig
@@ -31,6 +31,26 @@ RESERVED = frozenset(
 )
 # the reserved names `toft.session` answers: `toft.personal`, and the removed `toft.session()`
 _SESSION_ANSWERS = frozenset({"personal", "session"})
+
+
+def _keep_platform_from_wmi() -> None:
+    """Python 3.12's `platform` asks Windows' WMI for the system's name (`_wmi`). When WMI is
+    slow, `_wmi` gives up, but its helper thread goes on, in memory that is the caller's again,
+    and closes whatever handle has the number it finds there. One that Windows loads DLLs by went
+    so: no compiled module could be imported any more in that process. Without WMI, `platform`
+    says the same by the ways it had before. Its function is replaced, not `_wmi` hidden: a
+    notebook's kernel has imported `platform` before anyone imports toft."""
+    import platform
+
+    def no_answer(*_: str) -> NoReturn:
+        raise OSError("toft keeps platform from asking WMI")  # platform goes on without it
+
+    platform._wmi_query = no_answer
+
+
+# CPython mended it for 3.13 and later alone (gh-134313): this goes when toft leaves 3.12
+if sys.platform == "win32" and sys.version_info < (3, 13):
+    _keep_platform_from_wmi()
 
 
 def _session() -> types.ModuleType:
