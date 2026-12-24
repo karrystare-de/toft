@@ -50,6 +50,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -358,9 +359,12 @@ def ctrl_c(
 ) -> Iterator[Stopped]:
     """Press Ctrl-C once `when()` is true while the block runs on the main thread: `presses`
     times, `apart` seconds from one to the next, as a person who is not answered does. The
-    block must end in KeyboardInterrupt; a press that comes after its end is taken here. When
-    `when()` is not true within `for_s` seconds, or fails, the block is stopped all the same and
-    the test fails: a block that nothing else ends would hang it."""
+    block must end in KeyboardInterrupt; a press that comes after its end is taken here.
+
+    A block that nothing else ends would hang the test. So when `when()` is not true within
+    `for_s` seconds, or fails, the block is stopped all the same and the test fails. It fails too
+    when the block has not ended `for_s` seconds after the presses: it is pressed again each
+    second then, and one that has not ended after `for_s` more ends its process, with an error."""
     got, first, over = Stopped(), [], UnbrokenEvent()
     begun, ended, wrong = threading.Event(), UnbrokenEvent(), []
 
@@ -378,6 +382,9 @@ def ctrl_c(
         for _ in range(presses):
             _thread.interrupt_main()
             time.sleep(apart)
+        if not ended.wait(for_s):
+            wrong.append(f"Ctrl-C did not stop the block in {for_s} s: it was at {_main_is_at()}")
+            _press_until(ended, for_s, wrong[-1])
         over.set()
 
     threading.Thread(target=press, daemon=True).start()
@@ -392,6 +399,29 @@ def ctrl_c(
             _until_over(ended, over)
     assert not wrong, wrong[0]
     assert stopped, "Ctrl-C did not stop the block"
+
+
+def _main_is_at() -> str:
+    """Where the main thread is at the moment: its innermost calls, the last one first."""
+    stack = traceback.extract_stack(sys._current_frames()[threading.main_thread().ident])
+    return ", in ".join(_place(at.filename, at.lineno, at.name) for at in stack[:-6:-1])
+
+
+def _place(file: str, line: int | None, function: str) -> str:
+    return f"{Path(file).name}:{line} in {function}"
+
+
+def _press_until(ended: threading.Event, for_s: float, wrong: str) -> None:
+    """Press Ctrl-C each second until the block has `ended`; after `for_s` end the process, which
+    is all that is left to do about a main thread that hears none. SIGABRT, as then pytest's
+    `faulthandler` writes where each thread is to the real stderr, not to the one it captures."""
+    until = time.monotonic() + for_s
+    while not ended.wait(0):
+        if time.monotonic() > until:
+            print(f"{wrong}; nor did more of them", file=sys.stderr, flush=True)
+            signal.raise_signal(signal.SIGABRT)
+        _thread.interrupt_main()
+        ended.wait(1)
 
 
 @unbroken
@@ -439,7 +469,7 @@ def ctrl_c_at(at: Callable[[], bool], *also: ModuleType) -> Iterator[Steps]:
     def step(code: CodeType, offset: int) -> None:
         if threading.current_thread() is main and at():
             line = next((n for start, end, n in code.co_lines() if start <= offset < end), 0)
-            got.pressed.append(f"{Path(code.co_filename).name}:{line} in {code.co_name}")
+            got.pressed.append(_place(code.co_filename, line, code.co_name))
             signal.raise_signal(signal.SIGINT)
 
     def begins(code: CodeType, offset: int) -> Any:

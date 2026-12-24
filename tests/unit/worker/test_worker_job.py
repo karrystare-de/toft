@@ -5,10 +5,12 @@ running to its end, on every OS."""
 
 from __future__ import annotations
 
+import importlib
 import io
 import os
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -219,6 +221,28 @@ def test_a_job_told_to_stop_is_interrupted_and_still_answers(worker, make_ticket
     assert worker.exit_code() == 0
     assert read_result(ticket.temp) == result
     assert "probe job interrupted" in worker.stderr()
+
+
+def test_a_job_told_to_stop_in_code_whose_errors_python_drops_is_interrupted(
+    probe_here, make_ticket, monkeypatch
+):
+    """The one press it gets comes in a `__del__`. Lost there, it would leave the job running until
+    the canceller ends its worker, and its result with it."""
+    probe = importlib.import_module("toft_probe")
+
+    class Used:
+        def __del__(self) -> None:
+            ends = time.monotonic() + 5
+            while time.monotonic() < ends:
+                time.sleep(0.001)
+
+    ran_on = SimpleNamespace(sleep=lambda _seconds: Used() and None, monotonic=time.monotonic)
+    monkeypatch.setattr(probe, "time", ran_on)
+    monkeypatch.setattr(probe, "WAIT_S", 1.0)  # it fails with PROBE_NO_GO when it goes on
+    ticket = make_ticket("probe.job", {}, deferred=(DeferredGrant(KEEP),))
+    assert ask_to_stop(ticket.temp)
+    (error,) = served(ticket).outcome.errors
+    assert "KeyboardInterrupt" in error.message
 
 
 def test_a_job_that_ends_with_main_keeps_no_result_file(start_worker, make_ticket):

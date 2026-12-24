@@ -57,6 +57,21 @@ class Stop(Fine):
         raise AssertionError("Ctrl-C did not stop it")
 
 
+class Dropped(Fine):
+    """Is stopped by a press that Python drops: it comes in the `__del__` of something it used."""
+
+    name = "p.dropped"
+
+    def on_handle(self, request):
+        class Used:
+            def __del__(self) -> None:
+                signal.raise_signal(signal.SIGINT)
+
+        Used()
+        self.context.dispatch("p.fine")
+        raise AssertionError("Ctrl-C did not stop it")
+
+
 class Parent(Fine):
     """Its second child is stopped, or none."""
 
@@ -100,7 +115,7 @@ class Rows(FetchHandler):
 @pytest.fixture
 def d(tenant, store) -> Dispatcher:
     made = Dispatcher(tenant, {}, store)
-    made.register(ModuleSpec("p", ModuleConfig, (Fine, Stop, Parent, StoppedParent)))
+    made.register(ModuleSpec("p", ModuleConfig, (Fine, Stop, Dropped, Parent, StoppedParent)))
     made.register(ModuleSpec("rows", FetchConfig, Rows.verbs()))
     for operation in ("p.fine", "p.parent"):  # their handlers are started
         made.dispatch(operation)
@@ -135,6 +150,14 @@ def ends(store) -> list[tuple[str, str]]:
     found = [(e[2], ended.get(e[1], "running")) for e in store.events if e[0] == "started"]
     store.events.clear()
     return found
+
+
+def test_a_press_that_python_drops_cancels_the_run_as_any_other(d, store):
+    ends(store)
+    with pytest.raises(KeyboardInterrupt) as stopped:
+        d.dispatch("p.dropped")
+    assert ends(store) == [("p.dropped", "cancelled")]
+    assert cancelled_run(stopped.value) == store.started_runs[-1]["run_id"]
 
 
 @pytest.mark.parametrize("once", [True, False])

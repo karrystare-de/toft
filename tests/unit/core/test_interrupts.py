@@ -9,6 +9,7 @@ import gc
 import importlib
 import itertools
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -142,6 +143,47 @@ def test_a_test_that_waits_for_what_never_comes_fails_and_does_not_hang(when, wh
     with pytest.raises(AssertionError, match=why), ctrl_c(when, for_s=0.2):
         for _ in range(3000):
             time.sleep(0.01)
+
+
+def test_a_block_that_goes_on_after_ctrl_c_is_pressed_again_and_fails_the_test():
+    """It says where the block was then: it may have dropped the press anywhere."""
+    done = []
+
+    def goes_on() -> None:
+        with contextlib.suppress(KeyboardInterrupt):
+            for _ in range(500):  # 5 s, else one that is not pressed again would hang the test
+                time.sleep(0.01)
+        done.append("went on")
+        for _ in range(500):
+            time.sleep(0.01)
+        done.append("ended by itself")
+
+    why = r"did not stop the block in 0.2 s: it was at .*test_interrupts.py:\d+ in goes_on"
+    with pytest.raises(AssertionError, match=why), ctrl_c(lambda: True, for_s=0.2):
+        goes_on()
+    assert done == ["went on"]
+
+
+def test_a_block_that_nothing_stops_ends_its_process_and_says_where_it_was():
+    """In a process of its own, as it ends that. An xdist worker's end names the test it ran."""
+    block = """if True:
+        import contextlib, time
+        from toft.testing import ctrl_c
+
+        def never_stops():
+            ends = time.monotonic() + 15
+            while time.monotonic() < ends:
+                with contextlib.suppress(KeyboardInterrupt):
+                    time.sleep(0.01)
+
+        with ctrl_c(lambda: True, for_s=0.2):
+            never_stops()
+    """
+    began = time.monotonic()
+    ended = subprocess.run([sys.executable, "-c", block], capture_output=True, text=True)
+    assert ended.returncode != 0 and time.monotonic() - began < 15
+    assert "Ctrl-C did not stop the block in 0.2 s: it was at <string>:" in ended.stderr
+    assert "in never_stops" in ended.stderr
 
 
 def test_a_clean_up_that_waits_can_ask_whether_one_pressed_again():
