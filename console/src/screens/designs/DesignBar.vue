@@ -41,6 +41,12 @@ function look(): void {
   emit('checklist')
 }
 const comparing = ref(false)
+const isTyped = computed(() => props.acts.unversioned.value)
+const since = computed(() => {
+  const versions = props.acts.since.value ? `${many(props.acts.since.value, 'version')} since` : null
+  return isTyped.value ? versions ? `${versions}, and more in no version yet` : 'changed since, in no version yet' : versions ?? 'the last version'
+})
+const nothing = computed(() => (isTyped.value ? 'What changed since is in no version yet: Save version makes one' : 'It is the last version: nothing changed since'))
 /** In the trash that key is Restore's. */
 const whatKeys = computed(() => (props.document.status === 'trashed' ? { alike: true as const } : { keys: 'Alt+W' }))
 </script>
@@ -56,18 +62,18 @@ const whatKeys = computed(() => (props.document.status === 'trashed' ? { alike: 
   <div v-if="design" class="row design-base">
     <template v-if="design.baseline">
       <span class="pill stage-designed">baseline v{{ design.baseline }}</span>
-      <span class="muted" :title="wholeMoment(design.baseline_saved_at)">{{ design.baseline_name ? `${visible(design.baseline_name)}, ` : '' }}{{ monthDay(wholeMoment(design.baseline_saved_at).slice(0, 10), midnight()) }} · {{ design.since ? `${many(design.since, 'version')} since` : 'the last version' }}</span>
-      <KeyButton v-bind="whatKeys" small :unavailable="design.since ? null : 'It is the last version: nothing changed since'" @press="comparing = true">See what changed</KeyButton>
+      <span class="muted" :title="wholeMoment(design.baseline_saved_at)">{{ design.baseline_name ? `${visible(design.baseline_name)}, ` : '' }}{{ monthDay(wholeMoment(design.baseline_saved_at).slice(0, 10), midnight()) }} · {{ since }}</span>
+      <KeyButton v-bind="whatKeys" small :unavailable="acts.since.value ? null : nothing" @press="comparing = true">See what changed</KeyButton>
     </template>
     <template v-else>
       <span class="muted">No baseline yet: it is the version everyone agreed on.</span>
-      <KeyButton v-if="!fixed" keys="Alt+W" small :unavailable="acts.making.value" @press="acts.mark(design.latest)">Mark version {{ design.latest }}</KeyButton>
+      <KeyButton v-if="!fixed" keys="Alt+W" small :unavailable="acts.making.value" @press="acts.markNow()">Mark version {{ acts.latest.value + (isTyped ? 1 : 0) }}</KeyButton>
     </template>
     <span class="grow" />
     <span class="muted">Checklist</span><ChecklistBar :ticked="design.ticked" :lines="design.lines" />
   </div>
   <CompareBox
-    v-if="comparing && design?.baseline" :id="document.id" :level="level" :a="design.baseline" :b="design.latest"
-    :title="`The baseline, version ${design.baseline} → version ${design.latest}`" @close="comparing = false"
+    v-if="comparing && design?.baseline" :id="document.id" :level="level" :a="design.baseline" :b="acts.latest.value"
+    :title="`The baseline, version ${design.baseline} → version ${acts.latest.value}`" @close="comparing = false"
   />
 </template>

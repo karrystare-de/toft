@@ -230,8 +230,9 @@ as open until they expire, or until **Finish now**.
   makes it and opens it.
 - **A design's page** (screen 18) is a document's page with more around the text. Its stages stand
   above it; one that usually means the checklist is done asks first while lines are open. The
-  **baseline** is the version agreed on: mark one under **Versions** (`Alt`+`I`), where marking
-  another moves it, and `Alt`+`W` shows what changed since. On the left are its template's sections,
+  **baseline** is the version agreed on: mark the text as it is now (`Alt`+`W`; what is in no
+  version yet is made one first), or any version under **Versions** (`Alt`+`I`). Marking another
+  moves it, and `Alt`+`W` then shows what changed since. On the left are its template's sections,
   and which have nothing written in them yet; press one to go there. The **Checklist** (`Alt`+`F`) is
   ticked beside the text and is no part of it; you may add lines for this design alone. A tick, a
   line and the baseline each have an **Undo**, for an hour.

@@ -5,12 +5,16 @@ import { computed, ref, type ShallowRef, shallowRef } from 'vue'
 import { get, inLevel } from '../../api'
 import { useChanges } from '../../changes'
 import { usePoll } from '../../poll'
+import type { Keeper } from '../documents/keeper'
 import type { Document } from '../documents/shapes'
 import type { ChecklistLine, Design } from './shapes'
 
+/** What a change of the baseline says. */
+interface Marked { undo?: string | null; baseline: number; note?: string }
+
 export type DesignActs = ReturnType<typeof useDesign>
 
-export function useDesign(level: () => string, document: ShallowRef<Document | null>) {
+export function useDesign(level: () => string, document: ShallowRef<Document | null>, keeper: ShallowRef<Keeper | null>) {
   const isDesign = computed(() => document.value?.kind === 'design')
   const id = () => document.value?.id ?? ''
   const design = shallowRef<Design | null>(null)
@@ -39,7 +43,28 @@ export function useDesign(level: () => string, document: ShallowRef<Document | n
   const remove = ({ line, text }: ChecklistLine) => inTurn(
     ['designs', id(), 'lines', 'remove'], { line }, `Took “${text}” out of this design’s checklist (docs.design_remove_line).`,
   )
-  const mark = (version: number) => change(['designs', id(), 'baseline'], { to_version: version }, `Version ${version} is the baseline (docs.design_baseline).`)
+  /** Whether the text has something that is in no version: typed just now, or a draft. */
+  const unversioned = computed(() => {
+    const [now, state] = [document.value, keeper.value?.state]
+    if (!now || !state) return false
+    return state.phase !== 'kept' || (now.latest > state.latest ? now.draft : state.draft)
+  })
+  const latest = computed(() => Math.max(design.value?.latest ?? 0, keeper.value?.state.latest ?? 0))
+  /** How many versions came after the baseline: they are numbered in turn, and none is ever dropped. */
+  const since = computed(() => (design.value?.baseline ? latest.value - design.value.baseline : 0))
+  const marking = (version: () => Promise<number>) => change<Marked>(
+    ['designs', id(), 'baseline'], async () => ({ to_version: await version() }),
+    ({ baseline, note }) => `Version ${baseline} is the baseline (docs.design_baseline).${note ? ` ${note.charAt(0).toUpperCase()}${note.slice(1)}.` : ''}`,
+  )
+  /** What the text is now was agreed on: what is in no version yet is made one first. */
+  const markNow = () => marking(async () => {
+    const saved = unversioned.value ? await keeper.value?.keepVersion() : null
+    return saved?.version ?? latest.value
+  })
+  const mark = (version: number) => marking(async () => {
+    await keeper.value?.again().catch(() => {}) // the server knows of a draft then, and says that it is no part of it
+    return version
+  })
   const unmark = () => change(['designs', id(), 'baseline'], { clear: true }, 'It has no baseline now (docs.design_baseline).')
-  return { isDesign, design, making, isTicked, tick, add, remove, mark, unmark }
+  return { isDesign, design, making, isTicked, tick, add, remove, unversioned, latest, since, markNow, mark, unmark }
 }

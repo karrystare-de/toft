@@ -238,11 +238,11 @@ class Baseline(DesignChanging):
     history_keys = ("id", "baseline", "was")
 
     def change(self, request: Request[BaselineParams]) -> Outcome:
-        p, found, was = request.params, self.to_change(request.params.doc), None
-        draft = found.whole.draft_at is not None
+        p, found = request.params, self.to_change(request.params.doc)
+        was, draft = None, False
 
         def mark(catalog: DocsCatalog, design: Design) -> None:
-            nonlocal was
+            nonlocal was, draft
             was = design.kept.baseline
             if p.clear:
                 catalog.set_baseline(found.id, None, None)
@@ -250,6 +250,7 @@ class Baseline(DesignChanging):
             now = catalog.document(found.id)
             assert now is not None  # it was there just now, in this transaction
             version = now.latest if p.to_version is None else p.to_version
+            draft = version == now.latest and now.draft_at is not None
             if version != was:
                 text_of(catalog, replace(found, row=now), version)  # it is there
                 catalog.set_baseline(found.id, version, stamp(clock.now()))
@@ -262,7 +263,7 @@ class Baseline(DesignChanging):
             "was": was,
         }
         report |= undo_id(request, changed)
-        if changed and draft and p.to_version is None and not p.clear:
+        if changed and draft:
             report["note"] = (
                 "its draft is no part of that version: keep it as one (docs save) and mark again, "
                 "if it was agreed on too"

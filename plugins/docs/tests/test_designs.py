@@ -114,6 +114,14 @@ def test_a_draft_is_no_part_of_the_baseline_which_is_said(s, id_):
     ok(s.dispatch("docs.draft", id=id_, text="typed\n", base=1))
     done = baseline(s, id_)
     assert done["baseline"] == 1 and "draft" in done["note"] and "docs save" in done["note"]
+    baseline(s, id_, clear=True)
+    # a page names the version it marks
+    assert baseline(s, id_, to_version=1)["note"] == done["note"]
+    save(s, id_, "two\n")
+    ok(s.dispatch("docs.draft", id=id_, text="typed again\n", base=show(s, id_)["edit"]))
+    assert "draft" in baseline(s, id_)["note"]
+    older = baseline(s, id_, to_version=1)
+    assert older["undo"] and "note" not in older  # the draft was made from a later one
 
 
 def test_the_versions_after_the_baseline_are_counted_and_any_two_compare(s, id_):

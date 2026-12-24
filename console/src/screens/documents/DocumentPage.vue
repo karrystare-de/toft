@@ -61,7 +61,7 @@ const { failure: notLinked, now: nowLinked } = usePoll<ArtifactPage>({
   every: () => 30_000,
   own: 'failure',
 })
-const design = useDesign(() => props.level, document)
+const design = useDesign(() => props.level, document, keeper)
 const { isDesign, design: about } = design
 /** The screen it is on in any level. */
 const screen = computed(() => (isDesign.value ? 'design' : 'documents'))

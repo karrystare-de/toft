@@ -262,7 +262,11 @@ function ofDesign(about: Partial<Design> = {}, document: Partial<Document> = {})
     its.lines = its.checklist.length
     return { undo: `R${before.length}`, ticked: its.ticked, lines: its.lines }
   }
-  const text: Document = { ...REALS.document, ...document }
+  let text: Document = { ...REALS.document, ...document }
+  const said = () => ({ edit: text.edit, draft: text.draft, draft_at: null, latest: text.latest })
+  const take = ({ text: typed }: { text?: string }) => {
+    if (typed !== undefined && typed !== text.text) text = { ...text, text: typed, edit: text.edit + 1, draft: true }
+  }
   return {
     [`${AT}/templates`]: REALS.templates,
     [`${AT}/${ID}`]: () => its,
@@ -277,7 +281,7 @@ function ofDesign(about: Partial<Design> = {}, document: Partial<Document> = {})
     [`POST ${AT}/${ID}/lines/remove`]: ({ body }: Asked) => now({ checklist: its.checklist.filter(({ line }) => line !== (body as { line: number }).line) }),
     [`POST ${AT}/${ID}/baseline`]: ({ body }: Asked) => {
       const { to_version = null } = body as { to_version?: number }
-      return now({ baseline: to_version, baseline_name: null, since: to_version && its.latest - to_version })
+      return { ...now({ baseline: to_version, baseline_name: null, since: to_version && its.latest - to_version }), baseline: to_version }
     },
     ...Object.fromEntries([1, 2, 3, 4].map((run) => [`POST /api/levels/acme/changes/R${run}/undo`, () => { its = before[run - 1] as Design; return {} }])),
     [`${TEXTS}/words`]: DOCS.words,
@@ -285,6 +289,14 @@ function ofDesign(about: Partial<Design> = {}, document: Partial<Document> = {})
     [`${TEXTS}/${ID}/versions`]: DOCS.versions,
     [`${TEXTS}/${ID}/diff`]: DOCS.diff,
     [`POST ${TEXTS}/${ID}/fields`]: DOCS.fielded,
+    [`POST ${TEXTS}/${ID}/draft`]: ({ body }: Asked) => { take(body as object); its = { ...its, draft: text.draft }; return { ...DOCS.drafted, ...said() } },
+    [`POST ${TEXTS}/${ID}/save`]: ({ body }: Asked) => {
+      take(body as object)
+      const isNew = text.draft
+      text = { ...text, latest: text.latest + (isNew ? 1 : 0), draft: false }
+      its = { ...its, latest: text.latest, draft: false, since: its.baseline && text.latest - its.baseline }
+      return { ...DOCS.saved, ...said(), version: text.latest, name: null, new: isNew }
+    },
     [`POST /api/levels/acme/artifacts/${ID}/visit`]: {},
     [`/api/levels/acme/artifacts/${ID}`]: { ...artifactOf('linked'), artifact: { ...artifactOf('linked').artifact, id: ID, type: 'document' } },
   }
@@ -444,6 +456,65 @@ it('has one baseline: another version takes it over, it can be taken off, and wh
   await later(1000)
   await page.press('Alt+W')
   expect(posted(page, 'baseline').at(-1)).toEqual({ to_version: 3 })
+})
+
+async function type(page: ShownPage, text: string): Promise<void> {
+  const { state } = editor(page)
+  editor(page).dispatch({ changes: { from: state.doc.length, insert: text }, userEvent: 'input.type' })
+  await settled()
+}
+const bar = (page: ShownPage) => page.the('.design-base', '').textContent?.replace(/\s+/g, ' ')
+
+it.each([['just now', 0], ['a while ago, and is a draft', 2500]])('marks what was typed %s too: it is a version first', async (_, ms) => {
+  const page = await design(ofDesign({ baseline: null, since: null }))
+  const { latest } = REALS.document
+  expect(bar(page)).toContain(`Mark version ${latest}`)
+  await type(page, ' More.')
+  if (ms) await later(ms)
+  expect(bar(page)).toContain(`Mark version ${latest + 1}`) // the one that is made of it
+  await page.press('Alt+W')
+  expect((posted(page, 'save').at(-1) as { text: string }).text).toMatch(/ More\.$/)
+  expect(posted(page, 'baseline')).toEqual([{ to_version: latest + 1 }])
+  expect(page.the('.notice', '').textContent).toContain(`Version ${latest + 1} is the baseline`)
+  expect(bar(page)).toContain('the last version')
+})
+
+it('marks nothing when what was typed can’t be kept', async () => {
+  const page = await design({ ...ofDesign({ baseline: null, since: null }), [`POST ${TEXTS}/${ID}/draft`]: refused(500, 'DISK_FULL', 'the disk is full', 'Make room.') })
+  await type(page, ' More.')
+  await page.press('Alt+W')
+  expect(posted(page, 'baseline')).toEqual([])
+  expect(page.text).toContain('the disk is full')
+  expect(bar(page)).toContain('No baseline yet')
+})
+
+it('never says that nothing changed since while something has', async () => {
+  const { latest } = REALS.document
+  const page = await design(ofDesign({ baseline: latest, since: 0 }))
+  expect(bar(page)).toContain('the last version')
+  expect(page.button('See what changed').querySelector('.tip')?.textContent).toContain('nothing changed since')
+  await type(page, ' More.')
+  for (const ms of [0, 2500]) { // typed, then a draft
+    if (ms) await later(ms)
+    expect(bar(page)).toContain('changed since, in no version yet')
+    expect(bar(page)).not.toContain('the last version')
+    expect(page.button('See what changed').querySelector('.tip')?.textContent).toMatch(/no version yet.*Save version/)
+  }
+  await later(61_000)
+  expect(bar(page)).toContain('1 version since')
+  expect(page.button('See what changed').getAttribute('aria-disabled')).not.toBe('true')
+})
+
+it('says what the server says of a draft that is no part of the version marked', async () => {
+  const answers = ofDesign()
+  const mark = answers[`POST ${AT}/${ID}/baseline`] as (asked: Asked) => object
+  const page = await design({ ...answers, [`POST ${AT}/${ID}/baseline`]: (asked: Asked) => ({ ...mark(asked), note: 'its draft is no part of that version' }) })
+  await page.press('Alt+I')
+  await type(page, ' More.')
+  await page.click(page.button('Mark as baseline: version 3'))
+  expect(posted(page, 'draft').length).toBe(1) // so that the server knows of it
+  expect(posted(page, 'baseline')).toEqual([{ to_version: 3 }])
+  expect(page.the('.notice', '').textContent).toContain('Its draft is no part of that version')
 })
 
 it('leads from a section to its place in the text, and says which are written', async () => {
