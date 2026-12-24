@@ -121,13 +121,10 @@ def moves(
     subtasks = {id_: _name(TASK, name) for id_, name in names.items()}
     found = {}
     for ref, each in gathered.items():
-        changed = {id_ for run in runs[ref] for id_ in run["artifacts"]}
-        its = subtasks | {
-            one.id: _name(one.type, one.name) for one in each.things if one.id in changed
-        }
+        its = subtasks | {one.id: _name(one.type, one.name) for one in each.things}
         all_ = [
             *(Move(run["at"], _of_run(ref, run, its), run["run_id"]) for run in runs[ref]),
-            *_linked((one for one in each.things if not _made_by(runs[ref], one)), limit),
+            *_linked(one for one in each.things if not _made_by(runs[ref], one)),
         ]
         made = Move(stamp(made_at(own_part(ref))), "Made")
         found[ref] = sorted(all_, key=lambda move: move.at, reverse=True)[:limit] or [made]
@@ -143,14 +140,12 @@ def _made_by(runs: Iterable[Mapping[str, Any]], thing: Thing) -> bool:
     )
 
 
-def _linked(things: Iterable[Thing], limit: int) -> Iterator[Move]:
-    """That things belong to it now, the last times it was so: those linked in one change are one
-    move."""
+def _linked(things: Iterable[Thing]) -> Iterator[Move]:
+    """That things belong to it now: those linked in one change are one move."""
     together: dict[str, list[Thing]] = {}
     for thing in things:
         together.setdefault(thing.since, []).append(thing)
-    for at in sorted(together, reverse=True)[:limit]:
-        each = together[at]
+    for at, each in together.items():
         runs = [one for one in each if one.type == "run"]
         if len(runs) == len(each):
             what = "A run belongs" if len(each) == 1 else f"{len(each)} runs belong"

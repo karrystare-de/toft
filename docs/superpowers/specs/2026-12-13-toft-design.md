@@ -7787,9 +7787,10 @@ starts that time again *(owner, ticket 56)*.
     refuses both (`CATALOG_TOO_NEW`), so its tasks and its run history can't be read, and what it
     runs is not recorded (`RUN_NOT_RECORDED`). A history of 400,000 runs takes 2 s.
   - **The list reads all that belongs to each**, so it is asked beside the console's other
-    questions: 50 initiatives of 100 tasks each, in a history of 15,000 runs, take half a second.
-    200 of 300 things each take 3 s, so the page asks again after twenty times as long as the last
-    answer took: after 20 s at the soonest, and 2 minutes at the latest.
+    questions: 50 initiatives of 100 tasks each, with 5,000 subtasks and a history of 30,000 runs,
+    take a third of a second. 200 of 300 things each take 1.7 s, and 4 s on a busy computer, so
+    the page asks again after twenty times as long as the last answer took: after 20 s at the
+    soonest, and 2 minutes at the latest.
 
 ### The schedule (`schedule` plugin)
 
