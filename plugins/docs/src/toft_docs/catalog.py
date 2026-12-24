@@ -26,6 +26,15 @@ version, in its transaction (`left` says what that leaves to be done outside it)
 is done (`edit`: the edit it made), so that one that stops halfway goes on, and for a day after, so
 that a page that was typing meanwhile has the names changed in its text too (`toft_docs.renaming`).
 
+`daily_logs` says which document is a day's log: one a day, whatever its title is by now. A
+document that is deleted for good takes its day's row with it, and one in the trash keeps it, until
+that day's log is made again. `answered` is whether the owner said what to carry over into it.
+
+`carried` says which lines were put into a document, and taken out again (`undoes`, by its run),
+each with the edit that made: for Undo, and so that a text which was typed meanwhile gets the same
+(`toft_docs.carrying`). It has none of their words: they are in the version, from character `at`
+on.
+
 Each text is the last column of its table: SQLite keeps a long one apart from its row, and reads
 none of it for a statement that names only the columns before it."""
 
@@ -33,7 +42,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Collection, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Self
 
@@ -132,6 +141,28 @@ MIGRATIONS = (
     CREATE INDEX renamings_left ON renamings (change) WHERE edit IS NULL""",
         )
     ),
+    # 3: the document that is each day's log (`toft_docs.daily`), and the lines carried over into it
+    # (`toft_docs.carrying`)
+    """
+    CREATE TABLE daily_logs (
+        day TEXT NOT NULL PRIMARY KEY CHECK (day IS date(day)),
+        document_id TEXT NOT NULL UNIQUE
+            REFERENCES documents (id) ON UPDATE CASCADE ON DELETE CASCADE,
+        answered INTEGER NOT NULL DEFAULT 0 CHECK (answered IN (0, 1))
+    ) STRICT;
+    CREATE TABLE carried (
+        document_id TEXT NOT NULL REFERENCES documents (id) ON UPDATE CASCADE ON DELETE CASCADE,
+        edit INTEGER NOT NULL,
+        run_id TEXT NOT NULL,
+        undoes TEXT,
+        version INTEGER NOT NULL,
+        at INTEGER NOT NULL,
+        length INTEGER NOT NULL CHECK (length > 0),
+        made_at TEXT NOT NULL,
+        PRIMARY KEY (document_id, edit)
+    ) STRICT, WITHOUT ROWID;
+    CREATE UNIQUE INDEX carried_run ON carried (run_id);
+    """,
 )
 _ADD_WORDS = f"INSERT INTO {SEARCH} (rowid, text) SELECT rowid, ? FROM documents WHERE id = ?"
 _ROW = """d.id, d.fields, d.edit, d.writer, d.number, d.trashed_at,
@@ -144,6 +175,10 @@ _FROM = """FROM documents d LEFT JOIN drafts r ON r.document_id = d.id
 _DOCUMENT = f"SELECT {_ROW} {_FROM}"
 _VERSION = "version, name, saved_at, bytes, added, removed"
 _RENAMING = "document_id, change, renamed, title, targets, was_edit, begun_at, stopped, edit"
+# another program may have deleted a document and left its day's row: that day has no log
+_LOGS = """SELECT l.day, l.document_id, l.answered, d.trashed_at FROM daily_logs l
+    JOIN documents d ON d.id = l.document_id
+    WHERE EXISTS (SELECT 1 FROM versions v WHERE v.document_id = d.id)"""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -181,6 +216,33 @@ class VersionRow:
     bytes: int
     added: int
     removed: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class DayRow:
+    """A day's log: its document, whether the owner said what to carry over into it, and since
+    when it is in the trash."""
+
+    day: str
+    document_id: str
+    answered: int
+    trashed_at: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class CarriedRow:
+    """The lines that run `run_id` put into a document, or took out again (`undoes`: the run that
+    had put them there), in edit `edit` of it: `length` characters of version `version`, from the
+    one at `at` on."""
+
+    document_id: str
+    edit: int
+    run_id: str
+    undoes: str | None
+    version: int
+    at: int
+    length: int
+    made_at: str
 
 
 @dataclass(frozen=True)
@@ -431,6 +493,45 @@ class DocsCatalog(IndexedCatalog):
         row = self.one("SELECT count(*) AS n FROM versions WHERE document_id = ?", (id_,))
         return 0 if row is None else row["n"]
 
+    def log_of(self, day: str) -> DayRow | None:
+        """The log of a day, also one in the trash."""
+        return self.one(f"{_LOGS} AND l.day = ?", (day,), row=DayRow)
+
+    def day_of(self, id_: str) -> str | None:
+        """The day whose log a document is."""
+        row = self.one("SELECT day FROM daily_logs WHERE document_id = ?", (id_,))
+        return None if row is None else row["day"]
+
+    def logs_between(self, first: str, last: str) -> dict[str, str]:
+        """The documents that are the logs of these days, by the day; none in the trash."""
+        sql = f"{_LOGS} AND d.trashed_at IS NULL AND l.day BETWEEN ? AND ? ORDER BY l.day"
+        return {r.day: r.document_id for r in self.query(sql, (first, last), row=DayRow)}
+
+    def log_beside(self, day: str, *, after: bool) -> DayRow | None:
+        """The log of the nearest day after `day`, or before it, that has one; none in the
+        trash."""
+        beside = "> ? ORDER BY l.day" if after else "< ? ORDER BY l.day DESC"
+        sql = f"{_LOGS} AND d.trashed_at IS NULL AND l.day {beside} LIMIT 1"
+        return self.one(sql, (day,), row=DayRow)
+
+    def carried_since(self, id_: str, edit: int) -> list[CarriedRow]:
+        """What was carried into a document, and out of it, after its edit `edit`, in order."""
+        sql = "SELECT * FROM carried WHERE document_id = ? AND edit > ? ORDER BY edit"
+        return self.query(sql, (id_, edit), row=CarriedRow)
+
+    def carried_by(self, run_id: str) -> CarriedRow | None:
+        """What a run carried over, unless that was undone."""
+        return self.one(
+            "SELECT * FROM carried WHERE run_id = ? AND undoes IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM carried u WHERE u.undoes = carried.run_id)",
+            (run_id,),
+            row=CarriedRow,
+        )
+
+    def carried_run(self, run_id: str) -> CarriedRow | None:
+        """What a run carried over, also when that was undone."""
+        return self.one("SELECT * FROM carried WHERE run_id = ?", (run_id,), row=CarriedRow)
+
     # -- writes: each a caller's transaction, or one of its own ------------------------------
 
     def add(
@@ -593,6 +694,29 @@ class DocsCatalog(IndexedCatalog):
     def forget_renamings(self, where: str, *args: Any) -> None:
         self.execute(f"DELETE FROM renamings WHERE {where}", args)
 
+    def set_log(self, day: str, id_: str) -> None:
+        """Make a document, which is no day's log yet, the one of `day`."""
+        self.execute(
+            "INSERT INTO daily_logs (day, document_id) VALUES (?, ?) "
+            "ON CONFLICT (day) DO UPDATE SET document_id = excluded.document_id, answered = 0",
+            (day, id_),
+        )
+
+    def set_answered(self, id_: str, answered: bool) -> None:
+        sql = "UPDATE daily_logs SET answered = ? WHERE document_id = ?"
+        self.execute(sql, (int(answered), id_))
+
+    def keep_carried(self, row: CarriedRow) -> None:
+        values = asdict(row)
+        marks = ", ".join("?" * len(values))
+        self.execute(
+            f"INSERT INTO carried ({', '.join(values)}) VALUES ({marks})", tuple(values.values())
+        )
+
+    def forget_carried(self, before: str) -> None:
+        """Forget those of `before` and earlier: nothing asks for them any more."""
+        self.execute("DELETE FROM carried WHERE made_at <= ?", (before,))
+
     def rekey(self, id_: str, to: str) -> None:
         """Keep a document, its versions and its draft under another id."""
         self.execute("UPDATE documents SET id = ? WHERE id = ?", (to, id_))
@@ -603,9 +727,11 @@ class DocsCatalog(IndexedCatalog):
 
         A rename that the backup caught halfway is left to `docs.doctor --repair`, at once, as no
         call is at it any more. The text it was to change has another `edit` then, and is no other
-        text for that (`was_edit`)."""
+        text for that (`was_edit`). A day's log is the one it was then, and nothing that was carried
+        over into one can be undone any more, nor is it put into a text (`carried`)."""
         with self.transaction():
             self.execute("UPDATE documents SET writer = NULL, number = NULL")
+            self.execute("DELETE FROM carried")
             self.execute("UPDATE renamings SET stopped = 1 WHERE edit IS NULL")
             for row in today.query("SELECT id, edit FROM documents") if today is not None else ():
                 self.execute(

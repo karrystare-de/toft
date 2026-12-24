@@ -24,13 +24,14 @@ class Server {
   /** What happens to the next requests before they are answered. */
   before: ((path: string) => Promise<Response | undefined> | undefined)[] = []
   fail: { status: number; code: string } | 'down' | null = null
-  /** What it links to was renamed: which change of its text that was, and the names. */
-  renames: { edit: number; was: string; now: string }[] = []
+  /** What toft changed in its text by itself: which change that was, and how. An undo and what it
+   * undoes are nothing to a text from before both (`toft_docs.meanwhile`). */
+  own: { edit: number; to: (text: string) => string; renamed: boolean; undoes?: number }[] = []
 
   shown = (): Document => ({
     id: 'D', title: 'Plan', kind: 'note', fields: {}, tags: [], description: null, level: 'tenant', read_only: false,
     status: 'active', restore_by: null, created_at: '', updated_at: '', version: this.draft ? null : this.versions.length,
-    latest: this.versions.length, versions: this.versions.length, draft: this.draft, draft_at: null, edit: this.edit, text: this.text, renamed: this.renames.at(-1)?.edit === this.edit,
+    latest: this.versions.length, versions: this.versions.length, draft: this.draft, draft_at: null, edit: this.edit, text: this.text, renamed: this.own.at(-1)?.edit === this.edit && !!this.own.at(-1)?.renamed,
   })
   /** Someone else's text: a notebook's, another page's. */
   elsewhere(text: string, writer: string | null = null) {
@@ -38,26 +39,39 @@ class Server {
   }
   /** What it links to has another title: its text says that one, as a version. */
   rename(was: string, now: string) {
-    this.text = this.text.replaceAll(`[[${was}]]`, `[[${now}]]`)
+    this.change((text) => text.replaceAll(`[[${was}]]`, `[[${now}]]`), true)
+  }
+  /** A line is carried over into it; which change that is. */
+  carry(line: string): number {
+    return this.change((text) => (text.includes(`${line}\n`) ? text : `${line}\n${text}`), false)
+  }
+  /** And taken out again. */
+  undo(line: string, undoes: number) {
+    this.change((text) => text.replace(`${line}\n`, ''), false, undoes)
+  }
+  change(to: (text: string) => string, renamed: boolean, undoes?: number): number {
+    this.text = to(this.text)
     this.edit += 1
-    this.renames.push({ edit: this.edit, was, now })
+    this.own.push({ edit: this.edit, to, renamed, undoes })
     this.cut()
+    return this.edit
   }
   put({ text: given = '', base, writer = null, number = 0 }: Body) {
     const mine = writer !== null && writer === this.writer
     if (mine && number <= this.number) return { kept: this.text === given }
     let text = given
     const from = base ?? this.edit
-    const since = this.renames.filter(({ edit }) => edit > from)
+    const since = this.own.filter(({ edit }) => edit > from)
     if (since.length && (mine || from + since.length === this.edit)) {
-      for (const { was, now } of since) text = text.replaceAll(`[[${was}]]`, `[[${now}]]`)
+      const both = new Set(since.flatMap(({ edit, undoes }) => (since.some((one) => one.edit === undoes) ? [edit, undoes] : [])))
+      for (const { edit, to } of since) if (!both.has(edit)) text = to(text)
       base = this.edit
     }
-    if (!mine && text !== this.text && base !== undefined && base !== this.edit) return { stale: true }
+    if (!mine && text !== this.text && base !== undefined && base !== this.edit) return { stale: true as const }
     if (!mine && base === undefined && this.draft && text !== this.text) this.cut()
     if (text !== this.text) Object.assign(this, { text, edit: this.edit + 1, writer, draft: true })
     if (writer) Object.assign(this, { writer, number })
-    return { kept: true, text: text === given ? undefined : text }
+    return { kept: true, ...(text === given ? {} : { text, renamed: since.every(({ renamed }) => renamed) }) }
   }
   cut() {
     if (this.text !== this.versions.at(-1)) this.versions.push(this.text)
@@ -94,15 +108,15 @@ class Server {
       this.versions.push(body.text ?? '', theirs)
       return say({ mine: this.versions.length - 1, theirs: this.versions.length, edit: this.edit })
     }
-    let reworded: string | undefined
+    let merged = {}
     if (body.text !== undefined) {
       const did = this.put(body)
       if (did.stale) return this.refuse(409, 'DRAFT_STALE')
-      if (path === '/draft' || !did.kept) return say({ kept: did.kept, text: did.text, ...about() })
-      reworded = did.text
+      if (path === '/draft' || !did.kept) return say({ ...did, ...about() })
+      merged = did
     }
     this.cut()
-    return say({ kept: true, new: true, version: this.versions.length, name: body.name ?? null, text: reworded, ...about() })
+    return say({ ...merged, kept: true, new: true, version: this.versions.length, name: body.name ?? null, ...about() })
   }
   of = (path: string) => this.asked.filter((one) => one.path === path)
 }
@@ -305,6 +319,137 @@ it('a text that was written elsewhere is shown when nothing here waits', async (
   type(keeper, ' and mine')
   await later(3000)
   expect([server.text, server.versions]).toEqual(['theirs and mine', ['one']])
+})
+
+describe('a change of toft’s own that comes with the answer to a draft, while more is typed', () => {
+  const LINE = '- [ ] Ask Ana'
+  /** What was typed is sent, and as the answer is on its way more is typed; then a version of it is
+   * asked for. The change is in neither text that was typed. */
+  async function saved(keeper: Keeper) {
+    server.before.push(async () => { type(keeper, ' three'); return undefined })
+    await keeper.keepVersion('named')
+    await later(3000)
+  }
+  it('is in the next text too, after a version: a line', async () => {
+    const keeper = open()
+    type(keeper, ' two')
+    server.carry(LINE)
+    await saved(keeper)
+    expect([server.text, text]).toEqual(Array(2).fill(`${LINE}\none two three`))
+  })
+  it('a line that was taken out', async () => {
+    const line = server.carry(LINE)
+    const keeper = open()
+    type(keeper, ' two')
+    server.undo(LINE, line)
+    await saved(keeper)
+    expect([server.text, text]).toEqual(Array(2).fill('one two three'))
+  })
+  it('another title', async () => {
+    Object.assign(server, { text: 'See [[Old]].', versions: ['See [[Old]].'] })
+    const keeper = open()
+    type(keeper, ' two')
+    server.rename('Old', 'New')
+    await saved(keeper)
+    expect([server.text, text]).toEqual(Array(2).fill('See [[New]]. two three'))
+  })
+  it('and of a long text that is closed then', async () => {
+    const long = 'long '.repeat(2000)
+    Object.assign(server, { text: long, versions: [long] })
+    const keeper = open()
+    type(keeper, 'two')
+    server.change((was) => `${was}\n${LINE}`, false)
+    server.before.push(async () => { type(keeper, ' three'); return undefined }, () => new Promise(() => {}))
+    keeper.keepVersion('named').catch(() => {})
+    await later(1)
+    const { body } = keeper.closing(1000) as { body: Body }
+    keeper.drop()
+    // the pieces make the page's own text of the one there is; that lacks the line, and says so
+    expect([body.pieces?.length, body.base]).toEqual([1, 1])
+  })
+  it('however late, lost or swapped the answers are', async () => {
+    for (let seed = 1; seed <= 150; seed += 1) await atRandom(seed)
+  }, 60_000)
+})
+
+/** Types, versions, looks, and changes of toft's own in any order, with answers that come late or
+ * never: every word typed is there once, as is each line that was not taken out, and the title. */
+async function atRandom(seed: number) {
+  let state = seed
+  const chance = (n: number) => {
+    state = (state * 1103515245 + 12345) % 2147483648
+    return Math.floor(state / 65536) % n
+  }
+  server = new Server()
+  vi.stubGlobal('fetch', server.fetch)
+  Object.assign(server, { text: 'See [[T0]].', versions: ['See [[T0]].'] })
+  const keeper = keepText({ level: 'acme', document: server.shown(), versionAfter: () => 3 })
+  text = keeper.text()
+  keeper.attach({ text: () => text, show: (other) => { text = other } })
+  let words = ''
+  let titles = 0
+  let lines: { line: string; edit: number }[] = []
+  const slow: Server['before'][number] = async () => {
+    const [late, lost] = [chance(4), chance(6) === 0]
+    if (lost) { // no answer comes, though it does what is asked, or will: maybe after the next one
+      const asked = server.asked.at(-1)
+      const does = () => { server.answer(asked?.path ?? '', asked?.body ?? {}) }
+      if (late) setTimeout(does, late * 1500)
+      else does()
+      throw new TypeError('Failed to fetch')
+    }
+    await later_(late * 700)
+    return undefined
+  }
+  const later_ = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms) })
+  for (let step = 0; step < 40; step += 1) {
+    while (server.before.length < 3) server.before.push(slow)
+    const what = chance(9)
+    if (what < 4) {
+      const word = ` w${step}`
+      words += word
+      type(keeper, word)
+    } else if (what === 4) {
+      const line = `- [ ] line ${step}`
+      lines = [{ line, edit: server.carry(line) }, ...lines]
+    } else if (what === 5 && lines.length) {
+      const [gone] = lines.splice(chance(lines.length), 1)
+      if (gone) server.undo(gone.line, gone.edit)
+    } else if (what === 6) {
+      server.rename(`T${titles}`, `T${titles + 1}`)
+      titles += 1
+    } else if (what === 7) keeper.keepVersion(`v${step}`).catch(() => {})
+    else keeper.seen(server.shown())
+    await later(chance(5) * 400)
+  }
+  server.before = []
+  await later(60_000)
+  keeper.seen(server.shown())
+  keeper.drop()
+  const should = `${lines.map(({ line }) => `${line}\n`).join('')}See [[T${titles}]].${words}`
+  expect([seed, server.text, text, keeper.state.phase]).toEqual([seed, should, should, 'kept'])
+}
+
+describe('lines carried over into the text', () => {
+  it('are put in what was typed meanwhile, and are no rename and no text of someone else', async () => {
+    const keeper = open()
+    const was = text
+    type(keeper, ' typed')
+    server.carry('- [ ] Ask Ana')
+    keeper.seen(server.shown())
+    await later(3000)
+    expect([server.text, text]).toEqual(Array(2).fill(`- [ ] Ask Ana\n${was} typed`))
+    expect([keeper.state.carries, keeper.state.renames, keeper.state.apart]).toEqual([1, 0, null])
+    type(keeper, ' on')
+    await later(3000)
+    expect(server.text).toBe(`- [ ] Ask Ana\n${was} typed on`)
+  })
+  it('are just shown where nothing was typed since', () => {
+    const keeper = open()
+    server.carry('- [ ] Ask Ana')
+    expect(keeper.seen(server.shown())).toBe(true)
+    expect(text).toContain('Ask Ana')
+  })
 })
 
 describe('a rename of what the text links to', () => {

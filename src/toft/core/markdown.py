@@ -1,11 +1,12 @@
 """Which parts of a Markdown text are code (`code_in`): its code blocks, fenced or far in, and its
 code spans. What stands there is shown as it is typed, so no `[[link]]` is one there
-(`toft.core.mentions`).
+(`toft.core.mentions`). And where the points of its lists and its headings are, with the code
+(`outline_of`).
 
 **It reads a text as the console's editor does** (@lezer/markdown, with GitHub's tables): the same
 blocks, line by line, and the same quirks. A fence may stand on a list point's own line, in a
-quote, or in both, and it ends with what holds it. `console/tests/mentions.test.ts` has the two read
-the same random texts.
+quote, or in both, and it ends with what holds it. `console/tests/mentions.test.ts` and
+`console/tests/outline.test.ts` have the two read the same random texts.
 
 **Where the two may differ** a paragraph is `doubtful`: a tag, a web address or a link's destination
 that holds a backtick itself, which decides where a code span starts. This reads none of those.
@@ -18,7 +19,7 @@ from __future__ import annotations
 import re
 from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 _LINE = re.compile(r"([^\r\n]*)(?:\r\n|\r|\n|\Z)")
 # with none of these no part of a text is code: a tab or four blanks may start a block far in
@@ -82,6 +83,8 @@ _MAY_TAKE_TICK = re.compile(
     r"<(?![^!?<>`\"'\s][^<>`\"']*>)(?=\S)|\]\((?![^()`]*\))|\]\[(?:[^\[\]`\\]|\\.)*`", re.S
 )
 
+_CLOSING = re.compile(r"(?:(?<=[ \t])|\A)#+\Z")  # the marks a heading may end with
+
 type Span = tuple[int, int]
 
 
@@ -116,6 +119,50 @@ def code_in(text: str) -> Code:
     if not _MAY_HOLD_CODE.search(text):
         return Code()
     return _Blocks(text).read()
+
+
+@dataclass(frozen=True)
+class Point:
+    """A point of a list that stands in no quote: from its line `line` to `end`, the first that is
+    not of it, counted from 0; blank ones at its end are not. `text` is where in the text what it
+    says starts, and `inside` the column that starts in: what is in the point is as far in.
+    `under`: the point it is in, by its place among the `points`."""
+
+    line: int
+    text: int
+    inside: int
+    under: int | None
+    end: int = 0
+
+
+@dataclass(frozen=True)
+class Heading:
+    """A heading that stands in no list and no quote, from its line `line` to `end`, the first that
+    is not of it: `## Plan`, or a paragraph with a line of `=` or `-` under it. `title` is what it
+    says, without its marks."""
+
+    line: int
+    end: int
+    level: int
+    title: str
+
+
+@dataclass(frozen=True)
+class Outline:
+    """The points and the headings of a text, in order, and its code (`code_in`). A line ends with
+    `\\n`, `\\r\\n` or `\\r`."""
+
+    points: list[Point]
+    headings: list[Heading]
+    code: Code
+
+
+def outline_of(text: str) -> Outline:
+    """Where the list points and the headings of a Markdown text are. What only looks like one, in
+    code or in HTML, is none."""
+    read = _Outlined(text)
+    code = read.read()
+    return Outline(read.points, read.headings, code)
 
 
 @dataclass(slots=True)
@@ -153,11 +200,15 @@ class _Blocks:
 
     def read(self) -> Code:
         while True:
-            del self.boxes[self.depth :]
+            self.close()
             if self.pos < len(self.line):
                 self.block()
             elif not self.next_line():
                 return self.code
+
+    def close(self) -> None:
+        """End the boxes that don't go on in the line."""
+        del self.boxes[self.depth :]
 
     # -- a line, and the boxes it goes on in ---------------------------------------------------
 
@@ -257,10 +308,9 @@ class _Blocks:
                 return None
             elif (kind := self.point()) is not None:
                 self.open_point(kind)
-            elif here == "#" and (heading := _HEADING.match(self.line, self.pos)) is not None:
-                self.leaf([(self.at + heading.end(), self.at + len(self.line))])
-                self.next_line()
-                return None
+            elif here == "#" and (marks := _HEADING.match(self.line, self.pos)) is not None:
+                part = (self.at + marks.end(), self.at + len(self.line))
+                return self.heading(len(marks[0]), [part])
             elif here == "<" and (html := self.html()) is not None:
                 return self.pass_html(html[1])
             else:
@@ -375,8 +425,7 @@ class _Blocks:
                 and self.indent < self.base_indent + 4
                 and _UNDERLINE.match(self.line, self.pos)
             ):
-                self.next_line()
-                return self.leaf(parts)
+                return self.heading(1 if self.line[self.pos] == "=" else 2, parts)
             parts.append((self.at + self.base, self.at + len(self.line)))
         if reference is not None and reference.is_whole:
             return None
@@ -387,6 +436,12 @@ class _Blocks:
                 for cell in _cells(self.text[start:end]):
                     self.leaf([(start + cell[0], start + cell[1])])
         return None
+
+    def heading(self, level: int, parts: list[Span]) -> None:
+        """A heading of this `level` (`_Outlined` keeps it): this line, or all the `parts` before
+        it, which it underlines."""
+        self.leaf(parts)
+        self.next_line()
 
     def ends_paragraph(self, *, table: bool) -> bool:
         """Whether the line starts something else than more of the paragraph before it."""
@@ -446,6 +501,58 @@ class _Blocks:
         self.code.spans.extend(spans)
         if doubtful:
             self.code.doubtful.append((parts[0][0], parts[-1][1]))
+
+
+class _Outlined(_Blocks):
+    """A reading that also notes the points and the headings."""
+
+    def __init__(self, text: str) -> None:
+        self.points: list[Point] = []
+        self.headings: list[Heading] = []
+        self.number, self.last = -1, -1  # of the line it is at, and the last one that isn't blank
+        self.within: list[tuple[int | None, bool]] = []  # of each box: its point, and if it quotes
+        super().__init__(text)
+
+    def read(self) -> Code:
+        code = super().read()
+        self.depth = 0
+        self.close()
+        return code
+
+    def next_line(self) -> bool:
+        if not self.is_blank:
+            self.last = self.number
+        self.number += 1
+        return super().next_line()
+
+    def open(self, box: _Box) -> None:
+        super().open(box)
+        point, quoted = self.within[-1] if self.within else (None, False)
+        self.within.append((point, quoted or box.kind == QUOTE))
+
+    def open_point(self, kind: str) -> None:
+        super().open_point(kind)
+        under, quoted = self.within[-1]
+        if not quoted:
+            self.within[-1] = (len(self.points), False)
+            says = self.at + self.blanks_from(self.base)
+            self.points.append(Point(self.number, says, self.base_indent, under))
+
+    def close(self) -> None:
+        for n in range(len(self.boxes) - 1, self.depth - 1, -1):
+            point, quoted = self.within.pop()
+            if self.boxes[n].kind == POINT and point is not None and not quoted:
+                self.points[point] = replace(self.points[point], end=self.last + 1)
+        super().close()
+
+    def heading(self, level: int, parts: list[Span]) -> None:
+        if not self.boxes:
+            first = self.number if parts[0][0] >= self.at else self.number - len(parts)
+            title = "\n".join(self.text[start:end].strip(" \t") for start, end in parts)
+            if first == self.number:
+                title = _CLOSING.sub("", title).rstrip(" \t")
+            self.headings.append(Heading(first, self.number + 1, level, title))
+        super().heading(level, parts)
 
 
 def _columns(line: str) -> Sequence[int]:

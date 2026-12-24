@@ -216,7 +216,8 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     """Its run history has no index by operation, and its queries' revisions say nothing of what
     each changed: both came with the console's Queries screen. Nor do its runs name their preset,
     which came later, with the Tools screen. Its documents have no search index and no links by
-    name, and its artifacts no former names: those came with ticket 52."""
+    name, and its artifacts no former names: those came with ticket 52. Nor has it daily logs,
+    which came with ticket 55."""
     orders = new(filled, "Orders")
     a = new(filled, "A", "alpha, see [[Orders]]")
     query = {"name": "orders", "engine": "sqlite"}
@@ -237,10 +238,12 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             "DROP VIEW last_texts",
             "DROP TABLE mentions",
             "DROP TABLE renamings",
+            "DROP TABLE daily_logs",
+            "DROP TABLE carried",
         ],
         "artifacts": ["DROP TABLE former_names", "DELETE FROM links WHERE type = 'mentions'"],
     }
-    migrations = {"runs": 2}  # how many the steps take back, where it is not one
+    migrations = {"runs": 2, "docs": 2}  # how many the steps take back, where it is not one
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:

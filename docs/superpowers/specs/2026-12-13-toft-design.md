@@ -7450,7 +7450,26 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
 ### Daily log
 
 Today's log opens from its template. The owner can step to the previous and next day, and
-the unchecked lines of the most recent earlier log are offered for carry-over *(owner)*.
+the unchecked lines of the most recent earlier log are offered for carry-over *(owner)*. How it
+does that *(calls, ticket 55)*:
+
+- **One a day and level.** The `docs` catalog keeps which document is a day's log, one row a day, so
+  two calls at once make one. Only today's is made, and only when the owner asks: a page that opens
+  makes none. A day is this computer's.
+- **The day follows its document.** Renamed, archived or of another kind, it stays that day's log.
+  In the trash it is not read or carried from; restored, it is the day's again, unless another was
+  started. Deleted for good, its day can have one again. Global has none, and a copy that is
+  promoted is a plain document there.
+- **Carry-over.** `docs.daily_carry` puts the lines the owner picked at the end of today's plan, as
+  one recorded version; the earlier log is not changed. `docs.undo` takes them out within the hour.
+  The offer is there until it is answered, with some lines or with none. The history keeps how many
+  lines, never one.
+- **A line is itself by where it stands:** its words, all that is below it, and what it stands under.
+  Two are one only when all of that is equal. An undo takes out what was put in where it was put,
+  never an equal line that the owner typed or ticked.
+- **Whoever writes in today's log meanwhile goes on,** as with a rename: what they send next gets
+  the lines too. For that the catalog keeps where the lines went, not their words, for a day; a
+  backup leaves those rows out.
 
 ### The graph
 

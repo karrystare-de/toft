@@ -4,6 +4,10 @@ import { MONTHS } from './time'
 
 const DAY = 86_400_000 // ms
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const MONTHS_LONG = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+]
 const LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 const at = (day: string): number => Date.parse(`${day}T00:00:00Z`)
@@ -27,8 +31,18 @@ export function near(day: string, today: string): string {
   const away = daysTo(today, day)
   if (away === 0) return 'today'
   if (Math.abs(away) === 1) return away > 0 ? 'tomorrow' : 'yesterday'
-  return `${WEEKDAYS[weekday(day)]} ${monthDay(day, today)}`
+  return shortDay(day, today)
 }
+/** `Thu 24 Dec`, and its year when that is not today's. */
+export const shortDay = (day: string, today: string): string => `${WEEKDAYS[weekday(day)]} ${monthDay(day, today)}`
+/** `Thu 24`, among others of its month. */
+export const stripDay = (day: string): string => `${WEEKDAYS[weekday(day)]} ${Number(day.slice(8))}`
+const longMonth = (day: string): string => MONTHS_LONG[Number(day.slice(5, 7)) - 1] ?? ''
+/** `Thursday 24 December 2026`. */
+export const longDay = (day: string): string =>
+  `${LONG[weekday(day)]} ${Number(day.slice(8))} ${longMonth(day)} ${day.slice(0, 4)}`
+/** The months of days in order: `December`, `November – December`. */
+export const monthsOf = (days: string[]): string => [...new Set(days.map(longMonth))].join(' – ')
 
 /** `Monday 21 Dec, week 52`: a week is of the year its Thursday is in. */
 export function wholeDay(day: string): string {

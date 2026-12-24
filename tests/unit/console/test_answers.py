@@ -16,6 +16,7 @@ import os
 import re
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -547,8 +548,56 @@ def tasks_of(browser: Browser) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """What is said of the daily logs: on Friday 11 December 2026 the first one is made, on Monday
+    the next, and lines of the first are carried over into it."""
+    at = "/api/levels/acme"
+
+    def get(path: str) -> Any:
+        return browser.get(f"{at}/{path}").json()
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"{at}/{path}", body).json()
+
+    with monkeypatch.context() as patch:
+
+        def on(day: int) -> None:
+            moment = datetime(2026, 12, day, 12).astimezone(UTC)
+            patch.setattr("toft_docs.clock.now", lambda: moment)
+
+        on(11)
+        none = get("daily/today")
+        friday = post("daily/start")
+        plan = "- [ ] Draft the <b>grants</b>\n  - [ ] for ORDERS\n- [x] Measure\n- [ ] Ask Ana\n"
+        post(f"documents/{friday['id']}/save", text=f"## Plan\n\n{plan}")
+        on(14)
+        before = get("daily/today")
+        started = post("daily/start")
+        offered = get("daily/today")
+        offer = offered["offer"]
+        lines = [line["line"] for line in offer["lines"][:2]]
+        carried = post("daily/carry", lines=lines, of=offer["of"])
+        answered = get("daily/today")
+        writing = {"base": started["edit"], "writer": "w", "number": 1}
+        merged = post(f"documents/{started['id']}/draft", text="## Plan\n\nMine\n", **writing)
+        return {
+            "none": none,
+            "before": before,
+            "started": started,
+            "offered": offered,
+            "carried": carried,
+            "answered": answered,
+            "merged": merged,
+            "earlier": get("daily/2026-12-11"),
+            "left": post("daily/carry", leave=True),
+            "undone": post(f"changes/{carried['undo']}/undo"),
+            "refused": post("daily/carry", lines=lines, of="x"),
+            "log": get(f"documents/{started['id']}"),
+        }
+
+
 @pytest.fixture
-def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
+def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
     """What the console answers of a level with a run of each kind."""
     make_tenants("acme", "old")
     with TenantCommands() as commands:
@@ -605,6 +654,8 @@ def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
                 "storage": storage_of(browser),
                 "queries": queries_of(tmp_path),
                 "tasks": tasks_of(browser),
+                "daily": daily_of(browser, monkeypatch),
+                "due": get("levels/acme/daily/due"),
                 **tenants_of(browser),
                 "promote": promotes(browser),
             }

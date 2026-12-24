@@ -264,6 +264,17 @@ describe('a [[link]] in the text', () => {
   })
 })
 
+it('lines that were carried over into a log while its page was typed in are told as such', async () => {
+  const page = await show({
+    [`POST ${LEVEL}/documents/${ID}/draft`]: ({ body }: Asked) => ({ ...DOCS.drafted, edit: 9, text: `- [ ] Ask Ana\n${(body as { text: string }).text}`, renamed: false }),
+  })
+  editor(page).dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' })
+  await later(2500)
+  expect(editor(page).state.doc.line(1).text).toBe('- [ ] Ask Ana')
+  expect(page.the('.notice', '').textContent).toContain('Lines were carried over into this log, or taken out of it, elsewhere')
+  expect(page.text).not.toContain('another title now')
+})
+
 it('a rename says in how many texts it changed the title, keeps what was typed, and gives the focus back', async () => {
   let failing = false
   const page = await show({

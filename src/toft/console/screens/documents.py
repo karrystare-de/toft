@@ -116,7 +116,8 @@ def _aside(asked: Action, text: Any, name: str = ASIDE) -> Report:
 
 def left(asked: Action) -> Report:
     """Keep what a page leaves as it closes as a version: the `text` it had, or of one too long to
-    send then, the `pieces` that make it of the text there is; without either, the draft. When
+    send then, the `pieces` that make it of the text there is (and as `base` the edit it was made
+    from, when that lacks what toft changed in it since); without either, the draft. When
     another text came before that, nobody can tell what the whole one was: what was typed is
     kept alone. It may be done twice (`Route.insists`): the second adds nothing."""
     id_, given = asked.path["id"], dict(asked.given)
@@ -124,7 +125,8 @@ def left(asked: Action) -> Report:
     if pieces is not None or text is not None:
         now = asked.read("docs.show", doc=id_)
         if pieces is not None:
-            (text, typed), given["base"] = _whole(now["text"], pieces), now["edit"]
+            (text, typed), base = _whole(now["text"], pieces), now["edit"]
+            given.setdefault("base", base)  # unless what toft changed in that one is not in it
             if text is None:
                 if typed:
                     _aside(asked, typed, PART)
