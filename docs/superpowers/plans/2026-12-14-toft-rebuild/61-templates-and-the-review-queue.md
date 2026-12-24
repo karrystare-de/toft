@@ -24,6 +24,7 @@ templates, review queue, 59 Quick capture and the inbox
 - [ ] A new document of that kind starts from the edited template; existing documents are not
       changed.
 - [ ] A template that uses an unknown fill-in is refused with a hint that lists the fill-ins.
+- [ ] A template's `initiative` fill-in offers the level's initiatives (from ticket 64).
 - [ ] Each level keeps its own templates. Inside a tenant, personal's templates show
       read-only, editing one is refused with `PERSONAL_READ_ONLY`, and "Use here" copies it
       into the tenant, linked `derived_from` the original.
@@ -47,3 +48,7 @@ templates, review queue, 59 Quick capture and the inbox
   docs plugin's `kinds.py` now) and which fields a kind's own can have (choices only now); how one
   template a kind (screen 14) fits a design's five (ticket 62). Only the design's and the daily
   log's templates have "Open questions" today.
+- 2026-12-25, from ticket 64, which built initiatives: `work.initiative_names()` gives those that the
+  `initiative` fill-in can offer, the ones that go on first, and personal's as `personal:NAME`. It is
+  hidden and records no run. To link the new document to the one that was picked:
+  `work.initiative_link(initiative, things)`.

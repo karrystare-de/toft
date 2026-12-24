@@ -44,3 +44,14 @@ links it knows), "Personal, tenant and global", "Screens"
 - 2026-12-23, from ticket 56: the approved Templates screen (14) edits one template a kind, and a
   design has five here. Settle it with ticket 61: whichever is built first says how the other is
   reached.
+- 2026-12-25, from ticket 64, which built initiatives: whichever of 62 and 64 is merged second
+  connects the two. What to connect:
+  - **The Design library's filter:** `work.initiative_names()` gives what it can offer, and
+    `work.initiative_things(initiative, type="document")` the ids of the documents that belong to the
+    one that is picked. The board of tasks has the same filter (`TasksPage.vue`).
+  - **Its column:** `work.initiatives_of(things)`, asked once with the designs of the list, gives the
+    initiatives of each. A list that is asked again and again asks it beside the rest.
+  - **The field** on the Design page and on New design: `InitiativeField`
+    (`console/src/screens/initiatives/load.ts`), which a task's and an artifact's page show; a new
+    design is linked by `work.initiative_link(initiative, things)` once it is made.
+  - All three reads are hidden and record no run.

@@ -678,6 +678,16 @@ def test_showing_a_pipeline_lists_its_revisions_with_their_steps(s):
     ]
 
 
+def test_showing_has_the_steps_as_they_run_whatever_order_the_document_has_them_in(s):
+    given = document()
+    given["steps"].reverse()
+    ok(s.dispatch("pipeline.save", document=given))
+    shown = show(s)
+    assert [step["id"] for step in shown["steps"]] == ["read", "big"]
+    assert shown["graph"] == "read: fake_read\nbig: fake_keep <- read"
+    assert [step["id"] for step in ok(load(s))["document"]["steps"]] == ["big", "read"]  # as saved
+
+
 def test_showing_has_the_latest_revision_however_old_it_is(s):
     for n in range(1, 26):
         save(s, expr=f"amount > {n}")

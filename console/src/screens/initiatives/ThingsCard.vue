@@ -59,7 +59,7 @@ const openThing = (thing: Thing) => openIn(props.level, thing)
       <span>{{ fixed ? 'What belongs to it shows here, by type.' : 'Link what you have already: a document, a project, a lake table. A new task goes under Next.' }}</span>
     </div>
     <div v-if="kinds.length" class="kinds">
-      <div v-for="kind in kinds" :key="kind.name" class="kind" role="group" :aria-label="kind.name">
+      <div v-for="kind in kinds" :key="kind.name" class="linked-kind" role="group" :aria-label="kind.name">
         <span class="choices-name bare">{{ kind.name }} · {{ kind.things.length }}</span>
         <div v-for="thing in kind.things" :key="thing.id" class="belongs">
           <span class="grow">

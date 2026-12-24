@@ -14,6 +14,7 @@ import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/
 import type { Operation } from '../src/screens/search/operations'
 import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told as RowsTold } from '../src/screens/queries/shapes'
 import type { Answer as JobAnswer, Fact, Lakes, Last, Link, Table, Versions as TableVersions } from '../src/screens/lakes/shapes'
+import type { Answer as PipelineAnswer, Diff as PipelineDiff, Listed as Pipelines, Pipeline, Revisions, Runs as PipelineRuns } from '../src/screens/pipelines/shapes'
 import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Counts as TaskCounts, Found as Tasks, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
@@ -184,6 +185,22 @@ interface Real {
     linked: Linked & Warned
     unlinked: Linked & Warned
     refused: { error: Issue }
+  }
+  pipelines: {
+    list: Pipelines & Warned
+    count: { pipelines: number; failed: number } & Warned
+    one: Record<keyof typeof answers.pipelines.one, Pipeline & Warned>
+    earlier: Pipeline & Warned
+    gone: { error: Issue }
+    no_rev: { error: Issue }
+    revisions: Revisions & Warned
+    runs: Record<keyof typeof answers.pipelines.runs, PipelineRuns & Warned>
+    diff: PipelineDiff & Warned
+    sql: { sql: string; more: number } & Warned
+    dry: { well: PipelineAnswer; failed: PipelineAnswer }
+    ran: PipelineAnswer
+    refused: PipelineAnswer
+    forgotten: { error: Issue }
   }
 }
 export const REAL: Real = answers

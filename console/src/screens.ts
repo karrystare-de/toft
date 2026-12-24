@@ -13,10 +13,11 @@ import KnowledgePage from './screens/documents/KnowledgePage.vue'
 import LastDocument from './screens/documents/LastDocument.vue'
 import GraphAcross from './screens/graph/GraphAcross.vue'
 import GraphPage from './screens/graph/GraphPage.vue'
-import { InitiativePage, InitiativesAcross, InitiativesPage } from './screens/initiatives'
+import { InitiativePage, InitiativesAcross, InitiativesPage } from './screens/initiatives/load'
 import LakesAcross from './screens/lakes/LakesAcross.vue'
 import LakesPage from './screens/lakes/LakesPage.vue'
 import TablePage from './screens/lakes/TablePage.vue'
+import { PipelinePage, PipelinesAcross, PipelinesPage } from './screens/pipelines/load'
 import PromoteAcross from './screens/promote/PromoteAcross.vue'
 import PromotePage from './screens/promote/PromotePage.vue'
 import QueriesAcross from './screens/queries/QueriesAcross.vue'
@@ -172,6 +173,18 @@ const LAKES: Screen = {
   across: LakesAcross,
 }
 
+const PIPELINES: Screen = {
+  number: 22,
+  label: 'Pipelines',
+  path: 'pipelines',
+  about: 'Pipelines, their steps, and the runs of each step.',
+  pages: [
+    { path: 'pipelines', view: PipelinesPage, title: 'Pipelines' },
+    { path: 'pipelines/:name', view: PipelinePage, title: 'Pipeline' },
+  ],
+  across: PipelinesAcross,
+}
+
 const TENANTS: Screen = {
   number: 32,
   label: 'Tenants and settings',
@@ -304,7 +317,7 @@ export const GROUPS: Group[] = [
       LAKES,
       later(20, 'Sources', 'sources', 'Where data comes from.'),
       QUERIES,
-      later(22, 'Pipelines', 'pipelines', 'Pipelines, their steps, and the runs of each step.'),
+      PIPELINES,
       later(23, 'Dictionaries', 'dictionaries', 'What tables and columns mean.'),
     ],
   },

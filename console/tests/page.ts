@@ -7,10 +7,11 @@ import { broken, opened } from '../src/opened'
 import { hide } from '../src/notices'
 import { start } from '../src/levels'
 import { newRouter } from '../src/router'
+import '../src/screens/initiatives/pages' // loaded late by the page, and here before any test
+import '../src/screens/pipelines/pages'
 import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
 import { foundIn } from '../src/shell/findings'
-import '../src/screens/initiatives/pages' // there at once when a page loads it: a test has no time to pass
 
 export interface Asked {
   method: string
@@ -64,6 +65,8 @@ const NOTHING: Record<string, object> = {
   '/lakes': { lakes: [], more: 0 },
   '/lakes/last': { writes: {}, checks: {} },
   '/lakes/count': { lakes: 0, tables: 0 },
+  '/pipelines': { pipelines: [], more: 0 },
+  '/pipelines/count': { pipelines: 0, failed: 0 },
   '/search/matches': { artifacts: 0, more: false },
   '/graph': { nodes: [], links: [], counts: [{ filter: 'total', value: null, count: 0 }], more_links: false },
   '/settings': { promote_words: [], word_count: 0, changed_at: null, edit: 0, undo: null },

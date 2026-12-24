@@ -2,18 +2,21 @@
 import { pageIn } from '../../levels'
 import type { Link } from './shapes'
 
-const PAGES: Record<string, string> = { document: 'documents', task: 'tasks', initiative: 'initiatives', lake_table: 'lakes' }
+const PAGES: Record<string, string> = { document: 'documents', task: 'tasks', initiative: 'initiatives', lake_table: 'lakes', pipeline: 'pipelines' }
+/** Those that open by their name, not by their id, and in which status nothing opens by it any more:
+ * a table that was dropped is archived. */
+const BY_NAME: Record<string, readonly string[]> = { lake_table: ['archived'], pipeline: ['archived', 'superseded'] }
 export interface Opened { id: string; type: string | null; name: string | null; status?: string }
-/** Whether a page is made for an artifact of this type. A lake's table opens by its name, and has
- * none once it is dropped: its artifact is archived then. */
+const goneWhen = (type: string | null): readonly string[] | undefined => (type && Object.hasOwn(BY_NAME, type) ? BY_NAME[type] : undefined)
+/** Whether an artifact has a page made for its type. */
 export const hasPage = ({ type, name, status }: Opened): boolean =>
-  !!type && Object.hasOwn(PAGES, type) && (type !== 'lake_table' || (!!name && status !== 'archived'))
+  !!type && Object.hasOwn(PAGES, type) && (!goneWhen(type) || (!!name && !goneWhen(type)?.includes(status ?? '')))
 export function openIn(level: string | null, of: Opened): string {
   if (!hasPage(of)) return pageIn(level, 'artifacts', of.id)
-  return pageIn(level, PAGES[of.type ?? ''] ?? '', of.type === 'lake_table' ? tableOf(of) : of.id)
+  return pageIn(level, PAGES[of.type ?? ''] ?? '', goneWhen(of.type) ? nameOf(of) : of.id)
 }
 /** Its name as the level says it: personal's have `personal:` before theirs, as their ids do. */
-function tableOf({ id, name }: Opened): string {
+function nameOf({ id, name }: Opened): string {
   const bare = (name ?? '').replace(/^personal:/, '')
   return id.startsWith('personal:') ? `personal:${bare}` : bare
 }

@@ -9,7 +9,7 @@ else an initiative is named (sorting the inbox, the design library's filter, the
 
 **Blocked by:** 57 Tasks
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Tasks and initiatives (`work` plugin)", "Capture, the inbox and the day",
 "Design space" (design library), "The editor" (fill-ins), "Non-goals" (not in v1),
@@ -28,15 +28,16 @@ else an initiative is named (sorting the inbox, the design library's filter, the
       archived; an archived one leaves the default list.
 - [x] Sorting an inbox artifact into an initiative links it and clears its `unsorted` flag,
       with an Undo notice.
-- [ ] The design library filters by initiative, and a template's `initiative` fill-in offers
-      the level's initiatives.
+- Moved, as neither place was built yet: the design library's filter by initiative goes to
+  whichever of this ticket and 62 is merged second, and a template's `initiative` fill-in, which
+  offers the level's initiatives, is a criterion of ticket 61 now.
 - [x] From a tenant session, personal's initiatives can be read, and changing one is refused
       with `PERSONAL_READ_ONLY`; on an archived tenant every change is refused with
       `TENANT_ARCHIVED`.
 - [x] A missing name or goal is asked for in a terminal, every expected error has a hint, and
       loading the screens records no run.
 - [x] Matches the approved mockup (ticket 56).
-- [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+- [x] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
 
 ## Comments
 
@@ -44,13 +45,13 @@ else an initiative is named (sorting the inbox, the design library's filter, the
   initiative moved last and what moved it (a task, a document or a run linked to it), in amber
   after 7 quiet days. Setting it `done` while tasks are open warns, with how many. A done one
   stays in the list until it is archived; archiving keeps its links.
-- 2026-12-24, built, but for one criterion: there is no design library (62) and no template (61)
-  yet to pick an initiative in, so it is not ticked and this ticket stays claimed. How the rest was
-  settled is in the design ("Settled when initiatives were built"). The places that are not built
-  yet find what they need here:
+- 2026-12-25, built. There is no design library (62) and no template (61) yet to pick an
+  initiative in: those two went to their own tickets (see the criteria). How the rest was settled is
+  in the design ("Settled when initiatives were built"). The places that are not built yet find what
+  they need here:
   - **59, the inbox:** `work.initiative_link(initiative, things)` links what is sorted, clears
     its `unsorted` flag, and `work.undo` takes both back. The page's part is `InitiativeField`
-    (`console/src/screens/initiatives`), which a task's and an artifact's page show.
+    (`console/src/screens/initiatives/load.ts`), which a task's and an artifact's page show.
   - **61, a template's `{{initiative}}`:** `work.initiative_names()` gives the level's initiatives that
     can be picked, those that go on first, and personal's as `personal:NAME`; it is hidden and
     records no run.
