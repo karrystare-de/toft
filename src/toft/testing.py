@@ -364,8 +364,8 @@ def ctrl_c(
     A block that nothing else ends would hang the test. So when `when()` is not true within
     `for_s` seconds, or fails, the block is stopped all the same and the test fails. It fails too
     when the block has not ended `for_s` seconds after the presses: it is pressed again each
-    second then, and one that has not ended after `for_s` more ends its process, which prints
-    where each thread was."""
+    second then, and one that has not ended after `for_s` more ends its process: pytest
+    prints where each thread was then."""
     got, first, over = Stopped(), [], UnbrokenEvent()
     begun, ended, wrong = threading.Event(), UnbrokenEvent(), []
 
