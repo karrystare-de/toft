@@ -215,8 +215,25 @@ def test_a_project_is_made_of_the_files_given_and_no_other(d, files, root) -> No
     assert {name: held.get(name) for name in GIVEN} == GIVEN
     # beside them only what toft writes for this machine, which git never keeps
     assert set(held) - set(GIVEN) <= {".vscode/tasks.json"}
-    assert sorted(git(copy, "ls-files", "-z").split("\0"))[1:] == sorted(GIVEN)
+    assert committed(copy) == sorted(GIVEN)
     assert done["first_commit"] == git(copy, "rev-parse", "HEAD")
+
+
+def test_only_the_files_given_are_committed(d, files, root) -> None:
+    """VS Code's buttons are this machine's own when the source ignores them, and stay out of the
+    commit though a file's name reads as a pattern that they match; else they are the source's."""
+    buttons, ignored = ".vscode/tasks.json", {".gitignore": ".vscode/tasks.json\n"}
+    given = {**GIVEN, **ignored, ".vscode/[t]asks.json": "{}\n"}
+    ok(d.dispatch("storage.create", scope="copies/fx", kind="project", value=given))
+    assert (files / "copies/fx" / buttons).is_file()
+    assert committed(files / "copies/fx") == sorted(given)
+    given = {**GIVEN, buttons: "{}\n"}
+    ok(d.dispatch("storage.create", scope="copies/of-it", kind="project", value=given))
+    assert committed(files / "copies/of-it") == sorted(given)
+
+
+def committed(root: Path) -> list[str]:
+    return sorted(name for name in git(root, "ls-files", "-z").split("\0") if name)
 
 
 def test_it_has_one_commit_of_tofts_own(d, files, root, monkeypatch, tmp_path) -> None:
