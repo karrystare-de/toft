@@ -171,7 +171,7 @@ const newer = computed(() => artifact.value?.superseded_by ?? null)
       </p>
       <p v-else-if="file.status === 'archived'" class="warnings"><b>Archived.</b> It is out of the list; the documents that name it still show it.</p>
       <div class="row top">
-        <div class="stack tight grow">
+        <div class="stack of-file grow">
           <div class="row">
             <TypeSign :name="file.name" :kind="file.kind" :type="file.type" />
             <h1 ref="head" tabindex="-1">{{ visible(title) }}</h1>

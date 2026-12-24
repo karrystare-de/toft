@@ -29,7 +29,7 @@ defineExpose({ focus: () => button.value?.focus() })
 <template>
   <div class="menu-place">
     <KeyButton ref="button" keys="Alt+M" :aria-expanded="open" @press="toggle">More</KeyButton>
-    <div v-if="open" ref="menu" class="menu wide" role="group" aria-label="More actions">
+    <div v-if="open" ref="menu" class="menu of-file" role="group" aria-label="More actions">
       <KeyButton keys="Alt+K" @press="pick(() => emit('link'))">Copy the link to this page</KeyButton>
       <RouterLink :to="pageIn(level, 'artifacts', file.id)">Its artifact page: what touched it, supersede</RouterLink>
       <hr>

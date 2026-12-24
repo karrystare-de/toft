@@ -12,5 +12,5 @@ const colours = computed(() => {
 </script>
 
 <template>
-  <span class="sign" :class="{ large }" :style="colours" :title="type ? visible(type) : undefined">{{ signOf(name) }}</span>
+  <span class="type-sign" :class="{ large }" :style="colours" :title="type ? visible(type) : undefined">{{ signOf(name) }}</span>
 </template>

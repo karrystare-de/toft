@@ -145,7 +145,7 @@ const moved = computed(() => going.value.some((row) => row.move))
               <span v-if="row.move" class="small waits">It goes from there once its copy is whole. No Undo brings it back.</span>
               <span v-if="row.said?.asks && row.yes === null && limit" class="small waits">{{ humanSize(row.bytes) }} is more than {{ humanSize(limit) }}: toft asks before it copies it.</span>
               <span v-if="row.reading" class="small muted">Looking whether it is here already…</span>
-              <div v-if="row.said?.takes_over" class="small waits stack tight" role="alert">
+              <div v-if="row.said?.takes_over" class="small waits stack of-file" role="alert">
                 <span>{{ switches(row.said.takes_over) }}</span>
                 <div class="row">
                   <KeyButton v-if="row.said.free" alike small @press="adding.retitle(row, row.said?.free ?? ''); toTitle(row)">Call it “{{ visible(row.said.free) }}”</KeyButton>
@@ -184,9 +184,9 @@ const moved = computed(() => going.value.some((row) => row.move))
       </ul>
       <template v-if="going.length">
         <div class="row for-all">
-          <label class="stack tight grow"><span class="muted">Source · {{ forAll }}</span>
+          <label class="stack of-file grow"><span class="muted">Source · {{ forAll }}</span>
             <input v-model="source" class="line" type="text" maxlength="1000" autocomplete="one-time-code" form="nowhere" aria-label="Source" placeholder="An address, or who sent it"></label>
-          <label class="stack tight grow"><span class="muted">Tags, with commas between · {{ forAll }}</span>
+          <label class="stack of-file grow"><span class="muted">Tags, with commas between · {{ forAll }}</span>
             <input v-model="tags" class="line" type="text" maxlength="1000" autocomplete="one-time-code" form="nowhere" aria-label="Tags" placeholder="lake, meetings"></label>
         </div>
         <div v-if="command" class="command">

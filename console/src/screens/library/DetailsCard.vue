@@ -34,7 +34,7 @@ const facts = computed((): [string, string, string?][] => [
 <template>
   <section class="card details" aria-label="Details">
     <h2>Details</h2>
-    <div class="stack tight">
+    <div class="stack of-file">
       <div class="row tight source-head">
         <span class="muted">Source</span>
         <a v-if="address" class="small" :href="address" target="_blank" rel="noopener noreferrer">Open it ↗</a>
