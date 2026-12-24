@@ -9,8 +9,10 @@ import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
+import type { Values } from '../search/form'
 import { type Left, useLeft } from '../search/left'
 import RunForm from '../search/RunForm.vue'
+import { number } from '../lakes/words'
 import FormCommand from '../tools/FormCommand.vue'
 import { formOf, varsOf, wrongIn } from './given'
 import type { Pipeline } from './shapes'
@@ -22,6 +24,10 @@ const props = defineProps<{
   /** The revision to run, as the form opens. */
   rev: number
   dry: boolean
+  /** Whether a dry run is to show the rows that broke a rule of a run, which `read` so many rows of
+   * a source; 0: nobody knows how many. */
+  seeks: boolean
+  read: number
   /** Whether a run of it goes on now. */
   going: boolean
 }>()
@@ -67,7 +73,14 @@ const lead = computed(() => {
 const all = useLeft(props.level, ['pipelines', id])
 const names = computed(() => form.value?.fields.map(({ name }) => name) ?? [])
 const ofForm = (own: boolean) => Object.fromEntries(Object.entries(all.now()).filter(([name]) => names.value.includes(name) === own))
-const kept: Left = { now: () => ofForm(true), keep: (values) => all.keep({ ...all.now(), ...values }), drop: () => all.keep(ofForm(false)) }
+/** What the form fills in by itself: it is none of what was typed, so it is not there the next time. */
+const filled = computed((): Values => (props.seeks && props.read ? { rows: String(props.read) } : {}))
+const typedOnly = (values: Values) => Object.fromEntries(Object.entries(values).filter(([name, value]) => filled.value[name] !== value))
+const kept: Left = {
+  now: () => Object.fromEntries(Object.entries(ofForm(true)).filter(([name]) => !(name in filled.value))),
+  keep: (values) => all.keep({ ...all.now(), ...typedOnly(values) }),
+  drop: () => all.keep(ofForm(false)),
+}
 const dryRun = () => (props.dry ? { dry_run: true } : {})
 /** By its id the server refuses to run another pipeline that has the name by now. */
 const sends = (typed: Record<string, unknown>) =>
@@ -84,9 +97,13 @@ const asCommand = (typed: Record<string, unknown>) =>
       <KeyButton keys="Alt+N" small :unavailable="wanted === latest && !failure ? 'It is on its way' : null" @press="take">Take rev {{ latest }}</KeyButton>
     </div>
     <ErrorBox v-if="failure && pipeline" :issue="failure" />
+    <p v-if="seeks" class="small">
+      <template v-if="read"><code>rows</code> has {{ number(read) }}, as many as that run read of a source. Only the first rows are read, so it may still miss those that broke the rule.</template>
+      <template v-else>Only the first rows are read, so it may miss those that broke the rule: a larger <code>rows</code> reads more.</template>
+    </p>
     <p v-if="going && !dry" class="small" role="alert"><b>A run of it goes on now.</b> This one would write beside it.</p>
     <RunForm
-      v-if="pipeline && form" :level="level" :form="form" :at="['commands', 'pipeline.run', 'start']" :keeps="kept" :shown="names" :sends="sends"
+      v-if="pipeline && form" :level="level" :form="form" :at="['commands', 'pipeline.run', 'start']" :keeps="kept" :filled="filled" :shown="names" :sends="sends"
       :wrong-in="(typed) => (pipeline ? wrongIn(pipeline, typed) : [])" :act="dry ? 'Start the dry run' : 'Run'" in-box @started="emit('started', $event, rev)" @cancel="emit('cancel')"
     >
       <template #command="{ typed, show }">

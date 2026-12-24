@@ -210,8 +210,8 @@ def runs(asked: Asked) -> Report:
         if run is None:
             run = {"run_id": run_id, "rev": None, "steps": None, "writes": None, "error": None}
         writes = run["writes"] and [{**w, "table": prefix + w["table"]} for w in run["writes"]]
-        unsaid = run_id not in kept and run_id < since
-        found.append({**line, **run, "writes": writes, "dry_run": None if unsaid else run_id in dry})
+        was_dry = None if run_id not in kept and run_id < since else run_id in dry
+        found.append({**line, **run, "writes": writes, "dry_run": was_dry})
     return {"runs": found, "more": len({*kept, *made}) > limit}
 
 

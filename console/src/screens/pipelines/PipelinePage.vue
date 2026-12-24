@@ -166,6 +166,18 @@ const cannot = computed(() => {
   return notActive(props.level)
 })
 const form = ref<'run' | 'dry' | null>(null)
+/** Whether the form was opened to see the rows that broke a rule of the run that shows. */
+const seeks = ref(false)
+function openForm(which: 'run' | 'dry', toSee = false): void {
+  seeks.value = toSee
+  form.value = which
+}
+/** The most rows that run read of one source: a dry run of fewer may not come to the bad ones. */
+const rowsRead = computed(() => {
+  const given = inHistory.value?.params?.rows
+  const sources = page.value?.steps.filter(({ inputs }) => !inputs.length).map(({ id }) => run.value?.steps?.find((went) => went.id === id)?.rows ?? 0) ?? []
+  return Math.max(typeof given === 'number' ? given : 0, ...sources)
+})
 function started(id: string, rev: number): void {
   const dry = form.value === 'dry'
   form.value = null
@@ -218,8 +230,8 @@ async function copyLines(): Promise<void> {
           <p v-if="page.description" class="muted">{{ visible(page.description) }}</p>
           <p class="small"><RouterLink :to="pageIn(level, 'artifacts', page.id)">Its artifact page</RouterLink> <span class="muted">has its tags and links{{ personal ? '' : ', and archives it' }}.</span></p>
         </div>
-        <KeyButton keys="Alt+I" :unavailable="cannot" @press="form = 'dry'">Dry run{{ filters.rev ? ` rev ${target}` : '' }}</KeyButton>
-        <KeyButton keys="Alt+R" look="main" :unavailable="cannot" @press="form = 'run'">Run{{ filters.rev ? ` rev ${target}` : '' }}</KeyButton>
+        <KeyButton keys="Alt+I" :unavailable="cannot" @press="openForm('dry')">Dry run{{ filters.rev ? ` rev ${target}` : '' }}</KeyButton>
+        <KeyButton keys="Alt+R" look="main" :unavailable="cannot" @press="openForm('run')">Run{{ filters.rev ? ` rev ${target}` : '' }}</KeyButton>
       </div>
       <div ref="tabs" class="tabs">
         <RouterLink v-for="[which, label, count] in tabsOf" :key="which" v-slot="{ href, navigate }" custom :to="withQuery(here, { ...(which ? { tab: which } : {}), ...shownNow })">
@@ -238,7 +250,7 @@ async function copyLines(): Promise<void> {
         </EmptyState>
         <StepsTab
           v-else-if="drawn && settled" :level="level" :pipeline="page" :runs="runs" :older="!!listed?.more" :to-runs="withQuery(here, { tab: 'runs' })" :run="run" :told="told" :answer="answer" :issue="failedWith"
-          :failed="failedIn" :step="step" :can-run="!cannot" :logs="!personal" @show="showRun" @pick="pickStep" @open="openRun" @dry="form = 'dry'"
+          :failed="failedIn" :step="step" :can-run="!cannot" :logs="!personal" @show="showRun" @pick="pickStep" @open="openRun" @dry="openForm('dry', true)"
         />
         <p v-else-if="!failure" class="muted" role="status">{{ settled && wanted ? `Asking for rev ${visible(wanted)}…` : 'Asking for its runs…' }}</p>
       </template>
@@ -247,6 +259,6 @@ async function copyLines(): Promise<void> {
     </template>
     <p v-else-if="!failure" class="muted">Asking for the pipeline…</p>
     <!-- it stays though the pipeline is gone: what is typed in it is the reader's -->
-    <RunBox v-if="form && page" :level="level" :pipeline="page" :rev="target" :dry="form === 'dry'" :going="runs.some((each) => isRunning(each) && !each.dry_run)" @started="started" @cancel="form = null" />
+    <RunBox v-if="form && page" :level="level" :pipeline="page" :rev="target" :dry="form === 'dry'" :seeks="seeks" :read="rowsRead" :going="runs.some((each) => isRunning(each) && !each.dry_run)" @started="started" @cancel="form = null" />
   </section>
 </template>
