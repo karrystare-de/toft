@@ -241,8 +241,9 @@ async function copyLines(): Promise<void> {
       </template>
       <RunsTab v-else-if="tab === 'runs'" :level-name="ranIn" :runs-in="runsIn" :runs="runs" :more="!!listed?.more && limit < MOST" @show="showRun" @older="limit = Math.min(MOST, limit + MORE)" />
       <RevisionsTab v-else v-model:from="from" v-model:to="to" :level="level" :name="name" :pipeline="page" @compare="(a, b) => pick({ from: a, to: b })" />
-      <RunBox v-if="form" :level="level" :pipeline="page" :rev="target" :dry="form === 'dry'" :going="runs.some((each) => isRunning(each) && !each.dry_run)" @started="started" @cancel="form = null" />
     </template>
     <p v-else-if="!failure" class="muted">Asking for the pipeline…</p>
+    <!-- it stays though the pipeline is gone: what is typed in it is the reader's -->
+    <RunBox v-if="form && page" :level="level" :pipeline="page" :rev="target" :dry="form === 'dry'" :going="runs.some((each) => isRunning(each) && !each.dry_run)" @started="started" @cancel="form = null" />
   </section>
 </template>

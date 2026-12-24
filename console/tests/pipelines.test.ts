@@ -564,6 +564,98 @@ describe('running it', () => {
     expect(other.the('dialog', '').textContent).toContain('Rev 2. Writes sales.by_region.')
     expect(fieldsOf(other)).toEqual(['low', 'since']) // of rev 2, which was asked for
   })
+  describe('goes on with what the form said as it was opened', () => {
+    const PAGE = pathOf('by_region')
+    /** What the pipeline is once it was saved again: another variable, and another table. */
+    const [low, since] = REGIONS.variables as [Pipeline['variables'][0], Pipeline['variables'][0]]
+    const rev3: Pipeline = {
+      ...REGIONS, rev: 3, latest: 3, count: 3, variables: [since, { ...low, name: 'top' }],
+      steps: REGIONS.steps.map((step) => (step.id === 'store' ? { ...step, writes: 'sales.elsewhere' } : step)),
+    }
+    const dialog = (page: ShownPage) => textOf(page.the('dialog', ''))
+    /** The form, open and typed in; and then the page's look at the pipeline finds `now`. */
+    const typedIn = async (now: Answers[string], more: Answers = {}) => {
+      const page = await show(REGIONS, running(more))
+      await page.press('Alt+R')
+      await page.fill('since', '2026-12-01')
+      page.answers[PAGE] = now
+      await later(16_000)
+      return page
+    }
+
+    it('though it was saved again: it says so, runs the revision it said, and takes the new one by a key', async () => {
+      const page = await typedIn(rev3, { [`POST ${AT}/commands/pipeline.run/command`]: { problems: [], command: 'toft x' } })
+      expect(page.the('h1', '').parentElement?.textContent).toContain('rev 3') // the page behind it goes on
+      expect(dialog(page)).toContain('Rev 2, not the latest (rev 3). Writes sales.by_region.')
+      expect(dialog(page)).toContain('Rev 3 was saved meanwhile')
+      expect(dialog(page)).not.toContain('Filled in as you left it') // it is the same form still
+      expect(document.activeElement).toBe(page.all('dialog .param input')[1])
+      expect(page.all<HTMLInputElement>('dialog .param input').map(({ value }) => value)).toEqual(['', '2026-12-01'])
+      expect(dialog(page)).toContain('toft --tenant acme pipeline run by_region --rev 2')
+      await page.press('Alt+G')
+      expect(page.of('/pipeline.run/command', 'POST').at(-1)?.body).toEqual({ params: { name: 'by_region', rev: '2', vars: ['since=2026-12-01'] } })
+      page.answers[PAGE] = refused(500, 'LOST', 'no answer', '')
+      await page.press('Alt+N')
+      expect(dialog(page)).toMatch(/LOST.*Rev 2|Rev 2.*LOST/)
+      page.answers[PAGE] = rev3
+      await page.press('Alt+N') // again
+      expect(dialog(page)).toContain('Rev 3. Writes sales.elsewhere.')
+      expect(dialog(page)).not.toContain('meanwhile')
+      expect(fieldsOf(page)).toEqual(['since', 'top'])
+      expect(page.all<HTMLInputElement>('dialog .param input').map(({ value }) => value)).toEqual(['2026-12-01', ''])
+      await page.press('Ctrl+Enter')
+      expect(starts(page)).toEqual([{ name: 'by_region', id: REGIONS.id, rev: '3', vars: ['since=2026-12-01'] }])
+    })
+    it('and runs that, when nobody takes the new one', async () => {
+      const page = await typedIn(rev3)
+      await page.press('Ctrl+Enter')
+      expect(starts(page)).toEqual([{ name: 'by_region', id: REGIONS.id, rev: '2', vars: ['since=2026-12-01'] }])
+      expect(page.all('dialog')).toEqual([])
+    })
+    it('and makes one run of a press that is answered after it was saved again', async () => {
+      let answer: (begun: object) => void = () => undefined
+      const page = await show(REGIONS, running({ [START_AT]: () => new Promise((ok) => { answer = ok }) }))
+      await page.press('Alt+R')
+      await page.fill('since', '2026-12-01')
+      await page.press('Ctrl+Enter')
+      page.answers[PAGE] = rev3
+      await later(16_000)
+      await page.press('Ctrl+Enter')
+      answer(begun)
+      await settled()
+      expect(starts(page)).toHaveLength(1)
+      expect(page.all('dialog')).toEqual([])
+      expect(page.of('/answer/S1').length).toBeGreaterThan(0) // the page follows it
+    })
+    it('and sends no other pipeline’s id, when another one has its name by now', async () => {
+      const refusal = refused(409, 'PIPELINE_RENAMED', 'the pipeline that was saved or loaded here is no longer called `by_region`', 'See what there is.')
+      const page = await typedIn({ ...rev3, id: 'ANOTHER', rev: 1, latest: 1, count: 1 }, { [START_AT]: refusal })
+      expect(dialog(page)).toContain('Rev 2. Writes sales.by_region.')
+      expect(page.all('dialog button').map(textOf).join()).not.toMatch(/Take rev/)
+      await page.press('Ctrl+Enter')
+      expect(starts(page)).toEqual([{ name: 'by_region', id: REGIONS.id, rev: '2', vars: ['since=2026-12-01'] }])
+      expect(dialog(page)).toContain('PIPELINE_RENAMED')
+      expect(page.all<HTMLInputElement>('dialog .param input')[1]?.value).toBe('2026-12-01')
+    })
+    it('and shows in the form what the server says, when it was renamed or archived', async () => {
+      const gone = refused(404, 'PIPELINE_NOT_FOUND', 'the pipeline `by_region` is archived', 'Make it active again.')
+      const page = await typedIn(gone, { [START_AT]: gone.clone() })
+      expect(page.text).toContain('This pipeline is not here any more') // behind the form, which stays
+      expect(page.all<HTMLInputElement>('dialog .param input')[1]?.value).toBe('2026-12-01')
+      await page.press('Ctrl+Enter')
+      expect(dialog(page)).toContain('is archived')
+      expect(page.all<HTMLInputElement>('dialog .param input')[1]?.value).toBe('2026-12-01')
+    })
+    it('and takes no document of another pipeline for its own, when it has to ask for it', async () => {
+      const answers = ({ query }: Asked) => (query.rev === '1' ? said.earlier : { ...REGIONS, id: 'ANOTHER' })
+      const page = await show(REGIONS, running({ [PAGE]: answers }), `?run=${idOf('by_region', 2)}`)
+      await page.press('Alt+R') // the latest, which the page has not
+      expect(dialog(page)).toContain('another pipeline is called `by_region` by now')
+      expect(page.all('dialog .param')).toEqual([])
+      await page.press('Escape')
+      expect(page.all('dialog')).toEqual([])
+    })
+  })
   it('copies as a command what is typed, without a revision when it is the latest', async () => {
     const page = await show(REGIONS, running({ [`POST ${AT}/commands/pipeline.run/command`]: { problems: [], command: 'toft --tenant acme pipeline run by_region' } }))
     await page.press('Alt+R')
