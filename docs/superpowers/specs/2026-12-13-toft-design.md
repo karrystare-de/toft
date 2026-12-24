@@ -1693,6 +1693,12 @@ after it.
   as it ended, and KeyboardInterrupt is raised then. More presses wait while the work that was
   stopped cleans up (closes its connections, removes its files); one that comes 10 s after the
   first (`CLEAN_UP_S`) stops the clean-up too, so that none that hangs holds the caller.
+- Ctrl-C waits for two kinds of code that can't bear one *(found in ticket 92's review)*. One is
+  Python's own `threading`: a Ctrl-C raised in an `Event` can leave its lock taken, and then the
+  main thread and the one it waits for hang for good. So main waits with an `UnbrokenEvent`, in
+  short steps, and starts a thread with `start_thread`. The other is what SQLite calls back (the
+  artifacts catalog's functions, db's authorizer): SQLite drops what is raised there and says
+  only that the statement failed, so Ctrl-C is answered once SQLite is done.
 - A pipeline's write that was committed as Ctrl-C came is the run's all the same: dataset says on
   the exception which version it made (`say_committed`), and the run keeps it in its index and
   links the table to itself before it ends, which Ctrl-C waits for (`unbroken`) *(ticket 85)*.
