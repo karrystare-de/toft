@@ -10,7 +10,7 @@ to it.
 
 **Blocked by:** 39 Project lifecycle operations, 57 Tasks, 62 The design space
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Design space" (start a project from this design), "Artifacts (module
 `artifacts`)" (stage), "The project template" (the context package), "Storage as the
