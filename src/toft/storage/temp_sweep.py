@@ -113,7 +113,7 @@ def _note_backlog(tenant: TenantContext, backlog: bool) -> list[Issue]:
     """`temp/backlog` says when the last sweep ran out of time, for the doctor; a sweep that
     finishes removes it. A note that can't be written is a warning, never a failed sweep."""
     if not (backlog or os.path.lexists(tenant.temp / BACKLOG)):
-        return []  # nearly always, so it is asked before the folder is checked, which is slow
+        return []  # nearly always, so this comes before `folder`, which looks at each name above
     top = temp_folders.folder(tenant)
     if top is None:
         return []

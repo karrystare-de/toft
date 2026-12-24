@@ -248,7 +248,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--store-durations",
         action="store_true",
         help=f"record how long each test file took in {DURATIONS} (run the whole suite: a "
-        "part records only its own share of a file it shares)",
+        "part records only its own share of a file it shares); scripts/refresh_durations.py "
+        "takes them from CI's runs instead",
     )
 
 

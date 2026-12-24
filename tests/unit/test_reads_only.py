@@ -141,15 +141,15 @@ def filled_level(folder: Path) -> Iterator[dict[str, str]]:
     """Tenant acme with artifacts, runs, a saved query, a preset, a document with two versions
     and a draft, today's daily log, a design with a baseline and a ticked line, a library file, a
     task that repeats and has a subtask, an initiative, a backup, a job that runs and an open
-    session; the ids that CASES name. All of it is in `folder`: its home (`home_of`) too."""
+    session; the ids that CASES name. All of it is in `folder`, TOFT_HOME too (`use_level_in`)."""
     with pytest.MonkeyPatch.context() as mp, watched() as watch:
-        home_of(folder, mp)
+        use_level_in(folder, mp)
         mp.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
         with _filled(folder, job_starter(folder, watch)) as ids:
             yield ids
 
 
-def home_of(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def use_level_in(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TOFT_HOME", str(folder / "toft_home"))
     monkeypatch.setenv("TOFT_BACKUP_DIR", str(folder / "toft_backups"))
 
@@ -169,7 +169,7 @@ def read_level(tmp_path_factory) -> Iterator[tuple[Path, dict[str, str]]]:
 @pytest.fixture
 def level(read_level, monkeypatch) -> dict[str, str]:
     folder, ids = read_level
-    home_of(folder, monkeypatch)
+    use_level_in(folder, monkeypatch)
     return ids
 
 
@@ -324,7 +324,7 @@ def test_an_s0_operation_that_may_change_something_is_refused(
     other_level, monkeypatch, operation, params
 ):
     """Their tier says only how much they may break; each ends, repairs or starts something."""
-    home_of(other_level, monkeypatch)
+    use_level_in(other_level, monkeypatch)
     with Session("acme") as s:
         before = len(s.read("runs.list", all=True, limit=1000).report["runs"])
         (error,) = s.read(operation, **params).errors
