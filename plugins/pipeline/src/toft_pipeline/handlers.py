@@ -33,9 +33,11 @@ from toft_pipeline.catalog import RUNNING, PipelineCatalog, RevisionRow
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import PipelineDocument, digest, read_json
 from toft_pipeline.ops import OPS
+from toft_pipeline.own_runtime import made_for, needs_runtime, plan_runtime
 from toft_pipeline.params import (
     DiffParams,
     LoadParams,
+    PrepareParams,
     RecordRunParams,
     RenameParams,
     RunParams,
@@ -130,6 +132,7 @@ class Load(PipelineHandler):
             "id": loaded.id,
             "name": loaded.name,
             "rev": loaded.rev,
+            "latest": loaded.latest,
             "sha256": loaded.sha256,
             "saved_at": loaded.saved_at,
             "document": loaded.document.to_dict(),
@@ -222,10 +225,48 @@ class Rename(PipelineHandler):
         return Outcome(report={"name": name, "id": id_}, artifacts=(id_,))
 
 
+class Prepare(PipelineHandler):
+    """Make the runtime a run of a pipeline needs, or bring it up to date, and run nothing.
+
+    The next run then waits for no download and no build. It is the pipeline's own runtime, or the
+    one its document names, which must have what the pipeline needs already. A pipeline whose
+    every step runs in main needs none. What a step of it would be refused for, such as a table
+    that is gone, is a warning."""
+
+    name = "pipeline.prepare"
+    params_cls = PrepareParams
+    safety_tier = "S1"
+    history_keys = ("id", "name", "rev", "runs_in", "installed", "removed", "dry_run")
+
+    def on_handle(self, request: Request[PrepareParams]) -> Outcome:
+        p = request.params
+        loaded = self.context.dispatch("pipeline.load", name=p.name, rev=p.rev).report
+        which = {name: loaded[name] for name in ("id", "name", "rev")}
+        done = self.context.dispatch(
+            "runtimes.ensure",
+            operation=Run.name,
+            params={"name": loaded["name"], "rev": loaded["rev"]},
+            dry_run=p.dry_run,
+            made_for=made_for(loaded["id"]) if loaded["rev"] == loaded["latest"] else None,
+        )
+        made = {k: v for k, v in done.report.items() if k not in ("operation", "unused")}
+        report = {**which, "runtime": None, "features": [], "installed": [], "removed": [], **made}
+        notes = []
+        if report["runs_in"] == "main":
+            notes.append("every step of it runs in main: there is nothing to build")
+        if unused := done.report["unused"]:
+            notes.append(f"nothing uses its runtime any more: toft runtimes remove {unused}")
+        return Outcome(
+            report={**report, **({"note": "; ".join(notes)} if notes else {})},
+            warnings=done.warnings,
+        )
+
+
 class Run(PipelineHandler):
     """Run a saved pipeline: each step in order, as one recorded run.
 
-    It runs in main when every step can, and else as one job, which outlives its session.
+    It runs in main when every step can, and else as one job, in a runtime of its own that is made
+    for it (`toft pipeline prepare` makes it ahead). The job outlives its session.
 
     With dry_run it reads the first rows of each source, runs every step and writes nothing; a
     document that was never saved can only be run so."""
@@ -246,8 +287,10 @@ class Run(PipelineHandler):
         config = planner.config
         assert isinstance(config, PipelineConfig)
         run = ready(_begun(params, planner, config), planner.ask)
-        if run.is_job and planner.as_job():
-            return
+        if run.is_job:
+            plan_runtime(run.asked, planner)
+            if planner.as_job():
+                return
         plan_steps(run, planner)
 
     def on_handle(self, request: Request[RunParams]) -> Outcome:
@@ -274,7 +317,7 @@ class Run(PipelineHandler):
 @unbroken  # so a run that Ctrl-C stops as its document is loaded is in the run index as well
 def _begun(params: RunParams, planner: Planner, config: PipelineConfig) -> Asked:
     """What the call asks for, and that a real run of it began, as soon as that is known."""
-    what = asked(params, planner.ask, config)
+    what = asked(params, planner.ask, config, features_only=planner.features_only)
     if what.id is not None:
         planner.at_end(pipeline=what.id, rev=what.rev)
     return what
@@ -401,14 +444,15 @@ class RecordRun(PipelineHandler):
                 gone = {"run": p.run, "recorded": False}
                 return Outcome(report=gone, warnings=(_unknown(p.run),))
             row = catalog.revision(run.pipeline_id, run.rev)
+            document = None if row is None else _document_of(catalog, row)
             tables: Mapping[str, str] | None = {}
             # a run in main has told of its steps itself, and linked its tables
-            if row is not None and _was_job(row):
+            if row is not None and _was_job(row, document):
                 if steps:
                     catalog.run_went_on(p.run, steps, writes)
                 # what is kept, not what is told: who told first may have been killed right here
                 writes = (catalog.run(p.run) or run).writes
-                tables = _tables_of(catalog, row) if writes else {}
+                tables = _tables_of(document) if writes else {}
         wrote = dict.fromkeys((tables or {}).get(str(write.get("step"))) for write in writes)
         warnings = [w for t in wrote if t for w in _linked(self.context, t, p.run, job=True)]
         # a table without its link: a job's end is told again, as long as that is worth a try
@@ -420,19 +464,31 @@ class RecordRun(PipelineHandler):
         return Outcome(report=said, warnings=tuple(warnings))
 
 
-def _was_job(row: RevisionRow) -> bool:
-    """Whether a run of this revision is a job: one of its steps needs a runtime."""
+def _was_job(row: RevisionRow, document: PipelineDocument | None) -> bool:
+    """Whether a run of this revision is a job (`needs_runtime`). The row's own ops say it when the
+    document can't be read any more."""
+    if document is not None:
+        return needs_runtime(document)
     return any(op in OPS and OPS[op].in_runtime for op in row.ops)
 
 
-def _tables_of(catalog: PipelineCatalog, row: RevisionRow) -> Mapping[str, str] | None:
-    """The lake table each write step of a revision writes, by the step's id; None when it can't be
-    read any more, or is not the document that was saved."""
+def _document_of(catalog: PipelineCatalog, row: RevisionRow) -> PipelineDocument | None:
+    """The document of a revision; None when it can't be read any more, or is not the one that was
+    saved."""
     stored = catalog.document(row)
     if digest(stored) != row.sha256:
         return None
     try:
-        return lake_tables(PipelineDocument.from_dict(read_json(stored.decode("utf-8"))))
+        return PipelineDocument.from_dict(read_json(stored.decode("utf-8")))
+    except (HandlerError, UnicodeDecodeError):
+        return None
+
+
+def _tables_of(document: PipelineDocument | None) -> Mapping[str, str] | None:
+    """The lake table each write step of a document writes, by the step's id; None when it can't be
+    read any more."""
+    try:
+        return None if document is None else lake_tables(document)
     except HandlerError:
         return None
 
@@ -463,6 +519,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     Runs,
     Diff,
     Rename,
+    Prepare,
     Run,
     RecordRun,
 )

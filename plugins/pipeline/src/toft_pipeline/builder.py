@@ -186,7 +186,8 @@ class Pipeline:
 
     @property
     def runtime(self) -> str | None:
-        """The runtime it runs in; None when it names none."""
+        """The runtime made by hand that it runs in; None, as it begins, for the one toft makes for
+        it when a step needs one."""
         return self._document.runtime
 
     def __setattr__(self, name: str, value: Any) -> None:

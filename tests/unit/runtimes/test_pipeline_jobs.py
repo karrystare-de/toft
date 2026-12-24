@@ -149,15 +149,82 @@ def half_kept(s: Any, run_id: str) -> None:
     assert [r["run_id"] for r in listed if r["operation"] == RUN] == [run_id]
 
 
+def test_its_runtime_is_made_ahead_and_follows_its_revisions(saved):
+    """`pipeline.prepare` and the revisions a pipeline gets, over the real runtimes module."""
+
+    def prepared(s: Any, **more: Any) -> dict[str, Any]:
+        return dict(ok(s.dispatch("pipeline.prepare", name="p", **more)).report)
+
+    def features(s: Any) -> set[str]:
+        (own,) = ok(s.dispatch("runtimes.list")).report["runtimes"]
+        assert (own["name"], own["made_for"]) == ("pipeline-p", "pipeline:p")
+        return set(own["features"])
+
+    reads_file, reads_both = DOCUMENT | {"steps": STEPS[:2]}, DOCUMENT
+    with session() as s:
+        told = prepared(s, dry_run=True)
+        assert told["would"].startswith("create runtime pipeline-p for its pipeline alone with ")
+        assert set(told["installed"]) <= set(told["features"])
+        assert ok(s.dispatch("runtimes.list")).report["runtimes"] == []
+        made = prepared(s)
+        assert (made["runtime"], made["installed"]) == ("pipeline-p", told["installed"])
+        assert features(s) == {"pipeline", "dataset", "files", "httpapi[http]"}
+        assert prepared(s)["installed"] == []
+        assert not ok(s.dispatch("pipeline.runs", name="p")).report["runs"]
+        # one that asks no API needs less, and the revision before it only adds
+        ok(s.dispatch("pipeline.save", document=reads_file))
+        assert prepared(s, dry_run=True)["would"] == "remove httpapi from runtime pipeline-p"
+        assert prepared(s)["removed"] == ["httpapi"]
+        assert features(s) == {"pipeline", "dataset", "files"}
+        assert prepared(s, rev=1)["installed"] == ["httpapi[http]"]
+        assert prepared(s, rev=1)["removed"] == [] and "httpapi[http]" in features(s)
+        done = ok(s.dispatch(RUN, name="p"))  # and so does its next run, before it begins
+        assert done.report["runtime"] == "pipeline-p"
+        assert features(s) == {"pipeline", "dataset", "files"}
+        # one whose steps all run in main leaves it
+        lake = {"id": "l", "op": "lake", "args": {"table": "sales.rates"}, "inputs": []}
+        ok(s.dispatch("pipeline.save", document=DOCUMENT | {"steps": [lake]}))
+        told = prepared(s)
+        assert (told["runs_in"], told["runtime"]) == ("main", None)
+        assert "nothing to build" in told["note"]
+        assert "toft runtimes remove pipeline-p" in told["note"]
+        assert "note" not in prepared(s, rev=1)
+        ok(s.dispatch("pipeline.save", document=reads_both))
+        assert "note" not in prepared(s) and len(features(s)) >= 4
+        # an earlier one that runs in main: the runtime is the latest one's
+        assert "remove" not in prepared(s, rev=3)["note"]
+
+
+def test_a_runtime_its_document_names_has_what_it_needs_or_the_run_is_refused(saved):
+    with session() as s:
+        ok(s.dispatch("runtimes.create", name="mine", features=["files"]))
+        ok(s.dispatch("pipeline.save", document=DOCUMENT | {"runtime": "mine"}))
+        for operation, given in ((RUN, GIVEN), (RUN, GIVEN | {"dry_run": True})):
+            lacks = failed(s.dispatch(operation, **given), "FEATURE_MISSING")
+            assert "toft runtimes install mine" in lacks.hint and "httpapi" in lacks.hint
+        failed(s.dispatch("pipeline.prepare", name="p"), "FEATURE_MISSING")
+        assert [r["name"] for r in ok(s.dispatch("runtimes.list")).report["runtimes"]] == ["mine"]
+        ok(
+            s.dispatch(
+                "runtimes.install", name="mine", features=["httpapi[http]", "dataset", "pipeline"]
+            )
+        )
+        saved.go.set()
+        assert ok(s.dispatch(RUN, **GIVEN)).report["runtime"] == "mine"
+
+
 def test_a_run_goes_on_when_its_kernel_is_killed_and_the_next_session_finishes_it(
     saved, process_watch
 ):
     kernel = Kernel(process_watch, RUN, **GIVEN)
     (job,) = until(in_the_api, "the run never got to its API")
     process_watch(job.pid)
+    assert job.runtime == "pipeline-p"
     kernel.kill()
     with session() as s:
         now = past(s)
+        (own,) = ok(s.dispatch("runtimes.list")).report["runtimes"]
+        assert (own["name"], own["made_for"]) == ("pipeline-p", "pipeline:p")
         assert (now["status"], steps(now)) == ("running", [("rates", 2), ("kept", 2)])
         assert kept_nowhere()  # and it goes on with no kernel
         saved.go.set()

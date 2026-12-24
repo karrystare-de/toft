@@ -8,8 +8,9 @@ write with every param it will have, and the run may make those calls and no oth
 (NOT_GRANTED).
 
 A document with a step whose operation runs in a runtime makes the whole run one job there
-(`Ready.is_job`). Main then plans it once more as the job's, with the same code and the answers it
-has, and the job goes by the answers in its ticket.
+(`Ready.is_job`), in the runtime `toft_pipeline.own_runtime` says. Main then plans it once more as
+the job's, with the same code and the answers it has, and the job goes by the answers in its
+ticket.
 
 What is wrong with a call (an unknown variable, a name another pipeline has now) is refused by
 `asked`; what is wrong with the pipeline or what it reaches (a step this toft can't run, a table
@@ -51,6 +52,7 @@ from toft_pipeline.ops import (
     child_call,
     file_name,
 )
+from toft_pipeline.own_runtime import needs_runtime
 from toft_pipeline.params import RunParams
 from toft_pipeline.saved import ignored
 from toft_pipeline.validation import expressions, read_args, source_binds, variable_kinds
@@ -60,6 +62,7 @@ _NO_TABLE = ("TABLE_NOT_FOUND", "TABLE_VERSION_NOT_FOUND")
 # what a variable may be given: what JSON has for one value, and what a notebook has beside it
 _ONE_VALUE = (str, bool, int, float, Decimal, dt.date, dt.time, type(None))
 _BOUND = (str, bool, int, float, type(None))  # and a bind: what a source's operation takes
+_STANDS_IN = "0"  # for a value only a run is given: a source's plan takes any text for a bind
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -69,7 +72,7 @@ class Asked:
     `binds` has the values given for binds of the document's sources; the document's own are in
     the steps' args.
     `cap` is a dry run's rows of each source, None in a real run, and `allow` the level this run
-    may write into a lake that holds less strict rows."""
+    may write into a lake that holds less strict rows. `is_latest`: no later revision was saved."""
 
     document: PipelineDocument
     kinds: Mapping[str, VariableKind]
@@ -80,6 +83,7 @@ class Asked:
     id: str | None = None
     rev: int | None = None
     sha256: str | None = None
+    is_latest: bool = False
     warnings: tuple[Issue, ...] = ()
 
     @property
@@ -165,8 +169,8 @@ class Ready:
 
     @property
     def is_job(self) -> bool:
-        """Whether the run is one job in a runtime: a step of it calls what only runs there."""
-        return any(step.op.in_runtime for step in self.steps)
+        """Whether the run is one job in a runtime."""
+        return needs_runtime(self.asked.document)
 
     @property
     def lake_tables(self) -> dict[str, str]:
@@ -177,9 +181,10 @@ class Ready:
 # -- what was asked for ----------------------------------------------------------------------
 
 
-def asked(p: RunParams, ask: Ask, config: PipelineConfig) -> Asked:
+def asked(p: RunParams, ask: Ask, config: PipelineConfig, *, features_only: bool = False) -> Asked:
     """What the call asks for: the saved revision (`pipeline.load`) or the document given, with
-    the values given for its variables."""
+    the values given for its variables. With `features_only` (`Planner.features_only`) one that
+    has no value has `_STANDS_IN`, as none is given before a run."""
     cap = None
     if p.dry_run:
         cap = config.dry_run_rows if p.rows is None else p.rows
@@ -193,7 +198,12 @@ def asked(p: RunParams, ask: Ask, config: PipelineConfig) -> Asked:
             raise _renamed(saved["name"])
         document = PipelineDocument.from_dict(saved["document"])
     kinds = variable_kinds(document.vars)
-    values, binds, warnings = _values(document, kinds, p.vars, p.dry_run)
+    given = p.vars
+    if features_only:
+        held = {name: [value] for name, value in document.vars.items()}
+        held |= source_binds(document.steps)
+        given = {**{name: _STANDS_IN for name in held if None in held[name]}, **given}
+    values, binds, warnings = _values(document, kinds, given, p.dry_run)
     unread = saved.get("ignored")
     return Asked(
         document=document,
@@ -203,6 +213,7 @@ def asked(p: RunParams, ask: Ask, config: PipelineConfig) -> Asked:
         cap=cap,
         allow=p.allow_classification,
         **{name: saved.get(name) for name in ("id", "rev", "sha256")},
+        is_latest=bool(saved) and saved["rev"] == saved["latest"],
         warnings=(*(ignored(saved["name"], saved["rev"], unread) if unread else ()), *warnings),
     )
 
@@ -348,14 +359,6 @@ def _listed(names: Sequence[str], most: int = 10) -> str:
 def ready(run: Asked, ask: Ask) -> Ready:
     """The steps and the lookups of a document that this toft can run (see the module)."""
     document = run.document
-    if document.runtime is not None:
-        raise HandlerError(
-            ErrorCategory.UNSUPPORTED,
-            "RUNTIME_NOT_USED",
-            f"the pipeline names the runtime `{document.runtime}`, and nothing uses it yet: every "
-            "step would run in main",
-            "Leave the runtime out and save it: p.runtime = None, then p.save().",
-        )
     lists = [name for name, kind in run.kinds.items() if kind is VariableKind.LIST]
     if lists:
         raise HandlerError(
@@ -445,7 +448,8 @@ def plan_steps(run: Ready, planner: Planner) -> None:
 
     A dry run is for finding all that is wrong, so it takes no such refusal for its answer: the
     call is named all the same, and its step says what is wrong when it comes. It reads each
-    source as a real run does, so what that needs is planned too."""
+    source as a real run does, so what that needs is planned too. A plan for the features alone
+    (`Planner.features_only`) takes no refusal either, and has what a real write needs."""
     reading = planner.reading()
     made: dict[str, StepFile] = {}  # by the step's id
     tables: dict[str, Runnable] = {}  # each lake table written so far, with its step
@@ -456,9 +460,10 @@ def plan_steps(run: Ready, planner: Planner) -> None:
             rows = inputs[0] if step.op.kind is OpKind.WRITE else None
             call = step.call(run.asked, rows)
             try:
-                level = (planner if rows else reading).child(call.operation, **call.params)
+                asks = reading if rows is None or planner.features_only else planner
+                level = asks.child(call.operation, **call.params)
             except HandlerError as exc:
-                if not run.asked.dry_run:
+                if not (run.asked.dry_run or planner.features_only):
                     raise _step_refused(step, exc, rows, call, tables) from None
         if step.lake_table is not None:
             tables.setdefault(step.lake_table, step)
