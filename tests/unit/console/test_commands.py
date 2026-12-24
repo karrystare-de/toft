@@ -539,6 +539,69 @@ def test_a_call_that_ends_while_its_run_is_looked_up_is_said_in_one_state(start,
     assert len(looks) == 1
 
 
+@pytest.fixture
+def ends_unseen(start, slow) -> Callable[..., dict[str, Any]]:
+    """What a page is told of a call that ends while history is read: that read's answer is
+    `first`, from before the call was in it, and each later one's is `then`."""
+    runs, go, answer = slow
+
+    def asked(first: Any, then: Any) -> dict[str, Any]:
+        def listed(_, /, **params):
+            if go.is_set():
+                return then
+            go.set()
+            until(lambda: up.console.starts.of("acme", started).ended or None)
+            return first
+
+        up = start({"storage.create": answer, "runs.list": listed}, limits=Limits(busy_s=5))
+        started = begin(up.browser, "storage.create", scope="raw").json()["started"]
+        assert runs.wait(START_S)
+        return up.browser.get(f"{ACME}started/{started}").json()
+
+    return asked
+
+
+def test_a_call_that_ends_before_history_said_its_run_says_it_all_the_same(ends_unseen):
+    """It said that it ended, with no run: a page asks no more then, so it had no way to the run."""
+    said = ends_unseen({"runs": []}, {"runs": [{"run_id": "R1"}]})
+    assert (said["ended"], said["status"], said["run_id"]) == (True, "success", "R1")
+
+
+def test_history_that_can_not_be_read_as_a_call_ends_is_said_once(ends_unseen):
+    unread = failed("runs.list", "CATALOG_OUTDATED", ErrorCategory.CONFLICT)
+    said = ends_unseen(unread, unread)
+    assert (said["ended"], said["status"], said["run_id"]) == (True, "success", None)
+    assert [w["code"] for w in said["warnings"]] == ["CATALOG_OUTDATED"]
+
+
+@pytest.mark.parametrize(("screen", "key"), [("lakes", "version"), ("pipelines", "rev")])
+def test_a_screens_own_answer_of_a_call_that_ends_meanwhile_is_in_one_state(
+    start, slow, monkeypatch, screen, key
+):
+    """It said that the call runs, with all that it had found."""
+    runs, go, answer = slow
+    up = start({"storage.create": lambda *a, **given: answer(*a, **given) and {key: 7}})
+    started = begin(up.browser, "storage.create", scope="raw").json()["started"]
+    assert runs.wait(START_S)
+    of, asked = up.console.starts.of, []
+
+    def ends_after_the_first(level: str, started_id: str) -> starts.Started:
+        asked.append(started_id)
+        if len(asked) > 1:
+            go.set()
+            until(lambda: of(level, started_id).ended or None)
+        return of(level, started_id)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(up.console.starts, "of", ends_after_the_first)
+        said = up.browser.get(f"{ACME}{screen}/answer/{started}").json()
+    assert (said["ended"], said[key]) == (False, None)
+    go.set()
+    ended(up.browser, started)
+    said = up.browser.get(f"{ACME}{screen}/answer/{started}").json()
+    assert (said["ended"], said["status"], said[key]) == (True, "success", 7)
+
+
 def test_the_console_stops_with_a_call_that_runs(start, slow):
     runs, _, answer = slow
     up = start({"storage.create": answer}, limits=Limits(close_s=0.2))

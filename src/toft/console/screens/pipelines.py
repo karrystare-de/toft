@@ -232,7 +232,8 @@ def answer(asked: Asked) -> Report:
     The rows are the owner's, for the page that asks; an error had its secrets hidden before."""
     said = how_it_goes(asked)
     said = {key: value for key, value in said.items() if key not in ("report", "cut")}
-    result = asked.started(asked.path["started_id"]).result
+    # none of one that ended since: what it says is of one moment
+    result = asked.started(asked.path["started_id"]).result if said["ended"] else None
     report = {} if result is None else result.own_report()
     steps = [
         {**line, "columns": _columns(line.get("columns"))}

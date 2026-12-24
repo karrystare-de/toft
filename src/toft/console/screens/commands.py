@@ -282,7 +282,9 @@ def going(place: Place, path: Mapping[str, str]) -> Report | None:
     """How a call goes that has the level to itself, until it has ended: the level's session
     answers nothing meanwhile."""
     call = place.starts.alone(place.level, path["started_id"])
-    return None if call is None else _said(call)
+    said = None if call is None else _said(call)
+    # one that ended since: the level's session answers again, and says how it went
+    return None if said is None or said["ended"] else said
 
 
 def _said(call: Started) -> Report:
@@ -300,17 +302,15 @@ def started(asked: Asked) -> Report:
     """How a started call goes: its run, as soon as history has it, and its answer, once it
     ended. Until then, of a job that says how far it got: its report so far."""
     call = asked.started(asked.path["started_id"])
-    if call.run_id is None and call.token is not None:  # none if history leaves it out
-        try:
-            found = asked.read("runs.list", session=call.token, limit=1)["runs"]
-        except HandlerError as exc:  # how the call went is known all the same
-            found = []
-            asked.warnings.append(Issue.from_error(exc))
-        call.run_id = found[0]["run_id"] if found else None
+    if not call.ended:
+        _find_run(asked, call)
     # looked at after that read, which the call may have ended in
     said = _said(call)
     if not said["ended"]:
         return said | _so_far(asked, call)
+    # that read may have been too early for its run, and no page asks again once a call ended
+    _find_run(asked, call)
+    said["run_id"] = call.run_id
     if call.failure is not None:
         said |= {
             "status": Status.FAILED,
@@ -325,6 +325,44 @@ def started(asked: Asked) -> Report:
     if call.operation in GIVEN_ONCE:
         asked.taken(call.id)
     return said
+
+
+def _find_run(asked: Asked, call: Started) -> None:
+    """Look in history for the call's run, unless it is known. It has none of a call that was
+    refused before it ran, nor of an operation it leaves out, and the answer of each has an id all
+    the same: so only a run that history has is the call's."""
+    if call.run_id is not None:
+        return
+    try:
+        call.run_id = _run_alone(asked, call) if call.alone else _run_of_session(asked, call)
+    except HandlerError as exc:  # how the call went is known all the same
+        if (issue := Issue.from_error(exc)) not in asked.warnings:
+            asked.warnings.append(issue)
+
+
+def _run_of_session(asked: Asked, call: Started) -> str | None:
+    """The run of a call that has a session of its own, as soon as it began."""
+    if call.token is None:
+        return None
+    found = asked.read("runs.list", session=call.token, limit=1)["runs"]
+    return found[0]["run_id"] if found else None
+
+
+def _run_alone(asked: Asked, call: Started) -> str | None:
+    """The run of a call made in the level's own session, whose other runs are not the call's: the
+    one its answer names, once it ended. One made again names the run it made."""
+    if (result := call.result) is None:
+        return None
+    named = result.report.get("new_run") if call.operation in MADE_AGAIN else result.run_id
+    if named is None:
+        return None
+    try:
+        asked.read("runs.show", run_id=named)
+    except HandlerError as exc:
+        if exc.code != "RUN_NOT_FOUND":
+            raise
+        return None
+    return named
 
 
 def left(asked: Asked) -> Report:
