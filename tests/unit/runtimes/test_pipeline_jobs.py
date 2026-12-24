@@ -174,12 +174,13 @@ def test_its_runtime_is_made_ahead_and_follows_its_revisions(saved):
         assert not ok(s.dispatch("pipeline.runs", name="p")).report["runs"]
         # one that asks no API needs less, and the revision before it only adds
         ok(s.dispatch("pipeline.save", document=reads_file))
-        assert prepared(s, dry_run=True)["would"] == "remove httpapi from runtime pipeline-p"
+        would = "remove httpapi from runtime pipeline-p, once no other run uses it"
+        assert prepared(s, dry_run=True)["would"] == would
         assert prepared(s)["removed"] == ["httpapi"]
         assert features(s) == {"pipeline", "dataset", "files"}
         assert prepared(s, rev=1)["installed"] == ["httpapi[http]"]
         assert prepared(s, rev=1)["removed"] == [] and "httpapi[http]" in features(s)
-        done = ok(s.dispatch(RUN, name="p"))  # and so does its next run, before it begins
+        done = ok(s.dispatch(RUN, name="p"))  # and so does a run that has it to itself
         assert done.report["runtime"] == "pipeline-p"
         assert features(s) == {"pipeline", "dataset", "files"}
         # one whose steps all run in main leaves it
@@ -240,17 +241,22 @@ def test_a_run_goes_on_when_its_kernel_is_killed_and_the_next_session_finishes_i
 
 
 def test_its_runtime_is_not_changed_under_a_run_whose_kernel_is_gone(saved, process_watch):
-    """The next revision needs less: what the run that goes on imports is not taken from it."""
+    """The next revision needs less: what the run that goes on imports is not taken from it. A run
+    of that revision has what it needs, and goes on beside it."""
     kernel = Kernel(process_watch, RUN, **GIVEN)
     (job,) = until(in_the_api, "the run never got to its API")
     process_watch(job.pid)
     impatient = {"runtimes": RuntimesConfig(busy_wait_s=0.2)}
     with session(configs=impatient) as s:
         ok(s.dispatch("pipeline.save", document=DOCUMENT | {"steps": STEPS[:2]}))
-        failed(s.dispatch(RUN, name="p"), "RUNTIME_BUSY")  # its kernel holds it
+        ok(s.dispatch(RUN, name="p"))
+        failed(s.dispatch("pipeline.prepare", name="p"), "RUNTIME_BUSY")  # its kernel holds it
         kernel.kill()
-        busy = failed(s.dispatch(RUN, name="p"), "RUNTIME_BUSY")
-        assert job.run_id in busy.message and f"toft runs cancel {job.run_id}" in busy.hint
+        ok(s.dispatch(RUN, name="p"))
+        for change in ("pipeline.prepare", "runtimes.remove"):
+            name = "p" if change == "pipeline.prepare" else "pipeline-p"
+            busy = failed(s.dispatch(change, name=name), "RUNTIME_BUSY")
+            assert job.run_id in busy.message and f"toft runs cancel {job.run_id}" in busy.hint
         (own,) = ok(s.dispatch("runtimes.list")).report["runtimes"]
         assert "httpapi[http]" in own["features"]
         saved.go.set()

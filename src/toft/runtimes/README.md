@@ -351,10 +351,15 @@ call ever runs in it, and an `auto-*` runtime is never made for a pipeline.
 - **Whose it is.** Its pipeline's id says it, not its name, so a renamed pipeline keeps its
   runtime under the name that has. `list` and `show` give the name the pipeline has now
   (`made_for`). When another runtime has the name already, a pipeline's is `pipeline-NAME-2`.
-- **What changes it.** Its pipeline alone: a revision that needs other features installs them and
-  uninstalls what it no longer needs before it runs, once the runs that use the runtime have
-  ended. `install` and `uninstall` refuse it (`RUNTIME_OF_PIPELINE`); `install NAME
+- **What changes it.** Its pipeline alone: a revision that needs more features installs them
+  before it runs. `install` and `uninstall` refuse it (`RUNTIME_OF_PIPELINE`); `install NAME
   --expires-after DAYS` still sets when it expires, and `reset` rebuilds it.
+- **What it no longer needs** goes when its latest revision runs and nobody else uses the runtime.
+  Otherwise the run goes at once and leaves it there, for the next one. A removal that fails is the
+  run's warning `FEATURES_NOT_REMOVED`, never its end. `toft pipeline prepare` waits for the runs
+  there instead, and is `RUNTIME_BUSY` after `busy_wait_s`.
+- **What stops a rebuild, a sync or an install** and is not needed by the run (a feature whose plugin
+  is gone, one that can't stand beside the run's own) goes first, and then it is done.
 - **Expired or broken,** it is rebuilt before the next run.
 - **Gone.** `remove` takes it, and the next run makes another. `gc` takes it once its pipeline is
   gone.
@@ -535,6 +540,7 @@ with the range in the hint.
 | `NOT_A_CHECKOUT` | main does not run from a source checkout, which runtimes install from. |
 | `NOT_IN_RUNTIME` | `uninstall` (or its dry run) of something the runtime does not hold. |
 | `INVALID_PARAMS` | Nothing to uninstall, a package spec that is no plain requirement, a negative expiry. |
+| `FEATURES_NOT_REMOVED` | (warning) A pipeline's own runtime still holds features its pipeline no longer needs, as taking them away failed. The run goes on, and the next one tries again. |
 | `RUNTIME_UNREAD` | (warning) The change worked, but reading the runtime back failed: its build time and expiry are not up to date. |
 | `RUNTIME_STALE` | (warning, `show`) The runtime no longer matches the checkout. |
 | `FEATURE_MISSING` | A call needs a feature that no runtime it may use holds: `auto_install` or `auto_create` is off (the hint names it, and the command to run), or the runtime the call names lacks it. |

@@ -7,7 +7,8 @@ or `api` step), or when its document names one. A dry run goes where a run goes.
 feature; else the pipeline's own, which the runtimes module makes and fills for it alone. Whose one
 that is, its id says and not its name, so a rename keeps it. A pipeline that was never saved has no
 id: a dry run of it has one of its name, which it keeps once it is saved. What the latest revision
-does not need goes from it as that one runs; a dry run and an earlier revision take nothing away.
+does not need goes from it as that one runs, when no other run uses the runtime then; a dry run and
+an earlier revision take nothing away.
 
 Light: no driver."""
 

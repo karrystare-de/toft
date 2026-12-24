@@ -1756,7 +1756,7 @@ plugin's light part, and goes through the normal gates.
   - `planner.use_runtime(name, *, made_for=None, exact=False)`: names the runtime the call must
     run in (a pipeline's own, or one its document names; see "Each pipeline's own runtime").
     `made_for` says whose own one it is, and finds it whatever it is called; `exact`: what the
-    call does not need goes from it first;
+    call does not need goes from it, when no other call uses it;
   - `planner.features_only`: the plan is made to know what the call's runtime needs, and the call
     does not follow (`pipeline.prepare`, `pipeline.save`). A hook that would refuse the call for
     what only a run gives it (the value of a variable) goes on without that.
@@ -2549,7 +2549,8 @@ Choosing a runtime and making it ready; 15b runs the call.
   rebuilt meanwhile stays ready). Then: the plan's runtime, else `select`, else `default`.
   With `made_for` the plan's runtime is a pipeline's own: found by whose it is, made with
   exactly its features, and filled when a revision needs more; with `exact` what the call does
-  not need goes first (`env_remove`), as "Each pipeline's own runtime" says.
+  not need goes last (`env_remove`), when nobody else uses the runtime, as "Each pipeline's own
+  runtime" says.
   Without `made_for` it must exist (`RUNTIME_NOT_FOUND`, checked before its lock is taken,
   so a typo leaves no lock folder) and have every feature, else `FEATURE_MISSING` with
   nothing installed. The runtime's change lock is taken, the runtime
@@ -2582,7 +2583,7 @@ Choosing a runtime and making it ready; 15b runs the call.
   --features F ...`.
 - **Progress** (stderr, also in a notebook): `runtime NAME: creating it with toft only
   (first runtime call)` / `... for F, which runtime default can't take (ENV_CONFLICT)` /
-  `... for pipeline:P`, `installing F (first use)`, `rebuilding it, as <why>`, `syncing it, as
+  `... for its pipeline alone`, `installing F (first use)`, `rebuilding it, as <why>`, `syncing it, as
   <why>`, and the waits above, each before the step it waits for. A runtime handed to a call
   gets `last_used_at`.
 - **Expiry after create.** `runtimes install NAME [--expires-after DAYS]`, passed on to
@@ -6795,15 +6796,26 @@ Each pipeline that runs as a job has its own runtime, named `pipeline-<name>`.
   value of a variable. What a step would be refused for, such as a table that is gone, is a
   warning, and then nothing is taken away, as what that step needs may be missing. A pipeline
   that runs in main has nothing to build, and prepare says so *(ticket 92)*.
-- **When it changes:** a new revision that needs other features updates it before the next
-  run (`env_add` / `env_remove`), waiting for running calls as any change does. A revision
-  that needs the same features leaves it alone.
-- **Who takes a feature away** *(ticket 92)*: a real run of the latest revision, and `prepare` of
-  it. A dry run and an earlier revision only add what they need: one look at revision 3 must not
-  cost the nightly run a build. When what an earlier one left can't be installed beside what a
-  run needs, it goes all the same. A change that stops half way leaves the runtime `broken`,
-  which the next run rebuilds and `runtimes doctor` names; it is never taken for whole. A run
-  that still uses the runtime after `busy_wait_s` leaves the next one `RUNTIME_BUSY`.
+- **When it changes:** a new revision that needs more features installs them before its first
+  run (`env_add`), waiting for running calls as any change does. A revision that needs the same
+  features leaves it alone.
+- **Taking a feature away waits for nobody and stops no run** *(ticket 92)*. A run that has all it
+  needs goes at once with what is there. What the latest revision no longer needs goes
+  (`env_remove`) at the next real run of it that has the runtime to itself, or at its `prepare`,
+  which may wait for the runs there and is `RUNTIME_BUSY` after `busy_wait_s`.
+  - It comes last. A rebuild, a sync and an install make the runtime whole and may download; taking
+    away downloads nothing. A new version of toft with a new dependency would stop it otherwise.
+  - One that fails is a warning of the run (`FEATURES_NOT_REMOVED`), and the next run tries again. If
+    it left the runtime broken, the runtime is rebuilt at once, and only when that fails too is the
+    run refused.
+  - A dry run and an earlier revision take nothing away: one look at revision 3 must not cost the
+    nightly run a build.
+  - **What a run does not need is never what refuses it.** When the runtime can't be rebuilt or synced
+    with all it holds (a feature's plugin is gone, a clash since an upgrade), or a feature of another
+    revision can't stand beside what the run needs, those features go first, whichever revision
+    runs. That is a change the run needs, so it waits as an install does.
+  - A change that stops half way leaves the runtime `broken`, which the next run rebuilds and
+    `runtimes doctor` names; it is never taken for whole.
 - **Whose it is, its id says** *(ticket 92)*: the runtime is found by `made_for`
   (`pipeline:<id>`), never by its name.
   - A pipeline renamed keeps its runtime, which keeps its first name; `runtimes list` shows whose

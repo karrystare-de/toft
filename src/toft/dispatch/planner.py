@@ -168,7 +168,7 @@ class Plan:
     refused: tuple[RefusedCall, ...] = ()  # the children whose own plan refused them, and why
     runtime: str | None = None  # the runtime the call must run in; None: the executor picks
     made_for: str | None = None  # what that runtime was made for (`pipeline:ID`)
-    exact: bool = False  # that runtime is to hold `features`, and no others
+    exact: bool = False  # that runtime is to hold `features`, and no others in the end
     # a call planned in main that said it is a job: main's own plan of it says no more than what
     # it heard until then, and the executor plans it whole (`Planner.for_job`)
     as_job: bool = False
@@ -759,7 +759,8 @@ class Planner:
         have every feature (one a pipeline's document names). With it (`pipeline:ID`, or
         `pipeline:NAME` for one that was never saved) it is the runtime made for that, which is
         made, called `name` when no other runtime is, and filled; `exact` also takes away what
-        the plan does not need, as the pipeline's latest revision may."""
+        the plan does not need, as the pipeline's latest revision may, once no other call uses
+        it."""
         self._state.runtime = name
         self._state.made_for = made_for
         self._state.exact = exact

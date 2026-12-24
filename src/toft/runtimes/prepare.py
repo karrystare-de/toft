@@ -45,7 +45,8 @@ class Ensure(ahead.Ensure):
                     "would": would(seen),
                 }
                 return said, ()
-            ready = ensure_runtime(home, plan.features, **where, exact=exact)
+            # nothing waits for it, so it may wait for the runs that use the runtime
+            ready = ensure_runtime(home, plan.features, **where, exact=exact, waits=True)
         ready.lock.release()
         said = {
             "runtime": ready.row.name,

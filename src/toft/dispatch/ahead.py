@@ -37,9 +37,14 @@ def _declared() -> Sequence[source.Clash]:
     return () if root is None else source.declared_conflicts(root)
 
 
+def clash_of(features: Iterable[str]) -> tuple[str, ...]:
+    """Those of `features` that the checkout declares can't be installed together."""
+    return source.conflicting(_declared(), features)
+
+
 def refuse_conflict(features: Iterable[str]) -> None:
     """ENV_CONFLICT, naming them, when two or more of `features` can't be installed together."""
-    clash = source.conflicting(_declared(), features)
+    clash = clash_of(features)
     if clash:
         raise HandlerError(
             ErrorCategory.CONFLICT,

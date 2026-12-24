@@ -635,10 +635,16 @@ dry run of it is a job too.
   earlier revision. It needs no value of a variable. A step that a run would refuse, as its table
   is not there say, is a warning; a lookup or a saved query that is gone refuses `prepare` as it
   does the run. For a pipeline that runs in main there is nothing to build.
-- **A new revision** changes it as it first runs: what it needs is installed, and what it no longer
-  needs is removed, once the runs that use the runtime have ended. A dry run and an earlier revision
-  only install. When no step needs a runtime any more, the run goes to main and the runtime stays
-  until you remove it: `prepare` names it.
+- **A new revision** changes it as it first runs: what it needs and lacks is installed, once the runs
+  that use the runtime have ended. What it no longer needs is removed as well, but only when no
+  other run uses the runtime. Nothing waits for that: a nightly run beside a long dry run starts at
+  once, and a later run removes it, or `toft pipeline prepare NAME`, which waits for the other runs
+  (`RUNTIME_BUSY` when they last too long). If the removal fails, the run goes on with a warning
+  (`FEATURES_NOT_REMOVED`).
+- **A dry run and an earlier revision** remove nothing, except when what they need can't be installed
+  beside what is there: then that goes, and the next run of the latest revision installs it again.
+- **When no step needs a runtime any more,** the run goes to main and the runtime stays until you
+  remove it: `prepare` names it.
 - **What it is called.** The runtime belongs to the pipeline, not to the name: after a rename it
   keeps its first name, and `toft runtimes list` shows whose it is. `pipeline-NAME` is cut at 100
   characters and has no dot at its end. When another runtime has that name, it is

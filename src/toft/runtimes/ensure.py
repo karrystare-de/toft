@@ -18,13 +18,16 @@ was built (Task 15a)"). `ensure_runtime` is what the executor calls before it ru
      remove left marked (`REMOVING`) is refused (RUNTIME_BEING_REMOVED), never rebuilt;
    - one built for another toft version, whose plugins' `pyproject.toml` changed, or whose
      venv is missing, is synced (`env_sync`);
-   - a pipeline's own, for a real run of the latest revision (`Plan.exact`), first loses the
-     features that one no longer needs (`env_remove`): before a rebuild, which a feature whose
-     plugin is gone would stop. Any other run of the pipeline only adds to it;
    - what it lacks is installed (`env_add`), after a rebuild too: a runtime whose create
      storage refused has no definition, so its rebuild holds toft alone. When uv can't
      install that next to what `default` holds (ENV_CONFLICT), the features get a runtime
-     of their own, `auto-<hash>`; PACKAGES_UNAVAILABLE never makes one.
+     of their own, `auto-<hash>`; PACKAGES_UNAVAILABLE never makes one;
+   - last, a pipeline's own loses what its latest revision no longer needs (`env_remove`), when
+     that is what runs (`Plan.exact`). The run needs none of it, so it waits for nobody (`tidy`):
+     only a runtime nobody else uses then loses it, and a removal that fails is a warning.
+   What a pipeline's own holds beyond the call's features is never what refuses the call: when
+   the runtime can't be rebuilt, synced or filled with it (its plugin is gone, a clash), it goes
+   first, whichever revision runs.
    Each change first waits for the calls using the runtime to end, saying so on stderr.
    A pipeline's own runtime is found by the pipeline it was made for, whatever it is called,
    so a rename keeps it; a name that another runtime has gets a number (`dedicated`).
@@ -50,7 +53,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import fetch_hint, toft_version
 from toft.core.shell import word
 from toft.dispatch import HandlerContext
-from toft.dispatch.ahead import TWO_PIPELINES, refuse_conflict
+from toft.dispatch.ahead import TWO_PIPELINES, clash_of, refuse_conflict
 from toft.runtimes.catalog import MadeBy, RuntimeCatalog, RuntimeRow
 from toft.runtimes.common import (
     install_command,
@@ -68,6 +71,10 @@ from toft.runtimes.select import auto_name, expired, features_of, fits, lacking,
 # selected: chosen as it is, only kept up to date; named: the plan's runtime, which must
 # have every feature; default, auto and dedicated (a pipeline's own) are made and filled
 Kind = Literal["selected", "named", "default", "auto", "dedicated"]
+
+# what storage refuses a rebuild or a sync with for one of the features it installs, before it
+# changes anything: without that feature it may be done
+WITH_ALL = frozenset({"ENV_CONFLICT", "FEATURE_UNKNOWN", "PACKAGES_UNAVAILABLE"})
 
 
 @dataclass(frozen=True)
@@ -134,17 +141,19 @@ class _Target:
 class Foreseen:
     """What `ensure_runtime` would do for a call, worked out without doing it (`runtimes
     explain`): the runtime; `create`, why it would be made ("" when it exists), with
-    `create_with`; what it would `remove`; a rebuild, sync or build `first`, as (verb, why); what
-    it would `install` then; the `auto-*` runtime an ENV_CONFLICT would make instead (`conflict`);
-    and the error the call would stop with (`refused`; then the rest says how far it would
-    get)."""
+    `create_with`; a rebuild, sync or build `first`, as (verb, why); what it would `install` then;
+    what it would `remove`, once nobody else uses the runtime, or with `apart` before it installs
+    anything, as the two can't stand side by side; the `auto-*` runtime an ENV_CONFLICT would make
+    instead (`conflict`); and the error the call would stop with (`refused`; then the rest says how
+    far it would get)."""
 
     runtime: str
     create: str = ""
     create_with: tuple[str, ...] = ()
-    remove: tuple[str, ...] = ()
     first: tuple[str, str] | None = None
     install: tuple[str, ...] = ()
+    remove: tuple[str, ...] = ()
+    apart: bool = False
     conflict: str | None = None
     refused: HandlerError | None = None
 
@@ -156,13 +165,15 @@ def ensure_runtime(
     runtime: str | None = None,
     made_for: str | None = None,
     exact: bool = False,
+    waits: bool = False,
 ) -> Ready:
     """Make a runtime ready for a call that needs `features`, and hold it for the call.
     `runtime` and `made_for` are the plan's own runtime (`Plan.runtime`, `Plan.made_for`):
-    with `made_for` it is made and filled for the plan, and with `exact` (`Plan.exact`) holds
-    nothing else then; without `made_for` it must have every feature.
+    with `made_for` it is made and filled for the plan, and with `exact` (`Plan.exact`) loses
+    what the plan does not need, if nobody else uses it now; with `waits` once nobody does
+    (RUNTIME_BUSY after `busy_wait_s`). Without `made_for` it must have every feature.
     `context` is the runtimes module's (the executor's): every change is its child run."""
-    return _Ensure(context, features).run(runtime, made_for, exact)
+    return _Ensure(context, features, waits=waits).run(runtime, made_for, exact)
 
 
 def foresee(
@@ -196,8 +207,11 @@ def _key(row: RuntimeRow) -> tuple[Any, ...]:
 
 
 class _Ensure(RuntimeChanges):
-    def __init__(self, context: HandlerContext, features: Iterable[str]) -> None:
+    def __init__(
+        self, context: HandlerContext, features: Iterable[str], *, waits: bool = False
+    ) -> None:
         self.context = context
+        self.waits = waits
         self.needed = features_of(units(features))  # INVALID_PARAMS for a malformed one
         self.warnings: list[Issue] = []
         self.removed: list[str] = []
@@ -288,11 +302,14 @@ class _Ensure(RuntimeChanges):
             step = ("rebuild", renew[0]) if renew[0] else ("sync", renew[1])
         elif row.status == "broken":  # a first build storage refused: built again
             step = ("build", f"its first build was refused ({row.last_error_code})")
+        extra = _beyond(row.features, self.needed) if target.kind == "dedicated" else ()
+        apart = self.at_odds(target, row)
         return Foreseen(
             target.name,
-            remove=_beyond(row.features, self.needed) if target.exact else (),
             first=step,
             install=todo,
+            remove=extra if target.exact or apart else (),
+            apart=apart,
             conflict=conflict if todo else None,
         )
 
@@ -418,25 +435,89 @@ class _Ensure(RuntimeChanges):
             row = changed.row
         else:
             self.may_install(target, lacking(self.needed, row.features))
-            if target.exact and (extra := _beyond(self.holds(row), self.needed)):
-                row = self.take_away(cat, row, extra, gate, "its pipeline no longer needs")
+            row = self.made_whole(cat, target, row, gate, now)
+        installed = self.fill(cat, target, row, gate)
+        self.tidy(cat, target, gate, now)
+        return (*made_with, *installed)
+
+    def made_whole(
+        self,
+        cat: RuntimeCatalog,
+        target: _Target,
+        row: RuntimeRow,
+        gate: ChangeLock,
+        now: datetime,
+    ) -> RuntimeRow:
+        """`renew` the runtime, and give its row then. When it can't be, for what a feature asks
+        (WITH_ALL), and a pipeline's own holds some that this run does not need, those go first."""
+        try:
             self.renew(cat, row, gate, now)
-            row = runtime_row(cat, row.name)
-        return (*made_with, *self.fill(cat, target, row, gate))
+            return runtime_row(cat, row.name)
+        except HandlerError as exc:
+            row = runtime_row(cat, row.name)  # one left building is marked broken now
+            extra = self.extra(target, row) if exc.code in WITH_ALL else ()
+            if not extra:
+                raise
+            why = f"this run does not need: that may be what stops it ({exc.code})"
+        row = self.take_away(cat, row, extra, gate, why)
+        self.renew(cat, row, gate, now)  # nothing, when taking them away made it whole
+        return runtime_row(cat, row.name)
 
     def fill(
         self, cat: RuntimeCatalog, target: _Target, row: RuntimeRow, gate: ChangeLock
     ) -> tuple[str, ...]:
         """Install what the runtime lacks. What a pipeline's own holds for another of its
-        revisions gives way when it can't stand beside this one's (ENV_CONFLICT)."""
-        try:
-            return self.install(cat, target, row, gate)
-        except HandlerError as exc:
-            extra = _beyond(self.holds(row), self.needed) if target.kind == "dedicated" else ()
-            if exc.code != "ENV_CONFLICT" or not extra:
-                raise
+        revisions gives way when it can't stand beside this one's: at once when the checkout says
+        so, else when uv does (ENV_CONFLICT)."""
+        if not self.at_odds(target, row):
+            try:
+                return self.install(cat, target, row, gate)
+            except HandlerError as exc:
+                if exc.code != "ENV_CONFLICT" or not self.extra(target, row):
+                    raise
+        extra = self.extra(target, row)
         row = self.take_away(cat, row, extra, gate, "this run can't have beside its own")
         return self.install(cat, target, row, gate)
+
+    def at_odds(self, target: _Target, row: RuntimeRow) -> bool:
+        """Whether a pipeline's own runtime holds something that the checkout declares can't stand
+        beside what it lacks for this run (whose own features never clash: `first`)."""
+        if target.kind != "dedicated" or not lacking(self.needed, row.features):
+            return False
+        return bool(clash_of((*self.needed, *row.features)))
+
+    def extra(self, target: _Target, row: RuntimeRow) -> tuple[str, ...]:
+        """What a pipeline's own runtime holds that this run does not need."""
+        return _beyond(self.holds(row), self.needed) if target.kind == "dedicated" else ()
+
+    def tidy(self, cat: RuntimeCatalog, target: _Target, gate: ChangeLock, now: datetime) -> None:
+        """Take away what the pipeline's latest revision no longer needs, when that is what runs.
+        The runtime has all this run needs by now, so nothing here is worth a wait (but for `waits`)
+        or a refusal: while someone else uses the runtime it stays as it is, for the next run, and
+        a removal that fails is a warning. One that left the runtime broken is mended for this run,
+        which is refused only if that can't be done."""
+        row = runtime_row(cat, target.name)
+        extra = _beyond(row.features, self.needed) if target.exact else ()
+        if not extra:
+            return
+        if self.waits:
+            gate.drain()
+        elif not gate.free():
+            return
+        try:
+            self.take_away(cat, row, extra, gate, "its pipeline no longer needs")
+        except HandlerError as exc:
+            self.warnings.append(
+                Issue(
+                    "FEATURES_NOT_REMOVED",
+                    f"runtime {row.name} still holds {', '.join(extra)}, which its pipeline no "
+                    f"longer needs: taking {'it' if len(extra) == 1 else 'them'} away failed "
+                    f"({exc.code}: {exc.message})",
+                    "The run has all it needs, and the pipeline's next run tries again. "
+                    f"{exc.hint or ''}".strip(),
+                )
+            )
+            self.renew(cat, runtime_row(cat, row.name), gate, now)
 
     def install(
         self, cat: RuntimeCatalog, target: _Target, row: RuntimeRow, gate: ChangeLock

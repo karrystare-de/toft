@@ -16,13 +16,15 @@ import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
+from toft.core.packages import toft_version
 from toft.core.params import Params
 from toft.dispatch import Handler, Outcome, Planner, Request
 from toft.runtimes import locks
 from toft.runtimes.configs import RuntimesConfig
 from toft.runtimes.ensure import foresee
+from toft.runtimes.explain import would
 
-from .conftest import acme, ago, err, free, ok, row, rows, set_row
+from .conftest import acme, ago, err, failure, free, ok, row, rows, set_row
 from .test_maintenance import as_, calling
 from .test_select import PAST, ensure, progress, refused
 
@@ -48,6 +50,38 @@ def declare(checkout: Path, *clash: tuple[str, str | None]) -> None:
 def removed(storage: Any) -> list[tuple[str, list[str]]]:
     asked = [p for op, _, p in storage.calls if op == "storage.env_remove"]
     return [(p["scope"], list(p["features"])) for p in asked]
+
+
+def changes(storage: Any) -> list[str]:
+    """The changes of a runtime storage was asked for, in order."""
+    made = ("add", "remove", "reset", "sync")
+    return [op for op in storage.ops() if op in {f"storage.env_{change}" for change in made}]
+
+
+def upgraded(storage: Any, name: str = "pipeline-sales") -> None:
+    """Toft has a new version with a new dependency, which only a sync or a rebuild downloads."""
+    set_row(name, toft_version="0.0.0-old")
+    asked = len(storage.calls)
+
+    def offline() -> None:
+        if not {"storage.env_sync", "storage.env_reset"} & set(storage.ops()[asked:]):
+            raise failure("PACKAGES_UNAVAILABLE")
+
+    storage.hooks["storage.env_remove"] = offline
+
+
+def plugin_gone(storage: Any, plugin: str = "echo", name: str = "pipeline-sales") -> None:
+    """The checkout has no such plugin any more: whatever installs the whole runtime anew says
+    so, and what takes the plugin away writes the runtime anew without it."""
+    scope = f"runtimes/{name}"
+
+    def gone() -> None:
+        if plugin in storage.defs[scope].features:
+            raise failure("FEATURE_UNKNOWN", ErrorCategory.NOT_FOUND)
+
+    storage.hooks["storage.env_reset"] = storage.hooks["storage.env_sync"] = gone
+    storage.hooks["storage.env_remove"] = lambda: storage.stale.pop(scope, None)
+    storage.stale[scope] = {f"plugins/{plugin}/pyproject.toml": {"runtime": "1", "main": None}}
 
 
 # -- whose it is ------------------------------------------------------------------------------
@@ -115,11 +149,10 @@ def test_the_latest_revision_takes_away_what_it_no_longer_needs(d, storage, caps
     assert progress(capsys) == [
         "runtime pipeline-sales: removing db[postgres], echo, which its pipeline no longer needs"
     ]
-    # other features: what goes, goes first, so the new ones never meet it
+    # other features: what the run needs comes first, so a refusal of it has cost nothing
     ensure(d, "files", **own(exact=True))
     assert row("pipeline-sales").features == ("files",)
-    changes = [op for op in storage.ops() if op in ("storage.env_remove", "storage.env_add")]
-    assert changes[-2:] == ["storage.env_remove", "storage.env_add"]
+    assert changes(storage)[-2:] == ["storage.env_add", "storage.env_remove"]
 
 
 def test_the_same_features_change_nothing(d, storage):
@@ -156,34 +189,104 @@ def test_what_can_t_stand_beside_the_others_takes_their_place(d, storage, capsys
     ]
 
 
-def test_it_waits_for_the_runs_in_it_before_it_takes_a_feature_away(make_d, storage):
+def test_a_run_never_waits_to_take_a_feature_away(make_d, storage, capsys):
+    """It has all it needs, so it goes beside whoever uses the runtime; the first run that has
+    the runtime to itself takes the feature away."""
     d = make_d(runtimes=RuntimesConfig(busy_wait_s=0.2))
     held = ensure(d, "db", "echo", hold=True, **own(exact=True))
-    refused(lambda: ensure(d, "db", **own(exact=True)), "RUNTIME_BUSY")
-    assert row("pipeline-sales").features == ("db", "echo") and removed(storage) == []
-    assert ensure(d, "db", **own()).installed == ()  # one that takes nothing away goes on
-    held.lock.release()
-    assert ensure(d, "db", **own(exact=True)).row.features == ("db",)
-
-
-def test_a_feature_whose_plugin_is_gone_stops_nothing(d, storage, capsys):
-    """It goes before the runtime is rebuilt, which would refuse it."""
-    ensure(d, "db", "echo", **own(exact=True))
-    set_row("pipeline-sales", expires_at=PAST)
-
-    def gone() -> None:
-        if "echo" in storage.defs["runtimes/pipeline-sales"].features:
-            raise HandlerError(ErrorCategory.NOT_FOUND, "FEATURE_UNKNOWN", "no echo", "fix")
-
-    storage.hooks["storage.env_reset"] = gone
-    storage.defs["runtimes/pipeline-sales"].built_at = PAST
-    storage.defs["runtimes/pipeline-sales"].expires_after_days = 1
     progress(capsys)
-    assert ensure(d, "db", **own(exact=True)).row.features == ("db",)
-    assert [line.split(": ")[1].split(" ")[0] for line in progress(capsys)] == [
-        "removing",
-        "rebuilding",
-    ]
+    ready = ensure(d, "db", **own(exact=True))
+    assert (ready.removed, ready.warnings) == ((), ())
+    assert row("pipeline-sales").features == ("db", "echo") and changes(storage)[1:] == []
+    assert progress(capsys) == []
+    held.lock.release()
+    assert ensure(d, "db", **own(exact=True)).removed == ("echo",)
+    assert row("pipeline-sales").features == ("db",)
+
+
+def test_one_that_may_wait_does_and_says_who_uses_it(make_d, storage, capsys):
+    """`toft pipeline prepare`, which is there to leave the runtime as it should be."""
+    d = make_d(runtimes=RuntimesConfig(busy_wait_s=0.2))
+    held = ensure(d, "db", "echo", hold=True, **own(exact=True))
+    refused(lambda: ensure(d, "db", waits=True, **own(exact=True)), "RUNTIME_BUSY")
+    assert row("pipeline-sales").features == ("db", "echo") and removed(storage) == []
+    assert "waiting for 1 call or open cursor" in progress(capsys)[-1]
+    held.lock.release()
+    assert ensure(d, "db", waits=True, **own(exact=True)).removed == ("echo",)
+
+
+def test_after_an_upgrade_of_toft_it_is_synced_before_anything_goes(d, storage):
+    """The new toft's dependency is downloaded by the sync, and by nothing else."""
+    ensure(d, "db", "echo", **own(exact=True))
+    upgraded(storage)
+    ready = ensure(d, "db", **own(exact=True))
+    assert (ready.row.status, ready.row.features) == ("ready", ("db",))
+    assert (ready.removed, ready.warnings) == (("echo",), ())
+    assert changes(storage)[1:] == ["storage.env_sync", "storage.env_remove"]
+
+
+@pytest.mark.parametrize("expired", [True, False])
+def test_a_feature_whose_plugin_is_gone_stops_nothing(d, storage, capsys, expired):
+    """Neither a rebuild nor a sync can be done with it, so it goes, and then they can."""
+    ensure(d, "db", "echo", **own(exact=True))
+    plugin_gone(storage)
+    if expired:
+        set_row("pipeline-sales", expires_at=PAST)
+        storage.defs["runtimes/pipeline-sales"].built_at = PAST
+        storage.defs["runtimes/pipeline-sales"].expires_after_days = 1
+    progress(capsys)
+    ready = ensure(d, "db", **own(exact=True))
+    assert (ready.row.status, ready.row.features) == ("ready", ("db",))
+    assert ready.removed == ("echo",)
+    said = [line.split(": ")[1].split(" ")[0] for line in progress(capsys)]
+    assert said == (
+        ["rebuilding", "removing", "rebuilding"] if expired else ["syncing", "removing"]
+    )
+
+
+def test_a_plugin_that_is_gone_and_an_upgrade_of_toft_at_once(d, storage):
+    ensure(d, "db", "echo", **own(exact=True))
+    set_row("pipeline-sales", toft_version="0.0.0-old")
+    plugin_gone(storage)
+    ready = ensure(d, "db", **own(exact=True))
+    assert (ready.row.status, ready.row.features) == ("ready", ("db",))
+    assert ready.row.toft_version == toft_version() and ready.warnings == ()
+
+
+def test_an_earlier_revision_too_goes_on_without_a_plugin_that_is_gone(d, storage):
+    """No run of any revision can use it, and the runtime can't be made whole with it."""
+    ensure(d, "db", "echo", **own(exact=True))
+    plugin_gone(storage)
+    assert ensure(d, "db", **own()).row.features == ("db",)
+
+
+def test_a_feature_that_can_t_be_taken_away_is_a_warning(d, storage):
+    """The run has all it needs, so it goes; the next one tries again."""
+    ensure(d, "db", "echo", **own(exact=True))
+    storage.fail["storage.env_remove"] = failure("PACKAGES_UNAVAILABLE")
+    ready = ensure(d, "db", **own(exact=True))
+    assert (ready.row.status, ready.row.features) == ("ready", ("db", "echo"))
+    (said,) = ready.warnings
+    assert said.code == "FEATURES_NOT_REMOVED" and "echo" in said.message
+    assert "PACKAGES_UNAVAILABLE" in said.message and "fix PACKAGES" in said.hint
+    assert ready.removed == () and changes(storage)[1:] == ["storage.env_remove"]
+    del storage.fail["storage.env_remove"]
+    assert ensure(d, "db", **own(exact=True)).removed == ("echo",)
+
+
+def test_one_that_taking_a_feature_away_broke_is_rebuilt_for_the_run(d, storage):
+    ensure(d, "db", "echo", **own(exact=True))
+    storage.fail["storage.env_remove"] = failure("UV_FAILED")
+    ready = ensure(d, "db", **own(exact=True))
+    assert (ready.row.status, [w.code for w in ready.warnings]) == (
+        "ready",
+        ["FEATURES_NOT_REMOVED"],
+    )
+    assert changes(storage)[1:] == ["storage.env_remove", "storage.env_reset"]
+    # not whole, and it can't be made so: that ends the run
+    storage.fail["storage.env_reset"] = failure("UV_FAILED")
+    refused(lambda: ensure(d, "db", **own(exact=True)), "UV_FAILED")
+    assert row("pipeline-sales").status == "broken"
 
 
 @pytest.mark.parametrize("status", ["broken", "building"])
@@ -218,6 +321,7 @@ def test_it_is_not_called_ready_between_the_two_changes(d, storage):
     """So a process killed there leaves no half runtime that the next run takes for a whole one."""
     ensure(d, "db", "echo", **own(exact=True))
     set_row("pipeline-sales", status="broken", last_error_code="UV_FAILED")
+    plugin_gone(storage)  # else the rebuild comes first, and makes it whole
     seen = []
 
     def look() -> None:
@@ -227,7 +331,7 @@ def test_it_is_not_called_ready_between_the_two_changes(d, storage):
 
     storage.hooks["storage.env_status"] = look
     ensure(d, "db", **own(exact=True))
-    assert seen[0] == ("broken", "UV_FAILED", ("db",))
+    assert seen[0] == ("broken", "FEATURE_UNKNOWN", ("db",))
 
 
 def test_what_it_would_do_is_told_without_doing_it(d, storage):
@@ -237,6 +341,37 @@ def test_what_it_would_do_is_told_without_doing_it(d, storage):
     assert (seen.runtime, seen.remove, seen.install) == ("pipeline-sales", ("echo",), ("files",))
     assert foresee(d._context("runtimes"), ["db"], **own()).remove == ()
     assert set(storage.ops()[ops:]) <= {"storage.env_status"}
+
+
+def test_what_is_declared_at_odds_with_a_run_goes_before_it_installs_anything(d, storage, checkout):
+    """Two revisions that can't stand side by side: uv is not asked first, and it is told."""
+    ensure(d, "db[oracle]", "dataset", **own(exact=True))
+    declare(checkout, ("db", "oracle"), ("db", "postgres"))
+    for exact in (False, True):
+        seen = foresee(d._context("runtimes"), ["db[postgres]"], **own(exact=exact))
+        assert (seen.remove, seen.install) == (("dataset", "db[oracle]"), ("db[postgres]",))
+        assert would(seen) == (
+            "remove dataset, db[oracle] from runtime pipeline-sales, which this run can't have "
+            "beside its own; then install db[postgres] into it"
+        )
+    ready = ensure(d, "db[postgres]", **own())
+    assert (ready.row.features, ready.removed) == (("db[postgres]",), ("dataset", "db[oracle]"))
+    assert changes(storage)[1:] == ["storage.env_remove", "storage.env_add"]
+
+
+def test_a_clash_with_what_default_holds_takes_nothing_from_it(d, storage, checkout):
+    ok(d.dispatch("runtimes.create", name="default", features=["db[oracle]"]))
+    declare(checkout, ("db", "oracle"), ("db", "postgres"))
+
+    def clash() -> None:
+        if storage.calls[-1][2]["scope"] == "runtimes/default":
+            raise failure("ENV_CONFLICT", ErrorCategory.CONFLICT)
+
+    storage.hooks["storage.env_add"] = clash
+    seen = foresee(d._context("runtimes"), ["db[postgres]"])
+    assert (seen.runtime, seen.remove) == ("default", ()) and seen.conflict is not None
+    assert ensure(d, "db[postgres]").row.name == seen.conflict
+    assert row("default").features == ("db[oracle]",)
 
 
 def test_features_the_checkout_declares_at_odds_are_refused_before_anything_runs(
@@ -381,7 +516,10 @@ def test_a_call_s_runtime_is_made_ready_without_the_call(plugin, storage):
     got = ok(made_ready(plugin, "db", "echo", key=SALES))
     assert (got["runtime"], got["installed"]) == ("pipeline-sales", ["db", "echo", "pipeline"])
     got = ok(made_ready(plugin, "db", "files", key=SALES, dry_run=True))
-    assert got["would"] == ("remove echo from runtime pipeline-sales; then install files into it")
+    assert got["would"] == (
+        "install files into runtime pipeline-sales; "
+        "then remove echo from it, once no other run uses it"
+    )
     assert (got["installed"], got["removed"]) == (["files"], ["echo"])
     got = ok(made_ready(plugin, "db", "files", key=SALES))
     assert (got["installed"], got["removed"]) == (["files"], ["echo"])

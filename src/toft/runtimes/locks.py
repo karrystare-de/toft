@@ -113,6 +113,7 @@ class ChangeLock:
         self._say = say
         self._left = left
         self._drained = False
+        self._users: tuple[int, Sequence[str]] = (0, ())  # as `free` last saw them
         self._said = False  # the wait line is said once per wait, not once per look
         self._release = weakref.finalize(self, unlock, fh)
 
@@ -124,13 +125,8 @@ class ChangeLock:
         """Wait until no call or cursor uses the runtime, nor a job whose main is gone
         (RUNTIME_BUSY when the change's wait runs out). Use files nobody holds are removed on
         the way."""
-        while not self._drained:
-            held = _locked(self.where, self.where.held_uses)
-            # looked at after the locks: a main that is killed meanwhile leaves its job here
-            left = self._left() if self._left is not None and not held else ()
-            if not held and not left:
-                self._drained = True
-                continue
+        while not self.free():
+            held, left = self._users
             # said before the deadline is looked at: the change's own setup may have used the
             # whole wait up, and the person still learns what held them up
             if not self._said and self._say is not None:
@@ -144,6 +140,16 @@ class ChangeLock:
                     else _in_use(self.name, held, self._wait_s)
                 )
             time.sleep(POLL_S)
+
+    def free(self) -> bool:
+        """Whether `drain` would wait for nobody now, for a change that can be left for later."""
+        if not self._drained:
+            held = _locked(self.where, self.where.held_uses)
+            # looked at after the locks: a main that is killed meanwhile leaves its job here
+            left = self._left() if self._left is not None and not held else ()
+            self._users = held, left
+            self._drained = not held and not left
+        return self._drained
 
     def downgrade(self) -> UseLock:
         """A use lock for the caller, then the gate released."""

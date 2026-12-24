@@ -61,15 +61,20 @@ def would(seen: Foreseen) -> str:
     if seen.create:
         made_with = f" with {', '.join(seen.create_with)}" if seen.create_with else ""
         steps.append(f"create runtime {seen.runtime} {seen.create}{made_with}")
-    if seen.remove:
-        steps.append(f"remove {', '.join(seen.remove)} from runtime {seen.runtime}")
     if seen.first is not None:
         verb, why = seen.first
         first = f"{verb} it" if steps else f"{verb} runtime {seen.runtime} first"
         steps.append(f"{first}, as {why}")
+    gone = f"remove {', '.join(seen.remove)} from"
+    if seen.remove and seen.apart:
+        where = "it" if steps else f"runtime {seen.runtime}"
+        steps.append(f"{gone} {where}, which this run can't have beside its own")
     if seen.install:
         into = "it" if steps else f"runtime {seen.runtime}"
         steps.append(f"install {', '.join(seen.install)} into {into}")
+    if seen.remove and not seen.apart:
+        where = "it" if steps else f"runtime {seen.runtime}"
+        steps.append(f"{gone} {where}, once no other run uses it")
     return "; then ".join(steps) or f"use runtime {seen.runtime}"
 
 
