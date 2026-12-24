@@ -15,7 +15,8 @@ import pytest
 
 from toft.contracts import Status
 from toft.dispatch.progress import write_progress
-from toft.testing import ctrl_c, plan_of
+from toft.testing import act_before, ctrl_c, plan_of
+from toft_dataset.handlers import RegisterTable
 
 from .conftest import ok, refused
 from .running import DAY, Look, Numbers, chain, ids, lake_files, run, temp_scopes
@@ -45,6 +46,12 @@ GIVEN = {
 
 def write(table: str, **args: Any) -> tuple[str, dict[str, Any]]:
     return ("write", {"table": table, **args})
+
+
+def ended_by_itself(res: Any) -> None:
+    """Fail with how a run ended that Ctrl-C was to stop: `ctrl_c` can only say that it did not."""
+    codes = [error.code for error in res.errors]
+    pytest.fail(f"it ended by itself after {len(Numbers.given)} batches: {res.status} {codes}")
 
 
 def past(s: Any, name: str = "p") -> list[dict[str, Any]]:
@@ -159,7 +166,7 @@ def test_ctrl_c_in_the_middle_of_a_source_ends_it_as_cancelled_with_its_steps(jo
     forever = ("far", {"n": 10**9})
     ok(jobs.dispatch("pipeline.save", document=chain(LAKE, forever, write("sales.a"))))
     with ctrl_c(lambda: bool(Numbers.given)):
-        jobs.dispatch("pipeline.run", name="p")
+        ended_by_itself(jobs.dispatch("pipeline.run", name="p"))
     assert Numbers.closed == [True]
     (kept,) = past(jobs)
     assert kept["status"] == "cancelled" and kept["finished_at"]
@@ -210,6 +217,34 @@ def test_the_links_of_a_job_are_not_in_what_it_may_ask_for(jobs, tickets):
     assert asked == ["artifacts.ensure"] and linked(jobs, "sales.a")
 
 
+@pytest.mark.parametrize("other", [False, True], ids=["alone", "another links it meanwhile"])
+def test_a_table_of_a_stopped_job_is_named_as_written_by_who_links_it(other, jobs, monkeypatch):
+    """A cancel and the kernel of the job tell of its end at once: one of them makes the link, and
+    names the table in run history, which no write there does."""
+
+    def link_it() -> None:
+        rows = jobs.dispatch("dataset.fetch_all", table="sales.new").value
+        ok(jobs.dispatch("dataset.write", rows, table="sales.new", mode="overwrite"))
+        target = f"run:{past(jobs)[0]['run_id']}"
+        ok(jobs.dispatch("artifacts.link", source="sales.new", type="produced_by", target=target))
+
+    forever = {"op": "far", "args": {"n": 10**9}, "inputs": [], "id": "s9"}
+    ok(jobs.dispatch("pipeline.save", document=chain(FAR, write("sales.new"), forever)))
+    if other:
+        act_before(monkeypatch, RegisterTable, "on_handle", link_it)
+    with ctrl_c(lambda: len(Numbers.given) > 3):
+        ended_by_itself(jobs.dispatch("pipeline.run", name="p"))
+    run_id = past(jobs)[0]["run_id"]
+    assert linked(jobs, "sales.new") == [f"run:{run_id}"]
+    named = [
+        ok(jobs.dispatch("runs.show", run_id=child["run_id"]))["artifacts"]
+        for child in ok(jobs.dispatch("runs.show", run_id=run_id))["children"]
+        if child["operation"].strip() == "dataset.register"
+    ]
+    table = ok(jobs.dispatch("artifacts.get", id="sales.new"))["id"]
+    assert named == ([[]] if other else [[], [table]])  # it is registered, then named
+
+
 def test_a_revision_changed_meanwhile_names_no_table_to_link(jobs, monkeypatch):
     """Its sha256 is not that of the document the run had, so its tables may be any."""
     real = write_progress
@@ -245,7 +280,7 @@ def test_progress_of_another_shape_counts_as_none_and_the_end_is_told(said, jobs
     forever = {"op": "far", "args": {"n": 10**9}, "inputs": [], "id": "s9"}
     ok(jobs.dispatch("pipeline.save", document=chain(FAR, write("sales.a"), forever)))
     with ctrl_c(lambda: len(Numbers.given) > 3):
-        jobs.dispatch("pipeline.run", name="p")
+        ended_by_itself(jobs.dispatch("pipeline.run", name="p"))
     (kept,) = past(jobs)
     assert (kept["status"], kept["steps"], kept["writes"]) == ("cancelled", [], [])
     assert kept["finished_at"]
@@ -326,6 +361,24 @@ def test_a_job_cuts_slices_of_its_source_and_of_a_lake_table(jobs, tickets):
     )  # fmt: skip
     ok(run(jobs, *steps))
     assert sorted(ids(jobs, "sales.a")) == [3, 4] and len(tickets) == 1
+
+
+@pytest.mark.parametrize("source", ["numbers", "far"])
+def test_a_list_is_as_strict_as_its_rows_in_a_job_as_in_main(jobs, tickets, source):
+    """Whether its level is known before the run, or only the run finds it out."""
+    steps = (
+        {"op": "slice", "args": {"name": "ids", "columns": ["id"]}, "inputs": ["s1"]},
+        LAKE,
+        ("filter", {"expr": "id in :ids"}),
+    )
+    before = lake_files(jobs)
+    res = run(jobs, (source, {"n": 5, "level": "confidential"}), *steps, write("sales.a"))
+    refused(res, "CLASSIFICATION_BLOCKED")
+    assert tickets == [] and Numbers.given == []
+    Numbers.turned_out = "confidential"
+    res = run(jobs, (source, {"n": 5, "level": "internal"}), *steps, write("sales.a"))
+    refused(res, "LEVEL_NOT_PLANNED")
+    assert len(tickets) == (source == "far") and lake_files(jobs) == before
 
 
 def test_no_value_of_a_variable_is_kept_anywhere(jobs):

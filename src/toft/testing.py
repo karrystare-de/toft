@@ -88,6 +88,7 @@ from toft.dispatch import (
     RunStart,
     RunStore,
     RuntimeCall,
+    ahead,
 )
 from toft.dispatch._inline import InlineExecutor
 from toft.dispatch.calls import make_temp, plan_call, ticket_for
@@ -657,6 +658,23 @@ class InlineExplain(Explain):
     module = EXECUTOR_MODULE
 
 
+class InlineConflicts(ahead.Conflicts):
+    """Refuse a job whose features can't be installed together, as `runtimes.conflicts` does."""
+
+    name = f"{EXECUTOR_MODULE}.conflicts"
+    module = EXECUTOR_MODULE
+
+
+class InlineEnsure(ahead.Ensure):
+    """The stand-in for `runtimes.ensure`: calls run inline here, so it makes no runtime."""
+
+    name = f"{EXECUTOR_MODULE}.ensure"
+    module = EXECUTOR_MODULE
+
+
+_INLINE_HANDLERS = (InlineExplain, InlineConflicts, InlineEnsure)
+
+
 def _inline_executor(context: HandlerContext) -> InlineExecutor:
     return InlineExecutor(context)
 
@@ -665,7 +683,7 @@ def _inline_executor(context: HandlerContext) -> InlineExecutor:
 # the real one: `(*without_runtimes(modules.MODULES), INLINE_RUNTIMES)`): runtime calls run
 # inline, and `runtimes explain` plans them, as in `inline_session`
 INLINE_RUNTIMES = ModuleSpec(
-    EXECUTOR_MODULE, ModuleConfig, (InlineExplain,), executor=_inline_executor
+    EXECUTOR_MODULE, ModuleConfig, _INLINE_HANDLERS, executor=_inline_executor
 )
 
 
@@ -680,9 +698,9 @@ def inline_session(
     `toft.modules` lists, `modules`, and a stand-in `runtimes` module whose executor runs
     every runtime call inline (`InlineExecutor`, toft's own: no module may import it), and
     whose `runtimes.explain` plans a call as `toft runtimes explain` does, without the
-    runtime part. A
-    module in both (a first-party plugin's MODULE) is registered once; another module with a
-    listed name is MODULE_EXISTS. `configs` are per-module configs, as for `toft.init()`.
+    runtime part, as its `runtimes.ensure` and `runtimes.conflicts` do. A module in both (a
+    first-party plugin's MODULE) is registered once; another module with a listed name is
+    MODULE_EXISTS. `configs` are per-module configs, as for `toft.init()`.
     The vault keeps its secrets where its config says (`vault=VaultConfig(secret_store=...)`,
     a `MemorySecrets` to share one between sessions); with no vault config, in a new
     `MemorySecrets`, never the OS keyring.
@@ -703,7 +721,7 @@ def inline_session(
     def executor(context: HandlerContext) -> InlineExecutor:
         return InlineExecutor(context, specs)
 
-    runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (InlineExplain,), executor=executor)
+    runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, _INLINE_HANDLERS, executor=executor)
     return Session(tenant, environment, configs=configs, specs=(*specs, runtimes))
 
 
@@ -783,18 +801,27 @@ def tenant_command(
     return done
 
 
-def plan_of(session: Session, operation: str, *, dry_run: bool = False, **params: Any) -> Plan:
+def plan_of(
+    session: Session,
+    operation: str,
+    given: Mapping[str, Any] | None = None,
+    /,
+    *,
+    dry_run: bool = False,
+    **params: Any,
+) -> Plan:
     """The plan main makes of runtime call `operation` with `params` in `session` (an
     `inline_session`), as its executor plans one: its answers, children and deferred writes,
     granted as the call would be. A call of main's that is a job (`Plan.as_job`) gives the plan
-    of that job. Nothing runs. A plugin's tests read a plan here, never through the session's
-    Dispatcher."""
+    of that job. `dry_run` is the planner's; `given` is for a param of the call by that name:
+    `plan_of(s, "pipeline.run", {"dry_run": True}, dry_run=True, name="p")`. Nothing runs. A
+    plugin's tests read a plan here, never through the session's Dispatcher."""
     dispatcher = session._own  # toft's own seam: the executor's module plans, and only it
     handler = dispatcher.handler_for(operation)
     planner = dispatcher.planner_for(
         dispatcher._context(EXECUTOR_MODULE), handler.module, run_id="R", dry_run=dry_run
     )
-    call = handler.params_cls(**params)
+    call = handler.params_cls(**(given or {}), **params)
     plan = planner.plan(handler, call)
     return planner.for_job(tempfile.gettempdir()).plan(handler, call) if plan.as_job else plan
 

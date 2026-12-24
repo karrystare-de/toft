@@ -140,7 +140,11 @@ def plan_call(context: HandlerContext, call: RuntimeCall, temp: Temp) -> Plan:
 
 
 def explain_plan(
-    context: HandlerContext, operation: str, params: Mapping[str, Any]
+    context: HandlerContext,
+    operation: str,
+    params: Mapping[str, Any],
+    *,
+    features_only: bool = False,
 ) -> tuple[type[Handler], Plan | None]:
     """The handler of `operation`, and the plan a top-level call of it with `params` would
     get, made in explain mode: as its own module, with no secret fetched and nothing granted
@@ -149,7 +153,9 @@ def explain_plan(
     in main, unless it is `planned_in_main`: it never gets one; when it says which runtime call
     it makes (`Handler.runtime_call`), the handler and the plan are that call's. Raises what the
     call would: UNKNOWN_OPERATION (with a close name), its own INVALID_PARAMS, an outside path's
-    refusal (OTHER_TENANT_PATH), a planner error. Only the executor's module may
+    refusal (OTHER_TENANT_PATH), a planner error. With `features_only` the plan is made for the
+    runtime alone, so what the call would need besides may be missing
+    (`Planner.features_only`). Only the executor's module may
     (NOT_EXECUTOR): planning asks main's questions as the plugin."""
     dispatcher = context.dispatcher
     holder = dispatcher.executor_module()
@@ -162,11 +168,15 @@ def explain_plan(
             "do with: toft runtimes explain OPERATION"
             + (f" (the executor is `{holder}`)." if holder else "."),
         )
-    return _explained(context, operation, params, None)
+    return _explained(context, operation, params, None, features_only)
 
 
 def _explained(
-    context: HandlerContext, operation: str, params: Mapping[str, Any], caller: str | None
+    context: HandlerContext,
+    operation: str,
+    params: Mapping[str, Any],
+    caller: str | None,
+    features_only: bool = False,
 ) -> tuple[type[Handler], Plan | None]:
     """`explain_plan` of a call `caller` makes (None: a top-level one)."""
     dispatcher = context.dispatcher
@@ -178,11 +188,14 @@ def _explained(
         cls.module,
         dry_run=getattr(parsed, "dry_run", False) is True,  # its writes would not be granted
         explain=True,
+        features_only=features_only,
     )
     if cls.runs_in == "runtime" or cls.planned_in_main:
         return cls, planner.plan(cls, parsed)
     called = cls.runtime_call(parsed, planner)
-    return (cls, None) if called is None else _explained(context, *called, cls.module)
+    return (
+        (cls, None) if called is None else _explained(context, *called, cls.module, features_only)
+    )
 
 
 def ticket_for(

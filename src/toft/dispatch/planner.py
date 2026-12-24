@@ -166,8 +166,12 @@ class Plan:
     # the outside paths main bound for the call and its children, which the runtime binds
     outside: tuple[PlannedOutside, ...] = ()
     refused: tuple[RefusedCall, ...] = ()  # the children whose own plan refused them, and why
+    # what would refuse a part of the call, as it says it itself: in a plan for the features only
+    unsure: tuple[Issue, ...] = ()
     runtime: str | None = None  # the runtime the call must run in; None: the executor picks
-    made_for: str | None = None  # what that runtime was made for (a pipeline's id)
+    made_for: str | None = None  # what that runtime was made for (`pipeline:ID`)
+    takes_over: str | None = None  # and whose becomes it when there is none (`draft:NAME`)
+    exact: bool = False  # that runtime is to hold `features`, and no others in the end
     # a call planned in main that said it is a job: main's own plan of it says no more than what
     # it heard until then, and the executor plans it whole (`Planner.for_job`)
     as_job: bool = False
@@ -262,11 +266,14 @@ class _State:
     deferred: list[DeferredGrant] = field(default_factory=list)  # each one grants one write
     outside: dict[str, PlannedOutside] = field(default_factory=dict)  # by the text given
     refused: dict[str, RefusedCall] = field(default_factory=dict)  # children, by Call.key()
+    unsure: list[Issue] = field(default_factory=list)
     profiles: dict[str, _Profile] = field(default_factory=dict)  # by name
     would_ask: dict[str, Call] = field(default_factory=dict)  # explain: by Call.key()
     would_defer: list[DeferredGrant] = field(default_factory=list)  # explain
     runtime: str | None = None
     made_for: str | None = None
+    takes_over: str | None = None
+    exact: bool = False
     chain: list[str] = field(default_factory=list)  # operations being planned, outermost first
     in_main: bool = False  # main runs the planned call itself, and each child is a call of its own
     as_job: bool = False  # a call planned in main that is a job after all (`Planner.as_job`)
@@ -310,6 +317,7 @@ class Planner:
         temp_scope: str | None,
         dry_run: bool = False,
         explain: bool = False,
+        features_only: bool = False,
         ending: Ending | None = None,
     ) -> None:
         self._context = context
@@ -317,6 +325,9 @@ class Planner:
         self.temp_scope = temp_scope
         self.dry_run = dry_run or explain  # explaining must not change anything either
         self.explain = explain
+        # the plan is for the runtime alone (to prepare it, say), explaining: a hook that would
+        # refuse the call for what a run gives it (a value, a table) goes on without that
+        self.features_only = features_only
         self.call_dry_run = dry_run  # the call's own: explaining one names no write
         self._contexts = contexts
         self._ending = Ending() if ending is None else ending
@@ -380,8 +391,11 @@ class Planner:
             deferred=tuple(s.deferred),
             outside=tuple(s.outside.values()),
             refused=tuple(s.refused.values()),
+            unsure=tuple(s.unsure),
             runtime=s.runtime,
             made_for=s.made_for,
+            takes_over=s.takes_over,
+            exact=s.exact,
             as_job=s.as_job,
             tenant=tenant.name if tenant else None,
             environment=tenant.environment if tenant else None,
@@ -664,6 +678,11 @@ class Planner:
             self._state.refused[call.key()] = RefusedCall(call, Issue.from_error(exc))
             raise
 
+    def goes_on(self, refusal: HandlerError) -> None:
+        """A plan for the features alone (`features_only`) goes on past `refusal`, which would end
+        a run, in the words the run would give: who prepares the runtime is told of it."""
+        self._state.unsure.append(Issue.from_error(refusal))
+
     def defer(
         self,
         operation: str,
@@ -747,11 +766,24 @@ class Planner:
         planner.call_dry_run = False
         return planner
 
-    def use_runtime(self, name: str, *, made_for: str | None = None) -> None:
-        """The call must run in runtime `name` (a pipeline's own, or one its document names),
-        made for `made_for` (the pipeline's id)."""
+    def use_runtime(
+        self,
+        name: str,
+        *,
+        made_for: str | None = None,
+        takes_over: str | None = None,
+        exact: bool = False,
+    ) -> None:
+        """The call must run in runtime `name`. Without `made_for` that one must be there and
+        have every feature (one a pipeline's document names). With it (`pipeline:ID`, or
+        `draft:NAME` for one that was never saved) it is the runtime made for that, which is
+        made, called `name` when no other runtime is, and filled. When there is none yet, the one
+        made for `takes_over` (its draft's) becomes it. `exact` also takes away what the plan does
+        not need, as the pipeline's latest revision may, once no other call uses it."""
         self._state.runtime = name
         self._state.made_for = made_for
+        self._state.takes_over = takes_over
+        self._state.exact = exact
 
     # -- files (toft.dispatch.files) -----------------------------------------------------
 

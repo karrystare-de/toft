@@ -622,10 +622,12 @@ class Dispatcher:
         temp_scope: str | None = None,
         dry_run: bool = False,
         explain: bool = False,
+        features_only: bool = False,
     ) -> Planner:
         """A planner for a call of `module`'s, which asks main's questions as `module`: so,
         like `dispatch_for`, only for the executor's module (`context`, its own), and
-        NOT_EXECUTOR for any other. `explain` plans like a dry run and fetches no secret.
+        NOT_EXECUTOR for any other. `explain` plans like a dry run and fetches no secret;
+        `features_only`, with it, is `Planner.features_only`.
         UNKNOWN_MODULE, with a close name, for a module that is not registered."""
         holder = self.executor_module()
         if context.module != holder:
@@ -639,6 +641,7 @@ class Dispatcher:
             temp_scope=temp_scope,
             dry_run=dry_run,
             explain=explain,
+            features_only=features_only,
         )
 
     # -- dispatch ---------------------------------------------------------------------

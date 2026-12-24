@@ -102,6 +102,16 @@ class RenameParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class PrepareParams(Params):
+    name: str = _name("The saved pipeline: one of this level's own.")
+    rev: int | None = _rev()
+    dry_run: bool = field(
+        default=False,
+        metadata={"help": "Only say what would be made, installed and removed; change nothing."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class RunParams(Params):
     name: str | None = field(
         default=None,

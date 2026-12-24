@@ -221,7 +221,12 @@ class RuntimeExecutor:
         plan = plan_call(self.context, call, temp)
         with self.context.at_home() as home:  # a read of personal's runs in the tenant's own
             ready = ensure_runtime(
-                home, plan.features, runtime=plan.runtime, made_for=plan.made_for
+                home,
+                plan.features,
+                runtime=plan.runtime,
+                made_for=plan.made_for,
+                takes_over=plan.takes_over,
+                exact=plan.exact,
             )
         outcome = None
         said: list[Issue] = []  # what a job said as it started

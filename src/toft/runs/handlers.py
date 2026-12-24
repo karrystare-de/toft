@@ -286,7 +286,8 @@ class Cancel(_TellsEnds):
             raise _not_cancelled(row, stopped.errors[0])
         job = JobReport.from_dict(stopped.report)
         told = self._tell_cancelled(job, "cancelled with toft runs cancel")
-        if told.whole:  # else a session tells it all again, once main is gone too
+        # else a session tells it all again, once its worker and its main are gone too
+        if told.whole and not stopped.report["still_runs"]:
             self.context.dispatch("sessions.job_told", check=False, ticket_id=job.ticket_id)
         report = {
             "run_id": row.id,

@@ -1658,7 +1658,7 @@ after it.
   A running job's log is read as it is written. `runs.log` gives a log whole or a part at a
   time, so a long one is followed and read back quickly *(ticket 46)*.
 - **Cancel *(owner)*.** `runs.cancel(run_id)` stops a running job (its worker is told to stop,
-  then ended) and records it as `cancelled`, as Ctrl-C does. What its worker wrote is kept as
+  then ended, and gone when the cancel is done) and records it as `cancelled`, as Ctrl-C does. What its worker wrote is kept as
   its log, though its kernel is gone. The console's Runs and jobs screen has the button.
 - **Re-run *(owner)*.** `runs.rerun(run_id)` dispatches the same operation with the saved
   params, as a new run of that operation: `runs.rerun` leaves none itself, and the new run's
@@ -1765,8 +1765,15 @@ plugin's light part, and goes through the normal gates.
     grants one write (see "Child calls inside a runtime");
   - `planner.stage(path)`, `planner.fetch_targets(params)` and
     `planner.download_targets(params, classification=...)`: see "Shared params and planning";
-  - `planner.use_runtime(name, *, made_for=None)`: names the runtime the call must run in (a
-    pipeline's own, or one its document names; see "Each pipeline's own runtime").
+  - `planner.use_runtime(name, *, made_for=None, takes_over=None, exact=False)`: names the
+    runtime the call must run in (a pipeline's own, or one its document names; see "Each
+    pipeline's own runtime"). `made_for` says whose own one it is, and finds it whatever it is
+    called; when there is none yet, the one of `takes_over` (its draft's) becomes it; `exact`:
+    what the call does not need goes from it, when no other call uses it;
+  - `planner.features_only`: the plan is made to know what the call's runtime needs, and the call
+    does not follow (`pipeline.prepare`, `pipeline.save`). A hook that would refuse the call for
+    what only a run gives it (the value of a variable) goes on without that, and past the refusal
+    of one of its parts, which it tells (`planner.goes_on(refusal)`): a warning of `prepare`.
 - **Defaults without a hook.** A field whose metadata has `complete="profile"` is planned with
   `planner.profile` automatically, and the plugin's base `run` feature is always added. A
   `dry_run=True` call is planned with no write answers and no deferred writes, so it cannot
@@ -2450,7 +2457,8 @@ Everything goes through storage's environment operations, like an automatic inst
 | `runtimes.doctor NAME` / `runtimes.test NAME PLUGIN` | S0 / S1 | `storage.env_doctor` / `env_test`, under a use lock |
 | `runtimes.download [FEATURES...] [--kit ...] [--package ...]` | S1 | fill the store ahead of time, for example before going offline |
 | `runtimes.remove NAME [--dry-run]` | S2 | trash a runtime (`toft storage gc --older-than 0s` frees the disk now). `default` can only be reset (`DEFAULT_RESET_ONLY`). |
-| `runtimes.gc [--dry-run]` | S1 | remove expired runtimes (except `default` and pipeline runtimes, which are rebuilt), `auto-*` runtimes unused for `keep_unused_days`, runtimes of pipelines that no longer exist, runtimes a stopped remove left marked (`REMOVING`), and store wheels no runtime uses |
+| `runtimes.ensure`, `runtimes.conflicts` | S1 / S0 | *hidden, a child's alone:* make a call's runtime ready without running the call (`pipeline.prepare`), and refuse a job whose features the checkout says can't be installed together (`pipeline.save`). *(ticket 92)* |
+| `runtimes.gc [--dry-run]` | S1 | remove expired runtimes (except `default` and pipeline runtimes, which are rebuilt), `auto-*` runtimes and those of pipelines that were never saved, both once unused for `keep_unused_days`, runtimes of pipelines that no longer exist, runtimes a stopped remove left marked (`REMOVING`), and store wheels no runtime uses |
 | `runtimes.doctor` (no name) | S0 | stale, broken, expired, unused or half-removed (`REMOVING`) runtimes, unpinned packages, store size, each with its fix |
 
 QoL: names complete in the shell, `@last` works, and `toft doctor` includes
@@ -2544,16 +2552,22 @@ Choosing a runtime and making it ready; 15b runs the call.
   waiting for another command changing it (up to 60 s)`). A folder that can't be written is
   `RUNTIME_LOCK_FAILED`, naming it; one whose path is too long is `PATH_TOO_LONG`
   (`toft.core.paths.path_too_long`, shared with storage). The retry loop is
-  `toft.core.locks.wait_for`, which storage's session and store locks use too.
-- **`ensure_runtime(context, features, *, runtime=None, made_for=None) -> Ready`**
+  `toft.core.locks.wait_for`, which storage's session and store locks use too. A job goes on when
+  its kernel is killed, and the kernel's use lock went with it: so a change waits for the jobs that
+  run in the runtime without their main too (`sessions.jobs_left`), and its `RUNTIME_BUSY` names
+  their runs. It goes by whether the worker runs, not by the job's record: a cancel takes the job's
+  end first, and the worker has 5 s to stop after that. Where the system does not say whether a
+  worker runs (its process number is another program's now), the message says so and names the
+  `toft runs cancel` that frees the runtime *(ticket 92)*.
+- **`ensure_runtime(context, features, *, runtime=None, made_for=None, takes_over=None, exact=False) -> Ready`**
   (`ensure.py`), which the executor calls with the module's context; `Ready` holds the row,
   the use lock, what was installed and the warnings. Ready rows past their expiry are marked
   `expired` first (only while their expiry is the one read, so a runtime another process
   rebuilt meanwhile stays ready). Then: the plan's runtime, else `select`, else `default`.
-  With `made_for` the plan's runtime is a pipeline's own: made with exactly its features,
-  and filled when a revision needs more; features a revision drops stay installed for now,
-  and the pipeline phase's revision step removes them (`env_remove`), as "Each pipeline's
-  own runtime" says.
+  With `made_for` the plan's runtime is a pipeline's own: found by whose it is, made with
+  exactly its features, and filled when a revision needs more; with `exact` what the call does
+  not need goes last (`env_remove`), when nobody else uses the runtime, as "Each pipeline's own
+  runtime" says.
   Without `made_for` it must exist (`RUNTIME_NOT_FOUND`, checked before its lock is taken,
   so a typo leaves no lock folder) and have every feature, else `FEATURE_MISSING` with
   nothing installed. The runtime's change lock is taken, the runtime
@@ -2586,7 +2600,7 @@ Choosing a runtime and making it ready; 15b runs the call.
   --features F ...`.
 - **Progress** (stderr, also in a notebook): `runtime NAME: creating it with toft only
   (first runtime call)` / `... for F, which runtime default can't take (ENV_CONFLICT)` /
-  `... for pipeline:P`, `installing F (first use)`, `rebuilding it, as <why>`, `syncing it, as
+  `... for its pipeline alone`, `installing F (first use)`, `rebuilding it, as <why>`, `syncing it, as
   <why>`, and the waits above, each before the step it waits for. A runtime handed to a call
   gets `last_used_at`.
 - **Expiry after create.** `runtimes install NAME [--expires-after DAYS]`, passed on to
@@ -2903,10 +2917,11 @@ Maintenance operations, list size, recent runs, completion.
   with no build time gives the days it had left, rounded up, and none left gives no flag. The
   note says which. That build installs from the
   store and records the runtime as its wheels' user again (`env_add`'s fetch).
-- **gc.** It removes, each with its reason: expired runtimes (not `default` or pipeline ones,
-  which are rebuilt), `auto-*` runtimes (made by `auto`) whose last use (else build, else
+- **gc.** It removes, each with its reason: expired runtimes (not `default`, a pipeline's own or
+  one a pipeline's latest document names, which are rebuilt), `auto-*` runtimes (made by `auto`) whose last use (else build, else
   creation) is `keep_unused_days` or more ago, pipeline runtimes whose `made_for`
-  (`pipeline:<name>`) `artifacts.get` no longer finds, runtimes a remove that stopped left
+  (`pipeline:<id>`) `artifacts.get` no longer finds, those of a pipeline that was never saved
+  (`draft:<name>`) as an `auto-*` one, runtimes a remove that stopped left
   marked (`REMOVING`, reason "a remove that did not finish"; ruling, fix round 2: someone
   asked to remove them, so gc finishes the job through the same code, whether their folder
   is in the trash already or not; `default` is never marked, as `remove` refuses it before
@@ -3021,8 +3036,9 @@ Maintenance operations, list size, recent runs, completion.
   --dry-run`, then `gc`, or `reset NAME` to keep it); unused (what `gc` would remove, with its
   reason: `gc`); broken (`reset NAME`); then, for a ready runtime, its `env_status`: stale
   (`reset NAME`; its next use syncs or rebuilds it first anyway, as there is no `runtimes
-  sync`) and unpinned packages. A `building` row is no finding: a change runs, or the next
-  call or change finishes it. gc's rules are one class (`GcRules`) and the stale reasons one
+  sync`) and unpinned packages. A `building` row is no finding while someone holds the runtime's
+  change lock: a change runs. With nobody there its process was killed, and it is a broken one
+  *(ticket 92)*. gc's rules are one class (`GcRules`) and the stale reasons one
   function (`ensure.behind`), so doctor says what gc and a call would do in the same words.
 - **The store's size** is always in the report (`store_bytes`, `store_size`; none before the
   first runtime), and a finding (`STORE_LARGE`) only past 2 GiB, so a healthy store does not
@@ -6763,8 +6779,8 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
 - **A dry run writes nothing by construction:** it is planned without write answers or
   deferred writes.
 - **How a run becomes a job *(call, ticket 103)*.** One operation runs in two places, and the
-  document says where: a step of `source`, `api` or `file` makes the run a job. No param can say it
-  before main has read the document. Compared:
+  document says where: a step of `source`, `api` or `file` makes the run a job, and so does a
+  runtime it names. No param can say it before main has read the document. Compared:
 
   | | A. The plan says it (`planner.as_job()`) | B. `pipeline.run` in main calls a hidden `pipeline.run_job` | C. `pipeline.run` always runs in a runtime |
   |---|---|---|---|
@@ -6790,9 +6806,13 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
     link: `dataset.register(table)` (hidden, for a module) gives it one first. It links what the
     run index keeps of the run's writes, so whoever is told of the end next makes the links that a
     main killed right there did not.
+  - **What it wrote is in run history too, as by a run in main** (an initiative moves by it). A
+    job's calls come back with its result, so a stopped one's never do, and the write that makes a
+    table has no artifact to name yet: for those, `pipeline.record_run` runs `dataset.register`,
+    whose own run names the table *(ticket 92)*.
   - **What is lost:** a worker that is killed between a commit and the next line of its progress.
     The table has the version then, and its history the write's own id; the run index does not.
-  - **Which runtime:** the usual selection, until each pipeline has its own (below; ticket 92).
+  - **Which runtime:** the pipeline's own, or the one its document names (below; ticket 92).
   - **A value given for a run** travels in the ticket, which is never stored, and in the calls the
     job makes, whose binds run history never keeps. A date, a time or a decimal reaches the job as
     what it is. The job's answer has `<redacted>` for it in each text, a dry run's samples too, as
@@ -6876,6 +6896,9 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
 ### Each pipeline's own runtime *(owner)*
 
 Each pipeline that runs as a job has its own runtime, named `pipeline-<name>`.
+- **Main or job, one rule:** a run is a job when a step of it needs a runtime (`file`, `source`,
+  `api`), or when its document names one. `pipeline.show` says it (`runs_in`), and
+  `runtimes.explain` with what the job's runtime lacks. A dry run goes where a run goes.
 - **What it holds:** exactly the features its saved document needs. The planner knows them,
   because the document names every source, profile and step.
 - **Why its own:** a change to `default`, or to another pipeline, never changes what a
@@ -6884,19 +6907,68 @@ Each pipeline that runs as a job has its own runtime, named `pipeline-<name>`.
 - **When it is built:** on the first run, or ahead of time with `toft pipeline prepare NAME`
   *(call)*, so the first run doesn't wait for the install. A dry run uses the same runtime, so
   it tests what the real run will use.
-- **When it changes:** a new revision that needs other features updates it before the next
-  run (`env_add` / `env_remove`), waiting for running calls as any change does. A revision
-  that needs the same features leaves it alone.
+- **`pipeline.prepare(name, rev=None, dry_run=False)`** (S1) gives `runs_in`, `runtime`,
+  `features`, `installed`, `removed`, and with `dry_run` what a run `would` do first. It needs no
+  value of a variable. What a step would be refused for, such as a table that is gone, is a
+  warning, and then nothing is taken away, as what that step needs may be missing. So is why a
+  stored document does not validate any more, as long as each step's call can still be planned; else
+  prepare is refused in the words of its run. A pipeline that runs in main has nothing to build, and
+  prepare says so *(ticket 92)*.
+- **When it changes:** a new revision that needs more features installs them before its first
+  run (`env_add`), waiting for running calls as any change does. A revision that needs the same
+  features leaves it alone.
+- **Taking a feature away waits for nobody and stops no run** *(ticket 92)*. A run that has all it
+  needs goes at once with what is there. What the latest revision no longer needs goes
+  (`env_remove`) at the next real run of it that has the runtime to itself, or at its `prepare`,
+  which may wait for the runs there and is `RUNTIME_BUSY` after `busy_wait_s`.
+  - It comes last. A rebuild, a sync and an install make the runtime whole and may download; taking
+    away downloads nothing. A new version of toft with a new dependency would stop it otherwise.
+  - One that fails is a warning of the run (`FEATURES_NOT_REMOVED`), and the next run tries again. If
+    it left the runtime broken, the runtime is rebuilt at once, and only when that fails too is the
+    run refused.
+  - A dry run and an earlier revision take nothing away: one look at revision 3 must not cost the
+    nightly run a build.
+  - **What a run does not need is never what refuses it.** When the runtime can't be rebuilt or synced
+    with all it holds (a feature's plugin is gone, a clash since an upgrade), or a feature of another
+    revision can't stand beside what the run needs, those features go first, whichever revision
+    runs. That is a change the run needs, so it waits as an install does.
+  - A change that stops half way leaves the runtime `broken`, which the next run rebuilds and
+    `runtimes doctor` names; it is never taken for whole.
+- **Whose it is, its id says** *(ticket 92)*: the runtime is found by `made_for`
+  (`pipeline:<id>`), never by its name.
+  - A pipeline renamed keeps its runtime, which keeps its first name; `runtimes list` shows whose
+    each one is, and which pipeline is archived. Another pipeline that gets the old name has a
+    runtime of its own.
+  - A pipeline has one. The catalog takes no second one with its id, so of two first runs at once,
+    with a rename between them, one makes it and the other runs in that.
+  - The name is taken from the pipeline's as the runtime is made. At 100 characters it is cut
+    (a pipeline's name may have 100 itself, so what it has beyond 91 goes), and a dot at its end
+    goes too: `orders.` has `pipeline-orders`. Where another runtime has the name, one made by
+    hand or another pipeline's, the new one is called `pipeline-orders-2`.
+  - A pipeline that was never saved has no id. A dry run of it makes `pipeline-<name>` for the
+    name (`draft:<name>`, the whole of it), and the pipeline of that name takes that over at its
+    first run once it is saved, whatever the runtime is called. One never saved is cleaned up as
+    an `auto-*` runtime is. One whose remove stopped half way is not taken over.
+  - One deleted and made again under its name is another pipeline: it gets another runtime, and
+    `gc` removes the first. After a restore from a backup the first run builds it again, as any
+    runtime is.
+  - A revision that no longer needs a runtime runs in main, and leaves the runtime for the next
+    that does. `prepare` names it with the command that removes it.
 - **Nothing else uses it.** Selection skips pipeline runtimes, and a pipeline never uses
-  `default`. Two runs of the same pipeline may share it at the same time.
+  `default` unless its document names it. Two runs of the same pipeline may share it at the same
+  time. `runtimes install` and `uninstall` refuse it, as does a pipeline whose document names
+  another's (`RUNTIME_OF_PIPELINE`); only its expiry is the owner's to set *(ticket 92)*.
 - **Its features must install together.** There is no `auto-*` fallback, because one pipeline
   is one ticket in one runtime. With pins from the lock, a clash is known in advance (two
   features declared in `[tool.uv] conflicts`), so `pipeline.save` refuses it with
-  `ENV_CONFLICT`, naming the features, before anything runs.
+  `ENV_CONFLICT`, naming the features, before anything runs. It runs no uv, and it is all that
+  save asks of a run: a pipeline whose table or profile is not there yet can be saved. One that
+  names another runtime is asked too, as that is one runtime like any *(ticket 92)*.
 - **The document may name another runtime instead** (`runtime = "erp-legacy"`, one made by
-  hand), as long as it has every feature the plan needs *(call)*. Until a run uses it, a
-  document that names one is refused as it runs (`RUNTIME_NOT_USED`), never run in main
-  *(ticket 85)*.
+  hand), as long as it has every feature the plan needs *(call)*. A run neither makes it nor
+  fills it: `RUNTIME_NOT_FOUND` and `FEATURE_MISSING` give the command that does. Such a
+  pipeline always runs as a job, also when every step could run in main: who names a runtime
+  wants it used *(ticket 92)*.
 - **Expiry and cleanup.** An expired pipeline runtime is rebuilt before the next run, as
   `default` is, because nothing else may run the pipeline. `runtimes gc` removes the runtime
   of a pipeline that no longer exists (an archived pipeline keeps its runtime).

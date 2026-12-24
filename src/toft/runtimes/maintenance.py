@@ -23,6 +23,7 @@ from typing import Any
 from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.personal import personal_part
 from toft.core.shell import quoted, word
 from toft.core.sizes import human_size
 from toft.dispatch import HandlerContext, Outcome
@@ -34,6 +35,7 @@ from toft.runtimes.common import (
     NameParams,
     aware,
     checkout_processors,
+    is_draft,
     not_being_removed,
     not_found,
     progress,
@@ -190,7 +192,10 @@ class Removing(RuntimeChange):
         else:
             note = "its folder was in the tenant's trash already (a remove that stopped): "
             note += GC_NOTE
-        note += f". To have it again, make it anew: {_again(row, datetime.now(UTC))}"
+        if row.made_by == "pipeline":
+            note += ". The next run of its pipeline that needs one makes it again"
+        else:
+            note += f". To have it again, make it anew: {_again(row, datetime.now(UTC))}"
         if stays is not None:
             note += f". Its lock folder stays ({stays}): the next gc deletes it (toft runtimes gc)"
         report = {
@@ -343,17 +348,20 @@ class GcRules:
     context: HandlerContext
 
     def why(self, row: RuntimeRow, now: datetime) -> str | None:
-        """Why gc removes runtime `row`, or None: it stays. Raises when a pipeline's runtime
-        can't be judged (`orphaned`)."""
+        """Why gc removes runtime `row`, or None: it stays. Raises when that can't be told, as the
+        pipelines can't be read (`orphaned`, `named`)."""
         if row.name == self.config.default:
             return None  # rebuilt when it expires, never removed (nor marked: remove refuses it)
         if row.last_error_code == REMOVING:  # someone asked for it: finished as remove would
             return "a remove that did not finish"
-        if row.made_by == "pipeline":
+        if row.made_by == "pipeline" and not is_draft(row.made_for):
             return self.orphaned(row)  # rebuilt when it expires, as long as its pipeline is
-        if expired(row, now):
+        draft = is_draft(row.made_for)  # one's own as well: nothing says when it is gone
+        if expired(row, now) and not draft:
+            if row.made_by == "manual" and row.name in self.named():
+                return None  # rebuilt when it expires, as long as a pipeline runs in it
             return f"expired ({row.expires_at})" if row.expires_at else "expired"
-        if row.made_by == "auto" and row.name.startswith(AUTO):
+        if draft or (row.made_by == "auto" and row.name.startswith(AUTO)):
             last = row.last_used_at or row.built_at or row.created_at
             days = (now - aware(last)).days
             keep = self.config.keep_unused_days
@@ -361,29 +369,47 @@ class GcRules:
                 return f"unused for {days} days (keep_unused_days {keep})"
         return None
 
+    def named(self) -> frozenset[str]:
+        """The runtimes that this level's pipelines name now, in the documents their runs take:
+        asked each time, as a session keeps its handler, and one may be saved meanwhile. Raises
+        when one can't be read: it may name any."""
+        listed = self.context.dispatch("pipeline.list", check=False)
+        if not listed.ok:
+            if listed.errors[0].code == "UNKNOWN_OPERATION":  # this toft has no pipelines
+                return frozenset()
+            listed.raise_for_error()
+        own = (p["name"] for p in listed.report["pipelines"] if personal_part(p["name"]) is None)
+        named = set()
+        for name in own:
+            loaded = self.context.dispatch("pipeline.load", check=False, name=name)
+            if loaded.ok:
+                named.add(loaded.report["document"].get("runtime"))
+            elif loaded.errors[0].code != "PIPELINE_NOT_FOUND":  # removed since it was listed
+                loaded.raise_for_error()
+        return frozenset(named - {None})
+
     def orphaned(self, row: RuntimeRow) -> str | None:
-        """Why a pipeline's runtime goes: its pipeline (`made_for`, `pipeline:<name>`) is no
-        artifact any more. One whose pipeline can't be named stays, and so does one whose
-        pipeline is archived (it can be restored). A lookup that fails otherwise raises: gc
-        can't tell, so the caller keeps it with a warning."""
-        kind, sep, name = (row.made_for or "").partition(":")
-        if not sep or not kind or not name:
-            return None
-        got = self.context.dispatch("artifacts.get", check=False, type=kind, name=name)
+        """Why a pipeline's runtime goes: its pipeline (`made_for`, `pipeline:ID`) is no
+        artifact any more. It stays while the pipeline is archived (it can be restored), and when
+        it was renamed. A lookup that fails otherwise raises: gc can't tell, so the caller keeps
+        it with a warning."""
+        pipeline = (row.made_for or "").partition(":")[2]
+        got = self.context.dispatch("artifacts.get", check=False, id=pipeline)
         if got.ok:
             return None
         if got.errors[0].code != "ARTIFACT_NOT_FOUND":
             got.raise_for_error()
-        return f"its {kind} {name} is gone"
+        return "its pipeline is gone"
 
 
 class Gc(GcRules, Removing):
     """Remove expired, unused and orphaned runtimes, and the wheels no runtime uses.
 
-    Expired: not default or pipeline runtimes, which are rebuilt. Unused: auto-* runtimes
-    unused for keep_unused_days. Orphaned: the runtimes of pipelines that are gone. It also
-    finishes a remove that stopped part-way. Wheels: once their last fetch is
-    keep_unused_days old. A busy runtime is skipped, with a warning."""
+    Expired: not default, a pipeline's own or one a pipeline names, which are rebuilt. Unused:
+    auto-* runtimes, and those of pipelines that were never saved, unused for keep_unused_days.
+    Orphaned: the runtimes of pipelines that are gone. It also finishes a remove that stopped.
+    Wheels: once their last fetch is keep_unused_days old. A busy runtime is skipped, with a
+    warning."""
 
     name = "runtimes.gc"
     asks_first = (
@@ -450,8 +476,9 @@ class Gc(GcRules, Removing):
             try:
                 why = self.why(r, now)
             except HandlerError as exc:
-                message = f"runtime {r.name} is kept: whether its {_made_for(r)} is gone is "
-                unknown.append(Issue(exc.code, message + f"unknown ({exc.message})", exc.hint))
+                what = "its pipeline is gone" if r.made_by == "pipeline" else "a pipeline names it"
+                message = f"runtime {r.name} is kept: whether {what} is unknown ({exc.message})"
+                unknown.append(Issue(exc.code, message, exc.hint))
                 continue
             if why is not None:
                 found.append((r, why))
@@ -489,11 +516,6 @@ class Gc(GcRules, Removing):
             if cat.get(where.name) is None and (why := locks.remove(where)) is not None:
                 kept.append({"name": where.name, "reason": why})
         return kept
-
-
-def _made_for(row: RuntimeRow) -> str:
-    """`pipeline:sales` as people say it: pipeline sales."""
-    return (row.made_for or "").replace(":", " ", 1)
 
 
 def _item(kind: str, name: str, reason: str, size: int) -> dict[str, Any]:

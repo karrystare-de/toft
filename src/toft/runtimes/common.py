@@ -82,6 +82,24 @@ def not_being_removed(row: RuntimeRow) -> RuntimeRow:
     )
 
 
+def of_pipeline(row: RuntimeRow, what: str) -> HandlerError:
+    """RUNTIME_OF_PIPELINE: runtime `row` is a pipeline's own, so `what`."""
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "RUNTIME_OF_PIPELINE",
+        f"runtime {row.name} is a pipeline's own: its runs set what it holds, so {what}",
+        "Make one by hand: toft runtimes create NAME --features FEATURE. A pipeline runs in it "
+        "when its document says so: p.runtime = 'NAME', then p.save(). To have this one made "
+        f"anew by its next run: toft runtimes remove {row.name}.",
+    )
+
+
+def is_draft(made_for: str | None) -> bool:
+    """Whether a runtime was made for a pipeline that was never saved, only dry run: `made_for` is
+    `draft:NAME` then, and `pipeline:ID` for a saved one."""
+    return made_for is not None and made_for.startswith("draft:")
+
+
 def aware(stamp: str) -> datetime:
     """The catalog's time `stamp`, as a time in UTC when it names no zone."""
     at = datetime.fromisoformat(stamp)

@@ -11,7 +11,6 @@ import hashlib
 import shlex
 import threading
 import time
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
@@ -20,7 +19,6 @@ import pytest
 from toft.cli.main import PREFIX, _parse, build_parser
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import fetch_hint, toft_version
-from toft.runtimes import handlers as runtimes_handlers
 from toft.runtimes import locks
 from toft.runtimes.catalog import RuntimeCatalog, RuntimeRow
 from toft.runtimes.configs import RuntimesConfig
@@ -82,24 +80,6 @@ def command(hint: str, before: str) -> tuple[str, dict]:
     assert extra == []
     params = {k[len(PREFIX) :]: v for k, v in vars(args).items() if k.startswith(PREFIX)}
     return args.info.name, {k: tuple(v) if isinstance(v, list) else v for k, v in params.items()}
-
-
-@pytest.fixture
-def on_wait(monkeypatch) -> Callable[[Callable[[str], None]], None]:
-    """`on_wait(then)`: `then(line)` runs each time a runtime lock's wait starts, after its
-    line is said on stderr (`runtime NAME: waiting for ...`): the signal a test waits on."""
-
-    def install(then: Callable[[str], None]) -> None:
-        real = runtimes_handlers.progress
-
-        def said(name: str, what: str) -> None:
-            real(name, what)
-            if what.startswith("waiting for "):
-                then(what)
-
-        monkeypatch.setattr(runtimes_handlers, "progress", said)
-
-    return install
 
 
 # -- select -------------------------------------------------------------------------------------
@@ -501,7 +481,7 @@ def test_dedicated_runtime_created_with_plan_features_only(d, storage, capsys):
     )
     assert r.features == ("dataset", "db") and row("default").features == ("db",)
     assert ready.installed == ("dataset", "db")
-    assert progress(capsys) == ["runtime pipeline-sales: creating it for pipeline:sales"]
+    assert progress(capsys) == ["runtime pipeline-sales: creating it for its pipeline alone"]
     made = [a for a in adds(storage) if a[0] == "runtimes/pipeline-sales"]
     assert made == [("runtimes/pipeline-sales", ["dataset", "db"])]  # one build, its features
     # selection never uses it: a call that needs dataset gets it in default
