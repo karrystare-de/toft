@@ -17,11 +17,10 @@ from collections.abc import Callable, Mapping
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from toft.core.dsl import parse
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import describe
 from toft.core.rules import VERDICT_COLUMNS
-from toft_pipeline._common import NOT_UNICODE, WRITE_AGAIN, all_unicode, bad_args, expression_at
+from toft_pipeline._common import NOT_UNICODE, WRITE_AGAIN, all_unicode, bad_args
 from toft_pipeline.builder import Handle, Operations, Pipeline, is_input
 from toft_pipeline.calls import (
     Holds,
@@ -38,7 +37,7 @@ from toft_pipeline.calls import (
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import Step
 from toft_pipeline.ops import Op, OpKind
-from toft_pipeline.validation import expressions, read_args
+from toft_pipeline.validation import read_args, variables_named
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -160,11 +159,8 @@ def _way_to_a_table(op: Op, given: Any) -> str:
 
 
 def _refuse_variables(op: Op, args: Mapping[str, Any]) -> None:
-    for place, text in expressions(op, args):
-        with expression_at(place):
-            variables = parse(text).variables
-        for name in variables:
-            raise bad_args(
-                f"{place} names the variable `{name}`, and only a pipeline has variables",
-                f"Write the value itself, or build a Pipeline with vars={{'{name}': ...}}.",
-            )
+    for place, name in variables_named(op, args, lookups=False):
+        raise bad_args(
+            f"{place} names the variable `{name}`, and only a pipeline has variables",
+            f"Write the value itself, or build a Pipeline with vars={{'{name}': ...}}.",
+        )

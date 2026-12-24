@@ -33,6 +33,7 @@ from toft.core.sql_text import bind_label
 from toft_pipeline._common import (
     MAX_DOCUMENT_BYTES,
     entries,
+    expression_at,
     inside,
     is_name,
     place_of,
@@ -41,6 +42,7 @@ from toft_pipeline._common import (
     views,
 )
 from toft_pipeline.ops import BANNED_ARGS, OPS, OVERRIDES, Columns, Op, OpKind, names_given
+from toft_pipeline.sql_names import variables
 from toft_pipeline.values import OF_ONE_TYPE, list_column
 
 if TYPE_CHECKING:
@@ -95,6 +97,27 @@ def expressions(op: Op, args: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
         elif value is not None:
             for n, (key, text) in enumerate(entries(value), 1):
                 yield place_of(name, n, key), text
+
+
+def own_sql(op: Op, args: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
+    """The SQL a person wrote for a step to run in DuckDB, after where it is. A source's is
+    another system's, and names nothing of the pipeline."""
+    if op.kind is OpKind.SQL and op.sql is not None and isinstance(args.get(op.sql), str):
+        yield f"`{op.sql}`", args[op.sql]
+
+
+def variables_named(
+    op: Op, args: Mapping[str, Any], *, lookups: bool = True
+) -> Iterator[tuple[str, str]]:
+    """Each variable that an op's `args` name (`:since`), in an expression or in SQL of a person's
+    own, after where it is. An expression that can't be read is refused, and without `lookups` so
+    is one that names a lookup."""
+    for place, text in expressions(op, args):
+        with expression_at(place):
+            named = parse(text, lookups=lookups).variables
+        yield from ((place, name) for name in named)
+    for place, text in own_sql(op, args):
+        yield from ((place, name) for name in variables(text))
 
 
 def source_binds(steps: Iterable[Step]) -> dict[str, list[Any]]:
@@ -312,17 +335,25 @@ class _StepValidator:
                 self._refuse_expression(text, columns)
             except HandlerError as exc:
                 raise self._refused(f"{place}: {exc.message}", exc.hint) from None
+        for place, text in own_sql(self.op, self.step.args):
+            try:
+                self._refuse_unknown(variables(text))
+            except HandlerError as exc:
+                raise self._refused(f"{place}: {exc.message}", exc.hint) from None
+
+    def _refuse_unknown(self, names: Iterable[str]) -> None:
+        for name in names:
+            if name not in self.kinds:
+                near = did_you_mean(name, self.kinds)
+                add = f"Add `{name}` to `vars`: null when it is given as the pipeline runs."
+                raise refused(f"`{name}` is no variable here", f"{near} {add}".lstrip())
 
     def _refuse_expression(self, text: str, columns: Columns) -> None:
         """Refuse `text` unless DuckDB SQL can be made from it. With `columns` not known yet,
         any name is taken for a column, and the rest is read all the same. A lookup it names
         need not be there yet: each run reads it."""
         expression = parse(text, lookups=True)
-        for name in expression.variables:
-            if name not in self.kinds:
-                near = did_you_mean(name, self.kinds)
-                add = f"Add `{name}` to `vars`: null when it is given as the pipeline runs."
-                raise refused(f"`{name}` is no variable here", f"{near} {add}".lstrip())
+        self._refuse_unknown(expression.variables)
         if columns is None:
             names = (n.id for n in ast.walk(expression.tree) if isinstance(n, ast.Name))
             columns = frozenset(names)

@@ -275,15 +275,97 @@ def test_a_field_of_a_struct_in_the_input_is_a_name(lakes):
         assert same(lakes, table, "sql", query=query).column_names[0] == "f"
 
 
-def test_a_variable_in_a_query_is_refused_for_now(lakes):
-    """Ticket 89 lets a query read one; until then it is said, and the name is not."""
-    for query in (
-        "select $region as r",
-        "select ? as r",
-        "select getvariable('v') as r from input where id = $id",
-    ):
-        for error in both_refuse(lakes, ORDERS, "sql", query=query):
-            assert error.code == "SQL_ERROR"
+# -- its variables -----------------------------------------------------------------------------
+
+
+def asked(s: Any, query: str, table: pa.Table = ORDERS, **vars: Any) -> dict[str, list[Any]]:
+    """What a `sql` step gives over `table` in a run that is given `vars`."""
+    Numbers.held = (table,)
+    steps = (("numbers", {"n": 1}), ("sql", {"query": query}), ("look", {}))
+    try:
+        run(s, *steps, vars=vars).raise_for_error()
+    finally:
+        Numbers.held = ()
+    return Look.seen[-1].table.to_pydict()
+
+
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [
+        ("select id from input where amount >= :least", [2, 3]),
+        ("select id from input where amount>=:least and region=:r", [3]),
+        ("select id from input where region in :rs", [1, 2, 3]),
+        ("select id from input where region not in(:rs)", []),
+        ("select id from input limit :one", [1]),
+        ("select unnest([:one, 5]) as id", [1, 5]),
+        ("select id from input where (:one = id or :one+1 = id) -- :nope", [1, 2]),
+        ("select id from input where region = ':r' or id in (select v from (select 9 as v))", []),
+        ("select /* :nope 'x */ id from input where 'it''s :r' <> E'\\':r'", [1, 2, 3]),
+        ("select id from input where $$:nope$$ <> $a$ :nope $a$ and id = :one", [1]),
+        ("select {'k':id}.k as id from input where id = :one::BIGINT", [1]),
+        ("select id: id + :one from input", [2, 3, 4]),
+        ("select ([10, 20, 30])[1:id] as id from input where id = :one", [[10]]),
+        ("select id from input where '10:30'::time > time '09:30' and id=:one", [1]),
+    ],
+)
+def test_a_query_reads_a_variable_outside_its_texts_and_comments(lakes, query, found):
+    vars = {"least": 2, "r": "n", "rs": ["n", "s"], "one": 1}
+    assert asked(lakes, query, **vars) == {"id": found}
+
+
+def test_a_value_given_to_a_query_is_never_sql(lakes):
+    odd = ["n' or 'a'='a", "$rs", ":r", "') or true --"]
+    table = pa.table({"id": [1, 2, 3, 4], "region": odd, "r": odd})
+    query = "select id from input where region = :r or r in :rs"
+    assert asked(lakes, query, table, r=odd[0], rs=odd[2:]) == {"id": [1, 3, 4]}
+
+
+def test_a_list_where_one_value_goes_is_one_value_or_an_error(lakes):
+    query = "select id from input where id = :few"
+    assert asked(lakes, query, few=[2]) == {"id": [2]}
+    steps = (("numbers", {"n": 3}), ("sql", {"query": query}))
+    refused(run(lakes, *steps, vars={"few": [1, 2]}), "SQL_ERROR")
+
+
+@pytest.mark.parametrize(
+    ("query", "said"),
+    [
+        ("select * from input where id > :leest", "`leest` is no variable here"),
+        ("select * from input where id > :Least", "`Least` is no variable here"),
+        ("select * from input where id > :least + :x", "`x` is no variable here"),
+    ],
+)
+def test_a_query_that_names_no_variable_is_not_saved(query, said):
+    steps = (("lake", {"table": "sales.orders"}), ("sql", {"query": query}))
+    document = PipelineDocument.from_dict(chain(*steps, vars={"least": 1}))
+    error = refusal(document.validate)
+    assert error.code == "INVALID_PIPELINE" and error.message.endswith(f"`query`: {said}")
+    assert "Did you mean `least`?" in error.hint or ":x" in query
+
+
+def test_a_parameter_of_duckdb_s_own_is_refused(lakes):
+    for query in ("select $region as r", "select $ least as r", "select ? as r", "select $1 as r"):
+        said = all_refuse(lakes, ORDERS, "sql", query=query)
+        assert said == "`query` has a parameter of DuckDB's own, and nothing gives it a value"
+    query = "select '$a ?' as r, $$b$$ as s, a$b from (select 1 as a$b)"
+    assert same(lakes, ORDERS, "sql", query=query).num_rows == 1
+
+
+def test_only_a_pipeline_has_variables(lakes):
+    error = refusal(lambda: lakes.pipeline.sql(ORDERS, "select * from input where id = :one"))
+    assert error.code == "INVALID_PARAMS"
+    assert "`query` names the variable `one`, and only a pipeline has variables" in error.message
+    same(lakes, ORDERS, "sql", query="select ':one' as a, {'k':id} as b, id::text as c from input")
+
+
+def test_a_list_reaches_the_query_that_names_it_and_no_other(lakes):
+    """The sandbox opens a list's file for the steps that read the list."""
+    folder = r"regexp_extract(current_setting('temp_directory'), '^.*scopes[\\/][^\\/]+')"
+    peeks = f"select * from read_parquet({folder} || '/_few.parquet')"
+    steps = (("numbers", {"n": 3}), ("sql", {"query": peeks}))
+    refused(run(lakes, *steps, vars={"few": [1, 2]}), "SQL_SANDBOX_REFUSED")
+    reads = f"{peeks} where v in :few"
+    assert asked(lakes, reads, few=[1, 2]) == {"v": [1, 2]}
 
 
 # -- its level ---------------------------------------------------------------------------------
