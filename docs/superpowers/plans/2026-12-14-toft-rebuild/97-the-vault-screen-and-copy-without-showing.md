@@ -9,7 +9,7 @@ from the CLI too.
 **Blocked by:** 19 The vault, 46 The console, with Runs and jobs, 93 Mockups: vault, promote,
 tenants and settings, global
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Copy without showing", "Security", "Vault and connectors (module `vault`,
 main)", "Settled when it was built (Task 17b)", "Screens", "Console QoL"
