@@ -21,7 +21,7 @@ from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.core.personal import personal_read_only
+from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.processes import Liveness, end, liveness, own_start
 from toft.core.tenant import TenantContext
 from toft.dispatch import (
@@ -147,8 +147,8 @@ class JobStarted(_JobStep):
             operation=p.operation,
             session=self.context.dispatcher.session_id,
             started_by=self.context.dispatcher.session_id,
-            tenant=self.home.name,  # whose session finishes it, a read of personal's too
-            environment=self.home.environment,
+            tenant=self.context.tenant.name,
+            environment=self.context.tenant.environment,
             runtime=p.runtime,
             installed=p.installed,
             temp_scope=p.temp_scope,
@@ -241,8 +241,9 @@ class JobEffectApplied(_JobStep):
 
 class JobsToCollect(_JobStep):
     """The jobs whose worker and main are both gone and whose end is still to be told, of this
-    tenant and environment: a session of both finishes them (reads their result once, and applies
-    it, under the call's own tenant and environment). One whose worker or main can't be told is
+    session's tenant, a read of personal's from it included, and environment: a session of both
+    finishes them (reads their result once, and applies it, under the call's own tenant and
+    environment). One whose worker or main can't be told is
     listed under `unknown`, never collected. Storage asks too: only their temp scopes may be taken
     over from the session that made them."""
 
@@ -253,12 +254,12 @@ class JobsToCollect(_JobStep):
         catalog = self.existing(request)
         if catalog is None:
             return Outcome(report={"jobs": [], "unknown": []})
-        home = self.home
+        home, levels = self.home, (self.home.name, PERSONAL)
         with catalog:
             jobs = [
                 j
                 for j in catalog.untold_jobs()
-                if (j.tenant, j.environment) == (home.name, home.environment)
+                if j.tenant in levels and j.environment == home.environment
             ]
         ended = [j for j in jobs if j.ended]
         # a worker or main whose start can't be told may still run: never collected

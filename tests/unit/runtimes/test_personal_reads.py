@@ -194,7 +194,8 @@ def test_a_kernel_killed_as_its_job_starts_leaves_nothing(personal, step, proces
 def test_a_kernel_killed_as_its_job_runs_leaves_it_to_the_tenant_s_next_session(
     personal, process_watch
 ):
-    kernel = Kernel(process_watch, "echo.say", reads_personal=True, worker=HELD_WORKER, text="hi")
+    call = {"operation": "echo.nested", "text": "hi"}
+    kernel = Kernel(process_watch, reads_personal=True, worker=HELD_WORKER, **call)
 
     def running() -> list[JobRecord]:
         assert kernel.said is None, kernel.said
@@ -209,6 +210,8 @@ def test_a_kernel_killed_as_its_job_runs_leaves_it_to_the_tenant_s_next_session(
         run = run_of(s, job)
         assert (run["status"], run["level"]) == ("success", "personal")
         assert run["result"]["report"]["runtime"] == "default"
+        (said,) = [c for c in run["children"] if c["operation"] == "echo.say"]
+        assert said["level"] == "personal"  # what ran in the worker, as while its kernel lives
         assert left_in_temp() == NOTHING and jobs() == []
 
 
