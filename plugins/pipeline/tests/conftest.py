@@ -3,8 +3,9 @@ pipeline's own steps open one, and OPS put back after every test, so an op a tes
 never there for the next. For saved pipelines, a session in tenant t (`s`) and one in personal
 beside it (`personal`), both with the ops of `fakes.py`. For the runner, `lakes`, a
 real session that can start no runtime, and `jobs`, the same lakes in one whose runtime calls run
-here, through the whole ticket path, with what its sources read: `local`, `api` and `raw`. And what
-the tests share to check a result."""
+here, through the whole ticket path, with what its sources read: `local`, `api` and `raw`. Both
+open a copy of one home made once for the worker (`lakes_home`). And what the tests share to check
+a result."""
 
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ from toft.dispatch._inline import InlineExecutor
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
 from toft.tenants import MODULE as TENANTS
-from toft.testing import FakeServer, MemorySecrets, add_profile, inline_session
+from toft.testing import FakeServer, Made, MemorySecrets, add_profile, inline_session
 from toft.vault.configs import VaultConfig
 from toft_pipeline.ops import register
 
@@ -82,32 +83,51 @@ def personal(s: Session) -> Iterator[Session]:
         yield session
 
 
+@pytest.fixture(scope="session")
+def made(tmp_path_factory: pytest.TempPathFactory) -> Made:
+    return Made(tmp_path_factory.mktemp("made"))
+
+
 @pytest.fixture
-def lakes(monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
+def lakes_home(made: Made) -> Path:
+    """TOFT_HOME with tenant t (and personal), the lakes `sales` and `hr` (confidential), and
+    `sales.orders` with ids 0 to 5: a copy, which no session has open."""
+
+    def make() -> None:
+        with Dispatcher(None, {}, NullRunStore()) as tenants:
+            tenants.register(TENANTS)
+            ok(tenants.dispatch("tenant.create", name="t"))
+        with real_session() as session:
+            for scope, level in (("work/sales", "internal"), ("work/hr", "confidential")):
+                new = {"scope": scope, "kind": "lake", "classification": level}
+                ok(session.dispatch("storage.create", **new))
+            ok(session.dispatch("dataset.write", orders(6), table="sales.orders"))
+
+    return made.copy("lakes", make)
+
+
+@pytest.fixture
+def lakes(lakes_home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
     """A real session, as a notebook opens one, whose runtimes make and install nothing: a call
-    that needs a runtime fails, so what passes ran in main (ADR 0004). It has the lakes `sales`
-    and `hr` (confidential), `sales.orders` with ids 0 to 5, the ops of `running.py` and its
-    module `probe`."""
+    that needs a runtime fails, so what passes ran in main (ADR 0004). It has the lakes of
+    `lakes_home`, the ops of `running.py` and its module `probe`."""
     monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, PROBE))
     for op in RUNNABLE:
         register(op)
     forget_probes()
-    with Dispatcher(None, {}, NullRunStore()) as tenants:
-        tenants.register(TENANTS)
-        ok(tenants.dispatch("tenant.create", name="t"))
     with real_session() as session:
-        yield _with_lakes(session)
+        yield session
 
 
 @pytest.fixture
-def jobs(monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
+def jobs(lakes_home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
     """`lakes`, with the module `distant` too, in a session that runs a runtime's calls inline."""
     monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, PROBE, DISTANT))
     for op in RUNNABLE:
         register(op)
     forget_probes()
     with inline_session() as session:
-        yield _with_lakes(session)
+        yield session
 
 
 @pytest.fixture
@@ -169,13 +189,6 @@ def tickets(monkeypatch: pytest.MonkeyPatch) -> list[Ticket]:
 
     monkeypatch.setattr(InlineExecutor, "ticket_run", ticket_run)
     return seen
-
-
-def _with_lakes(session: Session) -> Session:
-    for scope, level in (("work/sales", "internal"), ("work/hr", "confidential")):
-        ok(session.dispatch("storage.create", scope=scope, kind="lake", classification=level))
-    ok(session.dispatch("dataset.write", orders(6), table="sales.orders"))
-    return session
 
 
 def real_session(**more: ModuleConfig) -> Session:
