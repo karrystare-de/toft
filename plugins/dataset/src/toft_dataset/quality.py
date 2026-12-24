@@ -30,11 +30,13 @@ from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import Outcome, Request
 from toft.dispatch.values import temp_scope
 from toft_dataset import refs
+from toft_dataset.catalog import checked_as
 from toft_dataset.handlers import DatasetHandler, Locating, Planning
 from toft_dataset.params import CheckParams, ReadRulesParams, ReconcileParams, StatsParams
 from toft_dataset.rulesets import (
     UNABLE,
     Tested,
+    broken,
     contract_of,
     given_rules,
     relationship_targets,
@@ -80,7 +82,12 @@ class Stats(DatasetHandler):
         version, columns = duckdb_engine().stats(found, spill=_spill(request))
         rows = columns[0]["count"] if columns else 0
         return Outcome(
-            report={"table": found.ref.name, "version": version, "columns": columns},
+            report={
+                "table": found.ref.name,
+                "version": version.number,
+                "version_id": version.id,
+                "columns": columns,
+            },
             metrics={"columns": len(columns), "rows": rows},
             classification=found.level,
         )
@@ -109,7 +116,9 @@ class Check(DatasetHandler):
     name = "dataset.check"
     params_cls = CheckParams
     runs_in = "runtime"  # a whole table read for its own sake: never in main (ADR 0004)
-    history_keys = ("table", "version")
+    # checked_as: which contract it checked, at which version; none for rules that were given.
+    # broken: how each rule went, by place and count alone
+    history_keys = ("table", "version", "checked_as", "broken")
     tables = {"verdicts": core_rules.VERDICT_COLUMNS}
 
     @classmethod
@@ -128,7 +137,9 @@ class Check(DatasetHandler):
             kept=kept,
         )
         level = strictest(found.level, *tested.levels)
-        return _outcome(found.ref.name, version, verdicts, level)
+        told = {"table": found.ref.name, "version": version.number}
+        told["checked_as"] = checked_as(tested.contract_id, *version)
+        return _outcome(told, verdicts, level)
 
 
 class Reconcile(DatasetHandler):
@@ -269,22 +280,19 @@ def _read_rules(ask: refs.Locator, scope: str, path: str) -> list[dict[str, Any]
 
 
 def _outcome(
-    table: str,
-    version: int,
-    verdicts: Sequence[core_rules.Verdict],
-    level: Classification,
+    told: dict[str, Any], verdicts: Sequence[core_rules.Verdict], level: Classification
 ) -> Outcome:
-    """The verdicts as an outcome: FAILED (returned, so the report stays) when an error-level
-    rule failed, a warning for each failed warn-level rule. A message names a rule by its
-    place and kind (`rule_places`)."""
+    """The verdicts as an outcome, with what else is `told` of the check: FAILED (returned, so
+    the report stays) when an error-level rule failed, a warning for each failed warn-level
+    rule. A message names a rule by its place and kind (`rule_places`)."""
     errors, warned = core_rules.failed_rules(verdicts), core_rules.warned_rules(verdicts)
     return Outcome(
         status=Status.FAILED if errors else Status.SUCCESS,
-        report={"table": table, "version": version, "verdicts": [v.to_dict() for v in verdicts]},
+        report={**told, "broken": broken(verdicts), "verdicts": [v.to_dict() for v in verdicts]},
         warnings=tuple(
             _warning(
                 core_rules.rule_places(verdicts, [v]),
-                try_rules(table) if v.detail == UNABLE else _SAMPLES,
+                try_rules(told["table"]) if v.detail == UNABLE else _SAMPLES,
             )
             for v in warned
         ),

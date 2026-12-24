@@ -22,7 +22,7 @@ import {
   nothing, postForm, type Problem, shownOf, type Started, type Values,
 } from './form'
 import FormField from './FormField.vue'
-import { useLeft } from './left'
+import { type Left, useLeft } from './left'
 import { awaited } from './started'
 
 const props = defineProps<{
@@ -31,10 +31,18 @@ const props = defineProps<{
   /** What starts it, by its address in the level: `['commands', 'storage.list', 'start']`. */
   at: string[]
   inBox?: boolean
+  /** In a dialog that stays: the call it started has not ended. */
+  waits?: boolean
   /** What a first try to start it said. */
   found?: Problem[]
+  /** Where a dialog keeps what is typed in it, for who opens it again; without it, nowhere. */
+  keeps?: Left
   /** What is filled in when it opens; `fixed`: it stays so, and does not show. */
   filled?: Values
+  /** What goes with the call as it is: the form has no field for it. */
+  sent?: Record<string, string>
+  /** What it loses is brought back by the page's own Undo: it is not asked about first. */
+  undone?: boolean
   /** The optional params that show at once; the others wait under Options. */
   shown?: string[]
   fixed?: boolean
@@ -54,7 +62,7 @@ const droppedOf = (field: Field) => dropped.value.find((one) => one.field === fi
 
 // a button makes a dry run, but of one that was kept the form says so, and can say no
 const wasDry = computed(() => isDry(props.form))
-const fields = computed(() => props.form.fields.filter((field) => field.name !== DRY_RUN || wasDry.value))
+const fields = computed(() => props.form.fields.filter(({ name }) => (name !== DRY_RUN || wasDry.value) && !(name in (props.sent ?? {}))))
 const shows = (field: Field) => field.asked || !!props.shown?.includes(field.name) || !!droppedOf(field) || field.name in (made.value?.values ?? {})
 const changeable = computed(() => fields.value.filter(({ name }) => !(props.fixed && props.filled?.[name])))
 const first = computed(() => changeable.value.filter(shows))
@@ -62,7 +70,7 @@ const others = computed(() => changeable.value.filter((field) => !shows(field)))
 
 // what is typed; what is typed hidden, or not kept by run history, is not kept for a reader who comes back
 const before = () => ({ ...emptyValues(props.form.fields), ...props.filled, ...made.value?.values })
-const left = props.inBox ? null : useLeft(props.level, props.at, made.value?.saved_at)
+const left = props.keeps ?? (props.inBox ? null : useLeft(props.level, props.at, made.value?.saved_at))
 const kept = shallowRef<Values>(left?.now() ?? {})
 if (!props.inBox) useKept(`form ${made.value?.saved_at ?? ''}`, kept) // this visit's own: a form may be open twice
 const values = ref<Values>({ ...before(), ...kept.value })
@@ -70,7 +78,8 @@ const asIs = () => JSON.stringify(keepable(fields.value, before(), dropped.value
 const asLeft = ref(Object.keys(kept.value).length > 0 && JSON.stringify(kept.value) !== asIs())
 watch(values, (now) => {
   kept.value = keepable(fields.value, now, dropped.value)
-  left?.keep(kept.value)
+  if (JSON.stringify(kept.value) === asIs()) left?.drop()
+  else left?.keep(kept.value)
 }, { deep: true })
 function startOver(): void {
   values.value = before()
@@ -81,7 +90,7 @@ function startOver(): void {
   box.value?.querySelector<HTMLElement>('input, select, textarea')?.focus() // its button is gone
 }
 const again = ref<Record<string, string>>({})
-const params = () => (made.value ? changes(made.value, values.value) : given(fields.value, values.value))
+const params = () => ({ ...(made.value ? changes(made.value, values.value) : given(fields.value, values.value)), ...props.sent })
 /** What the names of a field may depend on: they are asked for by an address, so nothing that is
  * hidden or not kept. */
 const open = () => given(fields.value.filter((field) => !field.secret && !droppedOf(field)), values.value)
@@ -165,10 +174,11 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
   if (of !== asking.of) asking = { of, once: crypto.randomUUID() }
   try {
     const begun = await postForm<Begun>(operation.value, inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed, saved_at: made.value?.saved_at ?? undefined })
+    if (begun.asks.length && props.undone && !confirmed) return await begin(what, begun.asks)
     await show(begun.problems)
     const still = JSON.stringify({ ...params(), ...(what[DRY_RUN] ? { [DRY_RUN]: true } : {}) }) === of // it may have been changed meanwhile
     if (begun.asks.length && still) {
-      asks.value = { sentences: begun.asks, params: what, about: about(fields.value, given(fields.value, values.value)), more: !!confirmed }
+      asks.value = { sentences: begun.asks, params: what, about: about(props.form.fields, { ...given(fields.value, values.value), ...props.sent }), more: !!confirmed }
     }
     if (begun.started) {
       asking = { of: '', once: '' }
@@ -199,6 +209,7 @@ function forgetSecrets(): void {
 }
 const busy = computed(() => {
   if (starting.value) return 'It is being started'
+  if (props.waits) return 'It is on its way'
   if (asks.value) return 'Say first whether to run it'
   if (running.value) return lost.value ? 'Its last call may still run: asking for it again' : `${operation.value} is running`
   return resting.value ? 'It was just started' : null
@@ -234,7 +245,7 @@ const { failure: lost } = usePoll<Started | null>({
       <h2 v-if="!inBox">Params</h2>
       <p v-if="asLeft" class="small">
         Filled in as you left it{{ fields.some((field) => field.secret) ? ', but for what is typed hidden' : '' }}.
-        <KeyButton keys="Alt+E" small @press="startOver">{{ made ? 'As it was saved' : 'Empty the form' }}</KeyButton>
+        <KeyButton keys="Alt+E" small @press="startOver">{{ made ? 'As it was saved' : Object.keys(filled ?? {}).length ? 'Start over' : 'Empty the form' }}</KeyButton>
       </p>
       <p v-if="made?.added.length" class="muted small">
         New since then, with its default unless you give another: <code>{{ visible(made.added.join(', ')) }}</code>.

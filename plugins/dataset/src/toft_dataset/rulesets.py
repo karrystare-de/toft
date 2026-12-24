@@ -14,6 +14,7 @@ from toft.core import rules as core_rules
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.scoped_paths import ScopedPath
+from toft.dispatch import HISTORY_TEXT_MAX
 from toft_dataset import refs
 from toft_dataset.params import CheckParams, ContractParams
 
@@ -142,10 +143,12 @@ def given_rules(
 class Tested:
     """The rules a write or a check tests a table by (a contract's: none when the table has no
     contract), and where each relationship rule's other table is, by the rule's `to` (None: a
-    warn-level rule's that is not there, so the rule cannot run)."""
+    warn-level rule's that is not there, so the rule cannot run). `contract_id`: the
+    contract's, when they are one."""
 
     rules: list[dict[str, Any]]
     targets: Mapping[str, refs.Located | None]
+    contract_id: str | None = None
 
     @property
     def levels(self) -> list[Classification]:
@@ -162,7 +165,8 @@ def contract_of(
     CONTRACT_UNREADABLE when what is stored is damaged, so no write goes on unchecked."""
     asked = ask("dataset.contract_rules", table=ref.name, lake_id=lake_id, stamp=stamp)
     rules = list(asked["rules"])
-    return Tested(rules, contract_targets(ask, ref, lake_id, rules, asked["lakes"]))
+    targets = contract_targets(ask, ref, lake_id, rules, asked["lakes"])
+    return Tested(rules, targets, asked["id"])
 
 
 def relationship_targets(
@@ -301,6 +305,22 @@ def _set_contract(table: str) -> str:
         f"Then set the contract again: toft dataset contract {table} --rules-scope SCOPE "
         "--rules-file FILE (or --rules '[...]')"
     )
+
+
+def broken(verdicts: Sequence[core_rules.Verdict]) -> str | None:
+    """The rules that did not hold, as run history and a version's commit keep them: each one's
+    place and how many rows broke it, or `-` when it could not run (`4:- 2:6`); None when each
+    held. It ends in `+` when there are more than history keeps of a text; those that could not
+    run come first, as they say most. A rule's name and bounds may hold a value, so they are left
+    out."""
+    said = ""
+    went = [(v.detail != UNABLE, place, v) for place, v in enumerate(verdicts, 1) if not v.passed]
+    for ran, place, verdict in sorted(went, key=lambda one: one[:2]):
+        one = f"{place}:{verdict.violations if ran else '-'}"
+        if len(said) + len(one) + 3 > HISTORY_TEXT_MAX:
+            return f"{said} +"
+        said = f"{said} {one}".lstrip()
+    return said or None
 
 
 def verdict_counts(verdicts: Sequence[core_rules.Verdict]) -> dict[str, int]:

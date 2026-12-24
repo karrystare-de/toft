@@ -31,6 +31,7 @@ from .conftest import (
     as_json,
     error,
     lake_folder,
+    lake_id,
     lake_table_artifacts,
     ok,
     orders,
@@ -66,6 +67,7 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
         "dataset.contract_rules",
         "dataset.doctor",
         "dataset.inspect_tables",
+        "dataset.facts",
     }
     # main reads and writes lake tables, a cursor included, and keeps their contracts
     assert {n for n, o in ops.items() if o.runs_in == "runtime"} == {
@@ -169,6 +171,7 @@ def test_a_written_table_whose_registration_fails_says_what_was_written(s, monke
     assert res.status is Status.PARTIAL and not res.artifacts
     assert dict(res.report) == {
         "table": "sales.orders",
+        "table_id": f"{lake_id(s)}/orders",
         "version": 0,
         "rows": 2,
         "mode": "append",
@@ -204,6 +207,7 @@ def test_a_dry_run_writes_nothing_and_says_the_version_it_would_make(s):
     out = ok(write(s, "sales.orders", orders(), dry_run=True))
     assert dict(out.report) == {
         "table": "sales.orders",
+        "table_id": f"{lake_id(s)}/orders",
         "version": 0,
         "rows": 2,
         "mode": "append",
@@ -221,6 +225,7 @@ def test_a_dry_run_writes_nothing_and_says_the_version_it_would_make(s):
 
 def test_write_then_read_exact_types(s):
     out = ok(write(s, "sales.orders", orders()))
+    assert out.report["table_id"] == f"{lake_id(s)}/orders"
     assert own(out.report) == {
         "table": "sales.orders",
         "version": 0,
@@ -387,12 +392,17 @@ def test_show_reports_the_table_the_lake_level_and_the_artifact(s):
     (artifact,) = s.dispatch("artifacts.find", type="lake_table").report["artifacts"]
     ok(s.dispatch("storage.mark", scope="work/sales", classification="confidential"))
     report = dict(ok(s.dispatch("dataset.show", table="sales.orders")).report)
-    assert report.pop("bytes") > 0
+    history = ok(s.dispatch("dataset.history", table="sales.orders")).report["versions"]
+    made = {key: history[0][key] for key in ("at", "operation", "run_id")}
+    assert report.pop("bytes") > 0 and report.pop("mark") and report.pop("version_id")
     assert report == {
         "table": "sales.orders",
+        "table_id": f"{lake_id(s)}/orders",
         "lake": "sales",
         "scope": "work/sales",
         "version": 0,
+        **made,
+        "outside": False,
         "rows": 3,
         "files": 1,
         "columns": [

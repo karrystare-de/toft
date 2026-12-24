@@ -3162,7 +3162,7 @@ to select which package to install")*.
 | Plugin | Features (dependencies) | Runs in a runtime | Runs in main | Catalog, scope | Artifact types |
 |---|---|---|---|---|---|
 | db | `db` (pyarrow), `db[oracle]` (oracledb), `db[postgres]` (psycopg), `db[sqlite]` (none) | probe, list, show, fetch_*, download | connector_schema | none | none |
-| dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_* and write (ADR 0004), show, history, tables, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
+| dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_* and write (ADR 0004), show, history, tables, facts, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
 | files | `files` (pyarrow), `files[excel]` (openpyxl), `files[xml]` (defusedxml) | fetch_* | show, write (Parquet, CSV, JSON, XML, Excel), pack, unpack | none | none |
 | query | `query` (none): a job whose plan asks `query.text` gets it | none | save, show, list, search, diff, rename, text, compare and binds (hidden: of a text that is not saved), fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
 | httpapi | `httpapi` (pyarrow) | probe, fetch_*, download | connector_schema | none | none |
@@ -3897,17 +3897,21 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
   called from main: a notebook reads a lake table into Arrow and saves Arrow back without a
   worker start. deltalake is installed in main for this, and only dataset imports it. In a
   runtime they are a job's step (see "In a runtime"). This changes what was built. `show`
-  and `history` run in main the same way, so the Lakes screen starts no job *(owner)*.
+  and `history` run in main the same way, so opening the Lakes screen starts no job *(owner)*:
+  its summary and its check, which read a whole table, are the jobs it has *(ticket 69)*.
   `fetch_many` from main keeps its cursor in main's memory (see "A cursor main holds" under
   "Cursors (`fetch_many`)") *(ticket 31's review)*.
 - `tables(lake=None)`: the lakes' folders that hold a Delta log (`storage.list(kind=lake)`,
   `storage.path`), joined with their `lake_table` artifacts.
-- `annotate(table, note)`: a note kept with the table, shown by `dataset.show`.
-- `contract(table, rules=None, rules_scope=None, rules_file=None, clear=False)`: rules stored
-  with the table, shown by `show`, replaced by the next `contract`, and removed with
-  `clear=True`. Rules come inline or from a TOML file in a scope, as `check`'s do, and are
-  parsed and validated in main. The rule schema is plain Python. `annotate` and `contract`
-  refuse a missing table with `TABLE_NOT_FOUND` *(Task 21a)*.
+- `annotate(table, note, was=None)`: a note kept with the table, shown by `dataset.show`. With
+  `was` it is kept only in the place of that note (an empty one: of none), else it is
+  `NOTE_CHANGED` and nothing changes: for who edits a note they read a while ago *(ticket 69)*.
+- `contract(table, rules=None, rules_scope=None, rules_file=None, clear=False, replaces=None)`:
+  rules stored with the table, shown by `show`, replaced by the next `contract`, and removed
+  with `clear=True`. `replaces` is the id of the contract it is for (an empty one: of none), else
+  it is `CONTRACT_REPLACED` *(ticket 69)*. Rules come inline or from a TOML file in a scope, as
+  `check`'s do, and are parsed and validated in main. The rule schema is plain Python. `annotate`
+  and `contract` refuse a missing table with `TABLE_NOT_FOUND` *(Task 21a)*.
 - `read_rules(scope, path)`: S0, hidden, child-only. It reads a TOML rules file (at most 1 MiB:
   `RULES_TOO_LARGE`; `RULES_UNREADABLE` when it is missing or not UTF-8 text) through
   `storage.path` and parses it with `core.rules`, and `check` plans it. *(Task 20b)*
@@ -3916,6 +3920,28 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
   contract's `stamp` (see "Contracts") *(ticket 34's review)*.
 - `show` reads the note and the contract from the catalog itself, as it runs in main
   *(ticket 34: debox planned a hidden `entry` operation, which nothing needs here)*.
+- `facts(tables, marks=[], compare=False)`: S0, hidden, reads only. What a list of tables shows of
+  each: what `show` does, with the columns' names alone, the note's first 300 characters and the number of
+  the contract's rules. It opens a table's log only when its `mark` is another than the one
+  given, stops after 0.3 s with what is `left` to ask for, and gives a table it can't tell of its
+  own error. With `compare` it opens none, and tells only whether each still has its mark: a page
+  that then asks `show` reads a long log once *(ticket 69)*.
+- **Which contract was checked** *(ticket 69)*. A contract has an id of its own each time it is
+  set; one that an older toft stored has none, and goes by a digest of its text, which a note's
+  edit doesn't change. Whether a write tested a version's rows by the contract is said by that
+  version's own commit, and by nothing else: it holds the contract's id (`toft.contract`) and which
+  warn-level rules the rows broke (`toft.broken`: each one's place and count, `4:- 2:6`, where `-`
+  could not run; never a name or a value). So `contract.tested` is true only where toft knows it. A
+  comparison of times or of version numbers was tried first and was wrong three ways: a contract
+  set in the second of the write, a table that another program made anew (version 0 again), and
+  older files brought back. A version has a `version_id` for the same reason: a digest of its log
+  entry, whose files no other commit names, or the table's own id once the entry was cleaned up.
+  `check`, when it checks the table's own contract, keeps `checked_as` in run history (the
+  contract's id, the version it read and its `version_id`): the newest check of what a table is now
+  is found by it, and one of other rows or rules is not taken for it.
+- **How the rules went** is in run history too, of a check and of a write, as in the commit
+  (`broken`), so it is known after the console's memory of the job is gone *(ticket 69)*. A write
+  keeps its table's `table_id` (the lake's scope id and the folder): a lake's alias may change.
 - `drop(table, dry_run=False)`: waits for the table's writes and holds off new ones (see
   "Contracts"), then `storage.trash` as owner,
   then tags the
@@ -4250,7 +4276,8 @@ docs.
     lossless append" under the final review's settlements. Each commit carries its run id
     (`toft.run_id`).
   - The report is `table`, `version`, `rows`, `mode`, `created` and `dry_run`, all history
-    keys, plus `classification_override` when `allow_classification` let the rows in.
+    keys (with `table_id`, `contract_id` and `broken`, see "Which contract was checked"), plus
+    `classification_override` when `allow_classification` let the rows in.
     `created` means the write registered a new `lake_table` artifact (no active one had the
     table's name), not that the folder was new. *(PR 6a review)* Changing a lake's alias
     (`storage mark --alias`) orphans its tables' artifacts, which are named `alias.table`:
@@ -4288,9 +4315,16 @@ docs.
   and the `version` read, and `source_classification` gives them the lake's level.
   `dataset.show(table)` reports `table`, `lake`, `scope`, `version`, `rows`, `files`, `bytes`,
   `columns` (`name`, `type`), `level` and `artifact_id`, from the Delta log; it never reports
-  a file's minimum and maximum values. `dataset.history(table, limit=50)` reports `versions`
-  (`version`, `at`, `operation`, `rows` written, `run_id`), newest first, never an operation's
-  parameters, which can hold values.
+  a file's minimum and maximum values. `rows` is null when a file's rows are not in the log.
+  It also says when, how and by which run the version was made (`at`, `operation`, `run_id`;
+  `outside` when its commit names no run of toft's), its `version_id`, whether that write tested
+  the contract the table has now (`contract.tested`, `broken`), what holds of such a test for a
+  while only (`fresh_for_s`, by its strictest freshness rule; `others`, the tables that its
+  relationship rules name), and a `mark` that is another once anything it reports is: the table,
+  its note, its contract, its lake's scope or level, its artifact. So a page asks for it all again
+  only then *(ticket 69)*.
+  `dataset.history(table, limit=50)` reports `versions` (`version`, `at`, `operation`, `rows`
+  written, `run_id`), newest first, never an operation's parameters, which can hold values.
 - **In core and storage.** `FetchHandler.source_classification(params)` sets the level of what
   `fetch_one` and `fetch_all` return. An open cursor's batches carry no level (`BatchMessage`
   has no field for it): main gets it on the cursor's run when the cursor closes, and nothing
@@ -4312,7 +4346,8 @@ explain in `inline_session`.
   one `artifacts.find(type=lake_table, limit=10_000)`; when that list is cut at its limit, a
   table it missed is asked on its own, so a cut list never makes a table look unregistered.
   History keeps the params and the `tables` count, never the list. `lake=` takes an alias
-  (`LAKE_NOT_FOUND` with the closest one). A lake that is gone lists nothing.
+  (`LAKE_NOT_FOUND` with the closest one). A lake whose folder is gone lists nothing, and is a
+  warning, `LAKE_FOLDER_MISSING` as doctor has it *(ticket 69)*: it is no new lake.
 - **`dataset.drop(table, dry_run=False)`** (main, S1): finds the table as a read does
   (`TABLE_NOT_FOUND`, `LAKE_NOT_FOUND`; `@N` is `TABLE_VERSION_INVALID`), then
   `storage.trash(scope, path=table, lake_table=True)` as the owner, then `artifacts.tag`
@@ -7176,11 +7211,13 @@ CLI stays for small lookups, record changes and triggers.
 
 - **One console, a tenant switcher.** Switching level (personal, a tenant, global) changes
   which session the console's requests use. The console's own server keeps no tenant data
-  between requests. How *(call)*: one server process opens one session per level the first
+  between requests, except in memory: what the last calls it started found, and the cursors that
+  are open *(tickets 69, 100)*. How *(call)*: one server process opens one session per level the first
   time it is used and keeps it while the console runs (a level that Global only counts gets
   none *(ticket 46)*). Each request names its session and runs in that one only; the console
   never uses the process's current session. Requests to
-  one session run one at a time, and each session has its own catalog connections. The rule
+  one session run one at a time, and each session has its own catalog connections. A read that may
+  take long goes to a session beside it that only reads (see "The Lakes screen") *(ticket 69)*. The rule
   that a kernel never changes tenant is about notebooks; the console never mixes two levels
   in one request. Long actions are jobs, and live logs follow the run log.
 - **What is recorded *(call)*.** Everything that changes something or starts a job is a
@@ -7364,6 +7401,100 @@ once the owner has turned to something else.
   One of `prod` asks first, each time.
 - **What history has of a run from this page** is what it has of any fetch: the SQL as typed
   *(owner, 2026-12-22)*, never a bound value or a row. The page says so where edited SQL is run.
+
+### The Lakes screen *(ticket 69)*
+
+- **What a look costs, and where it runs.** A lake may hold a thousand tables, and a table ten
+  thousand versions, so no look waits on the level's one session: each is answered by a reader of its
+  own (`Route.apart`, `Levels.apart`: a session that reads only and keeps no record), six at once in
+  all levels. The list gives the lakes and the names of their tables first. What it says of each
+  table comes after, 200 tables at a time (`dataset.facts`), and later only of those whose `mark` is
+  another by then. A table's page asks with its mark too, so a log that takes seconds to read is read
+  once, and again only when something that the page says of it changed. Measured with a thousand
+  tables in five lakes: the list shows after 0.5 s, all that it says of them has come after 30 s,
+  and 200 that did not change are asked again in 0.25 s. A table of 10,000 versions takes 0.3 s,
+  or 10 s when its log has no checkpoint (toft's own writes leave one each hundred versions); the
+  level's other requests take 0.03 to 0.15 s meanwhile. A restore needs the level to itself, so
+  it waits for the looks that run, until their sessions are closed, 30 s at most, and until it has
+  ended no other begins (`Levels.give_way`): the page keeps what it shows, and asks again.
+  Of the six looks, four at most are of one level, so none has them all (`levels.Turns`). One whose
+  page has gone by its turn does not begin, and one that waited 30 s is `LEVEL_BUSY`. Measured: a page of 10,000 versions without a checkpoint, left 12 times, kept
+  another level's list waiting for 40 s before, and 0.1 s since.
+- **A lake without its folder** says that it isn't there, with doctor's hint, and never that the lake
+  has no tables yet: its tables are lost, or they are where somebody moved it.
+- **Personal's table, from a tenant,** is no table of the tenant's: `mine.budget` finds none there. So
+  the page copies, and shows, the call that reads it: `s.personal.dataset.fetch_all(table=…)`.
+- **What is cut says so.** The list has 5,000 tables at most, 50 of a lake at first; a page 5,000
+  columns, 500 of them shown at once, and a filter finds the others; the history 1,000 versions,
+  then the command that lists more.
+- **How far the rows can be trusted** is said in one word on the list and in a sentence on the page,
+  by one rule in one place (`console/src/screens/lakes/trust.ts`; every case is in
+  `console/tests/trust.test.ts`). "Contract kept" stands only where toft knows it. The first of these
+  that is true *(call)*:
+  1. a write goes on now;
+  2. the last write that was meant ended after the newest version was made, and the contract refused
+     it ("last write refused"), or it failed. A write that made that very version did not fail;
+  3. the contract can't be read;
+  4. there is no contract: then whether a run of toft's made the newest version, or a program outside
+     it;
+  5. nobody tested these rows by this contract (see "Which contract was checked"): "written outside
+     toft", or "not checked yet";
+  6. the last check of this contract at this version found an error-level rule broken: "check failed";
+  7. a rule could not run in the last test, such as one whose column is gone: "not checked", and which;
+  8. a freshness rule's time has passed since the version was made: "not checked yet", as rows that
+     were there then can't be fresh now. A later check that passed says so for as long again;
+  9. a warn-level rule was broken in the last test: "kept, with warnings", with which rule and how
+     many rows. It needs a look, as the others from 2 on do;
+  10. else "contract kept".
+
+  A test is the write that made the version, or a later check of it. The word has the time of it
+  beside it, and where a rule looks into another table or at the time, the sentence says as of when it
+  is. Until run history answers, the word is "looking…", and once it has not answered for a minute,
+  "can't be told now": never one that history could take back. The write that is meant is the one that
+  ended last, by the table's id, so one that waited for another and was refused after it counts, and so
+  does one from before the lake had another alias. One that failed before its rows were tested, or an
+  older toft's, is known by the name it was given alone. A dry run is no write that was meant. Only the
+  newest 3,000 runs of each operation are looked at (`runs.latest`).
+
+  A tenant does not read personal's history. So of personal's table that has a contract it says "told
+  in Personal", and the page why: what a write or a check there found isn't known here.
+- **Editing.** The note and the contract are each changed only in the place of the one that the page
+  showed (`was`, `replaces`). When it is another by then, nothing changes, what was typed stays, and
+  the page says so. Undo is a second change, made the same way: it brings back what was there only
+  while what it takes back is still in its place. So neither asks first *(call)*, except where a
+  contract that can't be read is replaced or cleared: nothing can bring that one back. A contract is
+  edited as the text of its rules, or given as a file of a scope, in the operation's own form. What
+  is typed there is kept as a note's text is, in the page's memory: Escape and another screen leave
+  it, a reload asks first, and the form says when the contract is another since.
+- **Jobs.** `dataset.stats` and `dataset.check` are started as any call the page doesn't wait for, and
+  are recorded jobs. A second press while one runs starts none, nor does another page's that shows
+  the same version and the same contract: the server gives it the job that runs
+  (`Starts.start(alike=)`). How it ended is said in a live region too, as is another trust word. Of
+  personal's table a tenant starts none (`RUNS_IN_PERSONAL`): it has a runtime for one, but its jobs
+  use its own things alone, so each would be refused (`PERSONAL_NOT_COPIED`). The button says so
+  before a press, and the page opens in Personal, where the job runs. The table's rows are read in
+  main, as a run of the tenant's. An archived tenant starts a job only where its runtime was made
+  before; elsewhere the button says why it can't (`runtimes.explain`).
+- **Where a table's values are.** A summary's smallest and largest values, and the rows that break a
+  rule, are in the answer of the job. The console's process holds it, in its memory only, with the
+  last 50 calls that ended; the page asks for it by the job's id, which it keeps in its own memory by
+  table. So it is there when the owner comes back to the table, and gone after a reload, after 50 more
+  calls, or when the console stops. The page says when a result is of other rows, by the
+  `version_id` that the job read: a restore of the level brings numbers again. Run history, which
+  goes back with the level, keeps which table and version a summary read (`history_keys`), and of a
+  check and a write how many rows broke each rule (`broken`), so how each rule went the last time
+  shows after a reload too. No value is in an address, in the
+  browser's storage or in a log. The rows of the table come from a cursor, as a query's do, and only
+  when the owner asks for them: a fetch is a run, and opening the page is none.
+- **The history** says who made each version, by its run: the pipeline by its name, the operation that
+  the write was a part of, the notebook, or the CLI (`runs.makers`, one read for all). Its number of
+  rows is what the operation wrote: a merge's counts the rows it changed as well as those it added.
+- **A table that is gone** (dropped, renamed, its lake in the trash) shows the error with its hint in
+  place of its page, with a way back to the list. The rows that had come stay, and a note that was
+  typed can be copied. A table that can't be read says why in its line of the list, and the others
+  show as they are.
+- **Not on this screen:** dropping and restoring a table (`toft dataset drop`, `restore`), and
+  making a lake (`toft storage create NAME --kind lake`), which the empty list names.
 
 ## Knowledge base *(owner)*
 

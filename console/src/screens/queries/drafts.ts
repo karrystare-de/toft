@@ -1,7 +1,8 @@
 // SQL that was edited and is not saved yet, by its query. It is in the page's memory: there when
 // its reader comes back from another screen, and gone with a reload, which the browser asks about
 // first. No storage of the browser, no address and no tab's name holds a word of it.
-import { computed, shallowReactive, watch } from 'vue'
+import { shallowReactive } from 'vue'
+import { askBeforeLosing } from '../../unsaved'
 
 export interface Draft {
   sql: string
@@ -30,13 +31,7 @@ export function keepDraft(level: string, id: string, draft: Draft | null): void 
   else drafts.delete(keyOf(level, id))
 }
 
-/** Whether a reload would lose something. */
-const unsaved = computed(() => drafts.size > 0 || [...newTexts.values()].some(({ sql }) => sql.trim()))
-const ask = (event: BeforeUnloadEvent) => { event.preventDefault() }
-watch(unsaved, (now) => {
-  if (now) window.addEventListener('beforeunload', ask)
-  else window.removeEventListener('beforeunload', ask)
-}, { flush: 'sync' })
+askBeforeLosing(() => drafts.size > 0 || [...newTexts.values()].some(({ sql }) => sql.trim()))
 
 /** For a test: a page that starts anew has none. */
 export function forgetDrafts(): void {

@@ -66,6 +66,6 @@ QoL"
 - 2026-12-24, with pipeline sources (ticket 103): the profile, scope, lookup and saved query that a
   source names are told like the rest, and its SQL, address and params are scanned. A saved query
   that comes along is copied before the pipeline that runs it.
-- 2026-12-24, open for the owner: a tenant whose name is a common word (`work`, `data`) makes a
-  finding of every word that holds it. Nothing here lets a finding pass; a mark "this one is fine",
-  for one promote, is proposed.
+- 2026-12-24, decided by the owner: a tenant whose name is a common word (`work`, `data`) makes a
+  finding of every word that holds it, and nothing lets a finding pass. There is no mark "this one
+  is fine": Promote stays strict.

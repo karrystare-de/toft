@@ -85,12 +85,12 @@ def test_a_table_is_found_in_its_lakes_folder_by_storage_s_path(s):
     assert (found.scope, found.level, found.path.relative) == ("work/sales", "internal", "order")
     root = found.lake_root
     assert root.scope == "work/sales" and root.relative == ""
-    empty = table_not_found(TableRef("sales", "order"), root)
+    empty = table_not_found(found)
     assert "no tables yet" in empty.hint and "dataset.write" in empty.hint
     for name in ("orders", "customers"):
         ok(write(s, f"sales.{name}", orders()))
     (lake_folder(s) / "notes").mkdir()  # a folder with no Delta log: no table
-    e = table_not_found(TableRef("sales", "order"), root)
+    e = table_not_found(found)
     assert (e.code, e.category) == ("TABLE_NOT_FOUND", ErrorCategory.NOT_FOUND)
     assert "Did you mean `sales.orders`?" in e.hint and "customers, orders" in e.hint
 

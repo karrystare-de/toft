@@ -29,7 +29,14 @@ from toft.dispatch.calls import OwnTemp, own_temp
 from toft.dispatch.fetch import LAKE_TABLE, Ask, Asking
 from toft.dispatch.values import shared_file
 from toft_dataset import locking, refs
-from toft_dataset.catalog import DatasetCatalog, contract_unreadable, key_of
+from toft_dataset.catalog import (
+    NO_ENTRY,
+    DatasetCatalog,
+    contract_unreadable,
+    key_of,
+    mark_of,
+    table_id,
+)
 from toft_dataset.params import (
     HistoryParams,
     RowsParams,
@@ -40,6 +47,7 @@ from toft_dataset.params import (
 from toft_dataset.rulesets import (
     UNABLE,
     Tested,
+    broken,
     contract_of,
     try_rules,
     verdict_counts,
@@ -79,6 +87,16 @@ class Locating(Asking):
     def path(self, scope: str, relative: str = "", *, write: bool = False) -> ScopedPath:
         found = self._context.dispatch("storage.path", scope=scope, relative=relative, write=write)
         return found.value
+
+
+class Reading(Locating):
+    """`Locating` for an operation that only reads (`reads_only`): what it asks leaves no run
+    where the call itself leaves none, so a page may ask for it."""
+
+    def path(self, scope: str, relative: str = "", *, write: bool = False) -> ScopedPath:
+        if write:
+            return super().path(scope, relative, write=True)
+        return self._context.dispatch("storage.read_path", scope=scope, relative=relative).value
 
 
 class Planning:
@@ -149,7 +167,12 @@ class Write(DatasetHandler):
         "value=table). From the CLI, write a fetch's rows: toft dataset fetch-all sales.raw "
         "--to sales.orders (every module's fetch-all takes --to alias.table)."
     )
-    history_keys = ("table", "version", "rows", "mode", "created", "dry_run")
+    # table_id: the table's, whatever its lake's alias is. contract_id and broken: which contract
+    # tested the rows, and how each rule went, by place and count alone
+    history_keys = (
+        "table", "table_id", "version", "rows", "mode", "created", "dry_run", "contract_id",
+        "broken",
+    )  # fmt: skip
 
     @classmethod
     def plan(cls, params: WriteParams, planner: Planner) -> None:
@@ -295,14 +318,14 @@ class Write(DatasetHandler):
                 if write.contract.rules:
                     version, verdicts = self._tested(write, rows, fits, scratch)
                     if core_rules.failed_rules(verdicts):
-                        return _contract_failed(p, found.ref, version, verdicts)
-                done = self._commit(write, rows, fits, nulls, there=first.version > 0)
+                        return _contract_failed(write, version, verdicts)
+                done = self._commit(write, rows, fits, nulls, verdicts, there=first.version > 0)
                 if done is not None:
                     break
             else:
                 raise _never_rests(found.ref, p.mode)
         outcome = self._written(write, done)
-        return _with_verdicts(outcome, found.ref, verdicts) if write.contract.rules else outcome
+        return _with_verdicts(outcome, write, verdicts) if write.contract.rules else outcome
 
     def _tested(
         self, write: _Writing, rows: Any, fits: Any, scratch: ScopedPath
@@ -322,12 +345,20 @@ class Write(DatasetHandler):
         )
 
     def _commit(
-        self, write: _Writing, rows: Any, fits: Any, nulls: Collection[str], *, there: bool
+        self,
+        write: _Writing,
+        rows: Any,
+        fits: Any,
+        nulls: Collection[str],
+        verdicts: Sequence[core_rules.Verdict],
+        *,
+        there: bool,
     ) -> Any:
         """Write the staged rows, or count them (a dry run); None when the table is not as `fits`
-        saw it. TABLE_GONE when the table that was there is not: toft's own drop waits for this
-        write, a folder removed by hand does not, and a new table would lack the old one's rows,
-        and what the contract tested."""
+        saw it. The commit says by which contract they were tested, and the `verdicts`.
+        TABLE_GONE when the table that was there is not: toft's own drop waits for this write, a
+        folder removed by hand does not, and a new table would lack the old one's rows, and what
+        the contract tested."""
         p, found, delta = write.params, write.found, delta_engine()
         batch_rows = self.context.config.write_batch_rows
         if p.dry_run:
@@ -345,6 +376,8 @@ class Write(DatasetHandler):
                 nulls=nulls,
                 run_id=write.request.run_id,
                 batch_rows=batch_rows,
+                contract_id=write.contract.contract_id,
+                broken=broken(verdicts),
             )
         # cut by the staging
         return None if done is None else dataclasses.replace(done, truncated=rows.truncated)
@@ -363,6 +396,7 @@ class Write(DatasetHandler):
         touched = (artifact,) if artifact is not None and not p.dry_run else ()
         report: dict[str, Any] = {
             "table": write.found.ref.name,
+            "table_id": table_id(write.found),
             "version": done.version,
             "rows": done.rows,
             "mode": p.mode,
@@ -469,23 +503,22 @@ def _contract_changed(ref: refs.TableRef) -> HandlerError:
 
 
 def _contract_failed(
-    p: WriteParams,
-    ref: refs.TableRef,
-    version: int | None,
-    verdicts: Sequence[core_rules.Verdict],
+    write: _Writing, version: int | None, verdicts: Sequence[core_rules.Verdict]
 ) -> Outcome:
     """CONTRACT_FAILED, returned so the verdicts stay in the report: nothing was written, and
     `version` is the table's (None: it has none yet)."""
     failed = core_rules.failed_rules(verdicts)
+    p, ref = write.params, write.found.ref
     name, n = ref.name, len(failed)
     return Outcome(
         status=Status.FAILED,
         report={
             "table": name,
+            "table_id": table_id(write.found),
             "version": version,
             "mode": p.mode,
             "dry_run": p.dry_run,
-            "verdicts": [v.to_dict() for v in verdicts],
+            **_as_tested(write, verdicts),
         },
         warnings=_contract_warnings(ref, verdicts),
         errors=(
@@ -505,15 +538,24 @@ def _contract_failed(
     )
 
 
+def _as_tested(write: _Writing, verdicts: Sequence[core_rules.Verdict]) -> dict[str, Any]:
+    """What the report of a checked write says of its test."""
+    return {
+        "contract_id": write.contract.contract_id,
+        "broken": broken(verdicts),
+        "verdicts": [v.to_dict() for v in verdicts],
+    }
+
+
 def _with_verdicts(
-    written: Outcome, ref: refs.TableRef, verdicts: Sequence[core_rules.Verdict]
+    written: Outcome, write: _Writing, verdicts: Sequence[core_rules.Verdict]
 ) -> Outcome:
     """A checked write that went through: its verdicts, their counts, and a warning for each
     failed warn-level rule."""
     return dataclasses.replace(
         written,
-        report={**written.report, "verdicts": [v.to_dict() for v in verdicts]},
-        warnings=(*written.warnings, *_contract_warnings(ref, verdicts)),
+        report={**written.report, **_as_tested(write, verdicts)},
+        warnings=(*written.warnings, *_contract_warnings(write.found.ref, verdicts)),
         metrics={**written.metrics, **verdict_counts(verdicts)},
     )
 
@@ -718,38 +760,48 @@ class RegisterTable(DatasetHandler):
 
 
 class Show(DatasetHandler):
-    """Show a lake table: version, rows, files, columns, level, artifact, note and contract."""
+    """Show a lake table: version, rows, files, columns, level, artifact, note and contract.
+
+    `at`, `operation` and `run_id` say when the version was made, how, and by which toft run
+    (none: another tool made it, or the log no longer says). A contract's `tested` says whether
+    the write that made it tested its rows by the contract the table has now."""
 
     name = "dataset.show"
     params_cls = TableParams
+    reads_only = True
     history_keys = ("table", "version", "rows")
     tables = {"columns": {"name": str, "type": str}}  # a notebook's to_arrow(), typed
 
     def on_handle(self, request: Request) -> Outcome:
-        ask = Locating(self.context)
+        ask = Reading(self.context)
         found = refs.find_table(ask, refs.parse_table(request.params.table))
+        stamp = delta_engine().stamp(found)  # first: a write from here on makes another
         facts = delta_engine().describe(found)
         catalog = DatasetCatalog.existing(self.context.tenant)
         entry = None
         if catalog is not None:
             with catalog:
                 entry = catalog.entry(key_of(found))
-        rules = [] if entry is None or entry.rules is None else entry.rules
-        contract: dict[str, Any] = {"count": len(rules), "rules": rules}
+        contract = (entry or NO_ENTRY).told(facts)
+        del facts["tested_by"]  # it is what the contract's `tested` says
         warnings: tuple[Issue, ...] = ()
-        if entry is not None and entry.unreadable is not None:  # and how to put it right
-            contract = {"unreadable": True}
+        if contract.get("unreadable"):  # and how to put it right
             warnings = (Issue.from_error(contract_unreadable(found.ref.name)),)
+        else:
+            contract["rules"] = [] if entry is None or entry.rules is None else entry.rules
+        artifact = refs.artifact_id(ask, found.ref)
         return Outcome(
             report={
                 "table": found.ref.name,
+                "table_id": table_id(found),
                 "lake": found.ref.alias,
                 "scope": found.scope,
                 **facts,
                 "level": str(found.level),
-                "artifact_id": refs.artifact_id(ask, found.ref),
+                "artifact_id": artifact,
                 "note": None if entry is None else entry.note,
                 "contract": contract,
+                "mark": mark_of(stamp, found, artifact, entry),
             },
             warnings=warnings,
         )
@@ -760,6 +812,7 @@ class History(DatasetHandler):
 
     name = "dataset.history"
     params_cls = HistoryParams
+    reads_only = True
     history_keys = ("table",)
     tables = {"versions": {"version": int, "at": str, "operation": str, "rows": int, "run_id": str}}
 
@@ -774,7 +827,7 @@ class History(DatasetHandler):
             )
         ref = refs.parse_table(p.table)
         refs.no_version(ref, "history lists every version of the table")
-        found = refs.find_table(Locating(self.context), ref)
+        found = refs.find_table(Reading(self.context), ref)
         versions = delta_engine().history(found, p.limit)
         return Outcome(
             report={"table": found.ref.name, "versions": versions},

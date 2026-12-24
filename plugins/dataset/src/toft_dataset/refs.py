@@ -15,11 +15,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, Protocol
 
+from toft.contracts import Issue
 from toft.core.classification import Classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import RESERVED_TEXT, TENANT_NAME_RULE, is_reserved
 from toft.core.personal import personal_part
-from toft.core.scoped_paths import ScopedPath
+from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft.dispatch.fetch import LAKE_TABLE, Ask
 
 DELTA_LOG = "_delta_log"
@@ -200,15 +201,16 @@ def visible_lakes(ask: Locator) -> list[VisibleLake]:
     """The active lakes with their folders: one `storage.list(kind="lake")` and one read
     `storage.path` per lake. The plan and the runtime make the same calls; no scratch
     database, nothing kept between calls."""
-    return [_with_folder(ask, row) for row in active_lakes(ask)]
+    return [with_folder(ask, row) for row in active_lakes(ask)]
 
 
 def visible_lake(ask: Locator, alias: str) -> VisibleLake:
     """The lake `alias` with its folder; LAKE_NOT_FOUND when there is none."""
-    return _with_folder(ask, find_lake(lakes(ask), alias))
+    return with_folder(ask, find_lake(lakes(ask), alias))
 
 
-def _with_folder(ask: Locator, row: Mapping[str, Any]) -> VisibleLake:
+def with_folder(ask: Locator, row: Mapping[str, Any]) -> VisibleLake:
+    """The lake of a `storage.list` row, with its folder."""
     return VisibleLake(str(row["alias"]), _lake(row), ask.path(str(row["name"])))
 
 
@@ -248,13 +250,14 @@ def entries(lake_root: ScopedPath) -> list[Entry]:
     """What the lake's folder holds, by name, each judged on its own: one bad entry hides no
     other. An OSError when the folder itself can't be listed. The listing and one look inside
     a folder settle nearly all; a scoped path's checks (`is_table`), which resolve the whole
-    path each time, are kept for a link, an odd name and a damaged one: a lake may hold
-    thousands of tables."""
-    with os.scandir(lake_root.os_path_to_read()) as found:
-        return [_entry(lake_root, e) for e in sorted(found, key=lambda e: e.name)]
+    path each time (1 ms a table), are kept for a link, an odd name and a damaged one: a lake
+    may hold thousands of tables."""
+    root = lake_root.os_path_to_read()
+    with os.scandir(root) as found:
+        return [_entry(lake_root, root, e) for e in sorted(found, key=lambda e: e.name)]
 
 
-def _entry(lake_root: ScopedPath, entry: os.DirEntry[str]) -> Entry:
+def _entry(lake_root: ScopedPath, root: ReadOnlyPath, entry: os.DirEntry[str]) -> Entry:
     name = entry.name
     linked = entry.is_symlink() or entry.is_junction()
     folder = not linked and entry.is_dir(follow_symlinks=False)
@@ -262,20 +265,21 @@ def _entry(lake_root: ScopedPath, entry: os.DirEntry[str]) -> Entry:
         return Entry(name, folder, False)
     try:
         path = lake_root / name
-        plain = _plainly_a_table(path) if folder else None
+        plain = _plainly_a_table(root / name) if folder else None
         return Entry(name, folder, is_table(path) if plain is None else plain)
     except (HandlerError, OSError) as exc:
         return Entry(name, folder, False, exc)
 
 
-def _plainly_a_table(path: ScopedPath) -> bool | None:
+def _plainly_a_table(folder: ReadOnlyPath) -> bool | None:
     """Whether a folder that is no link holds a Delta log; None when `is_table` must say, as
-    the log is a link itself or the name is no table's."""
+    the log is a link itself or the name is no table's. `folder` was just listed in the lake's
+    real folder: it is looked at, and nothing in it is opened."""
     try:
-        log = os.lstat((path / DELTA_LOG).os_path_itself())
+        log = (folder / DELTA_LOG).lstat()
     except (FileNotFoundError, NotADirectoryError):
         return False
-    if not is_table_name(path.name) or getattr(log, "st_reparse_tag", 0):
+    if not is_table_name(folder.name) or getattr(log, "st_reparse_tag", 0):
         return None
     return True if stat.S_ISDIR(log.st_mode) else None
 
@@ -308,9 +312,20 @@ def refuse_link(path: ScopedPath, name: str) -> None:
             )
 
 
+def folder_missing(alias: str, scope: str) -> Issue:
+    """LAKE_FOLDER_MISSING: the lake is in the catalog, and its folder isn't there. It is no
+    empty lake: its tables are lost, or they are where the folder was moved to."""
+    return Issue(
+        "LAKE_FOLDER_MISSING",
+        f"the folder of lake {alias} ({scope}) is missing",
+        f"Put it back where it was (toft storage show {scope} shows where), or, if the lake is "
+        f"gone for good, trash it: toft storage trash {scope}.",
+    )
+
+
 def scan(lake_root: ScopedPath) -> tuple[list[str], dict[str, HandlerError | OSError]]:
     """The lake's tables, by name, and the entries toft can't tell of, each with why; none of
-    either when the lake's folder is not there."""
+    either when the lake's folder is not there (`folder_missing`)."""
     if not lake_root.is_dir():
         return [], {}
     found = entries(lake_root)
@@ -327,9 +342,15 @@ def listed(names: Sequence[str], most: int = 10) -> str:
     return ", ".join(names[:most]) + (", ..." if len(names) > most else "")
 
 
-def table_not_found(ref: TableRef, lake_root: ScopedPath) -> HandlerError:
-    """TABLE_NOT_FOUND, with the closest table names in the lake."""
-    return no_such_table(ref, table_names(lake_root))
+def table_not_found(found: Located) -> HandlerError:
+    """TABLE_NOT_FOUND, with the closest table names in the lake, or that its folder is gone."""
+    names = table_names(found.lake_root)
+    missing = no_such_table(found.ref, names)
+    if names or found.lake_root.is_dir():
+        return missing
+    gone = folder_missing(found.ref.alias, found.scope)
+    hint = f"T{gone.message.removeprefix('t')}. {gone.hint}"
+    return HandlerError(missing.category, missing.code, missing.message, hint)
 
 
 def no_such_table(ref: TableRef, names: Sequence[str]) -> HandlerError:
@@ -396,7 +417,7 @@ def require_table(found: Located) -> None:
     """TABLE_NOT_FOUND unless the folder holds a Delta table (checked while planning, so
     a wrong name fails before a runtime starts)."""
     if not is_there(found):
-        raise table_not_found(found.ref, found.lake_root)
+        raise table_not_found(found)
 
 
 def find_table(ask: Locator, ref: TableRef) -> Located:

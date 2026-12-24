@@ -11,6 +11,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
 import pytest
 
 from toft.core.config import ModuleConfig
@@ -46,6 +47,10 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.types": {},
     "backup.doctor": {},
     "backup.list": {},
+    "dataset.facts": {"tables": ["sales.orders", "sales.gone"]},
+    "dataset.history": {"table": "sales.orders"},
+    "dataset.show": {"table": "sales.orders"},
+    "dataset.tables": {},
     "docs.daily_days": {},
     "docs.daily_show": {},
     "docs.diff": {"doc": "{document}"},
@@ -72,6 +77,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runs.list": {"all": True, "wide": True},
     "runs.log": {"run_id": "{job}"},
     "runs.preset_show": {"name": "raw"},
+    "runs.makers": {"runs": ["{run}"]},
     "runs.presets": {},
     "runs.recent": {},
     "runs.show": {"run_id": "{run}"},
@@ -116,6 +122,11 @@ def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
     with Session("acme", opened_by="script") as s:
         made = s.dispatch("storage.create", scope="raw", kind="folder").raise_for_error()
         s.dispatch("artifacts.tag", id=made.artifacts[0], tags=["star"]).raise_for_error()
+        s.dispatch("storage.create", scope="sales", kind="lake").raise_for_error()
+        rows = pa.table({"id": [1, 2]})
+        s.dispatch("dataset.write", rows, table="sales.orders").raise_for_error()
+        noted = {"table": "sales.orders", "note": "One row an order."}
+        s.dispatch("dataset.annotate", **noted).raise_for_error()
         saved = {"name": "orders", "sql": "SELECT * FROM raw", "engine": "sqlite"}
         s.dispatch("query.save", **saved).raise_for_error()
         add_profile(s, "app", "sqlite", settings={"path": str(tmp_path / "app.db")})

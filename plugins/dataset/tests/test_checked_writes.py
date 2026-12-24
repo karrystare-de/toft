@@ -120,6 +120,8 @@ def test_a_dry_run_checks_the_contract_and_writes_nothing(t):
         "mode": "append",
         "created": False,
         "dry_run": True,
+        "contract_id": shown(t)["contract"]["id"],
+        "broken": None,
         "verdicts": [
             {
                 "rule": "1:unique",

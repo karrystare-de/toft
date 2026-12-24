@@ -39,6 +39,7 @@ from .conftest import (
     error,
     history,
     lake_folder,
+    lake_id,
     ok,
     orders,
     rows,
@@ -62,10 +63,6 @@ def codes(res: ExecutionResult) -> list[str]:
 
 def found(res: ExecutionResult, code: str) -> list[Issue]:
     return [w for w in res.warnings if w.code == code]
-
-
-def lake_id(s: Any, scope: str = "work/sales") -> str:
-    return str(ok(s.dispatch("storage.show", scope=scope)).report["id"])
 
 
 def stored() -> list[tuple[str, str, str | None]]:

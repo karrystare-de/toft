@@ -8,7 +8,10 @@ A tenant archived meanwhile, or unarchived, gets another session: one keeps to t
 found when it opened.
 
 A level that is only looked at (Global counts every level's runs) gets no session: a reader
-answers (`Levels.look`), which leaves nothing in the level and is closed again.
+answers (`Levels.look`), which leaves nothing in the level and is closed again. One answers a
+read that may take long, too (`Levels.apart`: a lake table's log, by a thousand others), on a
+thread of its own, so the level's other requests are not held back. Such reads take turns
+(`Turns`): a page that is gone by then takes none, and no level has all of them.
 
 A call that waits (for a job, say) holds its own level's other requests: one that waits more
 than `busy_s` for its turn is LEVEL_BUSY, and was not done. While a call has the level to itself
@@ -22,7 +25,8 @@ import contextlib
 import queue
 import threading
 import time
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import AsyncIterator, Callable
 from concurrent.futures import Future
 from typing import Any, Protocol
 
@@ -34,6 +38,8 @@ from toft.dispatch import OperationInfo
 from toft.session import Session
 
 STOPPING = "CONSOLE_STOPPING"
+APART = 6  # readers at once, of all levels: each is a thread, and reads as fast as it can
+APART_OF_ONE = 4  # of one level: the others have a turn left
 
 
 def stopping() -> HandlerError:
@@ -78,10 +84,12 @@ class Reads(Protocol):
     def read(self, operation: str, /, **params: Any) -> ExecutionResult: ...
 
 
-class Calls(Reads, Protocol):
-    """What makes calls: a level's session, or the tenant commands (`toft.session`)."""
-
+class Dispatches(Reads, Protocol):
     def dispatch(self, operation: str, /, **params: Any) -> ExecutionResult: ...
+
+
+class Calls(Dispatches, Protocol):
+    """What makes calls: a level's session, or the tenant commands (`toft.session`)."""
 
     def close(self) -> None: ...
 
@@ -91,8 +99,9 @@ class LevelSession(Calls, Protocol):
     def token(self) -> str | None: ...
 
     @property
-    def personal(self) -> Reads:
-        """Personal, as the level reaches it: read-only from a tenant."""
+    def personal(self) -> Dispatches:
+        """Personal, as the level reaches it: read-only from a tenant, whose history has the
+        runs."""
         ...
 
     def operations(self) -> list[OperationInfo]: ...
@@ -118,9 +127,15 @@ class Worker[S: Calls]:
     """A session and the one thread that uses it. The thread is a daemon: a call that still
     runs when the console stops never keeps the process."""
 
-    def __init__(self, name: str, open_session: Callable[[], S]) -> None:
+    def __init__(
+        self,
+        name: str,
+        open_session: Callable[[], S],
+        ended: Callable[[], None] = lambda: None,
+    ) -> None:
+        """`ended` is told once the session is closed, on the thread that closed it."""
         self.name = name
-        self._open_session = open_session
+        self._open_session, self._ended = open_session, ended
         self._session: S | None = None
         self._stopping = False
         self.alone: str | None = None  # the operation that has the level to itself
@@ -152,8 +167,11 @@ class Worker[S: Calls]:
         return self.ask(alone)
 
     def _run(self) -> None:
-        with unattended():  # who asks is at a page, not at the console's terminal
-            self._work()
+        try:
+            with unattended():  # who asks is at a page, not at the console's terminal
+                self._work()
+        finally:
+            self._ended()
 
     def _work(self) -> None:
         while (asked := self._asked.get()) is not None:
@@ -204,6 +222,61 @@ class Worker[S: Calls]:
             self._session.close()
 
 
+class Turns:
+    """Which of the reads beside the levels' sessions go on, and which wait: `most` at once, and
+    `of_one` of a level. The level with the fewest has the next, and of its own the one that has
+    waited longest."""
+
+    def __init__(self, most: int, of_one: int) -> None:
+        self._most, self._of_one = most, of_one
+        self._now = Counter[str]()
+        self._waiting: list[tuple[str, asyncio.Future[None]]] = []
+
+    @contextlib.asynccontextmanager
+    async def turn(
+        self, level: str, gone: asyncio.Future[None], within_s: float
+    ) -> AsyncIterator[None]:
+        """A turn for `level`, once there is one: LEVEL_BUSY when it did not come in time, and none
+        for a page that is `gone` by then, as nobody waits for what it asked."""
+        mine: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._waiting.append((level, mine))
+        self._begin()
+        try:
+            await asyncio.wait({mine, gone}, timeout=within_s, return_when=asyncio.FIRST_COMPLETED)
+            if gone.done():
+                raise HandlerError(
+                    ErrorCategory.RESOURCE,
+                    "PAGE_LEFT",
+                    "the page that asked for this is gone, so it was not read",
+                    "Open the page again.",
+                )
+            if not mine.done():
+                raise HandlerError(
+                    ErrorCategory.RESOURCE,
+                    "LEVEL_BUSY",
+                    "other reads of the console still go on, so this one did not begin",
+                    "Wait a moment and try again: a table with a very long log takes seconds to "
+                    "read. Close the tabs that show such tables, if there are many.",
+                )
+            yield
+        finally:
+            if mine.done():
+                self._now[level] -= 1
+            else:
+                self._waiting.remove((level, mine))
+            self._begin()
+
+    def _begin(self) -> None:
+        while self._now.total() < self._most:
+            free = [one for one in self._waiting if self._now[one[0]] < self._of_one]
+            if not free:
+                return
+            level, asked = one = min(free, key=lambda one: self._now[one[0]])
+            self._waiting.remove(one)
+            self._now[level] += 1
+            asked.set_result(None)
+
+
 class Levels:
     """The levels there are, and a worker for each one used so far."""
 
@@ -222,7 +295,9 @@ class Levels:
         self._workers: dict[str, Worker[LevelSession]] = {}
         self._status: dict[str, str] = {}  # of each one's tenant, as its session found it
         self._left: list[Worker[LevelSession]] = []  # those another took the place of
-        self._readers: set[Worker[LevelSession]] = set()  # those that answer now
+        self._readers: dict[Worker[LevelSession], str] = {}  # those not closed yet, and their level
+        self._reading = threading.Lock()  # over them: `give_way` is another thread's
+        self._turns = Turns(APART, APART_OF_ONE)
         self._closed = False
 
     async def listed(self) -> list[dict[str, Any]]:
@@ -266,13 +341,56 @@ class Levels:
             await self._find(level)
         if level in self._workers:
             return await self.ask(level, work)
-        worker = Worker(f"{level}-reader", lambda: self._open_reader(level))
-        self._readers.add(worker)
+        reader = self._reader(level)
+        assert reader is not None  # no worker of its own, so none that has it to itself
+        return await self._read(reader, work)
+
+    async def apart[T](
+        self, level: str, work: Callable[[LevelSession], T], gone: asyncio.Future[None]
+    ) -> T:
+        """What `work` reads of `level` in a reader of its own, beside the level's session: it may
+        take long, and waits for no call of the level's but one that has it to itself. It waits
+        for its turn among the other reads, and does not begin when its page is `gone` by then."""
+        await self._find(level)
+        async with self._turns.turn(level, gone, self._busy_s):
+            if (reader := self._reader(level)) is not None:
+                return await self._read(reader, work)
+        return await self.ask(level, work)
+
+    def _reader(self, level: str) -> Worker[LevelSession] | None:
+        """A reader of `level`; None while a call has the level to itself, which another session
+        would be in the way of."""
+        with self._reading:
+            worker = self._workers.get(level)
+            if worker is not None and worker.alone:
+                return None
+            reader = Worker(
+                f"{level}-reader",
+                lambda: self._open_reader(level),
+                lambda: self._closed_one(reader),
+            )
+            self._readers[reader] = level
+            return reader
+
+    def _closed_one(self, reader: Worker[LevelSession]) -> None:
+        with self._reading:
+            self._readers.pop(reader, None)
+
+    async def _read[T](self, reader: Worker[LevelSession], work: Callable[[LevelSession], T]) -> T:
         try:
-            return await self._answer(worker, work)
+            return await self._answer(reader, work)
         finally:
-            worker.stop()
-            self._readers.discard(worker)
+            reader.stop()  # its own thread closes it, and says so (`_closed_one`)
+
+    def give_way(self, level: str) -> None:
+        """Come back once the readers of `level` have answered and are closed: a call of its own
+        worker has it to itself from now on, so no more come. One that takes too long is closed
+        though it reads."""
+        with self._reading:
+            readers = [reader for reader, of in self._readers.items() if of == level]
+        by = time.monotonic() + self._busy_s
+        for reader in readers:
+            reader.closed(by)
 
     async def _find(self, level: str) -> str:
         """The level's status; LEVEL_NOT_FOUND for a level there is not."""
@@ -316,7 +434,9 @@ class Levels:
     def close(self, within_s: float) -> None:
         """Close every session. Closing again does nothing more."""
         self._closed = True
-        workers = [*self._workers.values(), *self._left, *self._readers, self._commands]
+        with self._reading:
+            readers = [*self._readers]
+        workers = [*self._workers.values(), *self._left, *readers, self._commands]
         for worker in workers:
             worker.stop()
         by = time.monotonic() + within_s

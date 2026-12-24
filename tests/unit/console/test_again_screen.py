@@ -9,7 +9,6 @@ import shlex
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,7 +20,7 @@ from toft.session import Session, TenantCommands
 from toft.testing import make_tenants, run_cli
 
 from ..runs.shop import SEEN, SHOP
-from .conftest import Browser, over_own_sessions
+from .conftest import Browser, kept_under, over_own_sessions
 from .test_commands import ended
 
 ACME = "/api/levels/acme/"
@@ -164,8 +163,7 @@ def test_nothing_starts_until_each_dropped_param_is_given_again(browser, s):
     assert done["status"] == "success", done
     assert SEEN[-1][1].token == MARK and SEEN[-1][1].binds == {"id": MARK}
     assert MARK not in json.dumps(done)
-    files = [p for p in Path(toft_home()).rglob("*") if p.is_file() and p.suffix != ".lock"]
-    assert files and MARK.encode() not in b"".join(p.read_bytes() for p in files)
+    assert MARK.encode() not in kept_under(toft_home())
 
 
 def test_a_field_that_was_changed_is_the_new_runs_and_a_cleared_one_has_its_default(browser, s):

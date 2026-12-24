@@ -37,6 +37,7 @@ from .conftest import (
     FakeSession,
     Setup,
     failed,
+    kept_under,
     over_own_sessions,
     result,
 )
@@ -751,8 +752,7 @@ def test_a_secret_typed_in_a_form_is_in_no_answer_and_no_file(acme_and_beta, cap
     assert [*secrets.entries.values()] == [MARKER]  # it did reach the store
     out = capfd.readouterr()
     assert MARKER not in out.out + out.err
-    kept = [p for p in toft_home().rglob("*") if p.is_file() and p.suffix != ".lock"]
-    assert kept and not any(MARKER.encode() in p.read_bytes() for p in kept)
+    assert MARKER.encode() not in kept_under(toft_home())
 
 
 def test_a_runtime_operation_started_here_is_a_job_on_the_runs_screen(acme_and_beta, start_job):

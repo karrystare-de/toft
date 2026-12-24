@@ -21,7 +21,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+import pyarrow as pa
 import pytest
+from deltalake import write_deltalake
 
 from toft.artifacts.catalog import ArtifactCatalog, LinkRow, now
 from toft.core.ids import new_id
@@ -60,6 +62,7 @@ SAME = {
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "changed_at": "2026-12-22T14:00:00.000+00:00",
     "draft_at": "2026-12-22T14:00:00.000+00:00",
+    "mark": "1.2.3",
     "restore_by": "2027-01-21T14:00:00.000+00:00",
     "sized_at": "2026-12-22T14:00:00.000+00:00",
     "modified": "2026-12-22T14:00:00.000+00:00",
@@ -74,6 +77,7 @@ CHECKOUT = Path(__file__).parents[3].as_posix()
 # a path in the command of a kit, which Windows gets in quotes and other systems without
 OF_A_KIT = re.compile(rf'(?:\\")?{re.escape(CHECKOUT)}(/[\w/.-]+)(?:\\")?')
 BACKUP = re.compile(r"personal-\d{4}-\d\d-\d\dT\d{4}")  # its name has when it was made
+VERSION_ID = re.compile(r'"version_id": "([0-9a-f]{16})"')  # of a lake table's version
 STATE = re.compile(r'(?<="state": ")[0-9a-f]{64}')  # of a graph; a word anywhere else
 FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
 OF_BACKUPS = ("backup.create", "backup.restore", "backup.prune")
@@ -93,6 +97,8 @@ def settled(value: Any) -> Any:
     text = json.dumps(same(value), indent=2, ensure_ascii=False)
     text = OF_A_KIT.sub(r"/src/toft\1", CATALOG.sub("/home/me/toft/storage.sqlite", text))
     text = BACKUP.sub("personal-2026-12-22T1400", text)
+    for at, found in enumerate(dict.fromkeys(VERSION_ID.findall(text)), 1):
+        text = text.replace(found, f"{at:016x}")  # in what a check was of too
     text = STATE.sub("0" * 64, text)
     ids = {found: f"01K{at:023d}" for at, found in enumerate(sorted(set(ID.findall(text))), 1)}
     return json.loads(ID.sub(lambda m: ids[m[0]], text))
@@ -502,6 +508,91 @@ def queries_of(folder: Path) -> dict[str, Any]:
         }
 
 
+def lakes_of() -> dict[str, Any]:
+    """What is said of lakes and their tables, one for each way that a table can be trusted: over
+    sessions whose runtime calls run in this process, in a tenant of its own."""
+    at = "/api/levels/harbor/lakes"
+    unique = [{"type": "unique", "columns": ["id"], "name": "one row an order"}]
+
+    def session(level: str, environment: str | None = None) -> Session:
+        return inline_session(level, environment=environment)
+
+    def rows(*ids: int) -> pa.Table:
+        status = [None if i % 3 else "open" for i in ids]
+        return pa.table({"id": list(ids), "status": pa.array(status, pa.string())})
+
+    with session("personal") as mine:
+        mine.dispatch("storage.create", scope="mine", kind="lake").raise_for_error()
+        mine.dispatch("dataset.write", rows(1), table="mine.budget").raise_for_error()
+    with session("harbor") as s:
+        for scope, more in (
+            ("sales", {"classification": "confidential", "purpose": "What the reports read."}),
+            ("spare", {}),
+        ):
+            made = s.dispatch("storage.create", scope=scope, kind="lake", **more)
+            made.raise_for_error()
+        folder = Path(s.dispatch("storage.path", scope="sales").report["path"])
+        for name in ("orders", "customers", "returns", "checked", "loose", "odd"):
+            s.dispatch("dataset.write", rows(1, 2, 3), table=f"sales.{name}").raise_for_error()
+        for name in ("orders", "customers", "returns"):
+            s.dispatch("dataset.contract", table=f"sales.{name}", rules=unique).raise_for_error()
+        note = "The web shop's <b>orders</b>. One row an order."
+        s.dispatch("dataset.annotate", table="sales.orders", note=note).raise_for_error()
+        s.dispatch("dataset.write", rows(4), table="sales.orders").raise_for_error()
+        assert not s.dispatch("dataset.write", rows(1), table="sales.customers", check=False).ok
+        write_deltalake(str(folder / "odd"), rows(9), mode="append")
+        orders = s.read("dataset.show", table="sales.orders").report["artifact_id"]
+        design = s.dispatch("storage.create", scope="reports", kind="folder").artifacts[0]
+        s.dispatch("artifacts.link", source=design, type="depends_on", target=orders)
+    with over_own_sessions(session, open_in=session) as browser:
+
+        def get(path: str = "") -> Any:
+            return browser.get(f"{at}{path}").json()
+
+        def post(path: str, **body: Any) -> Any:
+            return browser.post(f"{at}{path}", body).json()
+
+        def one(name: str, path: str = "") -> Any:
+            said = get(f"/table/{name}{path}")
+            return {**said, "bytes": 2048} if "bytes" in said else said
+
+        def answered(begun: Any, where: str = "lakes/answer") -> Any:
+            address = f"/api/levels/harbor/{where}/{begun['started']}"
+            return until(lambda: now if (now := browser.get(address).json())["ended"] else None)
+
+        def contract(name: str, once: str, **body: Any) -> Any:
+            begun = post(f"/table/{name}/contract", replaces="", once=once, **body)
+            return answered(begun, "started")
+
+        wants = [{"type": "accepted_values", "column": "status", "values": ["open"]}]
+        contract("sales.checked", "1", rules=json.dumps([*unique, *wants, {"type": "row_count",
+                 "max": 2, "level": "warn"}]))  # fmt: skip
+        checked = answered(post("/table/sales.checked/job/check", once="2", of=""))
+        listed = get()
+        names = [table["table"] for lake in listed["lakes"] for table in lake["tables"]]
+        facts = post("/facts", tables=names, marks=[""] * len(names))
+        for fact in facts["tables"]:
+            fact["bytes"] = 2048
+        return {
+            "list": listed,
+            "facts": facts,
+            "last": get("/last"),
+            "count": get("/count"),
+            "table": {name: one(name) for name in names},
+            "history": one("sales.orders", "/history?limit=1"),
+            "links": one("sales.orders", f"/links?artifact={orders}"),
+            "gone": one("sales.gone"),
+            "noted": post("/table/sales.loose/note", note="What nobody asked for.", was=""),
+            "note_conflict": post("/table/sales.orders/note", note="Mine", was=""),
+            "begun": post("/table/sales.orders/job/summary", once="3", of=""),
+            "summary": answered(post("/table/sales.orders/job/summary", once="3", of="")),
+            "checked": checked,
+            "contract_form": browser.get("/api/levels/harbor/commands/dataset.contract").json(),
+            "set": contract("sales.loose", "4", rules=json.dumps(unique)),
+            "refused": contract("sales.odd", "5", rules='[{"type": "uniqe", "columns": ["id"]}]'),
+        }
+
+
 def tasks_of(browser: Browser) -> dict[str, Any]:
     """What is said of tasks: one that is late and waits, one that repeats and is done, so its
     next one is there, one with subtasks that is linked, one of personal's, and a dry run. Each
@@ -656,6 +747,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
                 "tools": tools_of(browser),
                 "storage": storage_of(browser),
                 "queries": queries_of(tmp_path),
+                "lakes": lakes_of(),
                 "tasks": tasks_of(browser),
                 "daily": daily_of(browser, monkeypatch),
                 "due": get("levels/acme/daily/due"),

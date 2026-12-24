@@ -52,6 +52,9 @@ def queries(asked: Asked) -> Report:
     }
 
 
+_OF_A_RUN = ("run_id", "operation", "status", "started_at", "opened_by", "parent_operation")
+
+
 def last_runs(asked: Asked) -> Report:
     """The newest fetch of each query, by the query's id, which a rename leaves as it is; and since
     when the history was looked at, when that was not all of it. A fetch that kept no id (it was
@@ -65,7 +68,7 @@ def last_runs(asked: Asked) -> Report:
         named = by_name.get(query["name"])
         runs = [by_id.get(query["id"]), named if named and named["run_id"] > query["id"] else None]
         if newest := max(filter(None, runs), key=lambda run: run["run_id"], default=None):
-            last[query["id"]] = {k: v for k, v in newest.items() if k != "value"}
+            last[query["id"]] = {k: newest[k] for k in _OF_A_RUN}
     return {"last": last, "since": ran["since"]}
 
 

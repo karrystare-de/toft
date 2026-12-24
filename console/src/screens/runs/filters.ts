@@ -45,6 +45,11 @@ export function openedBy(kind: string | null | undefined): string {
   return kind && kind !== NONE ? kind : 'not known'
 }
 
+/** What made a run, in a few words after it: the run it is a part of, or where it was started. */
+export function madeBy({ parent_operation: parent, opened_by: opener }: { parent_operation: string | null; opened_by: string | null }): string {
+  return parent ? `by ${parent}` : opener ? `from ${openedBy(opener)}` : ''
+}
+
 /** Where a run runs, or ran. */
 export function ranIn({ runs_in, status }: { runs_in: string | null; status: string }): string {
   if (runs_in === null) return status === 'running' ? 'no runtime yet' : 'no runtime reached'

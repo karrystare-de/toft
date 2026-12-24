@@ -128,7 +128,7 @@ def test_a_note_is_text_of_at_most_4000_characters(t):
 def test_a_contract_replaces_the_whole_one_and_clear_removes_it(t):
     first = ok(contract(t, rules=UNIQUE))
     said = {"table": "sales.orders", "rules": 1, "replaced": False, "cleared": False}
-    assert first.report == said
+    assert first.report == {**said, "id": shown(t)["contract"]["id"]}
     assert first.artifacts == (artifact_ids(t)["sales.orders"],)
     second = ok(contract(t, rules=[NOT_NULL, {"type": "row_count", "min": 1}]))
     assert (second.report["rules"], second.report["replaced"]) == (2, True)
@@ -138,7 +138,7 @@ def test_a_contract_replaces_the_whole_one_and_clear_removes_it(t):
     ]
     ok(annotate(t, note="kept"))
     gone = ok(contract(t, clear=True))
-    assert gone.report == {"table": "sales.orders", "rules": 0, "replaced": False, "cleared": True}
+    assert gone.report == {**said, "rules": 0, "cleared": True, "id": None}
     assert contract_rules(t) == [] and shown(t)["note"] == "kept"  # the note stays
     ok(annotate(t, note=""))
     assert shown(t)["contract"] == {"count": 0, "rules": []}
@@ -216,6 +216,12 @@ def test_show_says_a_table_s_note_and_contract_whatever_the_version(t):
     assert after["contract"] == {
         "count": 1,
         "rules": [{"type": "unique", "columns": ["id"], "level": "error"}],
+        "id": after["contract"]["id"],  # test_facts.py tests this and the next
+        "checked_as": f"{after['contract']['id']}@0.{after['version_id']}",
+        "tested": False,
+        "broken": None,
+        "fresh_for_s": None,
+        "others": [],
     }
     assert shown(t, "sales.orders@0")["note"] == "The web shop's orders."  # every version's
 

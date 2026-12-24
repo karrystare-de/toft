@@ -13,6 +13,9 @@ import KnowledgePage from './screens/documents/KnowledgePage.vue'
 import LastDocument from './screens/documents/LastDocument.vue'
 import GraphAcross from './screens/graph/GraphAcross.vue'
 import GraphPage from './screens/graph/GraphPage.vue'
+import LakesAcross from './screens/lakes/LakesAcross.vue'
+import LakesPage from './screens/lakes/LakesPage.vue'
+import TablePage from './screens/lakes/TablePage.vue'
 import PromoteAcross from './screens/promote/PromoteAcross.vue'
 import PromotePage from './screens/promote/PromotePage.vue'
 import QueriesAcross from './screens/queries/QueriesAcross.vue'
@@ -144,6 +147,18 @@ const QUERIES: Screen = {
   across: QueriesAcross,
 }
 
+const LAKES: Screen = {
+  number: 19,
+  label: 'Lakes',
+  path: 'lakes',
+  about: 'Lakes, their tables, and each table’s page.',
+  pages: [
+    { path: 'lakes', view: LakesPage, title: 'Lakes' },
+    { path: 'lakes/:name', view: TablePage, title: 'Table' },
+  ],
+  across: LakesAcross,
+}
+
 const TENANTS: Screen = {
   number: 32,
   label: 'Tenants and settings',
@@ -273,7 +288,7 @@ export const GROUPS: Group[] = [
     name: 'Data',
     open: false,
     screens: [
-      later(19, 'Lakes', 'lakes', 'Lakes, their tables, and each table’s page.'),
+      LAKES,
       later(20, 'Sources', 'sources', 'Where data comes from.'),
       QUERIES,
       later(22, 'Pipelines', 'pipelines', 'Pipelines, their steps, and the runs of each step.'),

@@ -16,7 +16,7 @@ import re
 from collections.abc import Container, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 from toft.contracts import Issue
 from toft.core import rules as core_rules
@@ -117,7 +117,15 @@ def _blaming(*tables_read: tables.Whole) -> Iterator[None]:
         raise
 
 
-def stats(found: Located, *, spill: ScopedPath) -> tuple[int, list[dict[str, Any]]]:
+class Version(NamedTuple):
+    """The version of a table that a call read: its number, and what no other of that number has
+    (`tables.version_id`)."""
+
+    number: int
+    id: str
+
+
+def stats(found: Located, *, spill: ScopedPath) -> tuple[Version, list[dict[str, Any]]]:
     """DuckDB's SUMMARIZE over every row of the table, one dict per column, in JSON-safe
     values, with an exact `null_count` (SUMMARIZE's `null_percentage` rounds 1 null in 200,000
     to 0.00) and SUMMARIZE's estimate of the distinct values named `approx_distinct`: the
@@ -129,6 +137,7 @@ def stats(found: Located, *, spill: ScopedPath) -> tuple[int, list[dict[str, Any
     db = duckdb()
     with connected(spill) as con:
         read = _register(con, found, DATA)
+        version = Version(read.version, tables.version_id(read))
         with _blaming(read):
             try:
                 cursor = con.execute(f"SUMMARIZE SELECT * FROM {ident(DATA)}")
@@ -137,7 +146,7 @@ def stats(found: Located, *, spill: ScopedPath) -> tuple[int, list[dict[str, Any
                 nulls = _null_counts(con, [c["column_name"] for c in summary])
             except (db.Error, pa.ArrowException, OSError) as exc:
                 raise sql_error(exc, "") from None
-        return read.version, core_rules.json_safe([_column(c, nulls) for c in summary])
+        return version, core_rules.json_safe([_column(c, nulls) for c in summary])
 
 
 def _null_counts(con: Connection, columns: Sequence[str]) -> dict[str, int]:
@@ -174,19 +183,20 @@ def check(
     now: datetime,
     sample: int,
     kept: bool = False,
-) -> tuple[int, list[core_rules.Verdict]]:
+) -> tuple[Version, list[core_rules.Verdict]]:
     """The rules over the table (view `data`), each relationship target a view of its own,
     `__to_N` (`targets` maps a rule's `to` to the table): the table's version and a verdict
     per rule. A `sql` rule sees `data` and the targets' views, no other table of any lake.
     `kept`: the rules are the table's contract."""
     with connected(spill) as con:
         read = _register(con, found, DATA)
+        version = Version(read.version, tables.version_id(read))
         if kept:
-            return read.version, _verdicts(con, found, rules, targets, read, now=now, sample=sample)
+            return version, _verdicts(con, found, rules, targets, read, now=now, sample=sample)
         views, others = _targets(con, targets)
         with _blaming(read, *others):
             verdicts = core_rules.evaluate(con, DATA, rules, now, sample=sample, views=views)
-        return read.version, verdicts
+        return version, verdicts
 
 
 def _targets(

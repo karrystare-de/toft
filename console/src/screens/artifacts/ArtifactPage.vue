@@ -114,7 +114,7 @@ const facts = computed(() => {
           <span class="pill is-quiet">{{ visible(artifact.type) }}</span>
           <StatusPill :status="artifact.status" />
         </div>
-        <RouterLink v-if="page && hasPage(artifact.type)" class="button" :to="openIn(level, artifact)">Open the {{ artifact.type }}</RouterLink>
+        <RouterLink v-if="page && hasPage(artifact)" class="button" :to="openIn(level, artifact)">Open the {{ artifact.type.replace('_', ' ') }}</RouterLink>
         <RouterLink v-if="page && active && artifact.type === 'query'" class="button" :to="pageIn(level, 'queries', artifact.name)">Open the query</RouterLink>
         <KeyButton v-if="!adding" ref="addButton" keys="Alt+L" look="main" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
         <KeyButton v-if="!superseding" ref="supersedeButton" keys="Alt+S" :unavailable="fixed ?? (active ? null : `It is ${artifact.status}`)" @press="superseding = true">Supersede…</KeyButton>

@@ -42,6 +42,22 @@ class TableParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class FactsParams(Params):
+    tables: list[str] = field(metadata={"help": "Lake tables, each as alias.table."})
+    marks: list[str] = field(
+        default_factory=list,
+        metadata={
+            "help": "The `mark` you have of each, in the same order: one that is still its is "
+            "told to be the same, and is not opened."
+        },
+    )
+    compare: bool = field(
+        default=False,
+        metadata={"help": "Tell only whether each still has its mark, and open none."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class RowsParams(Params):
     """What the fetch verbs read: one lake table, at its latest version or at `@N`, or one
     SELECT over every active lake's tables. Exactly one of the two, refused otherwise as the
@@ -276,6 +292,14 @@ class AnnotateParams(Params):
             "unrecorded": True,
         }
     )
+    was: str | None = field(
+        default=None,
+        metadata={
+            "help": 'The note you replace, as you read it ("" for none): when the table has '
+            "another by now, nothing changes (NOTE_CHANGED).",
+            "unrecorded": True,
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -288,6 +312,13 @@ class ContractParams(Params):
         default=False,
         metadata={
             "help": "Remove the table's contract: its writes are checked no more. Not with rules."
+        },
+    )
+    replaces: str | None = field(
+        default=None,
+        metadata={
+            "help": 'The id of the contract you replace, as dataset show says it ("" for none): '
+            "when the table has another by now, nothing changes (CONTRACT_REPLACED)."
         },
     )
 

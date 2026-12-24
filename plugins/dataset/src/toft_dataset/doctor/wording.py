@@ -4,6 +4,7 @@ artifact are said where they are found, as each says why it is one (light: no dr
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
@@ -84,13 +85,9 @@ def locks_blocked(lake: ReadLake, odd: Sequence[str]) -> Issue:
 
 
 def folder_missing(lake: ReadLake) -> Issue:
-    return Issue(
-        "LAKE_FOLDER_MISSING",
-        f"the folder of lake {lake.alias} ({lake.scope}) is missing",
-        f"Put it back where it was (toft storage show {lake.scope} shows where), or, if the "
-        f"lake is gone for good, trash it: toft storage trash {lake.scope}. Until then the "
-        "doctor repairs none of its notes, contracts or artifacts.",
-    )
+    gone = refs.folder_missing(lake.alias, lake.scope)
+    waits = "Until then the doctor repairs none of its notes, contracts or artifacts."
+    return replace(gone, hint=f"{gone.hint} {waits}")
 
 
 def bad_table(name: str, failed: HandlerError) -> Issue:

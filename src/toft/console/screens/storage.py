@@ -18,19 +18,17 @@ from typing import Any
 
 from toft.cli.doctor import issues, state
 from toft.console.levels import bug
-from toft.console.screens.base import Action, Asked, Report, Route
+from toft.console.screens.base import Action, Asked, Report, Route, of_personal, reached
 from toft.console.screens.commands import ONCE_MAX, redacted, why_not
 from toft.console.screens.fields import invalid
 from toft.console.screens.fixes import Fix, fixes_in
 from toft.console.sizes import Known, shown
-from toft.contracts import ExecutionResult, Issue
-from toft.core.errors import HandlerError
+from toft.contracts import ExecutionResult
 from toft.core.personal import PERSONAL
 from toft.core.redact import redact
 from toft.dispatch import OperationInfo
 from toft.session import operations
 
-OF_PERSONAL = f"{PERSONAL}:"  # before the name of personal's scope, from a tenant
 SHOWN = 100  # findings of one doctor in an answer
 FILES = 200  # entries of a folder in an answer, unless the page asks for more
 
@@ -66,12 +64,7 @@ def _sized(rows: Sequence[Report], known: Known) -> list[Report]:
 
 
 def _of_personal(asked: Asked) -> list[Report]:
-    """Personal's scopes, from a tenant; none, with a warning, when they can't be read."""
-    try:
-        return asked.personal("storage.list")["scopes"]
-    except HandlerError as exc:  # its catalog is older than this toft, say
-        asked.warnings.append(Issue.from_error(exc))
-        return []
+    return of_personal(asked, lambda read: read("storage.list")["scopes"])
 
 
 def _trash(asked: Asked) -> Report:
@@ -89,7 +82,7 @@ def count_again(asked: Action) -> Report:
     """Count the sizes that show here again: every scope's, or that of one (`scope`)."""
     name, again = asked.given.get("scope"), asked.sizes.again
     if name is not None:
-        read, level, own = _reached(asked, str(name))
+        read, level, own = reached(asked, str(name))
         row = read("storage.show", scope=own)
         return {"left": again(level, _names([row]), whole=False).left}
     left = again(asked.level, _names(_all(asked.read))).left
@@ -109,16 +102,9 @@ def used(asked: Asked) -> Report:
 # -- one scope -------------------------------------------------------------------------------------
 
 
-def _reached(asked: Asked, name: str) -> tuple[Any, str, str]:
-    """How the scope that a page calls `name` is read, the level it is of, and its name there."""
-    if asked.level != PERSONAL and name.startswith(OF_PERSONAL):
-        return asked.personal, PERSONAL, name.removeprefix(OF_PERSONAL)
-    return asked.read, asked.level, name
-
-
 def scope(asked: Asked) -> Report:
     """One scope, with what is known of its size. Where its folder is stays out."""
-    read, level, name = _reached(asked, asked.path["scope"])
+    read, level, name = reached(asked, asked.path["scope"])
     row = read("storage.show", scope=name)
     known = asked.sizes.of(level, {row["id"]: row["name"]}, whole=False)
     kept = {key: value for key, value in row.items() if key not in ("path", "snapshot")}
@@ -128,7 +114,7 @@ def scope(asked: Asked) -> Report:
 
 def files(asked: Asked) -> Report:
     """What is in a folder of the scope, its first `limit` entries."""
-    read, _, name = _reached(asked, asked.path["scope"])
+    read, _, name = reached(asked, asked.path["scope"])
     return read("storage.browse", scope=name, **{"limit": FILES, **asked.given})
 
 

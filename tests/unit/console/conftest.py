@@ -212,6 +212,22 @@ class Browser:
         return reply
 
 
+def kept_under(folder: Path, but: str = "") -> bytes:
+    """What all files under `folder` hold, but the locks and what is in its folder `but`. The
+    session of a started call closes after its answer is there, and SQLite then puts a catalog's
+    `-wal` in it and takes that and `-shm` away: when a file goes meanwhile, all are read again."""
+
+    def read() -> bytes | None:
+        files = [p for p in folder.rglob("*") if p.is_file() and p.suffix != ".lock"]
+        own = [p for p in files if p.relative_to(folder).parts[0] != but]
+        try:
+            return b"".join(p.read_bytes() for p in own)
+        except FileNotFoundError:
+            return None
+
+    return until(read)
+
+
 def until[T](true: Callable[[], T]) -> T:
     """Wait for `true` to say so: what it gives then."""
     by = time.monotonic() + START_S

@@ -85,12 +85,14 @@ class Cursor:
         operation: str,
         params: Mapping[str, Any],
         *,
+        personal: bool,
         times: Times,
         wall: Callable[[], float],
         gone: Callable[[Cursor], None],
     ) -> None:
         self.level, self.id = level, new_id()
         self._open_session, self._operation = open_session, operation
+        self._personal = personal  # it is opened there, and stepped as any other of its session
         self._params: Mapping[str, Any] = params  # until the call is made
         self._times, self._wall, self._gone = times, wall, gone
         self._look_s = times.look_s
@@ -284,7 +286,8 @@ class Cursor:
         if self._why is not None:  # pressed while the session opened
             return self._stopped()
         params, self._params = self._params, {}
-        result = session.dispatch(self._operation, **params)
+        where = session.personal if self._personal else session
+        result = where.dispatch(self._operation, **params)
         del params  # a bound value is held by nothing here from now on
         while result.ok:
             page = page_of(result.value) if result.value is not None else Page([], [], {})
@@ -381,10 +384,10 @@ class Cursors:
 
     def start(
         self, level: str, environment: str | None, operation: str, params: Mapping[str, Any],
-        once: str,
+        once: str, *, personal: bool = False,
     ) -> str:  # fmt: skip
         """Open a cursor in a session of `level`, in `environment`, or find the one that this
-        `once` opened: its id."""
+        `once` opened: its id. `personal`: on what personal has, as `level` reads it."""
         with self._lock:
             if self._closed:
                 raise stopping()
@@ -403,6 +406,7 @@ class Cursors:
                 lambda: self._open_session(level, environment),
                 operation,
                 params,
+                personal=personal,
                 times=self._times,
                 wall=self._wall,
                 gone=self._forget,

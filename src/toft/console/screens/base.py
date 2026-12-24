@@ -22,7 +22,9 @@ from toft.console.levels import LevelSession, OpenSession, Worker
 from toft.console.sizes import Sizes
 from toft.console.starts import Started, Starts
 from toft.contracts import ExecutionResult, Issue
+from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo
+from toft.core.personal import PERSONAL, PREFIX
 from toft.dispatch import OperationInfo
 from toft.session import resolve_shortcuts, shortcuts_of
 
@@ -141,6 +143,26 @@ class Asked:
         return dict(result.report)
 
 
+def reached(asked: Asked, name: str) -> tuple[Callable[..., Report], str, str]:
+    """How a thing that a page calls `name` is read, the level it is of, and its name there:
+    personal's have `personal:` before theirs, from a tenant."""
+    if asked.level != PERSONAL and name.startswith(PREFIX):
+        return asked.personal, PERSONAL, name.removeprefix(PREFIX)
+    return asked.read, asked.level, name
+
+
+def of_personal(
+    asked: Asked, listed: Callable[[Callable[..., Report]], list[Report]]
+) -> list[Report]:
+    """What `listed` reads of personal, from a tenant; none, with a warning, when it can't be
+    read."""
+    try:
+        return listed(asked.personal)
+    except HandlerError as exc:  # its catalog is older than this toft, say
+        asked.warnings.append(Issue.from_error(exc))
+        return []
+
+
 def limit_of(asked: Asked) -> int:
     """How many rows the page shows of a list: its `limit`, 50 when it gives none."""
     given = str(asked.given.get("limit", ""))
@@ -158,10 +180,14 @@ class Action(Asked):
 
     run_id: str | None = None
 
-    def do(self, operation: str, /, *, from_cli: bool = True, **params: Any) -> Report:
+    def do(
+        self, operation: str, /, *, from_cli: bool = True, personal: bool = False, **params: Any
+    ) -> Report:
         """The report of a change, a recorded run of the level. Text is read as the CLI reads
-        it, or not at all without `from_cli`: `none` is then the word."""
-        result = self._session.dispatch(operation, from_cli=from_cli, **params)
+        it, or not at all without `from_cli`: `none` is then the word. `personal`: at personal,
+        as the level reaches it, where a change is PERSONAL_READ_ONLY."""
+        session = self._session.personal if personal else self._session
+        result = session.dispatch(operation, from_cli=from_cli, **params)
         self.run_id = result.run_id
         return self._report(result)
 
@@ -172,26 +198,40 @@ class Action(Asked):
         once: str,
         environment: str | None = None,
         *,
+        personal: bool = False,
         alone: bool = False,
+        alike: str | None = None,
     ) -> Started:
         """Start a recorded run, in `environment` when it needs one, and wait for nothing:
-        `started` says how it went. The same `once` again starts nothing more. `alone`: it must
-        have the level to itself (`OperationInfo.needs_level_alone`), so nothing of the console's
-        stays in its way, and it is made in the level's own session."""
+        `started` says how it went. The same `once` again starts nothing more. `personal`: at
+        personal, as `do` has it; the run is the level's. `alone`: it must have the level to
+        itself (`OperationInfo.needs_level_alone`), so nothing of the console's stays in its way,
+        and it is made in the level's own session. `alike`: a call that still runs and was
+        started with the same words is this one (`Starts.start`)."""
         starts = self._place.starts
         if not alone:
-            return starts.start(self.level, operation, params, once, environment)
+            return starts.start(
+                self.level, operation, params, once, environment, personal=personal, alike=alike
+            )
         own = self._place.worker()
         self._place.sizes.give_way(self.level)
         return starts.start(self.level, operation, params, once, own=own, held=self._place.held)
 
     def open(
-        self, operation: str, params: Mapping[str, Any], once: str, environment: str | None
+        self,
+        operation: str,
+        params: Mapping[str, Any],
+        once: str,
+        environment: str | None,
+        *,
+        personal: bool = False,
     ) -> str:
         """Open a cursor (a `fetch_many`) in a session of its own, in `environment`, and wait for
-        nothing: its id, for `cursors/ID`. The same `once` again opens no other."""
+        nothing: its id, for `cursors/ID`. The same `once` again opens no other. `personal`: it
+        reads personal, and is a run of the level's."""
+        environment = environment or self.environment
         return self._place.cursors.start(
-            self._place.level, environment or self.environment, operation, params, once
+            self._place.level, environment, operation, params, once, personal=personal
         )
 
     def look(self, ops: Sequence[OperationInfo], once: str, tell: Tell) -> Look:
@@ -220,7 +260,8 @@ class Route:
     to ask; None when there is one.
 
     A route `beside` asks only what the console itself holds for the level's pages (its cursors),
-    so it waits for no call of the level's."""
+    so it waits for no call of the level's. One `apart` only reads, and may take long: a reader of
+    its own answers it (`Levels.apart`), whatever the level's session does meanwhile."""
 
     method: Literal["GET", "POST"]
     path: str
@@ -229,6 +270,7 @@ class Route:
     opens: bool = True
     of: Literal["level", "tenants"] = "level"
     beside: bool = False
+    apart: bool = False
     body: int = 0
     exact: bool = False
     insists: tuple[str, ...] = ()

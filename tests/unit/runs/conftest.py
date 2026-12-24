@@ -65,6 +65,7 @@ class OkParams(Params):
     say: str | None = field(default=None, metadata={"help": "What to write to stderr."})
     times: int = field(default=1, metadata={"help": "How often to write it."})
     logs: str | None = field(default=None, metadata={"help": "What to log as `probe`."})
+    dry_run: bool = field(default=False, metadata={"help": "Said, and nothing more."})
 
 
 class _Probe(Handler):

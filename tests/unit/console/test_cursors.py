@@ -390,14 +390,14 @@ def test_a_page_that_goes_without_a_word_is_taken_to_have_left_once_it_asks_noth
 def test_a_batch_on_its_way_to_a_silent_page_is_stopped_but_later(hold, batch):
     """A browser may let the tab of a long query sleep, so silence says less there."""
     source = Source([1], [2], held=batch == 1)
-    held = hold(source, silent_s=0.02, asleep_s=0.4, tick_s=0.01)
+    held = hold(source, silent_s=0.2, asleep_s=1.2, tick_s=0.01)
     id_ = held.start()
     if batch == 2:
         held.when(id_, "open")
         source.go.clear()
         held.cursors.of("acme", id_).next(after=1)
     assert source.waiting.wait(WAIT_S)
-    assert not source.interrupted.wait(0.15)  # far past the time a cursor that waits has
+    assert not source.interrupted.wait(0.6)  # far past the time a cursor that waits has
     assert source.interrupted.wait(WAIT_S)
     until(lambda: source.closed)
     until(lambda: not held.cursors.kept)

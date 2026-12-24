@@ -98,8 +98,9 @@ def read(s: Session, table: str, **params: Any) -> Any:
 
 
 def own(report: Any) -> dict[str, Any]:
-    """A write's own report: main adds the deferred writes it applied as `effects`."""
-    return {k: v for k, v in report.items() if k != "effects"}
+    """A write's own report: main adds the deferred writes it applied as `effects`. Without the
+    table's id, which `test_write_read.py` looks at."""
+    return {k: v for k, v in report.items() if k not in ("effects", "table_id")}
 
 
 def lake_table_artifacts(s: Session) -> list[str]:
@@ -109,6 +110,11 @@ def lake_table_artifacts(s: Session) -> list[str]:
 
 def lake_folder(s: Session, scope: str = "work/sales") -> Path:
     return Path(s.dispatch("storage.path", scope=scope).raise_for_error().report["path"])
+
+
+def lake_id(s: Any, scope: str = "work/sales") -> str:
+    """What a table's `table_id` begins with, whatever the lake's alias is."""
+    return str(ok(s.dispatch("storage.show", scope=scope)).report["id"])
 
 
 def table_locks(s: Session, table: str = "orders") -> Path:

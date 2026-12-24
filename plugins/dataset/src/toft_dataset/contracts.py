@@ -57,7 +57,9 @@ class Annotate(DatasetHandler):
         found, artifact = _table(ask, p.table, "a note is every version's")
         now = _now()
         with DatasetCatalog.for_tenant(self.context.tenant) as cat:
-            change = cat.set_note(key_of(found), note, now)
+            change = cat.set_note(key_of(found), note, now, was=p.was)
+        if change is None:
+            raise _changed_since(found.ref.name, "note", "NOTE_CHANGED")
         return Outcome(
             report={"table": found.ref.name, "note": note, "updated_at": now},
             warnings=_replaced(ask, found, change),
@@ -98,13 +100,17 @@ class Contract(DatasetHandler):
         with locking.changing(found):  # no write goes on under the rules it replaces
             refs.require_table(found)  # a drop may have ended since
             with DatasetCatalog.for_tenant(self.context.tenant) as cat:
-                change = cat.set_rules(key_of(found), rules, _now(), lakes=lakes)
+                key, now = key_of(found), _now()
+                change = cat.set_rules(key, rules, now, lakes=lakes, replaces=p.replaces)
+        if change is None:
+            raise _changed_since(found.ref.name, "contract", "CONTRACT_REPLACED")
         return Outcome(
             report={
                 "table": found.ref.name,
                 "rules": 0 if rules is None else len(rules),
                 "replaced": change.had_rules and rules is not None,
                 "cleared": p.clear,
+                "id": change.contract_id,
             },
             warnings=_replaced(ask, found, change),
             artifacts=refs.touched(artifact),
@@ -171,8 +177,8 @@ class ContractRules(DatasetHandler):
         if entry is not None and entry.unreadable is not None:  # no write goes on unchecked
             raise contract_unreadable(ref.name)
         if entry is None or entry.rules is None:
-            return Outcome(report={"rules": [], "lakes": {}}, metrics={"rules": 0})
-        report = {"rules": entry.rules, "lakes": entry.lakes}
+            return Outcome(report={"rules": [], "lakes": {}, "id": None}, metrics={"rules": 0})
+        report = {"rules": entry.rules, "lakes": entry.lakes, "id": entry.contract_id}
         return Outcome(report=report, metrics={"rules": len(entry.rules)})
 
 
@@ -206,6 +212,15 @@ def _replaced(ask: refs.Locator, found: refs.Located, change: Change) -> tuple[I
         said = "this one replaced; its trash item is gone, so that table cannot come back"
         hint = "Nothing to do: the note and contract are this table's own now."
     return (Issue("DROPPED_ENTRY_REPLACED", head + said, hint),)
+
+
+def _changed_since(table: str, what: str, code: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        code,
+        f"{table} has another {what} by now than the one you read: nothing was changed",
+        f"Read it again (toft dataset show {table}), then change what is there now.",
+    )
 
 
 def _note(text: str) -> str | None:

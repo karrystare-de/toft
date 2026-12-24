@@ -13,9 +13,10 @@ from toft.api import Item, OperationError, Rows
 from toft.contracts import Status
 from toft.core.params import describe
 from toft.dispatch import Dispatcher, NullRunStore
+from toft.session import Session
 from toft.tenants import MODULE as TENANTS
 
-from .conftest import ok, orders, write
+from .conftest import error, ok, orders, write
 
 
 def test_the_facade_reads_a_table_by_name(s):
@@ -43,6 +44,18 @@ def test_the_facade_reads_a_table_by_name(s):
     with pytest.raises(OperationError) as e:
         s.dataset.write("sales.none")  # no rows: refused before it runs
     assert e.value.code == "VALUE_REQUIRED"
+
+
+def test_a_table_of_personals_is_read_from_a_tenant_by_the_call_that_the_console_copies(s):
+    """`readInTenant` in the page's `words.ts`: its bare name is no table of the tenant's."""
+    with Session("personal", opened_by="script") as personal:
+        ok(personal.dispatch("storage.create", scope="work/mine", kind="lake"))
+        ok(write(personal, "mine.budget", orders()))
+        ok(write(personal, "mine.budget", orders(1)))
+    with Session("t", opened_by="script") as tenant:
+        assert tenant.personal.dataset.fetch_all(table="mine.budget").num_rows == 3
+        assert tenant.personal.dataset.fetch_all(table="mine.budget@0").equals(orders())
+        assert error(tenant.dispatch("dataset.show", table="mine.budget")).code == "LAKE_NOT_FOUND"
 
 
 def test_show_s_columns_are_typed_rows(s):

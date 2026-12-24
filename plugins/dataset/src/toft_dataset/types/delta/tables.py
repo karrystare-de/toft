@@ -21,6 +21,7 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -32,7 +33,7 @@ from toft_dataset.refs import DELTA_LOG, Located, is_there, table_not_found
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME
 from toft_dataset.types.delta import commits, damage
 from toft_dataset.types.delta.columns import Fit, fits, key_columns
-from toft_dataset.types.delta.commits import RUN_ID_KEY
+from toft_dataset.types.delta.commits import BROKEN_KEY, CONTRACT_KEY, RUN_ID_KEY
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -182,7 +183,7 @@ def open_table(found: Located) -> Any:
     ref = found.ref
     table = _latest(found, _read_form(found.path))
     if table is None:
-        raise _no_version(found) if is_there(found) else table_not_found(ref, found.lake_root)
+        raise _no_version(found) if is_there(found) else table_not_found(found)
     newest = table.version()
     if ref.version is None or ref.version == newest:
         damage.refuse_emptied(found, newest)
@@ -460,22 +461,67 @@ def _parts(dataset: pads.FileSystemDataset) -> Iterator[pads.FileSystemDataset]:
         yield part(files)
 
 
+def stamp(found: Located) -> str:
+    """What is another once the table is written, or made anew in its place (`commits.stamp`)."""
+    try:
+        return commits.stamp(found.path)
+    except OSError as exc:
+        raise damage.why_unopened(found, exc) from None
+
+
 def describe(found: Located) -> dict[str, Any]:
-    """Version, rows, files, bytes and columns, from the Delta log (no data file is read).
-    The add actions also hold each file's min and max values: never report those."""
+    """Version, rows, files, bytes and columns, from the Delta log (no data file is read), and
+    what the version's commit says of itself (`_commit`). `rows` is None when a file's rows are
+    not in the log, as another tool may leave them out. The add actions also hold each file's min
+    and max values: never report those."""
     import pyarrow as pa
     import pyarrow.compute as pc
 
     table = open_table(found)
     files = pa.table(table.get_add_actions(flatten=True))
     schema = _schema(table)
+    counts = files.column("num_records") if "num_records" in files.column_names else None
+    known = files.num_rows == 0 or (counts is not None and not counts.null_count)
     return {
         "version": table.version(),
-        "rows": int(pc.sum(files.column("num_records")).as_py() or 0),
+        **_commit(found, table),
+        "rows": (int(pc.sum(counts).as_py() or 0) if files.num_rows else 0) if known else None,
         "files": files.num_rows,
         "bytes": int(pc.sum(files.column("size_bytes")).as_py() or 0),
         "columns": [{"name": f.name, "type": str(f.type)} for f in schema],
     }
+
+
+def version_id(read: Whole) -> str:
+    """What tells the version that was read from another of its number (`commits.info`)."""
+    return str(_commit(read.found, read.table)["version_id"])
+
+
+def _commit(found: Located, table: Any) -> dict[str, Any]:
+    """When, how and by which run the version `table` is at was made, its `version_id`, and what
+    the write that made it tested its rows by. None of these when its log entry was cleaned up,
+    as a checkpoint keeps no commit, and the id is then the table's own; `outside`: it is there,
+    and names no run of toft's."""
+    version = table.version()
+    try:  # deltalake tells of the newest commits only, whichever version it opened
+        entry = commits.info(found.path, version)
+    except (OSError, ValueError) as exc:
+        raise damage.why_unopened(found, exc) from None
+    info, own = ({}, str(table.metadata().id)) if entry is None else entry
+    made = _told_by({**info, "version": version})
+    return {
+        **{key: made[key] for key in ("at", "operation", "run_id")},
+        "outside": entry is not None and made["run_id"] is None,
+        "version_id": own,
+        "tested_by": {key: _text(info.get(kept)) for key, kept in _TESTED_BY.items()},
+    }
+
+
+_TESTED_BY = {"contract_id": CONTRACT_KEY, "broken": BROKEN_KEY}
+
+
+def _text(said: Any) -> str | None:
+    return said if isinstance(said, str) else None
 
 
 def history(found: Located, limit: int) -> list[dict[str, Any]]:
@@ -509,9 +555,9 @@ def _told_by(commit: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _moment(ms: int | None) -> str | None:
+def _moment(ms: Any) -> str | None:
     """A commit's time, in ms since 1970; None when it has none, or one no calendar has."""
-    if ms is None:
+    if not isinstance(ms, int | float):
         return None
     try:
         return datetime.fromtimestamp(ms / 1000, UTC).isoformat()
@@ -669,16 +715,21 @@ def write_as_seen(
     nulls: Collection[str],
     run_id: str,
     batch_rows: int,
+    contract_id: str | None = None,
+    broken: str | None = None,
 ) -> Written | None:
     """Write the rows, by any `mode`, to the table as `seen` saw it: its contract was tested on
-    that, and a merge's rows are matched with it (`_merge`, which takes `nulls`).
+    that, and a merge's rows are matched with it (`_merge`, which takes `nulls`). The commit
+    says which contract that was, and the warn-level rules that the rows broke.
 
     None when the table is not as it was seen, now or as the write commits: another tool wrote
     it, or a write that takes no lock. deltalake would commit after some of those."""
     table = _existing(found, _write_form(found.path))
     if (None if table is None else _identity(table)) != seen.identity:
         return None
-    how = {"run_id": run_id, "batch_rows": batch_rows}
+    tested = {CONTRACT_KEY: contract_id, BROKEN_KEY: broken}
+    kept = {key: said for key, said in tested.items() if said is not None}
+    how = {"run_id": run_id, "batch_rows": batch_rows, "kept": kept}
     try:
         if mode == "merge" and table is not None:
             return _merge(found, table, data, seen=seen, nulls=nulls, **how)
@@ -704,10 +755,11 @@ def _write(
     run_id: str,
     batch_rows: int,
     alone: bool = False,
+    kept: Mapping[str, str] = MappingProxyType({}),
 ) -> Written:
-    """Append to or overwrite `table`; None: make it. `_Beaten` when another write commits
-    meanwhile that this one can't go after (`write` says which), or any at all if it must be
-    `alone`.
+    """Append to or overwrite `table`; None: make it. Its commit says `kept` beside the
+    run. `_Beaten` when another write commits meanwhile that this one can't go after (`write`
+    says which), or any at all if it must be `alone`.
 
     deltalake makes the table's folder before it reads a row, so a first write that fails
     removes it again (`_remove_made`), and a failed append its files."""
@@ -734,7 +786,7 @@ def _write(
                     rows.reader() if append is None else append.marked(schema, iter(rows)),
                     mode="error" if table is None else mode,
                     commit_properties=dl.CommitProperties(
-                        {RUN_ID_KEY: run_id}, max_commit_retries=None if others else 0
+                        {RUN_ID_KEY: run_id, **kept}, max_commit_retries=None if others else 0
                     ),
                     writer_properties=dl.WriterProperties(max_row_group_size=rows.group_rows),
                     **columns,
@@ -763,6 +815,7 @@ def _merge(
     nulls: Collection[str],
     run_id: str,
     batch_rows: int,
+    kept: Mapping[str, str],
 ) -> Written:
     """Merge the rows into the table: each takes the place of every row with its key, or is
     added when there is none. Its keys come once (`duckdb.engine.new_keys`, which gives `nulls`
@@ -781,7 +834,9 @@ def _merge(
             _same_key(seen, nulls),
             source_alias="s",
             target_alias="t",
-            commit_properties=dl.CommitProperties({RUN_ID_KEY: run_id}, max_commit_retries=0),
+            commit_properties=dl.CommitProperties(
+                {RUN_ID_KEY: run_id, **kept}, max_commit_retries=0
+            ),
             writer_properties=dl.WriterProperties(max_row_group_size=rows.group_rows),
         )
         try:

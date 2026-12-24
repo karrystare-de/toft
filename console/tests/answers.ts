@@ -12,6 +12,7 @@ import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, S
 import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
 import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told as RowsTold } from '../src/screens/queries/shapes'
+import type { Answer as JobAnswer, Fact, Lakes, Last, Link, Table, Versions as TableVersions } from '../src/screens/lakes/shapes'
 import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Counts as TaskCounts, Found as Tasks, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
@@ -142,6 +143,24 @@ interface Real {
     wrong: BegunRows & Warned
     rows: Record<keyof typeof answers.queries.rows, RowsTold & Warned>
     cell: { text: string } & Warned
+  }
+  lakes: {
+    list: Lakes & Warned
+    facts: { tables: Fact[]; left: string[] } & Warned
+    last: Last & Warned
+    count: { lakes: number; tables: number } & Warned
+    table: Record<keyof typeof answers.lakes.table, Table & Warned>
+    history: TableVersions & Warned
+    links: { links: Link[]; level: string } & Warned
+    gone: { error: Issue }
+    noted: { note: string | null } & Warned
+    note_conflict: { error: Issue }
+    begun: Begun & Warned
+    summary: JobAnswer
+    checked: JobAnswer
+    contract_form: Told<Omit<Form, 'fields'>> & { fields: object[] }
+    set: Started
+    refused: Started
   }
   tasks: {
     found: Told<Tasks> & Warned

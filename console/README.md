@@ -34,6 +34,9 @@ CI builds the page again and fails when it is not what is committed.
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. `SqlEditor`: SQL to read and to edit. `DataGrid`: rows of data by the thousand, with the arrows, of which only what is in sight is drawn (`src/grid.ts`). `DiffTable`: what changed between two texts, by line. `KeysWhile`: the keys of a part of a page, only while it shows. |
 | `src/diff.ts` | `diffLines`: the server's diff as lines to show; `changeSaid`: `3 lines added, 1 removed`. |
 | `src/screens/queries/rows.ts` | `useRows`: the rows of a cursor that the console holds, and that it is closed when their reader goes. |
+| `src/screens/lakes/` | `trust.ts`: how far a table's rows can be trusted, of its newest version, the last write and the last check. `facts.ts`: what a list says of each table, asked a part at a time, by marks. `jobs.ts`: `useJob`, a job of a table that its page finds again; what it found is asked of the console each time. |
+| `src/screens/search/CallBox.vue` | An operation's own form over a page. `sent`: what goes with the call and has no field; `waits`: it stays until the call ended, so a refusal shows beside what was typed; `undone`: the page's own Undo brings back what is lost, so nothing is asked first. |
+| `src/unsaved.ts` | `askBeforeLosing`: the browser asks before a reload throws away what is typed and kept only in the page. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `sayLast`: what a page says as it goes. `Failure`: why not, with its hint. |
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
 | `src/across.ts` | `useAcross`: what each level says in Global. |
@@ -73,19 +76,19 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    const props = defineProps<{ level: string }>()
    const found = shallowRef<{ id: string; name: string }[]>([])
    useKept('found', found) // back gives it at once
-   const { now } = usePoll<{ lakes: { id: string; name: string }[] }>({
-     ask: (signal) => get(inLevel(props.level, 'lakes'), {}, signal),
-     got: (answer) => { found.value = answer.lakes },
+   const { now } = usePoll<{ notebooks: { id: string; name: string }[] }>({
+     ask: (signal) => get(inLevel(props.level, 'notebooks'), {}, signal),
+     got: (answer) => { found.value = answer.notebooks },
      every: () => 5000, // null: only when something changes
    })
    // a run, then a notice whose Undo takes back that run (`artifacts.undo`), and `now()`
    const { change, making } = useChanges(() => props.level, now)
-   const star = (id: string) => change(['lakes', id, 'tag'], { tags: ['star'] }, 'Tagged it star.')
+   const star = (id: string) => change(['notebooks', id, 'tag'], { tags: ['star'] }, 'Tagged it star.')
    </script>
 
    <template>
      <section class="page">
-       <h1>Lakes</h1>
+       <h1>Notebooks</h1>
        <div v-for="one in found" :key="one.id">
          {{ visible(one.name) }} <KeyButton alike small :unavailable="making" @press="star(one.id)">Star</KeyButton>
        </div>
@@ -101,7 +104,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    const text = typing('text') // v-model of a text field; one('type') of a ChoiceRow
    const { rows, more, loadOlder } = useList<Row, typeof filters.value>({
      question: () => filters.value,
-     ask: (of, before, signal) => get(inLevel(props.level, 'lakes'), { ...of, before }, signal),
+     ask: (of, before, signal) => get(inLevel(props.level, 'notebooks'), { ...of, before }, signal),
      id: (row) => row.id,
      every: () => 5000,
    })
@@ -114,21 +117,21 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 
    ```ts
    {
-     number: 19, label: 'Lakes', path: 'lakes',
-     about: 'Lakes, their tables, and each table’s page.',
+     number: 25, label: 'Notebooks', path: 'notebooks',
+     about: 'Every notebook, and what each is linked to.',
      pages: [
-       { path: 'lakes', view: LakesPage, title: 'Lakes' },
-       { path: 'lakes/:id', view: LakePage, title: 'Lake' }, // useTitle gives its name, once known
+       { path: 'notebooks', view: NotebooksPage, title: 'Notebooks' },
+       { path: 'notebooks/:id', view: NotebookPage, title: 'Notebook' }, // useTitle gives its name, once known
      ],
    }
    ```
 
    Its navigation entry is no longer grey, its addresses work, and switching level stays on it. In
-   Global it says how many runs each level had; `across: LakesAcross` shows something else there,
+   Global it says how many runs each level had; `across: NotebooksAcross` shows something else there,
    made of `shell/AcrossLevels.vue`: counts, never a name. A page with `global: true` shows itself
    there, at `/global/PATH`, without a `level`: Tenants and settings, which is of no one level.
 
-3. Test it through the whole page: `await open('/l/acme/lakes', { '/api/levels/acme/lakes': … })`
+3. Test it through the whole page: `await open('/l/acme/notebooks', { '/api/levels/acme/notebooks': … })`
    gives a page to read, `click` and `press` keys on, and what the server was asked. An error the
    page throws fails its test. What an empty level answers to every page is in `NOTHING`
    (`tests/page.ts`); give each address of the screen its line in `SAMPLES`

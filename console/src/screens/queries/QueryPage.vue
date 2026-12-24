@@ -231,7 +231,7 @@ async function run(given: Given, sql = editing.value ? edited.value : undefined,
     const begun = await start(
       ['query', props.name, 'rows'],
       { ...given, ...(sql === undefined ? { rev } : { sql }), once: crypto.randomUUID(), ...(confirmed ? { confirmed } : {}) },
-      { profile: given.profile, rev: sql === undefined ? rev : null, size: given.size },
+      { from: `${given.profile}, ${sql === undefined ? `rev ${rev}` : 'the edited text'}`, what: 'query', size: given.size },
     )
     problems.value = begun.problems
     // what is asked about is what runs, whatever is typed meanwhile
@@ -285,7 +285,7 @@ async function copyEdited(): Promise<void> {
           <p v-if="query.description" class="muted">{{ visible(query.description) }}</p>
           <p class="small">
             <span v-for="tag in query.tags" :key="tag" class="tag">#{{ visible(tag) }}</span>
-            <template v-if="page?.links.length">Used by <template v-for="(link, at) in page.links" :key="link.id">{{ at ? ', ' : '' }}<RouterLink :to="openIn(level, { id: link.id, type: link.end_type })">{{ visible(link.name) }}</RouterLink></template>. </template>
+            <template v-if="page?.links.length">Used by <template v-for="(link, at) in page.links" :key="link.id">{{ at ? ', ' : '' }}<RouterLink :to="openIn(level, { ...link, type: link.end_type })">{{ visible(link.name) }}</RouterLink></template>. </template>
             <RouterLink :to="pageIn(level, 'artifacts', query.id)">Its artifact page</RouterLink> <span class="muted">has its tags and links, and archives it.</span>
           </p>
         </div>

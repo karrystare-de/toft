@@ -14,7 +14,9 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
+import pyarrow as pa
 import pytest
 
 from toft.console import leaving
@@ -25,11 +27,11 @@ from toft.core.level_swap import being_restored
 from toft.core.sizes import Progress
 from toft.core.tenant import toft_home
 from toft.session import Session
-from toft.testing import MemorySecrets
+from toft.testing import MemorySecrets, inline_session, ok
 from toft.vault import portable
 from toft.vault.configs import VaultConfig
 
-from .conftest import START_S, Browser, failed, over_own_sessions, result
+from .conftest import START_S, Browser, failed, kept_under, over_own_sessions, result
 from .test_commands import until
 from .test_leaving import AT, KEPT, LEFT, SAVED, TYPED, D
 from .test_storage_screen import counted, got, make, write
@@ -153,9 +155,9 @@ def test_a_wrong_passphrase_restores_nothing_and_none_is_kept_anywhere(real, sec
     assert call(real, "backup.restore", name=name, passphrase=PASSPHRASE)["report"]["secrets"] == 1
     runs = got(real, "runs")["runs"]
     said = json.dumps([wrong, runs, *(got(real, f"runs/{r['run_id']}") for r in runs)])
-    kept = [p.read_bytes() for p in toft_home().rglob("*") if p.is_file() and p.suffix != ".lock"]
+    kept = kept_under(toft_home())
     for marker in (PASSPHRASE, SECRET, "not-the-one-7c1e"):
-        assert marker not in said and not any(marker.encode() in one for one in kept)
+        assert marker not in said and marker.encode() not in kept
 
 
 def test_personal_is_restored_though_a_tenants_page_has_read_it(real):
@@ -312,8 +314,7 @@ def test_each_that_changes_backups_is_in_the_tools_list_and_keeps_no_passphrase(
     assert [r.status for r in said] == [200] * len(said)
     assert not any(PASSPHRASE in r.text for r in said)
     assert said[1].json()["lacks"] == said[2].json()["asks_for"] == ["passphrase"] * hides
-    files = [p for p in toft_home().rglob("*") if p.is_file() and p.suffix != ".lock"]
-    assert not any(PASSPHRASE.encode() in p.read_bytes() for p in files)
+    assert PASSPHRASE.encode() not in kept_under(toft_home())
 
 
 # -- its documents meanwhile -----------------------------------------------------------------------
@@ -492,3 +493,77 @@ def test_a_restore_waits_for_the_docs_gc_that_the_console_starts_with(start):
     finally:
         go.set()
     assert ended(up.browser, started)["errors"] == [] and order == ["tidied", "restored"]
+
+
+# -- its lakes meanwhile ---------------------------------------------------------------------------
+
+FACTS = f"{ACME}lakes/facts"
+ORDERS = {"tables": ["sales.orders"], "marks": [""]}
+
+
+def test_a_look_at_the_lakes_gives_way_to_a_restore_and_none_begins_meanwhile(start):
+    """Such a look has a session of its own, beside the level's."""
+    reading, read, began, go = (threading.Event() for _ in range(4))
+    order: list[str] = []
+
+    def facts(session: Any, **params: Any) -> Any:
+        reading.set()
+        assert read.wait(START_S)
+        order.append("read")
+        return {"tables": [], "left": []}
+
+    def restoring(session: Any, **params: Any) -> Any:
+        order.append("restored")
+        began.set()
+        assert go.wait(START_S)
+        return result("backup.restore", {"name": params["name"]})
+
+    answers = {"dataset.facts": facts, "backup.restore": restoring}
+    up = start(answers, limits=Limits(alone_s=0.1))
+    said: list[Any] = []
+    look = threading.Thread(target=lambda: said.append(up.browser.post(FACTS, ORDERS)))
+    look.start()
+    try:
+        assert reading.wait(START_S)
+        params = {"name": "acme-1", "passphrase": PASSPHRASE}
+        started = agreed(up.browser, "backup.restore", params)
+        assert not began.wait(0.3) and order == []
+        opened = len(up.opened)
+        late = up.browser.post(FACTS, ORDERS)  # while the restore waits
+        assert (late.status, late.error["code"]) == (503, "LEVEL_BUSY")
+        read.set()
+        assert began.wait(START_S)
+        busy = up.browser.post(FACTS, ORDERS)  # and while it runs
+        assert (busy.status, busy.error["code"]) == (503, "LEVEL_BUSY")
+        assert "backup.restore" in busy.error["message"] and len(up.opened) == opened
+    finally:
+        read.set()
+        go.set()
+        look.join(START_S)
+    ended(up.browser, started)
+    assert order == ["read", "restored"] and said[0].json()["left"] == []
+    assert up.browser.post(FACTS, ORDERS).status == 200
+
+
+def test_a_table_is_as_it_was_after_a_restore_with_its_contract_and_its_note(real):
+    table, name = f"{ACME}lakes/table/sales.orders", "sales.orders"
+    rules = [{"type": "not_null", "column": "id", "level": "error"}]
+    with inline_session("acme") as s:
+        ok(s.dispatch("storage.create", scope="work/sales", kind="lake", alias="sales"))
+        ok(s.dispatch("dataset.write", pa.table({"id": [1, 2]}), table=name))
+        ok(s.dispatch("dataset.contract", table=name, rules=rules))
+        ok(s.dispatch("dataset.annotate", table=name, note="before"))
+    was = real.get(table).json()
+    backup = back_up(real)
+    with inline_session("acme") as s:
+        ok(s.dispatch("dataset.write", pa.table({"id": [3]}), table=name))
+        ok(s.dispatch("dataset.contract", table=name, clear=True))
+        ok(s.dispatch("dataset.annotate", table=name, note="after"))
+    changed = real.get(table).json()
+    assert (changed["version"], changed["note"]) == (was["version"] + 1, "after")
+    done = call(real, "backup.restore", name=backup, passphrase=PASSPHRASE)
+    assert done["status"] == "success", done
+    back = real.get(f"{table}?mark={quote(changed['mark'])}").json()  # as an open page asks
+    assert "same" not in back
+    for told in ("version", "note", "contract", "rows"):
+        assert back[told] == was[told], told
