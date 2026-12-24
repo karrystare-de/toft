@@ -24,7 +24,6 @@ from typing import Any
 
 from toft.contracts import Issue, Status
 from toft.core import jupyter
-from toft.core.checkout import LOCK
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.programs import find_on_path
@@ -33,12 +32,12 @@ from toft.core.tenant import TenantContext
 from toft.core.terminal import ask, interactive
 from toft.dispatch import Outcome, Request
 from toft.storage import scopes, temp_problems, template, tree, uv
-from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
+from toft.storage.catalog import ScopeRow, StorageCatalog
 from toft.storage.configs import split_command
+from toft.storage.looking import Standing, issue_of
 from toft.storage.packages import PackageHandler
 from toft.storage.projects import (
     APPROVE,
-    KEPT_TASKS,
     PROJECT_FIELD,
     PYPROJECT,
     ProjectFolder,
@@ -75,6 +74,13 @@ class ApproveParams(Params):
         default=False,
         metadata={"help": "Approve without the question (needed off a terminal)."},
     )
+    seen: dict[str, str] | None = field(
+        default=None,
+        metadata={
+            "help": "What the owner was shown, each variable prefix with its vault profile: "
+            "refused when the project asks for anything else by now."
+        },
+    )
 
 
 def _pairs(approvals: dict[str, str], names: set[str] | list[str]) -> list[dict[str, str]]:
@@ -98,6 +104,15 @@ class ApproveSecrets(ProjectHandler):
         row = self.project(p.scope)
         self.refuse_changes()
         wanted = self.settings(row).secrets
+        if p.seen is not None and p.seen != wanted:
+            changed = sorted(k for k in p.seen.keys() | wanted if p.seen.get(k) != wanted.get(k))
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "SECRETS_CHANGED",
+                f"{row.name} asks for other secrets by now: {', '.join(changed)}",
+                f"Nothing was approved. Look at its [tool.toft.secrets] again, then: "
+                f"{APPROVE.format(scope=row.name)}",
+            )
         with StorageCatalog.for_tenant(self.tenant) as cat:
             before = cat.approvals(row.id)
         added = {name for name, profile in wanted.items() if before.get(name) != profile}
@@ -272,38 +287,8 @@ def debug_failure(row: ScopeRow, task: str, code: int, port: int, output: str) -
 
 # -- project_status ------------------------------------------------------------------------------
 
-VENV_CONFIG = f"{VENV}/pyvenv.cfg"  # the venv's Python: `version_info` (uv), `version` (venv)
 
-
-def issue_of(e: HandlerError) -> Issue:
-    return Issue(e.code, e.message, e.hint, e.category)
-
-
-def venv_version(text: str) -> str | None:
-    """The Python version a venv's `pyvenv.cfg` names."""
-    found = dict(
-        (key.strip().lower(), value.strip())
-        for key, sep, value in (line.partition("=") for line in text.splitlines())
-        if sep
-    )
-    return found.get("version_info") or found.get("version")
-
-
-def locked_packages(lock: dict[str, Any]) -> list[dict[str, str]]:
-    """The packages a `uv.lock` holds (`uv.lock_packages`), name and version, by name: the
-    project's own (an editable or virtual source, with no version) left out."""
-    found = []
-    for package in uv.lock_packages(lock):
-        source = package.get("source")
-        if "version" not in package or (
-            isinstance(source, Mapping) and {"editable", "virtual"} & source.keys()
-        ):
-            continue
-        found.append({"name": str(package["name"]), "version": str(package["version"])})
-    return sorted(found, key=lambda p: p["name"].lower())
-
-
-class ProjectStatus(ProjectHandler):
+class ProjectStatus(Standing):
     """Show where the project stands: Python, packages, outdated ones, git, last lint and test.
 
     Its Python, its locked packages and the outdated ones, its git branch and changes, and
@@ -328,42 +313,6 @@ class ProjectStatus(ProjectHandler):
             "last": self.last_results(row),
         }
         return Outcome(report=report, warnings=tuple(problems))
-
-    def python_state(self, row: ScopeRow, problems: list[Issue]) -> dict[str, str | None]:
-        """The Python its `.python-version` pins, and the one its venv has (None before a
-        sync made it)."""
-        pinned = venv = None
-        try:
-            pinned = self.python(row)
-        except HandlerError as e:
-            problems.append(issue_of(e))
-        try:
-            config = scopes.scoped(self.tenant, row, VENV_CONFIG, writable=False)
-            venv = venv_version(config.read_text())
-        except FileNotFoundError:
-            pass  # no venv yet: outdated says so, with how to make it
-        except HandlerError as e:  # a link out of the project, say
-            problems.append(issue_of(e))
-        return {"pinned": pinned, "venv": venv}
-
-    def packages(self, row: ScopeRow, problems: list[Issue]) -> list[dict[str, str]] | None:
-        lock = scopes.scoped(self.tenant, row, LOCK, writable=False)
-        try:
-            found = read_toml(lock, f"Lock it again: toft storage lock {row.name}")
-        except HandlerError as e:
-            problems.append(issue_of(e))
-            return None
-        if found is None:
-            problems.append(
-                Issue(
-                    "NOT_LOCKED",
-                    f"{row.name} has no {LOCK} yet",
-                    f"Lock its packages: toft storage lock {row.name}",
-                    ErrorCategory.NOT_FOUND,
-                )
-            )
-            return None
-        return locked_packages(found)
 
     def outdated(self, row: ScopeRow, problems: list[Issue]) -> list[dict[str, Any]] | None:
         """`storage.outdated`'s packages, or None, with its reason, when it failed."""
@@ -398,11 +347,6 @@ class ProjectStatus(ProjectHandler):
             )
             return None
         return {"branch": branch.strip() or None, "changes": listed.splitlines()}
-
-    def last_results(self, row: ScopeRow) -> dict[str, dict[str, Any] | None]:
-        with read_catalog(self.tenant) as cat:
-            kept = {} if cat is None else cat.task_results(row.id)
-        return {task: kept[task].report() if task in kept else None for task in KEPT_TASKS}
 
 
 # -- project_reset and build ---------------------------------------------------------------------

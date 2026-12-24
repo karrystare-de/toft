@@ -12,6 +12,7 @@ from toft.storage import (
     envhandlers,
     handlers,
     lifecycle,
+    looking,
     packages,
     projects,
     reading,
@@ -35,6 +36,7 @@ HANDLERS = (
     + envhandlers.HANDLERS
     + lifecycle.HANDLERS
     + updating.HANDLERS
+    + looking.HANDLERS
     + source.HANDLERS
 )
 

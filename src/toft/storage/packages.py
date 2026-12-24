@@ -21,7 +21,7 @@ from toft.core.packages import plain_packages
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
 from toft.storage import scopes, template, uv
-from toft.storage.catalog import ScopeRow
+from toft.storage.catalog import OutdatedThen, ScopeRow, StorageCatalog, now
 from toft.storage.configs import PYTHON_VERSION
 from toft.storage.projects import (
     PROJECT_FIELD,
@@ -293,6 +293,17 @@ class Outdated(PackageHandler):
     params_cls = ScopeParams
     safety_tier = "S0"
     history_keys = ("exit_code",)
+
+    def on_handle(self, request: Request) -> Outcome:
+        """Its answer is kept, with when it was, for a page that only looks: not where the
+        tenant takes no change."""
+        outcome = super().on_handle(request)
+        if outcome.status is Status.SUCCESS and not (self.tenant.read_only or self.tenant.archived):
+            row = self.project_row(request.params.scope)
+            found = OutdatedThen(request.run_id, now(), outcome.report["packages"])
+            with StorageCatalog.for_tenant(self.tenant) as cat, cat.transaction():
+                cat.keep_outdated(row.id, found)
+        return outcome
 
     def act(self, p: ScopeParams, project: uv.Project, first: None) -> dict[str, Any]:
         python = self.venv_python(project)

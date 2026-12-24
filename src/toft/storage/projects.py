@@ -63,8 +63,9 @@ TOFT_COMMANDS = ("toft", "toft.exe", "toft.cmd", "toft.bat")
 LAUNCHER = "launcher"  # a project temp's folder holding main's `toft` command alone
 # The repository's own config could name commands git runs (fsmonitor, hooks): never them.
 GIT_SAFE = ("-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}")
-# for a call that only reads: git fetches nothing that a partial clone lacks
-GIT_READS = {"GIT_NO_LAZY_FETCH": "1"}
+# for a call that only reads: git fetches nothing that a partial clone lacks, and does not write
+# what it learned of each file back to its index
+GIT_READS = {"GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"}
 OWN_SCOPES = frozenset({"local", "worktree"})  # of `git config --show-scope`: the project's own
 # The first commit is toft's, made the same on every machine: toft's name, no signing, and
 # the files stored as written (LF), whatever the owner's line-end settings.
@@ -490,7 +491,7 @@ def refuse_config_commands(
     `config.worktree` too) sets a key that makes git run a command, or includes a file from
     outside the project; the same of each of its `submodules`, which most git commands enter.
     Listing one runs nothing. A folder with no repository has no config of its own."""
-    top = _git_folder(root)
+    top = git_folder(root)
     if top is None:
         return
     _refuse_commands(git, root, env, scope, None, top)
@@ -536,7 +537,7 @@ def _refuse_commands(
         )
 
 
-def _git_folder(folder: Path) -> Path | None:
+def git_folder(folder: Path) -> Path | None:
     """The git folder of the repository in `folder`: its `.git`, or what a file there names."""
     at = folder / ".git"
     if not at.is_file():
@@ -574,7 +575,7 @@ def _submodules(
         listed = git_output(git, folder, env, "ls-files", "--stage", "-z") or ""
         for line in listed.split("\0"):
             mode, _, path = line.partition("\t")
-            if mode.startswith("160000 ") and (at := _git_folder(folder / path)) is not None:
+            if mode.startswith("160000 ") and (at := git_folder(folder / path)) is not None:
                 yield f"{name}{path}", at
                 yield from kept(at / "modules", f"{name}{path}/")
                 yield from shown(folder / path, f"{name}{path}/")
@@ -1048,6 +1049,12 @@ class ProjectHandler(StorageHandler):
     def project(self, scope: str) -> ScopeRow:
         """Scope `scope`'s row, when it is a project: NOT_A_PROJECT otherwise (a runtime
         included)."""
+        row = self.project_row(scope)
+        self.put_back_dry_run(row)
+        return row
+
+    def project_row(self, scope: str) -> ScopeRow:
+        """The same, for one that writes nothing: what a dry run that died left stays."""
         name = scopes.validate_scope_name(scope)
         with read_catalog(self.tenant) as cat:
             row = scopes.find_scope(cat, name)
@@ -1058,7 +1065,6 @@ class ProjectHandler(StorageHandler):
                 f"{name} is a {row.kind}, not a project",
                 NEW_PROJECT,
             )
-        self.put_back_dry_run(row)
         return row
 
     def put_back_dry_run(self, row: ScopeRow) -> None:
