@@ -71,6 +71,46 @@ def test_what_is_long_in_the_trash_goes_as_the_console_starts():
     assert runs_of("beta") == [] and runs_of("gone") == []
 
 
+def test_the_librarys_trash_goes_too_where_no_document_waits():
+    make_tenants("acme")
+    with Session("personal", opened_by="script") as s:
+        put = {"value": b"%PDF-1.4", "name": "old paper.pdf"}
+        id_ = s.dispatch("docs.library_put", **put).raise_for_error().report["id"]
+        s.dispatch("docs.library_delete", file=id_).raise_for_error()
+    old = "UPDATE library_files SET trashed_at = '2026-01-01T00:00:00.000+00:00'"
+    place = toft_home() / "tenants/personal/catalogs/docs.sqlite"
+    with closing(sqlite3.connect(place)) as catalog, catalog:
+        catalog.execute(old)
+    with over_own_sessions(tidies=True) as browser:
+        went(browser.console)
+        assert browser.get("/api/levels/personal/library").json()["files"] == []
+    assert runs_of("personal") == [GC]
+
+
+def test_a_library_whose_trash_stays_too_long_says_why(start):
+    def rows(restore_by: str) -> dict:
+        return {"files": [{"id": "01A", "restore_by": restore_by}]}
+
+    def told(restore_by: str) -> list[dict]:
+        up = start(
+            {
+                GC: failed(GC, "CATALOG_BUSY", ErrorCategory.RESOURCE, "locked", "Try again."),
+                "docs.library_list": lambda s, status, limit: (
+                    rows(restore_by) if status == "trashed" else {"files": []}
+                ),
+                "docs.library_uses": {"uses": {}},
+            },
+            tidies=True,
+        )
+        went(up.console)
+        return up.browser.get("/api/levels/acme/library").json()["warnings"]
+
+    (why,) = told("2026-01-31T00:00:00.000+00:00")
+    assert why["code"] == "TRASH_NOT_EMPTIED" and "library files" in why["message"]
+    assert "CATALOG_BUSY" in why["message"] and "toft docs gc" in why["hint"]
+    assert told("2999-01-31T00:00:00.000+00:00") == []  # none is over its time
+
+
 def test_a_level_where_it_fails_stops_neither_the_console_nor_the_others(start):
     done, told = [], []
 
@@ -80,7 +120,7 @@ def test_a_level_where_it_fails_stops_neither_the_console_nor_the_others(start):
         if s.level == "acme":
             return failed(GC, "CATALOG_BUSY", ErrorCategory.RESOURCE, "locked", "Try again.")
         done.append((s.level, dry_run))
-        return result(GC, {"deleted": 2})
+        return result(GC, {"deleted": 2, "files": 0})
 
     up = start(
         {GC: gc, "docs.list": {"documents": []}},
@@ -100,7 +140,7 @@ def test_a_level_where_it_fails_stops_neither_the_console_nor_the_others(start):
 def test_a_level_where_only_some_of_it_went_is_told_why(start):
     told = []
     error = Issue("CATALOG_BUSY", "locked", "Try again.", ErrorCategory.RESOURCE)
-    some = result(GC, {"deleted": 1}, status=Status.PARTIAL, errors=(error,))
+    some = result(GC, {"deleted": 1, "files": 0}, status=Status.PARTIAL, errors=(error,))
     up = start({GC: some}, tidies=lambda level, issue: told.append((level, issue.code)))
     went(up.console)
     assert set(told) == {(level, "CATALOG_BUSY") for level in ("personal", "acme", "beta")}
@@ -121,7 +161,7 @@ def test_the_console_answers_while_it_goes_on(start):
     def gc(s, dry_run=False):
         held.set()
         goes_on.wait(30)
-        return {"deleted": 0}
+        return {"deleted": 0, "files": 0}
 
     up = start({GC: gc}, tidies=True)
     try:
@@ -143,7 +183,7 @@ def test_a_console_that_stops_closes_its_session_and_goes_to_no_other_level(star
         if dry_run is looks:
             held.set()
             goes_on.wait(30)
-        return {"deleted": 1}
+        return {"deleted": 1, "files": 0}
 
     up = start({GC: gc}, tidies=True, limits=Limits(close_s=0.3))
     try:
@@ -166,7 +206,7 @@ def test_a_console_that_stops_waits_for_the_call_that_runs(start):
             held.set()
             time.sleep(0.5)
             ended.append(s.closed)
-        return {"deleted": 1}
+        return {"deleted": 1, "files": 0}
 
     up = start({GC: gc}, tidies=True)
     assert held.wait(30)
@@ -176,7 +216,7 @@ def test_a_console_that_stops_waits_for_the_call_that_runs(start):
 
 
 def test_it_opens_no_session_where_nothing_waits(start):
-    up = start({GC: {"deleted": 0}}, tidies=True)
+    up = start({GC: {"deleted": 0, "files": 0}}, tidies=True)
     went(up.console)
     assert up.opened == [] or all(s.closed for s in up.opened)
     assert {s.level for s in up.opened} == {"personal", "acme", "beta"}

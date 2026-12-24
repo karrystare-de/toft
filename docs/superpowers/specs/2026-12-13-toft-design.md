@@ -1566,7 +1566,10 @@ after it.
   - **`links`:** id, source_id, type, target, created_at, written_by (`owner` or the module
     that wrote it);
   - **`former_names`:** what an artifact was called before *(ticket 52)*. A `[[former name]]` in a
-    text names it until another artifact has that name; no other lookup reads them;
+    text names it until another artifact has that name; no other lookup reads them. For a name that is
+    one artifact's alone, also while it is put away (`instead_of` of `artifacts.register` and
+    `artifacts.rename`: the library's files), a row whose artifact has that very name says that
+    another took it *(ticket 53)*;
   - **`views`:** saved views (a name, a filter, columns and a sort), pins and recent items,
     per level *(call)*.
 - **Search.** An FTS5 index over names, descriptions and tags. `artifacts.search` returns
@@ -3200,7 +3203,7 @@ to select which package to install")*.
 | backup | none | none | create, list, restore, take_secret, prune, delete, doctor | none | none |
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
-| docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; later library and context | DocsCatalog; `library` | document, library_file |
+| docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; the library's add, list, show, rename, set_source, delete, restore and put_back *(ticket 53)*; later context | DocsCatalog; `library` | document, library_file |
 | work | `work` (none) | none | list, show, counts, create, update, set_status, undo, doctor; initiatives, initiative_show, _create, _update, _set_status, _link, _unlink, _counts | WorkCatalog | task, initiative |
 | schedule | none | none | entries, `.ics` import | ScheduleCatalog | schedule_entry |
 
@@ -7442,6 +7445,29 @@ CLI stays for small lookups, record changes and triggers.
 - **Host and Origin validation** refuses any request whose `Host` is not the console's own address,
   or whose `Origin` is another site. What this does not stop (whoever opens the URL
   first, the owner's other programs) is in the console's README.
+- **A strict policy for its own pages** *(ticket 46)*: scripts, styles and requests of its own origin
+  alone, no page inside it, and none around it (`frame-ancestors 'none'`).
+- **Its one opening is for a PDF of the library** *(owner, ticket 53)*, shown in the browser's own
+  viewer inside the page: `frame-src http://127.0.0.1:PORT/pdf/`. That path serves `/pdf/LEVEL/ID` and
+  nothing else, and only a file whose first bytes are a PDF's, as `application/pdf` with `nosniff`;
+  any other is refused there. It is the one answer that may be framed, and by the console alone
+  (`frame-ancestors 'self'`). It needs the cookie as every address does. No wider than that: with
+  `'self'` a page could frame any answer of the console, and a file that is no PDF would run as one of
+  its pages.
+  - A `sandbox` on the frame or on the answer switches the browser's viewer off, so there is none.
+    What a PDF may do by itself (JavaScript, a form, an address it opens, a file inside it) did
+    nothing in Edge without a click.
+  - A link in a PDF, clicked, replaces the console's tab. So the browser asks before the page is left,
+    and only while the focus is in the PDF, where that click puts it. The other site gets no
+    referrer and no hold on the console.
+  - Without a viewer, or with one that is switched off, the page offers Download and a tab of its own.
+- **Files in and out** *(calls, ticket 53)*. A file that a page sends is a body of its own, up to
+  `max_copy_bytes`: a line that says what it is, then its bytes. It is read as it comes, at most 4 MiB
+  ahead of the disk, into the level's `temp` folder, and nothing stays when it is stopped or the page
+  goes. A page never gets a file's path from the browser, so it copies; a move is for a path that the
+  owner types. A file that a page gets has the type its first bytes say. A picture is shown, with a
+  policy under which nothing in it runs or loads (an SVG that is opened in a tab, say); a text is read
+  by toft and sent as text; everything else, HTML too, is only ever a download.
 - **It never shows a secret.** Profiles show names, platforms and settings only. A secret is typed
   into a field that shows nothing, not even how long it is *(owner, ticket 93)*.
 - **Production asks first.** Testing, changing or archiving a production profile asks, and a test
@@ -7827,6 +7853,63 @@ package's contents.
   a source, tags and a preview (PDF, images, text). It can be linked to anything, and a
   document can show one inside it (`![[name]]`). This replaces attachments per document.
 - Pasting or dropping a file into a document adds it to the library and embeds it.
+- **Files dropped on the Library, or picked, open a form first** *(owner, ticket 53)*. It is filled in
+  already, and says of each file whether it is here already, is too large, or has a title that
+  another one has. `Ctrl`+`Enter` adds them all.
+- **To the trash without a question** *(owner, ticket 53)*, also while documents show the file: the
+  notice says how many do, and has Undo. It stays 30 days in the trash, and each of those documents
+  says so in its place: what it is, why it isn't there, and a link to its page.
+- **The same contents a second time add nothing** *(owner, ticket 53)*. They are stored once for each
+  level, known by their SHA-256. The second one's row leads to the file that is there, or
+  restores it from the trash.
+- **A newer edition is a file of its own** that `supersedes` the old one *(owner, ticket 53)*. A
+  document goes on showing the edition it was written with.
+- **The list has no small pictures** *(owner, ticket 53)*, only a sign for the type.
+
+How it does that *(calls, ticket 53)*:
+
+- **Where a file is.** `library/files/KEY/NAME`: a folder of its own, and the file's own name as far
+  as every disk takes it. The `docs` catalog has a row for each: type, size, SHA-256, source, when it
+  was added and since when it is in the trash.
+- **One whole copy at every moment.** Whatever can be refused is refused before a byte is copied. The
+  file is then copied beside the library, on its disk, and read there; one that is moved on one disk
+  stays where it is until its own rename. Then come the artifact and the row, then the file at its
+  place, by one rename. Only then is a file that was moved from another disk deleted where it was,
+  and only while it is still what the library has. So a failure or a kill at any point leaves the
+  file where it was, or in the library, and says which; `docs.doctor` takes off the list what never
+  got its file. One that is saved again meanwhile is newer work: it stays, and the owner is told
+  (`ORIGINAL_KEPT`).
+- **The type is what the first bytes say,** never the name's ending, and it is read again each time
+  the file is shown.
+- **Titles are unique among a level's library files.** A title belongs to its file until that is in the
+  trash, also while it is archived or superseded. The title defaults to the file's name, and gets
+  a number when another has it (`notes (2).pdf`); a title that the owner gave is refused instead, with
+  the file that has it. A document may share it, which warns (`TITLE_SHARED`). `![[name]]` looks for a
+  library file first, in the trash too, and `[[name]]` for a document first. A rename puts the new
+  title in the texts that mean this file, and leaves those that mean the document.
+- **A document never turns to another file by itself.** What `![[name]]` shows is the last library
+  file that got the name, wherever that is by now, and nothing once that one is deleted for good.
+  One in the trash gives its title up, but while documents show it, also documents in the trash, no
+  other file gets that title without the owner's word. A default title has a number then, and one
+  that is asked for is refused with how many documents would show the other file
+  (`LIBRARY_FILE_TITLE_SHOWN`), unless `take_over` says that this is meant. That holds when a file is
+  added, renamed or brought back from the trash, and for the dry runs. A file may always have a title
+  by which documents show it. The form for adding says it beforehand. A rename that took a title over
+  has no Undo on its page: the old title would not give those documents the other file back.
+  Personal's files are shown by tenants' documents too, which personal can't read, so there every
+  title that another file had last counts as shown. One case is left: of two files called `C#.pdf` and
+  `C#.pdf#2.pdf`, the first is what a text shows once the second is deleted for good, as the rest
+  reads as a heading then.
+- **A missing file is given back** with `docs.library_put_back`, or on its page. Its SHA-256 has to be
+  the one that was kept; another file is refused with both sizes (`LIBRARY_FILE_OTHER`), and never
+  taken.
+- **A file changed in its folder** is found by `docs.doctor` (`LIBRARY_FILE_CHANGED`). Repair takes it
+  as it is now, as if the owner meant it; the hint names the other way, a backup of the level.
+- **`docs.gc`** empties the trash of both, documents and files.
+- **What a page shows of a file:** a PDF, a picture (PNG, JPEG, GIF, WebP, AVIF, BMP, SVG) or
+  the first MiB of a text, 24 lines and then 200 more at a time. Of any other: name, type and size.
+- **A large copy asks** over `copy_warn_bytes`, as any copy in. A page asks `docs.library_plan` before
+  it sends anything, so the question and the refusal over `max_copy_bytes` come first.
 
 ### The editor
 
@@ -7839,6 +7922,13 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
   from Excel as a table); code blocks with highlighting and a copy button; Mermaid drawn live;
   the kind's fields as a small form at the top, never raw YAML; an outline beside long
   documents; focus mode; the browser's spell check.
+- **Files in a text** *(calls, ticket 53)*: a picture is drawn under the line that names it, any other
+  file is a card there that leads to its page, and one that can't be shown is a line that says why.
+  The text itself stays as typed. A file that is pasted or dropped goes where the cursor is, or where
+  it was dropped, after the words that are picked, and one Undo takes out both the file and its name.
+  Files that are given one after the other in one place are shown in that order.
+  Words that are copied with a picture (Word and Excel do) are pasted as words. A file that has to
+  ask first goes by the Library page. Leaving the page stops what is on its way.
 - **Linking:** backlinks, each with the sentence around it; unlinked mentions (where this
   document's name appears as plain text), linkable in one click; previews on hover; a list of
   broken links with suggested fixes; a local graph in the side panel.
@@ -8170,7 +8260,8 @@ Modules that keep records also have their own doctor operation: `artifacts.docto
 links, and missing registrations, which it re-registers), `dataset.doctor` (what is in a
 lake's folder besides tables, catalog and artifact drift, `CONTRACT_ORPHAN`), `docs.doctor` (a
 document without its text or its artifact, `mentions` links out of step with the text, a rename
-stopped halfway, a damaged search index, library files without their file), `work.doctor` (what a
+stopped halfway, a damaged search index, library files without their file and files that no library
+file has), `work.doctor` (what a
 kill left of a new or repeated task, a task without its artifact, a value no task can have) and
 `toolkit.doctor`.
 `toft doctor` finds a module's doctor by its name, `<module>.doctor`, and runs each with no
@@ -8375,8 +8466,7 @@ The owner's decisions are marked *(owner)* where they apply; the hard-to-reverse
 - The `sessions` catalog's layout, how a kernel names its notebook in JupyterLab and VS Code,
   and how a worker runs apart from its kernel's process group on each OS.
 - How the architecture checker recognises a path that is not a scoped path.
-- The `docs` catalog's layout (versions, the FTS5 index), the idle time that cuts a version,
-  and the library's preview sizes.
+- The `docs` catalog's layout (versions, the FTS5 index), and the idle time that cuts a version.
 - The names of the hidden count operations behind the global view.
 
 Decided during the build (these were left to the builder, and are now settled):

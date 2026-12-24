@@ -5,6 +5,9 @@ request and a request that is no path of the console's included. What a page ask
 answered by the `Route` that takes it, in that level's session. Tornado reads and writes HTTP
 (why: the pull request that added the console).
 
+A file comes and goes in parts (`toft.console.transfers`): the call that stores one begins as soon
+as the request says what it is, and reads it as it comes.
+
 The handler takes GET and POST, and no web socket. A handler for anything else, as ticket 48's
 JupyterLab will need, has to ask the guard first too: `_Handler.prepare` is where."""
 
@@ -21,10 +24,10 @@ import threading
 import time
 import urllib.parse
 from collections import deque
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from tornado.httpserver import HTTPServer
 from tornado.web import Application, RequestHandler, stream_request_body
@@ -47,23 +50,28 @@ from toft.console.screens import ROUTES, Action, Asked, Place, Route
 from toft.console.sizes import Sizes
 from toft.console.starts import Starts
 from toft.console.tidy import Tidy
+from toft.console.transfers import PART, SAID_MAX, SENT, Coming, Going, page_left, part_of
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PERSONAL
 
 API = "/api/"
 LEVELS = "/api/levels/"
+FRAMED = "/pdf/"  # LEVEL/ID: the one address a page may show inside itself, for a PDF alone
 APP_PATHS = ("/l/", "/global")  # the page's own addresses, beside `/`: it reads the rest itself
 LEVEL_KEYS = ("name", "display_name", "status", "current")  # what the page is told of a level
 SAFE_INT = 2**53 - 1  # the largest whole number a browser reads exactly
 QUERY_FIELDS = 50
 
+# nothing but the console's own files: no inline script or style, no other site's page around it,
+# and nowhere to send anything. A page shows one thing inside itself, a PDF of the library in the
+# browser's own viewer, so it may frame the addresses that serve nothing else (`FRAMED`).
+POLICY = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "font-src 'self'; connect-src 'self'; frame-src {origin}" + FRAMED + "; base-uri 'none'; "
+    "form-action 'none'; frame-ancestors 'none'"
+)
 HEADERS = {
-    # nothing but the console's own files: no inline script or style, no other site's page
-    # around it, and nowhere to send anything
-    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
-    "img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; "
-    "form-action 'none'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Cross-Origin-Opener-Policy": "same-origin",
@@ -179,7 +187,7 @@ class Console:
         self.guard = Guard(self.address[1])
         self.toft = toft  # what a command line starts with, as the owner types it
         waits = {"busy_s": limits.busy_s, "alone_s": limits.alone_s}
-        self.levels = Levels(open_session, open_reader, open_commands, **waits)
+        self.levels = Levels(open_session, open_reader, open_passing, open_commands, **waits)
         self.starts = Starts(open_session, open_in)
         self.cursors = Cursors(open_in)
         self.sizes = Sizes(open_reader)
@@ -192,6 +200,7 @@ class Console:
         self._open_reader = open_reader
         self.link_used: Callable[[], None] = _nothing
         self.answering: set[asyncio.Task[Any]] = set()  # the requests that have no answer yet
+        self.coming: set[Coming] = set()  # the files that pages send now
         self._loop: asyncio.AbstractEventLoop | None = None
         self._stopped = asyncio.Event()
 
@@ -223,6 +232,7 @@ class Console:
         application = Application(
             [(r".*", _Handler, {"console": self})],
             log_function=lambda handler: None,  # an address may hold a token
+            policy=POLICY.format(origin=self.origin),
         )
         server = _Server(
             application,
@@ -264,6 +274,8 @@ class Console:
         beside = (self.cursors, self.starts, self.sizes, self.doctors, *tidy)
         for one in beside:
             one.stop()
+        for file in [*self.coming]:
+            file.stop(stopping())
         self.levels.close(self.limits.close_s)
         for one in beside:
             one.closed(by)
@@ -378,11 +390,23 @@ WRONG_METHOD = _error(
 TOO_LARGE = _error(
     ErrorCategory.INVALID_INPUT, "BODY_TOO_LARGE", "the request is too large", "Send less at once."
 )
+NO_SIZE = _error(
+    ErrorCategory.INVALID_INPUT,
+    "INVALID_REQUEST",
+    "the request is no file with its size",
+    f"Send {SENT}: a line of JSON, then the file's bytes.",
+)
 NOT_JSON = _error(
     ErrorCategory.INVALID_INPUT,
     "INVALID_REQUEST",
     "the request's body is not a JSON object",
     "Send application/json with an object.",
+)
+NO_LINE = _error(
+    ErrorCategory.INVALID_INPUT,
+    "INVALID_REQUEST",
+    "the request's first line is not a JSON object that says what the file is",
+    f"Send {SENT}: a JSON object, a line end, then the file's bytes.",
 )
 HOLDS_LINK = _error(
     ErrorCategory.INVALID_INPUT,
@@ -408,18 +432,27 @@ class _Handler(RequestHandler):
         self.console = console
         self._body = bytearray()
         self._read: dict[str, Any] | HandlerError | None = None  # what it gives, once read
+        self._sends = False  # whether it sends a file
+        self._file: Coming | None = None  # that file, once it said what it is
+        self._storing: asyncio.Task[dict[str, Any]] | None = None  # the call that takes the file
+        self._silent: asyncio.TimerHandle | None = None  # ends a request that sends nothing more
         self._gone: asyncio.Future[None] = asyncio.get_running_loop().create_future()
 
     def on_connection_close(self) -> None:
-        """The page that asked is gone: what has not begun for it does not."""
+        """The page that asked is gone: what has not begun for it does not, and a file it sends
+        is not kept."""
         if not self._gone.done():
             self._gone.set_result(None)
+        self._listen(False)
+        if self._file is not None:
+            self._file.stop(page_left())
         super().on_connection_close()
 
     def set_default_headers(self) -> None:
         self.clear_header("Server")
         for name, value in HEADERS.items():
             self.set_header(name, value)
+        self.set_header("Content-Security-Policy", self.settings["policy"])
 
     def compute_etag(self) -> None:
         return None
@@ -440,8 +473,24 @@ class _Handler(RequestHandler):
             self.set_header("Location", "/")
             self.set_status(303)
             await self._send(b"", "text/plain")
+        elif self._is("brings"):
+            self._sends = True
+            if self.request.headers.get("Content-Type") != SENT or not self._length():
+                await self._fail(NO_SIZE)
+                return
+            connection: Any = self.request.connection
+            connection.set_max_body_size(self._length())
+            connection.set_body_timeout(None)  # a large one takes its time: `_listen` watches it
+            self._listen(True)
         elif self._length() > self.console.limits.body:
             await self._large(self._length())
+
+    def _is(self, what: Literal["brings", "gives"]) -> bool:
+        """Whether the request is for a route that does this with a file."""
+        try:
+            return bool(getattr(self._route()[1], what))
+        except HandlerError:
+            return False
 
     def _length(self) -> int:
         length = self.request.headers.get("Content-Length", "0")
@@ -467,12 +516,68 @@ class _Handler(RequestHandler):
         task.add_done_callback(lambda _: large.give(length))  # however the request ends
         self.request.connection.set_max_body_size(length)  # type: ignore[union-attr]
 
-    def data_received(self, chunk: bytes) -> None:
+    def data_received(self, chunk: bytes) -> Awaitable[None] | None:
+        if self._sends:
+            return self._came(chunk)
         self._body += chunk  # at most `Limits.body`, or what `_large` took: Tornado stops there
+        return None
+
+    # -- a file that a page sends -----------------------------------------------------------------
+
+    def _listen(self, on: bool) -> None:
+        """Give up a request that is silent for so long, from now on; or not, while it is not its
+        turn to say something."""
+        if self._silent is not None:
+            self._silent.cancel()
+            self._silent = None
+        if on:
+            loop = asyncio.get_running_loop()
+            self._silent = loop.call_later(self.console.limits.wait_s, self._give_up)
+
+    def _give_up(self) -> None:
+        if self._file is not None:
+            self._file.stop(page_left())
+        self.request.connection.close()  # type: ignore[union-attr]
+
+    async def _came(self, chunk: bytes) -> None:
+        """A part of the request's body: what the page says of the file, which begins the call that
+        stores it, then the file."""
+        self._listen(False)
+        if self._file is None:
+            said, ends, chunk = (bytes(self._body) + chunk).partition(b"\n")
+            self._body = bytearray(said)
+            if not ends and len(said) <= SAID_MAX:
+                self._listen(True)
+                return
+            self._file = Coming(self._length() - len(said) - 1)
+            self._storing = asyncio.create_task(self._store(self._file))
+            # a page that left asks no more how it ended: its run says so
+            self._storing.add_done_callback(lambda task: task.cancelled() or task.exception())
+        if chunk:
+            await self._file.give(chunk)
+        self._listen(True)
+
+    async def _store(self, file: Coming) -> dict[str, Any]:
+        self.console.coming.add(file)
+        try:
+            return await self._asked()
+        finally:
+            self.console.coming.discard(file)
+            file.drop()
+
+    async def _stored(self) -> dict[str, Any]:
+        """What the call says that took the file, now that it is all here."""
+        self._listen(False)
+        if self._file is None or self._storing is None:  # its line had no end
+            raise NO_LINE
+        self._file.end()
+        return await self._storing
 
     async def get(self) -> None:
         path = self.request.path
-        if path.startswith(API):
+        if self._is("gives"):
+            await self._give()
+        elif path.startswith(API):
             await self._answer(self._asked)
         elif path == "/" or path.startswith(APP_PATHS):
             await self._send(*self.console.pages.index)
@@ -482,10 +587,53 @@ class _Handler(RequestHandler):
             await self._fail(NOT_THERE)
 
     async def post(self) -> None:
-        if self.request.path.startswith(API):
+        if self._sends:
+            await self._answer(self._stored)
+        elif self.request.path.startswith(API):
             await self._answer(self._asked)
         else:
             await self._fail(WRONG_METHOD)
+
+    # -- a file that a page is given --------------------------------------------------------------
+
+    async def _give(self) -> None:
+        """Send a file, or the part of it that is asked for, as the browser reads it."""
+        try:
+            file: Going = (await self._asked())["file"]
+        except HandlerError as exc:
+            await self._fail(exc)
+            return
+        try:
+            await self._parts_of(file)
+        except OSError:  # the browser has enough of it, or the file can't be read on
+            self.request.connection.close()  # type: ignore[union-attr]
+        finally:
+            await asyncio.to_thread(file.opened.close)
+
+    async def _parts_of(self, file: Going) -> None:
+        for name, value in file.headers.items():
+            self.set_header(name, value)
+        try:
+            part = part_of(self.request.headers.get("Range", ""), file.size)
+        except ValueError:
+            self.set_status(416)
+            self.set_header("Content-Range", f"bytes */{file.size}")
+            await self.finish()
+            return
+        start, end = part or (0, file.size)
+        if part is not None:
+            self.set_status(206)
+            self.set_header("Content-Range", f"bytes {start}-{end - 1}/{file.size}")
+        self.set_header("Content-Length", str(end - start))
+        await asyncio.to_thread(file.opened.seek, start)
+        while start < end:
+            data = await asyncio.to_thread(file.opened.read, min(PART, end - start))
+            if not data:  # it is shorter now than when it was opened
+                raise OSError
+            start += len(data)
+            self.write(data)
+            await self.flush()  # until the browser took it, however long that is
+        await self.finish()
 
     # -- what the page asks -------------------------------------------------------------------
 
@@ -519,9 +667,11 @@ class _Handler(RequestHandler):
         takes it, and the values in its path."""
         path, method = self.request.path, self.request.method
         level, rest = None, _parts(path.removeprefix(API))
-        if path.startswith(LEVELS):
-            level, *rest = _parts(path.removeprefix(LEVELS))
-        of = "level" if level is not None else "tenants"
+        of = "tenants"
+        for start, named in ((LEVELS, "level"), (FRAMED, "frame")):
+            if path.startswith(start):
+                level, *rest = _parts(path.removeprefix(start))
+                of = named
         routes = [route for route in self.console.routes if route.of == of]
         found = [(r, m) for r in routes if (m := r.match(rest)) is not None]
         if not found:
@@ -577,8 +727,8 @@ class _Handler(RequestHandler):
         elif level is None:
             return await levels.command(work)
         else:
-            if route.apart:
-                said = await levels.apart(level, work, self._gone)
+            if route.apart or route.brings:
+                said = await levels.apart(level, work, self._gone, changes=route.brings)
             else:
                 said = await (levels.ask if route.opens else levels.look)(level, work)
         if route.exact and any(map(self.console.guard.holds_token, map(str, said.values()))):
@@ -610,10 +760,13 @@ class _Handler(RequestHandler):
         """What answers the request, in a session of the level. It may be done after the request
         has ended, so it holds nothing of that."""
         console, kind = self.console, Asked if route.method == "GET" else Action
+        file = self._file
 
         def work(session: Any) -> dict[str, Any]:
             # what is about the levels themselves is no level's: it asks for nothing of its place
             asked = kind(session, named, given, console.place(level or PERSONAL))
+            if file is not None and isinstance(asked, Action):
+                asked.file = file
             report = route.answer(asked)
             return {**report, "warnings": [problem_shown(w) for w in asked.warnings]}
 
@@ -639,19 +792,21 @@ class _Handler(RequestHandler):
         return dict(pairs)
 
     def _fields(self) -> dict[str, Any]:
-        """The JSON object of a POST. A form of another site can send text, never JSON."""
+        """The JSON object of a POST, or the one before a file that it sends. A form of another
+        site can send text, never JSON."""
+        none = NO_LINE if self._file is not None else NOT_JSON
         kind = self.request.headers.get("Content-Type", "").partition(";")[0].strip().lower()
-        if kind != "application/json":
-            raise NOT_JSON
+        if kind != (SENT if self._file is not None else "application/json"):
+            raise none
         try:
             found = json.loads(bytes(self._body) or b"{}")
             read = json.dumps(found)  # as it was read: a letter may be sent as its number
         except (ValueError, RecursionError):
-            raise NOT_JSON from None
+            raise none from None
         finally:
             self._body = bytearray()
         if not isinstance(found, dict):
-            raise NOT_JSON
+            raise none
         if self.console.guard.holds_token(read):
             raise HOLDS_LINK  # it would be kept with the run, or in a document
         return found

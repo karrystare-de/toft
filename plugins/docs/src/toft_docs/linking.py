@@ -69,6 +69,12 @@ def saying(documents: Documents, names: Collection[str]) -> list[str]:
         return catalog.mentioning(names)
 
 
+def settle(documents: Documents) -> None:
+    """The same, for a caller that is told of a failure as an error, as the doctor is."""
+    left, documents.left = documents.left, Left()
+    make_links(documents, left.linked.union(saying(documents, left.titles)))
+
+
 def link(documents: Documents, left: Left) -> tuple[Issue, ...]:
     try:
         make_links(documents, left.linked.union(saying(documents, left.titles)))
@@ -80,7 +86,7 @@ def link(documents: Documents, left: Left) -> tuple[Issue, ...]:
 
 
 def make_links(documents: Documents, ids: Collection[str]) -> None:
-    """The same, for a caller that is told of a failure as an error."""
+    """Have the links of these documents be those their texts ask for."""
     for some in batched(sorted(ids), AT_ONCE):
         said = says(documents, some)
         for _ in range(TRIES):

@@ -21,6 +21,7 @@ from toft.console.leaving import Leaving
 from toft.console.levels import LevelSession, OpenSession, Worker
 from toft.console.sizes import Sizes
 from toft.console.starts import Started, Starts
+from toft.console.transfers import Coming
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo
@@ -67,10 +68,16 @@ class Asked:
         assert self._asked is not None, "a route beside the level's session makes no call in it"
         return self._asked
 
-    def read(self, operation: str, /, **params: Any) -> Report:
+    def read(self, operation: str, /, *, from_cli: bool = True, **params: Any) -> Report:
         """The report of a read, recorded as no run; its error raised, with its hint, for the
-        page to show. Text is read as the CLI reads it."""
-        return self._report(self._session.read(operation, from_cli=True, **params))
+        page to show. Text is read as the CLI reads it, unless `from_cli` is off: then every
+        param is just what the page gave."""
+        return self._report(self._session.read(operation, from_cli=from_cli, **params))
+
+    def opened(self, operation: str, /, **params: Any) -> tuple[Report, Any]:
+        """The report of a read, and its value: a file to read. It is recorded as no run either."""
+        result = self._session.read(operation, **params)
+        return self._report(result), result.value
 
     def meant(self, info: OperationInfo, params: Mapping[str, Any]) -> dict[str, Any]:
         """The params of a call of `info`, each shortcut word (`@last`) as the name it stands for
@@ -174,11 +181,27 @@ def limited(key: str, rows: Report, limit: int) -> Report:
     return {key: rows[key][:limit], "more": len(rows[key]) > limit}
 
 
+def warn_not_emptied(asked: Asked, what: str) -> None:
+    """Say why `what` is still in the trash, though the console was to delete it as it started."""
+    if (why := asked.untidied) is None:
+        return
+    asked.warnings.append(
+        Issue(
+            "TRASH_NOT_EMPTIED",
+            f"{what} whose 30 days here are over were not deleted as the console started "
+            f"({why.code}: {why.message})",
+            f"{why.hint or ''} Then delete them: toft docs gc".strip(),
+        )
+    )
+
+
 @dataclass
 class Action(Asked):
-    """A request that changes something, or starts a job. `run_id`: the last run it made."""
+    """A request that changes something, or starts a job. `run_id`: the last run it made. `file`:
+    the one the page sends (`Route.brings`), which the operation it does gets as its value."""
 
     run_id: str | None = None
+    file: Coming | None = None
 
     def do(
         self, operation: str, /, *, from_cli: bool = True, personal: bool = False, **params: Any
@@ -187,6 +210,8 @@ class Action(Asked):
         it, or not at all without `from_cli`: `none` is then the word. `personal`: at personal,
         as the level reaches it, where a change is PERSONAL_READ_ONLY."""
         session = self._session.personal if personal else self._session
+        if self.file is not None:
+            params |= {"value": self.file}
         result = session.dispatch(operation, from_cli=from_cli, **params)
         self.run_id = result.run_id
         return self._report(result)
@@ -261,16 +286,23 @@ class Route:
 
     A route `beside` asks only what the console itself holds for the level's pages (its cursors),
     so it waits for no call of the level's. One `apart` only reads, and may take long: a reader of
-    its own answers it (`Levels.apart`), whatever the level's session does meanwhile."""
+    its own answers it (`Levels.apart`), whatever the level's session does meanwhile.
+
+    A POST that `brings` a file has it in its body, after a line of JSON (`toft.console.transfers`),
+    and is answered in a session of its own, too. A GET that `gives` one answers with the file
+    itself, `{"file": Going(...)}`. One `of` a frame is asked at `/pdf/LEVEL/<path>`, the only
+    address that a page may show inside itself: a PDF, and nothing else."""
 
     method: Literal["GET", "POST"]
     path: str
     answer: Callable[[Any], Report]
     takes: tuple[str, ...] = ()
     opens: bool = True
-    of: Literal["level", "tenants"] = "level"
+    of: Literal["level", "tenants", "frame"] = "level"
     beside: bool = False
     apart: bool = False
+    brings: bool = False
+    gives: bool = False
     body: int = 0
     exact: bool = False
     insists: tuple[str, ...] = ()

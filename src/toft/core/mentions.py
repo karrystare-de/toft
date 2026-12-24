@@ -7,6 +7,11 @@ each names, so both read a link one way.
 that Markdown shows as it is typed: in a code block or a code span (`toft.core.markdown`), or with
 a backslash before it. `![[name]]`, which shows a file inside the text, mentions it too.
 
+**Two links of one name.** `[[plan.png]]` and `![[plan.png]]` may mean two things, a document and a
+file of the library: so what tells one from the other goes with a target wherever it is asked for,
+kept or changed. `Mention.link` is the target of `[[name]]`, and the whole of `![[name]]`, which no
+target can be. `readings` and `reworded` take both.
+
 **What it means.** `[[name]]`, `[[name#heading]]` (a section of it), `[[name|words]]` (shown as
 those words), and with the artifact's type or `personal:` before it: `[[query:orders]]`,
 `[[personal:orders]]`. A name may hold a `#`, a `|` or a `:` itself, so no reading of the text
@@ -22,7 +27,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import islice
 
 from toft.core.markdown import code_in
@@ -35,30 +40,39 @@ _MARK = r"[!-/:-@\[-`{-~]"  # what a backslash takes its meaning from, as in Mar
 _ESCAPED = re.compile(rf"\\({_MARK})")
 # an escaped mark, which is no link's start, or a link (of three brackets, the last two start it)
 _LINK = re.compile(
-    rf"\\{_MARK}|\[\[(?!\[)"
+    rf"\\{_MARK}|(!?)\[\[(?!\[)"
     rf"((?:[^\[\]\\\r\n]|\\{_MARK}|\\(?!{_MARK})|\[(?!\[)|\](?!\])){{1,{LONGEST}}}+)\]\]"
 )
 _CUT = re.compile(rf"\\?[#|]|\\{_MARK}")  # or an escaped mark, a `\` too, which ends none
 _TYPED = re.compile(r"\s*([a-z][a-z0-9_]*):")
+SHOWS, _ENDS = "![[", "]]"  # around the target of what a text shows
 
 
 @dataclass(frozen=True)
 class Mention:
     """One link of a text: what is between its brackets, as written (`target`), and where that
     starts and ends in the text. Not `sure` where another reader of Markdown may take it, or its
-    end, for code: it is a link, and nothing changes what is written there (`reworded`)."""
+    end, for code: it is a link, and nothing changes what is written there (`reworded`). It
+    `shows` what it names where a `!` is before it."""
 
     start: int
     end: int
     target: str
     sure: bool = True
+    shows: bool = False
+
+    @property
+    def link(self) -> str:
+        """The target, or all of a link that shows it: two links of a text with the same one mean
+        the same."""
+        return shown_as(self.target) if self.shows else self.target
 
 
 @dataclass(frozen=True)
 class Reading:
     """One thing a target can mean: the artifact `name`, of `type` when one is given, of personal
     when `personal`; at its section `heading`. `start` and `end` are where the name is in the
-    target, as written."""
+    link (`Mention.link`), as written."""
 
     name: str
     type: str | None
@@ -74,13 +88,30 @@ def mentions_in(text: str) -> Iterator[Mention]:
         return
     code = code_in(text)
     for found in _LINK.finditer(text):
-        if found[1] is not None and not code.has(found.start()):
-            sure = not code.is_doubtful(*found.span())
-            yield Mention(*found.span(1), found[1], sure)
+        if found[2] is not None and not code.has(found.start(2) - 2):
+            sure = not code.is_doubtful(found.start(2) - 2, found.end())
+            yield Mention(*found.span(2), found[2], sure, shows=bool(found[1]))
 
 
-def readings(target: str) -> Iterator[Reading]:
-    """What `target` can mean: the first of these that an artifact is called is it."""
+def readings(link: str) -> Iterator[Reading]:
+    """What `link` (`Mention.link`) can mean: the first of these that an artifact is called is
+    it."""
+    before = len(SHOWS) if shows(link) else 0
+    for one in _readings(target_of(link)):
+        yield replace(one, start=one.start + before, end=one.end + before) if before else one
+
+
+def shown_as(target: str) -> str:
+    """The `Mention.link` of what a text shows by `target`."""
+    return f"{SHOWS}{target}{_ENDS}"
+
+
+def shows(link: str) -> bool:
+    """Whether a `Mention.link` is of what a text shows: no target holds two brackets."""
+    return link.startswith(SHOWS)
+
+
+def _readings(target: str) -> Iterator[Reading]:
     part = personal_part(target.lstrip())
     first = 0 if part is None else len(target) - len(part)
     kind = _TYPED.match(target, first)
@@ -102,21 +133,26 @@ def readings(target: str) -> Iterator[Reading]:
                 yield Reading(name, type_, part is not None, heading, start + blank, stop)
 
 
-def reworded(text: str, targets: Mapping[str, str]) -> str:
-    """`text` with another target in each link whose target `targets` has: nothing else of it is
-    another. A link that another reader may take for code stays as it is (`Mention.sure`)."""
+def reworded(text: str, links: Mapping[str, str]) -> str:
+    """`text` with another target in each link (`Mention.link`) that `links` has: nothing else of
+    it is another. A link that another reader may take for code stays as it is (`Mention.sure`)."""
     parts, at = [], 0
-    for one in mentions_in(text) if targets else ():
-        other = targets.get(one.target) if one.sure else None
+    for one in mentions_in(text) if links else ():
+        other = links.get(one.link) if one.sure else None
         if other is not None:
-            parts += [text[at : one.start], other]
+            parts += [text[at : one.start], target_of(other)]
             at = one.end
     return "".join([*parts, text[at:]])
 
 
-def renames(text: str, targets: Mapping[str, str]) -> int:
+def target_of(link: str) -> str:
+    """What a `Mention.link` has between its brackets."""
+    return link[len(SHOWS) : -len(_ENDS)] if shows(link) else link
+
+
+def renames(text: str, links: Mapping[str, str]) -> int:
     """How many links `reworded` gives another target."""
-    return sum(one.sure and one.target in targets for one in mentions_in(text))
+    return sum(one.sure and one.link in links for one in mentions_in(text))
 
 
 def escaped(name: str) -> str:

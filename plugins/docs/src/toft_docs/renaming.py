@@ -37,7 +37,7 @@ from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.interrupts import finishes
-from toft.core.mentions import LONGEST, escaped, mentions_in, readings, renames
+from toft.core.mentions import LONGEST, escaped, mentions_in, readings, renames, target_of
 from toft.core.names import same_name_key
 from toft_docs import clock
 from toft_docs.catalog import UNREADABLE, DocsCatalog, Renaming, unless_damaged
@@ -51,8 +51,9 @@ TRIES = 3  # for a text that someone writes in meanwhile
 
 @dataclass(frozen=True)
 class Naming:
-    """A document whose text names the one that is renamed: the targets that do, each with what it
-    says then, how many links of the text have one of them, and which edit of it was read."""
+    """A document whose text names the one that is renamed: the links that do (`Mention.link`: one
+    that shows it is told from one that names it), each with what it says then, how many of the
+    text's are one of them, and which edit of it was read."""
 
     id: str
     targets: Mapping[str, str]
@@ -68,7 +69,8 @@ def naming(documents: Documents, id_: str, was: str, title: str) -> list[Naming]
         means = meanings(documents, {one: list(said[one]) for one in some})
         then = {
             one: {target: other for target, (start, end) in named[id_].items()
-                  if len(other := target[:start] + escaped(title) + target[end:]) <= LONGEST}
+                  if len(target_of(other := target[:start] + escaped(title) + target[end:]))
+                  <= LONGEST}
             for one, named in means.items() if id_ in named
         }  # fmt: skip
         after = meanings(
@@ -83,10 +85,12 @@ def naming(documents: Documents, id_: str, was: str, title: str) -> list[Naming]
     return found
 
 
-def naming_texts(documents: Documents, name: str) -> tuple[dict[str, Counter[str]], dict[str, int]]:
-    """The documents, but for those in the trash, whose current text has a link that can mean
-    `name`: its targets that can, each with how often a rename could change it, and which edit
-    the text is."""
+def naming_texts(
+    documents: Documents, name: str, *, trashed: bool = False
+) -> tuple[dict[str, Counter[str]], dict[str, int]]:
+    """The documents, but for those in the trash (unless `trashed`), whose current text has a link
+    that can mean `name`: its targets that can, each with how often a rename could change it, and
+    which edit the text is."""
     catalog = documents.catalog()
     said: dict[str, Counter[str]] = {}
     edits: dict[str, int] = {}
@@ -95,7 +99,7 @@ def naming_texts(documents: Documents, name: str) -> tuple[dict[str, Counter[str
     with catalog:
         for one in sorted({*catalog.drafts(), *catalog.mentioning([name])}):
             now = unless_damaged(partial(catalog.current, one))
-            if now is not None and now.row.trashed_at is None:
+            if now is not None and (trashed or now.row.trashed_at is None):
                 targets = Counter(targets_of(now.text, name))
                 if targets:
                     said[one], edits[one] = targets, now.row.edit
@@ -103,18 +107,18 @@ def naming_texts(documents: Documents, name: str) -> tuple[dict[str, Counter[str
 
 
 def targets_of(text: str, name: str) -> Iterable[str]:
-    """The target of each link of `text` that can mean `name` and may be changed."""
+    """Each link of `text` (`Mention.link`) that can mean `name` and may be changed."""
     key = same_name_key(name)
     can: dict[str, bool] = {}
     for one in mentions_in(text):
-        if one.target not in can:
-            can[one.target] = can_mean(one.target, key)
-        if can[one.target] and one.sure:
-            yield one.target
+        if one.link not in can:
+            can[one.link] = can_mean(one.link, key)
+        if can[one.link] and one.sure:
+            yield one.link
 
 
-def can_mean(target: str, key: str) -> bool:
-    return any(same_name_key(reading.name) == key for reading in readings(target))
+def can_mean(link: str, key: str) -> bool:
+    return any(same_name_key(reading.name) == key for reading in readings(link))
 
 
 type Meanings = dict[str, dict[str, dict[str, tuple[int, int]]]]

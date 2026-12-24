@@ -36,6 +36,16 @@ const LAKES: Answers = {
   '/api/levels/acme/lakes': REAL.lakes.list, 'POST /api/levels/acme/lakes/facts': REAL.lakes.facts, '/api/levels/acme/lakes/last': REAL.lakes.last,
   [TABLE]: returns, [`${TABLE}/history`]: { ...REAL.lakes.history, more: true }, [`${TABLE}/links`]: REAL.lakes.links,
 }
+const LIBRARY = REAL.library
+const [paper] = LIBRARY.list.files
+const papers = { ...LIBRARY.list, files: Array.from({ length: 120 }, (_, at) => ({ ...paper, id: `L${at}`, tags: ['orders'], missing: at < 2 })), more: true }
+const FILES = (['pdf', 'image', 'text', 'other', 'missing', 'trashed', 'personal'] as const).map((name) => LIBRARY.page[name])
+const uses = Array.from({ length: 30 }, (_, at) => ({ ...LIBRARY.page.pdf.uses[0], id: `U${at}` }))
+const ofLibrary: Answers = Object.fromEntries(FILES.flatMap((file) => [
+  [`/api/levels/acme/library/${encodeURIComponent(file.id)}`, { ...file, uses }],
+  [`/api/levels/acme/library/${encodeURIComponent(file.id)}/text`, LIBRARY.text],
+  [`/api/levels/acme/artifacts/${encodeURIComponent(file.id)}`, LIBRARY.artifact],
+]))
 const PIPE = '/api/levels/acme/pipelines/pipeline/nightly'
 const nightly = REAL.pipelines.one.nightly
 const PIPELINES: Answers = {
@@ -116,6 +126,8 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
   },
   lakes: { at: 'lakes?show=kept', answers: LAKES },
   'lakes/:name': { at: 'lakes/sales.returns', answers: LAKES },
+  library: { at: 'library?type=pdf', answers: { '/api/levels/acme/library': papers } },
+  'library/:id': { at: `library/${LIBRARY.page.pdf.id}`, answers: ofLibrary },
   pipelines: { at: 'pipelines?show=failed', typed: { filter: 'nightly' }, answers: PIPELINES },
   'pipelines/:name': { at: 'pipelines/nightly', answers: PIPELINES },
   promote: {
@@ -154,6 +166,7 @@ const addresses = [
     path, address: `/l/acme/${SAMPLES[path]?.at ?? path}`, typed: SAMPLES[path]?.typed, answers: SAMPLES[path]?.answers ?? {},
   }))),
   ...['contract', 'history', 'rows'].map((tab) => ({ path: 'lakes/:name', address: `/l/acme/lakes/sales.returns?tab=${tab}`, typed: undefined, answers: LAKES })),
+  ...FILES.slice(1).map(({ id }) => ({ path: 'library/:id', address: `/l/acme/library/${encodeURIComponent(id)}`, typed: undefined, answers: ofLibrary })),
   ...['runs', 'revisions'].map((tab) => ({ path: 'pipelines/:name', address: `/l/acme/pipelines/nightly?tab=${tab}`, typed: undefined, answers: PIPELINES })),
   { path: GLOBAL.path, address: '/global', typed: undefined, answers: {} },
 ]
@@ -187,7 +200,7 @@ it('what is typed in a field of any screen is in no address', async () => {
     close()
   }
   // with these among them, so that this has looked
-  expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'graph', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'tasks', 'designs', 'designs/new', 'design/:id']))
+  expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'graph', 'library', 'library/:id', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'tasks', 'designs', 'designs/new', 'design/:id']))
 }, 30_000)
 const keysOf = (page: Awaited<ReturnType<typeof open>>) =>
   page.all('.keys:not(.focused)').map((hint) => [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'))

@@ -234,6 +234,14 @@ def still_asked(info: OperationInfo, asks: list[str], confirmed: Any) -> list[st
     return [] if confirmed == asks else asks
 
 
+def once_of(asked: Asked) -> str:
+    """The key a page gives with what it starts, so that a request sent twice starts it once."""
+    once = asked.given.get("once")
+    if not (isinstance(once, str) and 0 < len(once) <= ONCE_MAX):
+        raise invalid("what is started once needs `once`", "Reload the page.")
+    return once
+
+
 def filled_in(
     asked: Action, info: OperationInfo, params: Any
 ) -> tuple[dict[str, FieldInfo], dict[str, Any], str]:

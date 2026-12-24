@@ -41,6 +41,18 @@ export const look = EditorView.theme({
   '.cm-activeLineGutter': { backgroundColor: '#f3f5fb', color: 'var(--accent-dark)' },
   '.cm-specialChar': { color: 'var(--bad)' },
   '.cm-mention': { color: 'var(--accent)', textDecoration: 'underline', textDecorationColor: 'var(--line-strong)', textUnderlineOffset: '3px' },
+  '.cm-shows': { display: 'block', width: 'fit-content', maxWidth: '100%', padding: '4px 0 8px', color: 'var(--ink)' },
+  '.cm-shows-card, .cm-shows-picture': { color: 'inherit !important', textDecoration: 'none' },
+  '.cm-shows-picture img': { display: 'block', maxWidth: '100%', maxHeight: '360px', border: '1px solid var(--line)', borderRadius: '6px' },
+  '.cm-shows-card': { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--soft)', fontSize: '13px', lineHeight: '1.4' },
+  '.cm-shows-card b': { overflowWrap: 'anywhere' },
+  '.cm-shows-card > :last-child': { color: 'var(--muted)', whiteSpace: 'nowrap' },
+  '.cm-shows-sign': { flex: 'none', minWidth: '40px', padding: '5px 3px', borderRadius: '4px', textAlign: 'center', font: '600 10.5px/1.15 var(--mono)' },
+  '.cm-shows-line': { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px', border: '1px dashed #b9a06e', borderRadius: '8px', backgroundColor: '#fffbf3', fontSize: '13px', lineHeight: '1.4' },
+  // what CodeMirror puts after a widget would be a line of its own under it
+  '.cm-shows + :is(.cm-widgetBuffer, br)': { display: 'none' },
+  '.cm-shows a': { color: 'var(--accent-dark)' },
+  '.cm-dropCursor': { borderLeft: '2px solid var(--accent)' },
   // no margin at its edges: CodeMirror measures a line without it, and a click would land beside its place
   '.cm-diagram': { padding: '4px 10px 0 0' },
   '.cm-diagram > div': { padding: '8px 10px', border: '1px solid var(--line)', borderRadius: '8px', backgroundColor: 'var(--soft)', overflowX: 'auto' },

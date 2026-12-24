@@ -38,6 +38,7 @@ CASES: dict[str, dict[str, Any] | str] = {
         "texts": {"{document}": ["raw", "Plan#x"]},
         "as_if": {"{artifact}": "x"},
     },
+    "artifacts.mentioning": {"ids": ["{artifact}"]},
     "artifacts.marks": {"ids": ["{artifact}"]},
     "artifacts.named": {"ids": ["{artifact}", "01MAENN4PR486KWMXGZ5NGHNR0"]},
     "artifacts.names": {},
@@ -58,6 +59,14 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.design_show": {"doc": "{design}"},
     "docs.diff": {"doc": "{document}"},
     "docs.kinds": {},
+    "docs.library_list": {"status": "all"},
+    "docs.library_show": {"file": "{library_file}"},
+    "docs.library_look": {"path": "{file}"},
+    "docs.library_open": {"file": "{library_file}"},
+    "docs.library_plan": {"files": [{"name": "paper.txt", "bytes": 5}]},
+    "docs.library_shown": {"doc": "{document}", "links": ["![[a.pdf]]"]},
+    "docs.library_text": {"file": "{library_file}"},
+    "docs.library_uses": {"files": ["{library_file}"], "sentences": True},
     "docs.list": {"status": "all", "tags": ["star"]},
     "docs.search": {"text": "two", "part": True},
     "docs.settings": {},
@@ -99,6 +108,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "storage.browse": {"scope": "raw"},
     "storage.env_status": "a child of runtimes.explain, which another test runs",
     "storage.list": {},
+    "storage.copy_limits": "a child of docs.library_plan",
     "storage.read_path": "a child of query.show and query.diff",
     "storage.show": {"scope": "raw", "size": True},
     "storage.trash_list": {},
@@ -126,9 +136,9 @@ MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 @pytest.fixture
 def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
     """Tenant acme with artifacts, runs, a saved query, a preset, a document with two versions
-    and a draft, today's daily log, a design with a baseline and a ticked line, a task that repeats
-    and has a subtask, an initiative, a backup, a job that runs and an open session; the ids that
-    CASES name."""
+    and a draft, today's daily log, a design with a baseline and a ticked line, a library file, a
+    task that repeats and has a subtask, an initiative, a backup, a job that runs and an open
+    session; the ids that CASES name."""
     monkeypatch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="acme").raise_for_error()
@@ -161,6 +171,9 @@ def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
         made_design = s.dispatch("docs.new", **design).raise_for_error().artifacts[0]
         s.dispatch("docs.design_tick", doc=made_design, line=1).raise_for_error()
         s.dispatch("docs.design_baseline", doc=made_design).raise_for_error()
+        (tmp_path / "paper.txt").write_text("four", "utf-8")
+        added = s.dispatch("docs.library_add", file=str(tmp_path / "paper.txt")).raise_for_error()
+        s.dispatch("docs.new", title="By it", text="![[paper.txt]]").raise_for_error()
         task = {"title": "Load raw", "due": "2027-01-04", "repeat": "weekly"}
         made_task = s.dispatch("work.create", **task).raise_for_error().artifacts[0]
         s.dispatch("work.create", title="Ask for it", parent=made_task).raise_for_error()
@@ -176,6 +189,7 @@ def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
         ids["design"] = made_design
         ids["initiative"] = billing
+        ids |= {"library_file": added.artifacts[0], "file": str(tmp_path / "paper.txt")}
         yield ids | {"run": made.run_id, "job": job.run_id}
 
 

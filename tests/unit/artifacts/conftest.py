@@ -72,7 +72,7 @@ def stand_in(name: str, types: tuple[str, ...], shared: tuple[str, ...] = ()) ->
 
 MAKER = stand_in("maker", ("report", "note", "entry"), shared=("entry",))
 OTHER = stand_in("other", ("report",))
-WRITER = stand_in("writer", ("document",))
+WRITER = stand_in("writer", ("document", "library_file"))
 
 
 @pytest.fixture(autouse=True)

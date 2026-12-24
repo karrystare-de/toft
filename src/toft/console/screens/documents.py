@@ -16,7 +16,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from toft.console.screens.base import Action, Asked, Report, Route, limit_of, limited
+from toft.console.screens.base import (
+    Action,
+    Asked,
+    Report,
+    Route,
+    limit_of,
+    limited,
+    warn_not_emptied,
+)
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -32,15 +40,8 @@ def found(asked: Asked) -> Report:
     """The first `limit` documents, and whether there are more, as the artifacts' list."""
     limit = limit_of(asked)
     rows = asked.read("docs.list", **{**asked.given, "limit": limit + 1})
-    if asked.given.get("status") == "trashed" and (why := asked.untidied) is not None:
-        asked.warnings.append(
-            Issue(
-                "TRASH_NOT_EMPTIED",
-                "documents whose 30 days here are over were not deleted as the console started "
-                f"({why.code}: {why.message})",
-                f"{why.hint or ''} Then delete them: toft docs gc".strip(),
-            )
-        )
+    if asked.given.get("status") == "trashed":
+        warn_not_emptied(asked, "documents")
     return limited("documents", rows, limit)
 
 
@@ -106,6 +107,13 @@ def follow(asked: Action) -> Report:
     id_, target = asked.path["id"], str(asked.given.get("target", ""))
     texts = asked.read("artifacts.mentioned", texts={id_: [target]})["texts"]
     return {"names": texts[0]["means"][target] if texts else None}
+
+
+def shown(asked: Action) -> Report:
+    """What each `![[...]]` of the text shows: a file of the library, or why there is none. It
+    only reads, as `follow`."""
+    links = asked.given.get("links", [])
+    return asked.read("docs.library_shown", from_cli=False, doc=asked.path["id"], links=links)
 
 
 def _aside(asked: Action, text: Any, name: str = ASIDE) -> Report:
@@ -229,6 +237,7 @@ ROUTES = (
     ),
     Route("POST", "documents/{id}/draft", draft, takes=WRITING, body=BODY),
     Route("POST", "documents/{id}/follow", follow, takes=("target",)),
+    Route("POST", "documents/{id}/shown", shown, takes=("links",)),
     Route("POST", "documents/{id}/aside", aside, takes=("text",), body=BODY),
     # a browser lets a closing page send no more than the console takes of any request
     Route(

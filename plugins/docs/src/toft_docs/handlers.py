@@ -61,6 +61,7 @@ from toft_docs.renaming import (
 )
 from toft_docs.starting import link_to_start, start_named, started
 from toft_docs.templates import TEMPLATES, design_template, lines_of, template_for
+from toft_docs.titled import Named, Titled
 from toft_docs.titles import first_stage, rename, set_stage, taken
 from toft_docs.writing import (
     VERSION,
@@ -499,42 +500,50 @@ class Rename(DocsChange):
         p, documents = request.params, self.documents
         title = documents.new_title(p.to, self.name, "to")
         found = documents.to_change(p.doc, self.name)
-        report: Report = {"id": found.id, "title": title, "was": found.title}
-        if p.dry_run:
-            refuse_taken(documents, found, title)
-            left = unfinished(documents, of=found.id, saying=title)
-            changed = links_left(documents, left)
-            for one in naming(documents, found.id, found.title, title):
-                changed[one.id] += one.links
-            already = linked_already(
-                documents, found.id, title, but=[one for each in left for one in each.left]
-            )
-            report |= renamed_report(documents, changed, dry_run=True)
-            return Outcome(report=report, warnings=linked_already_warning(already))
-        # what an earlier rename left: links to this one, and those to another by the new title
-        its = finish(documents, of=found.id)
-        others = finish(documents, saying=title)
-        already = linked_already(documents, found.id, title)
-        change = begin(documents, found.id, title, naming(documents, found.id, found.title, title))
-        try:
-            rename(documents, found.id, title, found.title)
-        except HandlerError:
-            take_back(documents, change)
-            raise
-        done = change_texts(documents, change)
-        warnings = linked_already_warning(already)
-        if done.why is not None:
-            warnings += (not_all_changed(done),)
-        # a link of `its` has the new title now too, and is one
-        report |= renamed_report(documents, (its | done.changed) + others, dry_run=False)
-        return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
+        return renamed(documents, documents, found, title, dry_run=p.dry_run)
 
 
-def refuse_taken(documents: Documents, found: Document, title: str) -> None:
+def renamed(
+    documents: Documents, names: Titled[Any], found: Named, title: str, *, dry_run: bool
+) -> Outcome:
+    """Give a document or a library file (`names`) another title, and write it in the documents
+    that say the old one."""
+    report: Report = {"id": found.id, "title": title, "was": found.title}
+    if dry_run:
+        refuse_taken(names, found, title)
+        left = unfinished(documents, of=found.id, saying=title)
+        changed = links_left(documents, left)
+        for one in naming(documents, found.id, found.title, title):
+            changed[one.id] += one.links
+        already = linked_already(
+            documents, found.id, title, but=[one for each in left for one in each.left]
+        )
+        report |= renamed_report(documents, changed, dry_run=True)
+        return Outcome(report=report, warnings=linked_already_warning(already, names.words.one))
+    # what an earlier rename left: links to this one, and those to another by the new title
+    its = finish(documents, of=found.id)
+    others = finish(documents, saying=title)
+    already = linked_already(documents, found.id, title)
+    change = begin(documents, found.id, title, naming(documents, found.id, found.title, title))
+    try:
+        rename(documents, found.id, title, found.title, names=names)
+    except HandlerError:
+        take_back(documents, change)
+        raise
+    done = change_texts(documents, change)
+    warnings = linked_already_warning(already, names.words.one)
+    if done.why is not None:
+        warnings += (not_all_changed(done),)
+    # a link of `its` has the new title now too, and is one
+    report |= renamed_report(documents, (its | done.changed) + others, dry_run=False)
+    return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
+
+
+def refuse_taken(names: Titled[Any], found: Named, title: str) -> None:
     """What renaming it would refuse: DOCUMENT_EXISTS."""
-    others = [one for one in documents.with_title(title) if one["id"] != found.id]
-    if found.about["status"] == "active" and any(one["status"] == "active" for one in others):
-        raise taken(documents, title, "Pick another title.")
+    listed = found.about["status"] == "active"
+    if (listed or names.keeps_title) and names.holder(title, but=found.id) is not None:
+        raise taken(names, title, "Pick another title.", but=found.id)
 
 
 def renamed_report(documents: Documents, links: Mapping[str, int], *, dry_run: bool) -> Report:
@@ -545,14 +554,14 @@ def renamed_report(documents: Documents, links: Mapping[str, int], *, dry_run: b
     return {"changed": len(lines), "documents": lines, "dry_run": dry_run}
 
 
-def linked_already_warning(many: int) -> tuple[Issue, ...]:
+def linked_already_warning(many: int, what: str) -> tuple[Issue, ...]:
     if not many:
         return ()
     return (
         Issue(
             "TITLE_LINKED_ALREADY",
             f"{many} document(s) have a [[link]] by the new title already, which led to something "
-            "else or to nothing: it leads to this document now",
+            f"else or to nothing: it leads to this {what} now",
             "Another rename changes those links too, also one back to the old title. Where a text "
             "means something else of that name, say its type before it: [[scope:NAME]].",
         ),

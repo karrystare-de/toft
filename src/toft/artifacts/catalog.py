@@ -742,6 +742,33 @@ class ArtifactCatalog(IndexedCatalog):
             (name_key, artifact_id, now()),
         )
 
+    def take_name(self, row: ArtifactRow, name_key: str) -> None:
+        """Have the name be this artifact's alone, of its type, wherever it has been: another that
+        had it once had it never, and one that has it (it is put away) gave it up, which is a
+        former name that is still its own (`gave_up`)."""
+        others = "SELECT id FROM artifacts WHERE type = ? AND (id = ? OR name_key <> ?)"
+        self.execute(
+            f"DELETE FROM former_names WHERE name_key = ? AND artifact_id IN ({others})",
+            (name_key, row.type, row.id, name_key),
+        )
+        self.execute(
+            "REPLACE INTO former_names (name_key, artifact_id, left_at) "
+            "SELECT name_key, id, ? FROM artifacts WHERE type = ? AND name_key = ? AND id <> ?",
+            (now(), row.type, name_key, row.id),
+        )
+
+    def gave_up(self, row: ArtifactRow) -> bool:
+        """Whether another has taken its name (`take_name`)."""
+        sql = "SELECT 1 FROM former_names WHERE artifact_id = ? AND name_key = ?"
+        return self.one(sql, (row.id, row.name_key)) is not None
+
+    def never_had_name(self, row: ArtifactRow) -> None:
+        """Forget that it had its name, before it gets another."""
+        self.execute(
+            "DELETE FROM former_names WHERE artifact_id = ? AND name_key = ?",
+            (row.id, row.name_key),
+        )
+
     def names(self) -> list[str]:
         """Every artifact's name: what a hint suggests from."""
         return [r["name"] for r in self.query("SELECT DISTINCT name FROM artifacts")]

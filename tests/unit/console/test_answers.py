@@ -27,6 +27,7 @@ import pytest
 from deltalake import write_deltalake
 
 from toft.artifacts.catalog import ArtifactCatalog, LinkRow, now
+from toft.console.transfers import SENT
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch.jobs import LOG_FILE
@@ -67,6 +68,7 @@ SAME = {
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "changed_at": "2026-12-22T14:00:00.000+00:00",
     "draft_at": "2026-12-22T14:00:00.000+00:00",
+    "added_at": "2026-12-22T14:00:00.000+00:00",
     "mark": "1.2.3",
     "restore_by": "2027-01-21T14:00:00.000+00:00",
     "sized_at": "2026-12-22T14:00:00.000+00:00",
@@ -444,6 +446,100 @@ def designs_of(browser: Browser) -> dict[str, Any]:
         "document": browser.get(f"/api/levels/acme/documents/{doc}").json(),
         "of_personal": browser.get(f"{at}/personal%3A{theirs}").json(),
     }
+
+
+def library_of(browser: Browser, folder: Path) -> dict[str, Any]:
+    """What is said of library files: one of each kind, one of personal's, one in the trash, and
+    one that lost its file; what documents show of them, and what adding more would do."""
+    at = "/api/levels/acme"
+    folder.mkdir()
+
+    def get(path: str) -> Any:
+        return browser.get(f"{at}/{path}").json()
+
+    def post(where: str, **body: Any) -> Any:
+        return browser.post(f"{at}/{where}", body).json()
+
+    def sent(name: str, data: bytes, **said: Any) -> Any:
+        head = json.dumps({"name": name, **said}).encode()
+        reply = browser.ask("POST", f"{at}/library/send", head + b"\n" + data, content_type=SENT)
+        return as_kept(reply.json())
+
+    def as_kept(said: Any) -> Any:  # where a file is on disk differs with the computer
+        if isinstance(said, dict) and said.get("path"):
+            said["path"] = f"/home/me/toft/{Path(said['path']).relative_to(toft_home()).as_posix()}"
+        return said
+
+    def page(id_: str) -> Any:
+        return as_kept(get(f"library/{quote(id_)}"))
+
+    pdf, png = b"%PDF-1.4\n%%EOF\n", b"\x89PNG\r\n\x1a\n" + bytes(40)
+    layout = "".join(f"{at} a column of <b>returns</b>\n" for at in range(1, 61)).encode()
+    theirs = folder / "joins.sql"
+    theirs.write_bytes(b"MERGE INTO sales.returns;\n")
+    with Session("personal", opened_by="script") as mine:
+        done = mine.dispatch(
+            "docs.library_add", file=str(theirs), title="Merge by key", source="A talk"
+        )
+        personal = f"personal:{done.raise_for_error().report['id']}"
+    web = "https://docs.example.com/number-types"
+    made = sent("number-types.pdf", pdf, title="Number <b>types</b>", source=web, tags=["orders"])
+    board = sent("whiteboard.png", png, tags=["orders", "lake/meetings"])
+    text = sent("returns layout.txt", layout)["id"]
+    slides = sent("kick-off.pptx", b"PK\x03\x04" + bytes(9), source="Shown by the DBA team")["id"]
+    lost = sent("grants.pdf", pdf + b"\n", title="Grants request")["id"]
+    old = sent("old.csv", b"a,b\n1,2\n")["id"]
+    shows, names = "![[Number <b>types</b>]]", "[[Number <b>types</b>]]"
+    text_of = f"What a column holds: {shows} And ![[grants request]], ![[old.csv]], ![[Nobody]]."
+    doc = post("documents/new", title="Number types to the lake", kind="concept", text=text_of)
+    post("documents/new", title="Why numbers", text=f"See {names}, then ask.")
+    deleted = post(f"library/{old}/delete")
+    (toft_home() / page(lost)["path"].removeprefix("/home/me/toft/")).unlink()
+    here = folder / "dba answers.pdf"
+    here.write_bytes(b"%PDF-1.4\nanswers\n")
+    digest = hashlib.sha256(pdf).hexdigest()
+    links = [shows, "![[grants request]]", "![[old.csv]]", "![[Nobody]]", "![[whiteboard.png]]"]
+    links += ["![[personal:Merge by key]]", "![[kick-off.pptx]]"]
+    asked = [
+        {"name": "new.xlsx", "bytes": 330_000},
+        {"name": "types again.pdf", "bytes": len(pdf), "sha256": digest},
+        {"name": "same size.pdf", "bytes": len(pdf)},
+        {"name": "old.csv", "bytes": 8, "sha256": hashlib.sha256(b"a,b\n1,2\n").hexdigest()},
+        {"name": "board.png", "bytes": 7, "title": "Whiteboard.png"},
+        {"name": "night.mp4", "bytes": 3 * 2**29},
+        {"name": "archive.zip", "bytes": 2**40},
+        {"name": "old.csv", "bytes": 9},  # another one: a document shows the one in the trash
+    ]
+    said = {
+        "added": made,
+        "there": sent("again.pdf", pdf),
+        "there_trashed": sent("old again.csv", b"a,b\n1,2\n"),
+        "taken": sent("b.png", png + b"\n", title="whiteboard.png"),
+        "list": get("library"),
+        "deleted": deleted,
+        "page": {
+            "pdf": page(made["id"]),
+            "image": page(board["id"]),
+            "text": page(text),
+            "other": page(slides),
+            "missing": page(lost),
+            "trashed": page(old),
+            "personal": page(personal),
+            "none": page(new_id()),
+        },
+        "artifact": get(f"artifacts/{made['id']}"),
+        "text": get(f"library/{text}/text"),
+        "plan": post("library/plan", files=asked),
+        "looked": post("library/look", path=str(here)),
+        "not_there": post("library/look", path="answers.pdf"),
+        "shown": post(f"documents/{doc['id']}/shown", links=links),
+        "another": sent("other.pdf", b"%PDF-1.4\nother\n", file=lost),
+        "given_back": sent("grants.pdf", pdf + b"\n", file=lost),
+        "sourced": post(f"library/{slides}/source", source="By mail"),
+        "renamed": post(f"library/{made['id']}/rename", to="Number types"),
+    }
+    said["looked"] |= dict.fromkeys(("path", "source"), "/home/me/dba answers.pdf")
+    return said
 
 
 def storage_of(browser: Browser) -> dict[str, Any]:
@@ -962,6 +1058,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
                 **tenants_of(browser),
                 "promote": promotes(browser),
                 "designs": designs_of(browser),
+                "library": library_of(browser, tmp_path / "files"),
                 "pipelines": pipelines_of(),  # the last, so the other ids stay as they were
             }
         )

@@ -172,7 +172,7 @@ const size = computed(() => {
       <UnkeptBox v-else-if="keeper.state.phase === 'failing'" :keeper="keeper" :title="title" :kind="document?.kind ?? 'note'" :besides="design.asNew()" @dropped="letGo" />
       <div v-if="!gone || keeper.state.phase !== 'kept'" class="document" :class="{ 'is-design': isDesign }">
         <DesignSections v-if="isDesign && document && !gone" :level="level" :acts="design" :keeper="keeper" @go="editorBox?.goTo($event)" />
-        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :first="first" :heading="heading" @follow="follow" />
+        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :heading="heading" @follow="follow" />
         <aside v-if="document && !gone" class="document-panel" :aria-label="isDesign ? 'Checklist, backlinks, versions, links and graph' : 'Backlinks, versions, links and graph'">
           <div class="segments">
             <KeyButton v-for="one in panels" :key="one.name" :keys="one.keys" look="segment" :current="panel === one.name" @press="picked = one.name">{{ one.label }} <span v-if="one.count !== undefined" class="count">{{ one.count }}</span></KeyButton>

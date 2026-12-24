@@ -6,6 +6,7 @@ import json
 import sqlite3
 from contextlib import closing
 from hashlib import sha256
+from pathlib import Path
 
 import pyarrow as pa
 
@@ -212,12 +213,31 @@ def test_a_rename_that_was_half_done_since_the_backup_is_never_finished(filled, 
     assert about(filled, a) == ("A", "see [[Income]]", [orders]) and wrong(filled) == []
 
 
+def test_the_library_comes_back_with_its_files(filled, tmp_path):
+    """The rows are in a catalog and the files in a scope: both are of one moment."""
+    data = b"%PDF-1.4 one"
+    (tmp_path / "paper.pdf").write_bytes(data)
+    paper = ok(filled.dispatch("docs.library_add", file=str(tmp_path / "paper.pdf")))
+    note = new(filled, "Reading", "see ![[paper.pdf]]")
+    name = back_up(filled)
+    (level() / "files/library/files" / Path(paper["path"]).parent.name / "paper.pdf").unlink()
+    ok(filled.dispatch("docs.library_rename", file=paper["id"], to="Old"))
+    ok(filled.dispatch("docs.library_delete", file=paper["id"]))
+    ok(restore(filled, name))
+    back = ok(filled.dispatch("docs.library_show", file="paper.pdf"))
+    assert (back["id"], back["missing"], back["changed"]) == (paper["id"], False, False)
+    assert Path(back["path"]).read_bytes() == data
+    assert about(filled, note)[1:] == ("see ![[paper.pdf]]", [paper["id"]])
+    assert wrong(filled) == []
+
+
 def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     """Its run history has no index by operation, and its queries' revisions say nothing of what
     each changed: both came with the console's Queries screen. Nor do its runs name their preset,
     which came later, with the Tools screen. Its documents have no search index and no links by
     name, and its artifacts no former names: those came with ticket 52. Nor has it daily logs,
-    which came with ticket 55, or what is kept of a design beside its text (ticket 62)."""
+    which came with ticket 55, nor what is kept of a design beside its text (ticket 62), nor a
+    library, which came with ticket 53."""
     orders = new(filled, "Orders")
     a = new(filled, "A", "alpha, see [[Orders]]")
     query = {"name": "orders", "engine": "sqlite"}
@@ -243,6 +263,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
             "DROP TABLE renamings",
             "DROP TABLE daily_logs",
             "DROP TABLE carried",
+            "DROP TABLE library_files",
             "DROP TABLE design_changes",
             "DROP TABLE design_numbers",
             "DROP TABLE design_lines",
@@ -250,7 +271,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
         ],
         "artifacts": ["DROP TABLE former_names", "DELETE FROM links WHERE type = 'mentions'"],
     }
-    migrations = {"runs": 3, "docs": 3}  # how many the steps take back, where it is not one
+    migrations = {"runs": 3, "docs": 4}  # how many the steps take back, where it is not one
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:

@@ -13,23 +13,50 @@ from toft_docs.designs import HANDLERS as DESIGNS
 from toft_docs.doctor import Doctor
 from toft_docs.editing import Edit
 from toft_docs.handlers import HANDLERS
+from toft_docs.library_adding import HANDLERS as LIBRARY_ADDING
+from toft_docs.library_handlers import HANDLERS as LIBRARY
+from toft_docs.library_params import LIBRARY_FILE
+from toft_docs.library_plan import HANDLERS as LIBRARY_PLAN
+from toft_docs.library_reading import HANDLERS as LIBRARY_READING
+from toft_docs.library_shown import HANDLERS as LIBRARY_SHOWN
+from toft_docs.library_trash import HANDLERS as LIBRARY_TRASH
+from toft_docs.library_uses import HANDLERS as LIBRARY_USES
 from toft_docs.params import DOCUMENT, KIND, TEMPLATE
 from toft_docs.search import Search
 from toft_docs.trash import HANDLERS as TRASH
 from toft_docs.undoing import Undo
-from toft_docs.unsaved import LIBRARY
+from toft_docs.unsaved import LIBRARY as SCOPE
 
 MODULE = ModuleSpec(
     "docs",
     DocsConfig,
-    (*HANDLERS, DesignList, *DESIGNS, Search, Edit, *TRASH, *DAILY, *CARRYING, Undo, Doctor),
+    (
+        *HANDLERS,
+        DesignList,
+        *DESIGNS,
+        Search,
+        Edit,
+        *TRASH,
+        *DAILY,
+        *CARRYING,
+        *LIBRARY_ADDING,
+        *LIBRARY,
+        *LIBRARY_PLAN,
+        *LIBRARY_READING,
+        *LIBRARY_SHOWN,
+        *LIBRARY_TRASH,
+        *LIBRARY_USES,
+        Undo,
+        Doctor,
+    ),
     owns_scope=True,
-    scope=LIBRARY,
-    artifact_types=(DOCUMENT,),
+    scope=SCOPE,
+    artifact_types=(DOCUMENT, LIBRARY_FILE),
     catalog=DocsCatalog,
     names={
         # the titles: the tenant's, then personal:TITLE
         DOCUMENT: NameSource("artifacts.names", key="artifacts", where={"type": DOCUMENT}),
+        LIBRARY_FILE: NameSource("artifacts.names", key="artifacts", where={"type": LIBRARY_FILE}),
         KIND: NameSource("docs.kinds", key="kinds"),
         TEMPLATE: NameSource("docs.templates", key="templates"),
     },

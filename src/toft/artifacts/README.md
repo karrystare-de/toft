@@ -68,6 +68,12 @@ else is something its owner did.
 A former name goes on naming the artifact in the `[[links]]` of a text, until another artifact has
 that name: a rename breaks none. Nothing else finds an artifact by a name it gave up.
 
+A module may keep a name one artifact's alone, also while that is put away: it registers and
+renames with `instead_of`, the ids of those that give the name up. Any other that has it, of
+whatever status, is `ARTIFACT_EXISTS`. A `[[link]]` then names the last one that took the name, and
+nothing when that one is removed. The library's files are such: what a document shows never turns
+to another file by itself.
+
 Nothing an artifact keeps may hold a secret: a name, description, tag or saved view that
 looks like one is `SECRET_IN_TEXT`, which names the field and never the text. Keep
 credentials in the vault. The text is read as given and URL-decoded, for what run logs

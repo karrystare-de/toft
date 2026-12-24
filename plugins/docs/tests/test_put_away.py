@@ -164,9 +164,10 @@ def test_gc_deletes_for_good_only_what_is_past_restoring(s, clock):
     clock(days=20)
     ok(s.dispatch("docs.delete", doc=keep))
     clock(days=11)
-    assert ok(s.dispatch("docs.gc", dry_run=True)) == {"deleted": 1, "dry_run": True}
+    done = {"deleted": 1, "files": 0, "size": "0 B"}
+    assert ok(s.dispatch("docs.gc", dry_run=True)) == {**done, "dry_run": True}
     assert show(s, old)["title"] == "Old"
-    assert ok(s.dispatch("docs.gc")) == {"deleted": 1, "dry_run": False}
+    assert ok(s.dispatch("docs.gc")) == {**done, "dry_run": False}
     refused(s.dispatch("docs.show", doc=old), "DOCUMENT_NOT_FOUND")
     assert rows("SELECT count(*) FROM versions WHERE document_id = ?", old) == [(0,)]
     assert show(s, keep)["status"] == "trashed"

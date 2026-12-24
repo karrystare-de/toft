@@ -45,6 +45,10 @@ export function changed(text: string, undo?: () => Promise<unknown>, act?: Notic
   show({ text, undo, act, warnings, hint: undo ? null : "This can't be undone." })
 }
 
+/** What came of several changes when some were not made (`warnings` say why): it stays until it is
+ * read. Its Undo takes back those that were. */
+export const partly = (text: string, warnings: Issue[], undo?: () => Promise<unknown>): void => show({ text, warnings, undo, failed: true })
+
 /** Do a change, and say how it went: true when it was done. Its answer's warnings are shown by
  * the notice that says what was done. `refused` shows why not where the reader is, in place of
  * the notice: beside the field that was typed in, say. */

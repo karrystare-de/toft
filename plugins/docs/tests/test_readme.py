@@ -18,26 +18,33 @@ from toft.testing import python_examples
 from toft_docs.configs import DocsConfig
 
 from .conftest import MONDAY, show
+from .library import PDF, PNG, folder
 
 README = Path(__file__).parents[1] / "README.md"
 
 
-def test_the_readme_s_example_makes_a_document_and_compares_its_versions(s, monkeypatch):
+def test_the_readme_s_examples_make_documents_and_a_library_file(s, monkeypatch, tmp_path):
     monkeypatch.setattr(toft, "init", lambda: s)
-    (example,) = re.findall(r"(?s)```python\n(.*?)```", README.read_text(encoding="utf-8"))
+    monkeypatch.chdir(tmp_path)
+    Path("slides.pdf").write_bytes(PDF)
     names: dict[str, Any] = {}
-    exec(compile(textwrap.dedent(example), str(README), "exec"), names)
+    examples = re.findall(r"(?s)```python\n(.*?)```", README.read_text(encoding="utf-8"))
+    assert len(examples) == 2
+    for example in examples:
+        exec(compile(textwrap.dedent(example), str(README), "exec"), names)
+    assert show(s, "What I learned")["text"] == "From the talk:\n\n![[slides.pdf]]\n"
     assert "-Topics are named by domain." in names["diff"]
     assert "+Topics are named by domain and event." in names["diff"]
     assert show(s, "Kafka naming")["kind"] == "decision"
 
 
 def commands(block: int, more_than: int) -> list[str]:
-    """The lines of one of the README's blocks of commands: documents, the daily log, designs."""
+    """The lines of one of the README's blocks of commands: documents, the daily log, designs and
+    the library."""
     blocks = re.findall(r"(?s)```sh\n(.*?)```", README.read_text(encoding="utf-8"))
-    assert len(blocks) == 3
+    assert len(blocks) == 4
     lines = [line.strip() for line in blocks[block].strip().splitlines()]
-    assert len(lines) > more_than and all("toft docs" in line for line in lines)
+    assert len(lines) > more_than and all("toft " in line for line in lines)
     return lines
 
 
@@ -90,6 +97,23 @@ def test_each_command_the_readme_shows_of_the_designs_runs(cli):
         assert code == 0, (line, out, err)
         if "docs new" in line:
             assert cli("docs", "save", shlex.split(line)[3], "--text", "Another text.")[0] == 0
+
+
+def test_each_command_the_readme_shows_of_the_library_runs(cli, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    for name, data in {"slides.pdf": PDF, "copies/slides.pdf": PDF, "scans/map.png": PNG}.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_bytes(data)
+    assert cli("docs", "new", "Kafka naming")[0] == 0
+    for line in commands(3, 8):
+        if "put-back" in line:  # what it is for: its stored file is gone
+            next(folder("acme").rglob("slides.pdf")).unlink()
+        for one in [line, *(part for part in line.split("#")[1:] if "toft " in part)]:
+            command = one[one.index("toft ") :].replace("D:/", f"{tmp_path.as_posix()}/")
+            words = shlex.split(command, comments=True)
+            code, out, err = cli(*words[1:])
+            assert code == 0, (one, out, err)
+    assert not (tmp_path / "scans/map.png").exists()
 
 
 def test_the_readme_s_config_is_one_toft_takes(s):

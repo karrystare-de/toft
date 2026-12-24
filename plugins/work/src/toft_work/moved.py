@@ -47,6 +47,7 @@ _NEVER = (
 _UPKEEP = (
     "rename", "undo", "undo_*", "doctor", "restore", "restore_*", "archive", "unarchive", "delete",
     "drop", "trash", "gc", "move", "mark", "sync_artifact", "annotate", "env_*",
+    "library_rename", "library_delete", "library_restore", "library_put_back",
     "initiative_link", "initiative_unlink",  # the links say it
 )  # fmt: skip
 UPKEEP: dict[str, dict[str, Any]] = {
@@ -57,6 +58,8 @@ UPKEEP: dict[str, dict[str, Any]] = {
     "docs.save": {"new": 0},  # the text it was given is the one it has
     "docs.daily": {"made": 0},  # today's log was there
     "docs.daily_carry": {"carried": 0},
+    "docs.library_add": {"added": 0},  # the library has the same file
+    "docs.library_put": {"added": 0},
     "work.*": {"only_name": 1},
 }
 # But an idea's stage is work on it, as `docs.set_fields` sets it. That one, and a new document, set
@@ -70,16 +73,19 @@ _STATUS = {
     "in_progress": ("is in progress", "are in progress"),
     "open": ("is open again", "are open again"),
 }
+_ADDED = ("was added", "were added")
 _MADE = ("was made", "were made")
 _WRITTEN = ("was written", "were written")
 _CHANGED = ("changed", "changed")
 _SAID = {
-    "work.create": ("was added", "were added"),
+    "work.create": _ADDED,
     "dataset.write": _WRITTEN,
     "dataset.register": _WRITTEN,  # by a job, whose own write could not name it
     "docs.new": _MADE,
     "docs.add": _MADE,
     "docs.daily": _MADE,
+    "docs.library_add": _ADDED,
+    "docs.library_put": _ADDED,
     "storage.create": _MADE,
     "pipeline.run": ("ran", "ran"),
 }

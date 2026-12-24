@@ -19,7 +19,8 @@ version, in its transaction (`left` says what that leaves to be done outside it)
 - the search index (`documents_search`, FTS5) holds the words of it, under its document's rowid,
   and reads the text itself from `last_texts`, so no text is kept twice. A version is kept also
   when the index is broken: `docs.doctor` makes it again;
-- `mentions` has a row for each thing a `[[link]]` of it can mean (`names_in`): which documents
+- `mentions` has a row for each thing a `[[link]]` or `![[link]]` of it can mean (`names_in`; its
+  `target` is the link's, or the whole `![[link]]`): which documents
   say a name is asked there, and what a text links to is known without reading it again.
 
 `renamings` holds, for each document whose text a rename changes, the targets it changes: until that
@@ -41,6 +42,8 @@ template's with the lines added since (`toft_docs.designs`). A design with no ro
 without them; it has the first template's, none ticked. `design_numbers` has the highest number a
 design ever gave a line: none is given twice, so a page or a script that names one never means
 another. `design_changes` holds what the last changes of these replaced, for Undo.
+`library_files` has the library's files (`toft_docs.library_catalog`): not their bytes, which are
+files of the module's own scope.
 
 Each text is the last column of its table: SQLite keeps a long one apart from its row, and reads
 none of it for a statement that names only the columns before it."""
@@ -54,9 +57,11 @@ from pathlib import Path
 from typing import Any, Self
 
 from toft.core.errors import HandlerError
-from toft.core.mentions import mentions_in, readings
+from toft.core.mentions import SHOWS, mentions_in, readings, shown_as
 from toft.core.names import same_name_key
 from toft.core.search import INDEX_STALE, IndexedCatalog, SearchIndex
+from toft_docs.library_catalog import MIGRATION as LIBRARY_FILES
+from toft_docs.library_catalog import LibraryTable
 
 SEARCH = "documents_search"
 INDEX = SearchIndex(
@@ -205,7 +210,11 @@ MIGRATIONS = (
         made_at TEXT NOT NULL
     ) STRICT, WITHOUT ROWID;
     """,
+    # 5: the files of the library (`toft_docs.library_catalog`)
+    LIBRARY_FILES,
 )
+WORDS_IN = 2  # the migrations that read the documents made before (`DocsCatalog.migrated`)
+LIBRARY_IN = MIGRATIONS.index(LIBRARY_FILES) + 1
 _ADD_WORDS = f"INSERT INTO {SEARCH} (rowid, text) SELECT rowid, ? FROM documents WHERE id = ?"
 _ROW = """d.id, d.fields, d.edit, d.writer, d.number, d.trashed_at,
     (SELECT max(version) FROM versions v WHERE v.document_id = d.id) AS latest,
@@ -411,7 +420,7 @@ def size(text: str) -> int:
 
 @dataclass(frozen=True)
 class Names:
-    """What the links of a text name: each target with the names it can mean, compared in any
+    """What the links of a text name: each one (`Mention.link`) with the names it can mean, in any
     case, and whether there were more than `MOST_NAMES`."""
 
     rows: list[tuple[str, str]]
@@ -426,13 +435,13 @@ def names_in(text: str) -> Names:
     rows: list[tuple[str, str]] = []
     seen = set()
     for one in mentions_in(text):
-        if one.target in seen:
+        if one.link in seen:
             continue
-        seen.add(one.target)
-        keys = {same_name_key(reading.name) for reading in readings(one.target)}
+        seen.add(one.link)
+        keys = {same_name_key(reading.name) for reading in readings(one.link)}
         if len(rows) + len(keys) > MOST_NAMES:
             return Names(rows, left_out=True)
-        rows += [(one.target, key) for key in sorted(keys)]
+        rows += [(one.link, key) for key in sorted(keys)]
     return Names(rows)
 
 
@@ -447,7 +456,7 @@ def unless_damaged[T](read: Callable[[], T]) -> T | None:
         return None
 
 
-class DocsCatalog(IndexedCatalog):
+class DocsCatalog(LibraryTable, IndexedCatalog):
     NAME = "docs"
     MIGRATIONS = MIGRATIONS
     INDEX = INDEX
@@ -458,10 +467,18 @@ class DocsCatalog(IndexedCatalog):
         self.left = Left()
 
     def migrated(self, version: int) -> None:
-        """For the documents made before: their words, and the names they mention."""
-        if version == 2 and self.one("SELECT 1 AS one FROM documents LIMIT 1") is not None:
-            for id_, text in self.last_texts():
+        """For the documents made before: their words, and the names they mention; and what they
+        show, which was kept as if they named it, also by a rename that is not done yet."""
+        made_before = "SELECT 1 AS one FROM documents LIMIT 1"
+        if version not in (WORDS_IN, LIBRARY_IN) or self.one(made_before) is None:
+            return
+        for one in self.renamings("TRUE") if version == LIBRARY_IN else ():
+            shown = {shown_as(old): shown_as(new) for old, new in one.targets.items()}
+            self._set_targets(one, one.targets | shown)
+        for id_, text in self.last_texts():
+            if version == WORDS_IN:
                 self._add_words(id_, text)
+            if version == WORDS_IN or SHOWS in text:
                 self._put_names(id_, names_in(text))
 
     # -- reads -------------------------------------------------------------------------------
@@ -815,6 +832,10 @@ class DocsCatalog(IndexedCatalog):
             (one.document_id, one.change, one.renamed, one.title, json.dumps(one.targets),
              one.was_edit, one.begun_at),
         )  # fmt: skip
+
+    def _set_targets(self, one: Renaming, targets: Mapping[str, str]) -> None:
+        sql = "UPDATE renamings SET targets = ? WHERE document_id = ? AND change = ?"
+        self.execute(sql, (json.dumps(targets), one.document_id, one.change))
 
     def renaming_is_done(self, one: Renaming, edit: int) -> None:
         """It changed the targets of `one`, all it was begun with or fewer, in the edit `edit`."""

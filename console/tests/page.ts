@@ -1,5 +1,6 @@
 // The whole page with a server made up for the test: what a person sees and presses, and what
 // the server is asked.
+import nodes from 'node:console' // the one that happy-dom writes to
 import { createApp, nextTick, type App as VueApp } from 'vue'
 import { vi } from 'vitest'
 import App from '../src/App.vue'
@@ -9,6 +10,7 @@ import { start } from '../src/levels'
 import { newRouter } from '../src/router'
 import '../src/screens/designs/pages' // loaded late by the page, and here before any test
 import '../src/screens/initiatives/pages'
+import '../src/screens/library/pages'
 import '../src/screens/pipelines/pages'
 import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
@@ -70,6 +72,7 @@ const NOTHING: Record<string, object> = {
   '/lakes': { lakes: [], more: 0 },
   '/lakes/last': { writes: {}, checks: {} },
   '/lakes/count': { lakes: 0, tables: 0 },
+  '/library': { files: [], uses: {}, more: false },
   '/pipelines': { pipelines: [], more: 0 },
   '/pipelines/count': { pipelines: 0, failed: 0 },
   '/search/matches': { artifacts: 0, more: false },
@@ -83,23 +86,97 @@ const NOTHING: Record<string, object> = {
 
 let app: VueApp | undefined
 
+/** What a browser hands over with a paste or a drop: happy-dom's own tells nothing of its files. */
+export const carrying = (files: readonly File[], folders: readonly string[] = [], words = ''): DataTransfer => ({
+  types: [...(files.length || folders.length ? ['Files'] : []), ...(words ? ['text/plain'] : [])],
+  items: [
+    ...files.map((one) => ({ kind: 'file', getAsFile: () => one, webkitGetAsEntry: () => ({ isDirectory: false, name: one.name }) })),
+    ...folders.map((name) => ({ kind: 'file', getAsFile: () => new File([], name), webkitGetAsEntry: () => ({ isDirectory: true, name }) })),
+  ],
+  getData: (type: string) => (type === 'text/plain' || type === 'Text' ? words : ''),
+  dropEffect: 'move', // what a browser begins with
+}) as unknown as DataTransfer
+/** Have `target` hear of a paste or a drag with `data`; what was made of it. */
+export function hand(what: 'paste' | 'dragover' | 'dragleave' | 'drop', target: Element, data: DataTransfer): Event & { dataTransfer?: DataTransfer } {
+  const event = new Event(what, { bubbles: true, composed: true, cancelable: true })
+  Object.defineProperty(event, what === 'paste' ? 'clipboardData' : 'dataTransfer', { value: data })
+  target.dispatchEvent(event)
+  return event
+}
+
+/** A file that the page sends, as `answers` has it: its `body` is the line that says what it is,
+ * and its text (`bytes`). A test says how far it is (`gone`). */
+export class SentFile {
+  readonly upload: { onprogress?: (event: { loaded: number }) => void } = {}
+  onload?: () => void
+  onerror?: () => void
+  onabort?: () => void
+  status = 0
+  responseText = ''
+  stopped = false
+  readonly #answer: (asked: Asked) => Promise<Response>
+  #to = { method: '', path: '' }
+  #type = ''
+  #before = 0 // bytes of the line that says what it is
+
+  constructor(answer: (asked: Asked) => Promise<Response>) {
+    this.#answer = answer
+  }
+
+  open(method: string, path: string): void { this.#to = { method, path } }
+  setRequestHeader(_name: string, value: string): void { this.#type = value }
+  gone(bytes: number): void { this.upload.onprogress?.({ loaded: this.#before + bytes }) }
+  abort(): void {
+    this.stopped = true
+    this.onabort?.()
+  }
+  async send(all: Blob): Promise<void> {
+    const text = await all.text()
+    const at = text.indexOf('\n')
+    this.#before = at + 1
+    if (this.#type !== 'application/vnd.toft.file') throw new Error(`a file was sent as ${this.#type}`)
+    try {
+      const answer = await this.#answer({ ...this.#to, query: {}, body: { ...JSON.parse(text.slice(0, at)), bytes: text.slice(at + 1) } })
+      if (this.stopped) return
+      this.responseText = await answer.text()
+      this.status = answer.status
+      this.onload?.()
+    } catch {
+      this.onerror?.() // the connection was lost
+    }
+  }
+}
+
 export class ShownPage {
   readonly asked: Asked[] = []
   readonly answers: Answers
+  /** The files that were sent, in order. */
+  readonly sent: SentFile[] = []
 
   constructor(answers: Answers) {
     this.answers = { '/api/start': START, ...answers }
     vi.stubGlobal('fetch', (path: string, init?: RequestInit) => this.#answer(path, init))
+    const { sent } = this
+    const answer = (asked: Asked) => this.#say(asked)
+    vi.stubGlobal('XMLHttpRequest', class extends SentFile {
+      constructor() {
+        super(answer)
+        sent.push(this)
+      }
+    })
   }
 
-  async #answer(address: string, init: RequestInit = {}): Promise<Response> {
+  #answer(address: string, init: RequestInit = {}): Promise<Response> {
     const url = new URL(address, 'http://127.0.0.1')
-    const asked: Asked = {
+    return this.#say({
       method: init.method ?? 'GET',
       path: url.pathname,
       query: Object.fromEntries(url.searchParams),
       body: init.body ? JSON.parse(String(init.body)) : undefined,
-    }
+    }, init.signal)
+  }
+
+  async #say(asked: Asked, signal?: AbortSignal | null): Promise<Response> {
     this.asked.push(asked)
     const name = asked.method === 'GET' ? asked.path : `${asked.method} ${asked.path}`
     let answer: unknown = this.answers[name]
@@ -110,7 +187,7 @@ export class ShownPage {
     if (answer === undefined) answer = NOTHING[name.replace(/^\/api\/levels\/[^/]+/, '')]
     if (answer === undefined) answer = refused(404, 'NOT_FOUND', `no answer for ${name}`, 'Add it.')
     const said = await (typeof answer === 'function' ? answer(asked) : answer)
-    init.signal?.throwIfAborted()
+    signal?.throwIfAborted()
     return said instanceof Response ? said.clone() : new Response(JSON.stringify(said))
   }
 
@@ -188,6 +265,10 @@ export class ShownPage {
     await later(1000)
   }
 }
+
+// happy-dom loads no page into a frame, and would say so at each one.
+const { error: say } = nodes
+nodes.error = (...what: unknown[]) => { if (!String(what[0]).includes('Iframe page loading is disabled')) say.apply(nodes, what) }
 
 // A browser gives nothing the focus that is not shown; happy-dom would.
 const focus = HTMLElement.prototype.focus

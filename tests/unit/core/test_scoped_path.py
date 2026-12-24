@@ -170,6 +170,58 @@ def test_a_listing_shows_every_name_and_notes_one_it_cannot_serve(work):
         assert name not in e.message + e.hint
 
 
+def test_many_files_are_looked_at_with_one_look_at_their_folder(work, monkeypatch):
+    (work / "raw/b.csv").write_bytes(b"id\n")
+    (work / "c.csv").write_bytes(b"")
+    names = [
+        "raw/a.csv",
+        "raw/b.csv",
+        "c.csv",
+        "raw",
+        "raw/none.csv",
+        "none/a.csv",
+        "c.csv/a.csv",
+        "",
+    ]
+    folder, looked, real = scoped(work), [], os.path.realpath
+    monkeypatch.setattr(os.path, "realpath", lambda *a, **k: looked.append(a) or real(*a, **k))
+    found = folder.files_at(names)
+    assert {name: its.st_size for name, its in found.items()} == {
+        "raw/a.csv": 5, "raw/b.csv": 3, "c.csv": 0,
+    }  # fmt: skip
+    assert len(looked) == 2  # the scope's folder, and this one
+    assert scoped(work, "gone").files_at(["a.csv"]) == {}
+    refused("PATH_OUTSIDE_SCOPE", scoped(work).files_at, ["../a.csv"])
+
+
+def test_every_file_of_the_folders_in_a_folder_is_found_with_one_look_at_it(work):
+    (work / "raw/deep").mkdir()
+    (work / "raw/deep/d.csv").write_bytes(b"d")
+    (work / "done").mkdir()
+    (work / "done/b.csv").write_bytes(b"id\n")
+    (work / "empty").mkdir()
+    (work / "c.csv").write_bytes(b"")
+    found = dict(scoped(work).files_in_folders())
+    assert {name: its.st_size for name, its in found.items()} == {"done/b.csv": 3, "raw/a.csv": 5}
+    assert list(scoped(work, "gone").files_in_folders()) == []
+
+
+def test_what_a_link_leads_to_is_none_of_the_files_that_are_looked_at(
+    work, outside, link, link_kind
+):
+    (work / "late").mkdir()
+    late = scoped(work, "late")
+    for name, to in {"in": work / "raw", "out": outside}.items():
+        link(work / name, to, link_kind)
+    names = ["in/a.csv", "out/secret.txt", "in", "raw/a.csv"]
+    assert list(scoped(work).files_at(names)) == ["raw/a.csv"]
+    assert [name for name, _ in scoped(work).files_in_folders()] == ["raw/a.csv"]
+    (work / "late").rmdir()
+    link(work / "late", outside, link_kind)
+    refused("PATH_OUTSIDE_SCOPE", late.files_at, ["secret.txt"])
+    refused("PATH_OUTSIDE_SCOPE", lambda: list(late.files_in_folders()))
+
+
 def test_a_link_inside_the_scope_that_stays_inside_is_followed(work, link, link_kind):
     link(work / "also", work / "raw", link_kind)
     assert scoped(work, "also/a.csv").read_bytes() == b"id\n1\n"

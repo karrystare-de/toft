@@ -34,6 +34,7 @@ from toft.core.sizes import Progress, human_size
 from toft.core.tenant import TenantContext
 from toft.core.terminal import ask, interactive
 from toft.dispatch import IF_EXISTS_FIELD, HandlerContext, IfExists, Outcome, Request
+from toft.dispatch.files import onto_disk
 from toft.storage import temp
 from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
@@ -488,7 +489,7 @@ class Copier:
         digest = hashlib.sha256() if self.hashing else None
         with self.reading(entry):
             source = entry.path.open("rb")
-        with source, staged.open("wb") as out:
+        with source, onto_disk(staged, _named(self.src.label, entry.rel)) as out:
             while True:
                 with self.reading(entry):
                     chunk = source.read(CHUNK)
@@ -512,7 +513,9 @@ def staging(context: HandlerContext, label: str) -> Iterator[ScopedPath]:
     process dies. Discarded at the end, unless a merge could not be put back: then it holds
     the originals, and the error names it."""
     session = context.dispatcher.session_id
-    made = context.dispatch("storage.temp_create", purpose=f"copy_in of {label}", session=session)
+    # Linux takes any bytes as a name: what is no text there is written out
+    purpose = f"copy_in of {label}".encode("utf-8", "backslashreplace").decode()
+    made = context.dispatch("storage.temp_create", purpose=purpose, session=session)
     keep = False
     try:
         yield made.value
@@ -1038,4 +1041,29 @@ def in_scope(dest: Target, entry: Entry) -> str:
     return (dest.path / entry.rel).relative
 
 
-HANDLERS = (CopyIn,)
+@dataclass(frozen=True, kw_only=True)
+class CopyLimitsParams(Params):
+    bytes: int = field(default=0, metadata={"help": "Refuse a file of this size, if it is over."})
+
+
+class CopyLimits(StorageHandler):
+    """Say how much a copy may hold, and above what a person is asked first (modules only): for a
+    file that comes some other way than from a path, and is written by the module that takes it."""
+
+    name = "storage.copy_limits"
+    params_cls = CopyLimitsParams
+    safety_tier = "S0"
+    reads_only = True
+    recorded = False
+    hidden = True
+    child_only = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        config: StorageConfig = self.context.config  # type: ignore[assignment]
+        most, asked = config.max_copy_bytes, config.copy_warn_bytes
+        if request.params.bytes > most:
+            raise too_large("the file", request.params.bytes, most, folder=False)
+        return Outcome(report={"most": most, "asks_above": asked})
+
+
+HANDLERS = (CopyIn, CopyLimits)

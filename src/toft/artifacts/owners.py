@@ -17,6 +17,7 @@ from toft.artifacts.base import (
     exists_error,
     move,
     owned,
+    take_name,
     writer,
 )
 from toft.artifacts.catalog import MAIN, ArtifactCatalog, ArtifactRow, Filter, Stage, now
@@ -66,6 +67,14 @@ class RegisterParams(Params):
     id: str | None = field(
         default=None, metadata={"help": "Use this id (storage: the scope's).", "internal": True}
     )
+    instead_of: list[str] | None = field(
+        default=None,
+        metadata={
+            "help": "Its name is to be its alone, and stays so while it is put away: refused while "
+            "another of its type has it, of any status, but for these (ids), which give it up.",
+            "internal": True,
+        },
+    )
     dry_run: bool = field(
         default=False, metadata={"help": "Only say whether it would be registered."}
     )
@@ -99,6 +108,14 @@ class RenameParams(Params):
     active: bool = field(
         default=False,
         metadata={"help": "Make it active with that name, in the same change."},
+    )
+    instead_of: list[str] | None = field(
+        default=None,
+        metadata={
+            "help": "Its name is to be its alone, and stays so while it is put away: refused while "
+            "another of its type has it, of any status, but for these (ids), which give it up.",
+            "internal": True,
+        },
     )
 
 
@@ -157,7 +174,10 @@ class Register(ArtifactsHandler):
             owned(there, r.caller)  # registering again is nothing new for its owner
             return _already(there)
         try:
-            cat.add(row)
+            with cat.transaction():
+                cat.add(row)
+                if p.instead_of is not None:
+                    take_name(cat, row, p.instead_of)
         except HandlerError as exc:
             if exc.code != "CATALOG_DUPLICATE":
                 raise
@@ -280,10 +300,16 @@ class Rename(ArtifactsHandler):
                 )
             name = fields.name(p.name)
             change(cat, row, name=name)
-            if fields.name_key(name) != row.name_key:
+            its = p.instead_of is None or not cat.gave_up(row)
+            if fields.name_key(name) != row.name_key and its:
                 cat.had_name(row.id, row.name_key)
+            elif not its:
+                cat.never_had_name(row)
+            renamed = replace(row, name=name)
+            if p.instead_of is not None:
+                take_name(cat, renamed, p.instead_of)
             if p.active and row.status != "active":
-                move(cat, replace(row, name=name), writer(r), status="active")
+                move(cat, renamed, writer(r), status="active")
         return {"id": row.id, "from": row.name, "to": name}
 
 

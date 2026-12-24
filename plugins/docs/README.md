@@ -31,8 +31,23 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.doctor` | main | S0 | List what is out of step in the level's documents, each with its fix; --repair fixes it. |
 | `docs.draft` | main | S1 | Autosave a document's text as its one draft; docs save keeps it as a version. |
 | `docs.edit` | main | S1 | Open a document in your own editor ($VISUAL, else $EDITOR); what you save is a version. |
-| `docs.gc` | main | S1 | Delete for good the documents that have been in the trash for more than 30 days. |
+| `docs.gc` | main | S1 | Delete for good the documents and library files in the trash for more than 30 days. |
 | `docs.kinds` | main | S0 | List the kinds of document: what each is for, its template, and the fields it has. |
+| `docs.library_add` | main | S1 | Add a file to the library: a PDF, slides, a picture, any file you collect. |
+| `docs.library_delete` | main | S1 | Move a library file to the trash; docs library-restore brings it back within 30 days. |
+| `docs.library_list` | main | S0 | List the library's files, the last changed first: the tenant's and, from it, personal's. |
+| `docs.library_look` | main | S0 | Look at a file outside toft that is to be added: its name, its size, and what is in it. |
+| `docs.library_open` | main | S0 | Give a library file's own file, to read, with what its first bytes say it is. |
+| `docs.library_plan` | main | S0 | Say what adding these files would do, one by one, and add none. |
+| `docs.library_put` | main | S1 | Add a file to the library that a program has or a page sends, under the name it gives. |
+| `docs.library_put_back` | main | S1 | Give a library file its missing file again, from a copy you have of it. |
+| `docs.library_rename` | main | S1 | Give a library file another title, and write it in the documents that show or name it. |
+| `docs.library_restore` | main | S1 | Bring a library file back from the trash, within 30 days. |
+| `docs.library_set_source` | main | S1 | Say where a library file came from. |
+| `docs.library_show` | main | S0 | Show what the library keeps of a file: its type and size, its source, and where it is. |
+| `docs.library_shown` | main | S0 | Say what these ![[links]] of a document's text show, for its page. |
+| `docs.library_text` | main | S0 | Give the start of a library file that is a text, line by line. |
+| `docs.library_uses` | main | S0 | Say which documents show or name each of these library files, for a page. |
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |
 | `docs.new` | main | S1 | Write a new document: a note from its template, or any other kind, or your own text. |
 | `docs.rename` | main | S1 | Give a document another title, and write it in the other documents that name this one. |
@@ -152,7 +167,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   - `#heading` names a section, `|words` what a reader sees instead, `type:` before the name an
     artifact of that type, and `personal:` one of personal's. A name with a `#`, `|` or `:` in it
     needs nothing: the longest start that is a name is the name, also of a document that is archived
-    or in the trash. A bracket in one needs a backslash (`[[Notes \[old\]]]`). `![[Name]]` links too.
+    or in the trash. A bracket in one needs a backslash (`[[Notes \[old\]]]`).
+    `![[Name]]` links too, and shows a library file in the text (below).
   - None is one in a code block or a code span, over two lines, or longer than 1,000 characters.
   - Of several artifacts with the name, it is an active one before one put away, a document before
     any other type, and then the one made first: a link to a task that repeats stays with the one
@@ -358,6 +374,58 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 
   A text of 10 MB took 0.07 s to draft and 0.5 s to save. When every line of it moved, a save took
   1.7 to 10 s: it counts the lines that differ.
+- **The library** keeps the files you collect: a PDF, slides, a picture, any file. Each is an artifact
+  of type `library_file` with a title, a source and tags. It is stored once, in the level's `library`
+  scope, and links to anything. A document shows it with `![[its title]]`.
+
+  ```sh
+  toft docs library-add slides.pdf --tags oracle --source "https://example.org/talk"
+  toft docs library-add D:/scans/map.png --title "Network map" --mode move   # it leaves D:/scans
+  toft docs library-list --kind pdf                # --title, --tags, --status archived|trashed
+  toft docs library-show slides.pdf                # its type and size, and where it is stored
+  toft docs library-rename slides.pdf "MERGE talk" # --dry-run lists the texts that would say it
+  toft docs library-set-source "Network map" "Ana, by mail"
+  toft artifacts link "MERGE talk" supports "Kafka naming"
+  toft docs library-delete "MERGE talk"            # 30 days: toft docs library-restore "MERGE talk"
+  toft docs library-put-back "MERGE talk" D:/copies/slides.pdf   # when its stored file is gone
+  ```
+
+  ```python
+  made = s.docs.library_add(file="slides.pdf", tags=["oracle"])
+  s.docs.new(title="What I learned", text=f"From the talk:\n\n{made['embed']}\n")
+  ```
+
+  - **It is copied,** and your file stays where it is; `--mode move` takes it in instead. Above 1 GiB a
+    copy asks first (`COPY_NOT_CONFIRMED`; `--confirm` in a script), and above 10 GiB it is refused, as
+    any copy into toft (`StorageConfig.copy_warn_bytes`, `max_copy_bytes`). `--dry-run` says what would
+    happen, and adds nothing.
+  - **A move never costs you the file.** It leaves its place last, once the library has it: whatever
+    stops the call before that, a full disk or a kill, the file is where it was, and you add it again.
+    When another program saves it meanwhile, what it saved stays there, and the answer says so
+    (`ORIGINAL_KEPT`): it is newer than the library's, so add it as a file of its own.
+  - **The same file twice is one.** toft knows a file by its SHA-256: a second one adds nothing, and the
+    answer is the file that is there (`LIBRARY_FILE_THERE`), also when it is in the trash. What
+    you say of the second one (a title, tags) is not taken over; the warning says so.
+  - **A newer edition** is a file of its own. Link it to the old one with `supersedes`, as above: a text
+    goes on showing the edition it was written with.
+  - **The title** is the file's name unless you give one, with a number when another file has it (`notes
+    (2).pdf`). One that you give is refused then (`LIBRARY_FILE_EXISTS`). A file keeps its title while
+    it is archived, or a newer one took its place; only in the trash it gives it up. A document may
+    have the same title: that is a warning (`TITLE_SHARED`), as `![[Name]]` then means the file and
+    `[[Name]]` the document. A rename changes the texts that mean the file, and leaves the others.
+  - **A text goes on showing the file it showed.** While documents show a file that is in the trash, its
+    title is not free: another file of that name gets a number, and `library-add --title`,
+    `library-rename` or `library-restore` with it is refused (`LIBRARY_FILE_TITLE_SHOWN`), with how
+    many documents would show the other file. `--dry-run` refuses it too. If that is what you want, say
+    so with `--take-over`. Personal can't see what tenants' documents show: there, each title that
+    another file had last is refused this way.
+  - **The type is what is in the file,** not what its name ends with: a PNG that is called `x.pdf` is
+    listed as a PNG image.
+  - **In the trash** a file stays 30 days, and then `docs.gc` deletes it. Each text that shows it says so
+    in its place.
+  - **From a tenant** you see personal's library too, and show a file of it with `![[personal:Name]]`.
+    It is changed only from personal (`PERSONAL_READ_ONLY`).
+  - The folder `library/unsaved/` is no part of it: see `DOCUMENT_TEXT_UNSAVED` below.
 - **Doctor.** `toft docs doctor` (and `toft doctor`, which runs it) lists what is out of step
   between a level's documents and their artifacts, each with its fix, and `--repair` fixes it:
   - `DOCUMENT_UNFINISHED`: a document has no text, as making it stopped halfway. Repair gives it
@@ -380,6 +448,15 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     is wrong;
   - `DOCUMENT_RENAME_UNFINISHED`: some texts still say the old title of a document whose rename
     stopped halfway. Repair changes them;
+  - `LIBRARY_FILE_MISSING`: the stored file of a library file is gone. Repair can't make it again: give
+    it back from a copy with the command that the hint has. It has to be the same file; another one is
+    refused, with both sizes (`LIBRARY_FILE_OTHER`);
+  - `LIBRARY_FILE_CHANGED`: another program changed a stored file. Repair notes what it holds now; if you
+    didn't mean it, take it from a backup first. It goes by the size: a change that leaves that as it was
+    is not seen;
+  - `LIBRARY_FILE_UNLISTED`, `LIBRARY_FILE_UNFINISHED`, `LIBRARY_FILE_UNREGISTERED`,
+    `LIBRARY_FILE_TRASH_STALE`: adding or deleting a file stopped halfway. Repair does the rest: a stored
+    file is listed again, and one that is there twice goes;
   - `SEARCH_INDEX_STALE`: the search index is damaged, gone, or holds other text than the documents.
     A search then fails, and a save goes on with a warning. Repair makes it again from the
     documents;

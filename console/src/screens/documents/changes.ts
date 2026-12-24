@@ -1,10 +1,11 @@
-// The changes a page makes of documents: each a run of its own, one at a time, with a notice. What
-// takes one back is another operation of `docs` (`docs.restore` after `docs.delete`).
-import { inLevel, post } from '../../api'
+// The changes a page makes of documents and of library files: each a run of its own, one at a time,
+// with a notice. What takes one back is another operation of `docs` (`docs.restore` after
+// `docs.delete`).
+import { type Failure, inLevel, post } from '../../api'
 import { useInTurn, useOneAtATime } from '../../changes'
 import { attempt, changed, tell } from '../../notices'
 
-/** An operation of `docs` on one document, by the end of its address, and what it is given. */
+/** An operation of `docs` on one of them, by the end of its address, and what it is given. */
 export type Step = [what: string, given?: object]
 interface Told {
   text: string
@@ -18,25 +19,28 @@ interface How {
   first?: () => Promise<unknown>
   /** Whether it can give the document another text, and so can its Undo. */
   rewrites?: boolean
+  /** Shows why it was not done, in place of a notice. */
+  refused?: (failure: Failure) => void
 }
 type Within = <T>(make: () => Promise<T>) => Promise<T>
 
-/** `then` shows what there is after each change; `rewriting` has those in it that rewrite. */
-export function useDocumentChanges(level: () => string, then: () => Promise<unknown>, rewriting: Within = (make) => make()) {
+/** `then` shows what there is after each change; `rewriting` has those in it that rewrite. `of`:
+ * library files, in place of documents. */
+export function useDocumentChanges(level: () => string, then: () => Promise<unknown>, rewriting: Within = (make) => make(), of: 'documents' | 'library' = 'documents') {
   const { alone, making } = useOneAtATime()
   const queued = useInTurn()
-  /** Do one of the document `id`, after the one that is being made; `said` tells what was done, from
-   * its answer. True when it was done. */
-  function inTurn<T>(id: string, [what, given]: Step, said: (answer: T) => Told, { first, rewrites }: How = {}): Promise<boolean> {
+  /** Do one of `id`, after the one that is being made; `said` tells what was done, from its answer.
+   * True when it was done. */
+  function inTurn<T>(id: string, [what, given]: Step, said: (answer: T) => Told, { first, rewrites, refused }: How = {}): Promise<boolean> {
     const there = level() // where it was made, wherever the reader is by the time of an undo
-    const one = ([path, body]: Step) => post<T>(inLevel(there, 'documents', id, path), body)
+    const one = ([path, body]: Step) => post<T>(inLevel(there, of, id, path), body)
     const within: Within = rewrites ? rewriting : (make) => make()
     return queued(() => within(async () => {
       let answer: T | undefined
       const done = await attempt(async () => {
         await first?.()
         return (answer = await one([what, given]))
-      })
+      }, refused)
       if (done) {
         const { text, back, same } = said(answer as T)
         if (same) tell(text)

@@ -1,4 +1,5 @@
-"""Giving a document a title, or taking it from one: made, renamed, listed again, put away.
+"""Giving a document or a library file a title, or taking it from one: made, renamed, listed again,
+put away. `names` says which of the two (`toft_docs.titled`), a document when it is left out.
 
 Every one of these is made here, as each has two things beside it that no operation may forget:
 
@@ -10,11 +11,14 @@ Every one of these is made here, as each has two things beside it that no operat
 
 from __future__ import annotations
 
+from typing import Any
+
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.titles import of_title
-from toft_docs.documents import RENAME, Document, Documents, exists_error
+from toft_docs.documents import RENAME, Document, Documents
 from toft_docs.kinds import STAGE
 from toft_docs.renaming import finish
+from toft_docs.titled import Titled
 
 
 def give(documents: Documents, title: str) -> None:
@@ -24,28 +28,41 @@ def give(documents: Documents, title: str) -> None:
     documents.left.titles.add(title)
 
 
-def rename(documents: Documents, id_: str, title: str, was: str, *, active: bool = False) -> None:
-    """Give the document that has the title `was` another, and list it again with it when
-    `active`: in one change, so one that is refused leaves nothing. DOCUMENT_RENAMED when someone
-    else did meanwhile: theirs stays."""
-    documents.with_title(title)  # a refusal would name the one that has it
+def rename(
+    documents: Documents,
+    id_: str,
+    title: str,
+    was: str,
+    *,
+    active: bool = False,
+    names: Titled[Any] | None = None,
+    otherwise: str = "Pick another title.",
+) -> None:
+    """Give the one that has the title `was` another, and list it again with it when `active`: in
+    one change, so one that is refused leaves nothing. DOCUMENT_EXISTS when another one has it,
+    which says what to do `otherwise`. DOCUMENT_RENAMED when someone else did
+    meanwhile: theirs stays."""
+    names = names or documents
+    names.with_title(title)  # a refusal would name the one that has it
     give(documents, title)
     documents.left.titles.add(was)
     try:
         documents.context.dispatch(
-            "artifacts.rename", id=id_, name=title, expected=was, active=active
-        )
+            "artifacts.rename", id=id_, name=title, expected=was, active=active,
+            instead_of=names.instead_of(title),
+        )  # fmt: skip
     except HandlerError as exc:
         if exc.code == "ARTIFACT_RENAMED":
-            raise HandlerError(
+            words = names.words
+            raise words.error(
                 ErrorCategory.CONFLICT,
-                "DOCUMENT_RENAMED",
-                "someone else gave the document another title meanwhile, so it was not renamed",
-                f"See the title it has: toft docs show {id_}",
+                "RENAMED",
+                f"someone else gave the {words.one} another title meanwhile, so it was not renamed",
+                f"See the title it has: {words.show} {id_}",
             ) from None
         if exc.code != "ARTIFACT_EXISTS":
             raise of_title(exc) from None
-        raise taken(documents, title, "Pick another title.") from None
+        raise taken(names, title, otherwise, but=id_) from None
 
 
 def activate(documents: Documents, id_: str, title: str, otherwise: str) -> None:
@@ -84,13 +101,16 @@ def first_stage(documents: Documents, found: Document) -> None:
 
 
 def put_away(documents: Documents, id_: str, title: str, *, trashed: bool = False) -> None:
-    """Take a document out of every list of artifacts, which frees its title: archived, or
+    """Take one out of every list of artifacts, which frees its title: archived, or
     `trashed`, as a scope in the trash is."""
     because = {"because": "gone"} if trashed else {}
     documents.context.dispatch("artifacts.set_status", id=id_, status="archived", **because)
     documents.left.titles.add(title)
 
 
-def taken(documents: Documents, title: str, otherwise: str) -> HandlerError:
-    active = [r["id"] for r in documents.with_title(title) if r["status"] == "active"]
-    return exists_error(active[0] if active else None, otherwise)
+def taken(
+    names: Titled[Any], title: str, otherwise: str, *, but: str | None = None
+) -> HandlerError:
+    """What refuses a title that another one has: one that is put away says so."""
+    holder = names.holder(title, but=but) or {"id": None, "status": "active"}
+    return names.words.exists(holder["id"], otherwise, holder["status"])

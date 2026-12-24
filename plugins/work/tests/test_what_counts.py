@@ -78,6 +78,10 @@ def own_line(s: Session) -> int:
     return next(one["line"] for one in lines if one["own"])
 
 
+def library_file(s: Session, data: bytes = b"%PDF-1.4") -> ExecutionResult:
+    return s.dispatch("docs.library_put", value=data, name="paper.pdf")
+
+
 def query(s: Session) -> str:
     return save_query("SELECT 1")(s).artifacts[0]
 
@@ -175,6 +179,11 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
         lambda s: s.dispatch("docs.design_remove_line", doc="Plan", line=own_line(s)),
         None,
     ),
+    "docs.library_set_source": (
+        lambda s: library_file(s).artifacts[0],
+        call("docs.library_set_source", file="paper.pdf", source="Ann's mail"),
+        call("docs.library_set_source", file="paper.pdf", source="Ann's mail"),
+    ),
     "docs.daily": (
         lambda s: ok(s.dispatch("docs.daily"))["id"],
         lambda s: s.dispatch("docs.save", doc=ok(s.dispatch("docs.daily"))["id"], text="One"),
@@ -210,7 +219,8 @@ CASES: dict[str, tuple[Callable[[Session], str], Call, Call | None]] = {
 }  # fmt: skip
 # What makes a new thing, which was in no initiative before.
 MAKES = {
-    "docs.add", "docs.new", "storage.create", "work.create", "work.initiative_create",
+    "docs.add", "docs.library_add", "docs.library_put", "docs.new", "storage.create",
+    "work.create", "work.initiative_create",
 }  # fmt: skip
 # What only another module calls, once it has changed something: a pipeline's run, for a table its
 # job wrote (`tests/unit/runtimes/test_pipeline_jobs.py`).
@@ -324,6 +334,22 @@ def test_what_is_put_back_as_it_was_moves_it(s):
     assert [(ok(one)["new"], ok(one)["changed"]) for one in back] == [(False, True)] * 2
     assert [what for what, _ in moves(s)[:2]] == ["nightly changed", "by_day changed"]
     assert len(moves(s)) == min(was + 2, 7)
+
+
+def test_a_library_file_that_is_there_already_or_gets_another_title_moves_nothing(s, tmp_path):
+    start(s, "Billing")
+    link(s, "Billing", library_file(s).artifacts[0])
+    was = moves(s)
+    assert "paper.pdf was added" in [what for what, _ in was]
+    (tmp_path / "same.pdf").write_bytes(b"%PDF-1.4")
+    for upkeep in (
+        library_file(s),
+        s.dispatch("docs.library_add", file=str(tmp_path / "same.pdf")),
+        s.dispatch("docs.library_rename", file="paper.pdf", to="Paper"),
+        s.dispatch("docs.library_delete", file="Paper"),
+        s.dispatch("docs.library_restore", file="Paper"),
+    ):
+        assert ok(upkeep) and [run for _, run in moves(s)] == [run for _, run in was]
 
 
 def test_a_tick_that_is_taken_back_moved_nothing(s):

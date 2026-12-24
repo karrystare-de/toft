@@ -13,7 +13,7 @@ from toft.core.personal import from_tenant
 from toft.core.search import INDEX_STALE
 from toft.dispatch import Outcome, Request, refuse_changes
 from toft.dispatch.doctor import DoctorNote, Finding, of_personal, report_of
-from toft_docs import clock
+from toft_docs import clock, library_doctor
 from toft_docs.base import DocsHandler
 from toft_docs.catalog import DocsCatalog
 from toft_docs.documents import (
@@ -48,8 +48,16 @@ class Doctor(DocsHandler):
     documents; repair makes it again. DOCUMENT_RENAME_UNFINISHED: a rename stopped before every
     text said the new title; repair does the rest. DOCUMENT_MENTIONS_STALE: the mentions links of
     documents are not those their [[links]] ask for; repair makes them so. DOCUMENT_TEXT_UNSAVED:
-    what docs edit could not keep in a document is still in its file, for you to open. From a
-    tenant, also why personal's documents can't be read, such as CATALOG_OUTDATED. A document past
+    what docs edit could not keep in a document is still in its file, for you to open.
+
+    In the library: LIBRARY_FILE_MISSING: the file of a library file is gone; give it back with
+    docs library-put-back. LIBRARY_FILE_CHANGED: it is not the one that was added; repair notes what
+    it holds now. LIBRARY_FILE_UNFINISHED: adding one stopped before it had a file; repair takes it
+    off the list. LIBRARY_FILE_UNLISTED: adding one stopped before it was listed; repair lists it,
+    or deletes it when the library has the same file. LIBRARY_FILE_UNREGISTERED and
+    LIBRARY_FILE_TRASH_STALE: as for a document.
+
+    From a tenant, also why personal's can't be read, such as CATALOG_OUTDATED. What is past
     restoring is a note: docs gc deletes it."""
 
     name = "docs.doctor"
@@ -114,6 +122,7 @@ class Doctor(DocsHandler):
                     documents.repair,
                     partial(put_away, documents, id_, artifacts[id_]["name"], trashed=True),
                 )
+        yield from library_doctor.findings(documents)
         yield from self.of_texts(documents)
         for path in unsaved_texts(self.context):
             yield Finding(
@@ -122,7 +131,7 @@ class Doctor(DocsHandler):
                 f"Open {path}, and delete it when you have what you need.",
             )
         if from_tenant(documents.tenant):
-            yield from of_personal(DocsCatalog, UPGRADE, "documents")
+            yield from of_personal(DocsCatalog, UPGRADE, "documents and library files")
 
     @staticmethod
     def of_texts(documents: Documents) -> Iterator[Finding]:
@@ -145,9 +154,8 @@ class Doctor(DocsHandler):
         for one in unfinished(documents):
             yield Finding(
                 "DOCUMENT_RENAME_UNFINISHED",
-                f"{len(one.left)} document(s) still say the old title of the document "
-                f"{one.renamed}: "
-                "renaming it stopped halfway",
+                f"{len(one.left)} document(s) still say the old title of {one.renamed}: renaming "
+                "it stopped halfway",
                 documents.repair,
                 partial(go_on, documents, one.change),
             )
@@ -167,15 +175,21 @@ class Doctor(DocsHandler):
         if catalog is None:
             return []
         with catalog:
-            past = len(catalog.trashed_before(past_restoring()))
-        if not past:
-            return []
+            before = past_restoring()
+            files = [row.id for row in catalog.library_trashed_before(before)]
+            past = {
+                "DOCUMENTS_PAST_RESTORING": (list(catalog.trashed_before(before)), "document(s)"),
+                "LIBRARY_FILES_PAST_RESTORING": (files, "library file(s)"),
+            }
         return [
             {
-                "code": "DOCUMENTS_PAST_RESTORING",
-                "message": f"{past} document(s) were deleted more than {TRASH_DAYS} days ago",
+                "code": code,
+                "message": f"{len(ids)} {what} were deleted more than {TRASH_DAYS} days ago: "
+                f"{', '.join(ids[:SHOWN])}{', ...' if len(ids) > SHOWN else ''}",
                 "hint": "Delete them for good: toft docs gc",
             }
+            for code, (ids, what) in past.items()
+            if ids
         ]
 
 

@@ -16,6 +16,7 @@ import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/
 import type { Operation } from '../src/screens/search/operations'
 import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told as RowsTold } from '../src/screens/queries/shapes'
 import type { Answer as JobAnswer, Fact, Lakes, Last, Link, Table, Versions as TableVersions } from '../src/screens/lakes/shapes'
+import type { Added, Found as LibraryFound, LibraryFile, Lines, Looked, Plan, Shown } from '../src/screens/library/shapes'
 import type { Answer as PipelineAnswer, Diff as PipelineDiff, Listed as Pipelines, Pipeline, Revisions, Runs as PipelineRuns } from '../src/screens/pipelines/shapes'
 import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Counts as TaskCounts, Found as Tasks, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
@@ -67,6 +68,25 @@ interface Real {
   tenant_archived: TenantChanged & Warned
   archived_tasks: { found: Told<Tasks> & Warned; page: Told<Whole> & Warned }
   tenant_command: { command: string } & Warned
+  library: {
+    added: Added & Warned
+    there: Added & Warned
+    there_trashed: Added & Warned
+    taken: { error: Issue }
+    list: Told<LibraryFound> & Warned
+    deleted: { restore_by: string } & Warned
+    page: Record<Exclude<keyof typeof answers.library.page, 'none'>, Told<LibraryFile> & Warned> & { none: { error: Issue } }
+    artifact: Omit<ArtifactPage, 'links'> & { links: object[] }
+    text: Lines & Warned
+    plan: Told<Plan> & Warned
+    looked: Looked & Warned
+    not_there: { error: Issue }
+    shown: { shown: Record<string, Shown | null> } & Warned
+    another: { error: Issue }
+    given_back: { title: string; moved: boolean } & Warned
+    sourced: { was: string | null; source: string | null } & Warned
+    renamed: { title: string; was: string; changed: number } & Warned
+  }
   promote: {
     list: Listed & Warned
     count: { things: number } & Warned

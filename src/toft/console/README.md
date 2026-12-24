@@ -210,6 +210,28 @@ as open until they expire, or until **Finish now**.
   last; in a tenant, what links to one of personal's is the tenant's own and personal's, and in
   personal only personal's. When something a text links to is renamed while its page is open, the
   page shows the new title in it, and says why; what you type meanwhile stays.
+- **Library** (screen 12) lists the files you collect, and personal's beside them, with the documents
+  that show each. Drop files anywhere on the page, paste one, or pick some (`Alt`+`N`): a form opens,
+  filled in, which says what is here already, what is too large and which title is taken.
+  `Ctrl`+`Enter` adds all. A file dropped or picked is copied, as a browser tells no page where it was;
+  one whose path you type can be moved. A card shows how far a large one is, and stops it. You can open
+  another page of the console meanwhile. Closing the browser's page stops those that it still sends;
+  one from a path goes on.
+- **A file's page** shows a PDF in the browser's own viewer, a picture, or the first lines of a text,
+  with its source, tags, links, and the sentence around it in every document. Of any other file it
+  shows name, type and size. `Alt`+`S` downloads it. **More** (`Alt`+`M`) moves it to the trash without a
+  question: the notice says how many documents show it, and has **Undo**. It goes for good with the
+  documents that are deleted: 30 days later, as the console starts. A file that is missing can be given
+  back there, from a copy.
+  - *A link in a PDF leaves the console,* so the browser asks first; `Ctrl`+click opens it in a tab of
+    its own. The keys belong to the viewer while you are in it: `Tab` goes through its buttons and
+    back to the page, and a click outside does so at once.
+  - *A browser without a viewer,* or one that is set to download PDFs, gets **Download** and **Open in a
+    tab** instead.
+- **Files in a text.** `![[Name]]` shows a library file under the line that says it: a picture as it is,
+  any other as a card that opens its page, and one in the trash or missing as a line that says so. Paste
+  or drop a file in a text, and it is added to the library and named there; the notice's **Undo** takes
+  out both.
 - **Daily log** (screen 11) opens at today's, with the days before it: `Alt`+`P` and `Alt`+`F` step
   to the days that have a log, `Alt`+`O` comes back to today. Looking makes nothing: **Start today's
   log** (`Alt`+`M`) makes it from its template, and its **Undo** moves it to the trash. The unticked
@@ -439,6 +461,14 @@ The page itself may run only the console's own files (`Content-Security-Policy`)
 may frame it. All a run stored is shown as text: HTML stays as it was typed, a terminal code shows
 as `^[[31m`, and a mark that would turn text around shows as its number, `⟨202E⟩`.
 
+Of one thing the page shows another address inside itself: a PDF of the library, in the browser's
+viewer, from `/pdf/LEVEL/ID`. That address gives PDFs only, by their first bytes, and it is the one
+answer that may be framed, by the console alone. A PDF's JavaScript, forms and files did nothing in
+Edge that the owner did not click; a link in one that is clicked leaves the console, which the
+browser asks about first, and the other site is not told where you came from. Any other library file
+is never a page here: a picture is drawn, a text is read and shown as text, and the rest, HTML too, is
+a download. A file's name and title are in no address.
+
 A secret typed in a form is typed hidden. It is in the page's memory until the call starts, and in
 the request's body: never in an address, the browser's storage, a tab, an answer or run history.
 Nothing typed in a field, a bind value or a search too, is for the browser to remember: each says so
@@ -509,6 +539,10 @@ request of 60 MB took the console from 66 MB of memory to 242). While Python rea
 the other requests wait, 0.4 s for 60 MB. A client has 15 s to send a request and as long to read the answer; 100 connections at once
 (`Limits` in `server.py`). A log comes in parts of 128 KiB, and the page holds about a million
 characters of it.
+A file for the library may be as large as a copy into toft, 10 GiB unless you set another limit. It is never held whole: it goes to
+the level's temp folder as it comes, at most 4 MiB ahead of the disk, one file after the other. When
+it is stopped, or the page goes, nothing of it stays. A picture or a PDF is read from the disk as it is
+sent, or only the part that the viewer asks for (`transfers.py`).
 
 ## Add a screen
 
@@ -549,6 +583,10 @@ answer it (`screens/tenants.py`). What it `do`es is in the history of the tenant
 A route whose requests carry a long text says how long, `body=` in bytes; any other is refused past
 1 MiB before it is read. A `GET` whose answer the page sends back, as an editor does, is
 `exact=True`: it is the text as it is kept, or an error, never one with something taken out.
+A route that takes a file is `brings=True`: the body is a line of JSON and then the file's bytes, and
+`asked.file` reads them as they come. One that gives a file is `gives=True`, and answers with a
+`Going`, which says how the browser is to take it (`transfers.py`). Each file of the owner's that a page
+gets goes that way, so that it can't run as a page of the console.
 A `POST` that a page sends as it closes, and hears no answer to, has `insists=` with the names of
 what only that request holds: the console does it again until it succeeds (`leaving.py`).
 
@@ -659,6 +697,14 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/designs`, `…/designs/counts` | `docs.design_list`: the designs, with their projects, baseline and checklist, and `work.initiatives_of` those it shows (`initiative=ID`, or `none`: only its designs, by `work.initiative_things`); for Global only how many at each stage |
 | `GET …/designs/templates`, `…/designs/ID` | `docs.templates`; `docs.design_show`: what a design has beside its text |
 | `POST …/designs/ID/baseline`, `…/tick`, `…/lines/add`, `…/lines/remove` | `docs.design_baseline`, `docs.design_tick`, `docs.design_add_line`, `docs.design_remove_line` |
+| `POST …/documents/ID/shown` | `docs.library_shown`: what the `![[links]]` in sight show, or why not. No run |
+| `GET …/library`, `…/library/ID` | `docs.library_list` and `docs.library_uses`: every file and which documents show it; `docs.library_show`, with the sentences around it |
+| `GET …/library/ID/file`, `…/text` | `docs.library_open`: a picture, or with `save` any file as a download; `docs.library_text`: the first MiB of a text |
+| `GET /pdf/LEVEL/ID` | `docs.library_open`: a PDF for the browser's viewer, and nothing else |
+| `POST …/library/plan`, `…/library/look` | `docs.library_plan`, `docs.library_look`: what adding these files, or the one at a path, would do. No run |
+| `POST …/library/send` | `docs.library_put`: a file that comes in this request, a new one or the missing one of `file` |
+| `POST …/library/add`, `…/library/ID/put-back` | `docs.library_add`, `docs.library_put_back` from a path, each a started call |
+| `POST …/library/ID/WHAT` | `rename`, `source`, `delete`, `restore`: the operation of `docs` |
 | `GET …/daily`, `…/daily/DAY` | `docs.daily_days`: the log of a day (today's), the days around it, and the lines that can be carried over |
 | `GET …/daily/due` | `work.list` of what is late or due today |
 | `POST …/daily/start`, `…/daily/carry` | `docs.daily`; `docs.daily_carry`, with `lines` and the `of` they were numbered in, or `leave` |
@@ -717,6 +763,8 @@ It is for the console's own page, which is built with it, and changes with it.
 | `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |
 | `PATH_OUTSIDE_SCOPE` | An address was changed by hand to lead out of its scope. Go back to the scope's page. |
 | `FORM_TOO_LARGE` | A form holds more than 1 MiB, so it was not sent. Make the call in Python, or put the data in a file. |
+| `FILE_NOT_SENT` | The page was left or its connection dropped while it sent a file: nothing of it was kept. Send it again. |
+| `NO_PREVIEW` | The browser shows no file of this type here, whatever its name says. Download it. |
 | `INVALID_REQUEST`, `METHOD_NOT_ALLOWED`, `BODY_TOO_LARGE` | The page is older than the console: reload it. |
 | `CONSOLE_NOT_BUILT` | `git checkout -- src/toft/console/web`, or build it: `console/README.md`. |
 | `CONSOLE_NOT_INSTALLED` | `uv sync --all-packages --extra all` in the checkout. |
@@ -735,6 +783,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `doctors.py` | Doctor, run beside the page when the owner asks. |
 | `starts.py` | The calls a page starts and does not wait for, each with its own session and thread. |
 | `leaving.py` | What a page sent as it closed and could not be kept at once: tried again until it is. |
+| `transfers.py` | Files that go through the console: one that a page sends, and one that it is given. |
 | `tidy.py` | `docs.gc` as the console starts, in a thread of its own: looked at first, and a run only where something goes. |
 | `screens/` | What each screen may ask: its routes. |
 | `pages.py` | The built page, read once at the start and answered by exact path. |

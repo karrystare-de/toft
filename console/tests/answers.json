@@ -661,6 +661,7 @@
         "stage": null,
         "unsorted": false,
         "id": "01K00000000000000000000003",
+        "instead_of": null,
         "dry_run": false
       },
       "result": {
@@ -968,6 +969,10 @@
       },
       {
         "type": "document",
+        "module": "docs"
+      },
+      {
+        "type": "library_file",
         "module": "docs"
       },
       {
@@ -9118,11 +9123,880 @@
       "warnings": []
     }
   },
+  "library": {
+    "added": {
+      "id": "01K00000000000000000000152",
+      "title": "Number <b>types</b>",
+      "name": "number-types.pdf",
+      "type": "PDF",
+      "kind": "pdf",
+      "bytes": 15,
+      "size": "15 B",
+      "added": true,
+      "moved": false,
+      "dry_run": false,
+      "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000151/number-types.pdf",
+      "embed": "![[Number <b>types</b>]]",
+      "warnings": []
+    },
+    "there": {
+      "id": "01K00000000000000000000152",
+      "title": "Number <b>types</b>",
+      "name": "number-types.pdf",
+      "type": "PDF",
+      "kind": "pdf",
+      "bytes": 15,
+      "size": "15 B",
+      "added": false,
+      "moved": false,
+      "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000151/number-types.pdf",
+      "embed": "![[Number <b>types</b>]]",
+      "status": "active",
+      "dry_run": false,
+      "warnings": [
+        {
+          "code": "LIBRARY_FILE_THERE",
+          "message": "the same file is in the library already, so it was not added again.",
+          "hint": "See it: toft docs library-show 01K00000000000000000000152"
+        }
+      ]
+    },
+    "there_trashed": {
+      "id": "01K00000000000000000000162",
+      "title": "old.csv",
+      "name": "old.csv",
+      "type": "text",
+      "kind": "text",
+      "bytes": 8,
+      "size": "8 B",
+      "added": false,
+      "moved": false,
+      "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000161/old.csv",
+      "embed": "![[old.csv]]",
+      "status": "trashed",
+      "dry_run": false,
+      "warnings": [
+        {
+          "code": "LIBRARY_FILE_THERE",
+          "message": "the same file is in the library's trash, so it was not added again.",
+          "hint": "Bring it back: toft docs library-restore 01K00000000000000000000162"
+        }
+      ]
+    },
+    "taken": {
+      "error": {
+        "code": "LIBRARY_FILE_EXISTS",
+        "message": "another library file has that title already (titles are compared in any case)",
+        "hint": "See it: toft docs library-show 01K00000000000000000000154. Pick another title with --title, or leave it out: the file's name is numbered then."
+      }
+    },
+    "list": {
+      "files": [
+        {
+          "title": "Grants request",
+          "kind": "pdf",
+          "type": "PDF",
+          "size": "16 B",
+          "tags": [],
+          "links": 1,
+          "status": "active",
+          "added_at": "2026-12-22T14:00:00.000+00:00",
+          "updated": "2026-12-22 14:00:00",
+          "restore_by": null,
+          "missing": true,
+          "bytes": 16,
+          "name": "grants.pdf",
+          "source": null,
+          "level": "tenant",
+          "id": "01K00000000000000000000160"
+        },
+        {
+          "title": "kick-off.pptx",
+          "kind": "other",
+          "type": "PPTX file",
+          "size": "13 B",
+          "tags": [],
+          "links": 0,
+          "status": "active",
+          "added_at": "2026-12-22T14:00:00.000+00:00",
+          "updated": "2026-12-22 14:00:00",
+          "restore_by": null,
+          "missing": false,
+          "bytes": 13,
+          "name": "kick-off.pptx",
+          "source": "Shown by the DBA team",
+          "level": "tenant",
+          "id": "01K00000000000000000000158"
+        },
+        {
+          "title": "returns layout.txt",
+          "kind": "text",
+          "type": "text",
+          "size": "1.7 KiB",
+          "tags": [],
+          "links": 0,
+          "status": "active",
+          "added_at": "2026-12-22T14:00:00.000+00:00",
+          "updated": "2026-12-22 14:00:00",
+          "restore_by": null,
+          "missing": false,
+          "bytes": 1791,
+          "name": "returns layout.txt",
+          "source": null,
+          "level": "tenant",
+          "id": "01K00000000000000000000156"
+        },
+        {
+          "title": "whiteboard.png",
+          "kind": "image",
+          "type": "PNG image",
+          "size": "48 B",
+          "tags": [
+            "orders",
+            "lake/meetings"
+          ],
+          "links": 0,
+          "status": "active",
+          "added_at": "2026-12-22T14:00:00.000+00:00",
+          "updated": "2026-12-22 14:00:00",
+          "restore_by": null,
+          "missing": false,
+          "bytes": 48,
+          "name": "whiteboard.png",
+          "source": null,
+          "level": "tenant",
+          "id": "01K00000000000000000000154"
+        },
+        {
+          "title": "Number <b>types</b>",
+          "kind": "pdf",
+          "type": "PDF",
+          "size": "15 B",
+          "tags": [
+            "orders"
+          ],
+          "links": 2,
+          "status": "active",
+          "added_at": "2026-12-22T14:00:00.000+00:00",
+          "updated": "2026-12-22 14:00:00",
+          "restore_by": null,
+          "missing": false,
+          "bytes": 15,
+          "name": "number-types.pdf",
+          "source": "https://docs.example.com/number-types",
+          "level": "tenant",
+          "id": "01K00000000000000000000152"
+        },
+        {
+          "title": "personal:Merge by key",
+          "kind": "text",
+          "type": "text",
+          "size": "26 B",
+          "tags": [],
+          "links": 0,
+          "status": "active",
+          "added_at": "2026-12-22T14:00:00.000+00:00",
+          "updated": "2026-12-22 14:00:00",
+          "restore_by": null,
+          "missing": false,
+          "bytes": 26,
+          "name": "joins.sql",
+          "source": "A talk",
+          "level": "personal",
+          "id": "personal:01K00000000000000000000150"
+        },
+        {
+          "title": "old.csv",
+          "kind": "text",
+          "type": "text",
+          "size": "8 B",
+          "tags": [],
+          "links": 1,
+          "status": "trashed",
+          "added_at": "2026-12-22T14:00:00.000+00:00",
+          "updated": "2026-12-22 14:00:00",
+          "restore_by": "2027-01-21T14:00:00.000+00:00",
+          "missing": false,
+          "bytes": 8,
+          "name": "old.csv",
+          "source": null,
+          "level": "tenant",
+          "id": "01K00000000000000000000162"
+        }
+      ],
+      "uses": {
+        "01K00000000000000000000160": [
+          {
+            "id": "01K00000000000000000000163",
+            "title": "Number types to the lake",
+            "status": "active",
+            "shows": true
+          }
+        ],
+        "01K00000000000000000000158": [],
+        "01K00000000000000000000156": [],
+        "01K00000000000000000000154": [],
+        "01K00000000000000000000152": [
+          {
+            "id": "01K00000000000000000000163",
+            "title": "Number types to the lake",
+            "status": "active",
+            "shows": true
+          },
+          {
+            "id": "01K00000000000000000000165",
+            "title": "Why numbers",
+            "status": "active",
+            "shows": false
+          }
+        ],
+        "personal:01K00000000000000000000150": [],
+        "01K00000000000000000000162": [
+          {
+            "id": "01K00000000000000000000163",
+            "title": "Number types to the lake",
+            "status": "active",
+            "shows": true
+          }
+        ]
+      },
+      "more": false,
+      "warnings": []
+    },
+    "deleted": {
+      "id": "01K00000000000000000000162",
+      "title": "old.csv",
+      "restore_by": "2027-01-21T14:00:00.000+00:00",
+      "warnings": []
+    },
+    "page": {
+      "pdf": {
+        "id": "01K00000000000000000000152",
+        "title": "Number <b>types</b>",
+        "kind": "pdf",
+        "type": "PDF",
+        "name": "number-types.pdf",
+        "bytes": 15,
+        "size": "15 B",
+        "source": "https://docs.example.com/number-types",
+        "tags": [
+          "orders"
+        ],
+        "description": null,
+        "embed": "![[Number <b>types</b>]]",
+        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000151/number-types.pdf",
+        "missing": false,
+        "changed": false,
+        "level": "tenant",
+        "read_only": false,
+        "status": "active",
+        "restore_by": null,
+        "added_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "uses": [
+          {
+            "id": "01K00000000000000000000163",
+            "title": "Number types to the lake",
+            "status": "active",
+            "shows": true,
+            "places": [
+              {
+                "before": "What a column holds: ",
+                "link": "![[Number <b>types</b>]]",
+                "after": " And ![[grants request]], ![[old.csv]], ![[Nobody]].",
+                "shows": true
+              }
+            ],
+            "times": 1
+          },
+          {
+            "id": "01K00000000000000000000165",
+            "title": "Why numbers",
+            "status": "active",
+            "shows": false,
+            "places": [
+              {
+                "before": "See ",
+                "link": "[[Number <b>types</b>]]",
+                "after": ", then ask.",
+                "shows": false
+              }
+            ],
+            "times": 1
+          }
+        ],
+        "warnings": []
+      },
+      "image": {
+        "id": "01K00000000000000000000154",
+        "title": "whiteboard.png",
+        "kind": "image",
+        "type": "PNG image",
+        "name": "whiteboard.png",
+        "bytes": 48,
+        "size": "48 B",
+        "source": null,
+        "tags": [
+          "orders",
+          "lake/meetings"
+        ],
+        "description": null,
+        "embed": "![[whiteboard.png]]",
+        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000153/whiteboard.png",
+        "missing": false,
+        "changed": false,
+        "level": "tenant",
+        "read_only": false,
+        "status": "active",
+        "restore_by": null,
+        "added_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "uses": [],
+        "warnings": []
+      },
+      "text": {
+        "id": "01K00000000000000000000156",
+        "title": "returns layout.txt",
+        "kind": "text",
+        "type": "text",
+        "name": "returns layout.txt",
+        "bytes": 1791,
+        "size": "1.7 KiB",
+        "source": null,
+        "tags": [],
+        "description": null,
+        "embed": "![[returns layout.txt]]",
+        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000155/returns layout.txt",
+        "missing": false,
+        "changed": false,
+        "level": "tenant",
+        "read_only": false,
+        "status": "active",
+        "restore_by": null,
+        "added_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "uses": [],
+        "warnings": []
+      },
+      "other": {
+        "id": "01K00000000000000000000158",
+        "title": "kick-off.pptx",
+        "kind": "other",
+        "type": "PPTX file",
+        "name": "kick-off.pptx",
+        "bytes": 13,
+        "size": "13 B",
+        "source": "Shown by the DBA team",
+        "tags": [],
+        "description": null,
+        "embed": "![[kick-off.pptx]]",
+        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000157/kick-off.pptx",
+        "missing": false,
+        "changed": false,
+        "level": "tenant",
+        "read_only": false,
+        "status": "active",
+        "restore_by": null,
+        "added_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "uses": [],
+        "warnings": []
+      },
+      "missing": {
+        "id": "01K00000000000000000000160",
+        "title": "Grants request",
+        "kind": "pdf",
+        "type": "PDF",
+        "name": "grants.pdf",
+        "bytes": 16,
+        "size": "16 B",
+        "source": null,
+        "tags": [],
+        "description": null,
+        "embed": "![[Grants request]]",
+        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000159/grants.pdf",
+        "missing": true,
+        "changed": false,
+        "level": "tenant",
+        "read_only": false,
+        "status": "active",
+        "restore_by": null,
+        "added_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "uses": [
+          {
+            "id": "01K00000000000000000000163",
+            "title": "Number types to the lake",
+            "status": "active",
+            "shows": true,
+            "places": [
+              {
+                "before": "What a column holds: ![[Number <b>types</b>]] And ",
+                "link": "![[grants request]]",
+                "after": ", ![[old.csv]], ![[Nobody]].",
+                "shows": true
+              }
+            ],
+            "times": 1
+          }
+        ],
+        "warnings": []
+      },
+      "trashed": {
+        "id": "01K00000000000000000000162",
+        "title": "old.csv",
+        "kind": "text",
+        "type": "text",
+        "name": "old.csv",
+        "bytes": 8,
+        "size": "8 B",
+        "source": null,
+        "tags": [],
+        "description": null,
+        "embed": "![[old.csv]]",
+        "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000161/old.csv",
+        "missing": false,
+        "changed": false,
+        "level": "tenant",
+        "read_only": false,
+        "status": "trashed",
+        "restore_by": "2027-01-21T14:00:00.000+00:00",
+        "added_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "uses": [
+          {
+            "id": "01K00000000000000000000163",
+            "title": "Number types to the lake",
+            "status": "active",
+            "shows": true,
+            "places": [
+              {
+                "before": "What a column holds: ![[Number <b>types</b>]] And ![[grants request]], ",
+                "link": "![[old.csv]]",
+                "after": ", ![[Nobody]].",
+                "shows": true
+              }
+            ],
+            "times": 1
+          }
+        ],
+        "warnings": []
+      },
+      "personal": {
+        "id": "personal:01K00000000000000000000150",
+        "title": "personal:Merge by key",
+        "kind": "text",
+        "type": "text",
+        "name": "joins.sql",
+        "bytes": 26,
+        "size": "26 B",
+        "source": "A talk",
+        "tags": [],
+        "description": null,
+        "embed": "![[personal:Merge by key]]",
+        "path": "/home/me/toft/tenants/personal/files/library/files/01K00000000000000000000149/joins.sql",
+        "missing": false,
+        "changed": false,
+        "level": "personal",
+        "read_only": true,
+        "status": "active",
+        "restore_by": null,
+        "added_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "uses": [],
+        "warnings": []
+      },
+      "none": {
+        "error": {
+          "code": "LIBRARY_FILE_NOT_FOUND",
+          "message": "no library file has that title or id",
+          "hint": "List them: toft docs library-list (--status archived, or trashed, for the others)."
+        }
+      }
+    },
+    "artifact": {
+      "artifact": {
+        "id": "01K00000000000000000000152",
+        "type": "library_file",
+        "kind": "pdf",
+        "module": "docs",
+        "name": "Number <b>types</b>",
+        "made_in": "main",
+        "description": null,
+        "tags": [
+          "orders"
+        ],
+        "classification": null,
+        "status": "active",
+        "superseded_by": null,
+        "archived_because": null,
+        "stage": null,
+        "unsorted": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "links_out": 0,
+        "links_in": 2
+      },
+      "superseded_by": null,
+      "links": [
+        {
+          "link": "<- mentions",
+          "direction": "<-",
+          "type": "mentions",
+          "id": "01K00000000000000000000163",
+          "end_type": "document",
+          "kind": "concept",
+          "name": "Number types to the lake",
+          "status": "active",
+          "link_id": "01K00000000000000000000164",
+          "written_by": "docs",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "link": "<- mentions",
+          "direction": "<-",
+          "type": "mentions",
+          "id": "01K00000000000000000000165",
+          "end_type": "document",
+          "kind": "note",
+          "name": "Why numbers",
+          "status": "active",
+          "link_id": "01K00000000000000000000166",
+          "written_by": "docs",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
+      "warnings": []
+    },
+    "text": {
+      "lines": [
+        "1 a column of <b>returns</b>",
+        "2 a column of <b>returns</b>",
+        "3 a column of <b>returns</b>",
+        "4 a column of <b>returns</b>",
+        "5 a column of <b>returns</b>",
+        "6 a column of <b>returns</b>",
+        "7 a column of <b>returns</b>",
+        "8 a column of <b>returns</b>",
+        "9 a column of <b>returns</b>",
+        "10 a column of <b>returns</b>",
+        "11 a column of <b>returns</b>",
+        "12 a column of <b>returns</b>",
+        "13 a column of <b>returns</b>",
+        "14 a column of <b>returns</b>",
+        "15 a column of <b>returns</b>",
+        "16 a column of <b>returns</b>",
+        "17 a column of <b>returns</b>",
+        "18 a column of <b>returns</b>",
+        "19 a column of <b>returns</b>",
+        "20 a column of <b>returns</b>",
+        "21 a column of <b>returns</b>",
+        "22 a column of <b>returns</b>",
+        "23 a column of <b>returns</b>",
+        "24 a column of <b>returns</b>",
+        "25 a column of <b>returns</b>",
+        "26 a column of <b>returns</b>",
+        "27 a column of <b>returns</b>",
+        "28 a column of <b>returns</b>",
+        "29 a column of <b>returns</b>",
+        "30 a column of <b>returns</b>",
+        "31 a column of <b>returns</b>",
+        "32 a column of <b>returns</b>",
+        "33 a column of <b>returns</b>",
+        "34 a column of <b>returns</b>",
+        "35 a column of <b>returns</b>",
+        "36 a column of <b>returns</b>",
+        "37 a column of <b>returns</b>",
+        "38 a column of <b>returns</b>",
+        "39 a column of <b>returns</b>",
+        "40 a column of <b>returns</b>",
+        "41 a column of <b>returns</b>",
+        "42 a column of <b>returns</b>",
+        "43 a column of <b>returns</b>",
+        "44 a column of <b>returns</b>",
+        "45 a column of <b>returns</b>",
+        "46 a column of <b>returns</b>",
+        "47 a column of <b>returns</b>",
+        "48 a column of <b>returns</b>",
+        "49 a column of <b>returns</b>",
+        "50 a column of <b>returns</b>",
+        "51 a column of <b>returns</b>",
+        "52 a column of <b>returns</b>",
+        "53 a column of <b>returns</b>",
+        "54 a column of <b>returns</b>",
+        "55 a column of <b>returns</b>",
+        "56 a column of <b>returns</b>",
+        "57 a column of <b>returns</b>",
+        "58 a column of <b>returns</b>",
+        "59 a column of <b>returns</b>",
+        "60 a column of <b>returns</b>"
+      ],
+      "cut": 0,
+      "whole": true,
+      "encoding": "utf-8",
+      "sure": true,
+      "warnings": []
+    },
+    "plan": {
+      "files": [
+        {
+          "title": "new.xlsx",
+          "free": null,
+          "there": null,
+          "same_size": false,
+          "asks": false,
+          "refused": null,
+          "title_refused": null,
+          "takes_over": null
+        },
+        {
+          "title": null,
+          "free": null,
+          "there": {
+            "id": "01K00000000000000000000152",
+            "title": "Number <b>types</b>",
+            "status": "active",
+            "missing": false,
+            "embed": "![[Number <b>types</b>]]"
+          },
+          "same_size": true,
+          "asks": false,
+          "refused": null,
+          "title_refused": null,
+          "takes_over": null
+        },
+        {
+          "title": "same size.pdf",
+          "free": null,
+          "there": null,
+          "same_size": true,
+          "asks": false,
+          "refused": null,
+          "title_refused": null,
+          "takes_over": null
+        },
+        {
+          "title": null,
+          "free": null,
+          "there": {
+            "id": "01K00000000000000000000162",
+            "title": "old.csv",
+            "status": "trashed",
+            "missing": false,
+            "embed": "![[old.csv]]"
+          },
+          "same_size": true,
+          "asks": false,
+          "refused": null,
+          "title_refused": null,
+          "takes_over": null
+        },
+        {
+          "title": "Whiteboard.png",
+          "free": "Whiteboard (2).png",
+          "there": null,
+          "same_size": false,
+          "asks": false,
+          "refused": null,
+          "title_refused": {
+            "code": "LIBRARY_FILE_EXISTS",
+            "message": "another library file has that title already (titles are compared in any case)",
+            "hint": "See it: toft docs library-show 01K00000000000000000000154. Pick another title with --title, or leave it out: the file's name is numbered then."
+          },
+          "takes_over": null
+        },
+        {
+          "title": "night.mp4",
+          "free": null,
+          "there": null,
+          "same_size": false,
+          "asks": true,
+          "refused": null,
+          "title_refused": null,
+          "takes_over": null
+        },
+        {
+          "title": null,
+          "free": null,
+          "there": null,
+          "same_size": false,
+          "asks": true,
+          "refused": {
+            "code": "COPY_TOO_LARGE",
+            "message": "the file holds 1.0 TiB, over the 10.0 GiB copy limit",
+            "hint": "Raise StorageConfig.max_copy_bytes (10.0 GiB now) above the file's size: toft.init(storage=StorageConfig(max_copy_bytes=N))."
+          },
+          "title_refused": null,
+          "takes_over": null
+        },
+        {
+          "title": "old.csv",
+          "free": "old (2).csv",
+          "there": null,
+          "same_size": false,
+          "asks": false,
+          "refused": null,
+          "title_refused": null,
+          "takes_over": {
+            "id": "01K00000000000000000000162",
+            "trashed": true,
+            "documents": 1,
+            "by": "1 document"
+          }
+        }
+      ],
+      "most": 10737418240,
+      "asks_above": 1073741824,
+      "warnings": []
+    },
+    "looked": {
+      "name": "dba answers.pdf",
+      "path": "/home/me/dba answers.pdf",
+      "source": "/home/me/dba answers.pdf",
+      "bytes": 17,
+      "size": "17 B",
+      "sha256": null,
+      "warnings": []
+    },
+    "not_there": {
+      "error": {
+        "code": "FILE_NOT_FOUND",
+        "message": "`path` names no file",
+        "hint": "Check the path; a relative one is taken from the folder you run toft in."
+      }
+    },
+    "shown": {
+      "shown": {
+        "![[Number <b>types</b>]]": {
+          "id": "01K00000000000000000000152",
+          "title": "Number <b>types</b>",
+          "is": "library_file",
+          "name": "number-types.pdf",
+          "kind": "pdf",
+          "type": "PDF",
+          "size": "15 B",
+          "status": "active",
+          "restore_by": null,
+          "missing": false
+        },
+        "![[grants request]]": {
+          "id": "01K00000000000000000000160",
+          "title": "Grants request",
+          "is": "library_file",
+          "name": "grants.pdf",
+          "kind": "pdf",
+          "type": "PDF",
+          "size": "16 B",
+          "status": "active",
+          "restore_by": null,
+          "missing": true
+        },
+        "![[old.csv]]": {
+          "id": "01K00000000000000000000162",
+          "title": "old.csv",
+          "is": "library_file",
+          "name": "old.csv",
+          "kind": "text",
+          "type": "text",
+          "size": "8 B",
+          "status": "trashed",
+          "restore_by": "2027-01-21T14:00:00.000+00:00",
+          "missing": false
+        },
+        "![[Nobody]]": null,
+        "![[whiteboard.png]]": {
+          "id": "01K00000000000000000000154",
+          "title": "whiteboard.png",
+          "is": "library_file",
+          "name": "whiteboard.png",
+          "kind": "image",
+          "type": "PNG image",
+          "size": "48 B",
+          "status": "active",
+          "restore_by": null,
+          "missing": false
+        },
+        "![[personal:Merge by key]]": {
+          "id": "personal:01K00000000000000000000150",
+          "title": "personal:Merge by key",
+          "is": "library_file",
+          "name": "joins.sql",
+          "kind": "text",
+          "type": "text",
+          "size": "26 B",
+          "status": "active",
+          "restore_by": null,
+          "missing": false
+        },
+        "![[kick-off.pptx]]": {
+          "id": "01K00000000000000000000158",
+          "title": "kick-off.pptx",
+          "is": "library_file",
+          "name": "kick-off.pptx",
+          "kind": "other",
+          "type": "PPTX file",
+          "size": "13 B",
+          "status": "active",
+          "restore_by": null,
+          "missing": false
+        }
+      },
+      "warnings": []
+    },
+    "another": {
+      "error": {
+        "code": "LIBRARY_FILE_OTHER",
+        "message": "that is another file than the missing one: it holds 15 B, and the missing one held 16 B",
+        "hint": "Give the file that was added. Without it, add the one you have: toft docs library-add FILE, and delete the one that is missing: toft docs library-delete 01K00000000000000000000160"
+      }
+    },
+    "given_back": {
+      "id": "01K00000000000000000000160",
+      "title": "Grants request",
+      "name": "grants.pdf",
+      "type": "PDF",
+      "kind": "pdf",
+      "bytes": 16,
+      "size": "16 B",
+      "path": "/home/me/toft/tenants/acme/files/library/files/01K00000000000000000000159/grants.pdf",
+      "dry_run": false,
+      "moved": false,
+      "warnings": []
+    },
+    "sourced": {
+      "id": "01K00000000000000000000158",
+      "title": "kick-off.pptx",
+      "source": "By mail",
+      "was": "Shown by the DBA team",
+      "changed": true,
+      "warnings": []
+    },
+    "renamed": {
+      "id": "01K00000000000000000000152",
+      "title": "Number types",
+      "was": "Number <b>types</b>",
+      "changed": 2,
+      "documents": [
+        {
+          "title": "Number types to the lake",
+          "links": 1,
+          "id": "01K00000000000000000000163"
+        },
+        {
+          "title": "Why numbers",
+          "links": 1,
+          "id": "01K00000000000000000000165"
+        }
+      ],
+      "dry_run": false,
+      "warnings": []
+    }
+  },
   "pipelines": {
     "list": {
       "pipelines": [
         {
-          "id": "01K00000000000000000000151",
+          "id": "01K00000000000000000000169",
           "name": "by_region",
           "rev": 2,
           "description": "The web shop's <b>orders</b>, by region.",
@@ -9136,7 +10010,7 @@
             "sales.by_region"
           ],
           "last": {
-            "run_id": "01K00000000000000000000153",
+            "run_id": "01K00000000000000000000171",
             "rev": 2,
             "status": "success",
             "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -9162,14 +10036,14 @@
           },
           "before": [
             {
-              "run_id": "01K00000000000000000000152",
+              "run_id": "01K00000000000000000000170",
               "status": "success",
               "started_at": "2026-12-22T14:00:00.000+00:00"
             }
           ]
         },
         {
-          "id": "01K00000000000000000000156",
+          "id": "01K00000000000000000000174",
           "name": "new_one",
           "rev": 1,
           "description": null,
@@ -9186,7 +10060,7 @@
           "before": []
         },
         {
-          "id": "01K00000000000000000000154",
+          "id": "01K00000000000000000000172",
           "name": "nightly",
           "rev": 1,
           "description": null,
@@ -9201,7 +10075,7 @@
             "sales.done"
           ],
           "last": {
-            "run_id": "01K00000000000000000000155",
+            "run_id": "01K00000000000000000000173",
             "rev": 1,
             "status": "failed",
             "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -9232,7 +10106,7 @@
           "before": []
         },
         {
-          "id": "01K00000000000000000000157",
+          "id": "01K00000000000000000000175",
           "name": "spoilt",
           "rev": 1,
           "description": null,
@@ -9252,7 +10126,7 @@
           "before": []
         },
         {
-          "id": "personal:01K00000000000000000000149",
+          "id": "personal:01K00000000000000000000167",
           "name": "personal:year",
           "rev": 1,
           "description": null,
@@ -9266,7 +10140,7 @@
             "personal:diary.year"
           ],
           "last": {
-            "run_id": "01K00000000000000000000150",
+            "run_id": "01K00000000000000000000168",
             "rev": 1,
             "status": "success",
             "started_at": "2026-12-22T14:00:00.000+00:00",
@@ -9298,7 +10172,7 @@
     },
     "one": {
       "by_region": {
-        "id": "01K00000000000000000000151",
+        "id": "01K00000000000000000000169",
         "name": "by_region",
         "rev": 2,
         "latest": 2,
@@ -9415,7 +10289,7 @@
         "warnings": []
       },
       "nightly": {
-        "id": "01K00000000000000000000154",
+        "id": "01K00000000000000000000172",
         "name": "nightly",
         "rev": 1,
         "latest": 1,
@@ -9500,7 +10374,7 @@
         "warnings": []
       },
       "new_one": {
-        "id": "01K00000000000000000000156",
+        "id": "01K00000000000000000000174",
         "name": "new_one",
         "rev": 1,
         "latest": 1,
@@ -9549,7 +10423,7 @@
         "warnings": []
       },
       "spoilt": {
-        "id": "01K00000000000000000000157",
+        "id": "01K00000000000000000000175",
         "name": "spoilt",
         "rev": 1,
         "latest": 1,
@@ -9598,7 +10472,7 @@
         "warnings": []
       },
       "personal:year": {
-        "id": "personal:01K00000000000000000000149",
+        "id": "personal:01K00000000000000000000167",
         "name": "personal:year",
         "rev": 1,
         "latest": 1,
@@ -9648,7 +10522,7 @@
       }
     },
     "earlier": {
-      "id": "01K00000000000000000000151",
+      "id": "01K00000000000000000000169",
       "name": "by_region",
       "rev": 1,
       "latest": 2,
@@ -9768,7 +10642,7 @@
             "duration": "12ms",
             "opened_by": "script",
             "notebook": null,
-            "run_id": "01K00000000000000000000158",
+            "run_id": "01K00000000000000000000176",
             "rev": null,
             "steps": null,
             "writes": null,
@@ -9782,7 +10656,7 @@
             "duration": "12ms",
             "opened_by": "script",
             "notebook": null,
-            "run_id": "01K00000000000000000000153",
+            "run_id": "01K00000000000000000000171",
             "rev": 2,
             "steps": [
               {
@@ -9856,7 +10730,7 @@
             "duration": "12ms",
             "opened_by": "script",
             "notebook": null,
-            "run_id": "01K00000000000000000000152",
+            "run_id": "01K00000000000000000000170",
             "rev": 1,
             "steps": [
               {
@@ -9911,7 +10785,7 @@
             "duration": "12ms",
             "opened_by": "script",
             "notebook": null,
-            "run_id": "01K00000000000000000000159",
+            "run_id": "01K00000000000000000000177",
             "rev": null,
             "steps": null,
             "writes": null,
@@ -9925,7 +10799,7 @@
             "duration": "12ms",
             "opened_by": "script",
             "notebook": null,
-            "run_id": "01K00000000000000000000155",
+            "run_id": "01K00000000000000000000173",
             "rev": 1,
             "steps": [
               {
@@ -10009,7 +10883,7 @@
             "duration": null,
             "opened_by": null,
             "notebook": null,
-            "run_id": "01K00000000000000000000150",
+            "run_id": "01K00000000000000000000168",
             "rev": 1,
             "steps": [
               {
@@ -10048,7 +10922,7 @@
       }
     },
     "diff": {
-      "id": "01K00000000000000000000151",
+      "id": "01K00000000000000000000169",
       "name": "by_region",
       "a": 1,
       "b": 2,
@@ -10102,11 +10976,11 @@
       "well": {
         "operation": "pipeline.run",
         "ended": true,
-        "run_id": "01K00000000000000000000158",
+        "run_id": "01K00000000000000000000176",
         "progress": null,
         "status": "success",
         "errors": [],
-        "id": "01K00000000000000000000151",
+        "id": "01K00000000000000000000169",
         "name": "by_region",
         "rev": 2,
         "dry_run": true,
@@ -10368,7 +11242,7 @@
       "failed": {
         "operation": "pipeline.run",
         "ended": true,
-        "run_id": "01K00000000000000000000159",
+        "run_id": "01K00000000000000000000177",
         "progress": null,
         "status": "failed",
         "errors": [
@@ -10379,7 +11253,7 @@
             "field": null
           }
         ],
-        "id": "01K00000000000000000000154",
+        "id": "01K00000000000000000000172",
         "name": "nightly",
         "rev": 1,
         "dry_run": true,
@@ -10644,11 +11518,11 @@
     "ran": {
       "operation": "pipeline.run",
       "ended": true,
-      "run_id": "01K00000000000000000000160",
+      "run_id": "01K00000000000000000000178",
       "progress": null,
       "status": "success",
       "errors": [],
-      "id": "01K00000000000000000000151",
+      "id": "01K00000000000000000000169",
       "name": "by_region",
       "rev": 2,
       "dry_run": false,
@@ -10815,7 +11689,7 @@
     "refused": {
       "operation": "pipeline.run",
       "ended": true,
-      "run_id": "01K00000000000000000000161",
+      "run_id": "01K00000000000000000000179",
       "progress": null,
       "status": "failed",
       "errors": [
