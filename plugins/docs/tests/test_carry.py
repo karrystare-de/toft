@@ -8,6 +8,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import date, time, timedelta
 
@@ -16,6 +17,7 @@ import pytest
 import toft_docs
 from toft.core.tenant import toft_home
 from toft.testing import inline_session, tenant_command
+from toft_docs import writing
 from toft_docs.catalog import DocsCatalog
 
 from .conftest import (
@@ -445,3 +447,30 @@ def test_an_archived_tenant_offers_nothing_to_change(s, logs):
         refused(archived.dispatch("docs.daily_carry"), "TENANT_ARCHIVED")
         refused(archived.dispatch("docs.undo", run_id=done["undo"]), "TENANT_ARCHIVED")
         assert days(archived)["read_only"] is True
+
+
+@pytest.mark.parametrize("times", [1, 3, 6])
+def test_what_is_written_between_the_look_and_the_lock_is_kept(s, logs, monkeypatch, times):
+    """A carry-over and its undo look at the texts before they lock the catalog. Whoever writes
+    just then, once or each time they look again, loses nothing."""
+    real, monday, typed, left = writing.look_at, logs[1], [], [0]
+
+    def look_at(steps):
+        made = real(steps)
+        if left[0]:
+            left[0] -= 1
+            typed.append(f"typed {len(typed)}\n")
+            now = show(s, monday)
+            with ThreadPoolExecutor(1) as other:  # a call of its own
+                draft_it = {"id": monday, "text": now["text"] + typed[-1], "base": now["edit"]}
+                ok(other.submit(s.dispatch, "docs.draft", **draft_it).result())
+        return made
+
+    monkeypatch.setattr(writing, "look_at", look_at)
+    left[0] = times
+    did = carry(s)
+    first = len(typed)
+    assert first and show(s, monday)["text"] == CARRIED + "".join(typed)
+    left[0] = times
+    undo(s, did["undo"])
+    assert len(typed) > first and show(s, monday)["text"] == TODAY + "".join(typed)
