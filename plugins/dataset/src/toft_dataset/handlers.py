@@ -170,8 +170,8 @@ class Write(DatasetHandler):
     # table_id: the table's, whatever its lake's alias is. contract_id and broken: which contract
     # tested the rows, and how each rule went, by place and count alone
     history_keys = (
-        "table", "table_id", "version", "rows", "mode", "created", "changed", "dry_run",
-        "contract_id", "broken",
+        "table", "table_id", "version", "rows", "mode", "created", "dry_run", "contract_id",
+        "broken",
     )  # fmt: skip
 
     @classmethod
@@ -401,7 +401,6 @@ class Write(DatasetHandler):
             "rows": done.rows,
             "mode": p.mode,
             "created": created,
-            "changed": created or p.mode == "overwrite" or done.rows > 0,  # its rows
             "dry_run": p.dry_run,
         }
         if write.override is not None:

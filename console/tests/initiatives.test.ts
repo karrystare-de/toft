@@ -1,7 +1,7 @@
 // Screen 8: a level's initiatives by status, and the page of one: what comes next in it, what
 // moved it and what belongs to it. The page's clock says Tuesday 22 December 2026.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { days, fixedAt, isEnded, type Line, movedWhen, saidOfLink, saidOfStatus, type Whole } from '../src/screens/initiatives/initiatives'
+import { aboutThing, days, fixedAt, isEnded, type Line, movedWhen, saidOfLink, saidOfStatus, type Whole } from '../src/screens/initiatives/initiatives'
 import type { Form } from '../src/screens/search/form'
 import { taskOf, INITIATIVES, initiativeOf, REAL } from './answers'
 import { type Answers, close, focused, later, open, refused, START } from './page'
@@ -46,6 +46,11 @@ describe('the words', () => {
     await open('/l/acme/initiatives', { '/api/start': { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) } })
     expect(fixedAt('acme', theirs)).toContain('Personal’s is read-only in acme')
     expect(fixedAt('acme', { ...own, read_only: true })).toMatch(/archived/)
+  })
+  it('say of a thing what its group does not', () => {
+    const thing = { id: 'a', name: 'A', type: 'document', kind: 'design', stage: 'in_review', status: 'active' }
+    const said = [thing, { ...thing, kind: 'decision' }, { ...thing, type: 'project', kind: null, stage: null }, { ...thing, type: 'saved_filter', kind: null, stage: null, status: 'archived' }]
+    expect(said.map(aboutThing)).toEqual(['in review', 'decision · in review', '', 'saved filter · archived'])
   })
   it('know which are over', () => {
     expect(['active', 'paused', 'done', 'dropped'].map((status) => isEnded({ status } as Line))).toEqual([false, false, true, true])
@@ -115,6 +120,15 @@ describe('the list', () => {
     await later(0)
     expect(page.text).toContain('No initiative in acme yet')
     expect(page.text).toContain('toft --tenant acme work initiative-create "Migrate billing"')
+  })
+  it.each([[100, 20_000], [4000, 80_000], [60_000, 120_000]])('that took %i ms is asked again after %i', async (took, rest) => {
+    const page = await open('/l/acme/initiatives', { [AT]: () => new Promise((give) => { window.setTimeout(() => { give(INITIATIVES) }, took) }) })
+    await later(took)
+    expect(page.of('/initiatives')).toHaveLength(1)
+    await later(rest - 1000)
+    expect(page.of('/initiatives')).toHaveLength(1)
+    await later(2000)
+    expect(page.of('/initiatives')).toHaveLength(2)
   })
   it('is read-only in an archived tenant', async () => {
     const page = await list([{ ...own, read_only: true }], { '/api/start': { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) } })
@@ -310,6 +324,25 @@ describe('the page of one', () => {
     await page.click(page.button('Take the run query.save out of this initiative'))
     expect(did(page).at(-1)).toEqual([its('unlink'), { things: [`run:${billing.runs[0]?.run_id}`] }])
   })
+  it('keeps the focus on the card when the line of what is taken out goes', async () => {
+    let now = billing
+    const page = await show(billing, {
+      [`${AT}/${billing.id}`]: () => now,
+      [`POST ${LEVEL}/${its('unlink')}`]: () => { now = { ...now, things: now.things.slice(1) }; return REAL.initiatives.unlinked },
+    })
+    const button = page.button('Take Billing on ORA7 out of this initiative')
+    button.focus()
+    await page.click(button)
+    await later(500)
+    expect(button.isConnected).toBe(false)
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('What belongs to it')
+  })
+  it('leads to a run of Personal’s on Personal’s page of it', async () => {
+    const move = { at: '2026-12-22T14:00:00.000+00:00', what: '“Read the book” is done' }
+    const page = await show({ ...billing, moves: [{ ...move, run_id: `personal:${RUN}` }, { ...move, run_id: RUN }], runs: [{ ...billing.runs[0], run_id: `personal:${RUN}` }] } as Whole)
+    expect(page.all('section[aria-label="What moved"] a').map((e) => e.getAttribute('href'))).toEqual([`/l/personal/runs/${RUN}`, `/l/acme/runs/${RUN}`])
+    expect(page.the('.linked-runs a', '').getAttribute('href')).toBe(`/l/personal/runs/${RUN}`)
+  })
   it('says how many things and runs belong to it', async () => {
     const said = (page: Page) => page.the('[aria-label="What belongs to it"] h2 + span', '').textContent
     const page = await show(billing)
@@ -436,6 +469,15 @@ describe('the initiatives of a thing, on its own page', () => {
     await page.click(page.button('Take it out of Move <b>billing</b>'))
     expect(did(page)).toEqual([[`initiatives/${its[0]?.id}/unlink`, { things: [task.id] }]])
     expect(notice(page)).toContain('no longer belongs to')
+  })
+  it('offer no way out of one of Personal’s, and leave it out of what a pick takes the place of', async () => {
+    const page = await open(`/l/acme/tasks/${task.id}`, answers({
+      [`${AT}/of/${task.id}`]: { id: task.id, initiatives: [...its, { id: 'personal:G', name: 'personal:Garden', link_id: 'L' }] },
+    }))
+    expect([...field(page).querySelectorAll('a')].map((e) => e.textContent)).toEqual(['Move <b>billing</b>', 'Garden'])
+    expect([...field(page).querySelectorAll('button[aria-label]')].map((e) => e.getAttribute('aria-label'))).toEqual(['Take it out of Move <b>billing</b>'])
+    await page.press('Alt+P')
+    expect(page.button('In place of Move <b>billing</b>').textContent).not.toContain('Garden')
   })
   it('keep the focus where the button went with its line, however late the answer is', async () => {
     let left = its

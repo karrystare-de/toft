@@ -2450,6 +2450,7 @@
       },
       "state": "accepted",
       "status": "active",
+      "changed": true,
       "warnings": []
     },
     "kinded": {
@@ -2457,6 +2458,7 @@
       "title": "Old plan",
       "kind": "idea",
       "was": "note",
+      "changed": true,
       "fields": {
         "stage": "captured"
       },
@@ -4363,6 +4365,7 @@
       "rev": 2,
       "latest": 2,
       "new": true,
+      "changed": true,
       "restored": false,
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "bytes": 79,
@@ -5506,6 +5509,7 @@
         "rules": 1,
         "replaced": false,
         "cleared": false,
+        "changed": true,
         "id": "01K00000000000000000000084"
       },
       "cut": {},

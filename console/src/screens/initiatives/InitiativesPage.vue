@@ -34,13 +34,22 @@ const withOld = computed(() => filters.value.archived === 'yes')
 const found = shallowRef<Found | null>(null)
 useKept('initiatives', found)
 const today = ref(midnight())
+// The server reads all that belongs to each of them: 200 with 300 things each take it seconds. So
+// the longer an answer took, the later it is asked again: at most a twentieth of its time.
+const [OFTEN, SELDOM] = [20_000, 120_000]
+let took = 0
 const { now } = usePoll<Found>({
-  ask: (signal) => get(inLevel(props.level, 'initiatives'), { archived: withOld.value || null }, signal),
+  ask: async (signal) => {
+    const began = performance.now()
+    const answer = await get<Found>(inLevel(props.level, 'initiatives'), { archived: withOld.value || null }, signal)
+    took = performance.now() - began
+    return answer
+  },
   got: (answer) => {
     today.value = midnight()
     found.value = answer
   },
-  every: () => 20_000,
+  every: () => Math.min(SELDOM, Math.max(OFTEN, 20 * took)),
   key: () => withOld.value,
 })
 

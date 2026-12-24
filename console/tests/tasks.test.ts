@@ -647,6 +647,9 @@ describe('the initiatives of tasks', () => {
     await page.fill('Initiative', 'I')
     expect(inColumn(page, 'Open')).toEqual(['a', 'b', 'sub'])
     expect(window.location.search).toBe('?initiative=I')
+    await page.click(page.the('.choice', 'Late').querySelector('input') as HTMLElement)
+    expect(page.text).toContain('No task matches these filters.') // another one may have some that are
+    expect(page.text).not.toContain('Nothing is late.')
     expect(page.of('/tasks').at(-1)?.query).toEqual({ closed: 'all' })
     await page.press('Alt+X')
     expect(inColumn(page, 'Open')).toEqual(['a', 'b', 'c', 'personal:d'])
