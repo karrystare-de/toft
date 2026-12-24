@@ -6,11 +6,12 @@ import type { Drawn, Fault } from './render'
 export type { Drawn, Fault, Picture } from './render'
 
 const PATIENCE = 4000 // ms for one diagram
+const START = 10_000 // ms for the worker to be there, with all of Mermaid
 const IDLE = 60_000 // ms without one, after which the worker goes
 const KEPT = 60 // drawn ones, so that a text is not drawn again for each letter beside it
 
-const TOO_LONG: Fault = { fault: `It takes over ${PATIENCE / 1000} seconds to draw, so it is not drawn: split it into several. Its text is kept.` }
-const NOT_LOADED: Fault = { fault: 'What draws diagrams could not be loaded. Reload the page; if the console was stopped, start it again with toft console.' }
+const TOO_LONG: Fault = { passing: true, fault: `It took over ${PATIENCE / 1000} seconds to draw. It is tried again when you type or reload the page; if it stays so, split it into several. Its text is kept.` }
+const NOT_LOADED: Fault = { passing: true, fault: 'What draws diagrams could not be loaded. Reload the page; if the console was stopped, start it again with toft console.' }
 
 interface Job { text: string; signal: AbortSignal; done: (drawn: Drawn) => void }
 type Said = { ready: true } | { ready?: undefined; id: number; drawn: Drawn }
@@ -53,6 +54,7 @@ function next(): void {
 
 function ask(): void {
   if (!now || !ready) return // it is asked once the worker is there
+  clearTimeout(timer)
   timer = window.setTimeout(() => { end(); finish(TOO_LONG) }, PATIENCE)
   worker?.postMessage({ id: now.id, text: now.job.text })
 }
@@ -61,9 +63,10 @@ function start(): void {
   try {
     worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
   } catch {
-    finish(NOT_LOADED)
+    notLoaded()
     return
   }
+  timer = window.setTimeout(notLoaded, START)
   worker.onmessage = ({ data }: MessageEvent<Said>) => {
     if (data.ready) {
       ready = true
@@ -72,10 +75,19 @@ function start(): void {
   }
   worker.onerror = (event) => { // it was not there, or Mermaid broke it
     event.preventDefault()
-    const was = ready
+    if (!ready) return notLoaded()
     end()
-    finish(was ? { fault: 'Mermaid could not draw it. Its text is kept.' } : NOT_LOADED)
+    finish({ fault: 'Mermaid could not draw it. Its text is kept.' })
   }
+}
+
+/** The worker did not come: that is so for each that waits, and none waits as long again. */
+function notLoaded(): void {
+  end()
+  const others = waiting
+  waiting = []
+  for (const { signal, done } of others) if (!signal.aborted) done(NOT_LOADED)
+  finish(NOT_LOADED)
 }
 
 function finish(answer: Drawn): void {
@@ -83,7 +95,7 @@ function finish(answer: Drawn): void {
   clearTimeout(timer)
   const { job } = now
   now = null
-  if (answer !== NOT_LOADED) {
+  if (!('fault' in answer && answer.passing)) {
     drawn.delete(job.text)
     drawn.set(job.text, answer)
     for (const first of [...drawn.keys()].slice(0, -KEPT)) drawn.delete(first)

@@ -22,6 +22,8 @@ export interface Fault {
   fault: string
   /** The line of its text that this is about, from 1. */
   line?: number
+  /** Whether it is no fault of the text, so it may be drawn when it is tried again. */
+  passing?: true
 }
 export type Drawn = Picture | Fault
 
@@ -29,20 +31,25 @@ const KINDS: Record<string, string> = {
   'flowchart-v2': 'flowchart', sequence: 'sequence diagram', er: 'ER diagram', stateDiagram: 'state diagram',
 }
 const DO_NOTHING = 'Links and clicks do nothing here: it is a picture.'
-const SETTINGS = 'Some of its settings do nothing here.'
-const FORMULAS = 'Formulas are shown as they are written.'
-/** What Mermaid's warnings mean here, in the console's words: its own tell a programmer what to install. */
-const WARNINGS: Record<string, string> = {
-  CALLBACK_IGNORED: DO_NOTHING, URL_REFUSED: DO_NOTHING, CONFIG_SECURE_KEY: SETTINGS, CONFIG_REMOVED_KEY: SETTINGS,
-  HTML_NOT_RENDERED: 'HTML in a label is shown as it is written.', ICON_NOT_RENDERED: 'Icons are shown as they are written.',
-  MATH_NOT_RENDERED: FORMULAS, SEQUENCE_MATH: FORMULAS,
-}
+/** What Mermaid's warnings mean here, by the beginning of their codes. Its own words tell a
+ * programmer what to install, so none of them is shown, also of a code that is not known here. */
+const WARNINGS: [codes: RegExp, said: string][] = [
+  [/^(CALLBACK|URL|LINK|NESTED_LINK)_/, DO_NOTHING],
+  [/^(CONFIG|LOOK|THEME|LAYOUT|ELK|CURVE|PIN|SCALE|SECURITY|PLUGIN|FRONT_MATTER|DIRECTIVE|YAML)_|_CONFIG_/, 'Some of its settings do nothing here.'],
+  [/^(STYLE|CLASS)_/, 'Some of its colours and styles do nothing here.'],
+  [/^ICON_/, 'Icons are not drawn here.'],
+  [/^HTML_/, 'HTML in a label is shown as it is written.'],
+  [/^MARKDOWN_/, 'Some of its Markdown is shown as it is written.'],
+  [/^(MATH|SEQUENCE_MATH)/, 'Formulas are shown as they are written.'],
+]
+export const inOurWords = (code: string): string =>
+  WARNINGS.find(([codes]) => codes.test(code))?.[1] ?? 'Something in it is not drawn as it is written.'
 const MOST_SAID = 3 // of one diagram
 /** What no XML may hold, half of a character too: a picture with one in it would not show at all. */
 const NOT_XML = /[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]|\p{Surrogate}/gu
-/** A picture in the picture, which is at an address of its own. No browser asks for one of those in
- * an `img`; it is taken out all the same, so that its picture opened by itself asks for none. */
-const FROM_ELSEWHERE = /<image\b[^>]*>/g
+/** A picture in the picture. No browser asks for one of those in an `img`; it is taken out all the
+ * same, so that its picture opened by itself asks for none. */
+const PICTURE = /<image\b[^>]*>/g
 
 const mermaid = createMermaid()
 const ready = mermaid.registerPlugins([flowchart, sequence, er, state])
@@ -53,8 +60,11 @@ export async function render(text: string): Promise<Drawn> {
   await ready
   try {
     const { svg, width, height, diagramType, warnings } = await mermaid.render('diagram', text.replace(NOT_XML, ' '))
-    const said = new Set(warnings.map(({ code, message }) => WARNINGS[code] ?? message))
-    const own = svg.replace(FROM_ELSEWHERE, () => { said.add('A picture in it is at another address, which is not asked for.'); return '' })
+    const said = new Set(warnings.map(({ code }) => inOurWords(code)))
+    const own = svg.replace(PICTURE, (its) => {
+      said.add(/href="data:/.test(its) ? 'A picture in it is not drawn here.' : 'A picture in it is at another address, which is not asked for.')
+      return ''
+    })
     if (own.includes('<a ')) said.add(DO_NOTHING)
     return {
       src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(own)}`,
@@ -69,7 +79,7 @@ export async function render(text: string): Promise<Drawn> {
 }
 
 function faultOf(error: unknown): Fault {
-  if (!(error instanceof MermaidError)) return { fault: 'Mermaid could not draw it, which is no fault of the text. It is kept as it is.' }
+  if (!(error instanceof MermaidError) || error.code === 'INTERNAL' || error.code === 'NOT_LOADED') return { fault: 'Mermaid could not draw it, which is no fault of the text. It is kept as it is.' }
   const { code, line, shortMessage } = error
   if (code === 'UNSUPPORTED_DIAGRAM') {
     return { fault: 'Its first line has to be flowchart LR, sequenceDiagram, erDiagram or stateDiagram-v2 to be drawn here. It is kept as text.' }

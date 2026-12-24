@@ -11,6 +11,7 @@ import { type Fence, isHeading, partsOf } from './sections'
 const LANGUAGE = 'mermaid'
 const PAUSE = 400 // ms without typing, before the text is looked through
 const MOST = 50 // pictures in one text
+const AGAIN = 10_000 // ms before what could not be drawn just now is tried a third time; then twice as long, each time
 const SMALLEST = 0.6 // of its size: a wider one than fits is not made smaller, and scrolls
 
 interface Shown {
@@ -52,6 +53,18 @@ class Diagram extends WidgetType {
       box.append(image)
     }
     box.append(...said.map(line))
+    // it is no text: a cursor in it is nowhere, and what is typed then would be lost. So a press on
+    // it puts the cursor behind the diagram's own text. Of its words some can be picked, to copy.
+    const behind = () => {
+      view.dispatch({ selection: { anchor: view.posAtDOM(place) }, userEvent: 'select.pointer' })
+      view.focus()
+    }
+    place.addEventListener('mousedown', (event) => {
+      if (event.button !== 0 || (event.target as Element).closest('p')) return
+      event.preventDefault() // else a selection begins in it
+      behind()
+    })
+    place.addEventListener('click', () => { if ((view.root as Document).getSelection?.()?.isCollapsed ?? true) behind() })
     return place
   }
 
@@ -89,6 +102,9 @@ class Drawer implements PluginValue {
   private asked = new Map<string, AbortController>()
   /** Of the diagrams there are. One that was drawn before is known without being asked for. */
   private answers = new Map<string, Drawn>()
+  /** Of those that could not be drawn just now: how often each was tried, and from when on it is again. */
+  private later = new Map<string, { times: number; from: number }>()
+  private typed = false // since the text was last looked through
 
   constructor(view: EditorView) {
     this.view = view
@@ -96,7 +112,9 @@ class Drawer implements PluginValue {
   }
 
   update({ docChanged }: ViewUpdate): void {
-    if (docChanged) this.soon(PAUSE)
+    if (!docChanged) return
+    this.typed = true
+    this.soon(PAUSE)
   }
 
   destroy(): void {
@@ -122,15 +140,18 @@ class Drawer implements PluginValue {
     if (!found.length && !state.field(pictures).size) return
     const texts = new Set(found.map(({ text }) => text))
     for (const [text, one] of this.asked) if (!texts.has(text)) { one.abort(); this.asked.delete(text) }
-    for (const text of this.answers.keys()) if (!texts.has(text)) this.answers.delete(text)
+    for (const text of this.answers.keys()) if (!texts.has(text)) { this.answers.delete(text); this.later.delete(text) }
     const set = found.map((one, at) => {
       const shown = this.shownOf(one)
       if (more && at === MOST - 1) shown.said.push(`Only the first ${MOST} diagrams of a document are drawn: ${more} more follow.`)
-      // in the fence's last line, not a block between two: CodeMirror 6.44 loses the line break
+      // in the fence's last line, not a block between two: CodeMirror 6.44.5 loses the line break
       // behind such a block when it reads a typed letter back from the page
       return Decoration.widget({ widget: new Diagram(shown), side: 1 }).range(one.to)
     })
     this.view.dispatch({ effects: shows.of(Decoration.set(set)) })
+    // after those that are asked for the first time: one that takes long holds up all behind it
+    if (this.typed) for (const [text, { from }] of this.later) if (Date.now() >= from) this.ask(text)
+    this.typed = false
   }
 
   private shownOf({ text, to, under }: Fence): Shown {
@@ -150,6 +171,10 @@ class Drawer implements PluginValue {
     void draw(text, asked.signal).then((answer) => {
       this.asked.delete(text)
       this.answers.set(text, answer)
+      if ('fault' in answer && answer.passing) {
+        const times = (this.later.get(text)?.times ?? 0) + 1
+        this.later.set(text, { times, from: times < 2 ? 0 : Date.now() + AGAIN * 2 ** (times - 2) })
+      } else this.later.delete(text)
       this.soon(0)
     })
   }

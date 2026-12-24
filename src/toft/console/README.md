@@ -217,7 +217,8 @@ as open until they expire, or until **Finish now**.
   a line under it says so. What is wrong with one is said under it, with its line, and the last
   drawing stays until it is right again. A drawing is a picture: a link or a script in it does
   nothing, and nothing in it is asked of another computer. One that takes over 4 seconds is given
-  up, and of one text the first 50 are drawn.
+  up, and tried again as you type on. Of one text the first 50 are drawn. A click on a drawing puts
+  the cursor behind its text.
 - **Design library** (screen 16) lists every design of the level, and personal's beside them,
   read-only in a tenant: its stage, the projects that implement it, its baseline and how far its
   checklist is. Filter by stage, project, level or part of the title, and sort by a heading; `Alt`+`B`
