@@ -57,7 +57,7 @@ from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Ret
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import call_of
 from toft.dispatch.runlog import RunLog
-from toft.dispatch.scrubbing import Scrub, scrubbed_json, scrubbed_result
+from toft.dispatch.scrubbing import Scrub, scrubbed_params, scrubbed_result
 from toft.dispatch.values import answered_path
 from toft.dispatch.wire import fields_from_json, to_json
 
@@ -152,16 +152,14 @@ def _texts(value: Any) -> list[str]:
     return []
 
 
-_RUN_FIELDS = ("params", "reason")  # a run record's texts the job made, with its result
-
-
 def _scrubbed(
     envelope: RuntimeResult,
     scrub: Scrub,
     names: Sequence[str],
 ) -> RuntimeResult:
     """`envelope` with every text the job made scrubbed (`scrub`), keys included: its outcome but
-    for the names in its report (`names`), its child runs' params and results, its effects' params.
+    for the names in its report (`names`), its child runs' results, and what stands in their params
+    and its effects' (a param's own name is toft's, `scrubbed_params`).
     What main planned of an effect it takes from its own grant (`Effect.grant`), so a name with a
     secret's letters is not lost. What the job named itself, scrubbed of anything, no longer
     matches that, so main refuses it rather than receive the secret."""
@@ -169,12 +167,14 @@ def _scrubbed(
     data["outcome"] = scrubbed_result(data["outcome"], scrub, names)
     data["child_runs"] = [_scrubbed_run(run, scrub) for run in data["child_runs"]]
     for effect in data["effects"]:
-        effect["params"] = scrubbed_json(effect["params"], scrub)
+        effect["params"] = scrubbed_params(effect["params"], scrub)
     return RuntimeResult.from_dict(data)
 
 
 def _scrubbed_run(run: dict[str, Any], scrub: Scrub) -> dict[str, Any]:
-    out = {k: scrubbed_json(v, scrub) if k in _RUN_FIELDS else v for k, v in run.items()}
+    out = {**run, "params": scrubbed_params(run["params"], scrub)}
+    if "reason" in run:
+        out["reason"] = scrub(run["reason"])
     if run.get("result") is not None:
         out["result"] = scrubbed_result(run["result"], scrub)
     return out

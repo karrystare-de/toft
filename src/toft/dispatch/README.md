@@ -791,17 +791,19 @@ its texts (`mark_secret`), as the vault does in main. Before `TicketRun` returns
 envelope it scrubs every text the job made in it of the secrets the call met
 (`Dispatcher.ticket_secrets`: its secret params, the secret answers it read, what its
 handlers marked): the outcome's report, keys included, every warning's and error's code,
-message and hint, the child runs' params and results, and the effects' params. A code stays a
-code (`SAID_REDACTED`). Main scrubs what it records again with the call's own secrets.
+message and hint, the child runs' results, and what stands in their params and the effects'. A
+code stays a code (`SAID_REDACTED`). Main scrubs what it records again with the call's own secrets.
 
 **A name is no secret** (`scrubbing.py`). A scrubber goes by the letters alone, and a value may be
-any word: a run given `sales` lost its table `sales.a`, and main refused the write. So two things
-stay as they are: a result's own fields, and what stands at the operation's `result_names`. A
-write main planned is scrubbed like the rest, and says which grant it is under (`Effect.grant`):
-main knows a param it planned again though it is scrubbed (`is_scrubbed`), and takes it from its
-own ticket. Any other param counts as it was sent. So a file the job named itself (a folder
-grant's) no longer matches once it is scrubbed, and main refuses it rather than receive the secret.
-A planned param the runtime scrubbed is kept in no run history of main's either.
+any word: a run given `sales` lost its table `sales.a`, and main refused the write. So three
+things stay as they are: a result's own fields, what stands at the operation's `result_names`, and
+the names of an operation's own params, of an effect and of a child run (`scrubbed_params`; main
+goes by its own list of them, not by the runtime's). What stands in a write main planned is
+scrubbed like the rest, and the write says which grant it is under (`Effect.grant`): main knows a
+param it planned again though it is scrubbed (`is_scrubbed`), a mapping's keys too, and takes it
+from its own ticket. Any other param counts as it was sent. So a file the job named itself (a
+folder grant's) no longer matches once it is scrubbed, and main refuses it rather than receive the
+secret. A planned param the runtime scrubbed is kept in no run history of main's either.
 
 Back in main, `apply_result(context, ticket, result)` takes the envelope against the ticket
 main planned, and trusts nothing else:

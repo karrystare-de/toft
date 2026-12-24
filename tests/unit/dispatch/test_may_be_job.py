@@ -5,7 +5,7 @@ call does. A call that asks for no job runs in main as before."""
 from __future__ import annotations
 
 import signal
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -92,6 +92,19 @@ class Keep(_Port):
     safety_tier = "S1"
 
 
+@dataclass(frozen=True, kw_only=True)
+class MapParams(Params):
+    told: Mapping[str, Any]
+
+
+class Map(_Port):
+    """A write whose param holds the owner's own keys."""
+
+    name = "port.map"
+    safety_tier = "S1"
+    params_cls = MapParams
+
+
 class Ended(_Port):
     """That a trip began, and how it ended."""
 
@@ -164,7 +177,7 @@ class Tour(Handler):
         return Outcome(report={"trip": dict(res.report), "trip_run": res.run_id})
 
 
-PORT = ModuleSpec("port", ModuleConfig, (Look, Near, Far, Keep, Ended, Trip, Tour))
+PORT = ModuleSpec("port", ModuleConfig, (Look, Near, Far, Keep, Map, Ended, Trip, Tour))
 
 
 @pytest.fixture
@@ -389,6 +402,23 @@ def test_a_planned_write_that_holds_a_secret_only_the_job_knew_is_made_and_kept_
         if child["operation"] == "port.keep"
     ]
     assert sorted(kept) == ["<redacted>", "a"]
+
+
+def test_a_planned_mapping_with_a_key_only_the_job_knew_is_a_secret_is_kept_nowhere(s):
+    told = {"for late-7f": 1, "open": {"late-7f": 2}}
+
+    def act(context: HandlerContext, request: Request) -> None:
+        context.mark_secret("late-7f")
+        context.dispatch("port.map", told=told)
+
+    Trip.planned = staticmethod(lambda planner: planner.defer("port.map", told=told))
+    Trip.act = staticmethod(act)
+    res = s.dispatch("port.trip", far=True).raise_for_error()
+    assert [dict(p.told) for name, p in _Port.done if name == "port.map"] == [told]
+    children = s.dispatch("runs.show", run_id=res.run_id).raise_for_error().report["children"]
+    (kept,) = [child for child in children if child["operation"] == "port.map"]
+    params = s.dispatch("runs.show", run_id=kept["run_id"]).raise_for_error().report["params"]
+    assert params == {"told": {"<redacted>": 1, "open": {"<redacted>": 2}}}
 
 
 def test_a_dry_run_is_a_job_too_that_nothing_is_told_of(s):

@@ -15,7 +15,7 @@ from toft.core.params import Params
 from toft.dispatch import Handler, HandlerContext, ModuleSpec, Outcome, Request
 from toft.dispatch._ticketrun import TicketRun
 from toft.dispatch.grants import Grants
-from toft.dispatch.scrubbing import is_scrubbed, scrubbed_result
+from toft.dispatch.scrubbing import is_scrubbed, lost_keys, scrubbed_result
 
 GONE = "<redacted>"
 
@@ -152,7 +152,16 @@ def test_the_file_of_a_folder_grant_is_the_job_s_own_word(make_ticket):
         ([f"{GONE}/a", "b"], ("in/a", "b"), True),
         ([f"{GONE}/a"], ("in/a", "b"), False),
         ({"k": [GONE]}, {"k": ["v"]}, True),
-        ({GONE: 1}, {"k": 1}, False),
+        ({GONE: 1}, {"k": 1}, True),  # a key of a mapping in a param is the owner's word
+        ({GONE: 2}, {"k": 1}, False),
+        ({f"{GONE}_id": 1}, {"k": 1}, False),
+        ({f"{GONE}_id": GONE, "b": 2}, {"b": 2, "a_id": "a"}, True),
+        ({f"{GONE}_id": 1, "b": 3}, {"b": 2, "a_id": 1}, False),
+        ({f"{GONE}.b": 2, f"{GONE}.a": 1}, {"k.a": 1, "k.b": 2}, True),
+        ({GONE: 2}, {"a": 1, "b": 2}, True),  # two that came out alike: the last one's stands
+        ({GONE: 1, "b": 2}, {"b": 2}, False),
+        ({"b": 2}, {"a": 1, "b": 2}, False),
+        ({"x": {GONE: [1]}}, {"x": {"k": [1]}}, True),
         (1, 1, True),
         (1, True, False),
         (None, GONE, False),
@@ -163,9 +172,57 @@ def test_main_knows_its_own_text_scrubbed_from_another(sent, whole, is_it):
     assert is_scrubbed(sent, whole) is is_it
 
 
+@pytest.mark.parametrize(
+    ("sent", "whole", "lost"),
+    [
+        ({"a": GONE}, {"a": "k"}, set()),  # a value is told of by itself
+        ({GONE: 1, "b": 2}, {"k": 1, "b": 2}, {"k"}),
+        ({"b": {GONE: 1}}, {"b": {"k": 1}}, {"k"}),
+        ([{"a": 1}, {GONE: 1}], ({"a": 1}, {"k": 1}), {"k"}),
+        ({GONE: {"a": 1}}, {"k": {"a": 1}}, {"k", "a"}),  # what is below it, in any case
+        (GONE, "k", set()),
+    ],
+)
+def test_the_keys_a_scrubbing_took_out_are_known(sent, whole, lost):
+    assert lost_keys(sent, whole) == lost
+
+
 def test_a_text_of_marks_alone_takes_no_time_to_compare():
     """A worker may be broken, or worse, and main reads what it left."""
     assert not is_scrubbed(f"{GONE}a" * 20_000 + "b", "a" * 60_000)
+
+
+def test_the_names_of_params_stay_and_the_keys_of_a_mapping_in_one_go(make_ticket):
+    """Of a write main is asked for, and of a run the job made: `name` and `binds` are toft's."""
+    params = {"name": "a name", "binds": {"name": 1}}
+
+    def act(context: HandlerContext) -> None:
+        context.dispatch("probe.keep", **params)
+        context.dispatch("probe.read", **params)
+
+    planned = Call("probe", "probe.keep", params)
+    read = Call("probe", "probe.read", params)
+    grants = {"deferred": (DeferredGrant(planned),), "children": (read,)}
+    run = work(make_ticket, act, "name", "binds", **grants)
+    (effect,), (child,) = run.effects, run.child_runs
+    assert json_value(effect.call.params) == {"name": f"a {GONE}", "binds": {GONE: 1}}
+    assert child["params"] == {"name": f"a {GONE}", "binds": GONE}  # history hides binds whole
+    ticket = make_ticket("probe.work", deferred=grants["deferred"])
+    assert Grants.from_ticket(ticket).as_planned(effect).to_dict() == planned.to_dict()
+
+
+def test_why_a_run_of_the_job_s_was_stopped_is_scrubbed(make_ticket, monkeypatch):
+    def stop(self: Handler, request: Request) -> Outcome:
+        raise KeyboardInterrupt
+
+    def act(context: HandlerContext) -> None:
+        with pytest.raises(KeyboardInterrupt):
+            context.dispatch("probe.read")
+
+    monkeypatch.setattr(Read, "on_handle", stop)
+    read = Call("probe", "probe.read", {"name": "a", "binds": {}})
+    (child,) = work(make_ticket, act, "Keyboard", children=(read,)).child_runs
+    assert (child["status"], child["reason"]) == ("cancelled", f"{GONE}Interrupt")
 
 
 def test_a_job_that_asks_for_one_write_twice_is_told_so(make_ticket):

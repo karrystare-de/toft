@@ -17,7 +17,10 @@ from .test_steps_sources import rows, save, source
 ECHO = "SELECT id, :w AS w FROM orders ORDER BY id"
 STEPS = [("load", "source", 5, None), ("s2", "write", 5, None)]
 WORDS = ["sales", "sales.a", "a", "load", "s2", "write", "steps", "rows", "table", "success",
-         "internal", "p", "2026", 5]  # fmt: skip
+         "internal", "p", "2026", 5,
+         # and the params of the writes main makes for it
+         "name", "type", "kind", "id", "tags", "description", "classification", "source",
+         "target"]  # fmt: skip
 
 
 def named(step: dict[str, Any], id_: str) -> dict[str, Any]:
@@ -50,6 +53,23 @@ def test_a_value_that_is_a_word_of_the_run_s_own_changes_nothing_of_it(jobs, loc
     if isinstance(value, str):
         assert {row["w"] for row in dry["samples"]["load"] if "w" in row} <= {"<redacted>"}
         assert value not in [cell for row in dry["samples"]["load"] for cell in row.values()]
+
+
+def test_the_runs_it_makes_are_kept_with_the_names_of_their_params(jobs, local):
+    """Those the job made itself (the read, the write into the lake) as those main did."""
+
+    def kept(value: str) -> dict[str, set[str]]:
+        res = jobs.dispatch("pipeline.run", name="p", vars={"w": value})
+        children = ok(jobs.dispatch("runs.show", run_id=res.run_id))["children"]
+        shown = [ok(jobs.dispatch("runs.show", run_id=c["run_id"])) for c in children]
+        return {run["operation"]: set(run["params"]) for run in shown}
+
+    ok(jobs.dispatch("pipeline.save", document=document({"w": None})))
+    kept("the table is new")
+    named = kept("no param's name")
+    assert {"db.fetch_all", "dataset.write"} <= named.keys()
+    for value in ("sql", "binds", "mode", "table"):
+        assert kept(value) == named
 
 
 def test_a_year_in_a_new_table_s_name_is_a_name(jobs, local):

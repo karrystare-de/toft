@@ -35,6 +35,7 @@ from toft.dispatch.files import download_report
 from toft.dispatch.grants import Grants
 from toft.dispatch.handler import HandlerContext, Outcome
 from toft.dispatch.planner import FOLDER_WRITE
+from toft.dispatch.scrubbing import lost_keys
 from toft.dispatch.wire import fields_from_json
 
 MOST_NAMED = 10  # how many of the files not written an error names
@@ -134,8 +135,9 @@ def _planned(context: HandlerContext, grants: Grants, effect: Effect) -> Effect:
     which main may not know of: run history then keeps none of that text here, either."""
     call = grants.as_planned(effect)
     for name, value in call.params.items():
-        if value != effect.call.params.get(name, value):
-            for text in texts_of(value):
+        sent = effect.call.params.get(name, value)
+        if value != sent:
+            for text in texts_of(value) | lost_keys(sent, value):
                 context.mark_secret(text)
     return replace(effect, call=call)
 

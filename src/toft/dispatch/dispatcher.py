@@ -143,7 +143,7 @@ from toft.dispatch.handoff import HandedBy, HandOff, handed_on, refuse_hand_off,
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
 from toft.dispatch.planner import Ending, Planner, call_of
 from toft.dispatch.runlog import Capture, RunLog, capturing
-from toft.dispatch.scrubbing import scrubbed_json, scrubbed_result
+from toft.dispatch.scrubbing import scrubbed_json, scrubbed_params, scrubbed_result
 from toft.dispatch.values import answered_path
 from toft.dispatch.wire import to_json
 
@@ -1408,7 +1408,8 @@ class Dispatcher:
         names when that is one of `records`, else under the call's run, with main's tenant,
         level, environment and session, and the runtime's times kept within the call's own
         (from its start to now). The runtime sanitized them; main scrubs them again with the
-        call's secrets, and keeps of each result only what history keeps of its operation's.
+        call's secrets, but for the names of the operation's own params, and keeps of each result
+        only what history keeps of its operation's.
 
         Only the executor's module may (NOT_EXECUTOR for any other), for the call in
         progress (TICKET_MISMATCH for another), once: a second time is RESULT_APPLIED, so one
@@ -1519,6 +1520,7 @@ class Dispatcher:
         began = _clamped(_time(record, "started_at"), *window)
         ended = window[1] if record.get("finished_at") is None else _time(record, "finished_at")
         tenant = self.tenant
+        own = [f.name for f in dataclasses.fields(cls.params_cls)] if cls else ()
         start = RunStart(
             run_id=run_id,
             operation=operation,
@@ -1530,7 +1532,7 @@ class Dispatcher:
             level=self._level(),
             environment=tenant.environment if tenant else None,
             session_id=self.session_id,
-            params=scrubbed_json(params, Scrubber(secrets).scrub),
+            params=scrubbed_params(params, Scrubber(secrets).scrub, own),
             started_at=began,
             opener=self._opener,
         )

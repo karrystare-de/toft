@@ -1816,10 +1816,10 @@ plugin's light part, and goes through the normal gates.
     runtime marks each text of a secret answer when the job reads it, so the child runs, the
     errors, the warnings and the outcome are scrubbed before the envelope is built: no part of
     the envelope holds it, and main scrubs again *(ticket 18 review)*. The names a run goes by
-    are never scrubbed, whatever letters they hold: a result's own fields, and what an operation
-    says are names in its result (`result_names`). An effect's params are scrubbed, and main takes
-    those it planned from its own ticket, by the grant the effect names *(call, ticket 103
-    review)*;
+    are never scrubbed, whatever letters they hold: a result's own fields, what an operation
+    says are names in its result (`result_names`), and the names of an operation's own params.
+    What stands in an effect's params is scrubbed, and main takes those it planned from its own
+    ticket, by the grant the effect names *(call, ticket 103 review)*;
   - `children`: the runtime operations allowed, with their params;
   - `deferred`: the main-side writes allowed, with their params and allocated ids;
   - `temp`: the path of the call's temp scope, which storage created for this ticket;
