@@ -12,18 +12,31 @@ from toft_docs.doctor import Doctor
 from toft_docs.editing import Edit
 from toft_docs.handlers import HANDLERS
 from toft_docs.library_adding import HANDLERS as LIBRARY_ADDING
+from toft_docs.library_handlers import HANDLERS as LIBRARY
 from toft_docs.library_params import LIBRARY_FILE
+from toft_docs.library_trash import HANDLERS as LIBRARY_TRASH
 from toft_docs.params import DOCUMENT, KIND
 from toft_docs.search import Search
 from toft_docs.trash import HANDLERS as TRASH
-from toft_docs.unsaved import LIBRARY
+from toft_docs.unsaved import LIBRARY as SCOPE
 
 MODULE = ModuleSpec(
     "docs",
     DocsConfig,
-    (*HANDLERS, Search, Edit, *TRASH, *DAILY, *CARRYING, *LIBRARY_ADDING, Doctor),
+    (
+        *HANDLERS,
+        Search,
+        Edit,
+        *TRASH,
+        *DAILY,
+        *CARRYING,
+        *LIBRARY_ADDING,
+        *LIBRARY,
+        *LIBRARY_TRASH,
+        Doctor,
+    ),
     owns_scope=True,
-    scope=LIBRARY,
+    scope=SCOPE,
     artifact_types=(DOCUMENT, LIBRARY_FILE),
     catalog=DocsCatalog,
     names={

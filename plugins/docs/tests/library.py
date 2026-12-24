@@ -38,3 +38,8 @@ def files(columns: str = "*", level: str = "t") -> list[tuple[Any, ...]]:
     if not catalog_file(level).exists():
         return []
     return rows(f"SELECT {columns} FROM library_files ORDER BY id", level=level)
+
+
+def put(s: Session, name: str, data: bytes, **params: Any) -> dict[str, Any]:
+    """Add the bytes under a name, as a page does."""
+    return ok(s.dispatch("docs.library_put", value=data, name=name, **params))

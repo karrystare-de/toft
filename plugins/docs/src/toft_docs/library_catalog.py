@@ -69,6 +69,10 @@ class LibraryTable(Catalog):
         gone = self.library_files("trashed_at IS NOT NULL")
         return {row.id for row in gone} & set(ids)
 
+    def library_trashed_before(self, at: str) -> list[LibraryRow]:
+        """Those that were in the trash by `at`; none whose date can't be read."""
+        return self.library_files(f"trashed_at <= ? AND {_TRASHED_OK}", at)
+
     def add_library_file(self, row: LibraryRow) -> None:
         marks = ", ".join("?" * len(_COLUMNS.split(", ")))
         self.execute(

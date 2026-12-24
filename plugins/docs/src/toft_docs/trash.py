@@ -12,6 +12,7 @@ puts it all the way in the trash; restoring it again brings it all the way back.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import replace
 from itertools import batched
 from typing import Any
 
@@ -19,8 +20,9 @@ from toft.contracts import Issue, Status
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.search import INDEX_STALE
+from toft.core.sizes import human_size
 from toft.dispatch import Outcome, Request
-from toft_docs import clock
+from toft_docs import clock, library_trash
 from toft_docs.base import DocsChange
 from toft_docs.catalog import UNREADABLE, DocsCatalog
 from toft_docs.documents import (
@@ -156,17 +158,36 @@ class Unarchive(DocsChange):
 
 
 class Gc(DocsChange):
-    """Delete for good the documents that have been in the trash for more than 30 days."""
+    """Delete for good what has been in the trash for more than 30 days: documents, and files of
+    the library."""
 
     name = "docs.gc"
     params_cls = GcParams
-    history_keys = ("deleted", "dry_run")
+    history_keys = ("deleted", "files", "dry_run")
     asks_first = (
-        f"Each document deleted more than {TRASH_DAYS} days ago goes for good, with its versions."
+        f"Each document deleted more than {TRASH_DAYS} days ago goes for good, with its versions, "
+        "and each library file with its stored file."
     )
 
     def change(self, request: Request[GcParams]) -> Outcome:
-        dry_run, documents = request.params.dry_run, self.documents
+        documents, dry_run = self.documents, request.params.dry_run
+        before = past_restoring()
+        warnings: list[Issue] = []
+        if dry_run:
+            catalog = documents.catalog()
+            old = []
+            if catalog is not None:
+                with catalog:
+                    old = catalog.library_trashed_before(before)
+            files, size = len(old), sum(row.bytes for row in old)
+        else:
+            files, size = library_trash.empty(documents, before, warnings)
+        done = self.of_documents(dry_run)
+        report = {**done.report, "files": files, "size": human_size(size)}
+        return replace(done, report=report, warnings=(*warnings, *done.warnings))
+
+    def of_documents(self, dry_run: bool) -> Outcome:
+        documents = self.documents
         catalog = documents.catalog()
         if catalog is None:
             return Outcome(report={"deleted": 0, "dry_run": dry_run})

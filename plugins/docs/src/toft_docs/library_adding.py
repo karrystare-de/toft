@@ -20,7 +20,7 @@ from typing import Any
 
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.ages import stamp
-from toft.core.descriptions import checked_tags, description, one_line, refuse_secret
+from toft.core.descriptions import checked_tags, description, refuse_secret
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.paths import home_hidden, seen
 from toft.core.scoped_paths import OutsidePath, ScopedPath
@@ -35,6 +35,7 @@ from toft_docs.library import (
     LibraryFile,
     Seen,
     Shelf,
+    checked_source,
     look_at,
     look_in,
     new_place,
@@ -43,7 +44,6 @@ from toft_docs.library import (
 from toft_docs.library_catalog import LibraryRow
 from toft_docs.library_params import (
     LIBRARY_FILE,
-    SOURCE_MAX,
     DetailsParams,
     LibraryAddParams,
     LibraryPutParams,
@@ -274,11 +274,6 @@ class Details:
     source: str | None
     tags: list[str] | None
     description: str | None
-
-
-def checked_source(text: str) -> str | None:
-    """Where a file came from, as one line; None for nothing."""
-    return one_line(text, "source", SOURCE_MAX) if text.strip() else None
 
 
 # -- adding ----------------------------------------------------------------------------------

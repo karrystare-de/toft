@@ -133,12 +133,12 @@ class Documents(Titled[Document]):
             return catalog.document(id_)
 
     def titles(self, ids: Collection[str]) -> dict[str, str]:
-        """The titles of the level's own documents with these ids."""
+        """The titles of the level's own documents and library files with these ids."""
         if not ids:
             return {}
         level = "tenant" if from_tenant(self.tenant) else "personal"
         found = self.context.dispatch(
-            "artifacts.find", type=DOCUMENT, level=level, status="all", ids=list(ids), wide=True,
+            "artifacts.find", level=level, status="all", ids=list(ids), wide=True,
             limit=len(ids),
         )  # fmt: skip
         return {str(one["id"]): str(one["name"]) for one in found.report["artifacts"]}

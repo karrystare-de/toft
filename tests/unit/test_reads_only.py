@@ -55,6 +55,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.daily_show": {},
     "docs.diff": {"doc": "{document}"},
     "docs.kinds": {},
+    "docs.library_list": {"status": "all"},
+    "docs.library_show": {"file": "{library_file}"},
     "docs.list": {"status": "all", "tags": ["star"]},
     "docs.search": {"text": "two", "part": True},
     "docs.settings": {},
@@ -112,8 +114,8 @@ MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 @pytest.fixture
 def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
     """Tenant acme with artifacts, runs, a saved query, a preset, a document with two versions
-    and a draft, today's daily log, a task that repeats and has a subtask, a backup, a job that
-    runs and an open session; the ids that CASES name."""
+    and a draft, today's daily log, a library file, a task that repeats and has a subtask, a
+    backup, a job that runs and an open session; the ids that CASES name."""
     monkeypatch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="acme").raise_for_error()
@@ -142,12 +144,15 @@ def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
         edit = s.dispatch("docs.show", doc=doc).raise_for_error().report["edit"]
         s.dispatch("docs.draft", id=doc, text="three", base=edit).raise_for_error()
         s.dispatch("docs.daily").raise_for_error()
+        (tmp_path / "paper.txt").write_text("four", "utf-8")
+        added = s.dispatch("docs.library_add", file=str(tmp_path / "paper.txt")).raise_for_error()
         task = {"title": "Load raw", "due": "2027-01-04", "repeat": "weekly"}
         made_task = s.dispatch("work.create", **task).raise_for_error().artifacts[0]
         s.dispatch("work.create", title="Ask for it", parent=made_task).raise_for_error()
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()
         job = start_job(s)
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
+        ids["library_file"] = added.artifacts[0]
         yield ids | {"run": made.run_id, "job": job.run_id}
 
 

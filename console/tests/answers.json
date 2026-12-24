@@ -971,6 +971,10 @@
         "module": "docs"
       },
       {
+        "type": "library_file",
+        "module": "docs"
+      },
+      {
         "type": "pipeline",
         "module": "pipeline"
       },

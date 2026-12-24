@@ -25,8 +25,16 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.doctor` | main | S0 | List what is out of step in the level's documents, each with its fix; --repair fixes it. |
 | `docs.draft` | main | S1 | Autosave a document's text as its one draft; docs save keeps it as a version. |
 | `docs.edit` | main | S1 | Open a document in your own editor ($VISUAL, else $EDITOR); what you save is a version. |
-| `docs.gc` | main | S1 | Delete for good the documents that have been in the trash for more than 30 days. |
+| `docs.gc` | main | S1 | Delete for good what has been in the trash for more than 30 days: documents, and files of |
 | `docs.kinds` | main | S0 | List the kinds of document: what each is for, its template, and the fields it has. |
+| `docs.library_add` | main | S1 | Add a file to the library: a PDF, slides, a picture, any file you collect. |
+| `docs.library_delete` | main | S1 | Move a library file to the trash; docs library-restore brings it back within 30 days. |
+| `docs.library_list` | main | S0 | List the files of the library, the last changed first: this level's and, from a tenant, |
+| `docs.library_put` | main | S1 | Add the bytes a program has to the library, under the name they are given: a pasted |
+| `docs.library_rename` | main | S1 | Give a library file another title, and write it in the documents that show or name it. |
+| `docs.library_restore` | main | S1 | Bring a library file back from the trash, within 30 days. |
+| `docs.library_set_source` | main | S1 | Say where a library file came from. |
+| `docs.library_show` | main | S0 | Show what the library keeps of a file: its type and size, its source, and where it is. |
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |
 | `docs.new` | main | S1 | Write a new document: a note from its template, or any other kind, or your own text. |
 | `docs.rename` | main | S1 | Give a document another title, and write it in the other documents that name this one. |

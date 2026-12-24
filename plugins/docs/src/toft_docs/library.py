@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Any
 
+from toft.core.descriptions import one_line
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.mentions import escaped
@@ -31,7 +32,7 @@ from toft.dispatch.files import safe_name
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.catalog import DocsCatalog
 from toft_docs.library_catalog import LibraryRow
-from toft_docs.library_params import LIBRARY_FILE
+from toft_docs.library_params import LIBRARY_FILE, SOURCE_MAX
 from toft_docs.library_types import HEAD, FileType, ending_of, type_of
 from toft_docs.titled import EVERY, REPAIR, Named, Titled, Words
 from toft_docs.unsaved import LIBRARY
@@ -277,6 +278,11 @@ def title_of(name: str) -> str:
     ending = ending_of(title)
     stem = title.removesuffix(ending)
     return (stem[: TITLE_MAX - len(ending)] + ending).strip() or "File"
+
+
+def checked_source(text: str) -> str | None:
+    """Where a file came from, as one line; None for nothing."""
+    return one_line(text, "source", SOURCE_MAX) if text.strip() else None
 
 
 # -- the operations' base --------------------------------------------------------------------

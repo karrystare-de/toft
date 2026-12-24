@@ -880,6 +880,7 @@ LISTED = [
     ("query", "SaveParams", "file"),
     ("docs", "AddParams", "file"),
     ("docs", "SaveParams", "file"),
+    ("docs", "LibraryAddParams", "file"),
     ("toolkit", "Given", "outside"),
     ("toolkit", "VerifyParams", "zip"),
 ]
