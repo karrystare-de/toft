@@ -10,7 +10,7 @@ twice.
 
 **Blocked by:** 83 Pipeline: the runner
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Pipeline (`toft-pipeline`)", "query (`toft-query`)"
 
@@ -18,15 +18,15 @@ twice.
 
 ## Acceptance criteria
 
-- [ ] `SavedPipelines` finds its artifacts through `NamedArtifacts`, as it registers and renames
+- [x] `SavedPipelines` finds its artifacts through `NamedArtifacts`, as it registers and renames
       them there since ticket 107, and `toft_pipeline.saved` holds none of the rules above.
-- [ ] No message, hint or code of a pipeline operation changes, but where the two differ today:
+- [x] No message, hint or code of a pipeline operation changes, but where the two differ today:
       each such difference is named in this ticket's comments, with the one that was kept and why.
       `plugins/pipeline/tests/` passes as it is otherwise.
-- [ ] The number a new revision takes (one more than any its rows, its latest or its runs tell of,
+- [x] The number a new revision takes (one more than any its rows, its latest or its runs tell of,
       so that a number whose row was lost never comes to mean another text) is written once, for
       both catalogs, and tested once, with each plugin's own tables.
-- [ ] The design and both plugins' READMEs stay true, and this ticket's status is updated
+- [x] The design and both plugins' READMEs stay true, and this ticket's status is updated
       (`Status: done`, criteria ticked).
 
 ## Comments
@@ -44,7 +44,7 @@ twice.
   `NamedArtifacts` changed; it has one more option, `personal_listing`.
 - **Where the two differ.** Both plugins went through the same 21 cases, before and after: 507
   answers, and the 1,599 runs they left in run history. The cases: an unknown name, a close one,
-  one that is personal's, archived, superseded, trashed (each at both levels), personal's from a
+  one that is personal's, archived and superseded (at both levels), trashed, personal's from a
   tenant, an id, `@last`, a trailing dot, a name another type holds, renames, a first save that
   never finished, lost and damaged revisions, and personal's catalogs outdated. After, two things
   differ from before: the last two rows here.
