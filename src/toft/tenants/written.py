@@ -464,7 +464,7 @@ _STEP_NAMES = {
     "profile": "profile",
     SAVED_QUERY: "query",
 }
-_LOOKUP = re.compile(r"\{\{\s*lookup:\s*([^{}]*?)\s*\}\}")  # in what an API is asked
+_LOOKUP = re.compile(r"\{\{\s*lookup:([^{}]*)\}\}")  # in what an API is asked
 
 
 def _step_args(document: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
@@ -477,7 +477,7 @@ def _step_args(document: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
 
 
 def _lookups(text: str) -> Iterator[Named]:
-    return (Named("lookup", m[1]) for m in _LOOKUP.finditer(text) if m[1])
+    return (Named("lookup", name) for m in _LOOKUP.finditer(text) if (name := m[1].strip()))
 
 
 # what a param completes, of those that name something a copy does not bring along
