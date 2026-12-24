@@ -176,6 +176,34 @@ describe('the page of a pipeline', () => {
     await page.click(page.the('.step', 'store')) // again: every step
     expect(rowsOf(page, 'Every step')).toHaveLength(5)
   })
+  it('shows a step’s SQL only as its own: not that of the step before it, nor why that failed', async () => {
+    const two = { ...REGIONS, steps: REGIONS.steps.map((step) => (step.id === 'big' ? { ...step, sql_sha256: 'of-big' } : step)) }
+    let tell: (sql: object) => void = () => undefined
+    const SQL = pathOf('by_region', 'sql')
+    const page = await show(two, { [SQL]: ({ query }: Asked) => (query.step === 'big' ? new Promise((ok) => { tell = ok }) : said.sql) }, '?step=regions')
+    const nameOf = (editor: EditorView) => editor.contentDOM.getAttribute('aria-label')
+    expect(nameOf(await editorOf(page))).toBe('The SQL of step regions')
+    await page.click(page.the('.step', 'big'))
+    expect(page.the('h2.mono', '').textContent).toBe('big')
+    expect(page.all('.sql')).toEqual([])
+    expect(cardOf(page)).toContain('Asking for its SQL…')
+    tell({ sql: 'select 7 as big', more: 1200 })
+    await settled()
+    const big = await editorOf(page)
+    expect([big.state.doc.toString(), nameOf(big)]).toEqual(['select 7 as big', 'The SQL of step big'])
+    expect(cardOf(page)).toContain('1,200 more characters are not shown.')
+    expect(page.of('/sql').map(({ query }) => query.step)).toEqual(['regions', 'big'])
+    await later(60_000) // the page asks for the pipeline and its runs meanwhile
+    expect(page.of('/sql')).toHaveLength(2)
+    // one that can't be had is said of its own step alone
+    page.answers[SQL] = ({ query }: Asked) => (query.step === 'big' ? refused(500, 'LOST', 'no SQL of big', '') : new Promise(() => undefined))
+    await page.click(page.the('.step', 'orders'))
+    await page.click(page.the('.step', 'big'))
+    expect(cardOf(page)).toContain('no SQL of big')
+    await page.click(page.the('.step', 'regions'))
+    expect(cardOf(page)).not.toContain('no SQL of big')
+    expect(cardOf(page)).toContain('Asking for its SQL…')
+  })
   it('is all in the diagram by the arrows, which is one stop of the Tab key', async () => {
     const page = await show(NIGHTLY, {}, '?step=-')
     const on = () => (document.activeElement as HTMLElement).title
@@ -347,6 +375,35 @@ describe('the runs and the revisions', () => {
     expect(toldOf(page)).toContain('Started TIME') // the last run of that revision
     expect(page.all('.chip').map((chip) => chip.hasAttribute('aria-current'))).toEqual([false, false, true])
     expect(stepsOf(page)).toHaveLength(3)
+  })
+  it('says what changed only of the two that are picked: not of those before them, nor an answer that comes late', async () => {
+    const three = { ...REGIONS, rev: 3, latest: 3, count: 3, revisions: [{ ...REGIONS.revisions[0], rev: 3 }, ...REGIONS.revisions] } as Pipeline
+    const tell = new Map<string, (diff: object) => void>()
+    const page = await show(three, { [pathOf('by_region', 'diff')]: ({ query }: Asked) => new Promise((ok) => { tell.set(`${query.a}-${query.b}`, ok) }) }, '?tab=revisions')
+    const answer = async (a: number, b: number) => {
+      tell.get(`${a}-${b}`)?.({ a, b, changes: [{ step: `of-${a}-${b}`, what: 'op', before: 'x', after: 'y' }] })
+      await settled()
+    }
+    const boxes = () => page.all('.change').map((box) => textOf(box).split(' ')[0])
+    await answer(2, 3)
+    expect(boxes()).toEqual(['of-2-3'])
+    await page.click(page.button('What rev 2 changed'))
+    expect(location.search).toBe('?tab=revisions&from=1&to=2')
+    expect(boxes()).toEqual([])
+    expect(page.text).toContain('Comparing them…')
+    await page.fill('To', '3')
+    await answer(1, 2)
+    expect(boxes()).toEqual([])
+    await answer(1, 3)
+    expect(boxes()).toEqual(['of-1-3'])
+    page.answers[pathOf('by_region', 'diff')] = refused(500, 'LOST', 'no diff', '')
+    await page.fill('From', '2')
+    expect(boxes()).toEqual([])
+    expect(page.the('.double .error', 'no diff')).toBeTruthy()
+    // an address may hold any two
+    close()
+    const odd = await show(REGIONS, {}, '?tab=revisions&from=9&to=x')
+    expect(lastOf(odd, '/diff')).toEqual({ a: '1', b: '2' })
   })
   it('has the older revisions behind a key', async () => {
     const [first] = REGIONS.revisions

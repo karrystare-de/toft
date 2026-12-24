@@ -29,22 +29,21 @@ const pair = computed(() => {
 })
 const same = computed(() => pair.value.from === pair.value.to)
 
-const diff = shallowRef<Diff | null>(null)
+const came = shallowRef<Diff | null>(null)
+/** What changed between the two that are picked: not between those that were before, while it is on its way. */
+const diff = computed(() => (came.value?.a === pair.value.from && came.value.b === pair.value.to ? came.value : null))
 const failure = shallowRef<Failure | null>(null)
 let asked: AbortController | undefined
 watch(() => [pair.value.from, pair.value.to], async () => {
   asked?.abort()
   const mine = (asked = new AbortController())
   failure.value = null
-  if (same.value) {
-    diff.value = null
-    return
-  }
+  if (same.value) return
   try {
     const said = await get<Diff>(inLevel(props.level, 'pipelines', 'pipeline', props.name, 'diff'), { a: pair.value.from, b: pair.value.to }, mine.signal)
-    if (!mine.signal.aborted) diff.value = said
+    if (!mine.signal.aborted) came.value = said
   } catch (error) {
-    if (!mine.signal.aborted) [failure.value, diff.value] = [failureOf(error), null]
+    if (!mine.signal.aborted) failure.value = failureOf(error)
   }
 }, { immediate: true })
 onBeforeUnmount(() => asked?.abort())
@@ -95,6 +94,7 @@ const whatOf = ({ what, before: was, after }: Change) =>
           <div v-if="one.after !== null" class="change-side is-added"><span aria-hidden="true">+</span><span class="hidden">after</span><span>{{ visible(one.after) }}</span></div>
         </div>
       </template>
+      <p v-else class="muted" role="status">Comparing them…</p>
       <p class="muted small">Steps are matched by their ids. Saving an earlier document again takes a change back.</p>
     </section>
   </div>

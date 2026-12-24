@@ -3,7 +3,7 @@
 // only a run of this page can show.
 import { computed, shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
-import { get, inLevel, type Issue } from '../../api'
+import { type Failure, failureOf, get, inLevel, type Issue } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import SqlEditor from '../../components/SqlEditor.vue'
@@ -51,17 +51,23 @@ const rows = computed(() => {
   return `${number(of.rows)}${of.first_rows === null ? '' : ` (from the first ${number(of.first_rows)} of a source)`}`
 })
 
-const sql = shallowRef<{ sql: string; more: number } | null>(null)
-const { failure } = usePoll<{ sql: string; more: number } | null>({
-  ask: async (signal) => (props.step.sql_sha256
-    ? get(inLevel(props.level, 'pipelines', 'pipeline', props.name, 'sql'), { rev: props.rev, step: props.step.id, sha256: props.step.sql_sha256 }, signal)
-    : null),
-  got: (answer) => { sql.value = answer },
+/** The step at the revision, whose SQL is asked for: what came shows for that one alone. */
+const sqlOf = computed(() => JSON.stringify([props.rev, props.step.id, props.step.sql_sha256]))
+interface Sql { of: string; said: { sql: string; more: number } | null; failure: Failure | null }
+const came = shallowRef<Sql | null>(null)
+usePoll<Sql | null>({
+  ask: async (signal) => {
+    const [of, { id, sql_sha256: sha256 }] = [sqlOf.value, props.step]
+    if (!sha256) return null
+    const at = inLevel(props.level, 'pipelines', 'pipeline', props.name, 'sql')
+    return get<Sql['said']>(at, { rev: props.rev, step: id, sha256 }, signal).then((said) => ({ of, said, failure: null }), (error: unknown) => ({ of, said: null, failure: failureOf(error) }))
+  },
+  got: (answer) => { came.value = answer },
   every: () => null,
-  key: () => [props.rev, props.step.id, props.step.sql_sha256].join(' '),
-  own: 'failure',
+  key: () => sqlOf.value,
 })
-const text = computed({ get: () => sql.value?.sql ?? '', set: () => undefined }) // it is only read here
+const sql = computed(() => (came.value?.of === sqlOf.value ? came.value : null))
+const text = computed({ get: () => sql.value?.said?.sql ?? '', set: () => undefined }) // it is only read here
 
 const broken = computed(() => (props.told?.verdicts ?? []).filter(({ step, passed, sample }) => step === props.step.id && !passed && sample.rows.length))
 const sample = computed(() => props.told?.samples[props.step.id])
@@ -93,10 +99,10 @@ const detailOf = (place: number) => props.told?.verdicts.find((one) => one.step 
   </dl>
   <template v-if="step.sql_sha256">
     <h3>SQL</h3>
-    <ErrorBox v-if="failure" :issue="failure" />
-    <template v-else-if="sql">
-      <SqlEditor v-model="text" :label="`The SQL of step ${visible(step.id)}`" read-only />
-      <p v-if="sql.more" class="muted small">{{ many(sql.more, 'more character') }} are not shown.</p>
+    <ErrorBox v-if="sql?.failure" :issue="sql.failure" />
+    <template v-else-if="sql?.said">
+      <SqlEditor :key="sqlOf" v-model="text" :label="`The SQL of step ${visible(step.id)}`" read-only />
+      <p v-if="sql.said.more" class="muted small">{{ many(sql.said.more, 'more character') }} are not shown.</p>
     </template>
     <p v-else class="muted">Asking for its SQL…</p>
   </template>
