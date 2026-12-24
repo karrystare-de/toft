@@ -7,6 +7,7 @@ import { usePoll } from '../../poll'
 import { useKept } from '../../visits'
 import { awaited } from '../search/started'
 import type { Answer, Run } from './shapes'
+import { isRunning } from './words'
 
 export interface Mine { started: string; dry: boolean; rev: number; at: string; answer: Answer | null }
 
@@ -51,13 +52,25 @@ export function useMine(level: () => string, went: () => void) {
   }
   return { mine, begin, failure }
 }
-/** That run as the list of runs would have it: until it is there, or has its steps, which the list
- * never has of a dry one. */
-export function runOf({ dry, rev, at, answer }: Mine, listed: Run | undefined): Run {
+/** Whether the list of runs was asked since the run ended, is `asking`, or can't be asked (`lost`). */
+export type Listing = 'asked' | 'asking' | 'lost'
+/** That run as the list of runs would have it. What a real one did the run index knows, whatever became
+ * of its process: a job that was stopped or killed answers with no steps, though it wrote tables. The
+ * answer adds what it alone has: the steps of a dry run, and the columns of each. */
+export function runOf({ dry, rev, at, answer }: Mine, listed: Run | undefined, listing: Listing): Run {
   const run: Run = listed ?? {
     run_id: answer?.run_id ?? '', rev, status: 'running', started_at: at, finished_at: null, opened_by: 'console', notebook: null, steps: [], writes: [], error: null, dry_run: dry,
   }
-  if (!answer?.ended) return run
-  const [error] = answer.errors ?? []
-  return { ...run, rev, status: answer.status ?? 'failed', error: error ?? null, steps: answer.steps, writes: dry ? null : answer.writes }
+  if (!answer?.ended || (listing === 'asking' && !dry && !answer.steps)) return run
+  const status = listed && !isRunning(listed) ? listed.status : answer.status ?? 'failed'
+  const ended = { ...run, rev, status, error: answer.errors?.[0] ?? run.error }
+  if (dry) return { ...ended, steps: answer.steps, writes: null }
+  // it is in the index as soon as it is known which pipeline it is of: before that nothing ran
+  if (listing === 'asked' && !listed) return { ...ended, steps: answer.steps ?? [], writes: answer.writes ?? [], refused: !answer.steps }
+  const known = listing === 'asked' ? listed : undefined
+  const writes = fuller(answer.writes, listed?.writes)
+  return { ...ended, steps: fuller(answer.steps, known?.steps), writes: writes?.length || answer.writes || known ? writes : null }
 }
+/** The one that tells of more: the index may be behind what the run says, and the run may say nothing. */
+const fuller = <T>(answered: T[] | null, kept: T[] | null | undefined): T[] | null =>
+  ((kept?.length ?? -1) > (answered?.length ?? -1) ? kept ?? null : answered)

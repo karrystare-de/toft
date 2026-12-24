@@ -21,7 +21,7 @@ import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { many, number } from '../lakes/words'
 import type { LastRun, Line, Listed } from './shapes'
-import { groupOf, inOrder, isRunning, NEVER, noteOf, tookOf, versionOf } from './words'
+import { groupOf, inOrder, isRunning, NEVER, noteOf, tookOf, versionOf, whereOf } from './words'
 
 const props = defineProps<{ level: string }>()
 const router = useRouter()
@@ -81,7 +81,7 @@ p.save()              # revision 1, listed here</pre>
       <section v-if="bad?.last" class="card run-told is-failed" aria-label="What needs a look">
         <div class="row">
           <div class="stack grow">
-            <span><b><span class="mono">{{ visible(bad.name) }}</span> failed <span :title="wholeMoment(bad.last.started_at)">{{ startedAt(bad.last.started_at) }}</span></b><template v-if="bad.last.failed"> in step <span class="mono">{{ visible(bad.last.failed) }}</span></template></span>
+            <span><b><span class="mono">{{ visible(bad.name) }}</span> failed <span :title="wholeMoment(bad.last.started_at)">{{ startedAt(bad.last.started_at) }}</span></b> <template v-if="bad.last.failed">in step <span class="mono">{{ visible(bad.last.failed) }}</span></template><template v-else>{{ whereOf(bad.last) }}</template></span>
             <span v-if="bad.last.error">{{ visible(bad.last.error.message) }}</span>
             <b v-if="bad.last.writes.length">Already written: {{ visible(bad.last.writes.map(versionOf).join(', ')) }}</b>
           </div>

@@ -53,13 +53,18 @@ const warnedOf = ({ warned }: LastRun): string => {
   return first ? `${many(rules, 'warning')} in ${warned.length === 1 ? `step ${first.step}` : many(warned.length, 'step')}` : ''
 }
 const WHY: Record<string, string> = { failed: 'broke', running: 'quiet' }
+/** Where a run failed: in a step, or, as its process went away, after some. */
+export const whereOf = ({ failed, done }: Pick<LastRun, 'failed' | 'done'>): string =>
+  (failed ? `in step ${failed}` : done ? `after ${many(done, 'step')}` : 'before its first step ended')
 /** What is to say under how the last run went, and how it looks: `in step X: 1 rule broken`. */
-export function noteOf({ last, steps, problem }: Line): { text: string; look: string } {
+export function noteOf({ last, rev, steps, problem }: Line): { text: string; look: string } {
   if (problem) return { text: 'its document can’t be run by this toft', look: 'broke' }
   if (!last) return { text: 'try a dry run first', look: 'quiet' }
   const look = WHY[last.status] ?? 'warned'
-  if (isRunning(last)) return { text: steps ? `step ${number(Math.min(last.done + 1, steps))} of ${number(steps)}` : '', look }
-  if (last.status === 'failed') return { text: `${last.failed ? `in step ${last.failed}` : 'before its first step'}: ${whyOf(last)}`, look }
+  const now = last.done + 1
+  // an earlier revision may have another number of steps than the latest, which the line is of
+  if (isRunning(last)) return { text: last.rev !== rev ? `step ${number(now)}` : steps ? `step ${number(Math.min(now, steps))} of ${number(steps)}` : '', look }
+  if (last.status === 'failed') return { text: `${whereOf(last)}: ${whyOf(last)}`, look }
   return { text: warnedOf(last), look }
 }
 const whyOf = ({ broken, error }: LastRun): string => (broken ? `${many(broken, 'rule')} broken` : error?.code ?? 'it failed')
@@ -91,6 +96,8 @@ function shownOf(step: Step, went: Went, run: Run): Shown {
 }
 /** Each step as `run` left it, by its id. Without a run, or of one whose steps nobody kept, what
  * each is made of stands there; `failed` is all that history says of such a one. */
+/** Whether it ended while a step was at work that told of nothing: it was stopped, or its process went away. */
+const isCutOff = (run: Run): boolean => isStopped(run) || (run.status === 'failed' && !run.refused && !run.steps?.some(({ error }) => error))
 export function stepsOf(steps: readonly Step[], run: Run | null, failed: string | null = null): Map<string, Shown> {
   const went = new Map(run?.steps?.map((one) => [one.id, one]))
   const at = run?.steps?.length ?? 0
@@ -100,7 +107,10 @@ export function stepsOf(steps: readonly Step[], run: Run | null, failed: string 
     if (run && own) return [step.id, shownOf(step, own, run)]
     if (step.id === failed) return [step.id, { state: 'failed', says: 'failed', more: '', found: '' }]
     if (!run?.steps) return [step.id, { state: 'waiting', says: names, more: '', found: '' }]
-    if (isStopped(run) && place === at) return [step.id, { state: 'skipped', says: 'stopped', more: '', found: 'stopped in it' }]
+    if (place === at && isCutOff(run)) {
+      // of one that failed with no step done nobody knows whether the first had begun
+      return [step.id, { state: 'skipped', more: '', ...(at || isStopped(run) ? { says: 'stopped', found: 'stopped in it' } : { says: 'did not end', found: 'did not end' }) }]
+    }
     if (!isRunning(run)) return [step.id, { state: 'skipped', says: 'did not run', more: '', found: 'did not run' }]
     // a dry run says nothing of its steps until it ends
     return [step.id, place === at && !run.dry_run ? { state: 'running', says: 'running', more: '', found: '' } : { state: 'waiting', says: names, more: '', found: '' }]
@@ -140,21 +150,35 @@ export function toldOf(run: Run | null, { steps, rev, level }: { steps: readonly
   const took = tookOf(run)
   const when = `${dry ? 'Dry run of' : 'Started'} ${startedAt(run.started_at)}${took ? `, took ${took}` : ''}.`
   const wrote = dry ? [] : run.writes ?? []
-  const nothing = !dry && run.writes?.length === 0 ? ' Nothing was written.' : ''
+  const at = isCutOff(run) && run.steps ? steps[done] : undefined
+  const wroteNone = (): string => {
+    if (dry) return ' Nothing was written.'
+    if (!run.writes) return ' What it wrote is not known here.'
+    // one that is made as the process goes away is in the history of its table alone
+    if (at?.writes) return ` Whether ${run.status === 'failed' ? 'that step' : `step ${at.id}`} wrote ${at.writes} is not known here: the table’s own history says it.`
+    return run.writes.length ? '' : ' Nothing was written.'
+  }
   if (run.status === 'failed') {
     const failed = known.failed ?? run.steps?.find((one) => one.error)?.id
     const rules = run.steps?.some((one) => one.error && errors(one)) ?? known.errors.some(({ code }) => /^(CHECK|CONTRACT)_FAILED$/.test(code))
     return {
-      ...told, head: failed ? `Step ${failed} failed.` : 'It failed before its first step.', text: `${when}${dry ? ' Nothing was written.' : nothing}`,
+      ...told, head: failed ? `Step ${failed} failed.` : endOf(run, at), text: `${when}${wroteNone()}`,
       wrote, wroteSaid: 'Already written, and kept:', rowsLost: rules && !known.rows,
     }
   }
   if (isStopped(run)) {
     const head = run.status === 'cancelled' ? 'It was cancelled.' : 'It was cut off: the process it ran in went away.'
-    return { ...told, head, text: `${when}${nothing}`, wrote, wroteSaid: 'Already written, and kept:' }
+    return { ...told, head, text: `${when}${wroteNone()}`, wrote, wroteSaid: 'Already written, and kept:' }
   }
   if (dry) return { ...told, status: 'dry_run', head: 'Every step ran, and nothing was written.', text: when }
-  return { ...told, head: run.steps && run.status === 'success' ? 'Every step ended well.' : `It ended: ${statusLabel(run.status)}.`, text: when, wrote, wroteSaid: 'Wrote' }
+  return { ...told, head: run.steps && run.status === 'success' ? 'Every step ended well.' : `It ended: ${statusLabel(run.status)}.`, text: run.writes ? when : `${when}${wroteNone()}`, wrote, wroteSaid: 'Wrote' }
+}
+/** Where a run failed that no step tells of; `at`: the step that was at work. */
+function endOf(run: Run, at: Step | undefined): string {
+  if (run.refused) return 'It was refused before it began.'
+  if (!run.steps) return 'It failed.'
+  if (!run.steps.length) return 'It failed before its first step ended.'
+  return at ? `It failed while step ${at.id} ran.` : 'It failed after its last step.'
 }
 /** What the rules of level warn that rows broke say of a run whose own warnings nobody kept. */
 export const warningsOf = ({ steps }: Pick<Run, 'steps'>): Issue[] => (steps ?? []).flatMap((step) => {
@@ -166,8 +190,10 @@ export const warningsOf = ({ steps }: Pick<Run, 'steps'>): Issue[] => (steps ?? 
 export function resultOf(run: Run): { text: string; failed: boolean } {
   if (isRunning(run)) return { text: 'not known yet', failed: false }
   const failed = run.steps?.find((one) => one.error)?.id
-  const wrote = (run.writes ?? []).map(versionOf)
-  if (run.status === 'failed') return { text: [failed ? `failed in ${failed}` : run.steps ? 'failed before its first step' : 'failed', ...(wrote.length ? [`wrote ${listed(wrote)}`] : [])].join('; '), failed: true }
-  if (run.dry_run || run.writes?.length === 0) return { text: 'nothing written', failed: false }
-  return { text: wrote.length ? `wrote ${listed(wrote)}` : '–', failed: false }
+  const versions = (run.writes ?? []).map(versionOf)
+  const wrote = run.dry_run || run.writes ? (versions.length ? `wrote ${listed(versions)}` : '') : 'what it wrote is not known here'
+  if (run.status !== 'failed') return { text: wrote || 'nothing written', failed: false }
+  const last = run.steps?.at(-1)?.id
+  const where = run.refused ? 'refused before it began' : failed ? `failed in ${failed}` : !run.steps ? 'failed' : last ? `failed after ${last}` : 'failed before its first step ended'
+  return { text: [where, wrote].filter(Boolean).join('; '), failed: true }
 }

@@ -93,10 +93,13 @@ export interface Run {
   duration?: string | null
   opened_by: string | null
   notebook: string | null
+  /** What each step that ended did, and what was written; null when that is not known here. */
   steps: Went[] | null
   writes: Wrote[] | null
   error: Issue | null
   dry_run: boolean
+  /** It ended before it was known which pipeline it is of: no step began. */
+  refused?: boolean
 }
 export interface Runs { runs: Run[]; more: boolean }
 
@@ -121,8 +124,9 @@ export interface Answer {
   warnings: Issue[]
   rev: number | null
   failed: string | null
-  steps: Went[]
-  writes: Wrote[]
+  /** Null when it tells of none: it goes on, was refused, or its process went away. */
+  steps: Went[] | null
+  writes: Wrote[] | null
   samples: Record<string, Rows>
   verdicts: Verdict[]
 }

@@ -195,7 +195,9 @@ def _history(asked: Asked, where: str, limit: int, **more: Any) -> dict[str, Rep
 
 def answer(asked: Asked) -> Report:
     """How a run that the page started goes, and once it ended what each step did, with the first
-    rows a dry run read. The console holds the last answers alone: STARTED_NOT_FOUND for another.
+    rows a dry run read. `steps` and `writes` are None of one that tells of none: a job that was
+    stopped or killed answers with its error alone, and the run index has what it did. The console
+    holds the last answers alone: STARTED_NOT_FOUND for another.
     The rows are the owner's, for the page that asks; an error had its secrets hidden before."""
     said = how_it_goes(asked)
     said = {key: value for key, value in said.items() if key not in ("report", "cut")}
@@ -209,8 +211,8 @@ def answer(asked: Asked) -> Report:
     return {
         **said,
         **{key: report.get(key) for key in ("id", "name", "rev", "dry_run", "failed")},
-        "steps": steps,
-        "writes": report.get("writes") or [],
+        "steps": steps if "steps" in report else None,
+        "writes": report.get("writes"),
         "samples": {
             step: rows_shown(rows, columns.get(step, ()))
             for step, rows in (report.get("samples") or {}).items()

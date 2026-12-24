@@ -54,10 +54,16 @@ const [FIRST, MORE, MOST] = [20, 50, 1000]
 const limit = ref(FIRST)
 const listed = shallowRef<Runs | null>(null)
 useKept('runs', listed)
-const { failure: noRuns, now: askRuns } = usePoll<Runs>({
-  ask: (signal) => get(at('runs'), { limit: limit.value }, signal),
-  got: (answer) => {
+/** The call of this page that had ended as the list was asked last: the list has all of its run. */
+const listedSince = ref('')
+const { failure: noRuns, now: askRuns } = usePoll<{ answer: Runs; since: string }>({
+  ask: async (signal) => {
+    const since = mine.value?.answer?.ended ? mine.value.started : ''
+    return { answer: await get<Runs>(at('runs'), { limit: limit.value }, signal), since }
+  },
+  got: ({ answer, since }) => {
     listed.value = answer
+    listedSince.value = since
     // one that an address names may be from long ago
     if (filters.value.run && answer.more && limit.value < MOST && !answer.runs.some(({ run_id: id }) => id === filters.value.run)) limit.value = MOST
   },
@@ -67,7 +73,9 @@ const { failure: noRuns, now: askRuns } = usePoll<Runs>({
 const { mine, begin, failure: untold } = useMine(() => props.level, () => void askRuns())
 const mineRun = computed(() => {
   const of = mine.value
-  return of && runOf(of, of.answer?.run_id ? listed.value?.runs.find(({ run_id: id }) => id === of.answer?.run_id) : undefined)
+  if (!of) return null
+  const listing = listedSince.value === of.started ? 'asked' : noRuns.value ? 'lost' : 'asking'
+  return runOf(of, of.answer?.run_id ? listed.value?.runs.find(({ run_id: id }) => id === of.answer?.run_id) : undefined, listing)
 })
 const runs = computed((): Run[] => {
   const [all, own] = [listed.value?.runs ?? [], mineRun.value]

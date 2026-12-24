@@ -8694,8 +8694,8 @@
       "rev": null,
       "dry_run": null,
       "failed": null,
-      "steps": [],
-      "writes": [],
+      "steps": null,
+      "writes": null,
       "samples": {},
       "verdicts": [],
       "warnings": []

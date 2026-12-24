@@ -329,6 +329,14 @@ def test_a_run_from_the_page_says_what_each_step_did(page):
     assert listed(page)["daily"]["last"]["run_id"] == said["run_id"]
 
 
+def test_the_answer_of_a_run_that_tells_of_no_step_says_so(page):
+    """As that of a job that was killed does, whose steps and writes the run index has."""
+    said, told = run(page, "daily", rev="1", id="another")
+    assert (said["status"], told["errors"][0]["code"]) == ("failed", "PIPELINE_RENAMED")
+    assert (told["steps"], told["writes"]) == (None, None)
+    assert page.get(f"{DAILY}/runs").json()["runs"] == []
+
+
 def test_a_dry_run_shows_the_first_rows_and_history_keeps_none(page):
     said, told = run(page, "strict", dry_run=True, rows="5")
     assert (said["status"], told["failed"], told["dry_run"]) == ("failed", "s3", True)

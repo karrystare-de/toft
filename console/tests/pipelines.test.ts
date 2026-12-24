@@ -2,7 +2,7 @@
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { notice } from '../src/notices'
-import type { Answer, Line, Listed, Pipeline, Run, Runs } from '../src/screens/pipelines/shapes'
+import type { Answer, Line, Listed, Pipeline, Run, Runs, Went } from '../src/screens/pipelines/shapes'
 import { REAL } from './answers'
 import { addressesSeen, type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
 
@@ -74,6 +74,9 @@ describe('the list', () => {
     expect(location.pathname).toBe('/l/acme/pipelines/nightly')
     close()
     const bad = lineOf('nightly')
+    const crashed = await open('/l/acme/pipelines', listOf({ ...bad, last: bad.last && { ...bad.last, failed: null, done: 2 } }))
+    expect(toldOf(crashed)).toMatch(/^nightly failed TIME after 2 steps.*Already written: sales\.copy version 0/) // no step told why
+    close()
     const theirs = await open('/l/acme/pipelines', listOf(lineOf('new_one'), { ...bad, name: 'personal:x' }))
     expect(theirs.all('.run-told')).toEqual([]) // that is for Personal to mend
   })
@@ -359,6 +362,7 @@ describe('the runs and the revisions', () => {
 // -- running it ----------------------------------------------------------------------------------
 
 describe('running it', () => {
+  const went = (id: string) => (runsOf('nightly').runs[1]?.steps ?? []).find((step) => step.id === id) as Went
   const START_AT = `POST ${AT}/commands/pipeline.run/start`
   const begun = { problems: [], asks: [], started: 'S1' }
   const going: Answer = { ...said.dry.well, ended: false, run_id: null, status: undefined, errors: [], warnings: [], steps: [], writes: [], samples: {}, verdicts: [] }
@@ -505,9 +509,47 @@ describe('running it', () => {
     await page.press('Alt+R')
     await page.fill('since', '1')
     await page.press('Ctrl+Enter')
-    expect(toldOf(page)).toContain('It failed before its first step.')
+    await later(800)
+    expect(toldOf(page)).toContain('It was refused before it began. Started TIME')
+    expect(toldOf(page)).toContain('Nothing was written.')
     expect(toldOf(page)).toContain('VARIABLE_NOT_GIVEN')
     expect(stepsOf(page)[0]).toBe('skipped: orders, lake, did not run')
+  })
+  it('that was cancelled or killed after a write says what was written, whose answer has none of it', async () => {
+    const [, done] = runsOf('nightly').runs as [Run, Run]
+    const all = [went('orders'), went('copy')]
+    const now: Run = { ...done, run_id: 'NEW', status: 'running', finished_at: null, steps: all, writes: done.writes, error: null }
+    const RUNS = pathOf('nightly', 'runs')
+    const page = await show(NIGHTLY, running({ [ANSWER]: { ...going, run_id: 'NEW' }, [RUNS]: { runs: [now], more: false }, [`${AT}/runs/NEW/log`]: { log: '', start: 0, end: 0, size: 0, live: true } }))
+    await page.press('Alt+R')
+    await page.press('Ctrl+Enter')
+    await later(100)
+    expect(toldOf(page)).toMatch(/Step 3 of 4: sane\. Written so far: sales\.copy version 0/)
+    let tell: (runs: Runs) => void = () => undefined
+    page.answers[RUNS] = () => new Promise((ok) => { tell = ok })
+    page.answers[ANSWER] = { ...said.refused, run_id: 'NEW', errors: [{ code: 'JOB_CANCELLED', message: 'it was cancelled while it ran', hint: 'Run it again.', field: null }] }
+    await later(800)
+    expect(toldOf(page)).not.toContain('Nothing was written') // until the index says so
+    tell({ runs: [{ ...now, status: 'cancelled', finished_at: done.finished_at }], more: false })
+    await settled()
+    expect(toldOf(page)).toContain('cancelled It was cancelled. Started TIME')
+    expect(toldOf(page)).toContain('Already written, and kept: sales.copy version 0.')
+    expect(toldOf(page)).toContain('JOB_CANCELLED')
+    expect(toldOf(page)).not.toContain('Nothing was written')
+    expect(stepsOf(page).map((step) => step.split(', ').at(-1))).toEqual(['1.5 s', '1.5 s', 'stopped', 'did not run'])
+    // and when nobody can say it any more
+    page.answers[RUNS] = refused(500, 'LOST', 'no answer', '')
+    await later(20_000)
+    expect(toldOf(page)).not.toContain('Nothing was written')
+  })
+  it('says that what a run wrote is not known, when the list of runs can’t be asked', async () => {
+    const page = await show(NIGHTLY, running({ [ANSWER]: { ...said.refused, errors: [{ code: 'RUNTIME_CRASHED', message: 'its worker went away', hint: 'Run it again.', field: null }] } }))
+    page.answers[pathOf('nightly', 'runs')] = refused(500, 'LOST', 'no answer', '')
+    await page.press('Alt+R')
+    await page.press('Ctrl+Enter')
+    await later(800)
+    expect(toldOf(page)).toContain('It failed. Started TIME')
+    expect(toldOf(page)).toContain('What it wrote is not known here.')
   })
   it('runs the revision that was picked, and says so; without one, the latest, whatever run shows', async () => {
     const page = await show(REGIONS, running(), '?rev=1')
