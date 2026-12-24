@@ -172,6 +172,8 @@ MIGRATIONS = (
     # 4: the files of the library (`toft_docs.library_catalog`)
     LIBRARY_FILES,
 )
+WORDS_IN = 2  # the migrations that read the documents made before (`DocsCatalog.migrated`)
+LIBRARY_IN = MIGRATIONS.index(LIBRARY_FILES) + 1
 _ADD_WORDS = f"INSERT INTO {SEARCH} (rowid, text) SELECT rowid, ? FROM documents WHERE id = ?"
 _ROW = """d.id, d.fields, d.edit, d.writer, d.number, d.trashed_at,
     (SELECT max(version) FROM versions v WHERE v.document_id = d.id) AS latest,
@@ -366,15 +368,16 @@ class DocsCatalog(LibraryTable, IndexedCatalog):
     def migrated(self, version: int) -> None:
         """For the documents made before: their words, and the names they mention; and what they
         show, which was kept as if they named it, also by a rename that is not done yet."""
-        if version not in (2, 4) or self.one("SELECT 1 AS one FROM documents LIMIT 1") is None:
+        made_before = "SELECT 1 AS one FROM documents LIMIT 1"
+        if version not in (WORDS_IN, LIBRARY_IN) or self.one(made_before) is None:
             return
-        for one in self.renamings("TRUE") if version == 4 else ():
+        for one in self.renamings("TRUE") if version == LIBRARY_IN else ():
             shown = {shown_as(old): shown_as(new) for old, new in one.targets.items()}
             self._set_targets(one, one.targets | shown)
         for id_, text in self.last_texts():
-            if version == 2:
+            if version == WORDS_IN:
                 self._add_words(id_, text)
-            if version == 2 or SHOWS in text:
+            if version == WORDS_IN or SHOWS in text:
                 self._put_names(id_, names_in(text))
 
     # -- reads -------------------------------------------------------------------------------

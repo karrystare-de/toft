@@ -20,7 +20,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.mentions import LONGEST, target_of
 from toft.testing import act_before, ctrl_c
 from toft_docs import clock, writing
-from toft_docs.catalog import DocsCatalog
+from toft_docs.catalog import LIBRARY_IN, DocsCatalog
 
 from .conftest import catalog_file, new, ok, refused, rows, show
 
@@ -363,7 +363,7 @@ def before_the_library() -> None:
                 "UPDATE renamings SET targets = ? WHERE change = ?", (json.dumps(old), change)
             )
         con.execute("DROP TABLE library_files")
-        con.execute("PRAGMA user_version = 3")
+        con.execute(f"PRAGMA user_version = {LIBRARY_IN - 1}")
         con.commit()
 
 

@@ -16,7 +16,7 @@ from toft.contracts import Status
 from toft.core.scoped_paths import ScopedPath
 from toft.testing import act_before, inline_session, tenant_command
 from toft_docs import clock
-from toft_docs.catalog import DocsCatalog
+from toft_docs.catalog import LIBRARY_IN, DocsCatalog
 
 from .conftest import MODULES, catalog_file, new, ok, refused, runs, show
 from .library import PDF, PNG, SLIDES, files, put, stored
@@ -187,14 +187,40 @@ def test_the_embed_of_a_file_is_what_a_text_here_shows_it_with(s, personal):
     assert shown(s, old)["embed"] is None  # its title is another's
 
 
+def test_an_older_level_gets_its_library_and_keeps_all_it_had(s):
+    doc = new(s, "Plan", text="See [[Other]].")
+    new(s, "Other", kind="decision")
+    ok(s.dispatch("docs.save", doc=doc, text="See [[Other]] again.", name="second"))
+    ok(s.dispatch("docs.daily"))
+    ok(s.dispatch("docs.delete", doc=new(s, "Gone")))
+    s.close()
+    tables = "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
+
+    def kept() -> dict[str, list]:
+        with closing(sqlite3.connect(catalog_file())) as con:
+            return {name: con.execute(f"SELECT * FROM {name}").fetchall()
+                    for (name,) in con.execute(tables).fetchall()}  # fmt: skip
+
+    with closing(sqlite3.connect(catalog_file())) as con, con:
+        con.execute("DROP TABLE library_files")
+        con.execute(f"PRAGMA user_version = {LIBRARY_IN - 1}")
+    before = kept()
+    assert all(before[name] for name in ("documents", "versions", "mentions", "daily_logs"))
+    with inline_session("t", modules=MODULES) as later:
+        put(later, "paper.pdf", PDF)
+    after = kept()
+    assert len(after.pop("library_files")) == 1
+    assert after == before
+
+
 def test_what_documents_of_an_older_home_show_is_told_from_what_they_name(s):
     new(s, "Paper.pdf")
     doc = new(s, "Plan", text="![[paper.pdf]] of [[Paper.pdf]]")
     s.close()
-    with closing(sqlite3.connect(catalog_file())) as con, con:  # as ticket 55 left it
+    with closing(sqlite3.connect(catalog_file())) as con, con:  # as it was before the library
         con.execute("DROP TABLE library_files")
         con.execute("UPDATE mentions SET target = 'paper.pdf' WHERE target LIKE '!%'")
-        con.execute("PRAGMA user_version = 3")
+        con.execute(f"PRAGMA user_version = {LIBRARY_IN - 1}")
     with inline_session("t", modules=MODULES) as later:
         paper = later.dispatch("docs.library_put", value=PDF, name="paper.pdf").report["id"]
         assert ("mentions", "->", paper) in links(later, doc)
