@@ -561,12 +561,13 @@ def test_the_dry_run_says_what_a_copy_names_and_does_not_bring(s, personal):
     query(s, "customers")
     query(personal, "customers")
     pipeline(s)
-    for name, profile in (("orders", "shop"), ("customers", "shop")):
-        params = {"name": name, "profile": profile}
-        ok(s.dispatch("runs.preset_save", name=f"get_{name}", operation="query.fetch_all",
-                      params=params))  # fmt: skip
+    for name in ("orders", "customers", "personal:customers"):
+        ok(s.dispatch("runs.preset_save", name=f"get_{name.replace(':', '_')}",
+                      operation="query.fetch_all",
+                      params={"name": name, "profile": "shop"}))  # fmt: skip
     report = looked(s, "document:Order rules", "query:orders", "pipeline:daily",
-                    "preset:get_orders", "preset:get_customers")  # fmt: skip
+                    "preset:get_orders", "preset:get_customers",
+                    "preset:get_personal_customers")  # fmt: skip
     said = {c["original"]: " ".join(c["notes"]) for c in report["copies"].values()}
     assert "1 link to the tenant's own things becomes plain text" in said["Order rules"]
     assert "It shows 1 thing of the tenant's" in said["Order rules"]
@@ -576,6 +577,7 @@ def test_the_dry_run_says_what_a_copy_names_and_does_not_bring(s, personal):
     assert "query orders, which comes along" in said["get_orders"]
     assert "Profiles never go along" in said["get_orders"]
     assert "query customers, which stays. Personal has one" in said["get_customers"]
+    assert "query" not in said["get_personal_customers"]  # it names personal's own already
     notes = {n["note"]: n["thing"] for n in report["notes"]}
     assert any("lake table raw.orders" in said for said in notes)
     assert set(notes.values()) >= {"document:Order rules", "pipeline:daily", "preset:get_orders"}
@@ -794,6 +796,27 @@ def test_a_credential_is_found_and_appears_in_no_result_run_or_log(s, personal, 
         assert not [1 for data in catalogs if secret.encode() in data]
 
 
+def test_a_thing_titled_with_its_password_is_shown_without_it(s, personal):
+    """A name alone says nothing of what it is: the text does, and then it is covered in both."""
+    id_ = note(s, PASSWORD, f"db_password = '{PASSWORD}'\n")
+    given = {id_: {"name": "Order rules", "parts": {"text": "# Rules\n"}}}
+    told = [
+        promote(s, id_, texts=True),
+        promote(s, id_, confirm=True),
+        # nothing in the copy has it now: the original is still scanned with it
+        promote(s, id_, texts=True, copies=given),
+        promote(s, id_, texts=True, copies={id_: given[id_] | {"leave_out": True}}),
+        promote(s, id_, confirm=True, copies=given),
+    ]
+    assert told[0].report["things"][0]["thing"] == "document:‹password, covered›"
+    assert told[2].report["copies"][id_]["original"] == "‹password, covered›"
+    assert told[4].report["things"][0]["thing"] == "document:‹password, covered›"
+    assert told[4].report["copied"] == 1
+    assert PASSWORD not in "".join(json.dumps(r.to_dict(), default=str) for r in told)
+    assert not [1 for n, data in everything(toft_home() / "tenants/personal")
+                if PASSWORD.encode() in data]  # fmt: skip
+
+
 # -- who may, and where -------------------------------------------------------------------------
 
 
@@ -966,6 +989,17 @@ def test_more_than_can_be_looked_through_is_refused(s, monkeypatch):
     note(s, text="x" * 200)
     monkeypatch.setattr(copying, "MOST_TEXT", 100)
     assert failed(promote(s, "document:Order rules")).code == "PROMOTE_TOO_MUCH"
+
+
+def test_of_very_many_findings_the_first_are_listed_and_all_are_counted(s):
+    ids = [note(s, f"note {n}", "Halden Mills\n" * 600) for n in range(2)]
+    result = promote(s, *ids, texts=True)
+    report = ok(result).report
+    assert [one["findings"] for one in report["things"]] == [600, 600]
+    assert report["open"] == 1200 and report["found"] == "1,200 words of the list"
+    assert len(report["findings"]) == 1000
+    assert sum(len(copy["findings"]) for copy in report["copies"].values()) == 1000
+    assert "1,200 findings in 2 of 2" in failed(promote(s, *ids, confirm=True)).message
 
 
 # -- what it warns of ---------------------------------------------------------------------------

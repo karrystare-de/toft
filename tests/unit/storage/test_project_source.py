@@ -296,9 +296,9 @@ def test_only_a_project_is_made_of_files(d) -> None:
 
 
 def test_very_many_files_fit_in_one_commit(d, files, root) -> None:
-    given = {f"src/{'long' * 12}/{n:04}.py": "" for n in range(1200)}  # over one command line
+    given = {f"src/{'long' * 15}/{n:04}.py": "" for n in range(480)}  # over one command line
     ok(d.dispatch("storage.create", scope="copies/fx", kind="project", value=given))
-    assert len(git(files / "copies/fx", "ls-files").splitlines()) == 1200
+    assert len(git(files / "copies/fx", "ls-files").splitlines()) == 480
 
 
 def test_a_dry_run_of_a_project_made_of_files_makes_none(d, files):

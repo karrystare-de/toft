@@ -412,6 +412,10 @@ process that `TOFT_TENANT` holds to its tenant gets `TENANT_LOCKED`.
 `context.at_level(level, dry_run=True)` only asks: every operation there runs with `dry_run=True`,
 and neither history has it. An operation whose params have no `dry_run` is `NO_DRY_RUN`.
 
+Either way the level is in use for as long as the `with`: a restore of it is refused meanwhile
+(`LEVEL_IN_USE`). While it is being restored, the `with` waits a moment for the end, and is then
+`LEVEL_BEING_RESTORED`.
+
 ```python
 class Welcome(Handler):
     """Welcome someone, through hello.greet."""

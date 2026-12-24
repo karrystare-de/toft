@@ -929,7 +929,9 @@ Promote copies something the owner wrote from a tenant to personal.
   another tenant's, recorded in both, or only to ask them (`dry_run`), recorded in neither. Only `tenants` may use it (`GATEWAY_OWNED` for any
   other module). It reads no catalog directly. From a tenant it reaches personal alone
   (`LEVEL_OUT_OF_REACH`), and nothing while `TOFT_TENANT` holds the process to its tenant
-  (`TENANT_LOCKED`) *(call, ticket 95)*.
+  (`TENANT_LOCKED`). While it is open, for a dry run too, the other level counts as in use, so it
+  is not restored meanwhile, and it does not open while that level is being restored *(call, ticket
+  95)*.
 
 ### The global view
 

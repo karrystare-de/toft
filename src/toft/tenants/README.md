@@ -258,6 +258,8 @@ scan looks for the tenant's name alone, and says so (`NO_PROMOTE_WORDS`).
   personal. Personal's has what any new query or document leaves (`query.save`), with no parent.
 - **An archived tenant** can still be promoted from. Promote changes nothing in the tenant, so it is
   not `TENANT_ARCHIVED`; its run is recorded there all the same.
+- **Not while personal is being restored** from a backup: a promote waits a moment, and is then
+  `LEVEL_BEING_RESTORED`, its dry run too. Nor can personal be restored while one runs.
 - Only you promote, in a terminal, a notebook or the console: a job or another module is
   `PROMOTE_IS_YOURS`. A process that `TOFT_TENANT` holds to its tenant can look, and not confirm (`TENANT_LOCKED`).
 
