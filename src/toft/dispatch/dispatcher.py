@@ -285,9 +285,8 @@ class _Frame:
     it is, and who called it (`Request.caller`). `applied`: the runs whose runtime result was
     applied in this call (`record_imported`), so none is applied twice. `operation`: the last
     run's; "" for a finished job, whose result main applies, and `tenant` the level that one was
-    called at. `bounds`: what main's plan of the
-    call allows its handler (`Handler.planned_in_main`); None when it had none. `telling`: how
-    telling of its end goes."""
+    called at. `bounds`: what main's plan of the call allows its handler
+    (`Handler.planned_in_main`); None when it had none. `telling`: how telling of its end goes."""
 
     runs: tuple[str, ...]
     recorded: tuple[str, ...]

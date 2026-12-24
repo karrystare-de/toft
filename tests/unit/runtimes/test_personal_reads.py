@@ -150,6 +150,8 @@ def test_what_it_plans_to_write_is_refused(personal, operation, params):
         ("echo.ask_path", {"scope": "raw"}),
         ("echo.secret", {"profile": "erp"}),
         ("files.fetch_all", {"scope": "raw", "name": "a.csv"}),
+        ("dataset.stats", {"table": "shared.countries"}),  # the Lakes screen's two jobs
+        ("dataset.check", {"table": "shared.countries"}),
     ],
 )
 def test_a_job_that_needs_something_of_personal_s_is_refused(personal, operation, params):
