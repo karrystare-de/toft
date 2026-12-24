@@ -150,7 +150,7 @@ const size = computed(() => {
       <ApartBox v-if="keeper.state.apart" :keeper="keeper" :apart="keeper.state.apart" :to-text="() => editorBox?.focus()" />
       <UnkeptBox v-else-if="keeper.state.phase === 'failing'" :keeper="keeper" :title="title" :kind="document?.kind ?? 'note'" @dropped="letGo" />
       <div v-if="!gone || keeper.state.phase !== 'kept'" class="document">
-        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :first="first" :heading="heading" @follow="follow" />
+        <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :fixed="fixed" :first="first" :heading="heading" @follow="follow" />
         <aside v-if="document && !gone" class="document-panel" aria-label="Backlinks, versions, links and graph">
           <div class="segments">
             <KeyButton v-for="one in panels" :key="one.name" :keys="one.keys" look="segment" :current="panel === one.name" @press="panel = one.name">{{ one.label }} <span v-if="one.count !== undefined" class="count">{{ one.count }}</span></KeyButton>

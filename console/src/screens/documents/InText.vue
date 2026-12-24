@@ -1,0 +1,34 @@
+<script setup lang="ts">
+// What of the library is in a document's text: the files it shows, and those that are pasted or
+// dropped into it, while they are on their way. It comes with the first text that is opened.
+import { watch } from 'vue'
+import KeyButton from '../../components/KeyButton.vue'
+import type { Known } from '../../editor/embeds'
+import { visible } from '../../text'
+import { briefly, counted } from '../library/shapes'
+import { type Bringing, useBringing } from './bringing'
+import { useEmbedded } from './embedded'
+
+const props = defineProps<{
+  level: string
+  /** The document's id. */
+  id: string
+  /** Why its text takes nothing. */
+  fixed?: string | null
+  sight: string[]
+  draw: (known: Known) => void
+  given: Bringing | null
+}>()
+useEmbedded({ level: () => props.level, id: () => props.id, sight: () => props.sight, draw: (known) => props.draw(known) })
+const { bring, now, stop } = useBringing(props.level, () => props.fixed)
+watch(() => props.given, (given) => { if (given) void bring(given) }, { immediate: true })
+</script>
+
+<template>
+  <div class="adding-row" role="status">
+    <p v-if="now" class="row adding-line">
+      <span class="grow">Adding {{ briefly(visible(now.title)) }} to the library: {{ now.part }}%{{ now.waiting ? `. ${counted(now.waiting, 'more file')} ${now.waiting === 1 ? 'waits' : 'wait'}` : '' }}. The text shows it once it is there; leaving the page stops it.</span>
+      <KeyButton alike small @press="stop">Stop</KeyButton>
+    </p>
+  </div>
+</template>

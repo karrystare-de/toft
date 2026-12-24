@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The editor of a document, on its page. It is asked for when a document is opened, so the other
 // pages don't wait for it. What it does with the text is the keeper's (`keeper.ts`).
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { type Failure, failureOf } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import type { Editor, Place } from '../../editor/editor'
@@ -9,9 +9,18 @@ import { openWhenLoaded } from '../../editor/load'
 import { useKey } from '../../keys'
 import { tell } from '../../notices'
 import { useKept } from '../../visits'
+import type { Bringing } from './bringing'
 import type { Keeper } from './keeper'
 
-const props = defineProps<{ keeper: Keeper; title: string; readOnly: boolean; first: boolean; heading?: string | null }>()
+const props = defineProps<{
+  keeper: Keeper
+  title: string
+  readOnly: boolean
+  /** Why it is read-only, in words. */
+  fixed?: string | null
+  first: boolean
+  heading?: string | null
+}>()
 const emit = defineEmits<{ follow: [target: string | null] }>()
 const box = useTemplateRef('box')
 const failure = shallowRef<Failure | null>(null)
@@ -20,6 +29,10 @@ const open = ref(false)
 const place = shallowRef<Place | null>(null)
 useKept('place', place)
 let editor: Editor | null = null
+// the library's part of a text, which the pages without one don't wait for
+const InText = defineAsyncComponent(() => import('./InText.vue'))
+const sight = shallowRef<string[]>([])
+const given = shallowRef<Bringing | null>(null)
 
 onMounted(async () => {
   try {
@@ -27,6 +40,8 @@ onMounted(async () => {
       box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
       place: place.value ?? undefined, typed() { props.keeper.typed(); leftOut.value = editor?.leftOut() ?? null },
       follow: (target) => emit('follow', target),
+      sees: (links) => { sight.value = links },
+      takes: (brought, spot, how) => { given.value = { ...brought, spot, how } },
     })
   } catch (error) {
     failure.value = failureOf(error)
@@ -60,10 +75,11 @@ defineExpose({ focus, goTo })
     <ErrorBox v-if="failure" :issue="failure" />
     <p v-else-if="!open" class="muted">Opening the text…</p>
     <div v-show="open" ref="box" class="editor" />
+    <InText v-if="open" :id="keeper.id" :level="keeper.level" :fixed="readOnly ? fixed ?? 'It is read-only here' : null" :sight="sight" :given="given" :draw="(known) => editor?.draw(known)" />
     <p v-if="open" class="muted small editor-foot">
       <template v-if="leftOut">{{ leftOut }} </template>
       <template v-if="readOnly">Read-only here. Ctrl+F finds in the text, Ctrl+Enter opens the [[link]] the cursor is in.</template>
-      <template v-else>Markdown. Tab leaves the text, Alt+E goes to it. Ctrl+] and Ctrl+[ move a line in and out, Ctrl+F finds, Ctrl+Enter opens the [[link]] the cursor is in.</template>
+      <template v-else>Markdown. Tab leaves the text, Alt+E goes to it. Ctrl+] and Ctrl+[ move a line in and out, Ctrl+F finds, Ctrl+Enter opens the [[link]] the cursor is in. Paste or drop a file, and the text shows it.</template>
     </p>
   </section>
 </template>

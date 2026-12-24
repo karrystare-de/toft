@@ -1,0 +1,270 @@
+// What a document shows inside its text (`![[name]]`), and the files that are pasted or dropped
+// into one, with the server's own answers.
+import { EditorView } from '@codemirror/view'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import '../src/screens/documents/InText.vue' // loaded before the page asks for it
+import type { Offered, Planned, Shown } from '../src/screens/library/shapes'
+import { notice, undoNow } from '../src/notices'
+import { keepers } from '../src/screens/documents/keeper'
+import type { Document } from '../src/screens/documents/shapes'
+import { artifactOf, REAL } from './answers'
+import { type Answers, type Asked, carrying, close, hand, later, open, refused, settled, type ShownPage } from './page'
+
+const { documents: DOCS, library: said } = REAL
+const LEVEL = '/api/levels/acme'
+const ID = DOCS.document.id
+const SHOWN = said.shown.shown as Record<string, Shown | null>
+let now: Document & { text: string }
+let made = 0
+
+const planned = (file: Offered, more: Partial<Planned> = {}): Planned =>
+  ({ title: file.title ?? file.name, free: null, there: null, same_size: false, asks: false, refused: null, title_refused: null, ...more })
+/** A document with `text`, and a library that takes files; `plan` says more of one. */
+function served(text: string, more: Answers = {}, plan: (file: Offered) => Partial<Planned> = () => ({})): Answers {
+  now = { ...DOCS.document, text }
+  const about = () => ({ edit: now.edit, draft: now.draft, draft_at: null, latest: now.latest })
+  const take = ({ body }: Asked) => {
+    const { text: other = now.text } = body as { text?: string }
+    now = { ...now, text: other, edit: now.edit + 1, draft: true }
+    return { ...DOCS.saved, ...DOCS.drafted, ...about(), name: null }
+  }
+  return {
+    [`${LEVEL}/documents`]: DOCS.list,
+    [`${LEVEL}/documents/words`]: DOCS.words,
+    [`${LEVEL}/documents/${ID}`]: ({ query }: Asked) => (query.unless_edit === String(now.edit) ? { ...now, text: null } : now),
+    [`${LEVEL}/documents/${ID}/versions`]: DOCS.versions,
+    [`POST ${LEVEL}/documents/${ID}/draft`]: take,
+    [`POST ${LEVEL}/documents/${ID}/save`]: take,
+    [`POST ${LEVEL}/documents/${ID}/shown`]: ({ body }: Asked) => ({ shown: Object.fromEntries((body as { links: string[] }).links.map((link) => [link, SHOWN[link] ?? null])) }),
+    [`POST ${LEVEL}/artifacts/${ID}/visit`]: {},
+    [`${LEVEL}/artifacts/${ID}`]: { ...artifactOf('linked'), artifact: { ...artifactOf('linked').artifact, id: ID, type: 'document' } },
+    [`POST ${LEVEL}/library/plan`]: ({ body }: Asked) => ({ files: (body as { files: Offered[] }).files.map((file) => planned(file, plan(file))), most: 5 * 2 ** 30, asks_above: 2 ** 30 }),
+    [`POST ${LEVEL}/library/send`]: ({ body }: Asked) => {
+      const { name, title = name } = body as { name: string; title?: string }
+      return { ...said.added, id: `NEW${(made += 1)}`, name, title, added: true, embed: `![[${title}]]` }
+    },
+    ...more,
+  }
+}
+const root = (page: ShownPage) => page.all('.editor')[0]?.shadowRoot as ShadowRoot
+const view = (page: ShownPage): EditorView => {
+  const editor = EditorView.findFromDOM(root(page)?.querySelector('.cm-content') as HTMLElement)
+  if (!editor) throw new Error(`no editor: ${page.text}`)
+  return editor
+}
+async function show(answers: Answers, at = `/l/acme/documents/${ID}`): Promise<ShownPage> {
+  const page = await open(at, answers)
+  await vi.waitFor(async () => { await settled(); view(page) }, { timeout: 5000 })
+  await later(300) // typing has rested
+  return page
+}
+const file = (name: string, text = name) => new File([text], name, { lastModified: 1 })
+async function give(page: ShownPage, what: 'paste' | 'drop', files: File[], folders: string[] = []): Promise<void> {
+  hand(what, view(page).contentDOM, carrying(files, folders))
+  await settled()
+}
+const cursor = (page: ShownPage, at: number) => view(page).dispatch({ selection: { anchor: at } })
+const textIn = (page: ShownPage) => view(page).state.doc.toString()
+const shownIn = (page: ShownPage) => [...root(page).querySelectorAll<HTMLElement>('.cm-shows')]
+const bodies = (page: ShownPage, path: string) => page.of(path, 'POST').map(({ body }) => body)
+
+beforeEach(() => { made = 0 })
+afterEach(async () => {
+  for (const keeper of [...keepers]) keeper.drop()
+  close()
+})
+
+describe('what a text shows', () => {
+  const PICTURE = '![[whiteboard.png]]'
+  it('is a picture, or a card with the name, the type and the size', async () => {
+    const page = await show(served(`# Plan\n${PICTURE}\n![[kick-off.pptx]]\n`))
+    const [picture, card] = shownIn(page)
+    const id = SHOWN[PICTURE]?.id
+    expect(picture?.querySelector('img')?.getAttribute('src')).toBe(`${LEVEL}/library/${id}/file`)
+    expect([picture?.querySelector('img')?.alt, picture?.getAttribute('href')]).toEqual(['whiteboard.png', `/l/acme/library/${id}`])
+    expect(card?.textContent).toBe('PPTXkick-off.pptxPPTX file · 13 B')
+    expect(bodies(page, '/shown')).toEqual([{ links: [PICTURE, '![[kick-off.pptx]]'] }])
+    expect([textIn(page), page.of('/draft', 'POST')]).toEqual([`# Plan\n${PICTURE}\n![[kick-off.pptx]]\n`, []])
+  })
+  it('is a card in place of a picture that the browser can’t draw', async () => {
+    const page = await show(served(PICTURE))
+    shownIn(page)[0]?.querySelector('img')?.dispatchEvent(new Event('error'))
+    expect(shownIn(page)[0]?.textContent).toBe('PNGwhiteboard.pngPNG image · 48 B')
+  })
+  it('opens the file’s page with a click, in the console', async () => {
+    const page = await show(served('![[kick-off.pptx]]'))
+    await page.click(shownIn(page)[0] as HTMLElement)
+    expect(window.location.pathname).toBe(`/l/acme/library/${SHOWN['![[kick-off.pptx]]']?.id}`)
+  })
+  it('says what is not there: in the trash, missing, or nothing of that name', async () => {
+    const text = '![[old.csv]]\n![[grants request]]\n![[Nobody]]\n![[A decision]]'
+    const decision: Shown = { id: 'DOC', title: 'A decision', is: 'document', kind: null, type: null, size: null, status: 'active', restore_by: null, missing: false }
+    const page = await show(served(text, {
+      [`POST ${LEVEL}/documents/${ID}/shown`]: { shown: { ...SHOWN, '![[A decision]]': decision } },
+    }))
+    expect(shownIn(page).map((one) => one.textContent)).toEqual([
+      expect.stringMatching(/^“old.csv” is in the trash until \w+ \d+ Jan( \d+)?: restore it, and it shows here again\. Its page$/),
+      'The file of “Grants request” is missing. Its page',
+      'No file of the library is called “Nobody”.',
+      '“A decision” is no file of the library, so nothing of it shows here. Open it',
+    ])
+    expect(shownIn(page).map((one) => one.querySelector('a')?.getAttribute('href'))).toEqual([
+      `/l/acme/library/${SHOWN['![[old.csv]]']?.id}`, `/l/acme/library/${SHOWN['![[grants request]]']?.id}`, undefined, '/l/acme/documents/DOC',
+    ])
+  })
+  it('is asked again now and then, and only while the text shows something', async () => {
+    let there: Shown | null = null
+    const page = await show(served(PICTURE, { [`POST ${LEVEL}/documents/${ID}/shown`]: () => ({ shown: { [PICTURE]: there } }) }))
+    expect(shownIn(page)[0]?.textContent).toContain('No file of the library')
+    there = SHOWN[PICTURE] as Shown
+    await later(20_000)
+    expect(shownIn(page)[0]?.querySelector('img')).toBeTruthy()
+    view(page).dispatch({ changes: { from: 0, to: PICTURE.length, insert: 'x' } })
+    await later(300)
+    const asked = page.of('/shown', 'POST').length
+    await later(40_000)
+    expect(page.of('/shown', 'POST')).toHaveLength(asked)
+  })
+  it('is asked about once typing rests, and not for each letter', async () => {
+    const page = await show(served('![[a]]'))
+    for (const letter of 'bcd') view(page).dispatch({ changes: { from: 4, insert: letter } })
+    await later(300)
+    expect(bodies(page, '/shown')).toEqual([{ links: ['![[a]]'] }, { links: ['![[adcb]]'] }])
+  })
+  it('is followed as the text has it, with its `!`', async () => {
+    const page = await show(served(PICTURE, { [`POST ${LEVEL}/documents/${ID}/follow`]: { names: { id: 'F1', type: 'library_file', name: 'whiteboard.png', status: 'active', heading: null } } }))
+    cursor(page, 6)
+    await page.press('Ctrl+Enter', view(page).contentDOM)
+    expect(bodies(page, '/follow')).toEqual([{ target: PICTURE }])
+    expect(window.location.pathname).toBe('/l/acme/library/F1')
+  })
+})
+
+describe('a file that comes into a text', () => {
+  it('goes to the library and shows at the cursor, with one Undo for both', async () => {
+    const trashed: string[] = []
+    const page = await show(served('One two.', {
+      [`POST ${LEVEL}/library/NEW1/delete`]: () => { trashed.push('NEW1'); return said.deleted },
+      [`POST ${LEVEL}/library/NEW2/delete`]: () => { trashed.push('NEW2'); return said.deleted },
+    }))
+    cursor(page, 4)
+    await give(page, 'paste', [file('board.png'), file('plan.pdf')])
+    expect(textIn(page)).toBe('One ![[board.png]]\n![[plan.pdf]]two.')
+    expect(bodies(page, '/library/send')).toMatchObject([{ name: 'board.png', title: 'board.png', bytes: 'board.png' }, { name: 'plan.pdf' }])
+    expect(notice.value).toMatchObject({ text: 'Added 2 files to acme’s library, and the text shows them.' })
+    await later(3000)
+    expect(now.text).toBe('One ![[board.png]]\n![[plan.pdf]]two.') // it is kept as anything that is typed
+    await undoNow()
+    await settled()
+    expect([textIn(page), trashed]).toEqual(['One two.', ['NEW1', 'NEW2']])
+    expect(notice.value).toMatchObject({ text: 'Undone.', hint: 'The files are in the library’s trash for 30 days.' })
+  })
+  it('gets the moment as its name when it is a picture without one', async () => {
+    const page = await show(served(''))
+    await give(page, 'paste', [file('image.png')])
+    expect(textIn(page)).toMatch(/^!\[\[Pasted image \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.png\]\]$/)
+    await give(page, 'drop', [file('image.png')]) // a drop is of a file that has its name
+    expect(textIn(page)).toContain('![[image.png]]')
+  })
+  it('gets a free title when its own is taken', async () => {
+    const taken = said.plan.files[4] as Planned
+    const page = await show(served('', {}, ({ title }) => (title === 'Whiteboard.png' ? taken : {})))
+    await give(page, 'drop', [file('Whiteboard.png')])
+    expect(bodies(page, '/library/send')).toMatchObject([{ name: 'Whiteboard.png', title: 'Whiteboard (2).png' }])
+    expect(textIn(page)).toBe('![[Whiteboard (2).png]]')
+  })
+  it('that is there already is only shown, and its Undo leaves it where it is', async () => {
+    const there = { id: 'OLD', title: 'the board.png', status: 'active', missing: false, embed: '![[the board.png]]' }
+    const page = await show(served('', {}, () => ({ there })))
+    await give(page, 'drop', [file('board.png')])
+    expect([textIn(page), page.sent]).toEqual(['![[the board.png]]', []])
+    expect(notice.value?.text).toBe('“the board.png” is in acme’s library already, and the text shows it.')
+    await undoNow()
+    expect([textIn(page), page.of('/delete', 'POST')]).toEqual(['', []])
+  })
+  it('that is in the trash comes back from there, and goes back with Undo', async () => {
+    const there = { id: 'OLD', title: 'old.csv', status: 'trashed', missing: false, embed: '![[old.csv]]' }
+    const page = await show(served('', {
+      [`POST ${LEVEL}/library/OLD/restore`]: { id: 'OLD', title: 'old.csv' }, [`POST ${LEVEL}/library/OLD/delete`]: said.deleted,
+    }, () => ({ there })))
+    await give(page, 'drop', [file('old.csv')])
+    expect(textIn(page)).toBe('![[old.csv]]')
+    expect(notice.value?.text).toBe('“old.csv” is back from the trash of acme’s library, and the text shows it.')
+    await undoNow()
+    expect([textIn(page), page.of('/OLD/delete', 'POST').length]).toEqual(['', 1])
+  })
+  it('that one of the library is missing goes back to it', async () => {
+    const there = { id: 'LOST', title: 'Grants', status: 'active', missing: true, embed: '![[Grants]]' }
+    const page = await show(served('', { [`POST ${LEVEL}/library/send`]: { ...said.added, id: 'LOST', title: 'Grants', added: false, embed: '![[Grants]]' } }, () => ({ there })))
+    await give(page, 'drop', [file('found.pdf')])
+    expect(textIn(page)).toBe('![[Grants]]')
+    expect(notice.value?.text).toBe('“Grants” has its file again, and the text shows it.')
+  })
+  it('that can’t be added leaves the text as it is, and says why; the others are shown', async () => {
+    const refusal = said.plan.files.find(({ refused: why }) => why)?.refused
+    const page = await show(served('x', {}, ({ name }) => ({ refused: name === 'film.mov' ? refusal : null, asks: name === 'talk.mp4' })))
+    await give(page, 'drop', [file('film.mov')], ['Slides'])
+    expect(textIn(page)).toBe('x')
+    expect(notice.value).toMatchObject({ failed: true, text: 'Nothing was added to acme’s library, and the text is as it was.' })
+    expect(notice.value?.warnings?.map(({ message }) => message)).toEqual([
+      '“Slides” is a folder, which a page can’t read', expect.stringContaining('“film.mov”: the file holds'),
+    ])
+    await give(page, 'drop', [file('talk.mp4'), file('a.png')])
+    expect(textIn(page)).toContain('![[a.png]]')
+    expect(notice.value).toMatchObject({ failed: true, text: 'Added “a.png” to acme’s library, and the text shows it.' })
+    expect(notice.value?.warnings).toMatchObject([{ message: expect.stringContaining('toft asks before it copies so much'), hint: expect.stringContaining('Library page') }])
+  })
+  it('that fails on its way leaves the text as it is', async () => {
+    const page = await show(served('x', { [`POST ${LEVEL}/library/send`]: refused(409, 'DISK_FULL', 'the disk is full', 'Make room.') }))
+    await give(page, 'drop', [file('a.png')])
+    expect([textIn(page), notice.value?.failed]).toEqual(['x', true])
+    expect(notice.value?.warnings).toMatchObject([{ message: '“a.png”: the disk is full', hint: 'Make room.' }])
+  })
+  it('stays where it is when the text around it was changed since, and Undo says so', async () => {
+    const page = await show(served(''))
+    await give(page, 'drop', [file('a.png')])
+    view(page).dispatch({ changes: { from: 4, insert: 'b' } })
+    await undoNow()
+    expect(textIn(page)).toBe('![[ab.png]]')
+    expect(notice.value).toMatchObject({ failed: true, text: expect.stringContaining('the text was changed there') })
+    expect(page.of('/delete', 'POST')).toEqual([])
+  })
+  it('is refused by a text that is read-only, with why', async () => {
+    const page = await show({ ...served('x'), [`${LEVEL}/documents/${ID}`]: { ...DOCS.document, text: 'x', status: 'trashed' } })
+    await give(page, 'paste', [file('a.png')])
+    expect(notice.value).toMatchObject({ failed: true, text: 'This text takes no file.', hint: 'It is in the trash: restore it first' })
+    expect(page.of('/library/plan', 'POST')).toEqual([])
+  })
+  it('says how far it is once it takes a while, and can be stopped', async () => {
+    const page = await show(served('x', { [`POST ${LEVEL}/library/send`]: () => new Promise(() => undefined) }))
+    await give(page, 'drop', [file('film.mp4', 'x'.repeat(1000)), file('b.png')])
+    await later(500)
+    page.sent[0]?.gone(250)
+    await settled()
+    expect(page.the('[role=status]', 'film.mp4').textContent).toMatch(/Adding “film.mp4” to the library: 25%.*1 more file waits/s)
+    await page.click(page.button('Stop'))
+    expect([page.sent.length, page.sent[0]?.stopped, textIn(page)]).toEqual([1, true, 'x'])
+    expect(notice.value).toMatchObject({ text: 'Stopped: nothing was added, and the text is as it was.' })
+    expect(page.all('.adding-line')).toEqual([])
+  })
+  it('stops when the page is left; what was added by then is said, and can be taken back', async () => {
+    const answers: (() => void)[] = []
+    const page = await show(served('x', {
+      [`POST ${LEVEL}/library/send`]: ({ body }: Asked) => new Promise((done) => {
+        const { name } = body as { name: string }
+        answers.push(() => done({ ...said.added, id: name, title: name, added: true, embed: `![[${name}]]` }))
+      }),
+      [`POST ${LEVEL}/library/a.png/delete`]: said.deleted,
+    }))
+    await give(page, 'drop', [file('a.png'), file('b.png')])
+    answers[0]?.()
+    await settled()
+    await page.click(page.the('nav a', 'Runs'))
+    await later(500)
+    expect(page.sent.map(({ stopped }) => stopped)).toEqual([false, true])
+    expect(now.text).toBe('x')
+    expect(notice.value).toMatchObject({ text: 'Added “a.png” to acme’s library, but its page was left before the text showed it. 1 other was stopped.' })
+    await undoNow()
+    expect(page.of('/library/a.png/delete', 'POST')).toHaveLength(1)
+  })
+})

@@ -19,7 +19,8 @@ function starts(text: string): number[] {
     // `[[a]][[b]]`: at a link's start the one before it ends, so it is asked for a letter on
     const target = text[at + 2] === '[' ? null : linkAt(state, at + 1)
     if (target !== null) found.push(at)
-    past = target === null ? 1 : target.length + 4
+    const shows = target?.startsWith('![[') // all of the link, then: it starts a letter before
+    past = target === null ? 1 : shows ? target.length - 1 : target.length + 4
   }
   return found
 }
