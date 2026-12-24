@@ -6464,12 +6464,13 @@ recorded run.
   *(ticket 85, call)*.
 - **Variables** are referenced as `:name`. Scalars are bound as DuckDB parameters. Lists and
   slice tables are Parquet files used as subqueries (see "Execution"). Values are never pasted
-  into SQL. A run's report gives each variable's name and kind, not its value: no bound value
-  reaches run history *(ticket 83)*. Whether a dry run may show one, and where, is ticket 89's.
+  into SQL. A run's report gives each variable's name and kind: no bound value reaches run history
+  *(ticket 83)*. A dry run's report has the values too, under a key of its own that run history
+  leaves out *(ticket 89)*.
 
 ### Step catalogue
 
-Every step is also a direct function.
+Every step is also a direct function, but the sources, `write` and `var`.
 
 | Group | Steps |
 |---|---|
@@ -6484,7 +6485,7 @@ Every step is also a direct function.
 | XML | `xml_get(col, path)`, `xml_explode(col, path, fields)`: parsed in Python with `defusedxml`; paths are an XPath subset (element steps, `//`, `@attr`, `text()`) |
 | Escape hatch | `sql("select ... from input")`; inputs are visible as views by step id, and as `input`, or `input_1`, `input_2` when there are several; only one `SELECT` statement is allowed, using the old statement-type check (`toft.core.sql`) |
 | Checks | the rules of "Quality rules" but `relationship`, which reads another table, each `level="error"\|"warn"` (an error stops the run); they are compiled by `toft.core.rules` and run on the step's Parquet with the run's DuckDB, in the run's process (main or the pipeline's runtime), with no dataset call |
-| Slices and variables | `slice(name, from_=step or table, where=expr, columns=[...], offset=, length=, distinct=True)`: an operation that cuts rows and columns out of its input and **stores the result under `name`, not in the step chain**. One column gives a variable: a distinct list (the usual case, for example the customer ids touched today) or a scalar. Later steps use it as `filter("id in :ids")`, or `:ids` in a `sql` step. A list compiles to a subquery over its Parquet file, and a scalar to a bound parameter. Several columns give a temporary table, visible by `name` to later `sql`, `join` and `lookup` steps for the rest of the run. `var(name, value)` sets a constant. Any variable can be overridden with `p.run(name=value)` |
+| Slices and variables | `slice(name, from_=step or table, where=expr, columns=[...], offset=, length=, distinct=True)`: an operation that cuts rows and columns out of its input and **stores the result under `name`, not in the step chain**. One column gives a variable: a distinct list (the usual case, for example the customer ids touched today) or a scalar. Later steps use it as `filter("id in :ids")`, or `:ids` in a `sql` step. A list compiles to a subquery over its Parquet file, and a scalar to a bound parameter. Several columns give a temporary table, visible by `name` to later `sql`, `join` and `lookup` steps for the rest of the run. `scalar=True` makes the one column a scalar *(ticket 89)*. `var(name, value)` sets a constant. Any variable can be overridden with `p.run(name=value)` |
 | Writes | `write(table, mode=append\|overwrite\|merge, keys=...)` through `dataset.write`; `merge` is a Delta upsert by keys |
 
 **Settled when it was built *(ticket 86, calls)*.** The plugin's README has each step's args and an
@@ -6523,6 +6524,54 @@ example.
 - **A join that makes more rows than both its inputs have** is a `ROWS_MULTIPLIED` warning: that
   comes only of a key that is in each of them more than once.
 
+**Settled when it was built *(ticket 89, calls)*: slices and variables.** The plugin's README has
+the args and an example.
+- **An op says what its step makes** (`Op.makes`), from the args alone: a list, a scalar, a
+  constant with its value, or a temporary table. So `slice` and `var` are ops like any other, and a
+  new op costs what it did. What a step reads is found in its args: the variables in its
+  expressions and its SQL, and the tables in its SQL and its `inputs`. *Rejected:* a list of names in
+  the document's step, a new field that could differ from what the text says.
+- **A step runs after each one whose name it reads,** wherever it stands in the document. The
+  cycles this makes possible are refused with the names that make them. A `sql` step reads a table
+  when a word or a quoted name of its text is the table's name, in any case and not after a dot:
+  main has no DuckDB to ask. A column called so makes the step wait for the slice too, and be as
+  strict as it; the README says to give a table a name of its own.
+- **One set of names, in one case.** `vars`, `var` and `slice` may not make one name twice, and a
+  source's bind has none of them. A temporary table stands where a step's id may (`inputs`, a
+  view), so it is no step's id, nor `input` or `input_N`. A variable may be called like a step, a
+  lookup or a column: `:x`, `lookup('x')` and `x` are three things.
+- **`where`, then `distinct`, then `offset`, then `length`,** in the input's order; of equal rows
+  the first stays. In a list and a scalar a null is no value, so it is left out before `distinct`:
+  one null in a list would make `not in` keep nothing. A temporary table keeps its nulls.
+- **A list may have no value:** `in` keeps no row, and `not in` each one. **A scalar has exactly
+  one:** no row, or two, is `NOT_ONE_VALUE`. A dry run that cut the source takes null for no row,
+  with a warning (`NO_VALUE_YET`), as the row may be past its cap. A scalar goes through Python to
+  be bound, so a value that would not come back as it is (a nanosecond, a list) is
+  `VALUE_NOT_READ`; a list's values never leave DuckDB.
+- **A list holds values of one type,** as a file's column does: a mixed one is refused in the
+  document and as it is given. `in` compares as DuckDB does, with no cast: a list of texts and a
+  column of dates fail, and the hint says what to cast.
+- **`:name` in a `sql` step** is a variable where DuckDB would read a word, and not in a text, a
+  comment or a quoted name, nor right after a word (`l[1:n]`, `a::int`). DuckDB's own `$1` and `?`
+  are refused.
+- **A step that reads a list puts its rows in order again:** DuckDB makes a join of `in` with a
+  subquery, and gave even six rows in another order.
+- **No source names a variable.** `:x`, or `{{x}}`, in any arg of a source step, in a key too, or in
+  a slice's lake table, is refused when `x` is a variable in any case. What only looks like one
+  (`10:30`, `{x}`, `:late` with no such variable) is text, and is sent as it is.
+- **A value given for a slice** stands in for it: the slice is not run and its lake table not read.
+  It has no classification, as whoever gives it holds it already. A temporary table can't be given.
+- **How strict:** what a slice makes is as strict as its rows, and a step as the strictest of its
+  inputs and of the slices it names, in the plan and in the run. The step after a slice is no
+  stricter for it.
+- **A dry run shows the values** under `variable_values`, a key of their own beside `samples`: a
+  list's first 20, and its count. It is not in `history_keys`, and a real run's is empty. In a job's
+  answer a value given to the run is `<redacted>` there, as everywhere in it.
+- **The document's version stays 1:** a step of a new op is no new field. An older toft refuses
+  `slice` and `var` by name.
+- **`toft.pipeline.slice(table, ...)`** gives the rows it cuts, with their own column names. Its
+  `where` has no variables, as no direct function's has.
+
 ### Execution
 
 - A run plans the steps in topological order. DuckDB-only stretches are compiled into SQL over
@@ -6535,7 +6584,7 @@ example.
   path, schema, row count and classification.
   - **DuckDB steps** read their inputs with `read_parquet` and write with `COPY ... TO`, so
     DuckDB streams and spills to its `temp_directory` instead of loading everything. The
-    sandbox allows the step its inputs' files and its own.
+    sandbox allows the step its inputs' files, those of the slices and lists it names, and its own.
   - **Python steps** (XML) read and write in record batches, never a whole table: they read a
     step's file as a write does, a few MiB at a time and letting go of what was read, and
     write with a Parquet writer. A pyarrow dataset scanner reads ahead and holds the rows (see
@@ -6569,7 +6618,7 @@ example.
       waited for. A dataset scanner over a step's file does neither: a step in Python needs the
       same care.
     - **Each SQL step gets a DuckDB of its own,** which may open its declared inputs' files, its
-      own and its spill files (`allowed_paths`). A step's level comes from its inputs, so free SQL
+      own and its spill files (`allowed_paths`). A step's level comes from what it names, so free SQL
       must reach no others; on one connection for the run a query could find the other steps'
       files (`duckdb_views()`, `glob`). It costs some 40 ms a step.
     - **It has a memory limit** (`memory_bytes`): DuckDB's default is most of the machine's

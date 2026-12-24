@@ -246,7 +246,7 @@ def test_no_way_of_typing_a_value_keeps_it_or_shows_it_but_as_the_variable_s(cli
             code, out, err = cli(*as_json, "pipeline", "run", "p", *typed, *dry_run)
             if dry_run and code == 0 and as_json:
                 result = json.loads(out)
-                (shown,) = result["report"].pop("values")
+                (shown,) = result["report"].pop("variable_values")
                 assert shown["name"] == "since" and MARKER in shown["value"]
                 out = json.dumps(result)
             elif dry_run and code == 0:

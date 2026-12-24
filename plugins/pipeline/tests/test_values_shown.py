@@ -56,7 +56,7 @@ def test_a_dry_run_shows_each_value_and_a_list_by_its_first_twenty(lakes):
     )
     res = run(lakes, *steps, dry_run=True, vars={"since": Decimal("1.50")})
     assert res.ok, res.errors
-    assert res.report["values"] == [
+    assert res.report["variable_values"] == [
         {"name": "few", "kind": "list", "value": ["a", None], "count": 2},
         {"name": "ids", "kind": "list", "value": list(range(2, 22)), "count": 23},
         {"name": "least", "kind": "scalar", "value": 2, "count": None},
@@ -79,7 +79,7 @@ def test_a_dry_run_shows_each_value_and_a_list_by_its_first_twenty(lakes):
 def test_a_long_value_is_cut_as_a_row_s_is(lakes):
     Numbers.held = (pa.table({"a": ["x" * 500]}),)
     res = run(lakes, HELD, cut("ids", columns=["a"]), var("t", "y" * 500), dry_run=True)
-    ids, t = res.report["values"]
+    ids, t = res.report["variable_values"]
     assert ids["value"] == ["x" * 200 + "…"] and t["value"] == "y" * 200 + "…"
 
 
@@ -92,12 +92,14 @@ def test_a_dry_run_that_ends_early_shows_the_values_it_has(lakes):
     )
     res = run(lakes, *steps, dry_run=True)
     assert not res.ok
-    assert res.report["values"] == [{"name": "ids", "kind": "list", "value": [0], "count": 1}]
+    assert res.report["variable_values"] == [
+        {"name": "ids", "kind": "list", "value": [0], "count": 1}
+    ]
 
 
 def test_a_real_run_shows_none(lakes):
     steps = (ORDERS, cut("ids", columns=["id"]), var("least", 2), after("limit", {"n": 1}, "s1"))
-    assert ok(run(lakes, *steps))["values"] == []
+    assert ok(run(lakes, *steps))["variable_values"] == []
 
 
 # -- and nothing keeps them ------------------------------------------------------------------------
@@ -149,11 +151,13 @@ def test_no_value_of_a_slice_is_left_anywhere(marked, what, dry_run, capfd):
         [issue.message + (issue.hint or "") for issue in (*res.errors, *res.warnings)]
     )
     assert MARKER not in said
-    assert MARKER not in json.dumps({**res.report, "values": 0, "samples": 0, "verdicts": 0})
+    assert MARKER not in json.dumps(
+        {**res.report, "variable_values": 0, "samples": 0, "verdicts": 0}
+    )
     if dry_run:
-        assert MARKER in json.dumps(res.report["values"])
+        assert MARKER in json.dumps(res.report["variable_values"])
     else:
-        assert MARKER not in json.dumps([res.report["values"], res.report["samples"]])
+        assert MARKER not in json.dumps([res.report["variable_values"], res.report["samples"]])
     assert temp_scopes(marked) == []
 
 
@@ -176,8 +180,9 @@ def test_no_value_is_left_anywhere_by_a_job(jobs, dry_run, capfd):
     assert res.ok, res.errors
     assert MARKER not in everywhere(jobs, res, capfd)
     if dry_run:
-        shown = {line["name"]: line["value"] for line in res.report["values"]}
+        shown = {line["name"]: line["value"] for line in res.report["variable_values"]}
         assert shown["ids"] == [MARKER] and shown["one"] == MARKER
+        assert shown["given"] == "<redacted>"  # as in all that a job answers with
 
 
 def test_a_refused_value_is_not_in_the_refusal(lakes, capfd):
@@ -205,4 +210,4 @@ def test_a_moment_is_shown_in_utc_and_read_as_it_is(lakes):
     moment = dt.datetime(2026, 3, 1, 8, 30, tzinfo=dt.timezone(dt.timedelta(hours=2)))
     Numbers.held = (pa.table({"at": pa.array([moment])}),)
     res = run(lakes, HELD, cut("at", columns=["at"], scalar=True), dry_run=True)
-    assert res.report["values"][0]["value"] == res.report["samples"]["s1"][0]["at"]
+    assert res.report["variable_values"][0]["value"] == res.report["samples"]["s1"][0]["at"]

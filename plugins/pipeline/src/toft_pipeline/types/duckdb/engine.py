@@ -6,11 +6,11 @@ A step's rows are a Parquet file in the run's temp scope, never a table: DuckDB 
 as it reads the step's inputs (`COPY ... TO`), so no step is held in memory.
 
 A step's SELECT runs on an in-memory DuckDB of its own, locked in by `toft.core.sql`'s sandbox
-before anything else runs on it. It has a view for each input the step declares, and may open
-those inputs' files, the step's own and its spill files: no other step's, whatever the SQL finds
-out, as the step's level comes from its declared inputs alone. It loads no extension and
-attaches no file. toft's own SQL, which reads a step's columns and first rows, runs on one more,
-which may open the run's files."""
+before anything else runs on it. It has a view for each input the step declares, and for each
+temporary table its SQL names, and may open the files of those and of the list variables it names,
+the step's own and its spill files: no other step's, whatever the SQL finds out, as the step's
+level comes from what it names alone. It loads no extension and attaches no file. toft's own SQL,
+which reads a step's columns and first rows, runs on one more, which may open the run's files."""
 
 from __future__ import annotations
 

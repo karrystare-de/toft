@@ -236,7 +236,8 @@ class Run(PipelineHandler):
     planned_in_main = True
     may_be_job = True
     ends_with = RECORD_RUN
-    # never `samples` or `verdicts`, which hold rows; the run index has `steps` and `writes`
+    # never `samples`, `variable_values` or `verdicts`, which hold what is in rows; the run index
+    # has `steps` and `writes`
     history_keys = ("id", "name", "rev", "sha256", "dry_run", "failed")
     result_names = report.NAMES
     tables = report.TABLES

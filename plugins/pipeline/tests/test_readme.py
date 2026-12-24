@@ -54,20 +54,24 @@ def blocks(language: str) -> list[str]:
 def test_the_readme_s_python_runs(lakes, monkeypatch, capsys):
     vault, offline = VaultConfig(secret_store=MemorySecrets()), RuntimesConfig(auto_create=False)
     names: dict[str, Any] = {}
-    printed = []
+    printed, built = [], []
     with toft.init(tenant="t", vault=vault, runtimes=offline) as s:
         monkeypatch.setattr(toft, "init", lambda: s)
         for example in blocks("python"):
             exec(compile(example, "README.md", "exec"), names)
             printed.append(capsys.readouterr().out)
-    direct, _, dry, _, document = printed
+            built.append(names.get("p"))
+        built[-1].save()
+        built[-1].run()
+    direct, _, dry, _, document, sliced = printed
     told = blocks("text")
-    assert (direct, document) == (told[0], told[2])
+    assert (direct, document, sliced) == (told[0], told[2], told[3])
     assert [line.split()[:3] for line in dry.splitlines()[:4]] == [
         line.split()[:3] for line in told[1].splitlines()[:4]
     ]
-    assert names["report"]["dry_run"] and names["again"].document == names["p"].document
+    assert names["report"]["dry_run"] and names["again"].document == built[3].document
     assert ids(lakes, "sales.big") == [3, 4, 5]
+    assert ids(lakes, "sales.late") == [1, 2, 4]
 
 
 def test_the_readme_s_commands_run(lakes, monkeypatch, capsys):

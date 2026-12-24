@@ -2,8 +2,9 @@
 run.
 
 A run's `steps` and `writes` hold no row, no rule's own text and no value, so run history may
-keep them. The rows a report shows are elsewhere in it, under `samples` and `verdicts`, for the
-operation that gives the report to leave out (`history_keys`).
+keep them. The rows and the values a report shows are elsewhere in it, under `samples`,
+`variable_values` and `verdicts`, for the operation that gives the report to leave out
+(`history_keys`).
 
 Light: no driver."""
 
@@ -38,7 +39,7 @@ TABLES: Mapping[str, Mapping[str, type]] = {
     "variables": {"name": str, "kind": str},
     "writes": {"step": str, "table": str, "version": int, "rows": int},
     # a dry run's alone; the values themselves are of any type, and no column's
-    "values": {"name": str, "kind": str, "count": int},
+    "variable_values": {"name": str, "kind": str, "count": int},
 }
 
 # What in a run's result is a name: the pipeline's, a step's, an op's, a table's, a variable's, a
@@ -56,8 +57,8 @@ NAMES = (
     "report.steps.*.error.code",
     "report.variables.*.name",
     "report.variables.*.kind",
-    "report.values.*.name",
-    "report.values.*.kind",
+    "report.variable_values.*.name",
+    "report.variable_values.*.kind",
     "report.writes.*.step",
     "report.writes.*.table",
     "report.samples",

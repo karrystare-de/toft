@@ -4,20 +4,23 @@ Each step's rows are a Parquet file, `<step-id>.parquet`, in the run's temp scop
 only what a later step needs to know of it (`_Output`). A source brings its rows in through its
 own operation, which streams them into the file (`fetch_all`'s `to_parquet`); an SQL step's
 file is written by DuckDB as it reads its inputs' files, and no others; a check tests its input's
-file with a DuckDB like it, and hands the file on; and a write gives it to `dataset.write`. All that
-is another module's are children of the one call that runs the pipeline, so a run in
-main is one dispatch and one recorded run, with what its steps ran recorded under it. Each is a
-call the run's plan named (`toft_pipeline.plan`): the plan and the run make it with the same
-code, and one the plan did not name is refused.
+file with a DuckDB like it, and hands the file on; and a write gives it to `dataset.write`. A slice
+is an SQL step beside the chain, of a lake table that it reads first when its args name one: its
+file is what later steps read as a list variable, or by the name of a temporary table, and one
+value is held in memory, to bind it. All that is another module's are children of the one call that
+runs the pipeline, so a run in main is one dispatch and one recorded run, with what its steps ran
+recorded under it. Each is a call the run's plan named (`toft_pipeline.plan`): the plan and the run
+make it with the same code, and one the plan did not name is refused.
 
 A run ends in a report, failed or not (`run_pipeline`). DuckDB is closed first and the temp
 scope then discarded, so a run leaves nothing but what it wrote to a lake. Writes to several
 tables are not one transaction: those before a failure stay, and the error says which.
 
-No report, warning or error holds a variable's value, a literal of an expression or a source's
-credential. A dry run's sample rows, and the rows a check or a contract found wrong, are in the
-report only, under `samples` and `verdicts`: the operation that gives it keeps those out of run
-history (`history_keys`), and the outcome's level is the strictest of what the report shows.
+No warning or error holds a variable's value, a literal of an expression or a source's credential.
+A dry run's sample rows and the values of its variables, and the rows a check or a contract found
+wrong, are in the report only, under `samples`, `variable_values` and `verdicts`: the operation
+that gives it keeps those out of run history (`history_keys`), and the outcome's level is the
+strictest of what the report shows.
 
 Light: DuckDB is imported by `types/duckdb`, when a run starts."""
 
@@ -76,9 +79,11 @@ def run_pipeline(
     (`report.StepLine`: each one's id, op, rows, columns with their types, `first_rows`,
     seconds, findings and error), `failed` (the id of the first step that failed), `variables`
     (each one's name and kind, the binds of its sources too), `writes` (`report.Write`: each
-    one's step, table, version and rows), `samples` (in a dry run the first rows of each step, by
-    its id) and `verdicts` (all that a check or a write's contract said, each with its `step` and
-    `first_rows`). Only the last two hold rows."""
+    one's step, table, version and rows), `variable_values` (in a dry run what each variable holds:
+    its name and kind, with its value or the first `SHOWN_VALUES` of a list and how many it has),
+    `samples` (in a dry run the first rows of each step, by its id) and `verdicts` (all that a
+    check or a write's contract said, each with its `step` and `first_rows`). Only the last three
+    hold what is in rows."""
     config: PipelineConfig = context.config
     from toft_pipeline.types.duckdb import engine
 
@@ -168,7 +173,7 @@ class _Run:
                     ),
                 ],
                 "writes": [write.to_dict() for write in self.writes],
-                "values": self._shown_values() if self.dry_run else [],
+                "variable_values": self._shown_values() if self.dry_run else [],
                 "samples": self.samples,
                 "verdicts": self.verdicts,
             },

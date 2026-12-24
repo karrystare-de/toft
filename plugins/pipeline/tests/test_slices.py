@@ -238,7 +238,9 @@ def test_a_dry_run_that_read_a_part_goes_on_without_the_one_value(lakes):
         "step `cut` (slice): no value for `top` is in the first 5 rows" in res.warnings[0].message
     )
     assert [line["rows"] for line in res.report["steps"]] == [5, 0, 0, 0]
-    assert res.report["values"] == [{"name": "top", "kind": "scalar", "value": None, "count": None}]
+    assert res.report["variable_values"] == [
+        {"name": "top", "kind": "scalar", "value": None, "count": None}
+    ]
     ok(run(lakes, *steps))
     assert Look.seen[-1].table.column("id").to_pylist() == [21, 22, 23, 24]
 

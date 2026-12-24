@@ -328,7 +328,9 @@ def test_a_run_gives_a_slice_and_a_constant_a_value(lakes, pl):
     assert ids(lakes, "sales.x") == [2, 3, 4, 5]
     p.run(ids=[0, 3, 4], least=3)
     assert ids(lakes, "sales.x") == [4]
-    shown = {line["name"]: line["value"] for line in p.dry_run(vars={"ids": [5]})["values"]}
+    shown = {
+        line["name"]: line["value"] for line in p.dry_run(vars={"ids": [5]})["variable_values"]
+    }
     assert shown == {"ids": [5], "least": 1}
     refusal(lambda: p.run(ids=3), "INVALID_VARIABLE")
     refusal(lambda: p.run(big=[3]), "INVALID_VARIABLE")
