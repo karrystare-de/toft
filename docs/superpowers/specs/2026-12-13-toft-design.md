@@ -398,6 +398,13 @@ and triggers.
   and projects run as the same OS user with a clean environment, not in a sandbox.
 - Linux, macOS and Windows; Python 3.12 everywhere, so runtimes use main's interpreter
   *(call)* and never download Python. (Projects pick their own Python through uv.)
+- On Windows toft keeps Python's `platform` from asking WMI *(call)*. In 3.12 its question can
+  end with a thread that closes a handle which is not its own (mended for 3.13 and later alone,
+  gh-134313): once that was the one Windows loads DLLs by, and every later import of a compiled
+  module failed. A backup, a runtime's definition and `keyring` ask it. `import toft` gives
+  `platform` a function that never answers (`toft/__init__.py`), so it says the same by its
+  older ways. Rejected: hiding `_wmi`, which does nothing once `platform` is imported, as it is
+  in a notebook's kernel; and asking otherwise in toft's own code, which leaves `keyring`.
 - DuckDB runs with the old `lake.sql` sandbox: external access off, allowed directories only,
   no extension autoload. JSON, ICU and Parquet are built in; XML is not.
 - The console listens on `127.0.0.1` only.
