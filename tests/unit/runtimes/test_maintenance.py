@@ -950,17 +950,35 @@ def test_gc_keeps_a_runtime_whose_pipeline_it_cannot_look_up_and_warns(d, storag
     assert row("pipeline-sales") is not None and storage.trashed == []
 
 
-def test_gc_keeps_an_expired_runtime_when_the_pipelines_can_t_be_read(d, storage):
+@dataclass(frozen=True, kw_only=True)
+class NameParams(Params):
+    name: str
+
+
+@pytest.mark.parametrize("unreadable", ["pipeline.list", "pipeline.load"])
+def test_gc_keeps_an_expired_runtime_when_the_pipelines_can_t_be_read(d, storage, unreadable):
     """One of them may name it."""
+
+    def read(operation: str) -> None:
+        if operation == unreadable:
+            raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_CORRUPT", "it is damaged", "mend")
 
     class List(Handler):
         name, module, params_cls, safety_tier = "pipeline.list", "pipeline", Params, "S0"
 
         def on_handle(self, request: Request) -> Outcome:
-            raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_CORRUPT", "it is damaged", "mend")
+            read(self.name)
+            return Outcome(report={"pipelines": [{"name": "sales"}]})
+
+    class Load(Handler):
+        name, module, params_cls, safety_tier = "pipeline.load", "pipeline", NameParams, "S0"
+
+        def on_handle(self, request: Request) -> Outcome:
+            read(self.name)
+            raise HandlerError(ErrorCategory.NOT_FOUND, "PIPELINE_NOT_FOUND", "it is gone")
 
     call = calling("pipeline", artifact_types=("pipeline",))
-    d.register(dataclasses.replace(call, handlers=(*call.handlers, List)))
+    d.register(dataclasses.replace(call, handlers=(*call.handlers, List, Load)))
     ok(d.dispatch("runtimes.create", name="dev"))
     set_row("dev", expires_at=ago(1))
     res = d.dispatch("runtimes.gc")

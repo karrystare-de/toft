@@ -372,17 +372,22 @@ class GcRules:
 
     @cached_property
     def named(self) -> frozenset[str]:
-        """The runtimes that this level's pipelines name, in the documents their runs take. One
-        that can't be loaded runs in none."""
+        """The runtimes that this level's pipelines name, in the documents their runs take.
+        Raises when one can't be read: it may name any."""
         listed = self.context.dispatch("pipeline.list", check=False)
         if not listed.ok:
             if listed.errors[0].code == "UNKNOWN_OPERATION":  # this toft has no pipelines
                 return frozenset()
             listed.raise_for_error()
         own = (p["name"] for p in listed.report["pipelines"] if personal_part(p["name"]) is None)
-        loaded = [self.context.dispatch("pipeline.load", check=False, name=name) for name in own]
-        named = (got.report["document"].get("runtime") for got in loaded if got.ok)
-        return frozenset(name for name in named if name is not None)
+        named = set()
+        for name in own:
+            loaded = self.context.dispatch("pipeline.load", check=False, name=name)
+            if loaded.ok:
+                named.add(loaded.report["document"].get("runtime"))
+            elif loaded.errors[0].code != "PIPELINE_NOT_FOUND":  # removed since it was listed
+                loaded.raise_for_error()
+        return frozenset(named - {None})
 
     def orphaned(self, row: RuntimeRow) -> str | None:
         """Why a pipeline's runtime goes: its pipeline (`made_for`, `pipeline:ID`) is no
