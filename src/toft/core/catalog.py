@@ -7,7 +7,8 @@ on the way leaves no half-made file.
 `PRAGMA user_version` counts the migrations a file has. Opening reads it first and takes the
 write lock only when the file is behind (an older toft made it); each missing migration then
 runs in its own `BEGIN IMMEDIATE`, which reads the version again under the lock, so two
-processes never apply one twice, and opening an up-to-date file never waits for a writer.
+processes never apply one twice, and opening an up-to-date file never waits for a writer. A
+process that finds the file behind while another migrates it waits until that one is done.
 
 No error a catalog raises quotes SQLite's text: SQLite puts values in some of its messages
 (an FTS5 query, a JSON path, a trigger's `RAISE`), so each error names the file and SQLite's
@@ -36,6 +37,10 @@ from toft.core.paths import while_held
 from toft.core.scoped_paths import ReadOnlyPath, move_new_file
 
 BUSY_TIMEOUT_MS = 5000
+# How long an open waits for the lock to migrate a file under. It is longer than for a write: who
+# has the lock may be migrating this very file, a long run history for seconds, and a run whose
+# history can't be opened has no record.
+MIGRATE_WAIT_S = 60
 # How hard each commit is flushed to disk (PRAGMA synchronous). FULL survives a power cut. The
 # root conftest.py sets OFF: tests never need that, and the flushes were most of their time.
 SYNCHRONOUS = "FULL"
@@ -233,11 +238,12 @@ class Catalog:
                 error = failed(code, name)
         raise error  # outside the handler, so SQLite's error is chained to nothing
 
-    def _busy(self) -> HandlerError:
+    def _busy(self, after: str | None = None) -> HandlerError:
+        waited = after or f"{BUSY_TIMEOUT_MS} ms"
         return HandlerError(
             ErrorCategory.RESOURCE,
             "CATALOG_BUSY",
-            f"{self.path.name} is still locked by another process after {BUSY_TIMEOUT_MS} ms",
+            f"{self.path.name} is still locked by another process after {waited}",
             "Another toft process is writing to it: try again in a moment.",
         )
 
@@ -473,7 +479,7 @@ class Catalog:
         if self._version(con) == len(self.MIGRATIONS):
             return  # up to date: no write lock, so opening never waits for a writer
         while True:
-            con.execute("BEGIN IMMEDIATE")
+            self._lock_to_migrate(con)
             try:
                 # Read again under the lock: another process may have migrated it meanwhile.
                 version = self._version(con)
@@ -496,6 +502,20 @@ class Catalog:
                 raise
             finally:
                 self._con, self._in_transaction = None, False
+
+    def _lock_to_migrate(self, con: sqlite3.Connection) -> None:
+        """Take the write lock, or CATALOG_BUSY after MIGRATE_WAIT_S. Each try waits the busy
+        timeout, in SQLite, where Ctrl-C is not heard."""
+        deadline = time.monotonic() + MIGRATE_WAIT_S
+        while True:
+            try:
+                con.execute("BEGIN IMMEDIATE")
+                return
+            except sqlite3.OperationalError as exc:
+                if exc.sqlite_errorcode & 0xFF != sqlite3.SQLITE_BUSY:
+                    raise
+            if time.monotonic() > deadline:
+                raise self._busy(f"{MIGRATE_WAIT_S} s")
 
     def migrated(self, version: int) -> None:
         """What migration `version` does that SQL can't say. A subclass does it here with its own

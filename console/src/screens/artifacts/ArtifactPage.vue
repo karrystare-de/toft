@@ -19,6 +19,7 @@ import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
+import { InitiativeField } from '../initiatives/load'
 import { hasPage, openIn } from './address'
 import DescriptionCard from './DescriptionCard.vue'
 import LinksCard from './LinksCard.vue'
@@ -131,6 +132,7 @@ const facts = computed(() => {
         </div>
         <section class="card" aria-label="Details">
           <h2>Details</h2>
+          <InitiativeField v-if="artifact.type !== 'initiative'" :id="artifact.id" :level="level" :page="page" :fixed="fixed" :making="making" :change="change" />
           <StageField :artifact="artifact" :stages="words.stages" :fixed="fixed" :change="change" :making="making" />
           <dl>
             <template v-if="artifact.superseded_by">

@@ -506,7 +506,9 @@ toft code a module or plugin may import.
 - **`toft.core.catalog`:** `Catalog(path)`; a subclass sets `NAME` and `MIGRATIONS`.
   - **Opening:** numbered migrations recorded in `PRAGMA user_version`, each applied inside
     `BEGIN IMMEDIATE`. A file migrated by a newer toft is refused. WAL mode, `busy_timeout`,
-    foreign keys on.
+    foreign keys on. A process that finds the file behind while another one migrates it waits
+    up to a minute for it, longer than for any write (`MIGRATE_WAIT_S`, *ticket 64*): a run
+    whose history can't be opened would have no record.
   - **A new catalog *(ticket 106)*** is made and migrated in a file beside its place, flushed
     once and moved in, never over one that is there. Processes that open it at once don't
     wait for each other, and one killed on the way leaves no half-made file. It is made in
@@ -559,7 +561,7 @@ toft code a module or plugin may import.
     `files_root`, `temp`.
   - `TenantCatalog` holds the global list.
 - **`toft.core.ids`:** `new_id() -> str`, a 26-character time-ordered ULID from `os.urandom`
-  and the clock.
+  and the clock; `made_at(id)` reads that time back.
 - **Shared by docs, work and the schedule** *(ticket 57)*:
   - **`toft.core.titles`:** the rule for what the owner calls a document or a task
     (`checked_title`), and the title that may be meant (`closest`).
@@ -1611,7 +1613,9 @@ after it.
     filter, or an artifact's neighbours to a depth; several kinds and types of link at once, only
     what is linked, and how many each of its filters would leave *(ticket 54)*), `tag`, `untag`, `describe`, `set_status`
     (archive, supersede), `set_stage`, `sort` (clears `unsorted`), `link`, `unlink`, `undo`,
-    `views` and `doctor`.
+    `views` and `doctor`; and for modules, hidden, `linked` (the links of up to a whole list of
+    artifacts and runs) and `relink` (links made and dropped, and artifacts sorted, in one change)
+    *(ticket 64)*.
   - **Undo *(call, ticket 47)*.** Each of those changes keeps what it replaced, in the catalog
     and under its run's id, the last 100 of a level and for an hour: what was replaced may be
     a secret typed by mistake, so the catalog overwrites what it drops. `artifacts.undo` puts
@@ -1682,8 +1686,10 @@ after it.
   form holds in the same way, before anything ran *(ticket 101)*.
 - **Operations:** `runs.list`, `runs.counts` (how many runs each filter of the list would
   leave), `runs.show`, `runs.recent`, `runs.log`, `runs.cancel`, `runs.rerun`,
-  `runs.preset_save`, `runs.preset_run`, `runs.presets` and `runs.preset_show`. `runs.list --where KEY=VALUE` filters on a key run
-  history keeps, compared as text; `true` or `false` (any case) match a yes/no value, which
+  `runs.preset_save`, `runs.preset_run`, `runs.presets` and `runs.preset_show`; and for modules,
+  hidden, `runs.touching` (the last runs that changed one of each group of artifacts) and
+  `runs.named` (what some runs were) *(ticket 64)*. `runs.list --where KEY=VALUE` filters on a key
+  run history keeps, compared as text; `true` or `false` (any case) match a yes/no value, which
   SQLite would otherwise read as 1 or 0.
 - A call stopped with Ctrl-C is recorded as `cancelled`, however often it is pressed. Ctrl-C
   stops a handler's work at once and waits for the run's record: its start, its end, and what
@@ -3195,7 +3201,7 @@ to select which package to install")*.
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | `docs` (none) | none | new, add, list, search, show, edit, draft, save, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; later library and context | DocsCatalog; `library` | document, library_file |
-| work | `work` (none) | none | list, show, counts, create, update, set_status, undo, doctor; later initiatives | WorkCatalog | task; later initiative |
+| work | `work` (none) | none | list, show, counts, create, update, set_status, undo, doctor; initiatives, initiative_show, _create, _update, _set_status, _link, _unlink, _counts | WorkCatalog | task, initiative |
 | schedule | none | none | entries, `.ics` import | ScheduleCatalog | schedule_entry |
 
 Six plugins (query, backup, lookups, docs, work and schedule) have no execution part of
@@ -7979,6 +7985,55 @@ starts that time again *(owner, ticket 56)*.
   always means the development scope. It shows when it moved last (when something linked to it
   did), in amber after 7 quiet days; setting it `done` while tasks are open only warns *(owner,
   ticket 56)*. A done one stays in the list until it is archived.
+- **Settled when initiatives were built** *(calls, ticket 64)*:
+  - **What belongs to one is said by a link, and by nothing else.** A thing of the level belongs
+    when it is `part_of` the initiative. A run, which is no artifact, and one of personal's things,
+    which a tenant can't change, belong when the initiative is `related_to` them. One module knows
+    the rule (`toft_work.belonging`), and `work.initiative_link` writes the right one. No other
+    type of link counts, whoever made it: the page says how many there are of those.
+  - **Only what is linked itself**, but that work on a subtask is work on its task: it moves the
+    initiative of the task it is part of, under its own title ("Run 11 to 20 November is done" of
+    Backfill). It is not counted among the initiative's tasks and not listed as one, unless it is
+    linked itself. A document that a linked document mentions does not belong: link it too. An
+    initiative does not belong to another one.
+  - **A thing may belong to several**, and counts in each. `--instead` takes it out of the others
+    in the same change, which is what a picker on the thing's own page does.
+  - **A name is one initiative's** among those of a level that are not archived, whatever their
+    status, so it can be named by it; also by its id, or by `@last`.
+  - **When it moved last is read, never kept:** from run history (`runs.touching`: the last run
+    that changed it or a thing of it) and from when each thing was linked. So nothing is written
+    when a task is done, and it can't be wrong after a restore or a repair. Upkeep moves nothing: a
+    new name, tags, an archive, a `doctor`, a restore, a dry run, what changed nothing or was
+    undone since. A run that failed does. One that history has no longer moved when it was made.
+  - **What changed nothing says so:** the report of an operation that may be asked for what is so
+    already has `changed` (a query or a pipeline saved as it is, a field set to its value, a table
+    given the contract it has), a table's write has its rows, and `work.set_status` names only
+    the tasks it changed. An earlier text of a query made the latest again is a change. A
+    connection, a runtime and a notebook's registration are what the work is done with, so
+    nothing done to one moves it.
+  - **A run history that can't be read takes no list down**: personal's that is older than this
+    toft, or one that is damaged, too new or busy. A warning names the level and the command that
+    mends it, and what is left to tell when things moved are the days they were linked.
+  - **A run counts at its end, and one that still runs at its start**, on the list and on the page:
+    both read one order (the table `touched` of run history). A run names what it changed when it
+    ends, so what it works on moves then. One that was stopped before its first step (its document
+    has an error, a source is missing) names nothing, and moves nothing.
+  - **Quiet** is seven of the owner's days, or more, since the day it moved, and of an `active` one
+    alone: nothing is expected of a paused one, and one that is done or dropped is over.
+  - **Status and archive are two things.** `done` and `dropped` keep the day it ended, and warn
+    while tasks are open (`TASKS_OPEN`), which stay so. An archived one is in no list, takes no
+    change (`INITIATIVE_ARCHIVED`) and keeps its links. One in the trash, or gone, has nothing.
+  - **Undo** takes back each change of one as it does a task's, links and an inbox flag too.
+  - **Two catalogs of a level get a new version**, each the first time this toft opens it where it
+    can be written: `work.sqlite` the table `initiatives`, and `runs.sqlite`, in every level, the
+    table `touched` (8). What is in them stays. There is no way back but a backup: an older toft
+    refuses both (`CATALOG_TOO_NEW`), so its tasks and its run history can't be read, and what it
+    runs is not recorded (`RUN_NOT_RECORDED`). A history of 400,000 runs takes 2 s.
+  - **The list reads all that belongs to each**, so it is asked beside the console's other
+    questions: 50 initiatives of 100 tasks each, with 5,000 subtasks and a history of 30,000 runs,
+    take a third of a second. 200 of 300 things each take 1.7 s, and 4 s on a busy computer, so
+    the page asks again after twenty times as long as the last answer took: after 20 s at the
+    soonest, and 2 minutes at the latest.
 
 ### The schedule (`schedule` plugin)
 

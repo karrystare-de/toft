@@ -415,9 +415,9 @@ class Recent(Read):
 
     def types(self, p: RecentParams) -> set[str] | None:
         """The types asked for: --type's, or those a field of kind --of takes: the artifact
-        types of the module that lists its names, or the one type it is named after when
-        that module lists only some of its names (`project`: storage lists projects only);
-        None for any (an `artifact` field)."""
+        types of the module that lists its names, or the one type whose names alone that
+        module lists there (`project` of storage's, `work_task` of the work plugin's: its
+        `NameSource.where` says so); None for any (an `artifact` field)."""
         if p.type:
             return {t.strip() for t in p.type.split(",")}
         if p.of is None:
@@ -430,8 +430,9 @@ class Recent(Read):
             )
         if holder.name == self.module:
             return None
-        narrowed = bool(holder.names[p.of].where) and p.of in holder.artifact_types
-        return {p.of} if narrowed else set(holder.artifact_types)
+        where = holder.names[p.of].where
+        one = where.get("type", p.of) if where else None
+        return {one} if one in holder.artifact_types else set(holder.artifact_types)
 
     def latest_runs(self) -> list[dict[str, Any]]:
         """The latest runs of the level's history; none when nothing is recorded yet."""

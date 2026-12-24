@@ -226,6 +226,9 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
     ok(filled.dispatch("query.save", sql="SELECT 2", **query))
     older = {
         "runs": [
+            "DROP TRIGGER runs_touched_new",
+            "DROP TRIGGER runs_touched_ended",
+            "DROP TABLE touched",
             "DROP INDEX runs_of_preset",
             "ALTER TABLE runs DROP COLUMN preset",
             "DROP INDEX runs_by_operation",
@@ -243,7 +246,7 @@ def test_a_backup_of_an_older_toft_is_brought_up_as_it_is_restored(filled):
         ],
         "artifacts": ["DROP TABLE former_names", "DELETE FROM links WHERE type = 'mentions'"],
     }
-    migrations = {"runs": 2, "docs": 2}  # how many the steps take back, where it is not one
+    migrations = {"runs": 3, "docs": 2}  # how many the steps take back, where it is not one
     manifest = json.loads((place() / name / "backup.json").read_bytes())
     versions = {}
     for catalog in manifest["catalogs"]:

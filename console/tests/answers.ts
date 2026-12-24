@@ -7,6 +7,7 @@ import type { GraphAnswer } from '../src/graph/shapes'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
 import type { Carried, Day, Started as LogStarted } from '../src/screens/daily/shapes'
 import type { Aside, Diff, Document, Drafted, Found as Documents, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
+import type { Counts as InitiativeCounts, Found as Initiatives, In, Linked, StatusSet as InitiativeSet, Whole as Initiative } from '../src/screens/initiatives/initiatives'
 import type { Call, Listed, Past } from '../src/screens/promote/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/form'
@@ -173,6 +174,18 @@ interface Real {
     renamed: Updated & Warned
     refused: { error: Issue }
   }
+  initiatives: {
+    found: Told<Initiatives> & Warned
+    with_archived: Told<Initiatives> & Warned
+    counts: InitiativeCounts & Warned
+    page: Record<keyof typeof answers.initiatives.page, Told<Initiative> & Warned>
+    form: Record<'create' | 'update', Told<Form> & Warned>
+    of_a_task: { id: string; initiatives: In[] } & Warned
+    ended: Told<InitiativeSet> & Warned
+    linked: Linked & Warned
+    unlinked: Linked & Warned
+    refused: { error: Issue }
+  }
   pipelines: {
     list: Pipelines & Warned
     count: { pipelines: number; failed: number } & Warned
@@ -197,5 +210,7 @@ export const madeOf = (name: keyof typeof answers.again): Made => REAL.again[nam
 export const TASKS = REAL.tasks.found as Tasks
 export const taskOf = (name: keyof typeof answers.tasks.page): Whole => REAL.tasks.page[name] as Whole
 export const setOf = (name: 'waits' | 'dry' | 'done'): StatusSet => REAL.tasks[name] as StatusSet
+export const INITIATIVES = REAL.initiatives.found as Initiatives
+export const initiativeOf = (name: keyof typeof answers.initiatives.page): Initiative => REAL.initiatives.page[name] as Initiative
 export const LOOK = REAL.storage.doctor.look as Look
 export const artifactOf = (name: keyof typeof answers.artifact): ArtifactPage => REAL.artifact[name] as ArtifactPage

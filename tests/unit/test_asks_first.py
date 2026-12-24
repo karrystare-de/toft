@@ -152,6 +152,11 @@ NEEDS_NO_QUESTION |= {
     "work.create": MAKES,
     "work.doctor": "its repair brings the tasks and their artifacts in step, and takes away only "
     "a repeat rule that nothing can read",
+    "work.initiative_create": MAKES,
+    "work.initiative_link": "work.undo takes it back, also what --instead took out of others",
+    "work.initiative_set_status": "work.undo takes it back; tasks still open are warned about",
+    "work.initiative_unlink": "work.undo takes it back; the things stay as they are",
+    "work.initiative_update": "work.undo takes it back",
     "work.set_status": "work.undo takes it back",
     "work.undo": PUT_BACK,
     "work.update": "work.undo takes it back",

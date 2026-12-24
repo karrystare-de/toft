@@ -13,6 +13,7 @@ import KnowledgePage from './screens/documents/KnowledgePage.vue'
 import LastDocument from './screens/documents/LastDocument.vue'
 import GraphAcross from './screens/graph/GraphAcross.vue'
 import GraphPage from './screens/graph/GraphPage.vue'
+import { InitiativePage, InitiativesAcross, InitiativesPage } from './screens/initiatives/load'
 import LakesAcross from './screens/lakes/LakesAcross.vue'
 import LakesPage from './screens/lakes/LakesPage.vue'
 import TablePage from './screens/lakes/TablePage.vue'
@@ -122,6 +123,18 @@ const TASKS: Screen = {
     { path: 'tasks/:id', view: TaskPage, title: 'Task' },
   ],
   across: TasksAcross,
+}
+
+const INITIATIVES: Screen = {
+  number: 8,
+  label: 'Initiatives',
+  path: 'initiatives',
+  about: 'Longer work with a goal, and all that belongs to it.',
+  pages: [
+    { path: 'initiatives', view: InitiativesPage, title: 'Initiatives' },
+    { path: 'initiatives/:id', view: InitiativePage, title: 'Initiative' },
+  ],
+  across: InitiativesAcross,
 }
 
 const ARTIFACTS: Screen = {
@@ -272,7 +285,7 @@ export const GROUPS: Group[] = [
     screens: [
       TASKS,
       later(7, 'Schedule', 'schedule', 'The week and the month, and their entries.'),
-      later(8, 'Initiatives', 'initiatives', 'Longer work, with its tasks and documents.'),
+      INITIATIVES,
     ],
   },
   {
