@@ -3,14 +3,17 @@ levels, and `counts`, which says what each filter would show (ticket 47)."""
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterator
 from typing import Any
 
 import pytest
 
+from toft.artifacts import catalog
 from toft.artifacts.catalog import ArtifactCatalog
 from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session
+from toft.testing import ctrl_c_at
 
 from .conftest import as_, err, ok, reg
 
@@ -213,3 +216,27 @@ def test_a_module_lists_only_the_artifacts_it_names(s):
     assert len(ok(as_(s, "maker", "artifacts.find", broken=True, ids=[b]))["artifacts"]) == 1
     assert ok(as_(s, "maker", "artifacts.find", broken=True, ids=[c]))["artifacts"] == []
     err(s.dispatch("artifacts.find", ids=[a]), "INVALID_PARAMS")
+
+
+@pytest.mark.parametrize(
+    ("callback", "asked"),
+    [
+        ("_folded", {"kind": "design"}),
+        ("_holds_tags", {"tags": ["ops"]}),
+        ("_holds_text", {"text": "strasse"}),
+    ],
+)
+def test_ctrl_c_in_a_function_that_sqlite_calls_cancels_the_find(s, callback, asked):
+    """SQLite drops what is raised in one, and says only that its statement failed."""
+
+    def at() -> bool:
+        frame = sys._getframe()
+        while frame is not None and frame.f_code is not getattr(catalog, callback).__code__:
+            frame = frame.f_back
+        return frame is not None
+
+    with ctrl_c_at(at) as got:
+        s.dispatch("artifacts.find", **asked)
+    assert got.pressed and got.stopped
+    (run, *_) = ok(s.dispatch("runs.list", operation="artifacts.find"))["runs"]
+    assert run["status"] == "cancelled"
