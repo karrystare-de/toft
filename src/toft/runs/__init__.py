@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 from toft.contracts import ExecutionResult
 from toft.dispatch import ModuleSpec, NameSource, Shortcut
-from toft.runs.catalog import RunHistory, RunsConfig
+from toft.runs.catalog import RunCatalog, RunHistory, RunsConfig
 from toft.runs.facade import RunsFacade
 from toft.runs.handlers import HANDLERS
 from toft.runs.presets import ARTIFACT_TYPE
@@ -32,6 +32,7 @@ MODULE = ModuleSpec(
     "runs",
     RunsConfig,
     HANDLERS,
+    catalog=RunCatalog,
     artifact_types=(ARTIFACT_TYPE,),
     run_store=RunHistory.for_session,
     names={

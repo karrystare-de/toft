@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.classification import Classification
@@ -195,6 +195,17 @@ class StorageCatalog(Catalog):
         # the moves out of a temp scope that a session took over, for the one after it
         "ALTER TABLE scopes ADD COLUMN moving TEXT",
     )
+
+    def carry_over(self, today: Self | None) -> None:
+        """The trash and the temp scopes lie in `temp/`, which a restore leaves alone: their
+        rows stay today's."""
+        if today is None:
+            return
+        with self.transaction():
+            self.execute("DELETE FROM trash")
+            self.execute("DELETE FROM scopes WHERE kind = 'temp'")
+            self.take_rows(today, "trash")
+            self.take_rows(today, "scopes", "kind = 'temp'")
 
     def scope(self, name: str) -> ScopeRow | None:
         return self.one(f"SELECT {SCOPE_COLUMNS} FROM scopes WHERE name = ?", (name,), row=ScopeRow)

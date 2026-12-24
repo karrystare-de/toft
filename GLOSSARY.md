@@ -242,6 +242,16 @@ _Avoid_: scheduler, cron, job
 
 ### Safety
 
+**Backup**:
+A copy of one level at one moment, in a folder outside TOFT_HOME: its catalogs, its scopes' files,
+its settings, and its vault's secrets encrypted with a passphrase. It is *whole* when it lacks
+nothing that could not be made again.
+_Avoid_: snapshot, archive, dump, export
+
+**Replaced level**:
+A level as it was just before a restore, kept in the level's own folder and restored like any backup.
+_Avoid_: old level, previous version, rollback
+
 **Vault**:
 The one place credentials are kept. Work gets them from the vault, never from `.env` files
 or notes.

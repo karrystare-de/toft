@@ -5,6 +5,7 @@ requires-python = "==3.12.*"
 [manifest]
 members = [
     "toft",
+    "toft-backup",
     "toft-dataset",
     "toft-db",
     "toft-docs",
@@ -3221,6 +3222,7 @@ all = [
     { name = "keyring" },
     { name = "openpyxl" },
     { name = "requests" },
+    { name = "toft-backup" },
     { name = "toft-dataset", extra = ["run"] },
     { name = "toft-db", extra = ["oracle", "postgres", "run"] },
     { name = "toft-docs" },
@@ -3244,6 +3246,7 @@ main = [
     { name = "keyring" },
     { name = "openpyxl" },
     { name = "requests" },
+    { name = "toft-backup" },
     { name = "toft-dataset" },
     { name = "toft-db" },
     { name = "toft-docs" },
@@ -3287,6 +3290,8 @@ requires-dist = [
     { name = "pyarrow", specifier = ">=17,<27" },
     { name = "requests", marker = "extra == 'main'", specifier = ">=2.32,<3" },
     { name = "toft", extras = ["main", "notebook"], marker = "extra == 'all'" },
+    { name = "toft-backup", marker = "extra == 'main'", editable = "plugins/backup" },
+    { name = "toft-backup", extras = ["run"], marker = "extra == 'all'", editable = "plugins/backup" },
     { name = "toft-dataset", marker = "extra == 'main'", editable = "plugins/dataset" },
     { name = "toft-dataset", extras = ["run"], marker = "extra == 'all'", editable = "plugins/dataset" },
     { name = "toft-db", marker = "extra == 'main'", editable = "plugins/db" },
@@ -3326,6 +3331,18 @@ dev = [
     { name = "pytest-xdist", specifier = ">=3.6,<4" },
     { name = "ruff", specifier = ">=0.17,<0.18" },
 ]
+
+[[package]]
+name = "toft-backup"
+version = "0.1.0"
+source = { editable = "plugins/backup" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "toft", editable = "." }]
+provides-extras = ["run"]
 
 [[package]]
 name = "toft-dataset"

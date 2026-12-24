@@ -160,6 +160,17 @@ def while_free(tenant: TenantContext, path: Path, work: Callable[[], object]) ->
     return True
 
 
+def held_sessions(tenant: TenantContext) -> list[str]:
+    """The sessions whose lock this process or another holds: those that are open. A free
+    lock file met on the way goes, as a sweep removes it."""
+    folder = temp_folders.folder(tenant, SESSIONS)
+    if folder is None:
+        return []
+    names = sorted(p.stem for p in Path(folder.os_path_to_read()).glob("*.lock"))
+    ids = (name for name in names if SESSION.fullmatch(name))
+    return [i for i in ids if not while_free(tenant, lock_path(tenant, i), lambda: None)]
+
+
 def session_live(tenant: TenantContext, session: str) -> HandlerError:
     """SESSION_LIVE: somebody holds the lock of `session`, so it is open, or being finished."""
     where = "this process" if held_here(lock_path(tenant, session)) else "another process"

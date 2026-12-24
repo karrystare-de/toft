@@ -331,6 +331,10 @@ class Handler(ABC):
     # True: it opens a program in the person's terminal (`docs.edit`, their editor). The console
     # never runs it: the terminal it would find is the one the console was started in
     needs_terminal: ClassVar[bool] = False
+    # True: nobody else may have the level open while it runs (`backup.restore`, which replaces
+    # the level's folders); it refuses to run otherwise. The console, which keeps a session open
+    # for each level, makes such a call in that one, and nothing of the level beside it
+    needs_level_alone: ClassVar[bool] = False
     # True: `--help` gives its whole docstring, which is then written for the person who runs it.
     # Else the first line alone, and the rest is for who reads the code
     full_help: ClassVar[bool] = False
@@ -459,6 +463,7 @@ class OperationInfo:
     value_required: str | None = None  # `Handler.value_required`: the CLI refuses it itself
     asks_first: str | None = None  # `Handler.asks_first`: a screen asks before it runs it
     needs_terminal: bool = False  # `Handler.needs_terminal`: no screen runs it
+    needs_level_alone: bool = False  # `Handler.needs_level_alone`: the console steps aside
     more_help: str = ""  # what `--help` says after `help` (`Handler.full_help`)
 
     @property

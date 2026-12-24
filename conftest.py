@@ -81,16 +81,37 @@ def _sweeps_finish() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _toft_env(tmp_path, monkeypatch):
-    """Every test gets its own TOFT_HOME and no inherited tenant or environment (a test run
-    from a notebook's kernel has both), so no test reads or writes the owner's real home,
-    and no test sees another's state; and keyring's fail backend, so none reaches the OS
-    keyring."""
+    """Every test gets its own TOFT_HOME and backup folder and no inherited tenant or
+    environment (a test run from a notebook's kernel has both), so no test reads or writes the
+    owner's real home or backups, and no test sees another's state; and keyring's fail
+    backend, so none reaches the OS keyring."""
     monkeypatch.setenv("TOFT_HOME", str(tmp_path / "toft_home"))
+    monkeypatch.setenv("TOFT_BACKUP_DIR", str(tmp_path / "toft_backups"))
     monkeypatch.delenv("TOFT_TENANT", raising=False)
     monkeypatch.delenv("TOFT_ENVIRONMENT", raising=False)
     # keyring's fail backend: a test that reaches the OS keyring by mistake fails, never
     # reading or writing the owner's real secrets (a test gives the vault a MemorySecrets)
     monkeypatch.setenv("PYTHON_KEYRING_BACKEND", FAIL_KEYRING)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_backups(monkeypatch) -> None:
+    """A test that reaches for `~/.toft-backups` (`BackupConfig`'s default) or `~/.toft` fails, as
+    it binds the path and before anything is looked at. Here `~` is the test run's own folder;
+    in toft it is the owner's."""
+    from toft.core.scoped_paths import OutsidePath
+
+    defaults = [Path(os.path.expanduser(f"~/{name}")) for name in (".toft", ".toft-backups")]
+    real = OutsidePath.bound
+
+    @functools.wraps(real)
+    def bound(self: OutsidePath, *args: Any, **kwargs: Any) -> OutsidePath:
+        place = Path(os.path.abspath(os.path.expanduser(self.given)))
+        if any(place.is_relative_to(default) for default in defaults):
+            pytest.fail(f"a test reached for the owner's own folder, {self.given}: give it another")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(OutsidePath, "bound", bound)
 
 
 NO_VS_CODE = (

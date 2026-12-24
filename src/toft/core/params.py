@@ -770,7 +770,7 @@ def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str])
     return REDACTED if hide and value is not None and value not in _NOTHING else walked
 
 
-def bind_outside_paths[P: Params](
+def bind_outside_paths[P](
     params: P,
     home: Path,
     own: str,
@@ -787,7 +787,10 @@ def bind_outside_paths[P: Params](
     In a runtime, `placed` holds what main found binding each path while planning, by the
     text given (the ticket's `outside`): each is bound from that (`OutsidePath.placed`), and
     `home` is never used, as a runtime has no TOFT_HOME and would only guess one. A path main
-    did not bind is OUTSIDE_PATH_NOT_PLANNED."""
+    did not bind is OUTSIDE_PATH_NOT_PLANNED.
+
+    `params` may be a config with such a field too (backup's `dir`): the Dispatcher binds
+    none of those, so its module does, with this."""
 
     def bind(value: OutsidePath, label: str, use: Outside) -> OutsidePath:
         if use.scope_paths and scope_path(value.given) is not None:

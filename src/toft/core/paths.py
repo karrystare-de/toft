@@ -35,6 +35,7 @@ OWN_AREAS = (CATALOGS, FILES, TEMP)
 # and what file browsers leave in any folder. Storage writes the first; the dataset doctor
 # knows them all, and a plugin may not import storage.
 LAKE_TOML = "lake.toml"
+LAKE_LOCKS = "toft.locks"  # in a lake's folder: a folder for each table that was written
 OS_LITTER = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
 
 # outside: not under TOFT_HOME; above: holds TOFT_HOME; home: in TOFT_HOME but in no
@@ -305,17 +306,21 @@ def make_private_folder(path: str | os.PathLike[str], *, dir_fd: int | None = No
     os.chmod(path, PRIVATE, dir_fd=dir_fd)
 
 
-def write_atomic(path: Path, data: bytes) -> None:
+def write_atomic(path: Path, data: bytes, *, flush: bool = False) -> None:
     """Write `data` to `path` whole, in a folder of toft's own (never a scope's: a
     `ScopedPath` writes those): to a staged file beside it, moved into place with
     `os.replace`, so a reader never sees half of it. A write that fails leaves the old file
-    and no staged one."""
+    and no staged one. With `flush` it is on the disk before it is moved, so a power cut
+    leaves the old file or the new one."""
     staged = path.with_name(f".{new_id()}.tmp")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
     fd = os.open(staged, flags, 0o600)
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
+            if flush:
+                fh.flush()
+                os.fsync(fh.fileno())
         os.replace(staged, path)
     except BaseException:
         with contextlib.suppress(FileNotFoundError):

@@ -94,6 +94,7 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
   storage: { at: 'storage', typed: { text: 's' }, answers: { [`${STORAGE}/scopes`]: many } },
   'storage/usage': { at: 'storage/usage', answers: { [`${STORAGE}/scopes`]: REAL.storage.scopes } },
   'storage/doctor': { at: 'storage/doctor', answers: { [`${STORAGE}/doctor`]: { look: { ...LOOK, doctors: LOOK.doctors.map((each) => ({ ...each, issues: Array.from({ length: 30 }, () => each.issues).flat() })) } } } },
+  'storage/backups': { at: 'storage/backups', answers: { [`${STORAGE}/backups`]: { ...REAL.storage.backups, backups: Array.from({ length: 60 }, (_, at) => ({ ...REAL.storage.backups.backups[0], name: `b${at}` })) } } },
   'storage/scopes/:scope': {
     at: 'storage/scopes/sales', typed: { name: 'o' },
     answers: { [`${STORAGE}/scopes/sales`]: REAL.storage.scope.sales, [`${STORAGE}/scopes/sales/files`]: { ...REAL.storage.files.top, more: true } },

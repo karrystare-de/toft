@@ -55,6 +55,8 @@ export interface Started {
   operation: string
   ended: boolean
   run_id: string | null
+  /** Bytes copied, and of how many, while it copies something large. */
+  progress?: { done: number; total: number } | null
   status?: string
   report?: Record<string, unknown> | null
   /** How many rows a table of the report has, for one that was cut. */

@@ -4,6 +4,7 @@ save is one, and rows come from a cursor whose rows, bound values and SQL go now
 from __future__ import annotations
 
 import sqlite3
+import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import closing
@@ -21,6 +22,7 @@ from toft.session import Session
 from toft.testing import add_profile, inline_session
 
 from .conftest import Browser, failed, make_tenants, over_own_sessions
+from .test_backups_screen import PASSPHRASE, back_up, call
 
 ACME = "/api/levels/acme/"
 WAIT_S = 30
@@ -420,6 +422,44 @@ def test_a_busy_level_holds_back_no_cursor(page, monkeypatch):
     assert when(page, cursor, "open", have=1)["rows"] == 100
     assert page.post(f"{ACME}cursors/{cursor}/end", {"why": "closed"}).status == 200
     assert when(page, cursor, "ended")["how"] == "closed"
+
+
+def test_a_cursor_that_waits_for_its_page_makes_room_for_a_restore(page):
+    save(page)
+    name = back_up(page)
+    save(page, sql="SELECT 2", after=1)
+    cursor = run(page, values=EU, size=200, sql=ORDERS)["started"]
+    when(page, cursor, "open")
+    done = call(page, "backup.restore", name=name, passphrase=PASSPHRASE)
+    assert done["status"] == "success", done
+    now = when(page, cursor, "ended")
+    assert (now["how"], now["error"], len(now["batch"]["rows"])) == ("restore", None, 200)
+    assert page.get(ACME + "query/orders").json()["query"]["rev"] == 1
+    again = run(page, values=EU, size=500, once="2")["started"]
+    assert when(page, again, "ended")["rows"] == 300
+
+
+def test_a_batch_on_its_way_keeps_its_level_and_the_restore_is_refused(page, monkeypatch):
+    began, go = threading.Event(), threading.Event()
+    real = cursors_module.page_of
+
+    def slow(table: Any) -> Any:
+        began.set()
+        assert go.wait(WAIT_S)
+        return real(table)
+
+    save(page)
+    name = back_up(page)
+    monkeypatch.setattr(cursors_module, "page_of", slow)
+    cursor = run(page, values=EU, size=200)["started"]
+    assert began.wait(WAIT_S)
+    try:
+        refused = call(page, "backup.restore", name=name, passphrase=PASSPHRASE)
+    finally:
+        go.set()
+    (error,) = refused["errors"]
+    assert error["code"] == "LEVEL_IN_USE" and "fetch_many (run" in error["message"]
+    assert when(page, cursor, "open")["rows"] == 200  # it went on
 
 
 def archive(page: Browser, back: bool = False) -> None:

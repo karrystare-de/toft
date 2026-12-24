@@ -6,15 +6,19 @@ another call the level; or the tenant is archived, and may be brought back) is d
 thread and a session of its own, until it succeeds, is refused for good, or the console stops,
 which waits for it as for any call that runs. What can't be kept is told in the terminal, and to
 the pages that open the document next, by the document's id and why: what it said is told
-nowhere."""
+nowhere.
+
+A restore puts another level in the place of this one, and must have it to itself (`held`): it
+waits until what was left before it is kept, and what is left meanwhile is kept once it is over,
+in the level as it is then."""
 
 from __future__ import annotations
 
 import itertools
 import threading
 import time
-from collections.abc import Callable
-from contextlib import closing
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
 from typing import Any
 
 from toft.console.levels import LevelSession, OpenSession, bug
@@ -26,6 +30,7 @@ FOR_NOW = {ErrorCategory.RESOURCE, ErrorCategory.EXTERNAL, ErrorCategory.INTERNA
 ARCHIVED = "TENANT_ARCHIVED"
 PAUSES = (1.0, 2.0, 4.0, 8.0, 15.0, 30.0, 60.0)  # before each try; then the last, on and on
 LAST_PAUSE = 0.2  # once the console stops: a try costs nothing, and there is not much time
+HOLD_S = 10.0  # how long a call that must have the level to itself waits for what was left there
 LOST_KEPT = 200  # documents of which it is known that a text was lost
 
 type Keep = Callable[[LevelSession], Any]
@@ -42,6 +47,7 @@ class _Left:
         self.level, self.id, self.keep, self.why = level, id_, keep, why
         self.session: LevelSession | None = None
         self.thread: threading.Thread | None = None
+        self.now = threading.Event()  # it rests no longer: it is tried at once
 
 
 class Leaving:
@@ -50,8 +56,9 @@ class Leaving:
 
     def __init__(self, open_session: OpenSession, tell: Callable[[str, str, Issue], None]) -> None:
         self._open_session, self._tell = open_session, tell
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()  # told when a text waits no more
         self._waiting: set[_Left] = set()
+        self._held: set[str] = set()  # the levels that a call has to itself
         self._lost: dict[tuple[str, str], Issue] = {}
         self._stopping = threading.Event()
         self._closed = False
@@ -69,8 +76,30 @@ class Leaving:
         )
         with self._lock:
             self._waiting.add(left)
+            if self._stopping.is_set():
+                left.now.set()
         left.thread.start()
         return True
+
+    @contextmanager
+    def held(self, level: str) -> Iterator[None]:
+        """Try nothing of `level` in this block, for a call that must have it to itself. What was
+        left there before is tried at once, and kept first: LAST_TEXT_WAITS when it can't be."""
+
+        def waits() -> list[_Left]:
+            return [one for one in self._waiting if one.level == level]
+
+        with self._lock:
+            for left in waits():
+                left.now.set()
+            if not self._lock.wait_for(lambda: not waits(), HOLD_S):
+                raise _waits(waits()[0])
+            self._held.add(level)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._held.discard(level)
 
     def lose(self, level: str, id_: str, why: HandlerError) -> None:
         """Say that what a page left of a document can't be kept."""
@@ -97,11 +126,16 @@ class Leaving:
     def _insist(self, left: _Left) -> None:
         with unattended():
             for pause in itertools.chain(PAUSES, itertools.repeat(PAUSES[-1])):
-                if self._stopping.wait(pause):
+                left.now.wait(pause)
+                left.now.clear()
+                if self._stopping.is_set():  # asked after the clear: `closed` sets it first
+                    left.now.set()
                     time.sleep(LAST_PAUSE)
                 with self._lock:
                     if left not in self._waiting:  # there was no time left (`closed`)
                         return
+                    if left.level in self._held:
+                        continue
                 why = self._try(left)
                 if why is not None and _for_now(why):
                     left.why = why
@@ -127,6 +161,7 @@ class Leaving:
         with self._lock:
             waited = left in self._waiting
             self._waiting.discard(left)
+            self._lock.notify_all()
         return waited
 
     def closed(self, by: float) -> None:
@@ -135,6 +170,8 @@ class Leaving:
         self._stopping.set()
         with self._lock:
             self._closed, waiting = True, list(self._waiting)
+            for left in waiting:
+                left.now.set()
         for left in waiting:
             assert left.thread is not None  # it has one before it waits
             left.thread.join(max(0.0, by - time.monotonic()))
@@ -142,3 +179,14 @@ class Leaving:
                 self.lose(left.level, left.id, left.why)
                 if (session := left.session) is not None:
                     session.close()
+
+
+def _waits(left: _Left) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "LAST_TEXT_WAITS",
+        f"what was typed last in document {left.id}, on a page that was closed, is not kept yet "
+        f"({left.why.code}: {left.why.message}), and this would leave it behind",
+        f"{left.why.hint or ''} The console tries again until it is kept: then do this "
+        "again.".strip(),
+    )

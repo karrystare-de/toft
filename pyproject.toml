@@ -22,6 +22,7 @@ main = [
     "keyring>=25.6,<26",
     "openpyxl>=3.1,<4",  # files writes Excel workbooks in main (ADR 0006)
     "requests>=2.32,<3",
+    "toft-backup>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-dataset>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-db>=0.1",
     "toft-docs>=0.1",
@@ -47,6 +48,7 @@ notebook = [
 # plugin's extras, one a kit). A plugin's new extra is named here.
 all = [
     "toft[main,notebook]",
+    "toft-backup[run]>=0.1",
     "toft-dataset[run]>=0.1",
     "toft-db[oracle,postgres,run,sqlite]>=0.1",
     "toft-docs[run]>=0.1",
@@ -67,6 +69,7 @@ conflicts = []
 # kit conflicts: end
 
 [tool.uv.sources]
+toft-backup = { workspace = true }
 toft-dataset = { workspace = true }
 toft-db = { workspace = true }
 toft-docs = { workspace = true }

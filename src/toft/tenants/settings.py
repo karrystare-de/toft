@@ -11,7 +11,10 @@ place. Personal has none, as nothing is promoted out of it.
 erases it. An undo is a change like any other, so it can be undone too. Each change counts up the
 setting's `edit`; a caller that names the `edit` its list was made from is refused once another
 change came between (CHANGED_SINCE), so two pages that edit one list never lose each other's words
-without saying so."""
+without saying so.
+
+**A backup of the tenant has a copy** (`copied`): what each setting holds, and never what its last
+change replaced. A restore puts the copy back (`put_back`), a change as any other."""
 
 from __future__ import annotations
 
@@ -131,6 +134,61 @@ def undo(home: Path, name: str, undone: str, *, run_id: str, operation: str) -> 
         "edit": kept.edit + 1,
         "undo": run_id,
     }
+
+
+def copied(home: Path, name: str) -> tuple[bytes, dict[str, int]]:
+    """Tenant `name`'s settings for its backup, and how many values each holds."""
+    reachable(name)
+    with opened(home, name) as catalog:
+        find(catalog, name)
+        held = {kept.name: words for kept in catalog.settings(name) if (words := _words(kept))}
+    return json.dumps(held).encode(), {setting: len(words) for setting, words in held.items()}
+
+
+def put_back(
+    home: Path, name: str, copy: object, *, dry_run: bool, run_id: str, operation: str
+) -> Report:
+    """Make tenant `name`'s settings what `copy` (`copied`) has, or with `dry_run` only say what
+    that would change. A setting the copy has not was empty; one that is the same is left alone."""
+    held = _read_copy(copy)
+    reachable(name)
+    with (
+        opened(home, name) as catalog,
+        catalog.transaction() if dry_run else catalog.changing(),
+    ):
+        _refuse_archived(home, catalog, name, operation)
+        now = {kept.name: kept for kept in catalog.settings(name)}
+        changed = [s for s in sorted({*now, *held}) if _words(now.get(s)) != held.get(s, [])]
+        for setting in () if dry_run else changed:
+            kept = now.get(setting)
+            edit = kept.edit + 1 if kept else 1
+            _write(catalog, name, setting, held.get(setting, []), _words(kept), edit, run_id)
+    return {
+        **_compared(name, _words(now.get(PROMOTE_WORDS)), held.get(PROMOTE_WORDS, [])),
+        "changed": changed,
+        "dry_run": dry_run,
+        "undo": run_id if changed and not dry_run else None,
+    }
+
+
+def _read_copy(copy: object) -> dict[str, list[str]]:
+    """What `copied` wrote; SETTINGS_UNREADABLE, quoting none of it, for anything else."""
+    try:
+        held = json.loads(copy) if isinstance(copy, bytes) else None
+    except (ValueError, RecursionError):
+        held = None
+    if isinstance(held, dict) and all(
+        isinstance(words, list) and all(isinstance(word, str) for word in words)
+        for words in held.values()
+    ):
+        return held
+    raise HandlerError(
+        ErrorCategory.UNSUPPORTED,
+        "SETTINGS_UNREADABLE",
+        "the backup's copy of the tenant's settings is none that this toft can read",
+        "A newer toft may have made it: update toft here, then try again. Or restore another "
+        "backup: toft backup list shows them.",
+    )
 
 
 def _words(kept: SettingRecord | None) -> list[str]:
