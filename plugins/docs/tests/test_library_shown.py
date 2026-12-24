@@ -22,7 +22,8 @@ def test_a_link_shows_the_library_file_it_names(s):
     said = shown(s, doc, "![[photo.png]]", "![[Paper.pdf|the paper]]", "![[nothing.png]]")
     assert said["![[photo.png]]"] == {
         "id": photo, "title": "photo.png", "is": "library_file", "name": "photo.png",
-        "kind": "image", "type": "PNG image", "size": f"{len(PNG)} B", "status": "active", "restore_by": None,
+        "kind": "image", "type": "PNG image", "size": f"{len(PNG)} B", "status": "active",
+        "restore_by": None,
         "missing": False,
     }  # fmt: skip
     assert (said["![[Paper.pdf|the paper]]"]["id"], said["![[nothing.png]]"]) == (paper, None)

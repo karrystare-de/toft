@@ -31,6 +31,9 @@ CI builds the page again and fails when it is not what is committed.
 | `src/screens/documents/keeper.ts` | `keepText`: what keeps a document's text as it is typed, also once its page was left. The one place that sends one. |
 | `src/screens/documents/open.ts` | `useDocument`: a document that a page has open, with its keeper, and what the page says when it was changed elsewhere. The document's page and the daily log use it. |
 | `src/screens/documents/fresh.ts` | What a document's page opens with: the cursor in a new one's text, or at a section. In the page's memory, for once: a heading is never in an address. |
+| `src/screens/documents/InText.vue` | What a text shows of the library (`embedded.ts` asks for the links in sight), and files that are pasted or dropped in it (`bringing.ts`). Loaded with the first `![[` or the first file. |
+| `src/screens/library/` | Loaded when it is opened (`load.ts`). `copying.ts`: the files on their way, which go on while the reader is elsewhere in the console. `sending.ts`: one file in one request. `weighing.ts`: what the server says of files before one is sent. `PdfView.vue` is the one place with a frame in it. |
+| `src/drops.ts` | Whether what is dragged or pasted has files. |
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. `SqlEditor`: SQL to read and to edit. `DataGrid`: rows of data by the thousand, with the arrows, of which only what is in sight is drawn (`src/grid.ts`). `DiffTable`: what changed between two texts, by line. `KeysWhile`: the keys of a part of a page, only while it shows. |
 | `src/diff.ts` | `diffLines`: the server's diff as lines to show; `changeSaid`: `3 lines added, 1 removed`. |
 | `src/screens/queries/rows.ts` | `useRows`: the rows of a cursor that the console holds, and that it is closed when their reader goes. |
