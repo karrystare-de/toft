@@ -124,6 +124,20 @@ def test_upkeep_moves_nothing(s, billing):
     assert moved(s, billing) == "erp belongs to it now"
 
 
+@pytest.mark.parametrize(
+    "operation",
+    ["storage.doctor", "storage.sync_artifact", "storage.restore", "docs.rename", "dataset.gc",
+     "artifacts.describe", "backup.restore", "runtimes.env_add"],
+)  # fmt: skip
+def test_upkeep_of_another_module_moves_nothing(s, billing, operation):
+    scope = ok(s.dispatch("storage.create", scope="erp"))["id"]
+    link(s, billing, scope)
+    a_run(operation, scope)
+    assert moved(s, billing) == "erp belongs to it now"
+    a_run("dataset.write", scope)  # what is work on it does
+    assert moved(s, billing) == "erp was written"
+
+
 def test_a_change_that_was_undone_moved_nothing(s, billing):
     new(s, "Load erp", initiative=billing)
     run = ok(s.dispatch("work.set_status", status="done", tasks=["Load erp"]))["undo"]

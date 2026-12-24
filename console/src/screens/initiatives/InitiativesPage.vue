@@ -72,7 +72,7 @@ const made = (report: Record<string, unknown>) => `Made ${quoted(String(report.n
 async function opened(ended?: Started): Promise<void> {
   const id = ended?.report?.id
   const here = router.currentRoute.value.path === pageIn(props.level, 'initiatives')
-  if (typeof id !== 'string' || ended?.errors?.length || !here) return now()
+  if (typeof id !== 'string' || !here) return now()
   madeNow(id)
   await router.push(pageIn(props.level, 'initiatives', id))
 }
@@ -113,7 +113,7 @@ async function opened(ended?: Started): Promise<void> {
         These are the first {{ found.initiatives.length.toLocaleString('en') }} of {{ found.total.toLocaleString('en') }}. Find any other with
         <TypedCommand :command="`--tenant ${level} work initiatives --name PART`" />.
       </p>
-      <p class="muted small">An initiative is a piece of work with a goal. It moves when something that belongs to it does: a task, a document, a run.</p>
+      <p v-if="!empty" class="muted small">An initiative is a piece of work with a goal. It moves when something that belongs to it does: a task, a document, a run.</p>
     </template>
     <CallBox
       v-if="adding" :level="level" operation="work.initiative_create" title="New initiative" :filled="{}" :shown="['start', 'end']" act="Make it" stays

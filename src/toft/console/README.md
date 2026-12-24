@@ -112,6 +112,15 @@ as open until they expire, or until **Finish now**.
   you leave their line; a title, a description, a tag or a subtask once you save it, so leaving the
   page first loses that. Every change is a run, and its notice has **Undo**, as
   `toft work undo RUN_ID` does it. A task is archived on its artifact's page.
+- **Initiatives** (screen 8) lists a level's, and personal's beside them, read-only in a tenant, by
+  status: when each moved last and what that was, in amber after 7 quiet days, and what comes next
+  in it. An initiative moves when something that belongs to it does. A done one stays until you
+  archive it; **Archived ones** shows those.
+- **An initiative's page** has its goal, its next tasks with a line that adds one, what moved it, and
+  all that belongs to it by type. **Link something** (`Alt`+`L`) finds it by part of its name, `×`
+  takes it out, and neither changes the thing itself. **Edit** (`Alt`+`E`) sends only what you changed;
+  a day that you empty is none. `E` archives it and brings it back. On a task's page and an
+  artifact's, **Initiative** (`Alt`+`P`) puts the thing in one, in place of the one it was in.
 - **Tabs, and two pages side by side.** `Alt`+`A` opens the page in a new tab, `Alt`+`J` beside
   itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
   the side you are in. The tabs of a level show in that level only. They are in the page's memory:
@@ -587,6 +596,10 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/tasks/counts` | `work.counts`, for Global |
 | `GET …/tasks/ID` | `work.show`. Personal's is `personal:ID` |
 | `POST …/tasks/create`, `…/tasks/status`, `…/tasks/ID/update` | `work.create`, `work.set_status` (also its dry run), `work.update` |
+| `GET …/initiatives` | `work.initiatives` (`archived=true`: those too), up to 500, beside the level's session |
+| `GET …/initiatives/counts` | `work.initiative_counts`, for Global |
+| `GET …/initiatives/ID`, `…/initiatives/of/ID` | `work.initiative_show`; `work.initiatives_of` a task, an artifact or a run |
+| `POST …/initiatives/ID/status`, `…/link`, `…/unlink` | `work.initiative_set_status`, `work.initiative_link` (`instead`: out of the others), `work.initiative_unlink` |
 | `GET …/documents`, `…/documents/words` | `docs.list`; `docs.kinds` and `docs.settings` |
 | `GET …/documents/ID` | `docs.show`; with `unless_edit=N`, no text while it is still that one |
 | `GET …/documents/ID/versions`, `…/diff` | `docs.versions`, `docs.diff` |

@@ -7,7 +7,7 @@ import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import type { useChanges } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
-import { focusIfLost } from '../../focus'
+import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { useKept } from '../../visits'
@@ -40,11 +40,8 @@ async function close(): Promise<void> {
 async function put(one: { id: string }): Promise<void> {
   if (await props.change<Linked>(['initiatives', one.id, 'link'], { things: [props.id], instead: true }, saidOfLink)) await close()
 }
-async function takeOut(one: In): Promise<void> {
-  await props.change<Linked>(['initiatives', one.id, 'unlink'], { things: [props.id] }, saidOfUnlink)
-  await nextTick()
-  focusIfLost(box.value) // the button is gone with its line
-}
+const takeOut = (one: In) => props.change<Linked>(['initiatives', one.id, 'unlink'], { things: [props.id] }, saidOfUnlink)
+followLost(its, () => box.value) // the button goes with its line
 </script>
 
 <template>

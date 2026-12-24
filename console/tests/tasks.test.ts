@@ -626,6 +626,41 @@ describe('a new task', () => {
   })
 })
 
+describe('the initiatives of tasks', () => {
+  const IN = { initiatives: ['Billing'], initiative_ids: ['I'] }
+  const some = [
+    task('a', IN), task('b', { initiatives: ['Billing', 'Audit'], initiative_ids: ['I', 'J'] }), task('c'),
+    task('sub', { ...IN, part_of: 'Task c', parent_id: 'c' }), mine('d', { initiatives: ['personal:Garden'], initiative_ids: ['personal:G'] }),
+  ]
+  const options = (page: Page) => [...page.the('select', 'Initiative').querySelectorAll('option')].map((e) => e.textContent)
+  it('are on a card, and in a line of the list', async () => {
+    const page = await show(some)
+    expect(card(page, 'b').textContent).toContain('Billing, Audit')
+    expect(card(page, 'personal:d').textContent).toContain('Garden')
+    expect(card(page, 'personal:d').textContent).not.toContain('personal:')
+    await page.press('Alt+B')
+    expect(page.the('table.tasks tr[data-task=b]', '').textContent).toContain('Billing, Audit')
+  })
+  it('are a filter, which shows a subtask that belongs to one itself, and asks for the closed ones too', async () => {
+    const page = await show(some)
+    expect(options(page)).toEqual(['Any initiative', 'Audit', 'Billing', 'Garden'])
+    await page.fill('Initiative', 'I')
+    expect(inColumn(page, 'Open')).toEqual(['a', 'b', 'sub'])
+    expect(window.location.search).toBe('?initiative=I')
+    expect(page.of('/tasks').at(-1)?.query).toEqual({ closed: 'all' })
+    await page.press('Alt+X')
+    expect(inColumn(page, 'Open')).toEqual(['a', 'b', 'c', 'personal:d'])
+  })
+  it('stay picked while no task is in it, and are no filter where there is none', async () => {
+    const page = await show([task('a')], {}, '?initiative=GONE')
+    expect(options(page)).toEqual(['Any initiative', 'One that has no task here'])
+    expect(page.text).toContain('No task matches these filters.')
+    close()
+    const none = await show([task('a')])
+    expect(none.all('select[aria-label=Initiative]')).toEqual([])
+  })
+})
+
 it('Global says how many are open and late in each level, and no title', async () => {
   const page = await open('/global/tasks', {
     [`${LEVEL}/tasks/counts`]: { open: 1200, in_progress: 1, waiting: 2, done: 9, dropped: 0, late: 2, today: 1 },

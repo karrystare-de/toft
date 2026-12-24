@@ -24,7 +24,7 @@ const next = computed(() => {
   return title !== null && id !== null && status !== null ? { id, title, status, due } : null
 })
 const waits = computed(() => next.value?.status === 'waiting')
-const closed = computed(() => (props.one.closed_at ? near(midnight(new Date(props.one.closed_at)), props.today) : ''))
+const closed = computed(() => (props.one.closed_at ? near(midnight(new Date(props.one.closed_at)), props.today).replace(/^[a-z]/, (first) => first.toUpperCase()) : ''))
 </script>
 
 <template>

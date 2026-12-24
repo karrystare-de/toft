@@ -34,9 +34,8 @@ describe('the words', () => {
   it('say when it moved last by the day the server counts', () => {
     expect([0, 1, 2, 9].map((quiet_days) => movedWhen({ quiet_days }))).toEqual(['Today', 'Yesterday', '2 days ago', '9 days ago'])
   })
-  it('say what a change of status left open', () => {
-    expect(saidOfStatus(REAL.initiatives.ended as Parameters<typeof saidOfStatus>[0])).toBe('“Move <b>billing</b>” is done. 2 tasks of it are still open (work.initiative_set_status).')
-    expect(saidOfStatus({ name: 'personal:A', status: 'paused', tasks_open: 0 })).toBe('“A” is paused (work.initiative_set_status).')
+  it('say what its status is', () => {
+    expect(saidOfStatus({ name: 'personal:A', status: 'paused' })).toBe('“A” is paused (work.initiative_set_status).')
   })
   it('say what came out of where, or how many', () => {
     expect(saidOfLink(REAL.initiatives.linked)).toBe('“Copy the invoices” belongs to “Audit” now: taken out of Move <b>billing</b> (work.initiative_link).')
@@ -144,6 +143,28 @@ describe('the list', () => {
     expect(window.location.pathname).toBe(`/l/acme/initiatives/${own.id}`)
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Add a task to it')
   })
+  it('leaves its reader where they went while it was made', async () => {
+    let ended = false
+    const report = { id: own.id, name: 'Audit 2027', undo: RUN }
+    const page = await list([], {
+      [AT]: found([]), [`${LEVEL}/commands/work.initiative_create`]: REAL.initiatives.form.create,
+      [`POST ${LEVEL}/commands/work.initiative_create/start`]: { problems: [], asks: [], started: 'S' },
+      [`${LEVEL}/started/S`]: () => ({
+        operation: 'work.initiative_create', ended, run_id: RUN, status: ended ? 'success' : 'running', report: ended ? report : null, errors: [], warnings: [],
+      }),
+    })
+    await page.press('Alt+N')
+    await page.fill('name', 'Audit 2027')
+    await page.fill('goal', 'They find it.')
+    await page.press('Ctrl+Enter')
+    await page.click(page.the('nav a', 'Tasks'))
+    const there = window.location.pathname
+    expect(there).toContain('/tasks')
+    ended = true
+    await later(3000)
+    expect(notice(page)).toContain('Made “Audit 2027”')
+    expect(window.location.pathname).toBe(there)
+  })
   it('keeps what was typed when the server refuses it', async () => {
     const error = { code: 'INITIATIVE_EXISTS', message: 'an active initiative has that name', hint: 'Pick another name.', field: null }
     const page = await list([], {
@@ -224,7 +245,8 @@ describe('the page of one', () => {
     expect(did(page)).toEqual([])
     await page.click(chip(page, 'Done'))
     expect(did(page)).toEqual([[its('status'), { status: 'done' }]])
-    expect(notice(page)).toContain('2 tasks of it are still open')
+    expect(notice(page).match(/2 tasks of it are still open/g)).toHaveLength(1)
+    expect(notice(page)).toContain('They stay open: toft work list --initiative')
     await page.press('Alt+Z')
     expect(did(page).at(-1)?.[0]).toBe(`changes/${REAL.initiatives.ended.undo}/undo`)
   })
@@ -241,6 +263,19 @@ describe('the page of one', () => {
     expect(again.all('[aria-label="Add a task to it"]')).toEqual([])
     await again.press('E')
     expect(did(again)).toEqual([[`artifacts/${old.id}/status`, { status: 'active' }]])
+  })
+  it('keeps the focus on what brings it back, and then on what puts it away', async () => {
+    let now: Whole = billing
+    const page = await show(billing, {
+      [`${AT}/${billing.id}`]: () => now,
+      [`POST ${LEVEL}/artifacts/${billing.id}/status`]: () => { now = { ...now, archived: !now.archived }; return { undo: RUN } },
+    })
+    page.button('Archive').focus()
+    await page.press('E')
+    expect(focused()).toContain('Bring it back')
+    await later(500)
+    await page.press('E')
+    expect(focused()).toContain('Archive')
   })
   it('links what there is, but no initiative, and takes it out', async () => {
     const [thing] = REAL.artifacts.artifacts
@@ -263,6 +298,23 @@ describe('the page of one', () => {
     await later(500)
     await page.click(page.button('Take the run query.save out of this initiative'))
     expect(did(page).at(-1)).toEqual([its('unlink'), { things: [`run:${billing.runs[0]?.run_id}`] }])
+  })
+  it('says how many things and runs belong to it', async () => {
+    const said = (page: Page) => page.the('[aria-label="What belongs to it"] h2 + span', '').textContent
+    const page = await show(billing)
+    expect(said(page)).toBe(`${billing.things.length} things, 1 run`)
+    close()
+    expect(said(await show({ ...billing, things: billing.things.slice(0, 1), runs: [] }))).toBe('1 thing')
+    close()
+    expect(said(await show({ ...billing, things: [], runs: [] }))).toBe('')
+  })
+  it('finds things to link also where the newest are all initiatives', async () => {
+    const [thing] = REAL.artifacts.artifacts
+    const many = (count: number, type: string) => Array.from({ length: count }, (_, at) => ({ ...thing, id: `${type}${at}`, type, name: `${type} ${at}` }))
+    const page = await show(billing, { [`${LEVEL}/artifacts`]: { artifacts: [...many(12, 'initiative'), ...many(12, 'document')], more: true } })
+    await page.press('Alt+L')
+    expect(Number(page.of('/artifacts').at(-1)?.query.limit)).toBeGreaterThan(21)
+    expect(page.all('.palette-pick').map((e) => e.textContent?.includes('document'))).toEqual(Array(9).fill(true))
   })
   it('sends of an edit only what was changed, and nothing for what was emptied', async () => {
     const page = await show(billing, {
@@ -364,6 +416,20 @@ describe('the initiatives of a thing, on its own page', () => {
     await page.click(page.button('Take it out of Move <b>billing</b>'))
     expect(did(page)).toEqual([[`initiatives/${its[0]?.id}/unlink`, { things: [task.id] }]])
     expect(notice(page)).toContain('no longer belongs to')
+  })
+  it('keep the focus where the button went with its line, however late the answer is', async () => {
+    let left = its
+    const late = () => new Promise((give) => { window.setTimeout(() => give({ id: task.id, initiatives: left }), 300) })
+    const page = await open(`/l/acme/tasks/${task.id}`, answers({
+      [`${AT}/of/${task.id}`]: late, [`POST ${AT}/${its[0]?.id}/unlink`]: () => { left = []; return REAL.initiatives.unlinked },
+    }))
+    await later(400)
+    const button = page.button('Take it out of Move <b>billing</b>')
+    button.focus()
+    await page.click(button)
+    await later(1000)
+    expect(field(page).textContent).toContain('none')
+    expect(document.activeElement).toBe(field(page))
   })
   it('take another one in their place, of the level’s own', async () => {
     const page = await open(`/l/acme/tasks/${task.id}`, answers({

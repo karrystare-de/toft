@@ -84,8 +84,8 @@ export interface Whole extends Known {
   runs: LinkedRun[]
   moves: Move[]
 }
-/** What a change of its status says. */
-export interface StatusSet { name: string; status: Status; tasks_open: number; undo?: string | null }
+/** What a change of its status says; a warning beside it says how many tasks stay open. */
+export interface StatusSet { name: string; status: Status; undo?: string | null }
 /** What a change of what belongs to it says, for each thing that was named. */
 export interface Linked {
   id: string
@@ -131,8 +131,7 @@ export function days({ start, end }: { start: string | null; end: string | null 
   return to ? `Until ${to}` : 'No days set'
 }
 
-export const saidOfStatus = ({ name, status, tasks_open: open }: StatusSet): string =>
-  `${quoted(name)} is ${status}${open ? `. ${many(open, 'task of it is', 'tasks of it are')} still open` : ''} (work.initiative_set_status).`
+export const saidOfStatus = ({ name, status }: StatusSet): string => `${quoted(name)} is ${status} (work.initiative_set_status).`
 /** What linking came to: what belongs to it now, and what it was sorted out of. */
 export function saidOfLink({ name, things }: Linked): string {
   const [first, ...more] = things

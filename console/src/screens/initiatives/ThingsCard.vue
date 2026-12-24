@@ -5,7 +5,7 @@ import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusPill from '../../components/StatusPill.vue'
-import { focusIfLost } from '../../focus'
+import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
@@ -23,9 +23,8 @@ const props = defineProps<{
   unlink: (thing: { id: string }) => Promise<boolean>
 }>()
 const kinds = computed(() => byKind(props.one.things))
-const line = computed(() => (props.one.things.length ? many(props.one.things.length, 'thing') : ''))
+const line = computed(() => [[props.one.things.length, 'thing'], [props.one.runs.length, 'run']].filter(([n]) => n).map(([n, what]) => many(Number(n), String(what))).join(', '))
 const runAt = (id: string) => (id.startsWith('personal:') ? pageIn('personal', 'runs', id.slice(9)) : pageIn(props.level, 'runs', id))
-const linkedRun = (id: string) => (id.startsWith('personal:') ? `personal:run:${id.slice(9)}` : `run:${id}`)
 
 const adding = ref(false)
 const addButton = useTemplateRef('addButton')
@@ -43,9 +42,8 @@ async function drop(id: string): Promise<void> {
   going.value = id
   await props.unlink({ id })
   going.value = null
-  await nextTick()
-  focusIfLost(box.value) // the button is gone with its line
 }
+followLost(() => props.one, () => box.value) // the button goes with its line
 const openThing = (thing: Thing) => openIn(props.level, thing)
 </script>
 
@@ -55,10 +53,10 @@ const openThing = (thing: Thing) => openIn(props.level, thing)
       <h2>What belongs to it</h2><span class="muted grow">{{ line }}</span>
       <KeyButton v-if="!adding" ref="addButton" keys="Alt+L" small :unavailable="fixed" @press="adding = true">Link something</KeyButton>
     </div>
-    <PickOne v-if="adding" :level="level" :making="making" label="Part of a name: a document, a table, a task" act="Link" none="Pick what belongs to it" without="initiative" @pick="add" @cancel="close" />
+    <PickOne v-if="adding" :level="level" :making="making" label="Part of its name" act="Link" none="Pick what belongs to it" without="initiative" @pick="add" @cancel="close" />
     <div v-if="!one.things.length && !one.runs.length && !adding" class="empty">
       <b>Nothing is linked to it yet.</b>
-      <span>{{ fixed ? 'What belongs to it shows here, by type.' : 'Link what you have already: a document, a project, a lake table. A task is linked where it says Next.' }}</span>
+      <span>{{ fixed ? 'What belongs to it shows here, by type.' : 'Link what you have already: a document, a project, a lake table. A new task goes under Next.' }}</span>
     </div>
     <div v-if="kinds.length" class="kinds">
       <div v-for="kind in kinds" :key="kind.name" class="kind" role="group" :aria-label="kind.name">
@@ -86,7 +84,7 @@ const openThing = (thing: Thing) => openIn(props.level, thing)
                 <span v-else class="mono">{{ run.run_id }}</span>{{ ' ' }}<span class="muted">{{ visible(run.about ?? '') }}</span>
               </td>
               <td :title="wholeMoment(run.started_at)">{{ startedAt(run.started_at) }}</td>
-              <td><KeyButton v-if="!fixed" alike look="bare" :label="`Take the run ${visible(run.operation ?? run.run_id)} out of this initiative`" :unavailable="going ? 'It is being taken out' : null" @press="drop(linkedRun(run.run_id))">×</KeyButton></td>
+              <td><KeyButton v-if="!fixed" alike look="bare" :label="`Take the run ${visible(run.operation ?? run.run_id)} out of this initiative`" :unavailable="going ? 'It is being taken out' : null" @press="drop(`run:${run.run_id}`)">×</KeyButton></td>
             </tr>
           </tbody>
         </table>

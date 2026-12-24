@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One initiative: its goal, what comes next, what moved, and all that belongs to it by what it is.
 // Personal's is read-only in a tenant.
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import { useChanges } from '../../changes'
@@ -10,6 +10,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import { monthDay } from '../../days'
+import { followLost } from '../../focus'
 import { labelOf, pageIn } from '../../levels'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
@@ -66,6 +67,9 @@ const archive = () => change(
   ['artifacts', one.value?.id ?? '', 'status'], { status: one.value?.archived ? 'active' : 'archived' },
   one.value?.archived ? `${quoted(title.value)} is back in the list (artifacts.set_status).` : `Archived ${quoted(title.value)}: it is out of the list, and its links stay (artifacts.set_status).`,
 )
+const awayButton = useTemplateRef('awayButton')
+const backButton = useTemplateRef('backButton')
+followLost(() => one.value?.archived, () => backButton.value ?? awayButton.value) // each goes as the other comes
 
 const editing = ref(false)
 const filled = computed(() => {
@@ -107,7 +111,7 @@ const facts = computed(() => {
       <div v-else-if="stopped" class="personal-note">{{ stopped }}</div>
       <div v-if="one.archived" class="archived-note">
         <span class="grow"><b>This one is archived.</b> It is out of the lists; what is linked to it stays as it is.</span>
-        <KeyButton v-if="!stopped" keys="E" :unavailable="making" @press="archive">Bring it back</KeyButton>
+        <KeyButton v-if="!stopped" ref="backButton" keys="E" :unavailable="making" @press="archive">Bring it back</KeyButton>
       </div>
       <div class="row top">
         <div class="stack grow heading">
@@ -121,7 +125,7 @@ const facts = computed(() => {
         </div>
         <KeyButton keys="Alt+E" :unavailable="fixed" @press="editing = true">Edit…</KeyButton>
         <KeyButton keys="Alt+C" @press="copyLink">Copy link</KeyButton>
-        <KeyButton v-if="!one.archived" keys="E" :unavailable="stopped ?? making" @press="archive">Archive</KeyButton>
+        <KeyButton v-if="!one.archived" ref="awayButton" keys="E" :unavailable="stopped ?? making" @press="archive">Archive</KeyButton>
       </div>
       <div class="cards">
         <NextCard :level="level" :one="one" :today="today" :fixed="fixed" :toggle="toggle" :add="add" />

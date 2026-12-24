@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import pytest
 
+from .conftest import FakeSession
+
 ACME = "/api/levels/acme/"
 A = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
 TASK = "01JF3ZK8Q2N4V6W8Y0A2C4E6G9"
@@ -51,3 +53,22 @@ def test_what_changes_something_is_a_dispatch(start, target, body, operation, pa
     up = start()
     assert up.browser.post(ACME + target, body).status == 200
     assert up.session("acme").calls == [("dispatch", operation, params)]
+
+
+def test_global_s_counts_open_no_session_and_the_list_is_read_beside_the_level_s(start):
+    readers: list[FakeSession] = []
+
+    def reader(level: str) -> FakeSession:
+        readers.append(FakeSession(level, {}))
+        return readers[-1]
+
+    up = start(open_reader=reader)
+    assert up.browser.get(f"{ACME}initiatives/counts").status == 200
+    assert up.opened == []  # what is asked of every level begins nothing there
+    assert up.browser.get(f"{ACME}initiatives/{A}").status == 200
+    assert up.browser.get(f"{ACME}initiatives?archived=true").status == 200
+    assert up.session("acme").calls == [("read", "work.initiative_show", {"initiative": A})]
+    assert [call for one in readers for call in one.calls] == [
+        ("read", "work.initiative_counts", {}),
+        ("read", "work.initiatives", {"limit": 500, "archived": "true"}),
+    ]
