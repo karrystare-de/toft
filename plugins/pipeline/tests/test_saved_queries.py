@@ -94,6 +94,23 @@ def test_what_a_document_says_of_a_pin_gives_way_to_what_the_query_is(jobs, loca
     assert ids(jobs) == US
 
 
+def test_a_dry_run_of_a_save_says_of_a_pin_what_the_save_would(jobs, local):
+    looked = chain(step(), write("sales.a", mode="overwrite"), name="p")
+
+    def dry() -> Any:
+        return jobs.dispatch("pipeline.save", document=looked, dry_run=True)
+
+    refused(dry(), "QUERY_NOT_FOUND")
+    keep(jobs, OF_EU)
+    ok(into_a(jobs))
+    again = dry()
+    assert not ok(again)["new"] and again.warnings == ()
+    keep(jobs, OF_US)
+    said = dry()
+    assert said.report["new"] and pins(jobs)["rev"] == 1  # nothing kept
+    assert said.warnings == into_a(jobs).warnings != ()
+
+
 SAVED_AGAIN = "p = toft.pipeline.load('p'); p.save()"
 
 

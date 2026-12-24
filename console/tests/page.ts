@@ -7,6 +7,7 @@ import { broken, opened } from '../src/opened'
 import { hide } from '../src/notices'
 import { start } from '../src/levels'
 import { newRouter } from '../src/router'
+import { forgetPromotes } from '../src/screens/promote/store'
 import { foundIn } from '../src/shell/findings'
 
 export interface Asked {
@@ -50,6 +51,9 @@ const NOTHING: Record<string, object> = {
   '/search/matches': { artifacts: 0, more: false },
   '/settings': { promote_words: [], word_count: 0, changed_at: null, edit: 0, undo: null },
   '/api/tenants': { tenants: [] },
+  '/promote': { things: [], counts: [], words: 1 },
+  '/promote/before': { copies: [], more: false },
+  '/promote/count': { things: 0 },
 }
 
 let app: VueApp | undefined
@@ -226,6 +230,7 @@ export function close(): void {
   app = undefined
   start.value = null
   foundIn.clear()
+  forgetPromotes()
   hide()
   document.body.replaceChildren()
   vi.useRealTimers()

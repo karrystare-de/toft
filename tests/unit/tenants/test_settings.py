@@ -96,12 +96,36 @@ def test_setting_the_words_replaces_the_list(tenants, create):
     assert not list(home.rglob("*.toml")) + list(home.rglob("*.json"))  # no settings file
 
 
-def test_the_report_of_a_change_says_how_many_words_and_never_one(tenants, create):
+def test_the_report_of_a_change_names_the_words_it_took_away_and_no_other(tenants, create):
+    """Promote looks for these no more, so whoever took them away has to see which they are."""
     create("acme")
-    first = tenants.dispatch(SET, name="acme", words=["Contoso", "Fabrikam"])
-    second = tenants.dispatch(SET, name="acme", words=["Northwind"])
-    said = json.dumps([first.to_dict(), second.to_dict()])
-    assert not [w for w in ("Contoso", "Fabrikam", "Northwind") if w in said]
+    first = tenants.dispatch(SET, name="acme", words=["Contoso", "Fabrikam", "ORA7"])
+    assert ok(first)["taken_away"] == []
+    second = tenants.dispatch(SET, name="acme", words=["Northwind", "ora7"])
+    assert ok(second)["taken_away"] == ["Contoso", "Fabrikam"]
+    said = json.dumps([first.to_dict(), second.to_dict() | {"report": None}])
+    assert not [w for w in ("Contoso", "Fabrikam", "Northwind", "ORA7") if w in said]
+    assert ok(tenants.dispatch(SET, name="acme", words=[], dry_run=True))["taken_away"] == [
+        "Northwind", "ora7",
+    ]  # fmt: skip
+    undone = ok(tenants.dispatch(UNDO, name="acme", run_id=second.run_id))
+    assert undone["taken_away"] == ["Northwind"]
+
+
+def test_words_are_added_to_the_list_there_is(tenants, create):
+    create("acme")
+    added = ok(tenants.dispatch(SET, name="acme", words=["Contoso"], add=True))
+    assert (added["word_count"], added["added"]) == (1, 1)
+    ok(tenants.dispatch(SET, name="acme", words=["ORA7", "CONTOSO", "dw 2"], add=True))
+    assert words(tenants) == ["Contoso", "ORA7", "dw 2"]
+    same = ok(tenants.dispatch(SET, name="acme", words=["ora7"], add=True))
+    assert (same["changed"], same["added"], same["taken_away"]) == (False, 0, [])
+    none = ok(tenants.dispatch(SET, name="acme", words=[], add=True))
+    assert (none["changed"], none["word_count"]) == (False, 3)
+    many = [f"w{n:04}" for n in range(998)]
+    error = err(tenants.dispatch(SET, name="acme", words=many, add=True))
+    assert error.code == "TOO_MANY_WORDS" and "1,001" in error.message
+    assert len(words(tenants)) == 3
 
 
 def test_an_empty_list_clears_the_words(tenants, create):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
@@ -41,6 +41,16 @@ class SaveParams(Params):
             "saves one.",
             "unrecorded": True,  # the pipeline keeps it; run history keeps its size
         }
+    )
+    if_exists: Literal["revise", "fail"] = field(
+        default="revise",
+        metadata={
+            "help": "For a name a pipeline here has: keep the document as a revision of it, or "
+            "refuse."
+        },
+    )
+    dry_run: bool = field(
+        default=False, metadata={"help": "Only say whether it would be saved, and as what."}
     )
 
 

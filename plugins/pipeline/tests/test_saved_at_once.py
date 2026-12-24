@@ -196,3 +196,34 @@ def test_a_pipeline_renamed_or_archived_while_it_is_saved_keeps_the_revision(s, 
     ok(s.dispatch("artifacts.set_status", id=kept["id"], status="active"))
     loaded = ok(s.dispatch("pipeline.load", name="sales"))
     assert (loaded["id"], loaded["rev"]) == (kept["id"], kept["rev"])
+
+
+# -- a new pipeline only --------------------------------------------------------------------------
+
+
+def new_only(s: Any, expr: str = "amount > 1") -> Any:
+    return s.dispatch("pipeline.save", document=document("orders", expr), if_exists="fail")
+
+
+def test_with_fail_a_name_that_a_pipeline_has_is_refused_and_nothing_is_kept(s):
+    ok(new_only(s))
+    before = ok(s.dispatch("pipeline.show", name="orders"))
+    for expr in ("amount > 1", "amount > 2"):
+        error = refused(new_only(s, expr), "PIPELINE_EXISTS")
+        assert "toft pipeline rename orders NAME" in error.hint
+    assert ok(s.dispatch("pipeline.show", name="orders")) == before
+
+
+def test_with_fail_a_pipeline_that_another_save_made_meanwhile_is_left_as_it_is(s, monkeypatch):
+    with inline_session() as other:
+        act_before(monkeypatch, Register, "on_handle", lambda: save(other, expr="amount > 2"))
+        late = new_only(s)
+    assert "saving it again completes" not in refused(late, "PIPELINE_EXISTS").hint
+    assert len(ok(s.dispatch("pipeline.show", name="orders"))["revisions"]) == 1
+
+
+def test_with_fail_a_first_save_that_stopped_halfway_is_completed(s, monkeypatch):
+    stop_the_next_keep(monkeypatch, OSError("no disk"))
+    assert not new_only(s).ok
+    assert ok(new_only(s))["rev"] == 1
+    assert pipelines(s) == [("orders", "active")]

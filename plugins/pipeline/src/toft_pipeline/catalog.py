@@ -168,10 +168,8 @@ class PipelineCatalog(Catalog):
         at once take two numbers."""
         text = document.to_json()
         sha256 = digest(text.encode("utf-8"))
-        held = self.one(
-            "SELECT rev FROM revisions WHERE pipeline_id = ? AND sha256 = ?", (pipeline_id, sha256)
-        )
-        rev = held["rev"] if held is not None else self.last(pipeline_id) + 1
+        held = self.holding(pipeline_id, sha256)
+        rev = held if held is not None else self.last(pipeline_id) + 1
         now = stamp(datetime.now(UTC))
         self.execute(
             "INSERT INTO pipelines (id, latest, created_at) VALUES (?, ?, ?)"
@@ -196,6 +194,13 @@ class PipelineCatalog(Catalog):
         kept = self.revision(pipeline_id, rev)
         assert kept is not None  # it was just written, or found
         return kept, held is None
+
+    def holding(self, pipeline_id: str, sha256: str) -> int | None:
+        """The number of the revision with the document of this sha256, if there is one."""
+        found = self.one(
+            "SELECT rev FROM revisions WHERE pipeline_id = ? AND sha256 = ?", (pipeline_id, sha256)
+        )
+        return None if found is None else found["rev"]
 
     def last(self, pipeline_id: str) -> int:
         """The highest number a revision of the pipeline has had, as far as its latest, its

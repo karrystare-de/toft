@@ -128,6 +128,10 @@ class PresetSaveParams(NameParams):
             },
         },
     )
+    dry_run: bool = field(
+        default=False,
+        metadata={"help": "Only say whether it would be saved, and what it asks."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -230,6 +234,21 @@ class Presets:
         if not kept:  # after the block, whose hint is for a name no save has completed
             raise exists(name, call.operation)
         return held.id, self.named.describe(held, description)
+
+    def look(
+        self, name: LevelName, call: Call, description: str | None, replace: bool
+    ) -> str | None:
+        """The id of the preset `name` that `save` would keep the call as, None for a new one; or
+        its refusal. Nothing is kept, and no name is registered."""
+        found = self.named.look(name, description)
+        if found is None:
+            return None
+        catalog = level_catalog(RunCatalog, self.tenant, UPGRADE, personal=False)
+        if catalog is not None and not replace:
+            with catalog:
+                if catalog.preset(found.id) is not None:
+                    raise exists(name, call.operation)
+        return found.id
 
 
 def exists(name: LevelName, operation: str) -> HandlerError:
@@ -356,7 +375,10 @@ class PresetSave(Handler):
         refuse_left_out(p.name, "name", call)
         refuse_left_out(p.description, "description", call)
         replace = p.if_exists == "overwrite"
-        id_, undescribed = presets.save(name, call, p.description, replace)
+        if p.dry_run:
+            id_, undescribed = presets.look(name, call, p.description, replace), ()
+        else:
+            id_, undescribed = presets.save(name, call, p.description, replace)
         report = {
             "name": name.name,
             "id": id_,
@@ -364,8 +386,11 @@ class PresetSave(Handler):
             "asks_for": list(call.asks),
             **dry(call.params),
         }
+        if p.dry_run:
+            report["dry_run"] = True
         warnings = (*call.warnings, *undescribed)
-        return Outcome(report=report, warnings=warnings, artifacts=(id_,))
+        kept = () if p.dry_run or id_ is None else (id_,)
+        return Outcome(report=report, warnings=warnings, artifacts=kept)
 
 
 def _told(asks: Iterable[str]) -> tuple[Issue, ...]:

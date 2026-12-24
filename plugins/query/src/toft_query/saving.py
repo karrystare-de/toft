@@ -57,6 +57,18 @@ class Saved:
     undescribed: tuple[Issue, ...] = ()
 
 
+@dataclass(frozen=True, kw_only=True)
+class Looked:
+    """What a save would keep: `id` and `rev` are the query's and the revision's, and `new` says
+    that the revision, and with no `id` the query, is not there yet."""
+
+    id: str | None
+    rev: int
+    new: bool
+    sha256: str
+    bytes: int
+
+
 class Saving:
     """A save of `text` as the query `name`, and what it has made so far. `after`: the revision
     the text was made from, 0 for a new query; None: whichever is the latest."""
@@ -107,13 +119,9 @@ class Saving:
         with self.catalog.transaction():
             # read here, also for an artifact just made: another save may have completed it
             query = self.catalog.entry(artifact.id)
-            if query is not None and query.engine != self.engine:
-                return _other_engine(artifact, query, self.engine)
-            if query is not None and self.after not in (None, query.latest):
-                kept = self.catalog.holding(artifact.id, self.sha256)
-                if self.after == 0 or kept is None or kept.rev != query.latest:
-                    return _changed(artifact, query, self.after or 0)
-            return self._revision(artifact.id, query, indexed)
+            kept = self.catalog.holding(artifact.id, self.sha256)
+            why = refusal(artifact, query, kept, engine=self.engine, after=self.after)
+            return why or self._revision(artifact.id, query, indexed)
 
     def _revision(self, query_id: str, query: QueryRow | None, indexed: bool) -> Saved:
         kept = self.catalog.holding(query_id, self.sha256)
@@ -174,6 +182,25 @@ class Saving:
         with contextlib.suppress(HandlerError), self.catalog.transaction():
             if self.catalog.revision(*self._wrote) is None:
                 self.files.discard(*self._wrote)
+
+
+def refusal(
+    artifact: NamedArtifact,
+    query: QueryRow | None,
+    kept: RevisionRow | None,
+    *,
+    engine: str,
+    after: int | None,
+) -> HandlerError | None:
+    """Why the query there is (None: it has no revision yet) takes no text for `engine` made from
+    revision `after`; `kept` is its revision with that very text."""
+    if query is None:
+        return None
+    if query.engine != engine:
+        return _other_engine(artifact, query, engine)
+    if after in (None, query.latest) or (after and kept is not None and kept.rev == query.latest):
+        return None
+    return _changed(artifact, query, after or 0)
 
 
 def _changed(held: NamedArtifact, query: QueryRow, after: int) -> HandlerError:

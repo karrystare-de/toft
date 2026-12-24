@@ -23,7 +23,7 @@ from toft.artifacts.catalog import MAIN, ArtifactCatalog, ArtifactRow, Filter, S
 from toft.artifacts.levels import Levels
 from toft.artifacts.reads import Read
 from toft.core.classification import Classification
-from toft.core.descriptions import description
+from toft.core.descriptions import checked_tags, description
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import Params
@@ -65,6 +65,9 @@ class RegisterParams(Params):
     unsorted: bool = field(default=False, metadata={"help": "It waits in the inbox."})
     id: str | None = field(
         default=None, metadata={"help": "Use this id (storage: the scope's).", "internal": True}
+    )
+    dry_run: bool = field(
+        default=False, metadata={"help": "Only say whether it would be registered."}
     )
 
 
@@ -138,13 +141,18 @@ class Register(ArtifactsHandler):
             id=p.id or new_id(), type=p.type, kind=fields.kind(p.kind), module=r.caller, name=name,
             name_key=fields.name_key(name), made_in=self.made_in(p.made_in),
             description=description(p.description),
-            tags=tuple(fields.tags(p.tags)) if p.tags is not None else (),
+            tags=tuple(checked_tags(p.tags)) if p.tags is not None else (),
             classification=p.classification, status="archived" if archived else "active",
             superseded_by=None, archived_because="chosen" if archived else None, stage=p.stage,
             prior_stage=None, unsorted=p.unsorted, shared_name=p.type in spec.shared_names,
             created_at=at, updated_at=at,
         )  # fmt: skip
         cat = self.catalog(levels)
+        if p.dry_run:
+            alone = row.status == "active" and not row.shared_name
+            if alone and cat.active_named(row.type, row.name_key) is not None:
+                raise exists_error(cat, row.type, row.name)
+            return {"type": row.type, "name": row.name, "dry_run": True}
         if p.id and (there := cat.artifact(p.id)) is not None:
             owned(there, r.caller)  # registering again is nothing new for its owner
             return _already(there)

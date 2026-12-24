@@ -15,10 +15,13 @@
   Only the executor's module may dispatch as another module (`HandlerContext.dispatch_for`),
   to apply a job's writes as the plugin that asked for them, or get a planner that asks as
   one (`planner_for`); any other is NOT_EXECUTOR.
+- Only the tenants module reaches another level (`HandlerContext.dispatch_in`), through the
+  `TenantGateway` the session gives (`toft.dispatch.gateway`); any other is GATEWAY_OWNED.
 - An operation needs a tenant unless it says otherwise (`needs_tenant`): without one it is
   TENANT_REQUIRED, and an archived tenant refuses it at S1 and S2 (TENANT_ARCHIVED), a
-  child's too (`refuse_by_tenant`, which the planner applies to what it plans); so does
-  personal read from a tenant session (PERSONAL_READ_ONLY).
+  child's too (`refuse_by_tenant`, which the planner applies to what it plans), unless it never
+  changes the tenant (`changes_tenant`: promote); so does personal read from a tenant session
+  (PERSONAL_READ_ONLY).
 - `session_id` names the session the Dispatcher runs for (the token, for a notebook's or a
   script's), and `session_call` runs a child-only operation for the session itself, with the
   caller `session`.
@@ -122,6 +125,14 @@ from toft.dispatch.executor import (
     no_executor,
 )
 from toft.dispatch.fetch import HeldCursor, SourceCursor
+from toft.dispatch.gateway import (
+    GATEWAY_MODULE,
+    RunThere,
+    TenantGateway,
+    gateway_owned,
+    no_dry_run,
+    no_gateway,
+)
 from toft.dispatch.grants import IN_MAIN, CallRules, Grants, not_granted
 from toft.dispatch.handler import (
     Handler,
@@ -403,9 +414,11 @@ class Dispatcher:
         session_id: str | None = None,
         opener: Opener | None = None,
         grants: Grants | None = None,
+        gateway: TenantGateway | None = None,
         home: Dispatcher | None = None,
     ) -> None:
         self.tenant = tenant
+        self._gateway = gateway  # the way into another level, for the tenants module
         # reading personal from a tenant's session: that session's own Dispatcher, in its tenant,
         # which has the runtimes its calls run in (`at_home`)
         self._home = home
@@ -580,7 +593,8 @@ class Dispatcher:
     def refuse_by_tenant(self, cls: type[Handler]) -> None:
         """Raise if this Dispatcher's tenant refuses a call of `cls` before it runs, unless
         `cls` needs no tenant: TENANT_REQUIRED when there is none, TENANT_ARCHIVED for one
-        that could change an archived tenant (any tier but S0), and PERSONAL_READ_ONLY for
+        that could change an archived tenant (any tier but S0, unless it says it never does:
+        `Handler.changes_tenant`), and PERSONAL_READ_ONLY for
         one that could change personal read from a tenant session, needed tenant or not. The
         planner applies it to the children and writes it plans, as a call of them would be
         refused."""
@@ -590,7 +604,7 @@ class Dispatcher:
             return
         if self.tenant is None:
             raise tenant_required()  # the tenant list is not read: a damaged one is not this call's
-        if self.tenant.archived and cls.safety_tier != "S0":
+        if self.tenant.archived and cls.safety_tier != "S0" and cls.changes_tenant:
             raise tenant_archived(self.tenant.name, cls.name)
 
     def planner_for(
@@ -1030,6 +1044,97 @@ class Dispatcher:
             return _failed(new_id(), operation, _not_executor(context.module, module, holder))
         return self._child(context, module, operation, value, params)
 
+    @contextlib.contextmanager
+    def at_level(
+        self, context: HandlerContext, level: str, *, dry_run: bool = False
+    ) -> Iterator[RunThere]:
+        """What runs an operation at `level`, in one session of its own (`toft.dispatch.gateway`)
+        for the length of the `with`: what `HandlerContext.at_level` gives. Each run is recorded
+        here as a child of the call in progress; what is refused before it runs there, and any
+        dry run, is recorded in neither. Only a call of the tenants module may; any other module,
+        and a thread with no call of its own, is GATEWAY_OWNED."""
+        if not self._gave(context):
+            raise _not_a_handler_context(context.module)
+        if (frame := self._reaching()) is None:
+            raise gateway_owned(context.module)
+        self._refuse_in_transaction(context, frame, "")
+        if self._gateway is None:
+            raise no_gateway()
+        with self._gateway.open(level, dry_run=dry_run) as there:
+
+            def run(operation: str, value: Any, params: Mapping[str, Any]) -> ExecutionResult:
+                frame = self._reaching()
+                if frame is None:  # a thread the handler started
+                    return _failed(new_id(), operation, gateway_owned(context.module))
+                self._refuse_in_transaction(context, frame, operation)
+                given = {**params, "dry_run": True} if dry_run else dict(params)
+                try:
+                    cls = self._preflight_there(operation, dry_run=dry_run)
+                    asked = parse(cls.params_cls, given)
+                except HandlerError as exc:
+                    return _failed(new_id(), operation, exc)
+                if dry_run:
+                    return there(operation, value, given)
+                return self._recorded_here(
+                    frame, level, cls, asked, lambda: there(operation, value, given)
+                )
+
+            yield run
+
+    def _reaching(self) -> _Frame | None:
+        """This thread's call, when it is one of the module that may reach another level."""
+        frame = self._frame.get()
+        return frame if frame is not None and frame.module == GATEWAY_MODULE else None
+
+    def _preflight_there(self, operation: str, *, dry_run: bool) -> type[Handler]:
+        """The handler class of an operation another level is to run: every level has the same."""
+        cls = self.handler_for(operation)
+        if cls.child_only:
+            raise _child_only(cls)
+        if dry_run and all(f.name != "dry_run" for f in dataclasses.fields(cls.params_cls)):
+            raise no_dry_run(operation)
+        return cls
+
+    @finishes  # Ctrl-C waits, so that a run that starts ends in history; what it runs it stops
+    def _recorded_here(
+        self,
+        frame: _Frame,
+        level: str,
+        cls: type[Handler],
+        params: Params,
+        run: Callable[[], ExecutionResult],
+    ) -> ExecutionResult:
+        """What `run` gives at `level`, kept in this history too: as a child of `frame`'s run,
+        under an id of its own. The log is the outermost run's here, and that level's there."""
+        run_id = new_id()
+        secrets = secret_values(params)
+        if frame.capture is not None:
+            frame.capture.add_secrets(secrets)
+        start = RunStart(
+            run_id=run_id,
+            operation=cls.name,
+            module=cls.module,
+            safety_tier=cls.safety_tier,
+            caller=frame.module,
+            parent_run_id=frame.recorded[-1] if frame.recorded else None,
+            tenant=level,
+            level="personal" if level == PERSONAL else "tenant",
+            environment=None,
+            session_id=self.session_id,
+            params=sanitize(params, scrub=Scrubber(frame.secrets | secrets).scrub),
+            started_at=_now(),
+            opener=self._opener,
+        )
+        note = self._record("started", lambda: self._store.started(start))
+        try:
+            result = dataclasses.replace(run(), run_id=run_id)
+        except BaseException as exc:  # Ctrl-C, SIGTERM
+            reason = type(exc).__name__
+            self._record("cancelled", lambda: self._store.cancelled(run_id, reason))
+            raise
+        kept = _for_history(result, cls.history_keys, frame.secrets | secrets)
+        return _noted(result, self._finish(kept, None) or note)
+
     def _child(
         self,
         context: HandlerContext,
@@ -1046,14 +1151,7 @@ class Dispatcher:
         if not self._gave(context):
             return _failed(new_id(), operation, _not_a_handler_context(context.module))
         own = self._frame.get()
-        held = held_catalog()
-        if held is not None:
-            by = own.operation if own is not None else ""
-            raise _in_transaction(
-                by or f"the {context.module} module",
-                operation if operation in self._ops else "another operation",  # any text at all
-                held,
-            )
+        self._refuse_in_transaction(context, own, operation)
         try:  # a thread the handler started has no call of its own: it acts in its module's
             frame = self._frame_of(context)
         except HandlerError as exc:
@@ -1072,6 +1170,19 @@ class Dispatcher:
                 )
         finally:
             self._frame.reset(token)
+
+    def _refuse_in_transaction(
+        self, context: HandlerContext, own: _Frame | None, operation: str
+    ) -> None:
+        """DISPATCH_IN_TRANSACTION, raised, while this thread holds a catalog's lock."""
+        held = held_catalog()
+        if held is not None:
+            by = own.operation if own is not None else ""
+            raise _in_transaction(
+                by or f"the {context.module} module",
+                operation if operation in self._ops else "another operation",  # any text at all
+                held,
+            )
 
     def _outcome(
         self,
@@ -2354,6 +2465,13 @@ def _check_handler(h: type[Handler], module: str) -> None:
             f"handler {h.__name__} says it only reads, and is {h.safety_tier} in {h.runs_in}: "
             "only an S0 operation that runs in main can say that",
             f"Remove `reads_only` from {h.__name__}: its calls are recorded, as every run is.",
+        )
+    if not h.changes_tenant and (module != GATEWAY_MODULE or h.runs_in != "main"):
+        raise _internal(
+            "INVALID_CHANGES_TENANT",
+            f"handler {h.__name__} says it never changes the tenant it runs in, so that an "
+            "archived one runs it: only the tenants module's own operations can say that",
+            f"Remove `changes_tenant` from {h.__name__}.",
         )
     if h.planned_in_main and (h.runs_in != "main" or h.returns is Returns.CURSOR):
         raise _internal(

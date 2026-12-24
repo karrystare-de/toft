@@ -56,10 +56,10 @@ def word_key(word: str) -> str:
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", word).casefold())
 
 
-def read_words(given: Sequence[str]) -> Words:
-    """The words of `given`, cleaned; INVALID_WORD for one that can't be kept and TOO_MANY_WORDS
-    for more than `MOST_WORDS`."""
-    kept: dict[str, str] = {}
+def read_words(given: Sequence[str], there: Sequence[str] = ()) -> Words:
+    """The words of `there`, a list's, and of `given`, cleaned; INVALID_WORD for one that can't be
+    kept and TOO_MANY_WORDS for more than `MOST_WORDS`."""
+    kept: dict[str, str] = {word_key(word): word for word in there}
     short: list[int] = []
     place = 0
     for value in given:
@@ -79,11 +79,12 @@ def read_words(given: Sequence[str]) -> Words:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "TOO_MANY_WORDS",
-            f"a promote word list holds at most {MOST_WORDS:,} words, and {len(kept):,} were given",
+            f"a promote word list holds at most {MOST_WORDS:,} words, and this one would have "
+            f"{len(kept):,}",
             "Keep the words that give the tenant away: promote looks inside longer words too, so "
             "one short name stands for every word that holds it.",
         )
-    return Words(tuple(kept.values()), place - len(kept), tuple(short))
+    return Words(tuple(kept.values()), place + len(there) - len(kept), tuple(short))
 
 
 def _refuse(word: str, place: int) -> None:

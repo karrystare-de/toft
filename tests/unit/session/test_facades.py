@@ -160,12 +160,24 @@ def test_a_call_s_warnings_point_at_the_line_that_made_the_call(home, picks):
 # -- the tenant commands are the CLI's ---------------------------------------------------------
 
 
-def test_the_tenant_commands_have_no_facade_and_say_where_they_run(home):
+def test_a_session_promotes_and_says_where_the_other_tenant_commands_run(home):
     s = toft.init()
-    assert "tenant" not in dir(s) and "tenant" not in dir(toft)
-    for get in (lambda: s.tenant, lambda: toft.tenant, lambda: s.personal.tenant):
-        with pytest.raises(AttributeError, match=r"run them in a terminal \(toft tenant --help\)"):
-            get()
+    assert dir(s.tenant) == ["promote"] and "tenant" in dir(toft)
+    for tenant in (s.tenant, toft.tenant, s.personal.tenant):
+        with pytest.raises(AttributeError, match=r"a terminal \(toft tenant undo-settings --help"):
+            tenant.undo_settings  # noqa: B018
+        with pytest.raises(AttributeError, match="no operation 'promot'. Did you mean `promote`"):
+            tenant.promot  # noqa: B018
+
+
+def test_without_a_session_a_tenant_command_says_where_it_runs_too():
+    with pytest.raises(AttributeError, match="NO_SESSION") as caught:
+        toft.tenant.create  # noqa: B018
+    assert "toft.init()" in caught.value.hint
+    assert "in a terminal (toft tenant --help)" in caught.value.hint
+    with pytest.raises(AttributeError) as caught:
+        toft.sessions  # noqa: B018
+    assert "terminal" not in caught.value.hint
 
 
 def test_a_session_lists_the_operations_a_call_of_it_may_name(home):
@@ -175,11 +187,6 @@ def test_a_session_lists_the_operations_a_call_of_it_may_name(home):
     assert "storage.create" in listed and listed["storage.gc"].asks_first
     assert not any(o.hidden or o.child_only or not o.needs_tenant for o in listed.values())
     assert "tenant.list" not in listed and "storage.entries" not in listed
-
-
-def test_without_a_session_the_tenant_group_says_where_it_runs_too():
-    with pytest.raises(AttributeError, match="toft tenant --help"):
-        toft.tenant  # noqa: B018
 
 
 # -- @last -----------------------------------------------------------------------------------
