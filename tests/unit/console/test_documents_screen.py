@@ -479,6 +479,22 @@ def test_a_page_that_closes_sends_only_what_changed_of_a_long_text(real):
     assert show(real, made["id"])["text"] == "shorter"
 
 
+def test_a_piece_of_a_text_from_before_a_rename_does_not_take_the_name_back(real):
+    """The page knows the text with the new name, and typed on in the one without it: the piece
+    that makes that one says which text it was made from."""
+    old = new(real, title="Old", text="")
+    made = new(real, text="see [[Old]] ")
+    was = show(real, made["id"])["edit"]
+    with Session("acme", opened_by="script") as s:
+        s.dispatch("docs.rename", doc=old["id"], to="New").raise_for_error()
+    drafted = ok(real.post(f"{ACME}documents/{made['id']}/draft",
+                           {"text": "see [[Old]] a", "base": was, "writer": "w", "number": 1}))  # fmt: skip
+    assert drafted["text"] == "see [[New]] a"
+    pieces = [splice(drafted["text"], 6, 13, "Old]] a b")]
+    assert left(real, made["id"], pieces=pieces, base=was, number=2)["kept"] == "latest"
+    assert show(real, made["id"])["text"] == "see [[New]] a b"
+
+
 def test_what_was_typed_last_in_a_long_text_is_kept_also_when_another_came_before_it(real):
     """Nobody can tell what the whole text was, so none is made up: what was typed is a version."""
     made = new(real, text="one")

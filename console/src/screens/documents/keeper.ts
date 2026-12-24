@@ -173,6 +173,9 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   let editor: Editing | null = null
   let last = first.text ?? '' // the text, while no editor has it
   let known = { text: last, edit: first.edit } // what the document held when it last said so
+  // The edit of the document that the text here was made from. It has all that toft changed in the
+  // text until then, and nothing it changed later: that came as more was typed (`baseOf`).
+  let from = first.edit
   let maybe: string | null = null // what was sent since, with no word on whether it came
   let aside: string | null = null // the text that is a version of its own already
   let number = 0
@@ -218,21 +221,28 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       clearTimeout(end)
     }
   }
+  /** The edit a text was made from: `docs` puts in it what toft changed since, and refuses it
+   * when someone else wrote since. Whatever is sent says this one, and no other. */
+  const baseOf = (its: string) => (its === known.text ? known.edit : from)
+  /** The text here is the document's as it is now, or made from it. */
+  function follows(now: { edit: number; latest: number; draft?: boolean }, its: string) {
+    knows(now, its)
+    from = now.edit
+  }
   function knows(now: { edit: number; latest: number; draft?: boolean }, its: string) {
     known = { text: its, edit: now.edit }
     maybe = null
     Object.assign(state, { latest: now.latest, draft: now.draft ?? false })
   }
-  /** `its`, the text of the change `no`, was taken; what the document has of it, which differs
-   * when toft changed something in it. What was typed since has not got that: it goes as made
-   * before it, so that `docs` changes it there too. */
-  function takes(said: { edit: number; latest: number; draft?: boolean; text?: string; renamed?: boolean }, its: string, no: number): string {
-    const { edit } = known
-    knows(said, said.text ?? its)
-    if (said.text === undefined) return its
-    if (typedNo === no) shows(said.text, said.renamed ? 'renames' : 'carries')
-    else known.edit = edit
-    return said.text
+  /** `its`, the text of the change `no`, was taken as made from `base`; what the document has of
+   * it, which differs when toft changed something in it. The editor shows that, but not when more
+   * was typed since: what is typed there is still made from the edit before it. */
+  function takes(said: { edit: number; latest: number; draft?: boolean; text?: string; renamed?: boolean }, its: string, no: number, base: number): string {
+    const now = said.text ?? its
+    if (said.text === undefined ? base === from : typedNo === no) from = said.edit
+    knows(said, now)
+    if (said.text !== undefined && typedNo === no) shows(now, said.renamed ? 'renames' : 'carries')
+    return now
   }
   /** The editor has the text the document has after a change that toft made in it. */
   function shows(its: string, why: 'renames' | 'carries') {
@@ -241,16 +251,18 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     state[why] += 1
   }
 
-  /** Have the document take `its`, by the operation `what`. */
-  async function take<T extends { kept: boolean; edit: number }>(what: string, its: string, more: object = {}): Promise<T> {
+  /** Have the document take `its`, by the operation `what`; its answer, and the edit it was sent as
+   * made from. */
+  async function take<T extends { kept: boolean; edit: number }>(what: string, its: string, more: object = {}): Promise<[T, base: number]> {
     for (let i = 0; i < 3; i += 1) {
       number += 1
       if (its !== known.text) maybe = its
+      const base = baseOf(its)
       try {
-        const said = await asked<T>(what, { ...more, text: its, base: known.edit, writer, number })
+        const said = await asked<T>(what, { ...more, text: its, base, writer, number })
         if (said.kept) {
           state.keptAt = Date.now()
-          return said
+          return [said, base]
         }
       } catch (error) {
         if ((error as Failure).code !== 'DRAFT_STALE') throw error
@@ -264,11 +276,12 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   async function catchUp(its: string) {
     const now = await asked<Document>('')
     const theirs = now.text ?? ''
-    if (![known.text, maybe, its].includes(theirs)) {
+    // the text it knows may hold what toft changed, which the one here was not made from
+    if (![from === known.edit ? known.text : null, maybe, its].includes(theirs)) {
       await setAside(its)
       throw new Failure(ELSEWHERE)
     }
-    knows(now, theirs)
+    follows(now, theirs)
   }
   async function setAside(its: string) {
     const apart = await asked<Aside>('aside', { text: its })
@@ -326,17 +339,18 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     })
   }
   async function sent(its: string, no: number, version: 'none' | 'owed' | 'asked', name?: string): Promise<Saved | undefined> {
+    if (its === known.text) from = known.edit
     if (its !== known.text || maybe !== null) {
       const began = performance.now()
-      const said = await take<Drafted>('draft', its)
-      its = takes(said, its, no)
+      const [said, base] = await take<Drafted>('draft', its)
+      its = takes(said, its, no, base)
       pace = Math.min(Math.max(DRAFT_AFTER, PACE * (performance.now() - began)), SLOWEST)
       owed = said.draft
     }
     keptNo = no
     if (version === 'none' || (version === 'owed' && !owed)) return undefined
-    const saved = await take<Saved>('save', its, name ? { name } : {})
-    takes({ ...saved, latest: saved.version }, its, no)
+    const [saved, base] = await take<Saved>('save', its, name ? { name } : {})
+    takes({ ...saved, latest: saved.version }, its, no, base)
     owed = false
     return saved
   }
@@ -433,7 +447,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       title = now.title
       if (now.text === null || now.edit <= known.edit || turns || isChanged() || maybe !== null || state.apart) return false
       const isOther = now.text !== known.text
-      knows(now, now.text)
+      follows(now, now.text)
       if (!isOther) return false
       owed = false
       if (now.renamed) {
@@ -453,7 +467,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     takeMine: () => inTurn(async () => {
       const [its, no] = taken()
       const saved = await asked<Saved>('save', { text: its })
-      knows({ edit: saved.edit, latest: saved.version }, its)
+      follows({ edit: saved.edit, latest: saved.version }, its)
       goesOn(no)
       state.keptAt = Date.now()
     }),
@@ -464,7 +478,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
         keptNo = no
         const now = await asked<Document>('')
         if (typedNo !== no) continue // more was typed meanwhile
-        knows(now, now.text ?? '')
+        follows(now, now.text ?? '')
         last = known.text
         editor?.show(known.text)
         goesOn(no)
@@ -475,7 +489,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       const [its, no] = taken()
       const made = await asked<Made>('new', { title: called, kind, text: its }, inLevel(level, 'documents', 'new'))
       ;({ id, title } = made)
-      knows({ edit: made.edit, latest: made.version }, its)
+      follows({ edit: made.edit, latest: made.version }, its)
       goesOn(no)
       state.keptAt = Date.now()
       return id
@@ -501,14 +515,15 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       const its = text()
       const isKept = state.apart ? its === aside : its === known.text && maybe === null
       if (isKept) return { body: owed && !state.apart ? {} : null, safe: true }
-      const writing = { base: known.edit, writer, number: number + 1 }
+      const writing = { writer, number: number + 1 }
       const fits = (body: object) => bytesOf(body) <= room
       const safe = state.phase !== 'failing' && !tries // the last that was sent came through
-      const whole = { ...writing, text: its }
+      const whole = { ...writing, base: baseOf(its), text: its }
       if (its.length <= room && fits(whole)) return { body: whole, safe }
       if (state.apart) return { body: null, safe: false }
       const pieces: Piece[] = [...new Set([known.text, maybe ?? known.text])].map((old) => pieceOf(old, its))
-      const parts = { ...writing, pieces }
+      // made from the text they name, but for what toft changed in that and not in the one here
+      const parts = { ...writing, ...(from === known.edit ? {} : { base: from }), pieces }
       return fits(parts) ? { body: parts, safe } : { body: null, safe: false }
     },
     closed() {
