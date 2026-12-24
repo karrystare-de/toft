@@ -14,8 +14,8 @@ concurrency:
 
 jobs:
   # Each system runs the unit tests in parts, on several runners at once, with these same steps
-  # (&test-steps); each step reads its part from the matrix. Linux runs them in three parts:
-  # in two, one took 287 s on a slow runner. Each part has its own check,
+  # (&test-steps); each step reads its part from the matrix. Linux runs them in four parts:
+  # in three, one took 318 s on a slow runner. Each part has its own check,
   # `test (ubuntu-latest, part I of N)`.
   ubuntu-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
@@ -24,8 +24,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        part: [1, 2, 3]
-        parts: [3]
+        part: [1, 2, 3, 4]
+        parts: [4]
     defaults:
       run:
         shell: bash
@@ -103,7 +103,7 @@ jobs:
       # reach run in the test's process: they need no image and no network. Linux alone, as it
       # has time to spare.
       - name: SFTP and Exchange integration tests
-        if: steps.scope.outputs.skip != 'true' && matrix.os == 'ubuntu-latest' && matrix.part == 3
+        if: steps.scope.outputs.skip != 'true' && matrix.os == 'ubuntu-latest' && matrix.part == 4
         run: >-
           uv run pytest plugins/transfer plugins/mail -m "integration and (sftp or ews)"
           -n logical --dist worksteal
@@ -137,7 +137,7 @@ jobs:
           echo "The Linux parts: $RESULT"
           [ "$RESULT" = success ]
 
-  # Windows runs the unit tests in six parts, on six runners at once: there the tests mostly
+  # Windows runs the unit tests in eight parts, on eight runners at once: there the tests mostly
   # wait on the disk. Now and then a runner takes up to twice as long as a usual one over the
   # same tests (256 s against 124 s for one of these parts), so a part must be short enough to
   # stay under 5 minutes there too. Each part has Linux's steps (*test-steps) and its own
@@ -149,8 +149,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest]
-        part: [1, 2, 3, 4, 5, 6]
-        parts: [6]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        parts: [8]
     defaults:
       run:
         shell: bash
@@ -172,10 +172,11 @@ jobs:
           echo "The Windows parts: $RESULT"
           [ "$RESULT" = success ]
 
-  # macOS runs them in five parts: its runners vary as much, and have three cores, not four. In
-  # four, a part took about 230 s on a usual runner, too near 5 minutes for a slow one. GitHub
-  # gives the account five macOS runners at once, so one run now takes them all, and a sixth
-  # part would only wait for one of these.
+  # macOS runs them in seven parts: its runners vary as much, and have three cores, not four. In
+  # five, a part took about 230 s on a usual runner and 381 s on a slow one. GitHub gives the
+  # account five macOS runners at once, and in working hours they are all busy: each part more
+  # makes every pull request wait longer, for the 45 s or so that it takes to set up. So make
+  # the tests quicker before you add an eighth.
   macos-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
     runs-on: ${{ matrix.os }}
@@ -183,8 +184,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest]
-        part: [1, 2, 3, 4, 5]
-        parts: [5]
+        part: [1, 2, 3, 4, 5, 6, 7]
+        parts: [7]
     defaults:
       run:
         shell: bash
