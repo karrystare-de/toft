@@ -31,6 +31,17 @@ export function useOneAtATime() {
   return { alone, making }
 }
 
+/** What is done one after the other, in the order it was asked for, whatever became of the one before. */
+export function useInTurn() {
+  let last: Promise<unknown> | null = null // null: nothing is being done
+  return function inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const mine = last ? last.then(work) : work()
+    const over = mine.catch(() => undefined).then(() => { if (last === over) last = null })
+    last = over
+    return mine
+  }
+}
+
 /** What a form says of a change of it that was `refused`: beside its fields while it is on the
  * page. Once it was left, a notice says it, and `what` did not come of it. */
 export function useRefused() {
@@ -47,6 +58,7 @@ export function useRefused() {
 /** Changes made in `level`, after each of which `then` shows what there is now. */
 export function useChanges(level: () => string, then: () => Promise<unknown>) {
   const { alone, making } = useOneAtATime()
+  const queued = useInTurn()
 
   /** Do one: true when it was done. `what` says what was done, and by which operation; `refused`
    * shows why not in place of a notice. A `body` that has to be made first can do something before
@@ -55,18 +67,13 @@ export function useChanges(level: () => string, then: () => Promise<unknown>) {
     path: string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void,
   ): Promise<boolean> => await alone(() => inTurn(path, body, what, refused)) ?? false
 
-  let last: Promise<unknown> | null = null // null: none is being made
   /** The same after the one that is being made, and never instead of it: for what nobody does
    * twice by a slip of the hand, such as a text they typed or a card they moved. */
   function inTurn<Answer extends Changed>(
     path: string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void,
   ): Promise<boolean> {
     const there = level() // where it was made, wherever the reader is by the time of an undo
-    const now = () => make(there, path, body, what, refused)
-    const mine = last ? last.then(now) : now()
-    const over = mine.catch(() => undefined).then(() => { if (last === over) last = null })
-    last = over
-    return mine
+    return queued(() => make(there, path, body, what, refused))
   }
   async function make<Answer extends Changed>(
     there: string, path: string[], body: Body, what: Said<Answer>, refused?: (failure: Failure) => void,

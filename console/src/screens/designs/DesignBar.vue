@@ -20,10 +20,14 @@ const props = defineProps<{
   /** Why nothing of it can be changed here; and why not now. */
   fixed: string | null
   making: string | null
+  /** Move it to a stage, after the move that is on its way. */
+  moveTo: (stage: string) => Promise<unknown>
 }>()
-const emit = defineEmits<{ stage: [string]; checklist: [] }>()
+const emit = defineEmits<{ checklist: [] }>()
 const design = computed(() => props.acts.design.value)
-const stage = computed(() => props.document.fields.stage ?? '')
+/** The one that was pressed last, until it is there or was refused: it shows as it will be. */
+const going = ref<string | null>(null)
+const stage = computed(() => going.value ?? props.document.fields.stage ?? '')
 const passed = (one: string) => STAGES.findIndex((each) => each === one) < STAGES.findIndex((each) => each === stage.value)
 
 const asking = ref<string | null>(null)
@@ -31,11 +35,15 @@ const open = computed(() => (design.value ? design.value.lines - design.value.ti
 function move(to: string): void {
   if (to === stage.value) asking.value = null
   else if (CHECKED.includes(to) && !CHECKED.includes(stage.value) && open.value) asking.value = to
-  else go(to)
+  else void go(to)
 }
-function go(to: string): void {
+let moves = 0
+async function go(to: string): Promise<void> {
   asking.value = null
-  emit('stage', to)
+  going.value = to
+  const mine = ++moves
+  await props.moveTo(to)
+  if (mine === moves) going.value = null
 }
 function look(): void {
   asking.value = null

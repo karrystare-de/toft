@@ -107,7 +107,9 @@ header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; 
 .button.link { height: auto; padding: 0; border: 0; background: none; color: #9db8ff; font-weight: 600; }
 .button.link:hover { text-decoration: underline; }
 .button[aria-disabled=true] { color: #6f7177; background: var(--soft); cursor: default; }
-.button .focused { display: none; }
+.button .focused { display: none; position: absolute; right: 0; bottom: calc(100% - 5px); z-index: 30; pointer-events: none; } /* over it: the row stays as it is when a press takes the focus */
+.button:is(.bare, .link) .focused { bottom: calc(100% + 1px); }
+.button.head .focused { top: calc(100% + 1px); bottom: auto; } /* a table's box would cut it off above */
 .button:focus-visible .focused { display: inline-flex; }
 .tip { display: none; position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px; background: var(--ink); color: #fff; font-size: 11.5px; font-weight: 400; }
 .button:hover .tip, .button:focus-visible .tip { display: flex; }
@@ -777,7 +779,6 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .is-lit .step-head { fill: var(--accent); }
 .button.diagram-step { width: 100%; height: 50px; padding: 0 10px 0 12px; flex-direction: column; align-items: stretch; justify-content: center; gap: 1px; border: 1px solid var(--line-strong); border-left: 4px solid #9c9c95; border-radius: 7px; background: var(--white); color: var(--muted); text-align: left; }
 .button.diagram-step:hover { background: #f6f8fd; }
-.button.diagram-step .focused { position: absolute; right: 6px; top: -9px; }
 .step-name, .step-says { display: flex; align-items: baseline; gap: 6px; }
 .step-name > .mono { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 500; }
 .step-op { max-width: 45%; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--muted); }

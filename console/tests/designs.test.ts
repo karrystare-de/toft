@@ -295,7 +295,10 @@ function ofDesign(about: Partial<Design> = {}, document: Partial<Document> = {})
     [`${TEXTS}/${ID}`]: ({ query }: Asked) => (query.unless_edit === String(text.edit) ? { ...text, text: null } : text),
     [`${TEXTS}/${ID}/versions`]: DOCS.versions,
     [`${TEXTS}/${ID}/diff`]: DOCS.diff,
-    [`POST ${TEXTS}/${ID}/fields`]: DOCS.fielded,
+    [`POST ${TEXTS}/${ID}/fields`]: ({ body }: Asked) => {
+      text = { ...text, fields: { ...text.fields, ...(body as { fields: Record<string, string> }).fields } }
+      return DOCS.fielded
+    },
     [`POST ${TEXTS}/${ID}/draft`]: ({ body }: Asked) => { take(body as object); its = { ...its, draft: text.draft }; return { ...DOCS.drafted, ...said() } },
     [`POST ${TEXTS}/${ID}/save`]: ({ body }: Asked) => {
       take(body as object)
@@ -465,6 +468,79 @@ it('asks nothing between two stages that both mean the checklist is done', async
   await page.click(page.the('.design-stages button', 'in use'))
   expect(page.all('dialog')).toEqual([])
   expect(posted(page, 'fields')).toEqual([{ fields: { stage: 'in_use' } }])
+  expect(page.the('.notice', '').textContent).toContain('stage in use')
+})
+
+/** A design whose moves are answered as the test says so. */
+async function moving() {
+  const answers = ofDesign({}, { fields: { stage: 'captured' } })
+  const taken = answers[`POST ${TEXTS}/${ID}/fields`] as (asked: Asked) => object
+  const going: ((refusal?: object) => Promise<void>)[] = []
+  answers[`POST ${TEXTS}/${ID}/fields`] = (asked: Asked) => new Promise<object>((ok) => {
+    going.push(async (refusal) => { ok(refusal ?? taken(asked)); await settled() })
+  })
+  const page = await design(answers)
+  return {
+    page, going,
+    press: (name: string) => page.click(page.the('.design-stages button', name)),
+    shows: () => page.all('.design-stages [aria-current]').map((one) => one.textContent?.replace(/✓|Enter.*/g, '').trim()),
+    asked: () => posted(page, 'fields').map((body) => (body as { fields: { stage: string } }).fields.stage),
+  }
+}
+
+it('takes a stage that is pressed while another is on its way, after that one', async () => {
+  const { page, going, press, shows, asked } = await moving()
+  await press('researching')
+  expect(shows()).toEqual(['researching']) // at once, as a tick does
+  expect(page.all('.design-stages [aria-disabled]')).toEqual([])
+  await press('designed')
+  expect([asked(), shows()]).toEqual([['researching'], ['designed']])
+  await going[0]?.()
+  expect([asked(), shows()]).toEqual([['researching', 'designed'], ['designed']])
+  await going[1]?.()
+  expect(shows()).toEqual(['designed'])
+  expect(page.the('.notice', '').textContent).toContain('stage designed (docs.set_fields)')
+  await page.press('Alt+Z') // takes back the second alone
+  expect(asked()).toEqual(['researching', 'designed', 'researching'])
+})
+
+it('goes back to the stage it had when that is pressed at once, and moves once for two presses on one', async () => {
+  const { going, press, shows, asked } = await moving()
+  await press('researching')
+  await press('researching')
+  await press('captured')
+  await going[0]?.()
+  await going[1]?.()
+  expect([asked(), shows()]).toEqual([['researching', 'captured'], ['captured']])
+})
+
+it('asks for the open lines by the stage that was pressed last', async () => {
+  const { page, press, asked } = await moving()
+  await press('building')
+  await press('validated')
+  expect(page.the('dialog', '').textContent).toContain('still open')
+  expect(asked()).toEqual(['building'])
+})
+
+it('shows the stage it has when a move is refused, and why', async () => {
+  const { page, going, press, shows } = await moving()
+  await press('researching')
+  await going[0]?.(refused(409, 'LEVEL_BUSY', 'something else writes in acme', 'Try again.'))
+  expect(shows()).toEqual(['captured'])
+  expect(page.the('.notice', '').textContent).toContain('something else writes in acme')
+})
+
+it('makes another change of the document after a move that is on its way, and lets no stage be pressed meanwhile', async () => {
+  const { page, going, press, asked } = await moving()
+  page.answers[`POST ${TEXTS}/${ID}/archive`] = {}
+  await press('researching')
+  await page.press('Alt+M')
+  await page.click(page.button('Archive'))
+  expect(page.of(`${ID}/archive`, 'POST')).toEqual([])
+  expect(page.the('.design-stages button', 'designed').textContent).toContain('A change of it is being made')
+  await press('designed')
+  await going[0]?.()
+  expect([page.of(`${ID}/archive`, 'POST').length, asked()]).toEqual([1, ['researching']])
 })
 
 it('compares the baseline with the version that was made just now', async () => {

@@ -25,3 +25,11 @@ it.each(Object.entries(OWN))('the styles of %s reach no other page', (name, fold
   const isOwn = (selector: string) => (selector.match(/\.[a-z][\w-]*/gi) ?? []).some((one) => !one.startsWith('.is-') && !others.has(one.slice(1)))
   expect(selectors.filter((selector) => !isOwn(selector))).toEqual([])
 })
+
+it('what shows with the focus takes no place: a press takes the focus away, and what lies beside it must not move under the mouse', () => {
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector = '', body = '']) => ({ selectors: selector.split(',').map((one) => one.trim()), body }))
+  const shown = rules.filter(({ body }) => /display: (?!none)/.test(body)).flatMap(({ selectors }) => selectors.flatMap((one) => /:focus-(?:visible|within)\)? (\.[\w-]+)$/.exec(one)?.[1] ?? []))
+  expect(shown).toEqual(['.focused', '.tip'])
+  const apart = (name: string) => rules.some(({ selectors, body }) => selectors.some((one) => one === name || one === `.button ${name}`) && body.includes('position: absolute'))
+  expect(shown.filter((name) => !apart(name))).toEqual([])
+})
