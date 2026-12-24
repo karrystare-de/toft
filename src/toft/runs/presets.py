@@ -33,6 +33,7 @@ from toft.core.kept import CONFIRM, Kept, given_again, left_out, marks, other_ty
 from toft.core.params import (
     Params,
     Problem,
+    describe,
     parse,
     parse_part,
     problems_in,
@@ -51,7 +52,9 @@ from toft.core.personal import (
 from toft.core.redact import Scrubber
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext, OperationInfo, Outcome, Request
+from toft.dispatch.asking import operation_named
 from toft.dispatch.named import NamedArtifact, NamedArtifacts
+from toft.dispatch.profiles import NamesProfile, Naming
 from toft.runs.again import (
     KEPT,
     PRESET_RUN,
@@ -682,4 +685,31 @@ class WhatIsKept(Handler):
         return Source(operation=operation, record=call.params, what=what, again="")
 
 
-HANDLERS = (PresetSave, PresetRun, ListPresets, PresetShow, WhatIsKept)
+class NamesProfileOfPresets(NamesProfile):
+    """Tell the presets whose call is given a vault profile: they fail without it."""
+
+    name = "runs.names_profile"
+    module = "runs"
+
+    def naming(self, profile: str) -> Iterator[Naming]:
+        for at in Presets(self.context).levels([]):
+            if at.artifact.name.personal or at.row is None:
+                continue
+            given = at.params or {}
+            if profile in {text.lower() for text in _profiles_in(self.context, at.row, given)}:
+                yield Naming(ARTIFACT_TYPE, at.artifact.name.name)
+
+
+def _profiles_in(context: HandlerContext, row: PresetRow, given: Report) -> Iterator[str]:
+    """The profiles a preset's params name: those its operation completes with a profile's name."""
+    try:
+        operation = operation_named(context, row.operation)
+    except HandlerError:  # its plugin is gone: a listing of the presets warns of it
+        return
+    for one in describe(operation.params_cls):
+        value = given.get(one.name)
+        if one.complete == "profile":
+            yield from (v for v in (value if isinstance(value, list) else [value]) if v is not None)
+
+
+HANDLERS = (PresetSave, PresetRun, ListPresets, PresetShow, WhatIsKept, NamesProfileOfPresets)

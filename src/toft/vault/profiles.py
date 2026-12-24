@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
+from toft.core.ages import stamp
 from toft.core.classification import Classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import validate_tenant_name
@@ -31,7 +32,8 @@ _CREDENTIAL_PARTS = ("secret", "token")
 
 
 def timestamp() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
+    """Now, as run history writes when a run began, so a test is told from a later change."""
+    return stamp(datetime.now(UTC))
 
 
 def _invalid(code: str, message: str, hint: str) -> HandlerError:

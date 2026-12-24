@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from toft.core.config import ConnectorConfig, at_least, up_to
+from toft.core.config import ConnectorConfig, ProfileForm, ProfileSetting, at_least, up_to
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import FetchConfig
 
@@ -19,6 +19,7 @@ MODULE, OWA, EWS = "mail", "owa", "ews"  # the module's name, and its platforms'
 MIB, GIB = 1024**2, 1024**3
 MAX_TIMEOUT_S = 3600
 MAX_RETRIES = 10
+_MAILBOX = "The mailbox's address."
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -72,6 +73,23 @@ class OwaConfig(ConnectorConfig):
         metadata={"help": "Times a request is sent again after a 429, a 5xx or a lost connection."},
     )
 
+    @classmethod
+    def profile_form(cls) -> ProfileForm:
+        tenant = "The organisation's directory: its id, or its domain."
+        return ProfileForm(
+            settings=(
+                ProfileSetting("mailbox", _MAILBOX, "reports@shop.example", required=True),
+                ProfileSetting("tenant_id", tenant, "shop.example", required=True),
+                ProfileSetting("client_id", "The app registered in it.", required=True),
+                ProfileSetting("login", "oauth_client when left out, or oauth_device."),
+            ),
+            more=(
+                ProfileSetting("login_url", "Where one signs in, in another Microsoft cloud."),
+                ProfileSetting("graph_url", "Where Graph is, in another Microsoft cloud."),
+            ),
+            secret="the app's client secret",
+        )
+
     def __post_init__(self) -> None:
         super().__post_init__()
         up_to(self, "timeout_s", MAX_TIMEOUT_S)
@@ -92,6 +110,21 @@ class EwsConfig(ConnectorConfig):
         default=60,
         metadata={"help": "Seconds to wait for a connection, and for each part of an answer."},
     )
+
+    @classmethod
+    def profile_form(cls) -> ProfileForm:
+        return ProfileForm(
+            settings=(
+                ProfileSetting("mailbox", _MAILBOX, "reports@shop.example", required=True),
+                ProfileSetting(
+                    "server", "Your own Exchange server.", "mail.example", required=True
+                ),
+                ProfileSetting(
+                    "user", "Who logs in, DOMAIN\\USER.", "SHOP\\reports", required=True
+                ),
+            ),
+            secret="the password",
+        )
 
     def __post_init__(self) -> None:
         super().__post_init__()

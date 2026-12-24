@@ -13,13 +13,16 @@ from __future__ import annotations
 
 import difflib
 import re
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from abc import abstractmethod
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, with_names
+from toft.core.params import Params
 from toft.core.shell import word
+from toft.dispatch.handler import Handler, Outcome, Request
 
 if TYPE_CHECKING:
     from toft.dispatch.handler import HandlerContext
@@ -28,6 +31,8 @@ if TYPE_CHECKING:
 RESOLVE = "vault.resolve"  # a profile's platform and settings, never its secret
 SECRET = "vault.secret"
 PORT_FIX = "--settings port=N"
+NAMES_PROFILE = "names_profile"  # `<module>.names_profile`, a `NamesProfile`
+NAMED_SHOWN = 100  # of the things of one module that name a profile
 _PORT = re.compile(r"[0-9]{1,9}")
 
 
@@ -136,3 +141,44 @@ def port_in_range(profile: str, port: int) -> None:
     """SETTINGS_INVALID for a port no server has, also one read from an address."""
     if not 0 < port < 65536:
         raise settings_invalid(profile, "its `port` is not 1 to 65535", PORT_FIX)
+
+
+# -- what names a profile --------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class NamesProfileParams(Params):
+    profile: str = field(metadata={"help": "The profile's name, in any case."})
+
+
+@dataclass(frozen=True)
+class Naming:
+    """Something the owner keeps that names a profile: its artifact's type, and its name."""
+
+    type: str
+    name: str
+
+
+class NamesProfile(Handler):
+    """Tell what the module keeps that names a vault profile, and fails without it.
+
+    A module that keeps calls for later (a saved pipeline, a preset, a project's secrets) has a
+    `<module>.names_profile` of this base; the vault asks each (`vault.named_by`), so it knows of
+    none of them. It tells of the call's own level, the first `NAMED_SHOWN` by name and how many
+    there are."""
+
+    params_cls = NamesProfileParams
+    safety_tier = "S0"
+    hidden = True
+    reads_only = True
+    history_keys = ("total",)
+
+    def on_handle(self, request: Request[NamesProfileParams]) -> Outcome:
+        found = sorted(self.naming(request.params.profile.lower()), key=lambda one: one.name)
+        shown = [asdict(one) for one in found[:NAMED_SHOWN]]
+        return Outcome(report={"named": shown, "total": len(found)})
+
+    @abstractmethod
+    def naming(self, profile: str) -> Iterable[Naming]:
+        """Each thing, once, that names the profile `profile`, given in lower case, as the vault
+        compares names."""

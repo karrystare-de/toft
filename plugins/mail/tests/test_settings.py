@@ -9,6 +9,8 @@ import sys
 import pytest
 
 from toft.testing import add_profile, failed, ok, plan_of, refused_imports
+from toft_mail.configs import EwsConfig, OwaConfig
+from toft_mail.settings import EWS_KEYS, OWA_KEYS
 
 from .conftest import OWA, SECRET, add_owa
 from .graph_server import TOKEN, GraphServer
@@ -127,3 +129,14 @@ def test_the_plugin_s_light_part_imports_no_driver_and_no_transport():
         [sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", check=True
     )
     assert done.stdout.strip() == "[]"
+
+
+@pytest.mark.parametrize(
+    ("cls", "takes"),
+    [(OwaConfig, OWA_KEYS), (EwsConfig, EWS_KEYS)],
+)
+def test_the_console_s_form_asks_for_every_setting_a_profile_takes(cls, takes):
+    form = cls.profile_form()
+    asked = [one.name for one in (*form.settings, *form.more)]
+    assert sorted(asked) == sorted(takes)
+    assert all(one.help for one in (*form.settings, *form.more))

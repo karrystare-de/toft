@@ -39,5 +39,17 @@ def touched(step: Step) -> Touched:
     return Touched(reads=None if table is None else table.partition("@")[0], query=query)
 
 
+def connects_with(step: Step) -> str | None:
+    """The vault profile a source reads through; None of a step that connects to nothing, or whose
+    args can't be read."""
+    op = OPS.get(step.op)
+    if op is None or op.kind is not OpKind.SOURCE:
+        return None
+    try:
+        return _name(getattr(step.read, "profile", None))
+    except HandlerError:
+        return None
+
+
 def _name(value: object) -> str | None:
     return value if isinstance(value, str) else None

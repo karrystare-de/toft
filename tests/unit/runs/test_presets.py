@@ -688,3 +688,26 @@ def test_a_history_of_an_older_toft_keeps_its_runs_and_says_when_its_presets_run
         assert con.execute("PRAGMA user_version").fetchone() == (8,)
         indexes = {name for (name,) in con.execute("SELECT name FROM pragma_index_list('runs')")}
         assert {"runs_by_operation", "runs_of_preset"} <= indexes
+
+
+# -- what names a profile --------------------------------------------------------------------------
+
+
+def test_a_preset_names_the_profile_its_call_is_given(s):
+    ok(save(s, "test-erp", "vault.test", {"name": "erp"}))
+    ok(save(s, "a-copy", "vault.copy", {"profile": "Erp"}))
+    ok(save(s, "other", "vault.test", {"name": "erp-2"}))
+    ok(save(s, "erp", "shop.order"))  # its own name is no profile's
+    report = ok(s.read("runs.names_profile", profile="ERP"))
+    assert report["named"] == [
+        {"type": "preset", "name": "a-copy"},
+        {"type": "preset", "name": "test-erp"},
+    ]
+
+
+def test_a_preset_whose_plugin_is_gone_names_none_and_stops_no_other(s, monkeypatch):
+    ok(save(s, "gone", "shop.order"))
+    ok(save(s, "kept", "vault.test", {"name": "erp"}))
+    monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
+    with toft.init(tenant="acme") as later:
+        assert ok(later.read("runs.names_profile", profile="erp"))["total"] == 1

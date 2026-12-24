@@ -246,3 +246,29 @@ def test_personal_s_come_after_the_tenant_s_own_with_the_prefix(lakes, personals
     assert theirs["reads"] == ["personal:mine.days"]
     assert theirs["writes"] == ["personal:mine.year"]
     assert [w["table"] for w in theirs["last"]["writes"]] == ["personal:mine.year"]
+
+
+# -- what names a profile --------------------------------------------------------------------------
+
+
+def reads_with(profile: str, name: str) -> dict[str, Any]:
+    source = {"op": "source", "args": {"profile": profile, "query": "select 1"}}
+    return {"schema_version": 1, "name": name, "steps": [source]}
+
+
+def test_a_pipeline_names_the_profile_its_latest_revision_connects_with(lakes):
+    for given in (
+        reads_with("Erp", "daily"),
+        reads_with("other", "else"),
+        chain(LAKE, name="lake"),
+    ):
+        ok(lakes.dispatch("pipeline.save", document=given))
+    named = ok(lakes.read("pipeline.names_profile", profile="ERP"))
+    assert named == {"named": [{"type": "pipeline", "name": "daily"}], "total": 1}
+    ok(lakes.dispatch("pipeline.save", document=reads_with("other", "daily")))
+    assert ok(lakes.read("pipeline.names_profile", profile="erp"))["total"] == 0
+
+
+def test_a_level_without_a_pipeline_names_no_profile():
+    with inline_session("empty") as s:
+        assert ok(s.read("pipeline.names_profile", profile="erp"))["total"] == 0

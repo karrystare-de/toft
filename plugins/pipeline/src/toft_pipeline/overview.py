@@ -12,7 +12,7 @@ as those of the tenant's own lakes are others (light: no driver)."""
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -21,10 +21,11 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import PREFIX, personal_part, read_levels
 from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch.profiles import NamesProfile, Naming
 from toft_pipeline.catalog import LastRun, PipelineCatalog, RevisionRow, RunRow
 from toft_pipeline.document import PipelineDocument, Step, digest, read_json
 from toft_pipeline.saved import UPGRADE, PipelineLine, SavedPipelines
-from toft_pipeline.touches import touched
+from toft_pipeline.touches import connects_with, touched
 
 RUNS_BEFORE = 6
 
@@ -116,6 +117,25 @@ class Overview(Handler):
         )
 
 
+class NamesProfileOfPipelines(NamesProfile):
+    """Tell the pipelines whose latest revision connects with a vault profile."""
+
+    name = "pipeline.names_profile"
+    module = "pipeline"
+
+    def naming(self, profile: str) -> Iterator[Naming]:
+        saved = SavedPipelines(self.context)
+        catalog = PipelineCatalog.existing(saved.tenant)
+        if catalog is None:
+            return
+        with catalog:
+            of, latest = _Level(saved, catalog, personal=False), catalog.every_latest()
+            for one in saved.named.every(personal=False)[0]:
+                steps = of.steps(latest.get(one.id, (None, None))[1])
+                if any((connects_with(step) or "").lower() == profile for step in steps or ()):
+                    yield Naming("pipeline", one.name.name)
+
+
 def _is_personals(line: PipelineLine) -> bool:
     return personal_part(line.id) is not None
 
@@ -136,7 +156,7 @@ class _Level:
         found = {}
         for line in listed:
             id_ = personal_part(line.id) or line.id
-            steps = self._steps(latest.get(id_, (None, None))[1])
+            steps = self.steps(latest.get(id_, (None, None))[1])
             met = [touched(step) for step in steps or ()]
             last, *others = runs.get(id_) or [None]
             found[line.id] = _line(
@@ -149,7 +169,7 @@ class _Level:
             )
         return found
 
-    def _steps(self, row: RevisionRow | None) -> Sequence[Step] | None:
+    def steps(self, row: RevisionRow | None) -> Sequence[Step] | None:
         """The steps of a revision; None of one that is gone or can't be read, or that is not the
         text that was saved."""
         if row is None:

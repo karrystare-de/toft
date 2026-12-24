@@ -9,6 +9,8 @@ import sys
 import pytest
 
 from toft.testing import failed, ok
+from toft_httpapi.configs import HttpConfig
+from toft_httpapi.settings import _KEYS
 
 from .conftest import BASE
 
@@ -43,3 +45,10 @@ def test_the_plugin_s_light_part_imports_no_transport():
         [sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", check=True
     )
     assert done.stdout.strip() == "[]"
+
+
+def test_the_console_s_form_asks_for_every_setting_a_profile_takes():
+    form = HttpConfig.profile_form()
+    asked = [one.name for one in (*form.settings, *form.more)]
+    assert sorted(asked) == sorted((*_KEYS, "header_NAME"))
+    assert all(one.help for one in (*form.settings, *form.more))
