@@ -330,7 +330,7 @@ describe('in a text', () => {
   function opened(text: string): EditorView {
     typed = 0
     const box = document.body.appendChild(document.createElement('div'))
-    editor = editing.openEditor({ box, text, name: 'Text of Plan', readOnly: false, typed: () => { typed += 1 }, follow: () => undefined })
+    editor = editing.openEditor({ box, text, name: 'Text of Plan', readOnly: false, typed: () => { typed += 1 }, untaken: () => undefined, follow: () => undefined })
     return EditorView.findFromDOM(box.shadowRoot?.querySelector('.cm-content') as HTMLElement) as EditorView
   }
   afterEach(() => { editor?.close(); document.body.replaceChildren() })

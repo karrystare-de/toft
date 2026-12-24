@@ -37,7 +37,7 @@ export const failureOf = (error: unknown): Failure =>
     : new Failure({
         code: 'PAGE_FAILED',
         message: 'a part of this page could not be shown',
-        hint: 'Reload the page. If it stays, it is a bug in toft: report it with what you did.',
+        hint: 'Reload the page, but first copy what you typed that is not saved yet. If it stays, it is a bug in toft: report it with what you did.',
       })
 
 /** The address of something in a level: `inLevel('acme', 'runs', id)`. */

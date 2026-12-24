@@ -26,7 +26,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/shell/` | What is around every page: the navigation, the header, Ctrl+K, the tabs, the page beside, Global. |
 | `src/tabs.ts` | The pages that are open, by level: in the page's memory only. The page beside has a router of its own (`shell/SidePane.vue`), so a page asks `useRoute` and `useRouter`, never `window.location`. |
 | `src/levels.ts` | The levels there are. `pageIn(level, 'runs', id)`: every page's address (ESLint refuses one built by hand). |
-| `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `load.ts` does that. `exact.ts`: a text in, and the same one out. `links.ts`: where a `[[link]]` is, and following one; what it names is the server's to say. `sections.ts`: where a section and a code block start. `diagrams.ts`: the drawing under a Mermaid block. `language`: Markdown (`look.ts`) or SQL (`sql.ts`). |
+| `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `load.ts` does that. `exact.ts`: a text in, and the same one out. `links.ts`: where a `[[link]]` is, and following one; what it names is the server's to say. `sections.ts`: where a section and a code block start. `diagrams.ts`: the drawing under a Mermaid block. `untaken.ts`: says when an exception kept a letter out of the text. `language`: Markdown (`look.ts`) or SQL (`sql.ts`). |
 | `src/diagrams/` | Mermaid diagrams. `render.ts` alone knows Mermaid: a text in, a picture or a fault out. It runs in a worker (`worker.ts`), which `draw.ts` starts with the first diagram, asks for one at a time, and ends when one takes over 4 seconds or the worker does not start in 10. |
 | `src/graph/` | A graph of artifacts, on screen 13 and on an artifact's page: `GraphPicture.vue` is the one part that shows one, `NeighboursGraph.vue` an artifact's own. `draw.ts` alone knows Cytoscape.js, which is loaded with the first graph (`load.ts`), and writes the names. `layout.ts` says where each goes, the same each time, in turns that leave the page free; `places.ts` keeps it while the page is open. `look.ts` has the colours, and the words that say the same. |
 | `src/screens/documents/keeper.ts` | `keepText`: what keeps a document's text as it is typed, also once its page was left. The one place that sends one. |
@@ -193,6 +193,10 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   come at once (an IME, dictation), all that is drawn is read back, and `exact.ts` puts that break
   back. What stands in a line has no margin of its own, or a click lands beside its place. Look at
   this again in a real browser with another version, composing several lines in a scrolled text.
+- **A letter stands in the page before the editor has it.** An exception on the way loses it, and the
+  page would go on saying "Saved". So `untaken.ts` compares what the page shows with the text as an
+  exception comes, and again a moment later: a page that opens an editor has to say what it is told
+  there (`Opening.untaken`).
 - **A text that is being typed is never replaced, nor dropped, without a word**: ask the keeper
   (`flush`) before a change that is about the text, and have it show another one (`seen`). Only
   toft's own changes are made in it: the new title of what it links to (`State.renames`), and the

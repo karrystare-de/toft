@@ -12,7 +12,7 @@ const followed: (string | null)[] = []
 function opened(text: string, readOnly = false): EditorView {
   typed = 0
   const box = document.body.appendChild(document.createElement('div'))
-  editor = openEditor({ box, text, name: 'Text of Plan', readOnly, typed: () => { typed += 1 }, follow: (target) => followed.push(target) })
+  editor = openEditor({ box, text, name: 'Text of Plan', readOnly, typed: () => { typed += 1 }, untaken: () => undefined, follow: (target) => followed.push(target) })
   return EditorView.findFromDOM(box.shadowRoot?.querySelector('.cm-content') as HTMLElement) as EditorView
 }
 afterEach(() => { editor?.close(); document.body.replaceChildren(); followed.length = 0 })

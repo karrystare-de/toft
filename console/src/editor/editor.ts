@@ -19,6 +19,7 @@ import { links } from './links'
 import { look, marked } from './look'
 import { sectionAt } from './sections'
 import { sql } from './sql'
+import { untaken } from './untaken'
 
 /** Where the reader was in a text: the cursor, and the first line in sight. */
 export interface Place {
@@ -51,6 +52,9 @@ export interface Opening {
   place?: Place
   /** Called after each change the reader makes. */
   typed: () => void
+  /** Called when something the reader typed is not in the text, as an exception stopped the editor;
+   * and with false when it is in it after all. */
+  untaken: (is: boolean) => void
   /** Called with a link the reader follows (`links.ts`). Without it, and in SQL, there are none. */
   follow?: (target: string | null) => void
 }
@@ -103,7 +107,7 @@ const forNobody = EditorView.updateListener.of(({ view }) => {
   for (const field of view.dom.querySelectorAll('.cm-panels input')) field.setAttribute('autocomplete', 'one-time-code')
 })
 
-export function openEditor({ box, text, name, language = 'markdown', readOnly, place, typed, follow }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', readOnly, place, typed, untaken: missed, follow }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -123,7 +127,7 @@ export function openEditor({ box, text, name, language = 'markdown', readOnly, p
         highlightSelectionMatches(), search({ top: true }), forNobody,
         EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': 'Tab leaves the text' }),
         EditorView.updateListener.of(({ docChanged }) => { if (docChanged && own) typed() }),
-        fixed.of(fixedBy(readOnly)),
+        fixed.of(fixedBy(readOnly)), untaken(missed),
       ],
     }),
     scrollTo: place && EditorView.scrollIntoView(within(place.top), { y: 'start', yMargin: 0 }),
