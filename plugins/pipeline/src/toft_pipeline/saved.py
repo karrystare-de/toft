@@ -85,7 +85,8 @@ _EVERY_RUN = 1_000_000  # more than a pipeline has
 @dataclass(frozen=True, kw_only=True)
 class SavedRevision:
     """What a save kept: the pipeline (its artifact's id and its name), the revision that
-    holds the document, and whether the save made it (`new`)."""
+    holds the document, whether the save made it (`new`), and whether another one is the latest
+    than before (`changed`)."""
 
     id: str
     name: str
@@ -93,6 +94,7 @@ class SavedRevision:
     sha256: str
     saved_at: str
     new: bool
+    changed: bool
     warnings: tuple[Issue, ...] = ()
 
 
@@ -237,7 +239,8 @@ class SavedPipelines:
             catalog.transaction(),
         ):
             # read under the lock: another save may have completed a name that was just made
-            taken = new_only and catalog.latest(pipeline.id) is not None
+            was = catalog.latest(pipeline.id)
+            taken = new_only and was is not None
             kept = None if taken else catalog.keep(pipeline.id, document)
         if kept is None:  # after the block, whose hint is for a name not completed
             raise _exists(name)
@@ -249,6 +252,7 @@ class SavedPipelines:
             sha256=row.sha256,
             saved_at=row.saved_at,
             new=new,
+            changed=row.rev != was,
             warnings=moved,
         )
 

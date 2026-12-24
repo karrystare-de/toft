@@ -298,10 +298,12 @@ class SetStatus(WorkChange):
         except BaseException:
             making.take_back()
             raise
+        found = [move.task.id for move in moves]
         changed = [move.task.id for move in moves if move.changes]
         warnings = tuple(w for after in made.values() for w in after.warnings)
         report = self.report(request.params, moves, made) | undo_id(journal, request)
-        touched = (*(move.task.id for move in moves), *(a.rows[0].id for a in made.values()))
+        # those it changed, and when it changed none those it named: `@last` is one of them still
+        touched = (*(changed or found), *(a.rows[0].id for a in made.values()))
         return Outcome(report=report, warnings=warnings + tasks.tell(changed), artifacts=touched)
 
     @staticmethod

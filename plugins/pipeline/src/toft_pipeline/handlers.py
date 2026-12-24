@@ -101,7 +101,7 @@ class Save(PipelineHandler):
     name = "pipeline.save"
     params_cls = SaveParams
     safety_tier = "S1"
-    history_keys = ("id", "name", "rev", "sha256", "new", "dry_run")
+    history_keys = ("id", "name", "rev", "sha256", "new", "changed", "dry_run")
 
     def on_handle(self, request: Request[SaveParams]) -> Outcome:
         p = request.params

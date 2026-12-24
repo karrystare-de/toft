@@ -209,6 +209,7 @@ class SetStage(Change):
 
     name = "artifacts.set_stage"
     params_cls = StageParams
+    history_keys = ("id", "stage", "changed")
 
     def run(self, levels: Levels, p: StageParams, r: Request) -> Report:
         row = self.changeable(levels, p.id).row
@@ -216,7 +217,12 @@ class SetStage(Change):
         move(cat, row, writer(r), stage=p.stage)
         moved = cat.artifact(row.id)
         assert moved is not None  # it was just changed
-        return {"id": row.id, "stage": moved.stage, "status": moved.status}
+        return {
+            "id": row.id,
+            "stage": moved.stage,
+            "status": moved.status,
+            "changed": moved.stage != row.stage,
+        }
 
 
 class Sort(Change):
