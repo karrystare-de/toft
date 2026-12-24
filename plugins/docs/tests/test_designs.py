@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from toft.testing import inline_session
+from toft.testing import inline_session, tenant_command
 from toft_docs.design_templates import DESIGNS
 from toft_docs.templates import TEMPLATES
 
@@ -411,9 +411,22 @@ def test_an_undo_is_for_an_hour_and_keeps_nothing_after_it(s, on, id_):
     gone = ok(s.dispatch("docs.design_remove_line", doc=id_, line=done["line"]))
     on(MONDAY, time(13))
     refused(s.dispatch("docs.undo", run_id=gone["undo"]), "CHANGE_NOT_FOUND")
-    tick(s, id_, 1)
-    assert len(rows("SELECT run_id FROM design_changes")) == 1  # its own
-    assert MARKER.encode() not in catalog_file().read_bytes()
+    with closing(sqlite3.connect(catalog_file())) as other:  # a console: the log stays while it is
+        other.execute("SELECT count(*) FROM documents").fetchone()
+        tick(s, id_, 1)
+        assert len(rows("SELECT run_id FROM design_changes")) == 1  # its own
+        files = list(catalog_file().parent.glob("docs.sqlite*"))
+        assert "docs.sqlite-wal" in [one.name for one in files]
+        assert not [one.name for one in files if MARKER.encode() in one.read_bytes()]
+
+
+def test_an_archived_tenant_s_design_says_that_it_takes_no_change(s, id_):
+    assert design(s, id_)["read_only"] is False
+    s.close()
+    tenant_command("tenant.archive", name="t")
+    with inline_session(modules=MODULES) as again:
+        assert design(again, id_)["read_only"] is True
+        refused(again.dispatch("docs.design_tick", doc=id_, line=1), "TENANT_ARCHIVED")
 
 
 def test_a_design_in_the_trash_is_still_shown_and_takes_no_change(s, id_):
@@ -554,6 +567,7 @@ def test_the_library_is_filtered_by_stage_and_level_and_title(s, many):
     assert named(s, sort="stage") == ["personal:Backoff", "Lake layout", "Orders"]
     tick(s, many["Orders"], 1)
     assert named(s, sort="checklist")[0] == "Orders"
+    refused(s.dispatch("docs.design_list", limit=0), "INVALID_PARAMS")
     assert len(library(s, limit=1)["designs"]) == 1 and library(s, limit=1)["found"] == 3
 
 
