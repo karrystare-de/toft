@@ -267,6 +267,47 @@ def test_the_list_of_tasks_keeps_those_of_one_initiative(s, personal, billing):
     assert first
 
 
+def test_the_page_the_filter_the_count_and_the_command_agree_on_personal_s_task(
+    s, personal, billing
+):
+    """The list warns that tasks are open and names the command that lists them."""
+    for title in ("Read the book", "Read it again"):
+        link(s, billing, f"personal:{new(personal, title)}")
+    new(s, "Load erp", initiative=billing)
+    done(personal, "Read it again")
+    page = [task["title"] for task in initiative(s, billing)["tasks"] if not task["closed_at"]]
+    assert sorted(page) == ["Load erp", "personal:Read the book"]
+    assert sorted(titles(s, initiative=billing)) == sorted(page)  # the filter of the board too
+    assert titles(s, initiative=billing, level="personal") == ["personal:Read the book"]
+    assert titles(s, initiative=billing, level="tenant") == ["Load erp"]
+    assert ok(s.read("work.list", initiative=billing, limit=1))["total"] == 2
+    (line,) = [line for line in initiatives(s) if line["id"] == billing]
+    assert (line["tasks_open"], initiative(s, billing)["tasks_open"]) == (2, 2)
+    ended = set_status(s, billing, "done")
+    (warning,) = ended.warnings
+    assert warning.message.startswith("2 tasks") and f"--initiative {billing}" in warning.hint
+    things = ok(s.read("work.initiative_things", initiative=billing, type="task"))["things"]
+    assert len(things) == 3  # done ones too, as `--status all`
+    assert len(titles(s, initiative=billing, status="all")) == 3
+
+
+def test_an_initiative_with_none_of_personal_s_asks_personal_nothing(s, personal, billing):
+    new(s, "Load erp", initiative=billing)
+    new(personal, "Read the book")
+    rows("PRAGMA user_version = 1", level="personal")
+    said = s.read("work.list", initiative=billing)
+    assert [task["title"] for task in ok(said)["tasks"]] == ["Load erp"] and not said.warnings
+
+
+def test_a_list_says_when_personal_s_part_of_an_initiative_can_t_be_read(s, personal, billing):
+    link(s, billing, f"personal:{new(personal, 'Read the book')}")
+    rows("PRAGMA user_version = 1", level="personal", module="artifacts")
+    said = s.read("work.list", initiative=billing)
+    assert ok(said)["tasks"] == []
+    assert [one.code for one in said.warnings] == ["CATALOG_OUTDATED"]
+    assert "personal's artifacts are left out" in said.warnings[0].message
+
+
 def test_a_call_killed_as_it_links_a_new_task_is_taken_back(s, billing, clock, monkeypatch):
     """The link goes with the task's artifact, which repair takes away."""
     from datetime import UTC, datetime, timedelta

@@ -121,26 +121,31 @@ class List(WorkRead):
         statuses = LEFT if p.status is None else STATUSES if p.status == "all" else (p.status,)
         parent = tasks.named(p.parent) if p.parent else None
         within = self.initiatives.named(p.initiative) if p.initiative else None
-        its = None
+        its: dict[bool, list[str]] = {False: [], True: []}  # personal's too, in a tenant's
+        warnings: list[Issue] = []
         if within is not None:
-            gathered, _ = gather(self.context, [within.ref])
-            its = [own_part(one.id) for one in gathered[within.ref].tasks]
+            gathered, left_out = gather(self.context, [within.ref])
+            warnings += left_out
+            for one in gathered[within.ref].tasks:
+                its[tasks.is_personal(one.id)].append(own_part(one.id))
         wanted = Wanted(
             statuses=statuses,
             priority=p.priority,
             closed_since=stamp(clock.now() - parse_age(p.closed, "closed")) if p.closed else None,
             subtasks=p.subtasks or not (p.due is p.title is p.initiative is None),
             parent=parent.id if parent is not None else None,
-            among=its,
             **(due_days(p.due, today) if p.due is not None else {}),
         )
         report: dict[str, Any] = {"tasks": [], "total": 0}
-        warnings: list[Issue] = []
         for personal in (False, True) if in_tenant else (False,):
-            if p.level not in (None, tasks.level(personal)) or any(
-                one is not None and one.personal != personal for one in (parent, within)
-            ):
+            if p.level not in (None, tasks.level(personal)):
                 continue
+            if parent is not None and parent.personal != personal:
+                continue
+            if within is not None:
+                if not its[personal]:
+                    continue
+                wanted = replace(wanted, among=its[personal])
             try:
                 level_tasks(tasks, p, wanted, personal, report, warnings)
             except HandlerError as exc:
