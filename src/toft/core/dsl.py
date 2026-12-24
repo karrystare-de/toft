@@ -26,7 +26,6 @@ too, as the parameter ``lookup_parameter`` gives.
 from __future__ import annotations
 
 import ast
-import difflib
 import functools
 import hashlib
 import io
@@ -40,7 +39,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import TypeGuard
 
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, close_names
 from toft.core.sql import NUMBER_OVERFLOW, RaisedError, ident, literal
 
 EXPRESSION_INVALID = "EXPRESSION_INVALID"
@@ -726,7 +725,7 @@ def _called(node: ast.Call) -> str:
         )
     name = node.func.id
     if name not in FUNCTIONS:
-        close = difflib.get_close_matches(name.lower(), FUNCTIONS, n=3)
+        close = close_names(name, FUNCTIONS)
         hint = f"Did you mean {', '.join(close)}? " if close else ""
         raise ExpressionError(
             f"{name!r} is not allowed in the expression",
@@ -989,7 +988,7 @@ def _is_none(node: ast.AST) -> bool:
 
 
 def _unknown_column(name: str, columns: Collection[str]) -> ExpressionError:
-    close = difflib.get_close_matches(name, columns, n=3)
+    close = close_names(name, columns)
     if close:
         hint = f"Did you mean {', '.join(close)}?"
     elif columns:
@@ -1000,7 +999,7 @@ def _unknown_column(name: str, columns: Collection[str]) -> ExpressionError:
 
 
 def _unknown_variable(name: str, kinds: Mapping[str, VariableKind]) -> ExpressionError:
-    close = difflib.get_close_matches(name, kinds, n=3)
+    close = close_names(name, kinds)
     if close:
         hint = f"Did you mean {', '.join(':' + c for c in close)}?"
     elif kinds:

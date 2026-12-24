@@ -466,8 +466,10 @@ def _too_many_digits(what: str) -> HandlerError:
 
 def _named(steps: Sequence[Step]) -> tuple[Step, ...]:
     """`steps` with an id for each nobody named: `s` and its place (`s3` for the third), or
-    the next number free."""
+    the next number that neither a step nor a temporary table has."""
     taken = {s.id for s in steps}
+    # a table's name is no step's id either, in any case
+    taken |= {s.made.name.lower() for s in steps if s.made is not None and s.made.is_table}
     number, named = 0, []
     for place, step in enumerate(steps, 1):
         if step.id is None:
@@ -496,9 +498,9 @@ def _refuse_id(place: int, step: Step) -> None:
 
 def _unknown_input(step: Step, n: int, name: str, ids: Iterable[str]) -> HandlerError:
     who = f"step `{step.id}`"
-    if not is_name(name):
-        return refused(f"input {n} is no step's id", "`inputs` lists the ids of steps.", who)
     fix = did_you_mean(name, ids) or "`inputs` lists the ids of steps in this pipeline."
+    if not is_name(name):
+        return refused(f"input {n} is no step's id", fix, who)
     return refused(f"its input `{name}` is no step here", fix, who)
 
 

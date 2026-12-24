@@ -395,10 +395,10 @@ class _StepValidator:
 
     def _refuse_unknown(self, names: Iterable[str]) -> None:
         for name in names:
-            if name in self.names.tables:
+            for table in (one for one in self.names.tables if one.lower() == name.lower()):
                 raise refused(
-                    f"`{name}` is a temporary table, and no variable",
-                    f"A `sql` step reads it by its name, from {name}, and a `join` or a `lookup` "
+                    f"`{table}` is a temporary table, and no variable",
+                    f"A `sql` step reads it by its name, from {table}, and a `join` or a `lookup` "
                     "as an input. A slice of one column makes a variable.",
                 )
             if name not in self.kinds:

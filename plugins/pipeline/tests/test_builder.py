@@ -826,6 +826,38 @@ def test_a_failed_save_or_run_is_the_operation_s_own_error(pl):
 # -- loaded -----------------------------------------------------------------------------------
 
 
+def test_a_close_name_is_found_in_any_case_of_a_variable_and_a_table(lakes, pl):
+    p = pl.Pipeline("near", vars={"li": 1, "n": 2})
+    rows = p.lake("sales.orders")
+    for name in ("tab", "Big"):
+        rows.slice(name, columns=["id", "day"])
+    for call, meant in (
+        (lambda: rows.filter("id > :N"), "n"),
+        (lambda: rows.sql("select * from input where id > :N"), "n"),
+        (lambda: rows.join("tba", on=["id"]), "tab"),
+        (lambda: rows.union("big"), "Big"),
+        (lambda: rows.lookup("TAB", key="id", value="day"), "tab"),
+        (lambda: p.run(LI=2), "li"),
+        (lambda: p.dry_run(vars={"LI": 2}), "li"),
+    ):
+        with pytest.raises(HandlerError) as e:
+            call()
+        assert f"Did you mean `{meant}`?" in e.value.hint
+    with pytest.raises(HandlerError) as e:
+        rows.sql("select * from input where id > :Tab")
+    assert "`tab` is a temporary table, and no variable" in e.value.message
+    p.save()
+    res = lakes.dispatch("pipeline.run", name="near", vars={"LI": 2})
+    assert "Did you mean `li`?" in refused(res, "UNKNOWN_VARIABLE").hint
+
+
+def test_a_table_may_be_called_as_toft_calls_a_step(pl):
+    p = pl.Pipeline("ids")
+    rows = p.lake("sales.orders").slice("s3", columns=["id", "day"]).slice("S4")
+    rows.filter("id > 1")
+    assert [step.id for step in p.document.steps] == ["s1", "s2", "s5", "s6"]
+
+
 def test_a_loaded_pipeline_that_no_longer_passes_is_there_to_read_and_to_mend(lakes, pl):
     """As when a later toft refuses what an older one saved. Here one of its ops is gone."""
     register(Op("fake_later", OpKind.SQL, OPS["limit"].args))

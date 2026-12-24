@@ -165,8 +165,9 @@ def test_a_slice_s_id_is_no_input_and_the_refusal_says_what_is():
     assert "`v` keeps its value as `:x`" in said(ORDERS, var, step("few", "limit", {"n": 1}, "v"))
 
 
-def test_an_unknown_input_is_told_of_a_table_close_to_it():
-    few = step("few", "join", {"on": ["id"]}, "orders", "bigg")
+@pytest.mark.parametrize("name", ["bigg", "Big"])
+def test_an_unknown_input_is_told_of_a_table_close_to_it(name):
+    few = step("few", "join", {"on": ["id"]}, "orders", name)
     error = refusal(document(ORDERS, {**BIG, "inputs": ["orders"]}, few).validate)
     assert "Did you mean `big`?" in error.hint
 

@@ -20,8 +20,8 @@ from __future__ import annotations
 
 import dataclasses
 import html
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import suppress
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from functools import partial
 from itertools import islice, takewhile
@@ -239,7 +239,7 @@ class Pipeline:
 
     def _take(self, op: Op, on: WorksOn, /, *given: Any, **named: Any) -> Handle | Pipeline:
         """Add a step of `op`, as a call of its method asks for it."""
-        with hinted():
+        with hinted(), self._table_meant(op, given):
             given = self._with_tables(op, given)
             asked = read_call(op, *rows_first(op, given, named, on), is_input, on)
             args = {k: v for k, v in asked.args.items() if v is not None or k != op.lake}
@@ -275,6 +275,18 @@ class Pipeline:
         found = [Handle(self, one) if self._is_table(one) else one for one in given]
         first = [*takewhile(is_input, found)]
         return (*first, *given[len(first) :])
+
+    @contextmanager
+    def _table_meant(self, op: Op, given: Sequence[Any]) -> Iterator[None]:
+        """Say which temporary table is close to a text `given` by place, when the step of an op
+        that could have taken one is refused."""
+        try:
+            yield
+        except HandlerError as exc:
+            texts = [one for one in given if isinstance(one, str) and not self._is_table(one)]
+            for text in texts if op.max_inputs not in (0, 1) else ():
+                exc.hint = f"{did_you_mean(text, self._document.names.tables)} {exc.hint}".lstrip()
+            raise
 
     def _is_table(self, given: Any) -> bool:
         return isinstance(given, str) and given in self._document.names.tables
