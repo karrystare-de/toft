@@ -9,7 +9,7 @@ Every button is a recorded dispatch whose output follows its run log.
 **Blocked by:** 28 Runtime maintenance, explain and Doctor, 39 Project lifecycle operations, 46 The
 console, with Runs and jobs, 47 Search and commands, and the Artifacts screen
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Project QoL", "Storage as the Makefile", "Secrets, debugging and VS Code",
 "The `runtimes` module (main)", "Screens", "Console QoL"
