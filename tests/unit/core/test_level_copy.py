@@ -237,10 +237,27 @@ def meanwhile(monkeypatch) -> Callable[[Callable[[int], None]], None]:
     """`meanwhile(act)` calls `act(n)` right before the nth file is opened to be copied."""
 
     def begin(act: Callable[[int], None]) -> None:
-        real, opened = level_copy.open_plain, itertools.count(1)
+        real, opened = Copying._file, itertools.count(1)
+
+        def file(copying, lines, found):
+            act(next(opened))
+            return real(copying, lines, found)
+
+        monkeypatch.setattr(Copying, "_file", file)
+
+    return begin
+
+
+@pytest.fixture
+def opened(monkeypatch) -> Callable[[Callable[[Path], None]], None]:
+    """`opened(act)` calls `act(path)` right before a file is opened, to be copied or to be read
+    again."""
+
+    def begin(act: Callable[[Path], None]) -> None:
+        real = level_copy.open_plain
 
         def open_plain(path):
-            act(next(opened))
+            act(path)
             return real(path)
 
         monkeypatch.setattr(level_copy, "open_plain", open_plain)
@@ -304,6 +321,165 @@ def test_a_save_that_puts_a_new_file_in_the_old_one_s_place(level, tmp_path, mea
     meanwhile(save)
     held, _ = copied(level, tmp_path / "copy")
     assert held.left_out == [] and files_in(tmp_path / "copy") == files_in(level)
+
+
+def save_at_once(path: Path, data: bytes, how: str = "in place") -> None:
+    """Save as many bytes within the tick of the disk's clock in which `path` was saved last: its
+    time stays the same."""
+    then = path.stat()
+    assert len(data) == then.st_size and data != path.read_bytes()
+    if how == "replaced":
+        write(path.with_name("saving.tmp"), data)
+        os.replace(path.with_name("saving.tmp"), path)
+    else:
+        with open(path, "r+b") as fh:
+            fh.write(data)
+    os.utime(path, ns=(then.st_atime_ns, then.st_mtime_ns))
+    assert path.stat().st_mtime_ns == then.st_mtime_ns
+
+
+@pytest.fixture
+def at_rest(monkeypatch) -> None:
+    """Every file was saved long before it is copied."""
+    real = time.time_ns
+    monkeypatch.setattr(time, "time_ns", lambda: real() + 3600 * 1_000_000_000)
+
+
+HOW = pytest.mark.parametrize("how", ["in place", "replaced"])
+
+
+@HOW
+def test_a_second_save_within_a_tick_of_the_clock_is_in_the_copy(level, tmp_path, meanwhile, how):
+    write(level / "budget.xlsx", b"v1"), write(level / "z.txt")
+    meanwhile(once(lambda: save_at_once(level / "budget.xlsx", b"v2", how), at=2))
+    held, _ = copied(level, tmp_path / "copy")
+    assert held.left_out == [] and files_in(tmp_path / "copy") == files_in(level)
+
+
+@HOW
+def test_a_second_save_after_the_last_round_is_named(level, tmp_path, how):
+    write(level / "a.txt", b"v1"), write(level / "z.txt")
+    copying = Copying(level, tmp_path / "copy", NONE)
+    copying.round(last=True)
+    copying.look()
+    assert copying.files().left_out == []  # both were just saved, and are what was copied
+    save_at_once(level / "a.txt", b"v2", how)
+    copying.look()
+    assert [left.path for left in copying.files().left_out] == ["a.txt"]
+
+
+@pytest.mark.parametrize("last", [False, True])
+def test_a_file_saved_again_while_it_is_read_is_never_taken_torn(level, tmp_path, last):
+    """Half of the first save and half of the second, all within one tick."""
+    first, second = (letter * 2 * level_copy.CHUNK for letter in (b"1", b"2"))
+    path, read = write(level / "a.bin", first), []
+
+    def report(size: int) -> None:
+        read.append(size)
+        if len(read) == 1:
+            save_at_once(path, second)
+
+    copying = Copying(level, tmp_path / "copy", NONE, report)
+    assert copying.round(last=last)
+    if last:
+        copying.look()
+        assert [left.path for left in copying.files().left_out] == ["a.bin"]
+    else:
+        assert copying.round() and not copying.round()
+        copying.look()
+        assert copying.files().left_out == []
+        assert (tmp_path / "copy/a.bin").read_bytes() == second
+
+
+def test_a_file_at_rest_is_read_once_and_one_of_another_day_costs_no_more_than_that(
+    level, tmp_path, opened, at_rest
+):
+    """One that is dated in the future is read again each time, as no later write need show in its
+    time, and is no moved one for that."""
+    write(level / "a.txt"), write(level / "b/old.txt"), write(level / "future.txt")
+    tomorrow = time.time_ns() + 24 * 3600 * 1_000_000_000
+    os.utime(level / "future.txt", ns=(tomorrow, tomorrow))
+    read: list[Path] = []
+    opened(read.append)
+    copying = Copying(level, tmp_path / "copy", NONE)
+    assert copying.round() and len(read) == 3
+    assert not copying.round() and len(read) == 4
+    copying.look()
+    assert [path.name for path in read[3:]] == ["future.txt"] * 2
+    assert copying.files().left_out == []
+
+
+def test_a_fresh_file_is_read_again_until_it_is_at_rest(level, tmp_path, opened, monkeypatch):
+    write(level / "a.txt")
+    read: list[Path] = []
+    opened(read.append)
+    copying = Copying(level, tmp_path / "copy", NONE)
+    assert copying.round() and not copying.round() and len(read) == 2
+    real = time.time_ns
+    monkeypatch.setattr(time, "time_ns", lambda: real() + 60 * 1_000_000_000)
+    assert not copying.round() and len(read) == 3  # read at rest: from now on its time tells
+    assert not copying.round() and len(read) == 3
+
+
+def test_a_file_saved_and_then_moved_as_others_are_read_again_is_in_the_copy(
+    level, tmp_path, opened
+):
+    """The round has listed it, and it is gone when its turn comes."""
+    write(level / "a.txt"), write(level / "b.txt", b"then")
+    read: list[str] = []
+
+    def work(path: Path) -> None:
+        read.append(path.name)
+        if read == ["a.txt", "b.txt", "a.txt"]:  # the second round
+            write(level / "b.txt", b"now, and longer")
+            (level / "b.txt").rename(level / "0.txt")
+
+    opened(work)
+    held, _ = copied(level, tmp_path / "copy")
+    assert held.left_out == [] and (level / "0.txt").exists()
+    # with its old name too, maybe: the last round drops nothing
+    assert files_in(tmp_path / "copy").items() >= files_in(level).items()
+
+
+def test_a_file_that_goes_during_the_last_look_is_named(level, tmp_path, opened):
+    """Nobody knows what it was by then, nor where it is."""
+    write(level / "a.txt"), write(level / "b.txt")
+    copying = Copying(level, tmp_path / "copy", NONE)
+    copying.round(last=True)
+    opened(lambda _: (level / "b.txt").rename(level / "0.txt") if (level / "b.txt").exists() else 0)
+    copying.look()
+    assert [left.path for left in copying.files().left_out] == ["b.txt"]
+
+
+@pytest.mark.parametrize(
+    "how",
+    ["replaced", pytest.param("in place", marks=pytest.mark.skipif(
+        WINDOWS, reason="Windows' stat has no change time"))],
+)  # fmt: skip
+def test_another_text_with_the_old_time_is_in_the_copy(level, tmp_path, meanwhile, at_rest, how):
+    """As a program that sets the time back does (a sync, an unzip)."""
+    write(level / "a.txt", b"v1"), write(level / "z.txt")
+    meanwhile(once(lambda: save_at_once(level / "a.txt", b"v2", how), at=2))
+    held, _ = copied(level, tmp_path / "copy")
+    assert held.left_out == [] and files_in(tmp_path / "copy") == files_in(level)
+
+
+def test_a_fresh_file_that_is_locked_once_it_was_copied_is_named(level, tmp_path, monkeypatch):
+    """Nothing tells whether what was copied is what it is now."""
+    write(level / "a.txt"), write(level / "z.txt")
+    copying = Copying(level, tmp_path / "copy", NONE)
+    copying.round()
+    real = level_copy.open_plain
+
+    def locked(path):
+        if path.name == "a.txt":
+            raise PermissionError(13, "Permission denied")
+        return real(path)
+
+    monkeypatch.setattr(level_copy, "open_plain", locked)
+    assert not copying.round()
+    ((name, why),) = [(left.path, left.why) for left in copying.files().left_out]
+    assert name == "a.txt" and "can't be read" in why
 
 
 def test_a_file_that_is_still_open_is_seen_to_change(level, tmp_path, meanwhile):
