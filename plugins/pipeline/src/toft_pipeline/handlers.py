@@ -7,10 +7,11 @@ steps (`toft_pipeline.runner`). A real run has a row in the run index as soon as
 which revision it is, before it asks about a table: `pipeline.record_run` writes it, and ends it
 once, however the run ends. A dry run has none.
 
-When a step's operation runs in a runtime the whole run is one job there (`Ready.is_job`), and
-still the one call and the one recorded run. The catalogs are main's, so the job says how far it
-got in its progress, which `pipeline.runs` reads while it goes; `pipeline.record_run` writes that
-into the run index as the job ends, whoever ends it, and links the tables it wrote.
+When a step's operation runs in a runtime, or the document names one, the whole run is one job
+there (`toft_pipeline.own_runtime`), and still the one call and the one recorded run. The catalogs
+are main's, so the job says how far it got in its progress, which `pipeline.runs` reads while it
+goes; `pipeline.record_run` writes that into the run index as the job ends, whoever ends it, and
+links the tables it wrote.
 
 A save, a rename and a real run name the pipeline's artifact on their run, which `@last` reads.
 Ported from debox dc3289409f21, `debox.pipelines.handlers`."""

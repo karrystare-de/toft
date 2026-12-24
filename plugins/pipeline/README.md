@@ -498,6 +498,7 @@ toft pipeline show big_orders                       # its steps, their args, its
 toft pipeline run big_orders --dry-run --rows 100   # what each step gives; writes nothing
 toft pipeline run big_orders --var since=2026-03-01
 toft pipeline run @last                             # the one saved, renamed or run last
+toft pipeline prepare daily --dry-run               # what its runtime lacks, before it is run
 toft pipeline runs big_orders                       # its runs, with what each step did
 toft pipeline diff big_orders 1 2                   # what changed between two revisions
 toft pipeline rename big_orders large_orders
