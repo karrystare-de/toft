@@ -42,7 +42,6 @@ FOLDER_GONE = "LAKE_FOLDER_MISSING"  # dataset.tables' warning
 SKIPPED = 10  # entries of the lakes that are no table, each with a warning
 COLUMNS = 5000  # columns of a table's page
 HOLDS_MAX = 500  # characters of what a rule asks for, in words
-SAMPLE = 20  # rows that break a rule, of each rule
 ROWS = 50  # at a time
 BODY = 7 * 1024 * 1024  # a contract may hold 1 MiB, which JSON may write six times as long
 JOBS = {"summary": "dataset.stats", "check": "dataset.check"}
@@ -410,7 +409,7 @@ def _verdict(place: int, row: Mapping[str, Any]) -> Report:
         "detail": _cell(row.get("detail")),
         "sample": {
             "columns": names,
-            "rows": [[_cell(one.get(name)) for name in names] for one in sample[:SAMPLE]],
+            "rows": [[_cell(one.get(name)) for name in names] for one in sample],
         },
     }
 

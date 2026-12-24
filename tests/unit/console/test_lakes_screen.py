@@ -541,6 +541,13 @@ def test_a_refused_contract_says_why_and_changes_nothing(page, given, code):
     assert shown(page)["contract"]["id"] == kept
 
 
+def test_a_contract_as_large_as_one_may_be_is_taken(page):
+    """Any other request may be 1 MiB; a contract may hold that, and JSON writes it longer."""
+    given = "\n" * 700_000 + json.dumps(UNIQUE)
+    said = put(page, rules=given)
+    assert (said["errors"], said["report"]["rules"]) == ([], len(UNIQUE))
+
+
 def test_the_form_that_sets_a_contract_never_replaces_one_that_its_page_did_not_show(page):
     kept = put(page, rules=json.dumps(UNIQUE))["report"]["id"]
     params = {"table": "sales.orders", "replaces": "", "rules": json.dumps(UNIQUE)}

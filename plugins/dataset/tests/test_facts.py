@@ -16,6 +16,7 @@ from toft.dispatch import HISTORY_TEXT_MAX
 from toft.testing import folder_link, ok
 from toft_dataset import facts as facts_module
 from toft_dataset.rulesets import UNABLE, broken
+from toft_dataset.types.delta import commits
 
 from .conftest import (
     LINK_KINDS,
@@ -171,6 +172,17 @@ def test_what_the_engine_raises_beyond_its_errors_is_told_by_its_type(t, monkeyp
         patch.setattr(facts_module.delta_engine(), "describe", broken)
         problem = fact(t)["problem"]
     assert problem["code"] == "TABLE_UNREADABLE" and "4711" not in json.dumps(problem)
+
+
+def test_a_commit_that_cannot_be_read_is_an_error_and_no_table_without_a_writer(t, monkeypatch):
+    def locked(*_: Any) -> Any:
+        raise PermissionError(13, "in use")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(commits, "info", locked)
+        problem = fact(t)["problem"]
+        said = t.read("dataset.show", table="sales.orders")
+    assert (problem["code"], said.errors[0].code) == ("TABLE_UNREADABLE", "TABLE_UNREADABLE")
 
 
 def test_a_contract_that_cannot_be_read_is_said_and_the_rest_with_it(t):
