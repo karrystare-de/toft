@@ -8,7 +8,8 @@ a link: a link inside a copied folder that leads to a file in it is copied as th
 other is left out (`skipped_links`).
 
 A move is a rename on one disk; across disks it is a copy whose SHA-256, size and change time
-are checked before the original goes. Before its first byte, a copy over
+are checked before the original goes; an original that was saved shortly before is read once more,
+as its time can't tell a second save (`toft.core.paths.seen`). Before its first byte, a copy over
 `StorageConfig.copy_warn_bytes` asks in a terminal."""
 
 from __future__ import annotations
@@ -18,15 +19,16 @@ import errno
 import hashlib
 import os
 import stat
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Literal
 
 from toft.contracts import Issue, Status
 from toft.core.classification import DEFAULT_LEVEL, Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.core.paths import held_open, home_hidden, shown_home
+from toft.core.paths import OTHER_CLOCK_S, Seen, held_open, home_hidden, seen, shown_home
 from toft.core.scoped_paths import Outside, OutsidePath, ScopedPath, scope_path, unservable
 from toft.core.sizes import Progress, human_size
 from toft.core.tenant import TenantContext
@@ -219,7 +221,7 @@ class Entry:
     size: int
 
 
-type Stamp = tuple[int, int] | None  # a file's size and change time; None once it is gone
+type Stamp = Seen | None  # what a file was when it was looked at; None once it is gone
 
 
 @dataclass
@@ -709,12 +711,16 @@ def write_bits_cleared(dest: ScopedPath, where: str) -> tuple[Issue, ...]:
 
 
 def stamp(path: Guarded) -> Stamp:
-    """A file's size and change time; None once it is gone."""
+    """What a file is now; None once it is gone. It may be a server's, whose clock may be slow."""
     try:
-        found = os.stat(path.os_path_to_read())
+        return seen(partial(os.stat, path.os_path_to_read()), rests_s=OTHER_CLOCK_S)
     except FileNotFoundError:
         return None
-    return found.st_size, found.st_mtime_ns
+
+
+def written_to(before: Stamp, now: Stamp) -> bool:
+    """Whether the size or the change time says so, or that it is gone."""
+    return before is None or now is None or before.moved(now)
 
 
 def changed(label: str, *, folder: bool = False) -> HandlerError:
@@ -733,7 +739,7 @@ def changed(label: str, *, folder: bool = False) -> HandlerError:
 
 def check_copy(copy: ScopedPath, digest: str, entry: Entry, before: Stamp, label: str) -> None:
     """Before an original goes: its copy, read again, holds the bytes read from it, and the
-    original is as it was before the copy began (size and change time)."""
+    original is as it was before the copy began, as far as its size and change time say."""
     if sha256_of(copy) != digest:
         raise HandlerError(
             ErrorCategory.INTERNAL,
@@ -741,8 +747,20 @@ def check_copy(copy: ScopedPath, digest: str, entry: Entry, before: Stamp, label
             f"the copy of {label} does not match what was read from it, so it was removed",
             "The original is untouched; try again, or copy instead (the default mode).",
         )
-    if stamp(entry.path) != before:
+    if written_to(before, stamp(entry.path)):
         raise changed(label)
+
+
+def as_copied(entry: Entry, before: Stamp, digest: str) -> bool:
+    """Whether an original is what was copied (`digest`), so that it may go. Two saves within a
+    tick of a disk's clock leave one time: a file that was saved shortly before the copy began is
+    read once more."""
+    now = stamp(entry.path)
+    if written_to(before, now):
+        return False
+    if before.surely(now):
+        return True
+    return sha256_of(entry.path) == digest and not written_to(now, stamp(entry.path))
 
 
 def delete_original(path: Guarded) -> None:
@@ -750,17 +768,19 @@ def delete_original(path: Guarded) -> None:
     path.unlink()
 
 
-def delete_moved(src: Source, taken: Listing, where: str) -> tuple[Issue | None, str | None]:
+def delete_moved(
+    src: Source, taken: Listing, digests: Mapping[str, str], where: str
+) -> tuple[Issue | None, str | None]:
     """Delete a moved original once its verified copy is in place: each file still as it was
-    when the copy began (looked at again just before it goes), then the emptied folders. What
-    changed, or can't go, stays as it is: ORIGINAL_KEPT, and where it is (home as `~`)."""
+    copied (`as_copied`, just before it goes), then the emptied folders. What changed, or can't
+    go, stays as it is: ORIGINAL_KEPT, and where it is (home as `~`)."""
     files = taken.files
     left, kept_changed = 0, []
     for entry in files:
-        if stamp(entry.path) != taken.stamps[entry.rel]:  # written to after its copy was tested
-            kept_changed.append(entry.rel or "it")
-            continue
         try:
+            if not as_copied(entry, taken.stamps[entry.rel], digests[entry.rel]):
+                kept_changed.append(entry.rel or "it")
+                continue
             delete_original(entry.path)
         except (OSError, HandlerError):
             left += 1
@@ -911,11 +931,11 @@ class CopyIn(StorageHandler):
         if late:
             report["files"] -= len(late)
             report["skipped"] = report.get("skipped", []) + [in_scope(dest, e) for e in late]
-        if not move:
+        if not move or late:  # the original of a copy that is not in place stays
             return Copied(report)
         if not src.folder:
             report["sha256"] = copier.digests[""]
-        kept_issue, shown = delete_moved(src, taken, dest.where)
+        kept_issue, shown = delete_moved(src, taken, copier.digests, dest.where)
         if shown is not None:
             report["original_kept"] = shown
         return Copied(report, kept_issue)
