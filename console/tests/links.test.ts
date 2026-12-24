@@ -271,7 +271,7 @@ it('lines that were carried over into a log while its page was typed in are told
   editor(page).dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' })
   await later(2500)
   expect(editor(page).state.doc.line(1).text).toBe('- [ ] Ask Ana')
-  expect(page.the('.notice', '').textContent).toContain('Lines were carried over into this log, or taken out of it, while you typed')
+  expect(page.the('.notice', '').textContent).toContain('Lines were carried over into this log, or taken out of it, elsewhere')
   expect(page.text).not.toContain('another title now')
 })
 

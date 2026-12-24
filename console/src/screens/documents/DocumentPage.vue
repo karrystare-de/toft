@@ -47,9 +47,6 @@ const heading = openedAt(props.id)
 const { words, document, keeper, elsewhere, failure, now, title, gone, personal, trashed, fixed, letGo } =
   useDocument({ level: props.level, id: props.id, isMine: () => acts.isRewriting() })
 useTitle(() => document.value && title.value)
-watch(() => keeper.value?.state.carries, (now) => {
-  if (now) tell('Lines were carried over into this log, or taken out of it, while you typed: your text has that too.', { hint: 'Its versions show what changed.' })
-}, { flush: 'sync' })
 
 const acts = useActs({ level: () => props.level, document, keeper, now })
 const { making } = acts

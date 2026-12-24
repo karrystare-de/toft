@@ -1,7 +1,7 @@
 // The daily log (screen 11), with the server's own answers: today's log and the days beside it, and
 // the lines of the last log that go into today's when its reader says so.
 import { EditorView } from '@codemirror/view'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { keepers } from '../src/screens/documents/keeper'
 import type { Day } from '../src/screens/daily/shapes'
 import type { Document } from '../src/screens/documents/shapes'
@@ -193,6 +193,42 @@ it('what is typed while the lines go into the log gets them too, and Undo stays'
   expect(textOf(page)).toBe(`## Plan\n${NEW}\nTyped\n`)
   expect(page.the('.notice', 'Carried').textContent).toContain('Undo')
   expect(page.all('.unkept')).toEqual([])
+})
+
+describe('a change of the lines elsewhere, that comes into what is typed here', () => {
+  /** The next draft is answered with a line in it that was not in what was sent. */
+  const brings = (page: ShownPage, edit: number) => {
+    page.answers[`POST ${AT}/documents/${ID}/draft`] = ({ body }: Asked) => {
+      log = { ...log, text: `- [ ] Ask Ana\n${(body as { text: string }).text}`, edit, draft: true }
+      return { kept: true, edit, draft: true, draft_at: null, latest: 2, text: log.text, renamed: false }
+    }
+  }
+  it('is told', async () => {
+    const page = await show()
+    brings(page, 3)
+    await type(page, 'Typed\n')
+    await later(3000)
+    expect(textOf(page)).toContain('Ask Ana')
+    expect(page.the('.notice', 'elsewhere').textContent).toMatch(/Lines were carried over into this log, or taken out of it, elsewhere/)
+  })
+  it('is told after lines were carried over here too', async () => {
+    const page = await show()
+    await page.press('Alt+C') // edit 2
+    brings(page, 4)
+    await type(page, 'Typed\n')
+    await later(3000)
+    expect(page.the('.notice', 'elsewhere').textContent).toMatch(/Lines were carried over/)
+  })
+  it('and one made here is not: its notice, with Undo or of it, stays', async () => {
+    const page = await show(undefined, { [`POST ${AT}/changes/${DAILY.carried.undo}/undo`]: () => { log = { ...log, edit: 3 }; return { ...DAILY.undone, edit: 3 } } })
+    await page.press('Alt+C')
+    await type(page, 'Typed\n')
+    brings(page, 4)
+    await page.press('Alt+Z')
+    await later(3000)
+    expect(textOf(page)).toContain('Ask Ana')
+    expect(page.the('.notice', '').textContent).toContain('Undone')
+  })
 })
 
 it('a second press carries nothing over twice', async () => {

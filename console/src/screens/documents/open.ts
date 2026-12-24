@@ -16,8 +16,10 @@ interface Opening {
   id: string
   /** Whether the text that comes now, the document's `edit`, is of a change made on this page. */
   isMine: (edit?: number) => boolean
+  /** Whether lines were carried over on this page, or taken out, after the document's `edit`. */
+  hasCarried?: (edit: number) => boolean
 }
-export function useDocument({ level, id, isMine }: Opening) {
+export function useDocument({ level, id, isMine, hasCarried = () => false }: Opening) {
   const words = useDocumentWords(level)
   /** What it is now, but for its text: that is the keeper's. */
   const document = shallowRef<Document | null>(null)
@@ -43,6 +45,11 @@ export function useDocument({ level, id, isMine }: Opening) {
   watch(() => keeper.value?.state.renames, (now, was) => {
     if (!now || was === undefined || isMine() || keeper.value?.state.keptAt === null) return
     tell('Something this document links to has another title now: its links say that one.', { hint: 'Its versions show what changed.' })
+  }, { flush: 'sync' })
+
+  watch(() => keeper.value?.state.carries, (now) => {
+    if (!now || isMine() || hasCarried(keeper.value?.state.carriesSince ?? 0)) return
+    tell('Lines were carried over into this log, or taken out of it, elsewhere: what you typed has that too.', { hint: 'Its versions show what changed.' })
   }, { flush: 'sync' })
 
   // first among the recent ones; a level that can't be changed keeps none, which is no failure

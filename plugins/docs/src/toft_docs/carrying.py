@@ -207,7 +207,7 @@ class Undo(DocsChange):
             row = catalog.carried_by(run_id)
             if row is None or row.made_at <= stamp(clock.now() - UNDO_FOR):
                 raise no_change()
-            removed, stay, version = take_back(catalog, row, request.run_id)
+            removed, stay, version, edit = take_back(catalog, row, request.run_id)
         report: dict[str, Any] = {
             "undone": Carry.name,
             "run_id": run_id,
@@ -215,6 +215,7 @@ class Undo(DocsChange):
             "removed": removed,
             "stay": stay,
             "version": version.version,
+            "edit": edit,
         }
         if stay:
             report["note"] = f"{stay} of the lines stay: they were changed since"
@@ -222,9 +223,12 @@ class Undo(DocsChange):
         return Outcome(report=report, warnings=warnings, artifacts=(row.document_id,))
 
 
-def take_back(catalog: DocsCatalog, row: CarriedRow, run_id: str) -> tuple[int, int, VersionRow]:
-    """Take the lines out of the document again; how many went, how many stay, and its version."""
-    lines, removed, stay = lines_of(catalog, row), 0, 0
+def take_back(
+    catalog: DocsCatalog, row: CarriedRow, run_id: str
+) -> tuple[int, int, VersionRow, int]:
+    """Take the lines out of the document again; how many went, how many stay, and its version and
+    edit then."""
+    lines, removed, stay, edit = lines_of(catalog, row), 0, 0, 0
 
     def change(text: str) -> str:
         nonlocal removed, stay
@@ -239,6 +243,8 @@ def take_back(catalog: DocsCatalog, row: CarriedRow, run_id: str) -> tuple[int, 
         return out
 
     def also(now: DocumentRow, is_new: bool) -> None:
+        nonlocal edit
+        edit = now.edit
         catalog.keep_carried(
             CarriedRow(
                 document_id=row.document_id, edit=now.edit, run_id=run_id, undoes=row.run_id,
@@ -248,7 +254,7 @@ def take_back(catalog: DocsCatalog, row: CarriedRow, run_id: str) -> tuple[int, 
         catalog.set_answered(row.document_id, False)
 
     version = revise(catalog, row.document_id, change, also)
-    return removed, stay, version
+    return removed, stay, version, edit
 
 
 def no_change() -> HandlerError:

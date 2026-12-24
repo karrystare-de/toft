@@ -26,7 +26,7 @@ import CarryBox from './CarryBox.vue'
 import DueToday from './DueToday.vue'
 import LinkedFrom from './LinkedFrom.vue'
 import RunningJobs from './RunningJobs.vue'
-import type { Carried, Day } from './shapes'
+import type { Carried, Day, TakenBack } from './shapes'
 
 /** `look` asks what the day is now; `failing`: the page shows a failure of that already. */
 const props = defineProps<{ level: string; id: string; day: Day; look: () => Promise<void>; failing: boolean }>()
@@ -34,7 +34,11 @@ const first = wasMadeNow(props.id)
 let rewrites = 0 // the changes made here, now, that give it another text
 let own: number | undefined // the edit of the last one
 const { document, keeper, elsewhere, failure, now, title, gone, fixed, letGo } =
-  useDocument({ level: props.level, id: props.id, isMine: (edit) => rewrites > 0 || (edit !== undefined && edit === own) })
+  useDocument({
+    level: props.level, id: props.id,
+    isMine: (edit) => rewrites > 0 || (edit !== undefined && edit === own),
+    hasCarried: (edit) => own !== undefined && edit < own,
+  })
 const follow = useFollow({
   level: () => props.level, id: () => props.id,
   goTo: (heading) => { if (heading) editorBox.value?.goTo(heading); else tell('It is a link to this log itself.') },
@@ -77,13 +81,16 @@ const carry = (lines: number[]) => alone(async () => {
       again.value = false
       changed(
         `Carried ${many(carried, 'line')} over into today’s log. The log of ${day} stays as it is (docs.daily_carry).`,
-        undo ? () => rewriting(() => post(inLevel(props.level, 'changes', undo, 'undo')).finally(see)) : undefined,
+        undo ? () => rewriting(() => takeBack(undo).finally(see)) : undefined,
       )
     }
     await see()
   })
   await goOn()
 })
+async function takeBack(run: string): Promise<void> {
+  own = (await post<TakenBack>(inLevel(props.level, 'changes', run, 'undo'))).edit
+}
 async function leave(): Promise<void> {
   if (again.value) {
     again.value = false

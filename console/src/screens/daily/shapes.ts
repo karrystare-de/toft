@@ -33,3 +33,5 @@ export interface Day {
 }
 export interface Started { id: string; day: string; made: boolean }
 export interface Carried { carried: number; left: number; from: string | null; edit?: number; undo?: string | null }
+/** What an undo did: `stay` of the lines are there still. */
+export interface TakenBack { removed: number; stay: number; edit: number }

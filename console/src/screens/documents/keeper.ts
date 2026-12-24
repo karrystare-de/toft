@@ -66,8 +66,10 @@ export interface State {
   keptAt: number | null
   /** How often a rename changed a name in the text while it was here. */
   renames: number
-  /** How often lines were carried over into it, a daily log, or taken out again. */
+  /** How often lines were carried over into what was typed, in a daily log, or taken out of it;
+   * and, for the last time, which edit of the document that text was made from. */
   carries: number
+  carriesSince: number
   /** The document's latest version, and whether its text is not in one yet. */
   latest: number
   draft: boolean
@@ -167,7 +169,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   let { id } = first
   const writer = crypto.randomUUID()
   const state = shallowReactive<State>({
-    phase: 'kept', failure: null, stuck: false, apart: null, keptAt: null, renames: 0, carries: 0, latest: first.latest, draft: first.draft,
+    phase: 'kept', failure: null, stuck: false, apart: null, keptAt: null, renames: 0, carries: 0, carriesSince: 0, latest: first.latest, draft: first.draft,
   })
   let { title } = first
   let editor: Editing | null = null
@@ -241,7 +243,10 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     const now = said.text ?? its
     if (said.text === undefined ? base === from : typedNo === no) from = said.edit
     knows(said, now)
-    if (said.text !== undefined && typedNo === no) shows(now, said.renamed ? 'renames' : 'carries')
+    if (said.text !== undefined && typedNo === no) {
+      state.carriesSince = base
+      shows(now, said.renamed ? 'renames' : 'carries')
+    }
     return now
   }
   /** The editor has the text the document has after a change that toft made in it. */
