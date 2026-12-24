@@ -336,6 +336,19 @@ describe('the drawing', () => {
     }
     drawn.close()
   })
+  it('gives the picked one its name before any other, and then the one under the mouse', async () => {
+    const { drawn } = await draw()
+    const three = ['one', 'two', 'three'].map((name) => node(name, { name }))
+    // beside each other: over them and under them there is room for one name each
+    drawn.show(three, [], new Map(three.map(({ id }, at) => [id, { x: at * 6, y: 0 }])), null, true)
+    for (const [picked, over, left] of [['three', 'two', 'one'], ['two', 'three', 'one'], ['one', 'three', 'two']] as const) {
+      written = []
+      drawn.light(null, picked, over)
+      expect(written.slice(0, 2)).toEqual([picked, over])
+      expect(written).not.toContain(left)
+    }
+    drawn.close()
+  })
   it('leaves Ctrl and the wheel to the browser, which zooms the page', async () => {
     const { drawn, box } = await draw()
     const turn = (ctrlKey: boolean) => {
