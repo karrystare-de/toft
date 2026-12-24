@@ -111,6 +111,11 @@ def lake_folder(s: Session, scope: str = "work/sales") -> Path:
     return Path(s.dispatch("storage.path", scope=scope).raise_for_error().report["path"])
 
 
+def lake_id(s: Any, scope: str = "work/sales") -> str:
+    """What a table's `table_id` begins with, whatever the lake's alias is."""
+    return str(ok(s.dispatch("storage.show", scope=scope)).report["id"])
+
+
 def table_locks(s: Session, table: str = "orders") -> Path:
     """The folder of the table's locks, beside it in the lake."""
     return lake_folder(s) / "toft.locks" / table

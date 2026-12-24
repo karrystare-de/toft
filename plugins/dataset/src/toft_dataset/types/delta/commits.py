@@ -13,6 +13,7 @@ This module opens tables by their folder, and raises what deltalake and the file
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -32,6 +33,10 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
 RUN_ID_KEY = "toft.run_id"  # the commit's custom metadata: which toft run wrote it
+# and, of a table with a contract: the id of the one that the run tested its rows by, with the
+# rules that they broke (`rulesets.broken`). It is known of this version, and of no other
+CONTRACT_KEY, BROKEN_KEY = "toft.contract", "toft.broken"
+ENTRY_HEAD = 2**20  # bytes of a log entry that tell it from another, with its size
 MARK = "toft.write"  # in an append's files, on a column: which append made them
 NO_VALUE = "__HIVE_DEFAULT_PARTITION__"  # a partition folder's name for null
 CLOCKS_S = 3600.0  # the most a file system's clock may be behind this computer's
@@ -63,21 +68,29 @@ def stamp(folder: ScopedPath) -> str:
         return ""
 
 
-def info(folder: ScopedPath, version: int) -> dict[str, Any] | None:
-    """What the commit of `version` says of itself, which may be nothing; None when its log
-    entry is not there. A log that can't be read is an OSError or a ValueError."""
+def info(folder: ScopedPath, version: int) -> tuple[dict[str, Any], str] | None:
+    """What the commit of `version` says of itself, which may be nothing, and an id that is no
+    other commit's: numbers come again when a table is made anew, or an older copy of it is
+    written on, but its log entry names files that no other does. None when the entry is not
+    there. A log that can't be read is an OSError or a ValueError."""
     log = (folder / DELTA_LOG).os_path_to_read()
     try:
         (entry,) = log.glob(f"{version:020}.json")  # not by a path of its own: see `made_by`
     except ValueError:
         return None
-    with entry.open(encoding="utf-8") as lines:
-        for line in lines:
-            if '"commitInfo"' in line and isinstance(said := json.loads(line), dict):
-                found = said.get("commitInfo")
-                if isinstance(found, dict):
-                    return found
-    return {}
+    with entry.open("rb") as lines:
+        told = hashlib.sha256(lines.read(ENTRY_HEAD))
+        told.update(str(lines.seek(0, os.SEEK_END)).encode())
+        lines.seek(0)
+        found = next(filter(None, map(_commit_info, lines)), {})
+    return found, told.hexdigest()[:16]
+
+
+def _commit_info(line: bytes) -> dict[str, Any] | None:
+    if b'"commitInfo"' not in line or not isinstance(said := json.loads(line), dict):
+        return None
+    found = said.get("commitInfo")
+    return found if isinstance(found, dict) else None
 
 
 def has_none(folder: ScopedPath) -> bool:

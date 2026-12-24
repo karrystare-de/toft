@@ -4,6 +4,7 @@ another than the caller has, gives a bad one its own error, and stops after a wh
 from __future__ import annotations
 
 import json
+import shutil
 from typing import Any
 
 import deltalake
@@ -21,6 +22,7 @@ from .conftest import (
     history,
     lake_folder,
     orders,
+    with_ids,
     write,
 )
 
@@ -180,35 +182,192 @@ def test_the_mark_of_a_log_that_names_no_version(t):
     assert found["problem"]["code"] == "TABLE_NOT_FOUND"
 
 
-def says(s) -> tuple[bool, bool]:
-    """What the list and the table's own page say of its contract."""
-    shown = ok(s.read("dataset.show", table="sales.orders")).report["contract"]
-    return fact(s)["contract"]["tested"], shown["tested"]
+def promised(s) -> dict[str, Any]:
+    """What the list and the table's own page say of its contract: the same."""
+    shown = dict(ok(s.read("dataset.show", table="sales.orders")).report["contract"])
+    shown.pop("rules")
+    assert fact(s)["contract"] == shown
+    return shown
 
 
-def test_a_contract_is_tested_by_the_writes_after_it_was_set(t):
-    ok(t.dispatch("dataset.contract", table="sales.orders", rules=UNIQUE))
-    assert says(t) == (False, False)
+def put(s, rules: Any = UNIQUE, **params: Any) -> None:
+    ok(s.dispatch("dataset.contract", table="sales.orders", rules=rules, **params))
+
+
+def outside(s, rows: pa.Table, *, anew: bool = False) -> None:
+    """Another program writes the table, or makes it anew in its folder."""
+    folder = lake_folder(s) / "orders"
+    if anew:
+        shutil.rmtree(folder)
+    deltalake.write_deltalake(str(folder), rows, mode="error" if anew else "append")
+
+
+def copied_back(s, *, meanwhile: Any) -> None:
+    """The table's folder as it was before `meanwhile`, as a copy of the files brings it back."""
+    folder = lake_folder(s) / "orders"
+    kept = folder.parent.parent / "copy"
+    shutil.copytree(folder, kept)
+    meanwhile()
+    shutil.rmtree(folder)
+    shutil.move(kept, folder)
+
+
+NEVER = [{"type": "row_count", "max": 0, "level": "warn"}]
+NO_COLUMN = [{"type": "not_null", "column": "gone", "level": "warn"}]
+
+
+# How the newest version came to be, and what is known of its rows: whether the write that made it
+# tested them by the contract that the table has now, and the rules that they broke then. The one
+# place that says `tested`; what the page makes of it is in console/tests/trust.test.ts.
+@pytest.mark.parametrize(
+    ("steps", "tested", "broken"),
+    [
+        ([put], False, None),
+        ([put, lambda s: write(s, "sales.orders", orders(2), mode="overwrite")], True, None),
+        ([put, lambda s: write(s, "sales.orders", with_ids(8, 9), mode="append")], True, None),
+        ([lambda s: write(s, "sales.orders", orders(2), mode="overwrite"), put], False, None),
+        (
+            [
+                put,
+                lambda s: write(s, "sales.orders", orders(2), mode="overwrite"),
+                lambda s: s.dispatch("dataset.annotate", table="sales.orders", note="No change."),
+            ],
+            True,
+            None,
+        ),
+        ([put, lambda s: write(s, "sales.orders", orders(2), mode="overwrite"), put], False, None),
+        (
+            [
+                put,
+                lambda s: write(s, "sales.orders", orders(2), mode="overwrite"),
+                lambda s: outside(s, orders(2)),
+            ],
+            False,
+            None,
+        ),
+        (
+            [
+                put,
+                lambda s: write(s, "sales.orders", orders(2), mode="overwrite"),
+                lambda s: outside(s, orders(2), anew=True),
+            ],
+            False,
+            None,
+        ),
+        # versions that toft made before the contract, brought back in a later one's place
+        (
+            [
+                lambda s: write(s, "sales.orders", orders(2), mode="append"),
+                lambda s: copied_back(
+                    s,
+                    meanwhile=lambda: (
+                        ok(s.dispatch("dataset.drop", table="sales.orders")),
+                        ok(write(s, "sales.orders", orders(1))),
+                        put(s),
+                    ),
+                ),
+            ],
+            False,
+            None,
+        ),
+        (
+            [
+                lambda s: put(s, [*UNIQUE, *NEVER, *NO_COLUMN]),
+                lambda s: write(s, "sales.orders", orders(2), mode="overwrite"),
+            ],
+            True,
+            "2:1 3:-",
+        ),
+    ],
+    ids=[
+        "set after the rows",
+        "an overwrite",
+        "an append",
+        "a write, then set",
+        "a note since",
+        "set again",
+        "another program added",
+        "another program made it anew",
+        "older versions brought back",
+        "warn rules broken and not run",
+    ],
+)  # fmt: skip
+def test_whether_a_write_tested_the_rows_by_the_contract_is_said_only_where_it_is_known(
+    t, steps, tested, broken
+):
+    for step in steps:
+        done = step(t)
+        assert done is None or done.ok, done.errors
+    said = promised(t)
+    assert (said["tested"], said["broken"]) == (tested, broken)
+
+
+def test_a_check_is_of_one_version_though_its_number_comes_again(t):
+    put(t)
+    before = promised(t)["checked_as"]
+    assert ok(t.dispatch("dataset.check", table="sales.orders")).report["checked_as"] == before
+    outside(t, orders(2), anew=True)
+    assert fact(t)["version"] == 0 and promised(t)["checked_as"] != before
+    now = promised(t)["checked_as"]
+    assert ok(t.dispatch("dataset.check", table="sales.orders")).report["checked_as"] == now
+    summary = ok(t.dispatch("dataset.stats", table="sales.orders")).report
+    assert summary["version_id"] == fact(t)["version_id"] and summary["version"] == 0
+
+
+def test_a_backup_of_the_files_keeps_what_a_check_was_of(t):
+    put(t)
+    before = promised(t)
+    copied_back(t, meanwhile=lambda: outside(t, orders(1), anew=True))
+    assert promised(t) == before
+
+
+OLD = {"rules": [{**UNIQUE[0], "level": "error"}], "lakes": {}}
+
+
+def stored_by_an_older_toft(kept: Any = OLD, at: str = "2020-01-01T00:00:00+00:00") -> None:
+    with dataset_catalog() as cat:
+        cat.execute("UPDATE entries SET rules_json = ?, updated_at = ?", (json.dumps(kept), at))
+
+
+def test_a_contract_of_an_older_toft_is_kept_once_a_write_or_a_check_said_so(t):
+    """It has no id, and the versions before say nothing of what tested them: when the second it
+    was set in is the write's too, nobody can tell which came first."""
+    put(t)
     ok(write(t, "sales.orders", orders(2), mode="overwrite"))
-    assert says(t) == (True, True)
-    ok(t.dispatch("dataset.annotate", table="sales.orders", note="A note changes no contract."))
-    assert says(t) == (True, True)
-    ok(t.dispatch("dataset.contract", table="sales.orders", rules=UNIQUE))
-    assert says(t) == (False, False)
+    stored_by_an_older_toft()
+    said = promised(t)
+    assert not said["tested"]
+    ok(t.dispatch("dataset.annotate", table="sales.orders", note="A note is no contract."))
+    assert promised(t) == said
+    assert (
+        ok(t.dispatch("dataset.check", table="sales.orders")).report["checked_as"]
+        == (said["checked_as"])
+    )
     ok(write(t, "sales.orders", orders(2), mode="overwrite"))
-    deltalake.write_deltalake(str(lake_folder(t) / "orders"), orders(3), mode="append")
-    assert says(t) == (False, False) and fact(t)["outside"]
+    assert promised(t)["tested"]
+    put(t, replaces=said["id"])
+    assert promised(t)["id"] != said["id"]
 
 
-def test_a_contract_that_was_set_before_it_kept_a_version_goes_by_the_time(t):
-    ok(t.dispatch("dataset.contract", table="sales.orders", rules=UNIQUE))
-    ok(write(t, "sales.orders", orders(2), mode="overwrite"))
-    rules = json.dumps({"rules": UNIQUE, "lakes": {}})
-    for at, passed in (("2020-01-01T00:00:00+00:00", True), ("2999-01-01T00:00:00+00:00", False)):
-        with dataset_catalog() as cat:
-            cat.execute("UPDATE entries SET rules_json = ?, updated_at = ?", (rules, at))
-        assert says(t) == (passed, passed)
-        assert fact(t)["contract"]["checked_as"] == f"{at}@1"
+def test_two_contracts_of_an_older_toft_have_two_ids(t):
+    put(t)
+    ids = set()
+    for kept in (OLD, {**OLD, "rules": NEVER}, {**OLD, "lakes": {"sales.orders": "01A"}}):
+        stored_by_an_older_toft(kept)
+        ids.add(promised(t)["id"])
+    assert len(ids) == 3
+
+
+@pytest.mark.parametrize("time", ["yesterday", None, [1], 1e30, {"a": 1}])
+def test_a_commit_that_says_its_time_another_way_has_none(t, time):
+    entry = lake_folder(t) / "orders" / "_delta_log" / f"{0:020}.json"
+    lines = [json.loads(line) for line in entry.read_text(encoding="utf-8").splitlines()]
+    for line in lines:
+        if "commitInfo" in line:
+            line["commitInfo"]["timestamp"] = time
+    entry.write_text("\n".join(map(json.dumps, lines)), encoding="utf-8")
+    shown = ok(t.read("dataset.show", table="sales.orders")).report
+    assert (shown["at"], shown["rows"]) == (None, 2) and fact(t)["at"] is None
 
 
 def test_a_version_whose_log_entry_was_cleaned_up_is_not_called_anothers(t):

@@ -29,7 +29,14 @@ from toft.dispatch.calls import OwnTemp, own_temp
 from toft.dispatch.fetch import LAKE_TABLE, Ask, Asking
 from toft.dispatch.values import shared_file
 from toft_dataset import locking, refs
-from toft_dataset.catalog import NO_ENTRY, DatasetCatalog, contract_unreadable, key_of, mark_of
+from toft_dataset.catalog import (
+    NO_ENTRY,
+    DatasetCatalog,
+    contract_unreadable,
+    key_of,
+    mark_of,
+    table_id,
+)
 from toft_dataset.params import (
     HistoryParams,
     RowsParams,
@@ -40,6 +47,7 @@ from toft_dataset.params import (
 from toft_dataset.rulesets import (
     UNABLE,
     Tested,
+    broken,
     contract_of,
     try_rules,
     verdict_counts,
@@ -159,7 +167,12 @@ class Write(DatasetHandler):
         "value=table). From the CLI, write a fetch's rows: toft dataset fetch-all sales.raw "
         "--to sales.orders (every module's fetch-all takes --to alias.table)."
     )
-    history_keys = ("table", "version", "rows", "mode", "created", "dry_run")
+    # table_id: the table's, whatever its lake's alias is. contract_id and broken: which contract
+    # tested the rows, and how each rule went, by place and count alone
+    history_keys = (
+        "table", "table_id", "version", "rows", "mode", "created", "dry_run", "contract_id",
+        "broken",
+    )  # fmt: skip
 
     @classmethod
     def plan(cls, params: WriteParams, planner: Planner) -> None:
@@ -305,14 +318,14 @@ class Write(DatasetHandler):
                 if write.contract.rules:
                     version, verdicts = self._tested(write, rows, fits, scratch)
                     if core_rules.failed_rules(verdicts):
-                        return _contract_failed(p, found.ref, version, verdicts)
-                done = self._commit(write, rows, fits, nulls, there=first.version > 0)
+                        return _contract_failed(write, version, verdicts)
+                done = self._commit(write, rows, fits, nulls, verdicts, there=first.version > 0)
                 if done is not None:
                     break
             else:
                 raise _never_rests(found.ref, p.mode)
         outcome = self._written(write, done)
-        return _with_verdicts(outcome, found.ref, verdicts) if write.contract.rules else outcome
+        return _with_verdicts(outcome, write, verdicts) if write.contract.rules else outcome
 
     def _tested(
         self, write: _Writing, rows: Any, fits: Any, scratch: ScopedPath
@@ -332,12 +345,20 @@ class Write(DatasetHandler):
         )
 
     def _commit(
-        self, write: _Writing, rows: Any, fits: Any, nulls: Collection[str], *, there: bool
+        self,
+        write: _Writing,
+        rows: Any,
+        fits: Any,
+        nulls: Collection[str],
+        verdicts: Sequence[core_rules.Verdict],
+        *,
+        there: bool,
     ) -> Any:
         """Write the staged rows, or count them (a dry run); None when the table is not as `fits`
-        saw it. TABLE_GONE when the table that was there is not: toft's own drop waits for this
-        write, a folder removed by hand does not, and a new table would lack the old one's rows,
-        and what the contract tested."""
+        saw it. The commit says by which contract they were tested, and the `verdicts`.
+        TABLE_GONE when the table that was there is not: toft's own drop waits for this write, a
+        folder removed by hand does not, and a new table would lack the old one's rows, and what
+        the contract tested."""
         p, found, delta = write.params, write.found, delta_engine()
         batch_rows = self.context.config.write_batch_rows
         if p.dry_run:
@@ -355,6 +376,8 @@ class Write(DatasetHandler):
                 nulls=nulls,
                 run_id=write.request.run_id,
                 batch_rows=batch_rows,
+                contract_id=write.contract.contract_id,
+                broken=broken(verdicts),
             )
         # cut by the staging
         return None if done is None else dataclasses.replace(done, truncated=rows.truncated)
@@ -373,6 +396,7 @@ class Write(DatasetHandler):
         touched = (artifact,) if artifact is not None and not p.dry_run else ()
         report: dict[str, Any] = {
             "table": write.found.ref.name,
+            "table_id": table_id(write.found),
             "version": done.version,
             "rows": done.rows,
             "mode": p.mode,
@@ -479,23 +503,22 @@ def _contract_changed(ref: refs.TableRef) -> HandlerError:
 
 
 def _contract_failed(
-    p: WriteParams,
-    ref: refs.TableRef,
-    version: int | None,
-    verdicts: Sequence[core_rules.Verdict],
+    write: _Writing, version: int | None, verdicts: Sequence[core_rules.Verdict]
 ) -> Outcome:
     """CONTRACT_FAILED, returned so the verdicts stay in the report: nothing was written, and
     `version` is the table's (None: it has none yet)."""
     failed = core_rules.failed_rules(verdicts)
+    p, ref = write.params, write.found.ref
     name, n = ref.name, len(failed)
     return Outcome(
         status=Status.FAILED,
         report={
             "table": name,
+            "table_id": table_id(write.found),
             "version": version,
             "mode": p.mode,
             "dry_run": p.dry_run,
-            "verdicts": [v.to_dict() for v in verdicts],
+            **_as_tested(write, verdicts),
         },
         warnings=_contract_warnings(ref, verdicts),
         errors=(
@@ -515,15 +538,24 @@ def _contract_failed(
     )
 
 
+def _as_tested(write: _Writing, verdicts: Sequence[core_rules.Verdict]) -> dict[str, Any]:
+    """What the report of a checked write says of its test."""
+    return {
+        "contract_id": write.contract.contract_id,
+        "broken": broken(verdicts),
+        "verdicts": [v.to_dict() for v in verdicts],
+    }
+
+
 def _with_verdicts(
-    written: Outcome, ref: refs.TableRef, verdicts: Sequence[core_rules.Verdict]
+    written: Outcome, write: _Writing, verdicts: Sequence[core_rules.Verdict]
 ) -> Outcome:
     """A checked write that went through: its verdicts, their counts, and a warning for each
     failed warn-level rule."""
     return dataclasses.replace(
         written,
-        report={**written.report, "verdicts": [v.to_dict() for v in verdicts]},
-        warnings=(*written.warnings, *_contract_warnings(ref, verdicts)),
+        report={**written.report, **_as_tested(write, verdicts)},
+        warnings=(*written.warnings, *_contract_warnings(write.found.ref, verdicts)),
         metrics={**written.metrics, **verdict_counts(verdicts)},
     )
 
@@ -751,6 +783,7 @@ class Show(DatasetHandler):
             with catalog:
                 entry = catalog.entry(key_of(found))
         contract = (entry or NO_ENTRY).told(facts)
+        del facts["tested_by"]  # it is what the contract's `tested` says
         warnings: tuple[Issue, ...] = ()
         if contract.get("unreadable"):  # and how to put it right
             warnings = (Issue.from_error(contract_unreadable(found.ref.name)),)

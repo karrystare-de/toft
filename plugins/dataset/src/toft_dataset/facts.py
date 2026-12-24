@@ -106,7 +106,7 @@ def _facts(facts: Mapping[str, Any], entry: Entry) -> dict[str, Any]:
     if note is not None and len(note) > NOTE_CHARS:
         note = note[: NOTE_CHARS - 1] + "…"
     return {
-        **{key: value for key, value in facts.items() if key != "columns"},
+        **{key: value for key, value in facts.items() if key not in ("columns", "tested_by")},
         "columns": names[:COLUMNS],
         "more_columns": max(0, len(names) - COLUMNS),
         "note": note,

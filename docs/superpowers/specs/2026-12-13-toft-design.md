@@ -3921,12 +3921,22 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
   the contract's rules. It opens a table's log only when its `mark` is another than the one
   given, stops after 0.3 s with what is `left` to ask for, and gives a table it can't tell of its
   own error *(ticket 69)*.
-- **Which contract was checked.** A contract has an id of its own each time it is set, and keeps
-  the table's newest version then. So a read can say whether a write tested it (a run of toft's
-  made a later version), and `check`, when it checks the table's own contract, keeps
-  `checked_as` in run history (the contract's id and the version it read): the newest check of
-  what a table is now is found by it, and one of older rows or of other rules is not taken for
-  it *(ticket 69)*.
+- **Which contract was checked** *(ticket 69)*. A contract has an id of its own each time it is
+  set; one that an older toft stored has none, and goes by a digest of its text, which a note's
+  edit doesn't change. Whether a write tested a version's rows by the contract is said by that
+  version's own commit, and by nothing else: it holds the contract's id (`toft.contract`) and which
+  warn-level rules the rows broke (`toft.broken`: each one's place and count, `2:6 4:-`, where `-`
+  could not run; never a name or a value). So `contract.tested` is true only where toft knows it. A
+  comparison of times or of version numbers was tried first and was wrong three ways: a contract
+  set in the second of the write, a table that another program made anew (version 0 again), and
+  older files brought back. A version has a `version_id` for the same reason: a digest of its log
+  entry, whose files no other commit names, or the table's own id once the entry was cleaned up.
+  `check`, when it checks the table's own contract, keeps `checked_as` in run history (the
+  contract's id, the version it read and its `version_id`): the newest check of what a table is now
+  is found by it, and one of other rows or rules is not taken for it.
+- **How the rules went** is in run history too, of a check and of a write, as in the commit
+  (`broken`), so it is known after the console's memory of the job is gone *(ticket 69)*. A write
+  keeps its table's `table_id` (the lake's scope id and the folder): a lake's alias may change.
 - `drop(table, dry_run=False)`: waits for the table's writes and holds off new ones (see
   "Contracts"), then `storage.trash` as owner,
   then tags the
@@ -4261,7 +4271,8 @@ docs.
     lossless append" under the final review's settlements. Each commit carries its run id
     (`toft.run_id`).
   - The report is `table`, `version`, `rows`, `mode`, `created` and `dry_run`, all history
-    keys, plus `classification_override` when `allow_classification` let the rows in.
+    keys (with `table_id`, `contract_id` and `broken`, see "Which contract was checked"), plus
+    `classification_override` when `allow_classification` let the rows in.
     `created` means the write registered a new `lake_table` artifact (no active one had the
     table's name), not that the folder was new. *(PR 6a review)* Changing a lake's alias
     (`storage mark --alias`) orphans its tables' artifacts, which are named `alias.table`:
@@ -4301,8 +4312,10 @@ docs.
   `columns` (`name`, `type`), `level` and `artifact_id`, from the Delta log; it never reports
   a file's minimum and maximum values. `rows` is null when a file's rows are not in the log.
   It also says when, how and by which run the version was made (`at`, `operation`, `run_id`;
-  `outside` when its commit names no run of toft's), whether that write tested the contract the
-  table has now (`contract.tested`), and a `mark` that is another once the table, its note or
+  `outside` when its commit names no run of toft's), its `version_id`, whether that write tested
+  the contract the table has now (`contract.tested`, `broken`), what holds of such a test for a
+  while only (`fresh_for_s`, by its strictest freshness rule; `others`, the tables that its
+  relationship rules name), and a `mark` that is another once the table, its note or
   its contract is, so a page asks for it all again only then *(ticket 69)*.
   `dataset.history(table, limit=50)` reports `versions` (`version`, `at`, `operation`, `rows`
   written, `run_id`), newest first, never an operation's parameters, which can hold values.

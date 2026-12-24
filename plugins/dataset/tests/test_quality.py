@@ -635,7 +635,7 @@ def test_run_history_keeps_which_contract_a_check_was_of_and_at_which_version(t)
     ok(write(t, "sales.people", pa.concat_tables([people()] * 3), mode="overwrite"))
     later = ok(t.read("dataset.show", table="sales.people")).report["contract"]["checked_as"]
     contract_id = now.partition("@")[0]
-    assert (now, later) == (f"{contract_id}@0", f"{contract_id}@1")
+    assert [x.partition(".")[0] for x in (now, later)] == [f"{contract_id}@0", f"{contract_id}@1"]
 
 
 def test_run_history_keeps_each_rule_s_kind_column_and_level_not_what_it_binds(t):

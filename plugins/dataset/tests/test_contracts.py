@@ -217,8 +217,11 @@ def test_show_says_a_table_s_note_and_contract_whatever_the_version(t):
         "count": 1,
         "rules": [{"type": "unique", "columns": ["id"], "level": "error"}],
         "id": after["contract"]["id"],  # test_facts.py tests this and the next
-        "checked_as": f"{after['contract']['id']}@0",
+        "checked_as": f"{after['contract']['id']}@0.{after['version_id']}",
         "tested": False,
+        "broken": None,
+        "fresh_for_s": None,
+        "others": [],
     }
     assert shown(t, "sales.orders@0")["note"] == "The web shop's orders."  # every version's
 

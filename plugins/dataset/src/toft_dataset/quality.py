@@ -36,6 +36,7 @@ from toft_dataset.params import CheckParams, ReadRulesParams, ReconcileParams, S
 from toft_dataset.rulesets import (
     UNABLE,
     Tested,
+    broken,
     contract_of,
     given_rules,
     relationship_targets,
@@ -81,7 +82,12 @@ class Stats(DatasetHandler):
         version, columns = duckdb_engine().stats(found, spill=_spill(request))
         rows = columns[0]["count"] if columns else 0
         return Outcome(
-            report={"table": found.ref.name, "version": version, "columns": columns},
+            report={
+                "table": found.ref.name,
+                "version": version.number,
+                "version_id": version.id,
+                "columns": columns,
+            },
             metrics={"columns": len(columns), "rows": rows},
             classification=found.level,
         )
@@ -110,8 +116,9 @@ class Check(DatasetHandler):
     name = "dataset.check"
     params_cls = CheckParams
     runs_in = "runtime"  # a whole table read for its own sake: never in main (ADR 0004)
-    # checked_as: which contract it checked, at which version; none for rules that were given
-    history_keys = ("table", "version", "checked_as")
+    # checked_as: which contract it checked, at which version; none for rules that were given.
+    # broken: how each rule went, by place and count alone
+    history_keys = ("table", "version", "checked_as", "broken")
     tables = {"verdicts": core_rules.VERDICT_COLUMNS}
 
     @classmethod
@@ -130,8 +137,8 @@ class Check(DatasetHandler):
             kept=kept,
         )
         level = strictest(found.level, *tested.levels)
-        told = {"table": found.ref.name, "version": version}
-        told["checked_as"] = checked_as(tested.contract_id, version)
+        told = {"table": found.ref.name, "version": version.number}
+        told["checked_as"] = checked_as(tested.contract_id, *version)
         return _outcome(told, verdicts, level)
 
 
@@ -281,7 +288,7 @@ def _outcome(
     errors, warned = core_rules.failed_rules(verdicts), core_rules.warned_rules(verdicts)
     return Outcome(
         status=Status.FAILED if errors else Status.SUCCESS,
-        report={**told, "verdicts": [v.to_dict() for v in verdicts]},
+        report={**told, "broken": broken(verdicts), "verdicts": [v.to_dict() for v in verdicts]},
         warnings=tuple(
             _warning(
                 core_rules.rule_places(verdicts, [v]),

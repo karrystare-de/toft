@@ -414,7 +414,9 @@ that column). A table whose files can't be read is `TABLE_UNREADABLE`, and named
 A **note** says what a table is; a **contract** is the rules every write to it must keep, the
 same rules as `check`'s. `toft dataset show` says both, and whether the write that made the
 newest version tested its rows by the contract the table has now (`tested`): not one that was set
-since, and not a version another tool made. `toft dataset check` then tests them.
+since, and not a version another tool made, or that an older toft wrote. `toft dataset check` then
+tests them. `broken` says which `warn` rules the rows broke: `2:6 4:-` is rule 2 with 6 violations,
+and rule 4, which could not run.
 
 ```sh
 toft dataset annotate sales.orders "The web shop's orders, loaded nightly."

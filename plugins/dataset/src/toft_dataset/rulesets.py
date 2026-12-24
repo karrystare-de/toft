@@ -14,6 +14,7 @@ from toft.core import rules as core_rules
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.scoped_paths import ScopedPath
+from toft.dispatch import HISTORY_TEXT_MAX
 from toft_dataset import refs
 from toft_dataset.params import CheckParams, ContractParams
 
@@ -304,6 +305,22 @@ def _set_contract(table: str) -> str:
         f"Then set the contract again: toft dataset contract {table} --rules-scope SCOPE "
         "--rules-file FILE (or --rules '[...]')"
     )
+
+
+def broken(verdicts: Sequence[core_rules.Verdict]) -> str | None:
+    """The rules that did not hold, as run history and a version's commit keep them: each one's
+    place and how many rows broke it, or `-` when it could not run (`2:6 4:-`); None when each
+    held. It ends in `+` when there are more than history keeps of a text. A rule's name and
+    bounds may hold a value, so they are left out."""
+    said = ""
+    for place, verdict in enumerate(verdicts, 1):
+        if verdict.passed:
+            continue
+        one = f"{place}:{'-' if verdict.detail == UNABLE else verdict.violations}"
+        if len(said) + len(one) + 3 > HISTORY_TEXT_MAX:
+            return f"{said} +"
+        said = f"{said} {one}".lstrip()
+    return said or None
 
 
 def verdict_counts(verdicts: Sequence[core_rules.Verdict]) -> dict[str, int]:

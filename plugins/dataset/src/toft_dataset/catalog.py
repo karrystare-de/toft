@@ -16,9 +16,11 @@ from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple, Self
 
 from toft.core import rules as core_rules
+from toft.core.ages import parse_age
 from toft.core.catalog import Catalog, Row
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
+from toft.core.rules import RuleType
 from toft_dataset.refs import Located
 
 MIGRATIONS = (
@@ -50,14 +52,19 @@ def key_of(found: Located) -> Key:
     return Key(found.lake_id, found.ref.table)
 
 
+def table_id(found: Located) -> str:
+    """The table as run history keeps it beside its name: the lake's alias may be another later,
+    or another lake's."""
+    return "/".join(key_of(found))
+
+
 @dataclass(frozen=True)
 class Entry:
     """A table's note and its contract's rules (None when it has none, or when they can't be
     read: `unreadable` then says why, by the error's type or code only). `lakes`: the lake of
     each table its relationship rules name (`alias.table`) when it was set, by its scope id,
     as the alias may be another lake's since. `contract_id` is another each time a contract is
-    set, and `set_at` the table's newest version then: later ones were written under it.
-    `digest` is another when the note or the stored contract is."""
+    set. `digest` is another when the note or the stored contract is."""
 
     note: str | None
     rules: list[dict[str, Any]] | None
@@ -65,38 +72,50 @@ class Entry:
     unreadable: str | None = None
     lakes: dict[str, str] = field(default_factory=dict)
     contract_id: str | None = None
-    set_at: int | None = None
     digest: str = ""
 
     def told(self, made: Mapping[str, Any]) -> dict[str, Any]:
         """What a read of the version `made` (as `tables.describe` tells it) says of the
         contract: how many rules, its `id`, `checked_as` (what a `dataset.check` of this
         contract at this version keeps in run history), and `tested`: whether the write that
-        made the version tested its rows by it, as every write of toft's does."""
+        made the version tested its rows by it, with the warn-level rules that they broke
+        (`rulesets.broken`). The version's own commit says that, and nothing else can: a time
+        or a number would fit a version that came in its place, or was made in the same second."""
         if self.unreadable is not None:
             return {"unreadable": True}
         if self.rules is None:
             return {"count": 0}
-        if made["run_id"] is None:  # nobody tested what another tool wrote
-            tested = False
-        elif self.set_at is None:  # set before a contract kept that
-            tested = (made["at"] or "") > self.updated_at
-        else:
-            tested = made["version"] > self.set_at
+        tested = made["tested_by"]["contract_id"] == self.contract_id
         return {
             "count": len(self.rules),
             "id": self.contract_id,
-            "checked_as": checked_as(self.contract_id, made["version"]),
+            "checked_as": checked_as(self.contract_id, made["version"], made["version_id"]),
             "tested": tested,
+            "broken": made["tested_by"]["broken"] if tested else None,
+            **self._only_then(),
+        }
+
+    def _only_then(self) -> dict[str, Any]:
+        """What a test of the rules says for a while only: `fresh_for_s`, how old its rows may get
+        by the strictest freshness rule, and `others`, the tables its relationship rules name."""
+        rules = self.rules or []
+        ages = [
+            parse_age(r["max_age"], "max_age") for r in rules if r["type"] == RuleType.FRESHNESS
+        ]
+        named = (r["to"] for r in rules if r["type"] == RuleType.RELATIONSHIP)
+        return {
+            "fresh_for_s": min(ages).total_seconds() if ages else None,
+            "others": list(dict.fromkeys(named)),
         }
 
 
 NO_ENTRY = Entry(None, None, "")
 
 
-def checked_as(contract_id: str | None, version: int) -> str | None:
-    """A contract at a version of its table, as `dataset.check` keeps it in run history."""
-    return None if contract_id is None else f"{contract_id}@{version}"
+def checked_as(contract_id: str | None, version: int, version_id: str) -> str | None:
+    """A contract at a version of its table, as `dataset.check` keeps it in run history. The
+    version's id is in it, as its number may come again for other rows."""
+    return None if contract_id is None else f"{contract_id}@{version}.{version_id}"
 
 
 def mark_of(stamp: str, entry: Entry | None) -> str:
@@ -172,16 +191,14 @@ class DatasetCatalog(Catalog):
         now: str,
         *,
         lakes: Mapping[str, str] | None = None,
-        version: int | None = None,
         replaces: str | None = None,
     ) -> Change | None:
         """Replace the table's contract (None removes it) and the `lakes` its rules name, a
-        damaged one too: that is how it is put right. Its note stays. `version`: the table's
-        newest one, which no write has tested by these rules. `replaces`: the id of the contract
-        it is to replace ("" for none); None is returned, and nothing done, when the table has
-        another."""
+        damaged one too: that is how it is put right. Its note stays. `replaces`: the id of the
+        contract it is to replace ("" for none); None is returned, and nothing done, when the
+        table has another."""
         contract_id = new_id()
-        contract = {"id": contract_id, "set_at": version, "lakes": dict(lakes or {})}
+        contract = {"id": contract_id, "lakes": dict(lakes or {})}
         kept = None if rules is None else json.dumps({**contract, "rules": rules})
         with self.transaction():
             row = self._live(key)
@@ -246,15 +263,15 @@ def _read(row: Row) -> Entry:
         kept = json.loads(stored)
         kept = kept if isinstance(kept, dict) else {}  # what holds no rules: INVALID_RULES
         rules = core_rules.load_rules(kept.get("rules"), stored=True)
-        lakes, contract_id, version = kept.get("lakes"), kept.get("id"), kept.get("set_at")
+        lakes, contract_id = kept.get("lakes"), kept.get("id")
+        if not isinstance(contract_id, str):  # one that an older toft stored goes by its text
+            contract_id = f"text-{hashlib.sha256(stored.encode()).hexdigest()[:16]}"
         return Entry(
             note,
             rules,
             at,
             lakes=lakes if isinstance(lakes, dict) else {},
-            # one set before a contract had an id goes by when its entry was last changed
-            contract_id=contract_id if isinstance(contract_id, str) else at,
-            set_at=version if isinstance(version, int) else None,
+            contract_id=contract_id,
             digest=digest,
         )
     except ValueError as exc:  # not JSON

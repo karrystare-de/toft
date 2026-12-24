@@ -24,7 +24,7 @@ from toft.core.redact import holds_unmistakable_credential
 from toft.dispatch import Handler, Outcome, Request
 from toft_dataset import locking, refs
 from toft_dataset.catalog import Change, DatasetCatalog, Key, contract_unreadable, key_of
-from toft_dataset.handlers import DatasetHandler, Locating, delta_engine
+from toft_dataset.handlers import DatasetHandler, Locating
 from toft_dataset.params import AnnotateParams, ContractParams, ContractRulesParams
 from toft_dataset.rulesets import (
     MAX_RULES_BYTES,
@@ -99,12 +99,9 @@ class Contract(DatasetHandler):
         lakes[found.ref.name] = found.lake_id  # for a rule that names the table itself
         with locking.changing(found):  # no write goes on under the rules it replaces
             refs.require_table(found)  # a drop may have ended since
-            version = delta_engine().newest_version(found)  # by its log's names: none is opened
             with DatasetCatalog.for_tenant(self.context.tenant) as cat:
                 key, now = key_of(found), _now()
-                change = cat.set_rules(
-                    key, rules, now, lakes=lakes, version=version, replaces=p.replaces
-                )
+                change = cat.set_rules(key, rules, now, lakes=lakes, replaces=p.replaces)
         if change is None:
             raise _changed_since(found.ref.name, "contract", "CONTRACT_REPLACED")
         return Outcome(
