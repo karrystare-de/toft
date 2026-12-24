@@ -33,7 +33,7 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.classification import Classification
 from toft.core.config import Config, field_types, union_members
-from toft.core.dsl import Compiled, VariableKind
+from toft.core.dsl import Compiled, TypeOf, VariableKind
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params, describe
 
@@ -105,10 +105,12 @@ class Made:
 @dataclass(frozen=True)
 class Input:
     """An input of an SQL step, as the step's SELECT reads it: the view that holds its rows,
-    quoted already, and each of its columns with its DuckDB type, in order."""
+    quoted already, and each of its columns with its DuckDB type, in order. `type_of` asks DuckDB
+    for the type of a part of an expression over them."""
 
     view: str
     columns: Mapping[str, str]
+    type_of: TypeOf | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,6 @@
 """What every DuckDB caller shares: one SELECT only, errors safe to keep, the sandbox, a query
-that Ctrl-C stops (`Stoppable`), and quoting (`ident` for a name, `literal` for text).
+that Ctrl-C stops (`Stoppable`), quoting (`ident` for a name, `literal` for text), and numbers of
+several types compared or made one without losing a digit (`compared`, `in_one_type`).
 
 The `sql` rule (`toft.core.rules`), dataset's DuckDB and the pipeline's steps use it. Core
 imports no driver: `sandboxed` is given the driver's `connect`, `single_select` takes the
@@ -622,3 +623,343 @@ def _words(text: str) -> str:
             break
         lines.append(line.strip())
     return " ".join(lines)
+
+
+# -- numbers of several types -----------------------------------------------------------------
+
+# DuckDB makes one type of two before it compares them or takes one of them, and rounds what
+# doesn't fit it without a word: a DECIMAL(12,4) beside a DECIMAL(38,2) loses two places, a BIGINT
+# beside a DOUBLE its last digits. What toft writes keeps every digit, or fails: an expression
+# (`toft.core.dsl`), a rule and a pipeline's step make their SQL of the pieces here, and leave to
+# DuckDB what can lose none.
+
+VALUE_NOT_TAKEN = "VALUE_NOT_TAKEN"
+DECIMAL_DIGITS = 38  # the most a DECIMAL has
+WHOLE = {  # the most digits of a whole number's type
+    "TINYINT": 3, "SMALLINT": 5, "INTEGER": 10, "BIGINT": 19, "HUGEINT": 39,
+    "UTINYINT": 3, "USMALLINT": 5, "UINTEGER": 10, "UBIGINT": 20, "UHUGEINT": 39,
+}  # fmt: skip
+SIGNED = frozenset({"TINYINT", "SMALLINT", "INTEGER", "BIGINT"})
+FLOATS = {"FLOAT": 6, "DOUBLE": 15}  # a number of so many digits is the same one there and back
+_NUMBER = re.compile(rf"DECIMAL\((\d+),(\d+)\)|\b(?:{'|'.join([*WHOLE, *FLOATS])})\b")
+TEXTS = frozenset({"VARCHAR", "JSON"})
+_LIST_OF = re.compile(r"\[\d*\]$")
+_FLIPPED = {"=": "=", "<>": "<>", "<": ">", "<=": ">=", ">": "<", ">=": "<="}
+
+
+@dataclass(frozen=True)
+class Value:
+    """A value as SQL, with its DuckDB type. `held` is a narrower type of numbers that has it too:
+    `5` is an INTEGER, and fits a DECIMAL(3,2). `given`: it is written out or a parameter, so a text
+    takes the type of what it stands beside. `name` is its column's."""
+
+    sql: str
+    type: str
+    held: str = ""
+    given: bool = False
+    name: str | None = None
+
+    @property
+    def digits(self) -> str:
+        """The type that says how many digits it has."""
+        return self.held or self.type
+
+
+def number_value(sql: str, number: int | float) -> Value:
+    """A finite number that a person wrote out, whose SQL is `sql`, as DuckDB reads it."""
+    if isinstance(number, float):
+        whole, _, places = repr(abs(number)).partition(".")
+        if not places.isdigit():  # 1e-05, 1.5e+300
+            return Value(sql, "DOUBLE", given=True)
+        return Value(sql, f"DECIMAL({len(whole + places)},{len(places)})", given=True)
+    digits, bits = len(str(abs(number))), number.bit_length()
+    if bits >= 128:
+        return Value(sql, "DOUBLE", given=True)
+    type_ = "INTEGER" if bits < 32 else "BIGINT" if bits < 64 else "HUGEINT"
+    held = f"DECIMAL({digits},0)" if digits <= DECIMAL_DIGITS else ""
+    return Value(sql, type_, held, given=True)
+
+
+def is_number(type_: str) -> bool:
+    """Whether a DuckDB type is one of numbers."""
+    return _NUMBER.fullmatch(type_) is not None
+
+
+def digits_of(type_: str) -> tuple[int, int]:
+    """The most digits before and after the point of a type of exact numbers."""
+    found = _NUMBER.fullmatch(type_)
+    if found is None or found[1] is None:
+        return WHOLE[type_], 0
+    return int(found[1]) - int(found[2]), int(found[2])
+
+
+def one_type(types: Iterable[str]) -> str:
+    """The type for numbers of all these types: with a FLOAT or a DOUBLE a DOUBLE, else a decimal
+    with the most places of any and, before them, as many digits as 38 leave. `fitted` refuses a
+    number that has more."""
+    held = set(types)
+    if len(held) == 1:
+        return held.pop()
+    if held & FLOATS.keys():
+        return "DOUBLE"
+    digits = [digits_of(type_) for type_ in held]
+    places = max(after for _, after in digits)
+    whole = max(before for before, _ in digits)
+    return f"DECIMAL({min(whole + places, DECIMAL_DIGITS)},{places})"
+
+
+def as_number(value: str, held: str, made: str) -> str:
+    """The SQL of `value`, a number of the type `held`, as the closest one of `made`: null where
+    that has none. A whole DOUBLE is the number it is, and another the one it is written as,
+    `19.99`: DuckDB's own casts between a DOUBLE and a DECIMAL go through a product, which is not
+    exact."""
+    if held in FLOATS and made not in FLOATS:
+        whole = made if made in WHOLE else "HUGEINT"
+        return (
+            f"CASE WHEN {value} = trunc({value}) THEN TRY_CAST(TRY_CAST({value} AS {whole}) AS "
+            f"{made}) ELSE TRY_CAST(CAST({value} AS VARCHAR) AS {made}) END"
+        )
+    if made in FLOATS and held not in FLOATS:
+        return f"TRY_CAST(CAST({value} AS VARCHAR) AS {made})"
+    return f"TRY_CAST({value} AS {made})"
+
+
+def fitted(value: str, held: str, made: str, error: str) -> str:
+    """The SQL of `value`, of the type `held`, as one of `made` (`one_type` of it and others): the
+    same number, or `error`, the SQL of one."""
+    if _always_fits(held, made):
+        return f"CAST({value} AS {made})"
+    cast, same = _cast_and_same(value, held, made)
+    return f"CASE WHEN {value} IS NULL OR {same} THEN {cast} ELSE {error} END"
+
+
+def the_same(value: str, held: str, made: str) -> str:
+    """The SQL of `value`, of the type `held`, as one of `made`: null when that has none that is
+    the same number. A text that is no number fails, as it does in DuckDB's own cast."""
+    cast, same = _cast_and_same(value, held, made)
+    return f"CASE WHEN {same} THEN {cast} END"
+
+
+def _cast_and_same(value: str, held: str, made: str) -> tuple[str, str]:
+    """The SQL of `value` as one of `made`, and of whether it is the same one there."""
+    if held in TEXTS:
+        return f"CAST({value} AS {made})", f"({_loses(value, made)}) IS NOT TRUE"
+    if not is_number(held):  # numbers inside lists or structs
+        cast = f"TRY_CAST({value} AS {made})"
+        return cast, f"TRY_CAST({cast} AS {held}) IS NOT DISTINCT FROM {value}"
+    cast = as_number(value, held, made)
+    if not {held, made} & FLOATS.keys() and digits_of(held)[1] <= digits_of(made)[1]:
+        return cast, f"{cast} IS NOT NULL"
+    return cast, f"{as_number(cast, made, held)} = {value}"
+
+
+def _loses(text: str, made: str) -> str:
+    """The SQL of whether a text says a number with more digits than `made` keeps of it; null for
+    one that says none. It is the digits that are compared, as nothing else changes: `1.50` is
+    `1.5`, and `1e3` is `1000`. A number in another base, `0x1F`, is whole and has none to lose."""
+    text = f"CAST({text} AS VARCHAR)"
+    said, kept = (
+        f"trim(regexp_replace({one}, '[eE].*$|[^0-9]', '', 'g'), '0')"
+        for one in (text, f"CAST(TRY_CAST({text} AS {made}) AS VARCHAR)")
+    )
+    return f"{said} <> {kept} AND NOT regexp_matches({text}, '^\\s*[-+]?0[xXbB]')"
+
+
+def _always_fits(held: str, made: str) -> bool:
+    """Whether every value of the type `held` is one of `made`, `one_type` of it and others: the
+    numbers inside a list or a struct each are."""
+    if held in TEXTS:
+        return False
+    return all(map(_number_fits, _numbers_in(held), _numbers_in(made)))
+
+
+def _number_fits(held: str, made: str) -> bool:
+    if held in FLOATS or held == made:
+        return True
+    before, after = digits_of(held)
+    return before + after <= FLOATS[made] if made in FLOATS else before <= digits_of(made)[0]
+
+
+def _numbers_in(type_: str) -> list[str]:
+    """The types of the numbers that a value of `type_` is, or has inside it."""
+    return [found[0] for found in _NUMBER.finditer(type_)]
+
+
+def _one_type_of(types: Sequence[str]) -> str:
+    """`one_type`, of lists or structs of one shape too: for each number inside them."""
+    each = iter([one_type(held) for held in zip(*map(_numbers_in, types), strict=True)])
+    return _NUMBER.sub(lambda _: next(each), types[0])
+
+
+def loses_digits(values: Iterable[Value]) -> bool:
+    """Whether the type that DuckDB makes of all these, to compare them or to take one, may round
+    one of them. Types that don't go together it refuses itself."""
+    types = {value.digits for value in values}
+    numbers = [type_ for type_ in types if _numbers_in(type_)]
+    if types & TEXTS and any(map(is_number, numbers)):
+        return True
+    if len(numbers) < 2 or len({_NUMBER.sub("#", type_) for type_ in numbers}) > 1:
+        return False
+    return not all(map(_kept, zip(*map(_numbers_in, numbers), strict=True)))
+
+
+def _kept(types: Iterable[str]) -> bool:
+    """Whether DuckDB's one type for numbers of these types has every digit of each."""
+    held = set(types)
+    if held <= WHOLE.keys():
+        return True
+    digits = [digits_of(type_) for type_ in held - FLOATS.keys()]
+    if held & FLOATS.keys():
+        sure = max(FLOATS[type_] for type_ in held & FLOATS.keys())
+        return all(before + after <= sure for before, after in digits)
+    return max(before for before, _ in digits) + max(after for _, after in digits) <= DECIMAL_DIGITS
+
+
+def in_one_type(
+    values: Sequence[Value], error: Callable[[Value, str], str]
+) -> tuple[list[str], str | None]:
+    """The SQL of each of `values`, of which one is taken, with all its digits; and the one type
+    they have, None where DuckDB makes it. `error` gives the SQL of the error for a value that the
+    type has not."""
+    numbers = [value for value in values if _numbers_in(value.type)]
+    texts = [value for value in values if value.type in TEXTS]
+    scalar = all(is_number(value.type) for value in numbers)
+    made = None
+    if not numbers or (texts and not (scalar and all(text.given for text in texts))):
+        taken: list[Value] = []  # no number, or what DuckDB refuses to mix
+    elif loses_digits(numbers) or (scalar and _mix_signs(numbers)):
+        made = _one_type_of([value.digits for value in numbers])
+        taken = [*numbers, *texts]
+    else:
+        taken = texts  # each made one of the numbers' type, which it would be rounded to
+    to = made or (_type_beside(numbers) if taken else "")
+    fits = [
+        fitted(value.sql, value.digits, to, error(value, to))
+        if value in taken and value.type != to
+        else value.sql
+        for value in values
+    ]
+    return fits, made
+
+
+def _mix_signs(numbers: Sequence[Value]) -> bool:
+    """Whether a UBIGINT is beside a whole number that may be negative, and nothing else: DuckDB
+    makes a HUGEINT of them, which it writes to a file as a DOUBLE."""
+    types = {value.type for value in numbers}
+    signed = any(
+        value.type in SIGNED and (not value.held or value.sql.startswith("-")) for value in numbers
+    )
+    return "UBIGINT" in types and signed and types <= WHOLE.keys()
+
+
+def _type_beside(numbers: Sequence[Value]) -> str:
+    """The type that DuckDB makes of `numbers`, which loses no digit of theirs."""
+    types = {value.type for value in numbers}
+    if types <= WHOLE.keys():
+        return max(types, key=lambda type_: WHOLE[type_])
+    if types & FLOATS.keys():
+        return max(types & FLOATS.keys(), key=lambda type_: FLOATS[type_])
+    return one_type(value.digits for value in numbers)
+
+
+def compared(one: Value, op: str, other: Value, unsure: Callable[[Value, Value], str]) -> str:
+    """The SQL of `one op other` (`=`, `<>`, `<`, `<=`, `>` or `>=`), each number the one it is.
+    Which of a text and a number, or of two lists, comes first can't be told when they differ only
+    in digits that their one type has not: that is `unsure`'s, the SQL of an error for the two."""
+    plain = f"{one.sql} {op} {other.sql}"
+    if not loses_digits([one, other]):
+        return plain
+    if is_number(one.type) and is_number(other.type):
+        floats = [value.type in FLOATS for value in (one, other)]
+        if floats == [True, False] or (
+            not any(floats) and digits_of(one.digits)[0] < digits_of(other.digits)[0]
+        ):
+            one, op, other = other, _FLIPPED[op], one
+        return (_beside_a_float if any(floats) else _of_decimals)(one, op, other)
+    if is_number(one.type) or is_number(other.type):
+        return _beside_a_text(one, op, other, unsure)
+    differ = {"=": "false", "<>": "true"}.get(op) or unsure(one, other)
+    made = _one_type_of([one.type, other.type])
+    pairs = [_cast_and_same(value.sql, value.type, made) for value in (one, other)]
+    left, right = (cast for cast, _ in pairs)
+    same = " AND ".join(same for _, same in pairs)
+    return f"CASE WHEN {same} THEN {left} {op} {right} ELSE {differ} END"
+
+
+def _beside_a_text(one: Value, op: str, other: Value, unsure: Callable[[Value, Value], str]) -> str:
+    """`compared`, of a text and a number, in either order. DuckDB makes the text one of the
+    number's type, and that tells unless the two are then equal and the text had more digits. It is
+    not equal then, and read with more places to say which comes first."""
+    text, number = (other, one) if is_number(one.type) else (one, other)
+    close = f"TRY_CAST({text.sql} AS {number.type}) = {number.sql}"
+    differ = {"=": "false", "<>": "true"}.get(op)
+    if differ is None:
+        places = 0 if number.type in FLOATS else digits_of(number.type)[1]
+        finer = f"DECIMAL({DECIMAL_DIGITS},{max(places, DECIMAL_DIGITS // 2)})"
+        read = Value(f"TRY_CAST({text.sql} AS {finer})", finer)
+        sides = (read, number) if text is one else (number, read)
+        differ = (
+            f"CASE WHEN ({_loses(text.sql, finer)}) IS NOT FALSE THEN {unsure(one, other)} "
+            f"ELSE {compared(sides[0], op, sides[1], unsure)} END"
+        )
+    return (
+        f"CASE WHEN {_loses(text.sql, number.type)} AND {close} THEN {differ} "
+        f"ELSE {one.sql} {op} {other.sql} END"
+    )
+
+
+def _beside_a_float(exact: Value, op: str, other: Value) -> str:
+    """`compared`, of a number that is kept digit by digit and a FLOAT or a DOUBLE. The closest one
+    to the first tells unless it is the second: then the two are compared as the first's type has
+    them, and a second too large for that is the larger one."""
+    close = as_number(exact.sql, exact.digits, other.type)
+    there = as_number(other.sql, other.type, exact.digits)
+    beyond = {"=": "false", "<>": "true", "<": f"{other.sql} > 0", ">": f"{other.sql} < 0"}
+    return (
+        f"CASE WHEN {close} = {other.sql} "
+        f"THEN coalesce({exact.sql} {op} {there}, {beyond.get(op) or beyond[op[0]]}) "
+        f"ELSE {close} {op} {other.sql} END"
+    )
+
+
+def _of_decimals(one: Value, op: str, other: Value) -> str:
+    """`compared`, of two numbers that are kept digit by digit. `one` may have more digits before
+    the point than are left beside the other's places: then it is further from 0 than any other."""
+    made = one_type([one.digits, other.digits])
+    cast = f"TRY_CAST({one.sql} AS {made})"
+    beyond = {"=": "false", "<>": "true", "<": f"{one.sql} < 0", ">": f"{one.sql} > 0"}
+    return (
+        f"CASE WHEN {one.sql} IS NOT NULL AND {other.sql} IS NOT NULL AND {cast} IS NULL "
+        f"THEN {beyond.get(op) or beyond[op[0]]} ELSE {cast} {op} {other.sql} END"
+    )
+
+
+def among(one: Value, values: Sequence[Value], unsure: Callable[[Value, Value], str]) -> str:
+    """The SQL of whether `one` is one of `values`, as `compared` has two of them equal. Those that
+    DuckDB compares without a loss are in one `IN`."""
+    kept: dict[str, Value] = {one.digits: one}  # a value of each type of theirs
+    together, alone = [], []
+    for value in values:
+        if loses_digits([*kept.values(), value]):
+            alone.append(f"({compared(one, '=', value, unsure)})")
+        else:
+            kept.setdefault(value.digits, value)
+            together.append(value.sql)
+    first = [f"{one.sql} IN ({', '.join(together)})"] if together else []
+    return " OR ".join([*first, *alone])
+
+
+def item_of(type_: str) -> str | None:
+    """The type of a list's items; None for a type that is no list."""
+    of = _LIST_OF.sub("", type_)
+    return None if of == type_ else of
+
+
+def list_has(function: str, values: Value, of: str, one: Value) -> str:
+    """The SQL of DuckDB's `function` (`list_contains`) for a list `values`, whose items are of the
+    type `of`, and `one`, which it makes one of them: false when that type has no such number."""
+    same = the_same(one.sql, one.digits, of)
+    return (
+        f"CASE WHEN {values.sql} IS NOT NULL AND {one.sql} IS NOT NULL AND ({same}) IS NULL "
+        f"THEN false ELSE {function}({values.sql}, {same}) END"
+    )

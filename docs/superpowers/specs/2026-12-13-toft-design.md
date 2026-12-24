@@ -6464,11 +6464,29 @@ recorded run.
     a whole number of days, and text, booleans and lists are refused.
   - **A stored contract keeps its meaning.** New text with a number of more digits than Python
     keeps is refused; in a contract that was stored before, it is read as it was then, or every
-    write of its table would stop. For the same reason the calls stay DuckDB's own.
+    write of its table would stop. For the same reason the calls stay DuckDB's own, but where
+    DuckDB would round a number to the type of another (below).
   - **Nothing is another number in silence** *(calls, ticket 86)*. A division by zero is
     `DIVISION_BY_ZERO`, whose hint is `safe_divide`, where DuckDB gives an infinite number or NaN.
     An overflow is `NUMBER_OVERFLOW`, of a DOUBLE as of a whole number, a decimal or a date.
     Neither names a value. A null operand gives null, whatever the others are.
+  - **No number is rounded to the type of another** *(found in ticket 89's review, calls)*. DuckDB
+    makes one type of two numbers before it compares them or takes one: `coalesce` of a
+    DECIMAL(12,4) and a DECIMAL(38,2) made 1.2350 into 1.24, and a BIGINT was equal to the DOUBLE
+    next to it. `coalesce`, `case` and `concat` of lists make a type with the most places of any,
+    within 38 digits, or a DOUBLE beside one; a number it has not is `VALUE_NOT_TAKEN`, whose hint
+    is the cast to write. Comparisons, `in`, `between`, `nullif`, `list_contains`, `contains` and the
+    rules `accepted_values`, `range` and `relationship` compare the numbers as they are. The
+    pieces are in `toft.core.sql`, and the steps that make one column of two use the same. SQL that
+    a person wrote (a `sql` step or rule, `pl.sql`) stays DuckDB's own.
+  - **DuckDB says the type of each part** (`DESCRIBE SELECT`), and only where a digit may be lost
+    is the SQL another than before: the rest keeps its text, its type and its speed. A save has no
+    DuckDB, so it compiles the text without types. *Rejected:* working out in Python what type
+    DuckDB gives each function, a second copy of its rules that would be wrong in silence; a cast
+    of both sides to one type always, which refuses numbers that compare well, as no decimal holds
+    each DECIMAL(38,2) and DECIMAL(12,4); and refusing every pair of types that could lose a digit,
+    as each `sum` is a DECIMAL(38,s). *Measured:* on two million rows a comparison costs 0.1 to 0.3 s
+    more, and the slowest `coalesce`, a DECIMAL(38,2) with a DOUBLE, 1.6 s.
   - **Toft's own SQL raises them** with DuckDB's `error('...')`, and `Compiled.raises` lists
     what it may raise, so `sql_error` keeps those words and no others: a query a person wrote can
     raise any text, a row's value too.

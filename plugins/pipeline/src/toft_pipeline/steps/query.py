@@ -25,7 +25,8 @@ class SqlArgs(Params):
     id, or as `input`; as `input_1`, `input_2` and so on when there are several. It reads
     nothing else: no file, no lake table, no other step. `:since` in it is the variable `since`,
     and a list goes after `in`: region in :regions. Give each column that is calculated a name, and
-    end with ORDER BY when the order of the rows matters."""
+    end with ORDER BY when the order of the rows matters. DuckDB rounds a number to the type of
+    another, as in coalesce(price, total): cast both to one type that holds them, or use `map`."""
 
     query: str = field(
         metadata={

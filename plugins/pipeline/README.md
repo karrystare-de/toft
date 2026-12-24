@@ -296,7 +296,8 @@ refused, and nothing is overwritten that you didn't name.
 - **Numbers of two types keep every digit.** A column that a union, or a full join's key, makes of
   both gets the type that holds both: for decimals the most places of any, and 38 digits in all;
   a `DOUBLE` when one is a `DOUBLE`. A number that does not fit it fails the step
-  (`VALUE_NOT_TAKEN`), and the hint names the column: none is rounded.
+  (`VALUE_NOT_TAKEN`), and the hint names the column: none is rounded. An expression does the same
+  with `coalesce(price, total)`, and compares numbers of two types as they are (see "Expressions").
 - **A lookup fails on a key it has no entry for:** `LOOKUP_MISSING`, "toft pipeline: a lookup has
   no entry for a source key". The key is never said. `on_missing="null"` gives such a row null, and
   a `filter` then shows which they are. A key that is in the second input twice fails too
@@ -320,6 +321,11 @@ refused, and nothing is overwritten that you didn't name.
 - **It reads its inputs and nothing else** (see "What a step's SQL can reach"). Anything but one
   `SELECT` is `READ_ONLY_SQL`. DuckDB reads the query when the step runs, not when the pipeline is
   saved.
+- **What it calculates is DuckDB's own,** its rounding too: `coalesce(price, total)` of a
+  `DECIMAL(12,4)` and a `DECIMAL(38,2)` makes 1.2350 into 1.24, `price = total` is true of the two,
+  and a `BIGINT` beside a `DOUBLE` loses its last digits. Cast both to one type that holds them, or
+  use `map` and `filter`, whose expressions lose none. Only `in :ids` is toft's (see "Slices and
+  variables").
 - **Give each column that is calculated a name:** `count(*) AS orders`. One without is
   `COLUMN_NOT_NAMED`, `select count(*) from input` too: DuckDB would call it by its text, with the
   values written in it, and a column's name goes to run history and to the lake.
@@ -997,7 +1003,9 @@ expression language, the same one a check's `expect` rule uses: columns, literal
 numbers, dates, conditions, hashing, JSON, lists). It is compiled to DuckDB SQL and never
 run as Python, and a variable's value is bound as a DuckDB parameter, never written into the
 SQL. The core README's [Expressions](../../src/toft/core/README.md#expressions) lists every
-function and says how variables work.
+function and says how variables work. No number is rounded to the type of another: `coalesce` and
+`case` keep each one's digits or fail with `VALUE_NOT_TAKEN`, and a comparison tells 1.2350 from 1.24
+(see [Numbers of two types](../../src/toft/core/README.md#numbers-of-two-types)).
 
 **The feature.** `pipeline` installs pyarrow, duckdb and defusedxml (for the XML steps),
 each by its own name, at the bounds the dataset and files plugins give them.

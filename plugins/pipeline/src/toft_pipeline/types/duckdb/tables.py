@@ -84,7 +84,10 @@ class Tables:
                 _ANOTHER_TYPE,
             )
         _, described = engine.ran(self._con, f"DESCRIBE {ident(view)}")
-        return Input(ident(view), {name: kind for name, kind, *_ in described})
+        columns = {name: kind for name, kind, *_ in described}
+        return Input(
+            ident(view), columns, lambda part: engine.type_of(self._con, part, ident(view))
+        )
 
     def _takes(self, view: str, table: pa.Table) -> bool:
         """Make `table` the view `view`, or say that a column's type is none DuckDB reads."""

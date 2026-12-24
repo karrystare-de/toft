@@ -8,7 +8,8 @@ optional ``level`` of ``error`` (default) or ``warn`` and an optional ``name``.
 Core imports no driver. ``compile_rule`` turns a rule into a ``Query``; ``evaluate`` runs
 the queries on a connection its caller opens (DuckDB's satisfies ``Connection``) and
 returns one ``Verdict`` per rule. Dataset's ``check`` and the pipeline's check step both
-call it, so a rule gives the same SQL and the same verdict in both.
+call it, so a rule gives the same SQL and the same verdict in both. Numbers of two types are
+compared as they are, never rounded to one another's (``toft.core.sql.compared``).
 """
 
 from __future__ import annotations
@@ -17,8 +18,8 @@ import json
 import math
 import re
 import tomllib
-from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -33,12 +34,20 @@ from toft.core.sql import (
     SANDBOX_ERROR,
     SQL_ERROR,
     SQL_TEXT_ERRORS,
+    TEXTS,
+    VALUE_NOT_TAKEN,
     RaisedError,
     Statements,
+    Value,
+    among,
     calculation_hint,
+    compared,
     ident,
+    loses_digits,
+    number_value,
     single_select,
     sql_error,
+    the_same,
     without_end,
     without_literals,
 )
@@ -393,11 +402,17 @@ _VALIDATE_FIELDS = {
 
 @dataclass(frozen=True)
 class Query:
-    """What a rule needs run: SQL text, its bound values, and what to do with it."""
+    """What a rule needs run: SQL text, its bound values, what to do with it, and the errors the
+    SQL may raise itself."""
 
     sql: str
     binds: tuple[Any, ...]
     kind: QueryKind
+    raises: tuple[RaisedError, ...] = ()
+
+
+# The DuckDB type of an SQL expression over the rows of a view, whose name is quoted
+type TypeIn = Callable[[str, str], str]
 
 
 def compile_rule(
@@ -407,12 +422,22 @@ def compile_rule(
     view: str,
     columns: Mapping[str, str],
     views: Mapping[str, str] = {},
+    type_of: TypeIn | None = None,
 ) -> Query:
     """The query for one validated rule over `view` (a view name, quoted here). `columns`
     is the view's name -> type, the names an `expect` rule may use; `views` maps a
-    `relationship` rule's `to` to the name of the view that holds that table."""
+    `relationship` rule's `to` to the name of the view that holds that table. DuckDB rounds one of
+    two numbers to the other's type before it compares them: `type_of`, which `evaluate` gives, says
+    those types, and then the numbers are compared as they are."""
     kind = RuleType(rule["type"])
     src = _ident(view)
+
+    def column() -> Value:
+        """The rule's own, with its type: "" when nothing says it."""
+        name = _ident(rule["column"])
+        known = columns.get(rule["column"], "")
+        return Value(name, type_of(name, src) if type_of and not known else known)
+
     if kind is RuleType.NOT_NULL:
         return _rows(f"SELECT * FROM {src} WHERE {_ident(rule['column'])} IS NULL")
     if kind is RuleType.UNIQUE:
@@ -423,18 +448,27 @@ def compile_rule(
             f"GROUP BY {', '.join(keys)} HAVING count(*) > 1"
         )
     if kind is RuleType.ACCEPTED_VALUES:
-        marks = ", ".join("?" for _ in rule["values"])
-        sql = f"SELECT * FROM {src} WHERE {_ident(rule['column'])} NOT IN ({marks})"
-        return _rows(sql, *rule["values"])
+        one, binds = column(), tuple(rule["values"])
+        values = [_bound(n, value) for n, value in enumerate(binds, 1)]
+        if type_of is None or not loses_digits([one, *values]):
+            test = f"{one.sql} NOT IN ({', '.join('?' for _ in binds)})"
+        else:
+            test = f"NOT ({among(one, values, _not_told)})"
+        return _rows(f"SELECT * FROM {src} WHERE {test}", *binds)
     if kind is RuleType.RANGE:
-        column, tests, binds = _ident(rule["column"]), [], []
-        for bound, op in (("min", "<"), ("max", ">")):
-            if bound in rule:
-                tests.append(f"{column} {op} ?")
-                binds.append(rule[bound])
-        return _rows(f"SELECT * FROM {src} WHERE {' OR '.join(tests)}", *binds)
+        one, ops = column(), {"min": "<", "max": ">"}
+        binds = tuple(rule[bound] for bound in ops if bound in rule)
+        sides = zip([op for bound, op in ops.items() if bound in rule], binds, strict=True)
+        values = [(op, _bound(n, value)) for n, (op, value) in enumerate(sides, 1)]
+        exact = type_of is not None and any(loses_digits([one, value]) for _, value in values)
+        tests = [
+            compared(one, op, value, _not_told) if exact else f"{one.sql} {op} ?"
+            for op, value in values
+        ]
+        query = _rows(f"SELECT * FROM {src} WHERE {' OR '.join(tests)}", *binds)
+        return replace(query, raises=(_BOUND_NOT_TOLD,) if exact else ())
     if kind is RuleType.RELATIONSHIP:
-        return _rows(_relationship_sql(rule, src, views))
+        return _rows(_relationship_sql(rule, src, views, column(), type_of))
     if kind is RuleType.FRESHNESS:
         cutoff = now - parse_age(rule["max_age"], "max_age")
         newest = f"max({_ident(rule['column'])})"
@@ -446,34 +480,72 @@ def compile_rule(
     if kind is RuleType.SQL:
         return _rows(without_end(rule["sql"]))
     if kind is RuleType.EXPECT:
-        test = _condition(rule, columns).sql
-        return _rows(f"SELECT * FROM {src} WHERE NOT COALESCE({test}, false)")
+        asked = None if type_of is None else lambda part: type_of(part.sql, src)
+        test = _condition(rule, columns, asked)
+        query = _rows(f"SELECT * FROM {src} WHERE NOT COALESCE({test.sql}, false)")
+        return replace(query, raises=test.raises)
     if kind is RuleType.ROW_COUNT:
         return Query(f"SELECT count(*) FROM {src}", (), QueryKind.COUNT)
     return Query("", (), QueryKind.SCHEMA)  # columns
 
 
-def _condition(rule: Mapping[str, Any], columns: Collection[str]) -> dsl.Compiled:
+def _condition(
+    rule: Mapping[str, Any], columns: Collection[str], type_of: dsl.TypeOf | None = None
+) -> dsl.Compiled:
     """An `expect` rule's: `load_rules` let it through, and a rule has no variables to bind."""
-    return dsl.to_sql(dsl.parse(rule["expr"], stored=True), columns)
+    return dsl.to_sql(dsl.parse(rule["expr"], stored=True), columns, type_of=type_of)
+
+
+_BOUND_NOT_TOLD = RaisedError(
+    VALUE_NOT_TAKEN,
+    "a bound is a text, and differs from a number only in digits that the column's type has not",
+    "Write the bound as a number: max = 1.25.",
+)
+
+
+def _not_told(one: Value, other: Value) -> str:
+    """The error of a bound of which `compared` can't say on which side of a number it is."""
+    return _BOUND_NOT_TOLD.sql
+
+
+def _bound(place: int, value: Any) -> Value:
+    """The `place`th of a query's bound values, from 1."""
+    mark = f"${place}"
+    if isinstance(value, bool):
+        return Value(mark, "BOOLEAN")
+    if isinstance(value, int):
+        return number_value(mark, value)
+    return Value(mark, "DOUBLE" if isinstance(value, float) else "VARCHAR", given=True)
 
 
 def _rows(sql: str, *binds: Any) -> Query:
     return Query(sql, binds, QueryKind.ROWS)
 
 
-def _relationship_sql(rule: Mapping[str, Any], src: str, views: Mapping[str, str]) -> str:
+def _relationship_sql(
+    rule: Mapping[str, Any],
+    src: str,
+    views: Mapping[str, str],
+    one: Value,
+    type_of: TypeIn | None,
+) -> str:
     target = rule["to"]
     if target not in views:
         raise _invalid(
             f"relationship target {target!r} has no table to read",
             did_you_mean(target, views) or "Name a table the check can read, as alias.table.",
         )
-    column, other = _ident(rule["column"]), _ident(rule["to_column"])
-    return (
-        f"SELECT * FROM {src} WHERE {column} IS NOT NULL AND {column} NOT IN "
-        f"(SELECT {other} FROM {_ident(views[target])} WHERE {other} IS NOT NULL)"
-    )
+    rows, other = _ident(views[target]), _ident(rule["to_column"])
+    known = f"SELECT {other} FROM {rows} WHERE {other} IS NOT NULL"
+    if type_of is not None:
+        there = Value(other, type_of(other, rows))
+        # a text and a number DuckDB refuses to match so
+        if TEXTS.isdisjoint((one.type, there.type)) and loses_digits([one, there]):
+            same = the_same(other, there.type, one.type)
+            known = (
+                f"SELECT known FROM (SELECT {same} AS known FROM {rows}) WHERE known IS NOT NULL"
+            )
+    return f"SELECT * FROM {src} WHERE {one.sql} IS NOT NULL AND {one.sql} NOT IN ({known})"
 
 
 # -- evaluating ---------------------------------------------------------------------------
@@ -594,16 +666,26 @@ def evaluate(
     RuleNotRun, or what `unable` makes of it. A `sql` rule leaves a temp view `data` on `con`
     (when `view` is not `data`), so give each call its own connection."""
     columns = _describe(con, view)
+
+    def type_of(sql: str, rows: str) -> str:
+        return str(con.execute(f"DESCRIBE SELECT {sql} AS part FROM {rows}").fetchall()[0][1])
+
     verdicts = []
     for n, rule in enumerate(rules, 1):
+        raises: tuple[RaisedError, ...] = ()
         try:
-            failed, count, rows, detail = _run(con, view, rule, now, sample, columns, views)
+            _ready(con, view, rule)
+            query = compile_rule(
+                rule, now, view=view, columns=columns, views=views, type_of=type_of
+            )
+            raises = query.raises
+            failed, count, rows, detail = _run(con, rule, query, sample, columns)
         except HandlerError as exc:
             not_run = RuleNotRun(exc, n, rule)
         except (AttributeError, TypeError):  # the caller's bug, not the rule's: let it show
             raise
         except Exception as exc:  # the driver's boundary: core cannot name its classes
-            safe = _driver_error(exc, rule, columns)
+            safe = _driver_error(exc, rule, columns, raises)
             not_run = RuleNotRun(safe, n, rule, rule_is_wrong=type(exc).__name__ in _RULE_ERRORS)
         else:
             verdicts.append(verdict(n, rule, not failed, count, rows, detail))
@@ -650,26 +732,28 @@ def _describe(con: Connection, view: str) -> dict[str, str]:
         ) from None
 
 
+def _ready(con: Connection, view: str, rule: Mapping[str, Any]) -> None:
+    """Refuse a `sql` rule that is not one SELECT, and give it the view it reads."""
+    if rule["type"] != RuleType.SQL:
+        return
+    try:
+        single_select(con, rule["sql"], code=INVALID_RULES)
+    except HandlerError as exc:
+        if exc.code != SQL_ERROR:  # single_select maps a parse error to SQL_ERROR
+            raise
+        raise _invalid(exc.message, _RULE_HINTS[RuleType.SQL]) from None
+    if view != DATA:  # the rule's SQL reads the view as `data`
+        con.execute(f"CREATE OR REPLACE TEMP VIEW {DATA} AS SELECT * FROM {_ident(view)}")
+
+
 def _run(
     con: Connection,
-    view: str,
     rule: Mapping[str, Any],
-    now: datetime,
+    query: Query,
     sample: int,
     columns: Mapping[str, str],
-    views: Mapping[str, str],
 ) -> tuple[bool, int, list[dict[str, Any]], str | None]:
-    """(failed, violation count, sample rows, detail) for one rule."""
-    if rule["type"] == RuleType.SQL:
-        try:
-            single_select(con, rule["sql"], code=INVALID_RULES)
-        except HandlerError as exc:
-            if exc.code != SQL_ERROR:  # single_select maps a parse error to SQL_ERROR
-                raise
-            raise _invalid(exc.message, _RULE_HINTS[RuleType.SQL]) from None
-        if view != DATA:  # the rule's SQL reads the view as `data`
-            con.execute(f"CREATE OR REPLACE TEMP VIEW {DATA} AS SELECT * FROM {_ident(view)}")
-    query = compile_rule(rule, now, view=view, columns=columns, views=views)
+    """(failed, violation count, sample rows, detail) for one rule, whose `query` this is."""
     if query.kind is QueryKind.SCHEMA:
         problems = _column_problems(rule["expect"], columns)
         return bool(problems), len(problems), problems[:sample], None
@@ -737,16 +821,18 @@ def _key(key: Any) -> str:
 
 
 def _driver_error(
-    exc: BaseException, rule: Mapping[str, Any], columns: Mapping[str, str]
+    exc: BaseException,
+    rule: Mapping[str, Any],
+    columns: Mapping[str, str],
+    raises: Iterable[RaisedError],
 ) -> HandlerError:
     """A driver error as a HandlerError safe to keep. Errors about the SQL text or the schema
     keep the driver's first line, without the rule's own texts (INVALID_RULES); the sandbox's
-    refusal and any other error go through `sql_error`, which keeps no row values."""
+    refusal and any other error go through `sql_error`, which keeps no row values. `raises` are the
+    errors that the rule's query raises itself."""
     kind, sql = rule["type"], rule.get("sql", "")
-    raises: tuple[RaisedError, ...] = ()
     if kind == "expect":
-        compiled = _condition(rule, columns)
-        sql, raises = compiled.sql, compiled.raises
+        sql = _condition(rule, columns).sql
     name = type(exc).__name__
     if name in SQL_TEXT_ERRORS:
         first = (str(exc).strip().splitlines() or [name])[0]
