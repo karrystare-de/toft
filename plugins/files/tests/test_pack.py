@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from toft.core import ids
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.files import NAMES_FOLD_CASE
 from toft_files import listing, packing
@@ -666,6 +667,7 @@ def test_a_file_written_to_within_a_tick_of_the_clock_is_never_packed_torn(
     monkeypatch.setattr(packing, "_crc", lambda *args: again.append(True) or real_crc(*args))
     if ago_s and os.name != "nt":  # when a file changed last can't be set: so the clock is
         clock = time.time_ns
+        monkeypatch.setattr(ids, "_last", ids._last)  # the next test's ids start from the real time
         monkeypatch.setattr(time, "time_ns", lambda: clock() + ago_s * 1_000_000_000)
     if ago_s:
         ok(pack(s, "in", "a.bin"))
