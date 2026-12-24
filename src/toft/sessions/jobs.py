@@ -21,7 +21,7 @@ from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.core.personal import personal_read_only
+from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.processes import Liveness, end, liveness, own_start
 from toft.core.tenant import TenantContext
 from toft.dispatch import (
@@ -241,8 +241,9 @@ class JobEffectApplied(_JobStep):
 
 class JobsToCollect(_JobStep):
     """The jobs whose worker and main are both gone and whose end is still to be told, of this
-    tenant and environment: a session of both finishes them (reads their result once, and applies
-    it, under the call's own tenant and environment). One whose worker or main can't be told is
+    session's tenant, a read of personal's from it included, and environment: a session of both
+    finishes them (reads their result once, and applies it, under the call's own tenant and
+    environment). One whose worker or main can't be told is
     listed under `unknown`, never collected. Storage asks too: only their temp scopes may be taken
     over from the session that made them."""
 
@@ -253,12 +254,12 @@ class JobsToCollect(_JobStep):
         catalog = self.existing(request)
         if catalog is None:
             return Outcome(report={"jobs": [], "unknown": []})
-        tenant: TenantContext = self.context.tenant
+        home, levels = self.home, (self.home.name, PERSONAL)
         with catalog:
             jobs = [
                 j
                 for j in catalog.untold_jobs()
-                if (j.tenant, j.environment) == (tenant.name, tenant.environment)
+                if j.tenant in levels and j.environment == home.environment
             ]
         ended = [j for j in jobs if j.ended]
         # a worker or main whose start can't be told may still run: never collected

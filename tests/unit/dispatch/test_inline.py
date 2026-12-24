@@ -30,6 +30,7 @@ from toft.contracts import (
     Status,
     Ticket,
 )
+from toft.core.classification import Classification
 from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.params import Params
@@ -45,6 +46,7 @@ from toft.dispatch import (
 from toft.dispatch._inline import InlineExecutor
 from toft.dispatch.calls import Temp
 from toft.dispatch.executor import RuntimeCall
+from toft.dispatch.files import FileTarget
 from toft.session import Session
 from toft.testing import (
     EXECUTOR_MODULE,
@@ -506,6 +508,43 @@ class Slip(Handler):
         return Outcome(report=dict(self.context.dispatch("sink.put", word="slipped").report))
 
 
+class Note(Handler):
+    """Keep a word, a main-side write that says it is a read (S0)."""
+
+    name = "sink.note"
+    module = "sink"
+    params_cls = WordParams
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        done.append(f"note {request.params.word}")
+        return Outcome()
+
+
+class Change(Handler):
+    """A read (S0) whose plan names a change in the way `word` says, none of an S1 operation."""
+
+    name = "sink.change"
+    module = "sink"
+    params_cls = WordParams
+    safety_tier = "S0"
+    runs_in = "runtime"
+
+    @classmethod
+    def plan(cls, params, planner):
+        match params.word:
+            case "defer":
+                planner.defer("sink.note", word="changed")
+            case "path":
+                planner.ask("storage.path", scope="work", relative="a.csv", write=True)
+            case "download":  # a dry run grants nothing, and is still told
+                target = FileTarget(to_scope="work", dry_run=True)
+                planner.download_targets(target, classification=Classification.INTERNAL)
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome()
+
+
 class Sneaky(Handler):
     """Put a word its plan never deferred."""
 
@@ -528,7 +567,7 @@ SINK = ModuleSpec(
     "sink",
     ModuleConfig,
     (Put, Fill, Push, Keep, Label, Twice, Who, Stamp, Where, Peek, Reach, AskOther, Borrow, Swap)
-    + (Leak, Sneaky, Relay, Forge, Blurt, Spill, Slip),
+    + (Leak, Sneaky, Relay, Forge, Blurt, Spill, Slip, Note, Change),
 )
 BOSS = ModuleSpec("boss", ModuleConfig, (Lend,))
 SCRATCH = ModuleSpec("scratch", ModuleConfig, (Scratch,), owns_scope=True)
@@ -643,6 +682,18 @@ def test_a_read_at_the_personal_level_runs_with_its_temp_in_the_sessions_tenant(
 def test_a_write_at_the_personal_level_stays_personal_read_only(s):
     e = failed(s.personal.dispatch("sink.slip"))
     assert e.code == "PERSONAL_READ_ONLY" and "sink.put" in e.message
+    assert done == []
+
+
+@pytest.mark.parametrize(
+    ("change", "refused"),
+    [("defer", "sink.note"), ("path", "storage.path"), ("download", "storage.write_file")],
+)
+def test_a_change_planned_at_the_personal_level_is_refused_whatever_its_tier(s, change, refused):
+    here = s.dispatch("sink.change", word=change).errors  # in the tenant, its own rules decide
+    assert [e.code for e in here] == (["SCOPE_OWNED"] if change == "path" else [])
+    e = failed(s.personal.dispatch("sink.change", word=change))
+    assert e.code == "PERSONAL_READ_ONLY" and refused in e.message
     assert done == []
 
 

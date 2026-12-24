@@ -13,6 +13,8 @@ import { addressesSeen, type Answers, close, later, open, refused, row, settled 
 afterEach(close)
 const RUNS = '/api/levels/acme/runs'
 const DOCS = '/api/levels/acme/documents'
+const LOG = REAL.daily.offered
+const aLog = { [`${DOCS}/${LOG.id}`]: REAL.daily.log, '/api/levels/acme/daily/due': REAL.due }
 const linked = artifactOf('linked')
 const personal = { ...linked, artifact: { ...linked.artifact, id: 'personal:A' } } // with every button
 const STORAGE = '/api/levels/acme/storage'
@@ -50,6 +52,8 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
       [`${DOCS}/words`]: REAL.documents.words,
     },
   },
+  daily: { at: 'daily', answers: { '/api/levels/acme/daily/today': LOG, ...aLog } },
+  'daily/:day': { at: 'daily/2026-12-11', answers: { '/api/levels/acme/daily/2026-12-11': { ...REAL.daily.earlier, status: 'trashed' } } },
   'presets/:name': {
     at: 'presets/say-why',
     answers: { '/api/levels/acme/presets/say-why': REAL.preset, '/api/levels/acme/presets/say-why/run': { ...madeOf('asks'), dry_run: true } },

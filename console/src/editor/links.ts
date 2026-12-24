@@ -10,10 +10,14 @@ const LONGEST = 1000 // characters between the brackets, as on the server
 const LINK = /\\[!-/:-@[-`{-~]|\[\[(?!\[)((?:[^[\]\\]|\\.|\[(?!\[)|\](?!\])){1,1000})\]\]/g
 const CODE = new Set(['InlineCode', 'FencedCode', 'CodeBlock'])
 
-interface Link { from: number; to: number; target: string }
+interface Link { from: number; to: number; target: string; sure: boolean } // not `sure`: it may be code
 
-function isCode(state: EditorState, at: number): boolean {
-  for (let node: { name: string; parent: unknown } | null = syntaxTree(state).resolveInner(at, 1); node; node = node.parent as typeof node) {
+/** Whether the text is code at `at`; null when that is not known yet: the editor reads a long text
+ * bit by bit, after it shows it. To wait for it could take minutes, as one line can. */
+function isCode(state: EditorState, at: number): boolean | null {
+  const tree = syntaxTree(state)
+  if (at >= tree.length) return null
+  for (let node: { name: string; parent: unknown } | null = tree.resolveInner(at, 1); node; node = node.parent as typeof node) {
     if (CODE.has(node.name)) return true
   }
   return false
@@ -26,10 +30,13 @@ function* linksIn(state: EditorState, from: number, to: number): Generator<Link>
   if (!text.includes('[[')) return
   for (const { 0: whole, 1: target, index } of text.matchAll(LINK)) {
     const at = { from: start + index, to: start + index + whole.length }
-    if (target !== undefined && at.to >= from && at.from <= to && !isCode(state, at.from)) yield { ...at, target }
+    if (target === undefined || at.to < from || at.from > to) continue
+    const code = isCode(state, at.from)
+    if (!code) yield { ...at, target, sure: code === false }
   }
 }
-/** What the link at `at` has between its brackets; null when none is there. */
+/** What the link at `at` has between its brackets; null when none is there. Whoever asks for what
+ * is not read yet says that it is one. */
 export function linkAt(state: EditorState, at: number): string | null {
   for (const { target } of linksIn(state, at, at)) return target
   return null
@@ -41,7 +48,7 @@ function marksIn({ state, visibleRanges }: EditorView): DecorationSet {
   for (const { from, to } of visibleRanges) {
     for (let at = from; at <= to;) {
       const line = state.doc.lineAt(at)
-      for (const link of linksIn(state, at, Math.min(line.to, to))) found.set(link.from, link)
+      for (const link of linksIn(state, at, Math.min(line.to, to))) if (link.sure) found.set(link.from, link)
       at = line.to + 1
     }
   }

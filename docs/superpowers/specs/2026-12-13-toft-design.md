@@ -851,10 +851,15 @@ A plugin's light part (everything outside `types/`) imports with only `toft` ins
     presets, and fetch a personal lake table into main (a notebook, say). Writes to personal
     from a tenant session are refused (`PERSONAL_READ_ONLY`, hint: open a personal session,
     or promote). A read there that runs in a runtime (an S0 runtime call through
-    `s.personal`) runs: its temp scope is made where the session makes its own, in the
-    session's tenant, since toft's scratch for a call is no write to personal; what it plans
-    to write is still refused *(ticket 18 review)*. The console shows personal items read-only inside a tenant, and a tenant's
-    graph includes them.
+    `s.personal`) runs, as a job of the session's tenant, in one of the tenant's own runtimes,
+    made for it when the tenant has none that fits. Its temp scope, its job record and its run
+    are the tenant's too: what toft itself needs for a call is no write to personal. What it
+    plans to write is still refused *(ticket 18 review)*. So is what it would take of
+    personal's into the job, a path or a profile (`PERSONAL_NOT_COPIED`, see "Copy to use")
+    *(2026-12-24)*. Personal's own runtime, opened to read, was the other way, and it does not
+    hold: a runtime in use is locked and marked in its level's folder, a tenant could neither
+    make it nor install into it, and the tenant's job would depend on it. The console shows
+    personal items read-only inside a tenant, and a tenant's graph includes them.
   - **Copy to use *(owner)*.** To run or change a personal item in a tenant (a query, a
     pipeline, a preset, a template, a kit, a lookup *(owner, 2026-12-22)*), the tenant first
     takes a copy ("Use here"), linked `derived_from` the original. A tenant's runs and jobs then depend only on its own
@@ -7446,7 +7451,26 @@ version diffs show only real changes. Every one of these is in v1 *(owner)*:
 ### Daily log
 
 Today's log opens from its template. The owner can step to the previous and next day, and
-the unchecked lines of the most recent earlier log are offered for carry-over *(owner)*.
+the unchecked lines of the most recent earlier log are offered for carry-over *(owner)*. How it
+does that *(calls, ticket 55)*:
+
+- **One a day and level.** The `docs` catalog keeps which document is a day's log, one row a day, so
+  two calls at once make one. Only today's is made, and only when the owner asks: a page that opens
+  makes none. A day is this computer's.
+- **The day follows its document.** Renamed, archived or of another kind, it stays that day's log.
+  In the trash it is not read or carried from; restored, it is the day's again, unless another was
+  started. Deleted for good, its day can have one again. Global has none, and a copy that is
+  promoted is a plain document there.
+- **Carry-over.** `docs.daily_carry` puts the lines the owner picked at the end of today's plan, as
+  one recorded version; the earlier log is not changed. `docs.undo` takes them out within the hour.
+  The offer is there until it is answered, with some lines or with none. The history keeps how many
+  lines, never one.
+- **A line is itself by where it stands:** its words, all that is below it, and what it stands under.
+  Two are one only when all of that is equal. An undo takes out what was put in where it was put,
+  never an equal line that the owner typed or ticked.
+- **Whoever writes in today's log meanwhile goes on,** as with a rename: what they send next gets
+  the lines too. For that the catalog keeps where the lines went, not their words, for a day; a
+  backup leaves those rows out.
 
 ### The graph
 

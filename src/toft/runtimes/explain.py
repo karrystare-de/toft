@@ -31,7 +31,8 @@ class Explain(_Explain):
     module = MODULE_NAME
 
     def runtime_of(self, plan: Plan) -> tuple[Mapping[str, Any], tuple[Issue, ...]]:
-        seen = foresee(self.context, plan.features, runtime=plan.runtime, made_for=plan.made_for)
+        with self.context.at_home() as home:  # whose runtime the call would use
+            seen = foresee(home, plan.features, runtime=plan.runtime, made_for=plan.made_for)
         report: dict[str, Any] = {
             "runtime": seen.runtime,
             "would": would(seen),

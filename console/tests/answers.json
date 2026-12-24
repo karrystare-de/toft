@@ -2909,6 +2909,7 @@
       "draft_at": "2026-12-22T14:00:00.000+00:00",
       "latest": 2,
       "text": "See [[Keep orders#Keep]]. More.",
+      "renamed": true,
       "warnings": []
     }
   },
@@ -5021,6 +5022,411 @@
       }
     }
   },
+  "daily": {
+    "none": {
+      "today": "2026-12-11",
+      "day": "2026-12-11",
+      "id": null,
+      "title": null,
+      "status": null,
+      "restore_by": null,
+      "previous": null,
+      "next": null,
+      "read_only": false,
+      "days": [
+        {
+          "day": "2026-12-04",
+          "id": null
+        },
+        {
+          "day": "2026-12-05",
+          "id": null
+        },
+        {
+          "day": "2026-12-06",
+          "id": null
+        },
+        {
+          "day": "2026-12-07",
+          "id": null
+        },
+        {
+          "day": "2026-12-08",
+          "id": null
+        },
+        {
+          "day": "2026-12-09",
+          "id": null
+        },
+        {
+          "day": "2026-12-10",
+          "id": null
+        },
+        {
+          "day": "2026-12-11",
+          "id": null
+        }
+      ],
+      "offer": null,
+      "warnings": []
+    },
+    "before": {
+      "today": "2026-12-14",
+      "day": "2026-12-14",
+      "id": null,
+      "title": null,
+      "status": null,
+      "restore_by": null,
+      "previous": "2026-12-11",
+      "next": null,
+      "read_only": false,
+      "days": [
+        {
+          "day": "2026-12-07",
+          "id": null
+        },
+        {
+          "day": "2026-12-08",
+          "id": null
+        },
+        {
+          "day": "2026-12-09",
+          "id": null
+        },
+        {
+          "day": "2026-12-10",
+          "id": null
+        },
+        {
+          "day": "2026-12-11",
+          "id": "01K00000000000000000000072"
+        },
+        {
+          "day": "2026-12-12",
+          "id": null
+        },
+        {
+          "day": "2026-12-13",
+          "id": null
+        },
+        {
+          "day": "2026-12-14",
+          "id": null
+        }
+      ],
+      "offer": null,
+      "warnings": []
+    },
+    "started": {
+      "id": "01K00000000000000000000073",
+      "title": "Daily log 2026-12-14",
+      "kind": "daily log",
+      "version": 1,
+      "bytes": 35,
+      "edit": 1,
+      "day": "2026-12-14",
+      "made": true,
+      "offered": 3,
+      "note": "3 unticked lines of your log of 2026-12-11 can be carried over: toft docs daily-carry (--dry-run lists them first, --leave leaves them).",
+      "warnings": []
+    },
+    "offered": {
+      "today": "2026-12-14",
+      "day": "2026-12-14",
+      "id": "01K00000000000000000000073",
+      "title": "Daily log 2026-12-14",
+      "status": "active",
+      "restore_by": null,
+      "previous": "2026-12-11",
+      "next": null,
+      "read_only": false,
+      "days": [
+        {
+          "day": "2026-12-07",
+          "id": null
+        },
+        {
+          "day": "2026-12-08",
+          "id": null
+        },
+        {
+          "day": "2026-12-09",
+          "id": null
+        },
+        {
+          "day": "2026-12-10",
+          "id": null
+        },
+        {
+          "day": "2026-12-11",
+          "id": "01K00000000000000000000072"
+        },
+        {
+          "day": "2026-12-12",
+          "id": null
+        },
+        {
+          "day": "2026-12-13",
+          "id": null
+        },
+        {
+          "day": "2026-12-14",
+          "id": "01K00000000000000000000073"
+        }
+      ],
+      "offer": {
+        "id": "01K00000000000000000000072",
+        "day": "2026-12-11",
+        "of": "01K00000000000000000000072:2",
+        "answered": false,
+        "lines": [
+          {
+            "line": 3,
+            "text": "Draft the <b>grants</b>",
+            "under": null,
+            "times": 1,
+            "key": "023b11228f8fe0014aefa757c129ca3d"
+          },
+          {
+            "line": 4,
+            "text": "for ORDERS",
+            "under": 3,
+            "times": 1,
+            "key": "1a16dc20ecc37af99a7f07f9b018afac"
+          },
+          {
+            "line": 6,
+            "text": "Ask Ana",
+            "under": null,
+            "times": 1,
+            "key": "78631136851c943b0ea2dd76118b7d4f"
+          }
+        ],
+        "more": 0
+      },
+      "warnings": []
+    },
+    "carried": {
+      "id": "01K00000000000000000000073",
+      "day": "2026-12-14",
+      "from": "2026-12-11",
+      "carried": 2,
+      "left": 1,
+      "lines": [
+        {
+          "line": 3,
+          "text": "Draft the <b>grants</b>",
+          "under": null,
+          "times": 1
+        },
+        {
+          "line": 4,
+          "text": "for ORDERS",
+          "under": 3,
+          "times": 1
+        }
+      ],
+      "dry_run": false,
+      "version": 2,
+      "edit": 2,
+      "undo": "01K00000000000000000000074",
+      "warnings": []
+    },
+    "answered": {
+      "today": "2026-12-14",
+      "day": "2026-12-14",
+      "id": "01K00000000000000000000073",
+      "title": "Daily log 2026-12-14",
+      "status": "active",
+      "restore_by": null,
+      "previous": "2026-12-11",
+      "next": null,
+      "read_only": false,
+      "days": [
+        {
+          "day": "2026-12-07",
+          "id": null
+        },
+        {
+          "day": "2026-12-08",
+          "id": null
+        },
+        {
+          "day": "2026-12-09",
+          "id": null
+        },
+        {
+          "day": "2026-12-10",
+          "id": null
+        },
+        {
+          "day": "2026-12-11",
+          "id": "01K00000000000000000000072"
+        },
+        {
+          "day": "2026-12-12",
+          "id": null
+        },
+        {
+          "day": "2026-12-13",
+          "id": null
+        },
+        {
+          "day": "2026-12-14",
+          "id": "01K00000000000000000000073"
+        }
+      ],
+      "offer": {
+        "id": "01K00000000000000000000072",
+        "day": "2026-12-11",
+        "of": "01K00000000000000000000072:2",
+        "answered": true,
+        "lines": [
+          {
+            "line": 6,
+            "text": "Ask Ana",
+            "under": null,
+            "times": 1,
+            "key": "78631136851c943b0ea2dd76118b7d4f"
+          }
+        ],
+        "more": 0
+      },
+      "warnings": []
+    },
+    "merged": {
+      "id": "01K00000000000000000000073",
+      "kept": true,
+      "edit": 3,
+      "draft": true,
+      "draft_at": "2026-12-22T14:00:00.000+00:00",
+      "latest": 2,
+      "text": "## Plan\n\nMine\n\n- [ ] Draft the <b>grants</b>\n  - [ ] for ORDERS\n",
+      "renamed": false,
+      "warnings": []
+    },
+    "earlier": {
+      "today": "2026-12-14",
+      "day": "2026-12-11",
+      "id": "01K00000000000000000000072",
+      "title": "Daily log 2026-12-11",
+      "status": "active",
+      "restore_by": null,
+      "previous": null,
+      "next": "2026-12-14",
+      "read_only": false,
+      "days": [
+        {
+          "day": "2026-12-07",
+          "id": null
+        },
+        {
+          "day": "2026-12-08",
+          "id": null
+        },
+        {
+          "day": "2026-12-09",
+          "id": null
+        },
+        {
+          "day": "2026-12-10",
+          "id": null
+        },
+        {
+          "day": "2026-12-11",
+          "id": "01K00000000000000000000072"
+        },
+        {
+          "day": "2026-12-12",
+          "id": null
+        },
+        {
+          "day": "2026-12-13",
+          "id": null
+        },
+        {
+          "day": "2026-12-14",
+          "id": "01K00000000000000000000073"
+        }
+      ],
+      "offer": null,
+      "warnings": []
+    },
+    "left": {
+      "id": "01K00000000000000000000073",
+      "day": "2026-12-14",
+      "from": "2026-12-11",
+      "carried": 0,
+      "left": 1,
+      "lines": [],
+      "dry_run": false,
+      "warnings": []
+    },
+    "undone": {
+      "undone": "docs.daily_carry",
+      "run_id": "01K00000000000000000000074",
+      "id": "01K00000000000000000000073",
+      "removed": 1,
+      "stay": 0,
+      "version": 3,
+      "edit": 4,
+      "warnings": []
+    },
+    "refused": {
+      "error": {
+        "code": "OFFER_CHANGED",
+        "message": "the lines to carry over were changed since they were listed, so none was carried over",
+        "hint": "List them: toft docs daily-carry --dry-run"
+      }
+    },
+    "log": {
+      "id": "01K00000000000000000000073",
+      "title": "Daily log 2026-12-14",
+      "kind": "daily log",
+      "fields": {},
+      "tags": [],
+      "description": null,
+      "level": "tenant",
+      "read_only": false,
+      "status": "active",
+      "restore_by": null,
+      "created_at": "2026-12-22T14:00:00.000+00:00",
+      "updated_at": "2026-12-22T14:00:00.000+00:00",
+      "version": 3,
+      "latest": 3,
+      "versions": 3,
+      "draft": false,
+      "draft_at": null,
+      "edit": 4,
+      "renamed": false,
+      "text": "## Plan\n\nMine\n",
+      "warnings": []
+    }
+  },
+  "due": {
+    "tasks": [
+      {
+        "title": "Reply about <b>retention</b>",
+        "status": "waiting",
+        "due": "2026-12-01",
+        "late": true,
+        "priority": "high",
+        "repeats": null,
+        "waiting_for": "the DBA team",
+        "subtasks": 0,
+        "subtasks_done": 0,
+        "part_of": null,
+        "parent_id": null,
+        "tags": [],
+        "closed_at": null,
+        "id": "01K00000000000000000000060",
+        "level": "tenant",
+        "read_only": false
+      }
+    ],
+    "total": 1,
+    "warnings": []
+  },
   "tenants": {
     "tenants": [
       {
@@ -5097,7 +5503,7 @@
       "word_count": 3,
       "changed_at": "2026-12-22T14:00:00.000+00:00",
       "edit": 1,
-      "undo": "01K00000000000000000000072",
+      "undo": "01K00000000000000000000075",
       "warnings": []
     },
     "personal": {
@@ -5123,7 +5529,7 @@
     "changed": true,
     "dry_run": false,
     "edit": 1,
-    "undo": "01K00000000000000000000072",
+    "undo": "01K00000000000000000000075",
     "warnings": [
       {
         "code": "WORD_SHORT",
@@ -5143,9 +5549,9 @@
       "x1"
     ],
     "setting": "promote_words",
-    "undone": "01K00000000000000000000072",
+    "undone": "01K00000000000000000000075",
     "edit": 2,
-    "undo": "01K00000000000000000000077",
+    "undo": "01K00000000000000000000080",
     "warnings": []
   },
   "words_refused": {
@@ -5170,7 +5576,7 @@
     "archived_at": null,
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000073",
+    "run_id": "01K00000000000000000000076",
     "warnings": []
   },
   "tenant_refused": {
@@ -5188,7 +5594,7 @@
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000076",
+    "run_id": "01K00000000000000000000079",
     "warnings": []
   },
   "archived_tasks": {
@@ -5208,7 +5614,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000074",
+          "id": "01K00000000000000000000077",
           "level": "tenant",
           "read_only": true
         },
@@ -5241,10 +5647,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "Hand over the ledger",
-          "parent_id": "01K00000000000000000000074",
+          "parent_id": "01K00000000000000000000077",
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000075",
+          "id": "01K00000000000000000000078",
           "level": "tenant",
           "read_only": true
         },
@@ -5291,7 +5697,7 @@
       "warnings": []
     },
     "page": {
-      "id": "01K00000000000000000000074",
+      "id": "01K00000000000000000000077",
       "title": "Hand over the ledger",
       "status": "open",
       "due": "2026-12-01",
@@ -5308,7 +5714,7 @@
       "part_of": null,
       "subtasks": [
         {
-          "id": "01K00000000000000000000075",
+          "id": "01K00000000000000000000078",
           "title": "Write the letter",
           "due": null,
           "status": "open",
@@ -5339,7 +5745,7 @@
     "list": {
       "things": [
         {
-          "id": "01K00000000000000000000079",
+          "id": "01K00000000000000000000082",
           "type": "query",
           "kind": null,
           "name": "refunds",
@@ -5347,7 +5753,7 @@
           "updated_at": "2026-12-22T14:00:00.000+00:00"
         },
         {
-          "id": "01K00000000000000000000078",
+          "id": "01K00000000000000000000081",
           "type": "document",
           "kind": "design",
           "name": "Refunds at Contoso",
@@ -5386,12 +5792,12 @@
       "warnings": []
     },
     "count": {
-      "things": 6,
+      "things": 8,
       "warnings": []
     },
     "found": {
       "ended": true,
-      "run_id": "01K00000000000000000000080",
+      "run_id": "01K00000000000000000000083",
       "copied": 0,
       "made": [],
       "copies": [
@@ -5470,7 +5876,7 @@
               "findings": 6
             }
           ],
-          "id": "01K00000000000000000000078"
+          "id": "01K00000000000000000000081"
         }
       ],
       "errors": [],
@@ -5478,7 +5884,7 @@
     },
     "refused": {
       "ended": true,
-      "run_id": "01K00000000000000000000081",
+      "run_id": "01K00000000000000000000084",
       "copied": 0,
       "made": [],
       "copies": [],
@@ -5493,7 +5899,7 @@
     },
     "clean": {
       "ended": true,
-      "run_id": "01K00000000000000000000082",
+      "run_id": "01K00000000000000000000085",
       "copied": 0,
       "made": [],
       "copies": [
@@ -5517,7 +5923,7 @@
               "findings": 0
             }
           ],
-          "id": "01K00000000000000000000078"
+          "id": "01K00000000000000000000081"
         }
       ],
       "errors": [],
@@ -5525,12 +5931,12 @@
     },
     "copied": {
       "ended": true,
-      "run_id": "01K00000000000000000000083",
+      "run_id": "01K00000000000000000000086",
       "copied": 1,
       "made": [
         {
-          "id": "01K00000000000000000000078",
-          "copy": "personal:01K00000000000000000000084",
+          "id": "01K00000000000000000000081",
+          "copy": "personal:01K00000000000000000000087",
           "name": "Refunds"
         }
       ],
@@ -5541,11 +5947,11 @@
     "before": {
       "copies": [
         {
-          "id": "personal:01K00000000000000000000084",
+          "id": "personal:01K00000000000000000000087",
           "type": "document",
           "name": "personal:Refunds",
           "made_at": "2026-12-22T14:00:00.000+00:00",
-          "run_id": "01K00000000000000000000083"
+          "run_id": "01K00000000000000000000086"
         }
       ],
       "more": false,

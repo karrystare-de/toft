@@ -33,6 +33,11 @@ export const START = {
 const NO_RUNS = { runs: [], more: false, warnings: [] }
 const NO_COUNTS = { counts: [{ filter: 'total', value: null, runs: 0 }], warnings: [] }
 
+/** Tuesday 22 December 2026, with no log on any day. */
+export const TODAY = {
+  today: '2026-12-22', day: '2026-12-22', id: null, title: null, status: null, restore_by: null, previous: null, next: null, read_only: false,
+  days: [15, 16, 17, 18, 19, 20, 21, 22].map((day) => ({ day: `2026-12-${day}`, id: null })), offer: null,
+}
 /** What a level with no artifacts and no operations answers. */
 const NOTHING: Record<string, object> = {
   '/artifacts': { artifacts: [], more: false },
@@ -46,6 +51,9 @@ const NOTHING: Record<string, object> = {
   '/storage/doctor': { look: null },
   '/storage/backups': { backups: [], dir: '/home/me/.toft-backups', keep_last: 10 },
   '/storage/used': { scopes: 0, bytes: 0, left: 0 },
+  '/daily': TODAY,
+  '/daily/today': TODAY,
+  '/daily/due': { tasks: [], total: 0 },
   '/tasks': { tasks: [], total: 0, counts: {} },
   '/tasks/counts': { open: 0, in_progress: 0, waiting: 0, done: 0, dropped: 0, late: 0, today: 0 },
   '/search': { artifacts: [], more: false },

@@ -201,6 +201,17 @@ as open until they expire, or until **Finish now**.
   last; in a tenant, what links to one of personal's is the tenant's own and personal's, and in
   personal only personal's. When something a text links to is renamed while its page is open, the
   page shows the new title in it, and says why; what you type meanwhile stays.
+- **Daily log** (screen 11) opens at today's, with the days before it: `Alt`+`P` and `Alt`+`F` step
+  to the days that have a log, `Alt`+`O` comes back to today. Looking makes nothing: **Start today's
+  log** (`Alt`+`M`) makes it from its template, and its **Undo** moves it to the trash. The unticked
+  lines of your last log stand above it, each to be ticked or not; of two that say the same it gives
+  the numbers. `Alt`+`C` carries those that are ticked over into today's plan, with an **Undo**,
+  which says which lines stay and why (later than its notice: `toft docs undo RUN_ID`, for an hour);
+  `Alt`+`L` leaves them all, and **Look again** shows them once more. The text is written and kept
+  as on its document's page, which a link opens. Beside today's are the tasks that are late or due
+  and what runs now; beside every log, what it links to. When a new day begins while the page is
+  open, it stays at its day and says so. Global has no log: it says which levels have started
+  today's.
 - **What you type is kept as you go,** and the line beside the title says so: as a draft within 2
   seconds (up to 15 for a text of several MB), and as a version after 60 seconds without a letter,
   when you leave the page or close the browser, and with **Save version** (`Ctrl`+`S`), which can
@@ -523,7 +534,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
 | `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
-| `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`) |
+| `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`, `docs.undo`) |
 | `GET …/graph` | `artifacts.graph` with its counts: at most 500 artifacts and the newest 4,000 links between them (`more_links` says that they have more); with `id`, its neighbours to a `depth` |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` |
 | `GET …/runs/RUN_ID/rerun`, `POST` the same | `runs.kept` for the form; `runs.rerun`, once it is valid and, where it asks, confirmed |
@@ -548,6 +559,9 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |
 | `POST …/documents/ID/aside` | `docs.save` with `aside`: a text that another one came before, as a version before the document's own |
 | `POST …/documents/ID/follow` | `artifacts.mentioned`, with recording off: what a `[[link]]` names, by its `target`, as it is written |
+| `GET …/daily`, `…/daily/DAY` | `docs.daily_days`: the log of a day (today's), the days around it, and the lines that can be carried over |
+| `GET …/daily/due` | `work.list` of what is late or due today |
+| `POST …/daily/start`, `…/daily/carry` | `docs.daily`; `docs.daily_carry`, with `lines` and the `of` they were numbered in, or `leave` |
 | `POST …/documents/ID/left` | `docs.draft`, `docs.save`: what a closing page had, whole (`text`) or only what changed (`pieces`) |
 | `GET …/storage/scopes` | `storage.list`, `storage.trash_list`, and the sizes known so far |
 | `GET …/storage/scopes/SCOPE`, `…/files` | `storage.show`; `storage.browse`. Personal's scope is `personal:NAME` |

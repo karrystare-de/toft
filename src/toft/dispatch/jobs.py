@@ -311,6 +311,7 @@ def finish_job(
     finishing = FinishedJob(
         run_id=job.run_id,
         operation=job.operation,
+        tenant=job.tenant,
         started=_moment(job.started_at),
         log=log_chunks(job.temp_folder),
         placement=job.placement,

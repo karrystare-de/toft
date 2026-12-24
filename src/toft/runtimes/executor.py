@@ -219,9 +219,10 @@ class RuntimeExecutor:
 
     def _run(self, call: RuntimeCall, temp: Temp) -> Outcome:
         plan = plan_call(self.context, call, temp)
-        ready = ensure_runtime(
-            self.context, plan.features, runtime=plan.runtime, made_for=plan.made_for
-        )
+        with self.context.at_home() as home:  # a read of personal's runs in the tenant's own
+            ready = ensure_runtime(
+                home, plan.features, runtime=plan.runtime, made_for=plan.made_for
+            )
         outcome = None
         said: list[Issue] = []  # what a job said as it started
         try:
@@ -321,13 +322,14 @@ class RuntimeExecutor:
     ) -> tuple[Worker, dict[str, Any]]:
         """A worker for one ticket, in the runtime and the call's temp scope (a job's
         `outlives_main`), and env_spawn's report, which names it."""
-        spawned = self.context.dispatch(
-            "storage.env_spawn",
-            scope=ready.row.scope,
-            argv=worker_channel.worker_argv(ends_with_main=not outlives_main),
-            temp=temp.scope,
-            outlives_main=outlives_main,
-        )
+        with self.context.at_home() as home:
+            spawned = home.dispatch(
+                "storage.env_spawn",
+                scope=ready.row.scope,
+                argv=worker_channel.worker_argv(ends_with_main=not outlives_main),
+                temp=temp.scope,
+                outlives_main=outlives_main,
+            )
         if spawned.value is None:  # a failed spawn raised already: it started nothing
             raise _no_process(ready.row.name)
         log = functools.partial(open_log, str(temp.path)) if outlives_main else None

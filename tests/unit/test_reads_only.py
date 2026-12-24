@@ -46,6 +46,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.types": {},
     "backup.doctor": {},
     "backup.list": {},
+    "docs.daily_days": {},
+    "docs.daily_show": {},
     "docs.diff": {"doc": "{document}"},
     "docs.kinds": {},
     "docs.list": {"status": "all", "tags": ["star"]},
@@ -104,8 +106,8 @@ MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 @pytest.fixture
 def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
     """Tenant acme with artifacts, runs, a saved query, a preset, a document with two versions
-    and a draft, a task that repeats and has a subtask, a backup, a job that runs and an open
-    session; the ids that CASES name."""
+    and a draft, today's daily log, a task that repeats and has a subtask, a backup, a job that
+    runs and an open session; the ids that CASES name."""
     monkeypatch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="acme").raise_for_error()
@@ -128,6 +130,7 @@ def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
         s.dispatch("docs.save", doc=doc, text="two").raise_for_error()
         edit = s.dispatch("docs.show", doc=doc).raise_for_error().report["edit"]
         s.dispatch("docs.draft", id=doc, text="three", base=edit).raise_for_error()
+        s.dispatch("docs.daily").raise_for_error()
         task = {"title": "Load raw", "due": "2027-01-04", "repeat": "weekly"}
         made_task = s.dispatch("work.create", **task).raise_for_error().artifacts[0]
         s.dispatch("work.create", title="Ask for it", parent=made_task).raise_for_error()

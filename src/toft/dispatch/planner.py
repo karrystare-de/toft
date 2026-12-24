@@ -71,7 +71,7 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.interrupts import finishes, interruptible
 from toft.core.params import Params, parse
-from toft.core.personal import from_tenant, personal_part
+from toft.core.personal import from_tenant, personal_part, personal_read_only
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.tenant import tenant_required
 from toft.dispatch import downloads, files
@@ -558,6 +558,7 @@ class Planner:
                 "write with `planner.defer`.",
             )
         self._refuse_personal_path(parsed)
+        self._refuse_of_personal(operation, parsed)
         key = call_of(self._context.module, operation, parsed).key()
         if key not in self._state.heard:
             self._state.heard[key] = self._answer(operation, params, parsed)
@@ -581,6 +582,37 @@ class Planner:
                 "relative='FILE').value.read_bytes(), then s.dispatch('storage.write_file', "
                 "data, scope='SCOPE', path='FILE').",
             )
+
+    def _refuse_of_personal(self, operation: str, parsed: Params) -> None:
+        """PERSONAL_NOT_COPIED for what a job planned through `s.personal` in a tenant's session
+        asks main: it is the tenant's job, in the tenant's runtime, and its ticket would carry
+        what personal answers (a path, a profile's settings and secret). PERSONAL_READ_ONLY for
+        a path to write in. What main runs itself reads personal by hand."""
+        tenant = self._context.tenant
+        if tenant is None or not tenant.read_only or self._state.in_main:
+            return
+        if getattr(parsed, "write", False) is True:
+            self._refuse_change(operation)
+        call = self._state.chain[0] if self._state.chain else self.module
+        raise HandlerError(
+            ErrorCategory.PERMISSION,
+            "PERSONAL_NOT_COPIED",
+            f"{call} would take what {operation} answers of personal's into a "
+            "job of this tenant, and a tenant's jobs use only its own things",
+            "Copy what it needs into this tenant and call it there, without `personal`. A lake "
+            "table, in a notebook with s = toft.init(): s.dataset.write('LAKE.TABLE', "
+            "value=s.personal.dataset.fetch_all(table='LAKE.TABLE')). Or make the call in a "
+            f'personal session: toft --tenant {tenant.name} ..., or toft.init(tenant="'
+            f'{tenant.name}") in a new kernel.',
+        )
+
+    def _refuse_change(self, operation: str) -> None:
+        """PERSONAL_READ_ONLY for a write planned at personal from a tenant's session, whatever
+        its tier: a job has none there, so the tenant's next session can finish one whose own
+        session is gone."""
+        tenant = self._context.tenant
+        if tenant is not None and tenant.read_only:
+            raise personal_read_only(tenant.name, operation)
 
     def _answer(
         self, operation: str, params: dict[str, Any], parsed: Params
@@ -650,6 +682,7 @@ class Planner:
         as they are."""
         ids = self._allocate(operation, allocate, params)
         cls, parsed = self._parse(_Verb.DEFER, operation, {**params, **ids})
+        self._refuse_change(operation)
         self._context.dispatcher.refuse_by_tenant(cls)
         if path_under is not None and operation != FOLDER_WRITE:
             raise HandlerError(
@@ -769,12 +802,13 @@ class Planner:
         before = path.stat()
         # the bound, absolute path, so a file named like SCOPE:PATH (raw:a.csv) is never read
         # in a scope: copy_in takes that form, and `outside` never does
-        done = self._contexts(holder).dispatch(
-            "storage.copy_in",
-            scope=temp_scope(self.temp_scope, writable=False).scope,
-            source=path.absolute,
-            path=name,
-        )
+        with self._contexts(holder).at_home() as home:  # the temp scope is the session's own
+            done = home.dispatch(
+                "storage.copy_in",
+                scope=temp_scope(self.temp_scope, writable=False).scope,
+                source=path.absolute,
+                path=name,
+            )
         if _changed(path, before, done.report.get("bytes")):
             raise HandlerError(
                 ErrorCategory.CONFLICT,
@@ -821,6 +855,7 @@ class Planner:
         files.check_folder(to_dir, "to_dir")
         if self.is_call_scope(params.to_scope):
             return to_dir
+        self._refuse_change(FOLDER_WRITE)  # a dry run's too
         try:
             held = self.ask("storage.show", scope=params.to_scope)
         except HandlerError as exc:
