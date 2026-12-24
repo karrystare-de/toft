@@ -4,6 +4,7 @@ new title too (ticket 52, criterion 7)."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from collections.abc import Callable
@@ -16,7 +17,7 @@ import pytest
 
 from toft.artifacts.owners import Rename
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.mentions import LONGEST
+from toft.core.mentions import LONGEST, target_of
 from toft.testing import act_before, ctrl_c
 from toft_docs import clock, writing
 from toft_docs.catalog import DocsCatalog
@@ -346,6 +347,26 @@ def halfway(s, monkeypatch, doc: str, to: str) -> None:
         con.commit()
 
 
+def before_the_library() -> None:
+    """Make the docs catalog one of the toft before the library: it has no files, and keeps what a
+    text shows as if the text named it."""
+    as_named = "substr({0}, 4, length({0}) - 5)"
+    with closing(sqlite3.connect(catalog_file())) as con:
+        con.execute(
+            f"UPDATE OR IGNORE mentions SET target = {as_named.format('target')} "
+            "WHERE target LIKE '![[%'"
+        )
+        con.execute("DELETE FROM mentions WHERE target LIKE '![[%'")
+        for change, targets in con.execute("SELECT change, targets FROM renamings").fetchall():
+            old = {target_of(was): target_of(now) for was, now in json.loads(targets).items()}
+            con.execute(
+                "UPDATE renamings SET targets = ? WHERE change = ?", (json.dumps(old), change)
+            )
+        con.execute("DROP TABLE library_files")
+        con.execute("PRAGMA user_version = 3")
+        con.commit()
+
+
 def repaired(s, monkeypatch) -> None:
     with monkeypatch.context() as patched:
         later(patched, minutes=5)
@@ -396,6 +417,16 @@ def test_a_title_goes_to_another_once_no_text_says_it_for_the_one_that_had_it(
     ok(s.dispatch("docs.save", doc=a, text="now the other: [[B]]"))
     repaired(s, monkeypatch)
     assert text(s, a) == "now the other: [[B]]" and links(s, a) == [show(s, "B")["id"]]
+
+
+@pytest.mark.parametrize("said", ["![[B]]", "[[B]] and ![[B#Set up]]", "[[B]]"])
+def test_one_that_an_older_toft_left_halfway_changes_what_a_text_shows_too(s, monkeypatch, said):
+    y = new(s, "B")
+    a = new(s, "A", said)
+    halfway(s, monkeypatch, y, "C")
+    before_the_library()
+    repaired(s, monkeypatch)
+    assert text(s, a) == said.replace("[[B", "[[C") and links(s, a) == [y]
 
 
 def test_two_names_of_one_text_stay_two(s, monkeypatch):

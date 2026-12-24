@@ -65,7 +65,7 @@ class Mention:
     def link(self) -> str:
         """The target, or all of a link that shows it: two links of a text with the same one mean
         the same."""
-        return f"{SHOWS}{self.target}{_ENDS}" if self.shows else self.target
+        return shown_as(self.target) if self.shows else self.target
 
 
 @dataclass(frozen=True)
@@ -99,6 +99,11 @@ def readings(link: str) -> Iterator[Reading]:
     before = len(SHOWS) if shows(link) else 0
     for one in _readings(target_of(link)):
         yield replace(one, start=one.start + before, end=one.end + before) if before else one
+
+
+def shown_as(target: str) -> str:
+    """The `Mention.link` of what a text shows by `target`."""
+    return f"{SHOWS}{target}{_ENDS}"
 
 
 def shows(link: str) -> bool:

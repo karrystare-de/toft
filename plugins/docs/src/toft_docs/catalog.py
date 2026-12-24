@@ -51,7 +51,7 @@ from pathlib import Path
 from typing import Any, Self
 
 from toft.core.errors import HandlerError
-from toft.core.mentions import SHOWS, mentions_in, readings
+from toft.core.mentions import SHOWS, mentions_in, readings, shown_as
 from toft.core.names import same_name_key
 from toft.core.search import INDEX_STALE, IndexedCatalog, SearchIndex
 from toft_docs.library_catalog import MIGRATION as LIBRARY_FILES
@@ -365,9 +365,12 @@ class DocsCatalog(LibraryTable, IndexedCatalog):
 
     def migrated(self, version: int) -> None:
         """For the documents made before: their words, and the names they mention; and what they
-        show, which was kept as if they named it."""
+        show, which was kept as if they named it, also by a rename that is not done yet."""
         if version not in (2, 4) or self.one("SELECT 1 AS one FROM documents LIMIT 1") is None:
             return
+        for one in self.renamings("TRUE") if version == 4 else ():
+            shown = {shown_as(old): shown_as(new) for old, new in one.targets.items()}
+            self._set_targets(one, one.targets | shown)
         for id_, text in self.last_texts():
             if version == 2:
                 self._add_words(id_, text)
@@ -691,6 +694,10 @@ class DocsCatalog(LibraryTable, IndexedCatalog):
             (one.document_id, one.change, one.renamed, one.title, json.dumps(one.targets),
              one.was_edit, one.begun_at),
         )  # fmt: skip
+
+    def _set_targets(self, one: Renaming, targets: Mapping[str, str]) -> None:
+        sql = "UPDATE renamings SET targets = ? WHERE document_id = ? AND change = ?"
+        self.execute(sql, (json.dumps(targets), one.document_id, one.change))
 
     def renaming_is_done(self, one: Renaming, edit: int) -> None:
         """It changed the targets of `one`, all it was begun with or fewer, in the edit `edit`."""
