@@ -364,7 +364,8 @@ def ctrl_c(
     A block that nothing else ends would hang the test. So when `when()` is not true within
     `for_s` seconds, or fails, the block is stopped all the same and the test fails. It fails too
     when the block has not ended `for_s` seconds after the presses: it is pressed again each
-    second then, and one that has not ended after `for_s` more ends its process, with an error."""
+    second then, and one that has not ended after `for_s` more ends its process, which prints
+    where each thread was."""
     got, first, over = Stopped(), [], UnbrokenEvent()
     begun, ended, wrong = threading.Event(), UnbrokenEvent(), []
 
@@ -384,7 +385,7 @@ def ctrl_c(
             time.sleep(apart)
         if not ended.wait(for_s):
             wrong.append(f"Ctrl-C did not stop the block in {for_s} s: it was at {_main_is_at()}")
-            _press_until(ended, for_s, wrong[-1])
+            _abort_unless_ctrl_c_ends_it(ended, for_s)
         over.set()
 
     threading.Thread(target=press, daemon=True).start()
@@ -411,17 +412,17 @@ def _place(file: str, line: int | None, function: str) -> str:
     return f"{Path(file).name}:{line} in {function}"
 
 
-def _press_until(ended: threading.Event, for_s: float, wrong: str) -> None:
+def _abort_unless_ctrl_c_ends_it(ended: threading.Event, for_s: float) -> None:
     """Press Ctrl-C each second until the block has `ended`; after `for_s` end the process, which
-    is all that is left to do about a main thread that hears none. SIGABRT, as then pytest's
-    `faulthandler` writes where each thread is to the real stderr, not to the one it captures."""
+    is all that is left to do about a main thread that hears none. SIGABRT, as pytest's
+    `faulthandler` then writes where each thread is, this name first, to the real stderr: what is
+    printed here goes to the one that pytest captures, and is lost."""
     until = time.monotonic() + for_s
-    while not ended.wait(0):
-        if time.monotonic() > until:
-            print(f"{wrong}; nor did more of them", file=sys.stderr, flush=True)
-            signal.raise_signal(signal.SIGABRT)
+    while time.monotonic() < until:
         _thread.interrupt_main()
-        ended.wait(1)
+        if ended.wait(1):
+            return
+    signal.raise_signal(signal.SIGABRT)
 
 
 @unbroken

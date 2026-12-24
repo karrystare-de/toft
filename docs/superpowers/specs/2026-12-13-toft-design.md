@@ -1718,9 +1718,10 @@ after it.
   0.1 s (`DROPS_S`) is broken into. The hook that was there (pytest's, a notebook's) is told of
   all else, and is put back as the call ends. So it is in a kernel, in the CLI and in a worker
   that is told to stop; the console runs its calls in threads, which no signal reaches. SIGTERM
-  is treated the same. Accepted gaps: outside any call of toft's Python drops a press as ever, and
-  so do the few places in C that tell nobody (the `close()` that Python calls for a file object
-  nobody holds any more). The next press is then the one that is answered.
+  is treated the same. Accepted gaps: Python drops a press as ever outside any call of
+  toft's, in the few places in C that tell nobody (the `close()` that Python calls for a file
+  object nobody holds any more), and in the rest of a call whose work put a hook of its own in
+  place of toft's. The next press is then the one that is answered.
 - A pipeline's write that was committed as Ctrl-C came is the run's all the same: dataset says on
   the exception which version it made (`say_committed`), and the run keeps it in its index and
   links the table to itself before it ends, which Ctrl-C waits for (`unbroken`) *(ticket 85)*.

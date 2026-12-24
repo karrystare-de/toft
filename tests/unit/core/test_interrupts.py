@@ -151,6 +151,7 @@ def test_a_block_that_goes_on_after_ctrl_c_is_pressed_again_and_fails_the_test()
 
     def goes_on() -> None:
         with contextlib.suppress(KeyboardInterrupt):
+            done.append("begun")
             for _ in range(500):  # 5 s, else one that is not pressed again would hang the test
                 time.sleep(0.01)
         done.append("went on")
@@ -159,30 +160,31 @@ def test_a_block_that_goes_on_after_ctrl_c_is_pressed_again_and_fails_the_test()
         done.append("ended by itself")
 
     why = r"did not stop the block in 0.2 s: it was at .*test_interrupts.py:\d+ in goes_on"
-    with pytest.raises(AssertionError, match=why), ctrl_c(lambda: True, for_s=0.2):
+    with pytest.raises(AssertionError, match=why), ctrl_c(lambda: bool(done), for_s=0.2):
         goes_on()
-    assert done == ["went on"]
+    assert done == ["begun", "went on"]
 
 
 def test_a_block_that_nothing_stops_ends_its_process_and_says_where_it_was():
-    """In a process of its own, as it ends that. An xdist worker's end names the test it ran."""
+    """In a process of its own, as it ends that, with the `faulthandler` that pytest has."""
     block = """if True:
-        import contextlib, time
+        import signal, time
         from toft.testing import ctrl_c
 
         def never_stops():
-            ends = time.monotonic() + 15
+            ends = time.monotonic() + 15  # else a block that is not ended would hang the test
             while time.monotonic() < ends:
-                with contextlib.suppress(KeyboardInterrupt):
-                    time.sleep(0.01)
+                time.sleep(0.01)
+            print("ended by itself")
 
+        signal.signal(signal.SIGINT, lambda *_: None)
         with ctrl_c(lambda: True, for_s=0.2):
             never_stops()
     """
-    began = time.monotonic()
-    ended = subprocess.run([sys.executable, "-c", block], capture_output=True, text=True)
-    assert ended.returncode != 0 and time.monotonic() - began < 15
-    assert "Ctrl-C did not stop the block in 0.2 s: it was at <string>:" in ended.stderr
+    python = [sys.executable, "-X", "faulthandler", "-c", block]
+    ended = subprocess.run(python, capture_output=True, text=True)
+    assert ended.returncode != 0 and "ended by itself" not in ended.stdout
+    assert "in _abort_unless_ctrl_c_ends_it" in ended.stderr
     assert "in never_stops" in ended.stderr
 
 
@@ -606,7 +608,7 @@ def test_a_press_that_python_drops_stops_the_call_and_nobody_is_told(drop, told)
     assert done == [] and told == []
 
 
-def test_so_it_does_at_sigterm(told):
+def test_a_sigterm_that_python_drops_stops_the_call_too(told):
     """The CLI answers it with an exception of its own."""
 
     class Terminated(BaseException):
@@ -705,9 +707,10 @@ def test_what_python_drops_a_second_time_is_no_second_press(told):
     assert done == ["worked"] and told == ["KeyboardInterrupt"]
 
 
-def test_a_dropped_press_cuts_short_nothing_that_python_runs_next(told):
+def test_a_dropped_press_cuts_short_nothing_that_python_runs_next(told, monkeypatch):
     """What a list held is cleaned up in one step of the code that drops the list. Raised at
     once, the press would be dropped again and again, and cost each of them its clean-up."""
+    monkeypatch.setattr("toft.core.interrupts.DROPS_S", 60.0)  # however slow the machine is
     begun, done = [], []
 
     class Kept:
@@ -943,6 +946,15 @@ def test_without_a_hook_python_tells_of_an_error_itself(monkeypatch, capsys):
     err = capsys.readouterr().err
     assert err.startswith("Exception ignored in: <function Broken.__del__")
     assert "OSError: no press" in err and sys.unraisablehook is None
+
+
+def test_an_error_of_that_hook_s_own_is_not_swallowed(monkeypatch, capsys):
+    def fails(_what: sys.UnraisableHookArgs) -> None:
+        raise ValueError("the hook's own")
+
+    monkeypatch.setattr(sys, "unraisablehook", fails)
+    finishes(interruptible(drops_an_error))()
+    assert "ValueError: the hook's own" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("again", [False, True])
