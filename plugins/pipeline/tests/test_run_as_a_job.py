@@ -30,6 +30,12 @@ def write(table: str, **args: Any) -> tuple[str, dict[str, Any]]:
     return ("write", {"table": table, **args})
 
 
+def ended_by_itself(res: Any) -> None:
+    """Fail with how a run ended that Ctrl-C was to stop: `ctrl_c` can only say that it did not."""
+    codes = [error.code for error in res.errors]
+    pytest.fail(f"it ended by itself after {len(Numbers.given)} batches: {res.status} {codes}")
+
+
 def past(s: Any, name: str = "p") -> list[dict[str, Any]]:
     return ok(s.dispatch("pipeline.runs", name=name))["runs"]
 
@@ -123,7 +129,7 @@ def test_ctrl_c_in_the_middle_of_a_source_ends_it_as_cancelled_with_its_steps(jo
     forever = ("far", {"n": 10**9})
     ok(jobs.dispatch("pipeline.save", document=chain(LAKE, forever, write("sales.a"))))
     with ctrl_c(lambda: bool(Numbers.given)):
-        jobs.dispatch("pipeline.run", name="p")
+        ended_by_itself(jobs.dispatch("pipeline.run", name="p"))
     assert Numbers.closed == [True]
     (kept,) = past(jobs)
     assert kept["status"] == "cancelled" and kept["finished_at"]
@@ -209,7 +215,7 @@ def test_progress_of_another_shape_counts_as_none_and_the_end_is_told(said, jobs
     forever = {"op": "far", "args": {"n": 10**9}, "inputs": [], "id": "s9"}
     ok(jobs.dispatch("pipeline.save", document=chain(FAR, write("sales.a"), forever)))
     with ctrl_c(lambda: len(Numbers.given) > 3):
-        jobs.dispatch("pipeline.run", name="p")
+        ended_by_itself(jobs.dispatch("pipeline.run", name="p"))
     (kept,) = past(jobs)
     assert (kept["status"], kept["steps"], kept["writes"]) == ("cancelled", [], [])
     assert kept["finished_at"]
