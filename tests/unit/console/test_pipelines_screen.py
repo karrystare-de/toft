@@ -130,7 +130,7 @@ def kept_run(run_id: str, **fields: Any) -> dict[str, Any]:
 
 def ran(run_id: str, **fields: Any) -> dict[str, Any]:
     return {"run_id": run_id, "operation": "pipeline.run", "status": "failed",
-            "started_at": f"at {run_id}", "finished_at": None, "opened_by": "cli",
+            "started_at": f"at {run_id}", "duration": "1.4s", "opened_by": "cli",
             "notebook": None, **fields}  # fmt: skip
 
 
@@ -156,6 +156,7 @@ def test_a_dry_run_is_among_the_runs_and_one_the_index_lacks_is_no_dry_run(start
         ("R2", False, "success", []), ("R1", False, "failed", None),
     ]  # fmt: skip
     assert [run["opened_by"] for run in said["runs"]] == ["cli", "cli", None, "cli", "cli"]
+    assert (said["runs"][1]["finished_at"], said["runs"][1]["duration"]) == (None, "1.4s")
     assert said["more"] is False
     limit_asked = 2
     two = up.browser.get(f"{DAILY}/runs?limit={limit_asked}").json()
@@ -163,10 +164,12 @@ def test_a_dry_run_is_among_the_runs_and_one_the_index_lacks_is_no_dry_run(start
 
 
 def test_the_level_has_no_history_of_personals_runs(start):
-    index = {"id": "personal:ID", "name": "personal:year", "runs": [kept_run("R1")]}
+    wrote = [{"step": "s1", "table": "mine.year", "version": 0, "rows": 3}]
+    index = {"id": "personal:ID", "name": "personal:year", "runs": [kept_run("R1", writes=wrote)]}
     up = start({"pipeline.runs": index})
     said = up.browser.get(f"{ACME}pipelines/pipeline/personal:year/runs").json()
     assert [(run["run_id"], run["opened_by"]) for run in said["runs"]] == [("R1", None)]
+    assert said["runs"][0]["writes"][0]["table"] == "personal:mine.year"
     assert "runs.list" not in {operation for _, operation, _ in up.calls}
 
 

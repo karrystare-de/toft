@@ -35,7 +35,7 @@ REVISIONS = 200  # revisions a pipeline's page lists
 ARG_MAX = 2000  # characters of one arg of a step, or of a change
 SQL_MAX = 100_000  # characters of a step's SQL
 _NAMED = ("reads", "writes", "query")  # what a step names outside its pipeline
-_OF_HISTORY = ("status", "started_at", "finished_at", "opened_by", "notebook")
+_OF_HISTORY = ("status", "started_at", "finished_at", "duration", "opened_by", "notebook")
 
 
 # -- the list --------------------------------------------------------------------------------------
@@ -63,8 +63,7 @@ def pipeline(asked: Asked) -> Report:
     """A pipeline at its latest revision, or at `rev`: its steps, its variables, its revisions."""
     rev = {"rev": asked.given["rev"]} if asked.given.get("rev") else {}
     shown = asked.read("pipeline.show", name=asked.path["name"], limit=REVISIONS, **rev)
-    # personal's own lakes and queries, as the tenant names them
-    prefix = PREFIX if reached(asked, asked.path["name"])[1] != asked.level else ""
+    prefix = _prefix(asked)
     return {
         **{key: value for key, value in shown.items() if key != "graph"},
         "steps": [_step(step, prefix) for step in shown["steps"]],
@@ -74,6 +73,11 @@ def pipeline(asked: Asked) -> Report:
             for one in shown["revisions"]
         ],
     }
+
+
+def _prefix(asked: Asked) -> str:
+    """What stands before a table or a query of the pipeline's own level, as this level names it."""
+    return PREFIX if reached(asked, asked.path["name"])[1] != asked.level else ""
 
 
 def _step(step: Mapping[str, Any], prefix: str) -> Report:
@@ -162,7 +166,7 @@ def runs(asked: Asked) -> Report:
     name = asked.path["name"]
     said = asked.read("pipeline.runs", name=name, limit=limit + 1)
     kept = {run["run_id"]: run for run in said["runs"]}
-    if reached(asked, name)[1] == asked.level:
+    if not (prefix := _prefix(asked)):
         made = _history(asked, f"id={said['id']}", limit + 1)
         others = [run_id for run_id in made if run_id not in kept]
         since = min((made[run_id]["started_at"] for run_id in others), default=None)
@@ -175,7 +179,8 @@ def runs(asked: Asked) -> Report:
         line = {key: of.get(key) for key in _OF_HISTORY}
         if run is None:
             run = {"run_id": run_id, "rev": None, "steps": None, "writes": None, "error": None}
-        found.append({**line, **run, "dry_run": run_id in dry})
+        writes = run["writes"] and [{**w, "table": prefix + w["table"]} for w in run["writes"]]
+        found.append({**line, **run, "writes": writes, "dry_run": run_id in dry})
     return {"runs": found, "more": len({*kept, *made}) > limit}
 
 

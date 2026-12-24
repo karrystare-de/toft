@@ -11,6 +11,7 @@ it did."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -69,6 +70,7 @@ SAME = {
     "oldest": "2026-12-22T14:00:00.000+00:00",
     "discard_failed": "2026-12-22T14:00:00.000+00:00",
     "dir": "/home/me/.toft-backups",
+    "seconds": 1.5,
 }  # fmt: skip
 ON_WINDOWS = str.maketrans("<>=", "()-")  # which allows no such name
 DOCTORED = "storage.doctor"
@@ -642,6 +644,98 @@ def tasks_of(browser: Browser) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def pipelines_of() -> dict[str, Any]:
+    """What is said of pipelines: one whose last run a check stopped after a write, one that went
+    well with a warning, one that never ran, one that can't be read, and personal's; in a tenant of
+    its own, whose runs are made in this process."""
+    at = "/api/levels/quarry/pipelines"
+
+    def session(level: str, environment: str | None = None) -> Session:
+        return inline_session(level, environment=environment)
+
+    def step(id_: str, op: str, inputs: list[str], **args: Any) -> dict[str, Any]:
+        return {"id": id_, "op": op, "inputs": inputs, "args": args}
+
+    def save(s: Session, name: str, *steps: dict[str, Any], **more: Any) -> None:
+        document = {"schema_version": 1, "name": name, "vars": {}, "steps": [*steps], **more}
+        s.dispatch("pipeline.save", document=document).raise_for_error()
+
+    rows = pa.table({"id": [1, 2, 3], "status": ["open", None, "open"], "region": ["n", "s", "s"]})
+    orders = step("orders", "lake", [], table="sales.orders")
+    late = {"type": "not_null", "column": "status", "level": "warn"}
+    with session("personal") as mine:
+        mine.dispatch("storage.create", scope="diary", kind="lake").raise_for_error()
+        mine.dispatch("dataset.write", rows, table="diary.days").raise_for_error()
+        save(mine, "year", step("days", "lake", [], table="diary.days"),
+             step("kept", "write", ["days"], table="diary.year"))  # fmt: skip
+        mine.dispatch("pipeline.run", name="year").raise_for_error()
+    with session("quarry") as s:
+        s.dispatch("storage.create", scope="sales", kind="lake").raise_for_error()
+        s.dispatch("dataset.write", rows, table="sales.orders").raise_for_error()
+        kept = step("big", "filter", ["orders"], expr="id >= :low")
+        told = {"description": "The web shop's <b>orders</b>, by region.", "vars": {"low": 1}}
+        save(
+            s, "by_region", orders, kept, step("store", "write", ["big"], table="sales.big"), **told
+        )
+        s.dispatch("pipeline.run", name="by_region").raise_for_error()
+        count = "select region, count(*) as orders\nfrom big group by region order by region"
+        save(
+            s, "by_region", orders, kept, step("sane", "check", ["big"], rules=[late]),
+            step("regions", "sql", ["sane"], query=count.replace("big", "sane")),
+            step("store", "write", ["regions"], table="sales.by_region", mode="overwrite"),
+            **told | {"vars": {"low": 1, "since": None}},
+        )  # fmt: skip
+        s.dispatch("pipeline.run", name="by_region", vars={"since": "2026-12-01"})
+        save(s, "nightly", orders, step("copy", "write", ["orders"], table="sales.copy"),
+             step("sane", "check", ["orders"], rules=[{**late, "level": "error"}, late]),
+             step("done", "write", ["sane"], table="sales.done"))  # fmt: skip
+        assert not s.dispatch("pipeline.run", name="nightly").ok
+        save(s, "new_one", orders, step("store", "write", ["orders"], table="sales.new"))
+        save(s, "spoilt", orders, step("store", "write", ["orders"], table="sales.new2"))
+    catalog = TenantContext.at(toft_home(), "quarry").catalog_path("pipeline")
+    with closing(sqlite3.connect(catalog)) as con, con:  # as a newer toft would have saved it
+        [text] = con.execute("SELECT document FROM revisions WHERE document LIKE '%sales.new2%'")
+        newer = text[0].replace('"write"', '"teleport"')
+        sha256 = hashlib.sha256(newer.encode()).hexdigest()
+        con.execute(
+            "UPDATE revisions SET document = ?, sha256 = ?, ops = ? WHERE document = ?",
+            (newer, sha256, "lake teleport", text[0]),
+        )
+    with over_own_sessions(session, open_in=session) as browser:
+
+        def get(path: str = "") -> Any:
+            return browser.get(f"{at}{path}").json()
+
+        def ran(name: str, **params: Any) -> Any:
+            """How a run that the page started went."""
+            body = {"params": {"name": name, **params}, "once": new_id()}
+            start = "/api/levels/quarry/commands/pipeline.run/start"
+            begun = browser.post(start, body).json()["started"]
+            return until(lambda: now if (now := get(f"/answer/{begun}"))["ended"] else None)
+
+        dry = {
+            "well": ran("by_region", dry_run=True, rows="2", vars=["since=2026-12-01"]),
+            "failed": ran("nightly", dry_run=True),
+        }
+        names = ("by_region", "nightly", "new_one", "spoilt", "personal:year")
+        steps = {one["id"]: one for one in get("/pipeline/by_region")["steps"]}
+        sha256 = steps["regions"]["sql_sha256"]
+        return {
+            "list": get(),
+            "count": get("/count"),
+            "one": {name: get(f"/pipeline/{name}") for name in names},
+            "earlier": get("/pipeline/by_region?rev=1"),
+            "gone": get("/pipeline/by_regio"),
+            "runs": {name: get(f"/pipeline/{name}/runs") for name in names},
+            "diff": get("/pipeline/by_region/diff?a=1&b=2"),
+            "sql": get(f"/pipeline/by_region/sql?rev=2&step=regions&sha256={sha256}"),
+            "dry": dry,
+            "ran": ran("by_region", vars=["since=2026-12-01"]),
+            "refused": ran("by_region"),
+            "forgotten": get(f"/answer/{new_id()}"),
+        }
+
+
 def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """What is said of the daily logs: on Friday 11 December 2026 the first one is made, on Monday
     the next, and lines of the first are carried over into it."""
@@ -753,6 +847,7 @@ def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
                 "due": get("levels/acme/daily/due"),
                 **tenants_of(browser),
                 "promote": promotes(browser),
+                "pipelines": pipelines_of(),  # the last, so the other ids stay as they were
             }
         )
 
