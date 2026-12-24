@@ -219,6 +219,7 @@ def said(row: RunRow, run: Changed, tell: Collection[str]) -> Report:
         "run_id": run.run_id,
         "operation": row.operation,
         "status": row.status,
+        "started_at": row.started_at,
         "at": row.finished_at or row.started_at,
         "artifacts": list(run.artifacts),
         "report": {key: report.get(key) for key in tell},

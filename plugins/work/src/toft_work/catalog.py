@@ -1,11 +1,15 @@
-"""`WorkCatalog`: a level's tasks (`catalogs/work.sqlite`), readable with any SQLite tool.
+"""`WorkCatalog`: a level's tasks and initiatives (`catalogs/work.sqlite`), readable with any
+SQLite tool.
 
 A task is kept under its artifact's id. Its title and tags, its links and whether it waits in the
 inbox are the artifact's and are not repeated here, so the two never disagree. What is here: its
 status, its dates, its priority, how it repeats, what it waits for, its description, the task it is
 part of (`parent_id`, one level deep) and the task that was made when it was done (`next_id`).
 
-`edit` counts the changes to a task, so a change that was worked out from what a task held a moment
+An initiative is kept in the same way: its name is its artifact's, and what belongs to it are
+links, artifacts' too (`toft_work.belonging`). What is here: its goal, its status and its dates.
+
+`edit` counts the changes to a row, so a change that was worked out from what a task held a moment
 ago is made only while it still holds that. `changes` keeps what the last changes replaced, for
 `work.undo` (`toft_work.undo`). `begun` says which changes are half done in artifacts' catalog
 (`toft_work.halfway`)."""
@@ -13,7 +17,7 @@ ago is made only while it still holds that. `changes` keeps what the last change
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date, timedelta
 from typing import Any, Literal, Self, get_args
@@ -23,10 +27,12 @@ from toft.core.catalog import Catalog
 from toft_work import clock
 
 TaskStatus = Literal["open", "in_progress", "waiting", "done", "dropped"]
+InitiativeStatus = Literal["active", "paused", "done", "dropped"]
 Priority = Literal["high", "normal", "low"]
 STATUSES: tuple[str, ...] = get_args(TaskStatus)
+INITIATIVE_STATUSES: tuple[str, ...] = get_args(InitiativeStatus)
 PRIORITIES: tuple[str, ...] = get_args(Priority)
-CLOSED = ("done", "dropped")  # nothing is left to do
+CLOSED = ("done", "dropped")  # nothing is left to do: of a task, and of an initiative
 CHANGES_KEPT = 100  # the last changes a level keeps, to undo
 UNDO_FOR = timedelta(hours=1)  # and for how long: what one replaced may be a secret by mistake
 
@@ -64,6 +70,19 @@ MIGRATIONS = (
         what TEXT NOT NULL
     ) STRICT;
     """,
+    f"""
+    CREATE TABLE initiatives (
+        id TEXT NOT NULL PRIMARY KEY,
+        goal TEXT NOT NULL CHECK (goal != ''),
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN {INITIATIVE_STATUSES}),
+        start TEXT CHECK (start IS date(start)),
+        "end" TEXT CHECK ("end" IS date("end")),
+        closed_at TEXT,
+        edit INTEGER NOT NULL DEFAULT 1 CHECK (edit > 0),
+        CHECK ((status IN {CLOSED}) = (closed_at IS NOT NULL)),
+        CHECK (start IS NULL OR "end" IS NULL OR start <= "end")
+    ) STRICT;
+    """,
 )
 
 
@@ -89,6 +108,26 @@ class TaskRow:
         return self.status in CLOSED
 
 
+@dataclass(frozen=True, kw_only=True)
+class InitiativeRow:
+    """An initiative as the work catalog keeps it: `start` and `end` are days (`2026-12-24`), as
+    they are planned; `closed_at` when it was done or dropped."""
+
+    id: str
+    goal: str
+    status: str = "active"
+    start: str | None = None
+    end: str | None = None
+    closed_at: str | None = None
+    edit: int = 1
+
+    @property
+    def closed(self) -> bool:
+        return self.status in CLOSED
+
+
+type Row = TaskRow | InitiativeRow
+TABLES: dict[type, str] = {TaskRow: "tasks", InitiativeRow: "initiatives"}
 COLUMNS = tuple(f.name for f in fields(TaskRow))
 _OF = ", ".join(f"t.{column}" for column in COLUMNS)
 
@@ -152,16 +191,18 @@ _ORDER = f"""ORDER BY t.closed_at IS NOT NULL, t.closed_at DESC, t.due IS NULL, 
 
 @dataclass
 class Journal:
-    """What a change replaced: per task each column it set, with its value before and after; each
-    title, before and after; and the tasks it made, each with what artifacts held on it then
-    (`Tasks.marks`)."""
+    """What a change replaced: per task or initiative each column it set, with its value before
+    and after; each title, before and after; those it made, each with what artifacts held on it
+    then (`Titled.marks`); and the links it made and took away, with what left the inbox, as
+    `artifacts.relink` reports them."""
 
     rows: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
     titles: dict[str, list[str]] = field(default_factory=dict)
     made: dict[str, dict[str, Any]] = field(default_factory=dict)
+    links: dict[str, list[Any]] = field(default_factory=dict)
 
     def __bool__(self) -> bool:
-        return bool(self.rows or self.titles or self.made)
+        return bool(self.rows or self.titles or self.made or any(self.links.values()))
 
 
 @dataclass(frozen=True)
@@ -181,8 +222,8 @@ class ChangeRow:
 @dataclass(frozen=True)
 class Left:
     """What there is to do with artifacts for a change whose rows are not written, or are taken
-    back (`toft_work.halfway`): the titles of the tasks it was making, the artifacts that go, and
-    per task the title it may have now and the one it is to have."""
+    back (`toft_work.halfway`): the titles of what it was making, the artifacts that go, and per
+    task or initiative the title it may have now and the one it is to have."""
 
     making: list[str] = field(default_factory=list)
     gone: list[str] = field(default_factory=list)
@@ -205,6 +246,10 @@ class BegunRow:
     @property
     def left(self) -> Left:
         return Left(**json.loads(self.what))
+
+
+def _named(columns: Iterable[str]) -> str:
+    return ", ".join(f'"{column}"' for column in columns)  # `end` is a word of SQL's
 
 
 def _undoable_after() -> str:
@@ -234,12 +279,27 @@ class WorkCatalog(Catalog):
     # -- reads -------------------------------------------------------------------------------
 
     def task(self, id_: str) -> TaskRow | None:
-        return self.one(f"SELECT {_OF} FROM tasks t WHERE t.id = ?", (id_,), row=TaskRow)
+        return self.tasks([id_]).get(id_)
 
     def tasks(self, ids: Collection[str]) -> dict[str, TaskRow]:
-        """Those of `ids` there are, by their id."""
-        sql = f"SELECT {_OF} FROM tasks t WHERE t.id IN (SELECT value FROM json_each(?))"
-        return {t.id: t for t in self.query(sql, (json.dumps(list(ids)),), row=TaskRow)}
+        return self.rows(TaskRow, ids)
+
+    def initiative(self, id_: str) -> InitiativeRow | None:
+        return self.rows(InitiativeRow, [id_]).get(id_)
+
+    def rows[R: (TaskRow, InitiativeRow)](self, of: type[R], ids: Collection[str]) -> dict[str, R]:
+        """Those of `ids` there are in one of the two tables, by their id."""
+        sql = f"SELECT * FROM {TABLES[of]} WHERE id IN (SELECT value FROM json_each(?))"
+        return {row.id: row for row in self.query(sql, (json.dumps(list(ids)),), row=of)}
+
+    def either(self, ids: Collection[str]) -> dict[str, Row]:
+        """The tasks and the initiatives there are of `ids`: an id is one artifact's."""
+        return {**self.rows(TaskRow, ids), **self.rows(InitiativeRow, ids)}
+
+    def initiatives(self, status: str | None = None) -> list[InitiativeRow]:
+        """The initiatives, or those of one status, in the order they were made."""
+        sql = "SELECT * FROM initiatives WHERE ifnull(status = ?, 1) ORDER BY id"
+        return self.query(sql, (status,), row=InitiativeRow)
 
     def listed(self, wanted: Wanted, limit: int) -> list[ListedTask]:
         """At most `limit` of the tasks `wanted` keeps, what is left to do first. No subtask among
@@ -274,8 +334,8 @@ class WorkCatalog(Catalog):
         sql = f"SELECT {_OF} FROM tasks t WHERE t.next_id = ? ORDER BY t.id DESC LIMIT 1"
         return self.one(sql, (id_,), row=TaskRow)
 
-    def ids(self) -> list[str]:
-        return [row["id"] for row in self.query("SELECT id FROM tasks ORDER BY id")]
+    def ids(self, of: type = TaskRow) -> list[str]:
+        return [row["id"] for row in self.query(f"SELECT id FROM {TABLES[of]} ORDER BY id")]
 
     def rules(self) -> dict[str, str]:
         """Each task's repeat rule, as it is kept."""
@@ -284,34 +344,37 @@ class WorkCatalog(Catalog):
 
     # -- writes: each in its caller's transaction ----------------------------------------------
 
-    def add(self, row: TaskRow) -> None:
+    def add(self, row: Row) -> None:
         values = asdict(row)
         marks = ", ".join("?" * len(values))
         self.execute(
-            f"INSERT INTO tasks ({', '.join(values)}) VALUES ({marks})", tuple(values.values())
+            f"INSERT INTO {TABLES[type(row)]} ({_named(values)}) VALUES ({marks})",
+            tuple(values.values()),
         )
 
-    def change(self, row: TaskRow, **changes: Any) -> bool:
-        """Set `changes` (column: value) on the task that is `row` now; whether any is new."""
+    def change(self, row: Row, **changes: Any) -> bool:
+        """Set `changes` (column: value) on what is `row` now; whether any is new."""
         new = {name: value for name, value in changes.items() if getattr(row, name) != value}
         if not new:
             return False
         if self.journal is not None:
             kept = self.journal.rows.setdefault(row.id, {})
             kept.update({name: [getattr(row, name), value] for name, value in new.items()})
-        sets = ", ".join(f"{column} = ?" for column in new)
+        sets = ", ".join(f'"{column}" = ?' for column in new)
         self.execute(
-            f"UPDATE tasks SET {sets}, edit = edit + 1 WHERE id = ?", (*new.values(), row.id)
+            f"UPDATE {TABLES[type(row)]} SET {sets}, edit = edit + 1 WHERE id = ?",
+            (*new.values(), row.id),
         )
         return True
 
-    def rekey(self, id_: str, to: str) -> None:
-        """Keep a task under another id; its subtasks and the task before it follow."""
-        self.execute("UPDATE tasks SET id = ? WHERE id = ?", (to, id_))
+    def rekey(self, of: type, id_: str, to: str) -> None:
+        """Keep one under another id; a task's subtasks and the task before it follow."""
+        self.execute(f"UPDATE {TABLES[of]} SET id = ? WHERE id = ?", (to, id_))
 
     def delete(self, ids: Collection[str]) -> None:
-        sql = "DELETE FROM tasks WHERE id IN (SELECT value FROM json_each(?))"
-        self.execute(sql, (json.dumps(list(ids)),))
+        for table in TABLES.values():
+            sql = f"DELETE FROM {table} WHERE id IN (SELECT value FROM json_each(?))"
+            self.execute(sql, (json.dumps(list(ids)),))
 
     # -- what is under way in artifacts' catalog too ---------------------------------------------
 

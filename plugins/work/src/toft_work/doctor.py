@@ -1,10 +1,11 @@
-"""`work.doctor`, which `toft doctor` runs: what is out of step between a level's tasks and their
-artifacts."""
+"""`work.doctor`, which `toft doctor` runs: what is out of step between a level's tasks and
+initiatives and their artifacts."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from functools import partial
+from typing import Any
 
 from toft.core.errors import HandlerError
 from toft.core.personal import from_tenant
@@ -13,21 +14,26 @@ from toft.dispatch import Outcome, Request, refuse_changes
 from toft.dispatch.doctor import Finding, of_personal, report_of
 from toft_work import clock
 from toft_work.base import WorkHandler
-from toft_work.catalog import BegunRow, TaskRow, WorkCatalog
+from toft_work.catalog import BegunRow, InitiativeRow, TaskRow, WorkCatalog
 from toft_work.halfway import stopped
-from toft_work.params import DoctorParams
-from toft_work.tasks import REPAIR, UPGRADE, Tasks, left_halfway
+from toft_work.params import TASK, DoctorParams
+from toft_work.tasks import Tasks
+from toft_work.titled import REPAIR, UPGRADE, Titled, left_halfway
+
+GOAL_LOST = "Its goal was lost: write it again."
 
 
 class Doctor(WorkHandler):
-    """List what is out of step in the level's tasks, each with its fix; --repair fixes it.
+    """List what is out of step in the level's tasks and initiatives, each with its fix; --repair
+    fixes it.
 
     TASK_UNFINISHED: a change stopped halfway, as a kill does; repair takes back what was not made,
     and ends what was being undone. Or a task has only its title, as its row was lost; repair makes
     it an open task. TASK_UNREGISTERED: a task's artifact is gone, and its title with it; repair
     lists it again as "Recovered task ID". TASK_DAMAGED: a task has a repeat rule toft can't read;
-    repair takes the rule away. From a tenant, also why personal's tasks can't be read, such as
-    CATALOG_OUTDATED."""
+    repair takes the rule away. INITIATIVE_UNFINISHED and INITIATIVE_UNREGISTERED: the same of an
+    initiative, which is active again with its goal to write, or keeps what belongs to it. From a
+    tenant, also why personal's tasks can't be read, such as CATALOG_OUTDATED."""
 
     name = "work.doctor"
     params_cls = DoctorParams
@@ -42,41 +48,47 @@ class Doctor(WorkHandler):
         return report_of(self.findings(tasks), repair=repair)
 
     def findings(self, tasks: Tasks) -> Iterator[Finding]:
-        found = tasks.find(False, status="all", wide=True)
-        artifacts = {one["id"] for one in found}
+        kinds: tuple[Titled[Any], ...] = (tasks, self.initiatives)
+        found = {its.TYPE: its.find(False, status="all", wide=True) for its in kinds}
         catalog, begun = tasks.catalog(), list[BegunRow]()
-        ids, rules = list[str](), dict[str, str]()
+        ids, rules = {its.TYPE: list[str]() for its in kinds}, dict[str, str]()
         if catalog is not None:
             with catalog:
-                ids, rules, begun = catalog.ids(), catalog.rules(), catalog.begun()
-        rowed = set(ids)
-        without = [one for one in found if one["id"] not in rowed]
+                ids = {its.TYPE: catalog.ids(its.ROW) for its in kinds}
+                rules, begun = catalog.rules(), catalog.begun()
+        rowed = {id_ for each in ids.values() for id_ in each}
+        without = [one for each in found.values() for one in each if one["id"] not in rowed]
         half = list(stopped(begun, without))
         for one in half:
             yield Finding(
                 "TASK_UNFINISHED",
-                f"{'an undo' if one.row.back else 'a change'} of tasks stopped halfway: the run "
+                f"{'an undo' if one.row.back else 'a change'} of tasks or initiatives stopped "
+                f"halfway: the run "
                 f"{one.row.run_id}",
                 f"{REPAIR} {'ends it' if one.row.back else 'takes back what it began'}",
                 partial(one.put_right, tasks),
             )
         its = {id_ for one in half for id_ in (*one.ids, *one.row.left.gone)}
-        for id_ in sorted(one["id"] for one in without if left_halfway(one["created_at"])):
-            if id_ not in its:
+        for kind in kinds:
+            words, artifacts = kind.words, {one["id"] for one in found[kind.TYPE]}
+            lost = [one["id"] for one in without if left_halfway(one["created_at"])]
+            for id_ in sorted(artifacts.intersection(lost).difference(its)):
+                again = "an open task" if kind is tasks else "active again, with its goal to write"
                 yield Finding(
-                    "TASK_UNFINISHED",
-                    f"the task {id_} has only its title: the rest of it is lost",
-                    f"{REPAIR} makes it an open task",
-                    partial(finish, tasks, id_),
+                    f"{words.code}_UNFINISHED",
+                    f"the {words.noun} {id_} has only its {words.called}: the rest of it is lost",
+                    f"{REPAIR} makes it {again}",
+                    partial(finish, kind, id_),
                 )
-        for id_ in ids:
-            if id_ not in artifacts:
-                yield Finding(
-                    "TASK_UNREGISTERED",
-                    f"the task {id_} has no artifact, and no title with it, so nothing lists it",
-                    REPAIR,
-                    partial(recover, tasks, id_),
-                )
+            for id_ in ids[kind.TYPE]:
+                if id_ not in artifacts:
+                    yield Finding(
+                        f"{words.code}_UNREGISTERED",
+                        f"the {words.noun} {id_} has no artifact, and no {words.called} with it, "
+                        "so nothing lists it",
+                        REPAIR,
+                        partial(recover, kind, id_),
+                    )
         for id_, rule in rules.items():
             try:
                 parse_repeat(rule, "repeat", clock.today())
@@ -89,21 +101,28 @@ class Doctor(WorkHandler):
                     partial(forget_rule, tasks, id_),
                 )
         if from_tenant(tasks.tenant):
-            yield from of_personal(WorkCatalog, UPGRADE, "tasks")
+            yield from of_personal(WorkCatalog, UPGRADE, "tasks and initiatives")
 
 
-def finish(tasks: Tasks, id_: str) -> None:
-    with tasks.to_write() as catalog, catalog.transaction():
-        if catalog.task(id_) is None:
-            catalog.add(TaskRow(id=id_))
+def finish(its: Titled[Any], id_: str) -> None:
+    row = TaskRow(id=id_) if its.TYPE == TASK else InitiativeRow(id=id_, goal=GOAL_LOST)
+    with its.to_write() as catalog, catalog.transaction():
+        if id_ not in catalog.either([id_]):
+            catalog.add(row)
 
 
-def recover(tasks: Tasks, id_: str) -> None:
-    """List a task whose artifact is gone again, under a new id: only storage's artifacts keep an
-    id they are given."""
-    to = tasks.register(f"Recovered task {id_}")
-    with tasks.to_write() as catalog:
-        catalog.rekey(id_, to)
+def recover(its: Titled[Any], id_: str) -> None:
+    """List one whose artifact is gone again, under a new id: only storage's artifacts keep an id
+    they are given. The links to it follow, by which things belong to an initiative."""
+    to = its.register(f"Recovered {its.words.noun} {id_}")
+    with its.to_write() as catalog:
+        catalog.rekey(its.ROW, id_, to)
+    links = its.context.dispatch("artifacts.linked", ids=[id_], direction="in").report["links"]
+    its.context.dispatch(
+        "artifacts.relink",
+        drop=[link["link_id"] for link in links],
+        add=[{"source": link["id"], "type": link["type"], "target": to} for link in links],
+    )
 
 
 def forget_rule(tasks: Tasks, id_: str) -> None:

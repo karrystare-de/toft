@@ -86,6 +86,38 @@ def new(s: Session, title: str, **given: Any) -> str:
     return ok(s.dispatch("work.create", title=title, **given))["id"]
 
 
+GOAL = "Every invoice comes from the new system"
+
+
+def start(s: Session, name: str, **given: Any) -> str:
+    """The id of a new initiative."""
+    return ok(s.dispatch("work.initiative_create", name=name, **{"goal": GOAL, **given}))["id"]
+
+
+def initiative(s: Session, ref: str) -> dict[str, Any]:
+    return ok(s.dispatch("work.initiative_show", initiative=ref))
+
+
+def initiatives(s: Session, **params: Any) -> list[dict[str, Any]]:
+    return ok(s.dispatch("work.initiatives", **params))["initiatives"]
+
+
+def link(s: Session, ref: str, *things: str, **params: Any) -> dict[str, Any]:
+    return ok(s.dispatch("work.initiative_link", initiative=ref, things=list(things), **params))
+
+
+def unlink(s: Session, ref: str, *things: str, **params: Any) -> dict[str, Any]:
+    return ok(s.dispatch("work.initiative_unlink", initiative=ref, things=list(things), **params))
+
+
+def set_status(s: Session, ref: str, status: str) -> Any:
+    return s.dispatch("work.initiative_set_status", status=status, initiative=ref)
+
+
+def artifact(s: Session, operation: str, **params: Any) -> dict[str, Any]:
+    return ok(s.dispatch(f"artifacts.{operation}", **params))
+
+
 def show(s: Session, task: str) -> dict[str, Any]:
     return ok(s.dispatch("work.show", task=task))
 

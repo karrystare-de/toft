@@ -11,7 +11,21 @@ from toft.testing import act_before, inline_session
 from toft_work.catalog import WorkCatalog
 from toft_work.tasks import Tasks
 
-from .conftest import done, killed_adding, new, ok, refused, rows, show, titles
+from .conftest import (
+    GOAL,
+    done,
+    initiative,
+    initiatives,
+    killed_adding,
+    link,
+    new,
+    ok,
+    refused,
+    rows,
+    show,
+    start,
+    titles,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -109,6 +123,49 @@ def test_an_older_personal_catalog_is_found_from_a_tenant(s, personal):
     new(personal, "x")
     rows("PRAGMA user_version = 0", level="personal")
     assert found(s) == ["CATALOG_OUTDATED"]
+
+
+def test_an_initiative_whose_row_is_lost_is_active_again_with_its_goal_to_write(s):
+    id_ = start(s, "Billing")
+    link(s, id_, new(s, "Load erp"))
+    rows("DELETE FROM initiatives")
+    assert initiatives(s) == []
+    error = refused(s.dispatch("work.initiative_show", initiative=id_), "INITIATIVE_UNFINISHED")
+    assert "doctor" in error.hint
+    assert found(s) == ["INITIATIVE_UNFINISHED"]
+    found(s, repair=True)
+    assert found(s) == []
+    one = initiative(s, "Billing")
+    assert (one["id"], one["status"], one["tasks_open"]) == (id_, "active", 1)
+    assert "write it again" in one["goal"]
+
+
+def test_an_initiative_whose_artifact_is_gone_keeps_what_belongs_to_it(s):
+    id_, task = start(s, "Billing", end="2027-03-31"), new(s, "Load erp")
+    ok(s.dispatch("storage.create", scope="erp"))
+    link(s, id_, task, "erp")
+    rows("DELETE FROM artifacts WHERE id = ?", id_, module="artifacts")
+    listed = s.dispatch("work.initiatives")
+    assert ok(listed)["initiatives"] == []
+    assert [one.code for one in listed.warnings] == ["INITIATIVE_UNREGISTERED"]
+    refused(s.dispatch("work.initiative_show", initiative=id_), "INITIATIVE_UNREGISTERED")
+    assert found(s) == ["INITIATIVE_UNREGISTERED"]
+    found(s, repair=True)
+    assert found(s) == []
+    (line,) = initiatives(s)
+    assert line["name"] == f"Recovered initiative {id_}" and line["end"] == "2027-03-31"
+    assert (line["goal"], line["tasks_open"], line["things"]) == (GOAL, 1, 2)
+    ok(s.dispatch("work.initiative_update", initiative=line["id"], name="Billing"))
+    assert [one["name"] for one in show(s, task)["initiatives"]] == ["Billing"]
+
+
+def test_an_initiative_made_halfway_is_found_and_taken_back(s, clock):
+    killed_adding("work.initiative_create", name="Half", goal=GOAL)
+    assert initiatives(s) == []
+    assert found(s) == ["TASK_UNFINISHED"]
+    found(s, repair=True)
+    assert found(s) == [] and initiatives(s) == []
+    start(s, "Half")
 
 
 def test_two_repairs_at_once_mend_a_task_once(s, monkeypatch):

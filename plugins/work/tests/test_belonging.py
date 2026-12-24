@@ -1,0 +1,288 @@
+"""What belongs to an initiative, and what changes that: one rule, by whichever door a link is
+made."""
+
+from __future__ import annotations
+
+import pytest
+
+import toft_work
+from toft.testing import inline_session
+
+from .conftest import (
+    artifact,
+    done,
+    initiative,
+    initiatives,
+    link,
+    listed,
+    new,
+    ok,
+    refused,
+    rows,
+    set_status,
+    show,
+    start,
+    titles,
+    unlink,
+)
+
+
+@pytest.fixture
+def billing(s) -> str:
+    return start(s, "Billing")
+
+
+def scope(s, name: str) -> str:
+    return ok(s.dispatch("storage.create", scope=name))["id"]
+
+
+def a_run(s) -> str:
+    sql = "SELECT max(id) FROM runs WHERE operation = 'storage.create' AND parent_run_id IS NULL"
+    return rows(sql, module="runs")[0][0]
+
+
+def inside(s, ref: str) -> dict[str, list[str]]:
+    one = initiative(s, ref)
+    return {
+        "tasks": sorted(line["title"] for line in one["tasks"]),
+        "things": sorted(line["name"] for line in one["things"]),
+        "runs": sorted(line["run_id"] for line in one["runs"]),
+    }
+
+
+def of(s, *things: str) -> list[list[str]]:
+    said = ok(s.read("work.initiatives_of", things=list(things)))["things"]
+    return [[one["name"] for one in each["initiatives"]] for each in said]
+
+
+def test_what_is_linked_shows_on_its_page_by_what_it_is(s, billing):
+    task, erp = new(s, "Load erp"), scope(s, "erp")
+    run = a_run(s)
+    said = link(s, billing, task, "erp", f"run:{run[:22]}")
+    assert (said["changed"], said["unchanged"], said["dry_run"]) == (3, 0, False)
+    assert [(one["type"], one["name"]) for one in said["things"]] == [
+        ("task", "Load erp"), ("scope", "erp"), ("run", "storage.create"),
+    ]  # fmt: skip
+    one = initiative(s, billing)
+    assert [(line["id"], line["title"]) for line in one["tasks"]] == [(task, "Load erp")]
+    (thing,) = one["things"]
+    assert (thing["id"], thing["type"], thing["status"]) == (erp, "scope", "active")
+    (line,) = one["runs"]
+    assert (line["run_id"], line["operation"], line["status"], line["about"]) == (
+        run, "storage.create", "success", "erp",
+    )  # fmt: skip
+    assert of(s, task, erp, f"run:{run}") == [["Billing"]] * 3
+    things = ok(s.read("work.initiative_things", initiative=billing, type="scope"))["things"]
+    assert things == [{"id": erp, "type": "scope"}]
+
+
+def test_a_link_made_by_hand_counts_the_same(s, billing):
+    task, erp = new(s, "Load erp"), scope(s, "erp")
+    artifact(s, "link", source=task, type="part_of", target=billing)
+    artifact(s, "link", source=erp, type="part_of", target=billing)
+    run = a_run(s)
+    artifact(s, "link", source=billing, type="related_to", target=f"run:{run}")
+    assert {key: len(each) for key, each in inside(s, billing).items()} == {
+        "tasks": 1, "things": 1, "runs": 1,
+    }  # fmt: skip
+
+
+def test_what_is_only_near_does_not_belong(s, billing):
+    """A subtask of its task, what is linked by another type, and another initiative."""
+    task, erp, other = new(s, "Load erp"), scope(s, "erp"), start(s, "Payroll")
+    new(s, "Ask for it", parent=task)
+    link(s, billing, task)
+    artifact(s, "link", source=erp, type="references", target=billing)
+    artifact(s, "link", source=billing, type="related_to", target=erp)
+    artifact(s, "link", source=other, type="part_of", target=billing)
+    artifact(s, "link", source=erp, type="part_of", target=task)
+    assert inside(s, billing) == {"tasks": ["Load erp"], "things": [], "runs": []}
+    assert initiative(s, billing)["linked_otherwise"] == 3
+    assert initiative(s, billing)["tasks"][0]["subtasks"] == 1
+    refused(
+        s.dispatch("work.initiative_link", initiative=billing, things=[other]),
+        "NOT_FOR_AN_INITIATIVE",
+    )
+
+
+def test_a_thing_may_belong_to_several_and_counts_in_each(s, billing):
+    other, task = start(s, "Payroll"), new(s, "Load erp")
+    link(s, billing, task)
+    link(s, other, task)
+    assert [one["tasks_open"] for one in initiatives(s)] == [1, 1]
+    assert [one["name"] for one in show(s, task)["initiatives"]] == ["Billing", "Payroll"]
+    assert listed(s)[0]["initiatives"] == ["Billing", "Payroll"]
+    assert titles(s, initiative="Payroll") == ["Load erp"]
+
+
+def test_instead_takes_it_out_of_the_others_and_undo_puts_it_back(s, billing):
+    other, old, task = start(s, "Payroll"), start(s, "Old"), new(s, "Load erp")
+    for one in (billing, old):
+        link(s, one, task)
+    artifact(s, "set_status", id=old, status="archived")
+    said = link(s, other, task, instead=True)
+    assert said["things"][0]["note"] == "taken out of Billing"
+    assert of(s, task) == [["Payroll"]]
+    assert inside(s, old)["tasks"] == ["Load erp"]  # one that was put away keeps what it had
+    ok(s.dispatch("work.undo", run_id=said["undo"]))
+    assert of(s, task) == [["Billing"]]
+
+
+def test_linking_what_waits_in_the_inbox_sorts_it_and_undo_puts_it_back(s, billing):
+    task, erp = new(s, "Load erp"), scope(s, "erp")
+    rows("UPDATE artifacts SET unsorted = 1 WHERE id IN (?, ?)", task, erp, module="artifacts")
+
+    def waiting() -> set[str]:
+        found = artifact(s, "find", unsorted=True, status="all")["artifacts"]
+        return {one["id"] for one in found}
+
+    assert waiting() == {task, erp}
+    said = link(s, billing, task, erp)
+    assert "sorted" in said["things"][0]["note"] and waiting() == set()
+    ok(s.dispatch("work.undo", run_id=said["undo"]))
+    assert waiting() == {task, erp} and of(s, task, erp) == [[], []]
+    # one that belongs to it already leaves the inbox too
+    artifact(s, "link", source=task, type="part_of", target=billing)
+    assert link(s, billing, task)["changed"] == 1 and waiting() == {erp}
+
+
+def test_a_dry_run_says_what_would_change_and_changes_nothing(s, billing):
+    task, erp = new(s, "Load erp"), scope(s, "erp")
+    link(s, billing, task)
+    said = link(s, billing, task, erp, dry_run=True)
+    assert (said["changed"], said["unchanged"], said["dry_run"]) == (1, 1, True)
+    assert [one["note"] for one in said["things"]] == ["it belongs to it already", None]
+    assert "undo" not in said and inside(s, billing)["things"] == []
+    assert unlink(s, billing, task, erp, dry_run=True)["changed"] == 1
+    assert inside(s, billing)["tasks"] == ["Load erp"]
+
+
+def test_a_name_that_several_have_is_refused_without_saying_it(s, billing):
+    new(s, "Twice")
+    new(s, "Twice")
+    error = refused(
+        s.dispatch("work.initiative_link", initiative=billing, things=["Twice"]),
+        "ARTIFACT_ID_AMBIGUOUS",
+    )
+    assert "Twice" not in error.message and error.hint
+
+
+def test_all_are_linked_or_none(s, billing):
+    task = new(s, "Load erp")
+    error = refused(
+        s.dispatch("work.initiative_link", initiative=billing, things=[task, "nothing", "x"]),
+        "ARTIFACT_NOT_FOUND",
+    )
+    assert error.message.startswith("thing 2 of 3") and "nothing" not in error.message
+    refused(
+        s.dispatch("work.initiative_link", initiative=billing, things=[task, "run:01GONE"]),
+        "RUN_NOT_FOUND",
+    )
+    refused(s.dispatch("work.initiative_link", initiative=billing, things=[]), "INVALID_PARAMS")
+    assert inside(s, billing)["tasks"] == []
+
+
+def test_the_same_thing_twice_is_linked_once(s, billing):
+    task = new(s, "Load erp")
+    assert link(s, billing, task, "load ERP", task)["changed"] == 1
+    again = link(s, billing, task)
+    assert (again["changed"], again["unchanged"]) == (0, 1) and "undo" not in again
+    gone = unlink(s, billing, task, scope(s, "erp"))
+    assert (gone["changed"], gone["unchanged"]) == (1, 1)
+    assert gone["things"][1]["note"] == "it does not belong to it"
+    assert inside(s, billing)["tasks"] == [] and show(s, task)["status"] == "open"
+
+
+def test_the_next_one_of_a_repeating_task_belongs_to_it_too(s, billing):
+    new(s, "Weekly", due="today", repeat="weekly", initiative=billing)
+    done(s, "Weekly")
+    assert [(one["status"], one["due"]) for one in initiative(s, billing)["tasks"]] == [
+        ("open", "2026-12-28"), ("done", "2026-12-21"),
+    ]  # fmt: skip
+
+
+def test_what_is_put_away_in_the_trash_or_gone(s, billing):
+    task, erp, raw = new(s, "Load erp"), scope(s, "erp"), scope(s, "raw")
+    link(s, billing, task, erp, raw)
+    artifact(s, "set_status", id=task, status="archived")
+    ok(s.dispatch("storage.trash", scope="erp"))
+    artifact(s, "set_status", id=raw, status="archived")
+    assert inside(s, billing) == {"tasks": [], "things": ["raw"], "runs": []}
+    assert initiatives(s)[0]["tasks_open"] == 0
+    trashed = rows("SELECT id FROM trash", module="storage")[0][0]
+    ok(s.dispatch("storage.restore", trash_id=trashed))
+    assert inside(s, billing)["things"] == ["erp", "raw"]
+
+
+def test_personal_s_things_belong_to_a_tenant_s_by_the_tenant_s_own_link(s, personal, billing):
+    book, mine = new(personal, "Read the book"), start(personal, "Learn Rust")
+    link(personal, mine, book)
+    link(s, billing, f"personal:{book}")
+    (line,) = initiative(s, billing)["tasks"]
+    assert (line["id"], line["title"]) == (f"personal:{book}", "personal:Read the book")
+    listed_ = {one["id"]: one for one in initiatives(s)}
+    assert listed_[billing]["next_id"] == f"personal:{book}"
+    assert listed_[f"personal:{mine}"]["tasks_open"] == 1
+    assert ok(set_status(s, billing, "done"))["tasks_open"] == 1
+    assert [sorted(each) for each in of(s, f"personal:{book}")] == [
+        ["Billing", "personal:Learn Rust"]
+    ]
+    assert of(personal, book) == [["Learn Rust"]]
+    # what a tenant links to one of personal's is not personal's
+    own = new(s, "Own")
+    values = "('01ARZ3NDEKTSV4RRFFQ69G5FAV', ?, 'part_of', ?, '2026', 'owner')"
+    rows(f"INSERT INTO links VALUES {values}", own, f"personal:{mine}", module="artifacts")
+    assert [t["id"] for t in initiative(s, f"personal:{mine}")["tasks"]] == [f"personal:{book}"]
+    run = rows("SELECT max(id) FROM runs", level="personal", module="runs")[0][0]
+    link(personal, mine, f"run:{run}")
+    (line,) = initiative(s, f"personal:{mine}")["runs"]
+    assert (line["run_id"], line["status"]) == (f"personal:{run}", "success")
+    refused(
+        s.dispatch("work.initiative_link", initiative=billing, things=[f"personal:run:{run}"]),
+        "INVALID_PARAMS",
+    )
+
+
+def test_a_new_task_in_an_initiative_is_undone_with_its_link(s, billing):
+    made = ok(s.dispatch("work.create", title="Load erp", initiative="Billing"))
+    assert made["initiative"] == "Billing" and of(s, made["id"]) == [["Billing"]]
+    ok(s.dispatch("work.undo", run_id=made["undo"]))
+    assert inside(s, billing)["tasks"] == [] and initiative(s, billing)["linked_otherwise"] == 0
+
+
+def test_the_list_of_tasks_keeps_those_of_one_initiative(s, personal, billing):
+    first = new(s, "First", initiative=billing, due="today")
+    sub = new(s, "Sub", parent=new(s, "Second"))
+    link(s, billing, sub)
+    mine = start(personal, "Learn Rust")
+    new(personal, "Read the book", initiative=mine)
+    assert titles(s, initiative=billing) == ["First", "Sub"]
+    assert titles(s, initiative="billing", title="fir") == ["First"]
+    assert titles(s, initiative="personal:Learn Rust") == ["personal:Read the book"]
+    assert titles(s, initiative="personal:Learn Rust", level="tenant") == []
+    lines = {line["title"]: line["initiative_ids"] for line in listed(s)}
+    assert lines["First"] == [billing] and lines["Second"] == []
+    assert lines["personal:Read the book"] == [f"personal:{mine}"]
+    refused(s.dispatch("work.list", initiative="nothing"), "INITIATIVE_NOT_FOUND")
+    assert first
+
+
+def test_a_call_killed_as_it_links_a_new_task_is_taken_back(s, billing, clock, monkeypatch):
+    """The link goes with the task's artifact, which repair takes away."""
+    from datetime import UTC, datetime, timedelta
+
+    from .conftest import killed_adding
+
+    killed_adding("work.create", title="Half", initiative=billing)
+    clock.at = datetime.now(UTC).astimezone() + timedelta(minutes=2)
+    ok(s.dispatch("work.doctor", repair=True))
+    assert ok(s.dispatch("work.doctor"))["findings"] == []
+    assert rows("SELECT * FROM links", module="artifacts") == []
+
+
+def test_ended_ones_keep_what_belongs_to_them(s, billing):
+    task = new(s, "Load erp", initiative=billing)
+    ok(set_status(s, billing, "done"))
+    assert of(s, task) == [["Billing"]] and inside(s, billing)["tasks"] == ["Load erp"]
+    with inline_session(modules=(toft_work.MODULE,)) as window:
+        assert inside(window, billing)["tasks"] == ["Load erp"]
