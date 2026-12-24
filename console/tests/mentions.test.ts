@@ -1,7 +1,7 @@
 // The editor's own reader of Markdown says where a text is code, and the server reads the same text
 // itself (`toft.core.markdown`). `mentions.json` has random texts with the links the server sees in
 // each: those a rename may change, then the others (tests/unit/core/test_mentions.py writes it).
-import { syntaxTree } from '@codemirror/language'
+import { ensureSyntaxTree } from '@codemirror/language'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { expect, it, vi } from 'vitest'
@@ -11,7 +11,9 @@ import texts from './mentions.json'
 
 /** Where the links of a text start in the editor. */
 function starts(text: string): number[] {
-  const state = EditorState.create({ doc: text, extensions: marked() })
+  const first = EditorState.create({ doc: text, extensions: marked() })
+  expect(ensureSyntaxTree(first, text.length, 10_000)).not.toBeNull()
+  const { state } = first.update({}) // the one before keeps what was read of the text in its first 20 ms
   const found: number[] = []
   for (let at = text.indexOf('[['), past = 0; at >= 0; at = text.indexOf('[[', at + past)) {
     // `[[a]][[b]]`: at a link's start the one before it ends, so it is asked for a letter on
@@ -49,13 +51,10 @@ it('takes nothing for code that a rename would change', () => {
 })
 
 const LONG = `${'words\n\n'.repeat(5)}\`\`\`\n[[code]]\n\`\`\`\n[[link]]\n`
-it('takes no code for a link before the editor has read the text to there', () => {
-  const state = busy(() => EditorState.create({ doc: LONG, extensions: marked() }))
-  expect(syntaxTree(state).length).toBeLessThan(LONG.indexOf('```')) // it stopped reading to show the text
-  expect(linkAt(state, LONG.indexOf('code'))).toBeNull()
-  expect(linkAt(state, LONG.indexOf('link'))).toBe('link')
+it('sees them on a busy computer too', () => {
+  expect(busy(() => starts(LONG))).toEqual([LONG.indexOf('[[link')])
 })
-it('shows a link once it is known to be one', async () => {
+it('shows a link once it is known to be one, and no code for one meanwhile', async () => {
   const view = busy(() => new EditorView({ doc: LONG, extensions: [marked(), links(() => {})], parent: document.body }))
   const shown = () => [...view.dom.querySelectorAll('.cm-mention')].map((one) => one.textContent)
   expect(shown()).toEqual([])
