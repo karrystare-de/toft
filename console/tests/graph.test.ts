@@ -382,6 +382,11 @@ describe('screen 13', () => {
     expect(card(page).querySelector('a[href="/l/acme/runs/01K0000000000000000000RUN1"]')).not.toBeNull()
     expect(card(page).textContent).toContain('does not have every link')
   })
+  it('says of a cut of those with a link that each has one it is linked to', async () => {
+    const counts = [{ filter: 'total', value: null, count: 602 }]
+    const page = await show('?linked=true', { [`${LEVEL}/graph`]: { ...GRAPH, counts } })
+    expect(page.the('.is-cut', '').textContent).toContain('4 artifacts that changed last, each with one it is linked to, of 602.')
+  })
   it('is drawn again only when it changed, and then has all where it was', async () => {
     const page = await show()
     await later(16_000)

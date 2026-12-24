@@ -98,7 +98,7 @@ const isCut = computed(() => nodes.value.length < total.value || !!answer.value?
   || (answer.value?.links.length ?? 0) - drawnLinks.value.length < runs.value)
 const cut = computed(() => [
   ...(answer.value && nodes.value.length < total.value
-    ? [`These are the ${many(nodes.value.length, 'artifact')} ${middle.value ? 'nearest to it' : 'that changed last'}, of ${total.value.toLocaleString('en')}. Pick a filter to see the others.`]
+    ? [`These are the ${many(nodes.value.length, 'artifact')} ${middle.value ? 'nearest to it' : 'that changed last'}${filters.value.linked ? ', each with one it is linked to' : ''}, of ${total.value.toLocaleString('en')}. Pick a filter to see the others.`]
     : []),
   ...(answer.value?.more_links ? [`Only the newest ${many(drawnLinks.value.length, 'link')} between them show. Pick a type of link to see the others.`] : []),
   ...(runs.value ? [`${many(runs.value, 'link')} to runs ${runs.value === 1 ? 'is' : 'are'} not drawn: pick an artifact to see its own.`] : []),

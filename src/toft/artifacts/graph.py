@@ -200,10 +200,9 @@ class Graph(Read):
         if p.counted:
             report["counts"] = counts(levels, found, links, narrow, picked, total, types)
         if total > p.limit:
-            kept = kept[: p.limit]
-            if p.linked:  # the other end of the link may be one of those cut
-                kept = joined(kept, shown, start)
+            kept = linked_first(kept, shown, start, p.limit) if p.linked else kept[: p.limit]
             which = "changed last" if start is None else "nearest"
+            which += ", each with one it is linked to" if p.linked else ""
             cuts.append(
                 Issue(
                     "GRAPH_CUT",
@@ -214,12 +213,14 @@ class Graph(Read):
             )
         drawn = {f.ref for f in kept}
         # a run is in no picture: its links take no room from those that are
-        joins, left = newest(between(shown, drawn), p.link_limit)
+        joins, left = newest(between(shown, drawn), p.link_limit, one_each=p.linked)
         if left:
-            cuts.append(links_cut("GRAPH_LINKS_CUT", "between these artifacts", joins, left))
+            which = "between these artifacts, the newest"
+            which += ", and one of each artifact" if p.linked else ""
+            cuts.append(links_cut("GRAPH_LINKS_CUT", len(joins), left, which))
         runs, left = newest(to_runs(shown, drawn), p.link_limit)
         if left:
-            cuts.append(links_cut("GRAPH_RUNS_CUT", "to runs", runs, left))
+            cuts.append(links_cut("GRAPH_RUNS_CUT", len(runs), left, "to runs, the newest"))
         return {
             "nodes": [node(levels, f) for f in kept],
             "links": joins + runs,
@@ -330,24 +331,66 @@ def to_runs(links: Iterable[Report], drawn: Collection[str]) -> list[Report]:
     return [x for x in links if x["source"] in drawn and is_run(x["target"])]
 
 
-def newest(links: list[Report], limit: int) -> tuple[list[Report], int]:
-    """At most `limit` of `links`, the newest first, and how many that leaves out."""
+def newest(links: list[Report], limit: int, *, one_each: bool = False) -> tuple[list[Report], int]:
+    """At most `limit` of `links`, the newest first, and how many that leaves out. `one_each`:
+    the newest one of each artifact goes before any other."""
     found = sorted(links, key=made, reverse=True)
-    return found[:limit], max(len(found) - limit, 0)
+    left = max(len(found) - limit, 0)
+    if left and one_each:
+        seen: set[str] = set()
+        rest: list[Report] = []
+        first: list[Report] = []
+        for x in found:
+            ends = {x["source"], x["target"]}
+            (rest if ends <= seen or len(ends) == 1 else first).append(x)
+            seen |= ends if len(ends) == 2 else set()
+        found = sorted([*first, *rest][:limit], key=made, reverse=True)
+    return found[:limit], left
 
 
-def links_cut(code: str, which: str, shown: list[Report], left: int) -> Issue:
+def links_cut(code: str, shown: int, left: int, which: str) -> Issue:
     return Issue(
         code,
-        f"showing {len(shown)} of {len(shown) + left} links {which}, the newest",
+        f"showing {shown} of {shown + left} links {which}",
         "Narrow it (--link-types, --kinds, --tags) or raise --link-limit.",
     )
 
 
+def joins_of(links: Iterable[Report], drawn: Collection[str]) -> dict[str, set[str]]:
+    """Those of `drawn` that a link joins to another of them, each with who it is joined to."""
+    found: dict[str, set[str]] = {}
+    for x in between(links, drawn):
+        if x["source"] != x["target"]:
+            found.setdefault(x["source"], set()).add(x["target"])
+            found.setdefault(x["target"], set()).add(x["source"])
+    return found
+
+
 def joined(found: list[Found], links: Iterable[Report], start: Found | None) -> list[Found]:
     """Those of `found` that one of `links` joins to another of them, and `start`."""
-    ends = {x[end] for x in between(links, {f.ref for f in found}) for end in ("source", "target")}
-    return [f for f in found if f is start or f.ref in ends]
+    joins = joins_of(links, {f.ref for f in found})
+    return [f for f in found if f is start or f.ref in joins]
+
+
+def linked_first(
+    found: list[Found], links: Iterable[Report], start: Found | None, limit: int
+) -> list[Found]:
+    """At most `limit` of `found` (what `joined` gives), each linked to another of them. In their
+    order: one goes in when it is linked to one that is in, or else together with the first of
+    those it is linked to, while there is room for two."""
+    place = {f.ref: n for n, f in enumerate(found)}
+    joins = joins_of(links, place)
+    taken = set() if start is None else {start.ref}
+    for ref in place:
+        if len(taken) >= limit:
+            break
+        if ref in taken:
+            continue
+        if not taken.isdisjoint(joins[ref]):
+            taken.add(ref)
+        elif len(taken) + 2 <= limit:
+            taken |= {ref, min(joins[ref], key=place.__getitem__)}
+    return [f for f in found if f.ref in taken]
 
 
 def counts(

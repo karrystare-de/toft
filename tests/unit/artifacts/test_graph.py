@@ -10,7 +10,10 @@ import sqlite3
 import pyarrow as pa
 import pytest
 
+from toft.artifacts.catalog import ArtifactCatalog, LinkRow, now
 from toft.core.errors import HandlerError
+from toft.core.ids import new_id
+from toft.core.tenant import TenantContext
 from toft.session import Session, operations
 
 from .conftest import as_, err, ok, reg
@@ -387,6 +390,62 @@ def test_linked_is_asked_before_the_limit_cuts(s):
     for n in range(5):  # newer, with no link
         reg(s, f"n{n}")
     assert node_ids(graph(s, linked=True, limit=2)) == {a, b}
+
+
+def test_linked_and_cut_everyone_shown_has_a_link_that_is_shown(s):
+    hub = reg(s, "hub")
+    leaves = [reg(s, f"leaf {n}") for n in range(6)]  # each changed after it
+    for leaf in leaves:
+        link(s, leaf, "part_of", hub)
+    result = s.dispatch("artifacts.graph", linked=True, limit=4)
+    # the newest, with the one that joins them
+    assert [n["id"] for n in ok(result)["nodes"]] == [*leaves[:2:-1], hub]
+    assert "showing 4 of 7 artifacts" in result.warnings[0].message
+    # two pairs: the older one has no room as a whole, and the last place stays free
+    for name in ("p", "q"):
+        link(s, reg(s, f"{name}1"), "explains", reg(s, f"{name}2"))
+    drawn = [n["name"] for n in graph(s, linked=True, limit=3)["nodes"]]
+    assert drawn == ["q2", "q1"]
+    drawn = [n["name"] for n in graph(s, linked=True, limit=5)["nodes"]]
+    assert drawn == ["q2", "q1", "p2", "p1"]
+    # one after them that is linked to one shown takes the place
+    link(s, "leaf 0", "explains", "q1")
+    assert [n["name"] for n in graph(s, linked=True, limit=3)["nodes"]] == ["q2", "q1", "leaf 0"]
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_linked_graph_is_as_full_as_it_can_be_at_any_limit(s, seed):
+    rng = random.Random(seed)
+    ids = [reg(s, f"n{n}") for n in range(12)]
+    for source, target in sorted({tuple(rng.sample(ids, 2)) for _ in range(9)}):
+        link(s, source, rng.choice(["explains", "solves"]), target)
+    for more in ({}, {"id": ids[0], "depth": 3}, {"link_types": ["solves"]}):
+        every = node_ids(graph(s, linked=True, **more))
+        for limit in range(1, len(every) + 1):
+            found = graph(s, linked=True, limit=limit, **more)
+            ends = {end for x in found["links"] for end in (x["source"], x["target"])}
+            assert node_ids(found) - {more.get("id")} <= ends
+            assert limit - 1 <= len(node_ids(found)) <= limit
+
+
+def test_linked_the_newest_links_leave_room_for_one_of_each_artifact(s):
+    a, b, c, d = (reg(s, n) for n in ("a", "b", "c", "d"))
+    old = link(s, a, "explains", b)
+    first, second, third = (link(s, c, t, d) for t in ("explains", "solves", "supports"))
+    found = s.dispatch("artifacts.graph", linked=True, link_limit=3)
+    assert [x["id"] for x in ok(found)["links"]] == [third, second, old]
+    assert "the newest, and one of each artifact" in found.warnings[0].message
+    assert [x["id"] for x in graph(s, link_limit=3)["links"]] == [third, second, first]
+
+
+def test_one_whose_only_link_is_to_itself_is_joined_to_no_other(s, home):
+    a, b = reg(s, "a"), reg(s, "b")
+    link(s, a, "explains", b)
+    alone = reg(s, "alone")
+    with ArtifactCatalog.for_tenant(TenantContext.at(home, "acme")) as cat:
+        cat.add_link(LinkRow(new_id(), alone, "mentions", alone, now(), "docs"))
+    assert (alone, "mentions", alone) in link_ends(graph(s))
+    assert node_ids(graph(s, linked=True)) == {a, b}
 
 
 def test_what_is_in_the_trash_is_in_no_graph(s):

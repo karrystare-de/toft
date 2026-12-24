@@ -271,7 +271,9 @@ The filters are search's (every status), and those of a picture:
   artifact that has no kind.
 - `--link-types explains,part_of`: only links of these types, and with an artifact only the
   neighbours they lead to.
-- `--linked`: only artifacts that a link shown joins to another one.
+- `--linked`: only artifacts that a link shown joins to another one. A cut keeps them so: it goes
+  through them in their order (below), and takes one that is linked to one it has, or else that one
+  and the first of those it is linked to, while there is room for both.
 
 `--counted` adds **counts** (filter, value, count): how many artifacts each level, kind,
 type (of those with no kind) and tag has and how many links each type of link, each with every
@@ -304,9 +306,11 @@ artifacts and links are in the graph too, read-only, their ids and names after `
 (`toft --tenant personal runs show RUN_ID` shows it). From personal, no tenant is ever read,
 so `--level tenant` is `INVALID_PARAMS`, as in `search`.
 More nodes than `--limit` (500) keeps are cut, with the warning `GRAPH_CUT`: those changed last
-stay, or with an artifact those nearest to it, and of those as near the ones linked last. Of the links between those nodes the newest 4,000
-(`--link-limit`) stay, with the warning `GRAPH_LINKS_CUT`: one made just now is always there. Links
-to runs take none of that room: they are cut on their own, to as many (`GRAPH_RUNS_CUT`).
+stay, or with an artifact those nearest to it, and of those as near the ones linked last. Of the
+links between those nodes the newest 4,000 (`--link-limit`) stay, with the warning
+`GRAPH_LINKS_CUT`: one made just now is always there. With `--linked`, one link of each artifact
+goes before the others. Links to runs take none of that room: they are cut on their own, to as
+many (`GRAPH_RUNS_CUT`).
 
 ## Stages
 
