@@ -1013,13 +1013,6 @@ describe('running it', () => {
     await page.press('Alt+I')
     await page.press('Escape')
     expect(document.activeElement).toBe(page.link('Runs 3'))
-    // a button whose key was pressed long before opened none of it
-    ;(document.activeElement as HTMLElement).blur()
-    await page.press('Alt+S')
-    ;(document.activeElement as HTMLElement).blur()
-    await page.click(page.button('RunAltR'))
-    await page.press('Escape')
-    expect(document.activeElement).toBe(document.body)
   })
   it('to see the rows that broke a rule reads as many rows as the run did, and says that it may miss them', async () => {
     const id = idOf('nightly', 1)

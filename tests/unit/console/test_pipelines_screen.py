@@ -379,6 +379,18 @@ def test_the_revisions_are_asked_for_by_themselves_as_many_as_the_page_wants(pag
     assert (last["count"], [one["rev"] for one in last["revisions"]]) == (4, [4, 3])
 
 
+def test_no_page_has_the_revisions_of_years_read_at_once(start):
+    asked = []
+
+    def show(session: Any, limit: int, **params: Any) -> dict[str, Any]:
+        asked.append(limit)
+        return {**SHOWN, "count": 900, "revisions": []}
+
+    get = start({"pipeline.show": show}).browser.get
+    assert get(f"{DAILY}/revisions?limit=1000").json()["count"] == 900
+    assert asked == [pipelines.REVISIONS]
+
+
 def test_a_look_at_a_pipeline_reads_the_one_revision_it_shows(start):
     """200 revisions of 60 steps took seconds, at every look."""
     problem = {"code": "UNKNOWN_OP", "message": "no", "hint": "Upgrade."}
