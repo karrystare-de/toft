@@ -10,13 +10,14 @@ import time
 from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import pytest
 
 from toft.console.screens import ROUTES
 from toft.console.server import Limits
 from toft.console.transfers import SENT
+from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import toft_home
 from toft.session import Session, TenantCommands
 
@@ -420,7 +421,36 @@ def test_a_file_is_given_in_parts(real):
     assert none.headers["Content-Range"] == f"bytes */{len(data)}"
 
 
-def test_a_browser_that_has_enough_leaves_no_file_open(real):
+@pytest.fixture
+def opened(monkeypatch) -> list[IO[bytes]]:
+    """Every file that is opened to be given to the page."""
+    found, real_open = [], ScopedPath.open
+
+    def noted(self, *args, **kwargs):
+        file = real_open(self, *args, **kwargs)
+        if kwargs.get("shared"):
+            found.append(file)
+        return file
+
+    monkeypatch.setattr(ScopedPath, "open", noted)
+    return found
+
+
+def test_a_file_is_closed_once_it_was_given_or_refused(real, opened):
+    id_ = sent(real, b"x" * 100, "a.bin")
+    asked = [
+        shown(real, id_, save=True),
+        shown(real, id_, save=True, range="bytes=5-9"),
+        shown(real, id_, save=True, range="bytes=100-"),
+        shown(real, id_),
+        real.get(f"/pdf/acme/{id_}"),
+    ]
+    assert [reply.status for reply in asked] == [200, 206, 416, 422, 422]
+    assert len(opened) >= len(asked)
+    until(lambda: all(file.closed for file in opened))
+
+
+def test_a_browser_that_has_enough_leaves_no_file_open(real, opened):
     id_ = sent(real, b"x" * 30_000_000, "a.bin")
     with closing(socket.create_connection(("127.0.0.1", real.console.port))) as con:
         asked = f"GET {ACME}library/{id_}/file?save=1 HTTP/1.1\r\nHost: {real.console.host}\r\n"
@@ -428,6 +458,7 @@ def test_a_browser_that_has_enough_leaves_no_file_open(real):
         assert con.recv(1000)
     (path,) = on_disk()
     until(lambda: not real.console.answering)  # the request that gave it has ended
+    assert opened and all(file.closed for file in opened)
     path.rename(path.with_name("b.bin"))
     assert real.get(ACME + "library").status == 200
 

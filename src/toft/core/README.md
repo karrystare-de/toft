@@ -643,7 +643,9 @@ makes or removes a file any other way.
   It reads and writes itself (`open`, `read_bytes`, `read_text`, `write_bytes`,
   `write_text`, `iterdir`, `mkdir`, `unlink`, `rmdir`, `/`). `iterdir` lists every entry:
   one toft can't serve (`a:b` made on POSIX, a name another program wrote decomposed) comes
-  with a `note` saying why, and each use of it is `INVALID_NAME`. A write is atomic: staged
+  with a `note` saying why, and each use of it is `INVALID_NAME`. For thousands of files,
+  `files_at(names)` and `files_in_folders()` look at the way to this folder once, not once for
+  each, and give the stat of every file they find; what is at a link is none. A write is atomic: staged
   beside the file, then moved into place in one rename. `open("w")` replaces what is there;
   `open("x")` writes only where nothing is (`FileExistsError`), also when a file came while
   this one was written. `open("rb", shared=True)` lets others move or remove the file while
@@ -768,9 +770,9 @@ outside, 2,877 times, against 5,815 writes and reads): before, 153 staged files 
 outside the scope, 772 were left inside it, and 3 reads returned the outside file; after
 (3,672 swaps), none.
 
-What is left: `exists`, `is_file`, `is_dir`, `stat` and `iterdir` go by path, so a swap can
-make one answer about the outside folder (its names, never its contents; each entry is
-checked again when used). A form handed to a library (`os_path_to_read()`,
+What is left: `exists`, `is_file`, `is_dir`, `stat`, `iterdir`, `files_at` and
+`files_in_folders` go by path, so a swap can make one answer about the outside folder (its
+names, sizes and times, never its contents; each entry is checked again when used). A form handed to a library (`os_path_to_read()`,
 `os_path_to_write()`) is opened by the library, by path. On Windows, a delete of a name that
 is missing, in an empty folder made a junction between the check and the call, would delete
 the name outside. And a folder moved out of the scope while held is acted in where it went
