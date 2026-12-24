@@ -67,9 +67,10 @@ export interface Pipeline {
   runtime: string | null
   steps: Step[]
   variables: Variable[]
-  revisions: Revision[]
+  /** Why this revision can't be run by this toft, or why there is none to load. */
   problem: Issue | null
 }
+export interface Revisions { count: number; revisions: Revision[] }
 
 /** A rule that rows broke, as a step tells of it: how often, never by which. */
 export interface Finding { rule: number; type: string; level: string; violations: number | null }

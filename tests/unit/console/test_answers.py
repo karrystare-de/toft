@@ -727,6 +727,7 @@ def pipelines_of() -> dict[str, Any]:
             "earlier": get("/pipeline/by_region?rev=1"),
             "gone": get("/pipeline/by_regio"),
             "no_rev": get("/pipeline/by_region?rev=9"),
+            "revisions": get("/pipeline/by_region/revisions"),
             "runs": {name: get(f"/pipeline/{name}/runs") for name in names},
             "diff": get("/pipeline/by_region/diff?a=1&b=2"),
             "sql": get(f"/pipeline/by_region/sql?rev=2&step=regions&sha256={sha256}"),

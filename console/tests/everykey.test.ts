@@ -33,7 +33,8 @@ const PIPE = '/api/levels/acme/pipelines/pipeline/nightly'
 const nightly = REAL.pipelines.one.nightly
 const PIPELINES: Answers = {
   '/api/levels/acme/pipelines': REAL.pipelines.list,
-  [PIPE]: { ...nightly, count: 40, revisions: Array.from({ length: 40 }, (_, at) => ({ ...nightly.revisions[0], rev: at ? 40 - at : 1 })) },
+  [PIPE]: { ...nightly, count: 40 },
+  [`${PIPE}/revisions`]: { count: 40, revisions: Array.from({ length: 21 }, (_, at) => ({ ...REAL.pipelines.revisions.revisions[0], rev: 40 - at })) },
   [`${PIPE}/runs`]: { ...REAL.pipelines.runs.nightly, more: true },
 }
 /** What each page is shown with: its address after the level, and what the server says there, so

@@ -89,7 +89,7 @@ def test_an_arg_and_a_variable_are_text_that_loses_no_digit(start):
 
 
 LOOKS = ["pipelines", "pipelines/count", *(f"pipelines/pipeline/daily{rest}" for rest in (
-    "", "/runs", "/diff?a=1&b=2", "/sql?rev=1&step=s1&sha256=x",
+    "", "/runs", "/revisions", "/diff?a=1&b=2", "/sql?rev=1&step=s1&sha256=x",
 ))]  # fmt: skip
 
 
@@ -293,6 +293,7 @@ def test_looking_is_no_run_and_says_nothing_of_the_owners_folders(page):
         at = f"{ACME}pipelines/pipeline/{name}"
         said += [page.get(at).json(), page.get(f"{at}/runs").json()]
         said += [page.get(f"{at}/diff?a=1&b=1").json(), page.get(f"{at}?rev=1").json()]
+        said.append(page.get(f"{at}/revisions").json())
     said.append(page.get(ACME + "pipelines/count").json())
     assert not [one for one in said if "error" in one]
     assert said[-1]["pipelines"] == 2
@@ -305,7 +306,6 @@ def test_a_page_shows_the_steps_of_the_revision_it_asks_for(page):
     now, before = page.get(DAILY).json(), page.get(f"{DAILY}?rev=1").json()
     assert (now["rev"], now["latest"], len(now["steps"])) == (2, 2, 2)
     assert (before["rev"], before["latest"], len(before["steps"])) == (1, 2, 3)
-    assert [one["steps"] for one in now["revisions"]] == [2, 3]
     assert before["variables"] == [
         {"name": "low", "kind": "scalar", "required": False, "value": "2", "is_text": False}
     ]
@@ -314,6 +314,36 @@ def test_a_page_shows_the_steps_of_the_revision_it_asks_for(page):
     for rev in ("", "?rev=9"):
         gone = page.get(f"{ACME}pipelines/pipeline/dialy{rev}").error
         assert gone["code"] == "PIPELINE_NOT_FOUND" and "daily" in gone["hint"]
+
+
+def test_the_revisions_are_asked_for_by_themselves_as_many_as_the_page_wants(page):
+    with session("acme") as s:
+        for low in (3, 4):
+            changed = document("daily", READ, ("filter", {"expr": f"id > {low}"}), WRITE)
+            ok(s.dispatch("pipeline.save", document=changed))
+        ok(s.dispatch("pipeline.save", document=document("daily", READ, WRITE)))
+    assert "revisions" not in page.get(DAILY).json()
+    all_ = page.get(f"{DAILY}/revisions?limit=20").json()
+    assert (all_["count"], [(one["rev"], one["steps"]) for one in all_["revisions"]]) == (
+        4,
+        [(4, 2), (3, 3), (2, 3), (1, 3)],
+    )
+    last = page.get(f"{DAILY}/revisions?limit=2").json()
+    assert (last["count"], [one["rev"] for one in last["revisions"]]) == (4, [4, 3])
+
+
+def test_a_look_at_a_pipeline_reads_the_one_revision_it_shows(start):
+    """200 revisions of 60 steps took seconds, at every look."""
+    problem = {"code": "UNKNOWN_OP", "message": "no", "hint": "Upgrade."}
+    lines = [
+        {"rev": 3, "steps": None, "problem": None},
+        {"rev": 1, "steps": [], "problem": problem},
+    ]
+    shown = {**SHOWN, "rev": 1, "latest": 3, "steps": [], "revisions": lines}
+    up = start({"pipeline.show": shown})
+    said = up.browser.get(f"{DAILY}?rev=1").json()
+    assert said["problem"] == problem and "revisions" not in said  # of the one it shows
+    assert [params for _, _, params in up.calls] == [{"name": "daily", "rev": "1", "limit": 1}]
 
 
 def test_a_run_from_the_page_says_what_each_step_did(page):

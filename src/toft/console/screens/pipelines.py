@@ -31,7 +31,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PREFIX
 
 RUN = "pipeline.run"
-REVISIONS = 200  # revisions a pipeline's page lists
+REVISIONS = 201  # revisions that are read at once: the page lists 200, and knows what is before
 ARG_MAX = 2000  # characters of one arg of a step, or of a change
 SQL_MAX = 100_000  # characters of a step's SQL
 _NAMED = ("reads", "writes", "query")  # what a step names outside its pipeline
@@ -60,13 +60,27 @@ def count(asked: Asked) -> Report:
 
 
 def pipeline(asked: Asked) -> Report:
-    """A pipeline at its latest revision, or at `rev`: its steps, its variables, its revisions."""
-    shown = _shown(asked, asked.given.get("rev"), limit=REVISIONS)
+    """A pipeline at its latest revision, or at `rev`: its steps, its variables, and why it can't
+    be run. It reads that revision alone, however many there are: the page asks often."""
+    shown = _shown(asked, asked.given.get("rev"))
     prefix = _prefix(asked)
+    lines = {line["rev"]: line for line in shown["revisions"]}
     return {
-        **{key: value for key, value in shown.items() if key != "graph"},
+        **{key: value for key, value in shown.items() if key not in ("graph", "revisions")},
         "steps": [_step(step, prefix) for step in shown["steps"]],
         "variables": [_variable(one) for one in shown["variables"]],
+        "problem": shown["problem"] or lines.get(shown["rev"], {}).get("problem"),
+    }
+
+
+def revisions(asked: Asked) -> Report:
+    """The newest revisions, up to `limit`, and the latest, which may be an older one: when each was
+    saved, of how many steps it is, and why it can't be run. `count`: how many there are. Each is
+    read whole for it, so a page asks for them only where they show."""
+    limit = min(limit_of(asked), REVISIONS)
+    shown = asked.read("pipeline.show", name=asked.path["name"], limit=limit)
+    return {
+        "count": shown["count"],
         "revisions": [
             {**one, "steps": None if one["steps"] is None else len(one["steps"])}
             for one in shown["revisions"]
@@ -74,13 +88,13 @@ def pipeline(asked: Asked) -> Report:
     }
 
 
-def _shown(asked: Asked, rev: str | None, *, limit: int) -> Report:
+def _shown(asked: Asked, rev: str | None) -> Report:
     """The pipeline at `rev`, or at its latest. One that is there without such a revision is
     REVISION_NOT_FOUND: the operation says PIPELINE_NOT_FOUND of both, and the page shows the
     latest of the one, and nothing of the other."""
     name = asked.path["name"]
     try:
-        return asked.read("pipeline.show", name=name, limit=limit, **({"rev": rev} if rev else {}))
+        return asked.read("pipeline.show", name=name, limit=1, **({"rev": rev} if rev else {}))
     except HandlerError as exc:
         if not rev or exc.code != "PIPELINE_NOT_FOUND":
             raise
@@ -259,6 +273,7 @@ ROUTES: Sequence[Route] = (
     Route("GET", "pipelines/answer/{started_id}", answer, apart=True),
     Route("GET", PIPELINE, pipeline, takes=("rev",), apart=True, exact=True),
     Route("GET", f"{PIPELINE}/runs", runs, takes=("limit",), apart=True),
+    Route("GET", f"{PIPELINE}/revisions", revisions, takes=("limit",), apart=True),
     Route("GET", f"{PIPELINE}/diff", diff, takes=("a", "b"), apart=True),
     Route("GET", f"{PIPELINE}/sql", sql, takes=("rev", "step", "sha256"), apart=True),
 )

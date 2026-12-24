@@ -2,7 +2,7 @@
 import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { notice } from '../src/notices'
-import type { Answer, Line, Listed, Pipeline, Run, Runs, Went } from '../src/screens/pipelines/shapes'
+import type { Answer, Line, Listed, Pipeline, Revision, Revisions, Run, Runs, Went } from '../src/screens/pipelines/shapes'
 import { REAL } from './answers'
 import { addressesSeen, type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
 
@@ -15,7 +15,7 @@ const addressOf = (name: string, query = '') => `/l/acme/pipelines/${encodeURICo
 const runsOf = (name: string): Runs => said.runs[name as keyof typeof said.runs]
 const pageOf = (page: Pipeline, more: Answers = {}): Answers => ({
   [pathOf(page.name)]: ({ query }: Asked) => (query.rev === '1' && page.name === 'by_region' ? said.earlier : page),
-  [pathOf(page.name, 'runs')]: runsOf(page.name), [pathOf(page.name, 'diff')]: said.diff, [pathOf(page.name, 'sql')]: said.sql, ...more,
+  [pathOf(page.name, 'runs')]: runsOf(page.name), [pathOf(page.name, 'revisions')]: said.revisions, [pathOf(page.name, 'diff')]: said.diff, [pathOf(page.name, 'sql')]: said.sql, ...more,
 })
 const show = (page: Pipeline, more: Answers = {}, query = '') => open(addressOf(page.name, query), pageOf(page, more))
 /** What an element says, but for the key that each button shows with the focus; TIME for the moment of every run. */
@@ -364,6 +364,15 @@ describe('the page of a pipeline', () => {
 
 // -- its runs and its revisions ------------------------------------------------------------------
 
+const ALL = pathOf('by_region', 'revisions')
+/** `count` revisions as the server lists them: the newest, up to the limit, and the `latest`. */
+const revisionsOf = (count: number, latest = count) => ({ query }: Pick<Asked, 'query'>): Revisions => {
+  const all = Array.from({ length: count }, (_, at) => count - at)
+  const [first] = said.revisions.revisions as [Revision, Revision]
+  return { count, revisions: all.filter((rev, at) => at < Number(query.limit) || rev === latest).map((rev) => ({ ...first, rev })) }
+}
+const rowsIn = (page: ShownPage) => rowsOf(page, 'Every revision').map((row) => Number(/rev (\d+)/.exec(row)?.[1]))
+
 describe('the runs and the revisions', () => {
   it('lists every run, dry ones too, with who started it, its result and the way to its steps and its page', async () => {
     const page = await show(REGIONS, {}, '?tab=runs')
@@ -406,9 +415,9 @@ describe('the runs and the revisions', () => {
     expect(stepsOf(page)).toHaveLength(3)
   })
   it('says what changed only of the two that are picked: not of those before them, nor an answer that comes late', async () => {
-    const three = { ...REGIONS, rev: 3, latest: 3, count: 3, revisions: [{ ...REGIONS.revisions[0], rev: 3 }, ...REGIONS.revisions] } as Pipeline
+    const three = { ...REGIONS, rev: 3, latest: 3, count: 3 }
     const tell = new Map<string, (diff: object) => void>()
-    const page = await show(three, { [pathOf('by_region', 'diff')]: ({ query }: Asked) => new Promise((ok) => { tell.set(`${query.a}-${query.b}`, ok) }) }, '?tab=revisions')
+    const page = await show(three, { [pathOf('by_region', 'revisions')]: revisionsOf(3), [pathOf('by_region', 'diff')]: ({ query }: Asked) => new Promise((ok) => { tell.set(`${query.a}-${query.b}`, ok) }) }, '?tab=revisions')
     const answer = async (a: number, b: number) => {
       tell.get(`${a}-${b}`)?.({ a, b, changes: [{ step: `of-${a}-${b}`, what: 'op', before: 'x', after: 'y' }] })
       await settled()
@@ -434,14 +443,56 @@ describe('the runs and the revisions', () => {
     const odd = await show(REGIONS, {}, '?tab=revisions&from=9&to=x')
     expect(lastOf(odd, '/diff')).toEqual({ a: '1', b: '2' })
   })
-  it('has the older revisions behind a key', async () => {
-    const [first] = REGIONS.revisions
-    const page = await show({ ...REGIONS, count: 30, revisions: Array.from({ length: 30 }, (_, at) => ({ ...first as Pipeline['revisions'][0], rev: 30 - at })) }, {}, '?tab=revisions')
-    const rows = () => page.all('section[aria-label=Revisions] tbody tr').length
-    expect(rows()).toBe(20)
-    expect(page.text).toContain('10 older revisions')
+  it('asks for the revisions only where they show, and once for as long as none is saved', async () => {
+    const page = await show(REGIONS)
+    await later(31_000)
+    expect(page.of(ALL)).toEqual([])
+    await page.click(page.link('Revisions 2'))
+    expect(lastOf(page, ALL)).toEqual({ limit: '21' })
+    await later(31_000)
+    expect([page.of(ALL).length, page.of('/diff').length]).toEqual([1, 1])
+    page.answers[pathOf('by_region')] = { ...REGIONS, rev: 3, latest: 3, count: 3 }
+    page.answers[ALL] = revisionsOf(3)
+    await later(16_000)
+    expect(rowsIn(page)).toEqual([3, 2, 1])
+    expect(lastOf(page, '/diff')).toEqual({ a: '2', b: '3' })
+  })
+  it('has the older revisions behind a key, and says what the last that shows changed', async () => {
+    const page = await show({ ...REGIONS, latest: 30, count: 30 }, { [ALL]: revisionsOf(30) }, '?tab=revisions')
+    expect([rowsIn(page).length, rowsIn(page).at(-1)]).toEqual([20, 11])
+    await page.click(page.button('What rev 11 changed'))
+    expect(location.search).toBe('?tab=revisions&from=10&to=11')
+    let tell: (all: object) => void = () => undefined
+    page.answers[ALL] = () => new Promise((ok) => { tell = ok })
+    page.button('10 older revisions').focus()
     await page.press('Alt+L')
-    expect(rows()).toBe(30)
+    expect(tipOf(page.button('10 older revisions'))).toBe('They are on their way')
+    tell(revisionsOf(30)({ query: { limit: '201' } }))
+    await settled()
+    expect(rowsIn(page)).toHaveLength(30)
+    expect(document.activeElement).toBe(page.button('What rev 10 changed'))
+    expect(page.text).not.toContain('older revisions')
+  })
+  it('says that there are more than it lists, and lists the latest though it is an old one', async () => {
+    const page = await show({ ...REGIONS, latest: 5, count: 300 }, { [ALL]: revisionsOf(300, 5) }, '?tab=revisions')
+    expect([rowsIn(page).length, rowsIn(page).at(-1)]).toEqual([21, 5])
+    await page.press('Alt+L')
+    expect([rowsIn(page).length, rowsIn(page).at(-1)]).toEqual([201, 5])
+    expect(page.text).toContain('These are the last 201 of 300.')
+  })
+  it('compares the two that an address names though they are among the older ones', async () => {
+    let tell: (all: object) => void = () => undefined
+    const old = ({ query }: Asked) => (query.limit === '201' ? new Promise((ok) => { tell = ok }) : revisionsOf(30)({ query }))
+    const page = await show({ ...REGIONS, latest: 30, count: 30 }, { [ALL]: old }, '?tab=revisions&from=2&to=4')
+    expect(page.text).toContain('Asking for the two…')
+    expect(page.of('/diff')).toEqual([])
+    tell(revisionsOf(30)({ query: { limit: '201' } }))
+    await settled()
+    expect(page.of('/diff').map(({ query }) => query)).toEqual([{ a: '2', b: '4' }])
+    // one that is not there at all is asked for no further
+    close()
+    const none = await show(REGIONS, {}, '?tab=revisions&from=9')
+    expect(none.of(ALL)).toHaveLength(1)
   })
 })
 

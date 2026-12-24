@@ -155,11 +155,9 @@ const showRun = (id: string) => pick({ tab: '', run: id, rev: '', step: '' })
 
 /** What a run from here runs: the latest revision, whatever the run that shows had, or the one that was picked. */
 const target = computed(() => (/^\d+$/.test(filters.value.rev) ? Number(filters.value.rev) : page.value?.latest ?? 0))
-/** Why the revision that shows can't be run by this toft, or why there is none to load. */
-const problem = computed(() => page.value?.problem ?? page.value?.revisions.find(({ rev }) => rev === page.value?.rev)?.problem ?? null)
 const cannot = computed(() => {
   if (personal.value) return 'Personal’s runs in Personal: open it there'
-  if (problem.value && page.value?.rev === target.value) return 'Its document can’t be run by this toft'
+  if (page.value?.problem && page.value.rev === target.value) return 'Its document can’t be run by this toft'
   return notActive(props.level)
 })
 const form = ref<'run' | 'dry' | null>(null)
@@ -223,7 +221,7 @@ async function copyLines(): Promise<void> {
           <a :href="href" :aria-current="tab === which ? 'page' : undefined" @click="navigate">{{ label }} <span class="count">{{ count }}</span></a>
         </RouterLink>
       </div>
-      <ErrorBox v-if="problem" :issue="problem" />
+      <ErrorBox v-if="page.problem" :issue="page.problem" />
       <template v-if="tab === ''">
         <p v-if="filters.rev || page.rev !== page.latest" class="small">
           This is rev {{ filters.rev || page.rev }}; rev {{ page.latest }} is the latest{{ filters.rev ? '' : ', and what Run runs' }}. <RouterLink :to="withQuery(here, { rev: page.latest })">Draw rev {{ page.latest }}</RouterLink>
@@ -240,7 +238,7 @@ async function copyLines(): Promise<void> {
         <p v-else-if="!failure" class="muted" role="status">{{ settled && wanted ? `Asking for rev ${visible(wanted)}…` : 'Asking for its runs…' }}</p>
       </template>
       <RunsTab v-else-if="tab === 'runs'" :level-name="ranIn" :runs-in="runsIn" :runs="runs" :more="!!listed?.more && limit < MOST" @show="showRun" @older="limit = Math.min(MOST, limit + MORE)" />
-      <RevisionsTab v-else v-model:from="from" v-model:to="to" :level="level" :name="name" :pipeline="page" @compare="(a, b) => pick({ from: a, to: b })" />
+      <RevisionsTab v-else v-model:from="from" v-model:to="to" :level="level" :name="name" :count="page.count" :latest="page.latest" @compare="(a, b) => pick({ from: a, to: b })" />
     </template>
     <p v-else-if="!failure" class="muted">Asking for the pipeline…</p>
     <!-- it stays though the pipeline is gone: what is typed in it is the reader's -->

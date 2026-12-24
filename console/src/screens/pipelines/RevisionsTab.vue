@@ -1,52 +1,70 @@
 <script setup lang="ts">
-// Every revision of a pipeline, and what changed between any two, step by step.
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+// Every revision of a pipeline, and what changed between any two, step by step. The server reads
+// each one whole to list it, so they are asked for here alone, and again only when one was saved.
+import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
-import { type Failure, failureOf, get, inLevel } from '../../api'
+import { get, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { followLost } from '../../focus'
 import { pageIn, withQuery } from '../../levels'
+import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
+import { useKept } from '../../visits'
 import { many, number } from '../lakes/words'
-import type { Change, Diff, Pipeline } from './shapes'
+import type { Change, Diff, Revisions } from './shapes'
 
-const props = defineProps<{ level: string; name: string; pipeline: Pipeline }>()
+const props = defineProps<{ level: string; name: string; count: number; latest: number }>()
 const from = defineModel<string>('from', { required: true })
 const to = defineModel<string>('to', { required: true })
 const emit = defineEmits<{ compare: [from: string, to: string] }>()
 
-const FIRST = 20
-const all = ref(false)
-const revisions = computed(() => props.pipeline.revisions)
-const listed = computed(() => (all.value ? revisions.value : revisions.value.slice(0, FIRST)))
+const [FIRST, MOST] = [20, 200]
+const asking = (what: string) => inLevel(props.level, 'pipelines', 'pipeline', props.name, what)
+const came = shallowRef<Revisions & { limit: number } | null>(null)
+useKept('revisions', came)
+const limit = ref(came.value?.limit ?? FIRST)
+const revisions = computed(() => came.value?.revisions ?? [])
+const isAll = computed(() => !!came.value && (came.value.limit === MOST || revisions.value.length >= came.value.count))
+const known = (which: string) => revisions.value.some(({ rev }) => String(rev) === which)
+/** The address names one that may be among the older ones; it may hold any text. */
+const seeks = computed(() => !isAll.value && [from.value, to.value].some((which) => /^\d+$/.test(which) && !known(which)))
+usePoll<Revisions & { limit: number }>({
+  ask: async (signal) => {
+    const most = limit.value
+    return { ...await get<Revisions>(asking('revisions'), { limit: most + 1 }, signal), limit: most } // and the one that the last of them changed
+  },
+  got: (said) => {
+    came.value = said
+    if (seeks.value) limit.value = MOST
+  },
+  every: () => null,
+  key: () => `${limit.value} ${props.count} ${props.latest}`,
+})
+const listed = computed(() => revisions.value.filter(({ rev }, place) => place < (came.value?.limit ?? 0) || rev === props.latest))
+const older = computed(() => Math.min(MOST, came.value?.count ?? 0) - listed.value.length)
+// the key that asked for the older ones is gone with them there: the first of them has the focus then
+const table = useTemplateRef('table')
+followLost(() => older.value > 0, () => table.value?.querySelectorAll<HTMLElement>('tbody button')[FIRST])
 const before = (rev: number) => revisions.value.find((one) => one.rev < rev)?.rev
-/** What changed last, until the reader picks two; an address may hold any text. */
+/** What changed last, until the reader picks two. */
 const pair = computed(() => {
-  const known = (which: string) => revisions.value.some(({ rev }) => String(rev) === which)
   const second = known(to.value) ? Number(to.value) : revisions.value[0]?.rev ?? 0
   return { from: known(from.value) ? Number(from.value) : before(second) ?? second, to: second }
 })
 const same = computed(() => pair.value.from === pair.value.to)
 
-const came = shallowRef<Diff | null>(null)
+const compared = shallowRef<Diff | null>(null)
 /** What changed between the two that are picked: not between those that were before, while it is on its way. */
-const diff = computed(() => (came.value?.a === pair.value.from && came.value.b === pair.value.to ? came.value : null))
-const failure = shallowRef<Failure | null>(null)
-let asked: AbortController | undefined
-watch(() => [pair.value.from, pair.value.to], async () => {
-  asked?.abort()
-  const mine = (asked = new AbortController())
-  failure.value = null
-  if (same.value) return
-  try {
-    const said = await get<Diff>(inLevel(props.level, 'pipelines', 'pipeline', props.name, 'diff'), { a: pair.value.from, b: pair.value.to }, mine.signal)
-    if (!mine.signal.aborted) came.value = said
-  } catch (error) {
-    if (!mine.signal.aborted) failure.value = failureOf(error)
-  }
-}, { immediate: true })
-onBeforeUnmount(() => asked?.abort())
+const diff = computed(() => (compared.value?.a === pair.value.from && compared.value.b === pair.value.to ? compared.value : null))
+const { failure } = usePoll<Diff | null>({
+  ask: async (signal) => (same.value || seeks.value ? null : get<Diff>(asking('diff'), { a: pair.value.from, b: pair.value.to }, signal)),
+  got: (said) => { compared.value = said },
+  every: () => null,
+  key: () => (seeks.value ? '' : `${pair.value.from} ${pair.value.to}`),
+  own: 'failure',
+})
 
 /** What was changed: a step that is new or gone is said so, and any other thing by its place. */
 const whatOf = ({ what, before: was, after }: Change) =>
@@ -56,7 +74,8 @@ const whatOf = ({ what, before: was, after }: Change) =>
 <template>
   <div class="cards">
     <section class="stack" aria-label="Revisions">
-      <table>
+      <p v-if="!came" class="muted">Asking for its revisions…</p>
+      <table v-else ref="table" aria-label="Every revision">
         <thead><tr><th scope="col">Revision</th><th scope="col">Saved</th><th scope="col" class="amount">Steps</th></tr></thead>
         <tbody>
           <tr v-for="one in listed" :key="one.rev">
@@ -66,8 +85,8 @@ const whatOf = ({ what, before: was, after }: Change) =>
           </tr>
         </tbody>
       </table>
-      <div v-if="listed.length < revisions.length" class="row"><KeyButton keys="Alt+L" @press="all = true">{{ many(revisions.length - listed.length, 'older revision') }}</KeyButton></div>
-      <p v-else-if="pipeline.count > revisions.length" class="muted small">These are the last {{ number(revisions.length) }} of {{ number(pipeline.count) }}.</p>
+      <div v-if="older > 0" class="row"><KeyButton keys="Alt+L" :unavailable="limit === MOST ? 'They are on their way' : null" @press="limit = MOST">{{ many(older, 'older revision') }}</KeyButton></div>
+      <p v-else-if="came && came.count > listed.length" class="muted small">These are the last {{ number(listed.length) }} of {{ number(came.count) }}.</p>
       <p class="muted small">Pick a revision to see what it changed, or its number of steps to draw them.</p>
     </section>
     <section class="card double" aria-label="What changed">
@@ -84,7 +103,8 @@ const whatOf = ({ what, before: was, after }: Change) =>
           </select>
         </label>
       </div>
-      <p v-if="same" class="muted" role="status">{{ revisions.length === 1 ? 'Only one revision so far.' : 'Pick two different revisions to compare them.' }}</p>
+      <p v-if="!came || seeks" class="muted" role="status">Asking for the two…</p>
+      <p v-else-if="same" class="muted" role="status">{{ revisions.length === 1 ? 'Only one revision so far.' : 'Pick two different revisions to compare them.' }}</p>
       <ErrorBox v-else-if="failure" :issue="failure" />
       <template v-else-if="diff">
         <p class="muted" role="status">{{ diff.changes.length ? many(diff.changes.length, 'change') : 'Nothing changed between them.' }}</p>
