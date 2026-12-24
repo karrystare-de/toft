@@ -5,8 +5,8 @@ export interface Notice {
   text: string
   hint?: string | null
   failed?: boolean
-  /** How to take the change back, when it can be. Without it the notice of a change says so. */
-  /** A text it gives is said once it is undone: what of it is not, say. */
+  /** How to take the change back, when it can be. Without it the notice of a change says so. A text
+   * that it gives is said with "Undone.": what of the change stays, and why. */
   undo?: () => Promise<unknown>
   /** What the reader may want next, such as to open what was made. */
   act?: { label: string; run: () => unknown }

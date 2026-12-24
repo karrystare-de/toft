@@ -193,6 +193,18 @@ describe('the focus goes on', () => {
     expect(page.all('.carry')).toHaveLength(1)
     expect(focused()).toContain('Carry over')
   })
+  it('in the text that had it before Undo was pressed', async () => {
+    const page = await show(undefined, { [`POST ${AT}/daily/carry`]: () => { day = { ...DAILY.answered, offer: null }; return { ...DAILY.carried, edit: log.edit } } })
+    await page.press('Alt+C')
+    expect(document.activeElement?.className).toBe('editor') // nothing is left to look at
+    const undo = page.the('.notice button', 'Undo') as HTMLElement
+    undo.focus()
+    // a browser names the box around the editor, which takes no focus itself
+    undo.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: page.all('.editor')[0] }))
+    await page.click(undo)
+    expect(page.all('.carry')).toHaveLength(1)
+    expect(document.activeElement?.shadowRoot?.activeElement?.className).toContain('cm-content')
+  })
   it('in the text, when the offer goes as its lines were answered elsewhere', async () => {
     const page = await show()
     ;(page.button('Carry over') as HTMLElement).focus()

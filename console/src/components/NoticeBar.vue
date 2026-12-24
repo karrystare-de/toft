@@ -12,12 +12,15 @@ import WarningList from './WarningList.vue'
 const box = useTemplateRef('box')
 let before: HTMLElement | null = null
 function entered({ relatedTarget }: FocusEvent): void {
-  if (!(relatedTarget instanceof Node && box.value?.contains(relatedTarget))) before = relatedTarget as HTMLElement | null
+  if (relatedTarget instanceof Node && box.value?.contains(relatedTarget)) return
+  const had = relatedTarget as HTMLElement | null
+  before = had?.shadowRoot?.querySelector<HTMLElement>('[contenteditable=true]') ?? had // an editor's text
 }
 watch(notice, async () => {
   if (!box.value?.contains(document.activeElement)) return
   await nextTick()
-  focusIfLost(before?.isConnected ? before : document.querySelector<HTMLElement>('#main'))
+  focusIfLost(before)
+  focusIfLost(document.querySelector<HTMLElement>('#main')) // that one is gone, or takes no focus itself
 })
 </script>
 
