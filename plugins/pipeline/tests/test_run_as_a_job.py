@@ -10,6 +10,7 @@ import signal
 from decimal import Decimal
 from typing import Any
 
+import pyarrow as pa
 import pytest
 
 from toft.contracts import Status
@@ -24,6 +25,22 @@ from .test_saved import edit
 FAR = ("far", {"n": 25})
 LAKE = ("lake", {"table": "sales.orders"})
 NUMBERS = ("numbers", {"n": 25})
+
+
+# a value of each type a run may be given, and another of its type
+GIVEN = {
+    "text": ("it's $x", "b"),
+    "whole": (2**62, 7),
+    "large": (2**70, 7),
+    "fraction": (0.1, 2.0),
+    "none_finite": (float("inf"), float("nan")),
+    "price": (Decimal("1.10"), Decimal("7.255")),
+    "flag": (True, False),
+    "day": (dt.date(2026, 3, 1), dt.date(2026, 3, 2)),
+    "at": (dt.datetime(2026, 3, 1, 8, 30, 0, 1), dt.datetime(2026, 3, 1)),
+    "at_z": (dt.datetime(2026, 3, 1, tzinfo=dt.UTC), dt.datetime(2026, 3, 2, tzinfo=dt.UTC)),
+    "time": (dt.time(8, 30), dt.time(8, 30, 0, 1)),
+}
 
 
 def write(table: str, **args: Any) -> tuple[str, dict[str, Any]]:
@@ -51,6 +68,25 @@ def said(res: Any) -> dict[str, Any]:
         del line["seconds"]
         line["op"] = line["op"].replace("far", "numbers")
     return {k: v for k, v in report.items() if k not in ("sha256", "rev", "runtime", "effects")}
+
+
+@pytest.mark.parametrize("source", ["numbers", "far"])
+def test_a_value_of_each_type_is_itself_in_a_job_as_in_main(jobs, tickets, source):
+    """Alone, and in a list; a null among them too."""
+    rows = pa.table({name: pa.array(pair) for name, pair in GIVEN.items() if name != "large"})
+    Numbers.held = (rows.append_column("large", pa.array(GIVEN["large"], pa.decimal128(38, 0))),)
+    tests = {f"one_{name}": f"{name} == :one_{name}" for name in GIVEN}
+    tests |= {f"in_{name}": f"{name} in :all_{name}" for name in GIVEN}
+    tests |= {f"out_{name}": f"{name} not in :few_{name}" for name in GIVEN}
+    given = {f"one_{name}": first for name, (first, _) in GIVEN.items()}
+    given |= {f"all_{name}": [second, None, first] for name, (first, second) in GIVEN.items()}
+    given |= {f"few_{name}": [first] for name, (first, _) in GIVEN.items()}
+    res = run(jobs, (source, {"n": 1}), ("map", {"columns": tests}), ("look", {}), vars=given)
+    assert res.ok, res.errors
+    assert len(tickets) == (source == "far")
+    first, second = Look.seen[-1].rows
+    assert first == {name: not name.startswith("out_") for name in tests}
+    assert second == {name: not name.startswith("one_") for name in tests}
 
 
 def test_it_is_one_run_that_leaves_what_a_run_in_main_leaves(jobs, tickets):
