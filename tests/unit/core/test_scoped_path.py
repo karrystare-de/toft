@@ -173,7 +173,16 @@ def test_a_listing_shows_every_name_and_notes_one_it_cannot_serve(work):
 def test_many_files_are_looked_at_with_one_look_at_their_folder(work, monkeypatch):
     (work / "raw/b.csv").write_bytes(b"id\n")
     (work / "c.csv").write_bytes(b"")
-    names = ["raw/a.csv", "raw/b.csv", "c.csv", "raw", "raw/none.csv", "none/a.csv", "c.csv/a.csv"]
+    names = [
+        "raw/a.csv",
+        "raw/b.csv",
+        "c.csv",
+        "raw",
+        "raw/none.csv",
+        "none/a.csv",
+        "c.csv/a.csv",
+        "",
+    ]
     folder, looked, real = scoped(work), [], os.path.realpath
     monkeypatch.setattr(os.path, "realpath", lambda *a, **k: looked.append(a) or real(*a, **k))
     found = folder.files_at(names)

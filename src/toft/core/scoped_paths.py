@@ -750,15 +750,15 @@ class _Guarded:
         folders: dict[str, bool] = {}
         found = {}
         for name in names:
-            at, (*way, last) = real, relative_parts(name)
-            for part in way:
+            at, parts = real, relative_parts(name)
+            for part in parts[:-1]:
                 at = os.path.join(at, part)
                 if at not in folders:
                     folders[at] = _itself(at, stat.S_ISDIR) is not None
                 if not folders[at]:
                     break
             else:
-                if (its := _itself(os.path.join(at, last), stat.S_ISREG)) is not None:
+                if (its := _itself(os.path.join(at, *parts[-1:]), stat.S_ISREG)) is not None:
                     found[name] = its
         return found
 

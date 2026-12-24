@@ -97,6 +97,29 @@ def answer(monkeypatch, said):
 
 
 @pytest.mark.parametrize("mode", ["copy", "move"])
+@pytest.mark.parametrize("operation", ["library_add", "library_put_back"])
+def test_a_file_that_changes_while_its_owner_is_asked_is_not_put_back(
+    small, pdf, monkeypatch, mode, operation
+):
+    """It is read before the question, and copied after it."""
+    made = add(small, pdf)
+    Path(made["path"]).unlink()
+
+    def ask(_: str) -> str:
+        pdf.write_bytes(PDF.swapcase())
+        return "y"
+
+    monkeypatch.setattr(library_incoming, "same_disk", lambda *_: False)
+    monkeypatch.setattr(copying, "interactive", lambda: True)
+    monkeypatch.setattr(library_incoming, "ask", ask)
+    more = (
+        {"file": str(pdf)} if operation == "library_add" else {"file": made["id"], "path": str(pdf)}
+    )
+    refused(small.dispatch(f"docs.{operation}", mode=mode, **more), "SOURCE_CHANGED")
+    assert stored() == [] and pdf.read_bytes() == PDF.swapcase()
+
+
+@pytest.mark.parametrize("mode", ["copy", "move"])
 def test_a_large_copy_asks_first_and_no_adds_nothing(small, pdf, monkeypatch, mode):
     monkeypatch.setattr(library_incoming, "same_disk", lambda *_: False)
     asked = answer(monkeypatch, "n")
