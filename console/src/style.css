@@ -19,7 +19,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--ground); color: var(--ink); font: 13px/1.45 Inter, system-ui, 'Segoe UI', sans-serif; }
-#app { display: flex; min-height: 100vh; }
+#app { position: relative; display: flex; min-height: 100vh; }
 h1 { margin: 0; font-size: 22px; letter-spacing: -.01em; overflow-wrap: anywhere; }
 h1.mono { font-size: 20px; font-weight: 500; }
 h2 { margin: 0; font-size: 13px; }
@@ -1012,3 +1012,22 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
 .linked-runs { min-width: 420px; }
 .linked-runs th:last-child { width: 24px; }
 @media (max-width: 760px) { .initiative { grid-template-columns: minmax(0, 1fr); } }
+
+/* the notebooks */
+.labs { position: absolute; inset: 0; z-index: 1; overflow: clip; pointer-events: none; }
+.lab { position: absolute; width: 100%; height: 640px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--white); visibility: hidden; }
+.lab.is-shown { visibility: visible; pointer-events: auto; }
+.lab.is-shown:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.lab-head > .grow { flex-basis: 340px; }
+.lab-head .button .tip { top: auto; bottom: calc(100% + 6px); } /* below it JupyterLab would cover it */
+.lab-and-jobs { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; }
+.lab-place { flex: 999 1 640px; min-width: 0; min-height: max(640px, calc(100vh - 200px)); display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
+.lab-place:focus { outline: none; } /* it is JupyterLab that has it then */
+.beside-lab { flex: 1 1 280px; min-width: 260px; display: flex; flex-direction: column; gap: 10px; }
+.lab-ended { border-color: #e3c48d; background: #fffdf8; overflow-wrap: anywhere; }
+.of-session { grid-template-columns: 84px minmax(0, 1fr); gap: 4px 8px; }
+.job { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; }
+.job.is-running { border-color: #c9d5f5; background: #fafbff; }
+.job-name { flex: 1; min-width: 0; margin: 0 4px; overflow-wrap: anywhere; font-size: 11.5px; }
+.job-about { color: var(--ink-2); overflow-wrap: anywhere; }
+.other-session { flex-wrap: nowrap; justify-content: space-between; overflow-wrap: anywhere; }

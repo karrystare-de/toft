@@ -1,0 +1,63 @@
+<script setup lang="ts">
+// JupyterLab's frames, over the page (`frames.ts` says why none is in it): each lies where the screen
+// of its level keeps a place for it, and out of sight and reach while none does.
+import { onBeforeUnmount, onMounted, useTemplateRef, watchEffect } from 'vue'
+import { labelOf } from '../../levels'
+import { visible } from '../../text'
+import { askBeforeLosing } from '../../unsaved'
+import { forget, frames, heard, labs, notSaved, places } from './frames'
+
+const box = useTemplateRef('box')
+const had = (level: string, frame: unknown) => {
+  if (frame instanceof HTMLIFrameElement) frames.set(level, frame)
+  else frames.delete(level)
+}
+
+let next = 0
+const px = (length: number) => `${Math.max(0, length)}px`
+/** Lay each where its place is now, and look again before the browser draws the next time: a place
+ * moves with all that is above it. */
+function lay(): void {
+  const from = box.value?.getBoundingClientRect()
+  if (!from) return
+  for (const [level, frame] of frames) {
+    const place = places.get(level)?.box
+    frame.inert = !place
+    frame.classList.toggle('is-shown', !!place)
+    if (!place) continue
+    const at = place.getBoundingClientRect()
+    frame.style.left = `${at.left - from.left}px`
+    frame.style.top = `${at.top - from.top}px`
+    frame.style.width = px(at.width)
+    frame.style.height = px(at.height)
+    // the page beside scrolls by itself, under a bar of its own
+    const side = place.closest('.beside-page')
+    const above = side?.querySelector('.beside-bar')?.getBoundingClientRect().bottom ?? 0
+    frame.style.clipPath = side ? `inset(${px(above - at.top)} 0 ${px(at.bottom - side.getBoundingClientRect().bottom)} 0)` : ''
+  }
+  cancelAnimationFrame(next)
+  if (places.size) next = requestAnimationFrame(lay)
+}
+watchEffect(() => {
+  void [...labs.values()].map(({ frame }) => frame)
+  void [...places.values()]
+  lay()
+}, { flush: 'post' })
+
+askBeforeLosing(notSaved)
+onMounted(() => { window.addEventListener('message', heard) })
+onBeforeUnmount(() => {
+  window.removeEventListener('message', heard)
+  cancelAnimationFrame(next)
+  forget()
+})
+</script>
+
+<template>
+  <div ref="box" class="labs">
+    <iframe
+      v-for="[level, lab] in labs" :key="`${lab.frame}`" :ref="(frame) => had(level, frame)" class="lab" tabindex="-1"
+      :src="`/lab/${encodeURIComponent(level)}`" :title="`JupyterLab for ${visible(labelOf(level))}`" referrerpolicy="no-referrer"
+    />
+  </div>
+</template>

@@ -11,6 +11,7 @@ import { newRouter } from '../src/router'
 import '../src/screens/designs/pages' // loaded late by the page, and here before any test
 import '../src/screens/initiatives/pages'
 import '../src/screens/library/pages'
+import '../src/screens/notebooks/pages'
 import '../src/screens/pipelines/pages'
 import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
@@ -75,6 +76,8 @@ const NOTHING: Record<string, object> = {
   '/library': { files: [], uses: {}, more: false },
   '/pipelines': { pipelines: [], more: 0 },
   '/pipelines/count': { pipelines: 0, failed: 0 },
+  '/notebooks': { server: null },
+  '/notebooks/beside': { session: null, jobs: [], more: false, others: [], more_others: 0 },
   '/search/matches': { artifacts: 0, more: false },
   '/graph': { nodes: [], links: [], counts: [{ filter: 'total', value: null, count: 0 }], more_links: false },
   '/settings': { promote_words: [], word_count: 0, changed_at: null, edit: 0, undo: null },
