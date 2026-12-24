@@ -68,6 +68,7 @@ class World:
     probe: ExecutionResult  # echo.probe: vault test's plugin side
     runs: dict[str, dict[str, Any]]  # each call's run, as runs.show tells it
     artifact: ExecutionResult
+    personal: ExecutionResult  # echo.nested through s.personal, in acme's session
     seconds: dict[str, float]
 
 
@@ -101,11 +102,23 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
                 for r in (registered, env, token, secret, probe)
             }
             artifact = s.dispatch("artifacts.get", type="echo", name="e2e")
+            personal = s.personal.dispatch("echo.nested", text="read")
+            runs["personal"] = dict(s.dispatch("runs.show", run_id=personal.run_id).report)
         got = set(downloaded.get("downloaded", ()))  # the network's share
         size = sum(f.stat().st_size for f in home.rglob("*.whl") if f.name in got)
         print(f"\ne2e: {seconds}; downloaded {len(got)} of {downloaded['wheels']} wheels, {size} B")
         yield World(
-            home, dict(downloaded), registered, env, token, secret, probe, runs, artifact, seconds
+            home=home,
+            downloaded=dict(downloaded),
+            registered=registered,
+            env=env,
+            token=token,
+            secret=secret,
+            probe=probe,
+            runs=runs,
+            artifact=artifact,
+            personal=personal,
+            seconds=seconds,
         )
 
 
@@ -160,6 +173,17 @@ def test_a_profiles_secret_reaches_the_runtime_and_nothing_keeps_it(world: World
         run = world.runs[op]
         assert run["status"] == "success" and run["params"] == {"profile": "echo-db"}
         assert PROFILE_MARKER not in repr(run)
+
+
+def test_a_read_of_personal_runs_in_the_tenant_s_runtime(world: World) -> None:
+    """Through `s.personal` in acme's session: personal has no runtime, and gets none."""
+    report = ok(world.personal).report
+    assert (report["said"], report["runtime"], report["installed"]) == ("read", "default", "")
+    run = world.runs["personal"]
+    assert (run["status"], run["level"]) == ("success", "personal")  # in acme's history
+    theirs = world.home / "tenants" / "personal"
+    assert not (theirs / "files" / "runtimes").exists()
+    assert {p.name for p in (theirs / "catalogs").iterdir()} <= {"storage.sqlite"}
 
 
 def _kept(home: Path, marker: str) -> list[str]:
