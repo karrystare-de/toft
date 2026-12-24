@@ -9,7 +9,7 @@ inside the pipeline and never reach a source query.
 **Blocked by:** 85 Pipeline: handlers, run plan and CLI, 86 Pipeline: core steps, 103
 Pipeline: sources
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Step catalogue", "Expressions", "Locality (decided by the owner)", "Execution",
 "Classification, sources and limits"
