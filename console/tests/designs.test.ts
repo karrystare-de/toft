@@ -34,24 +34,25 @@ const change = async (box: HTMLElement) => { box.click(); await settled() }
 
 const library = (at = '', more: Answers = {}, typed: Record<string, string> = {}) => show(`/l/acme/designs${at}`, { [AT]: REALS.list, ...more }, typed)
 
-it('lists every design with its stage, its project, its baseline and its checklist', async () => {
+it('lists every design with its stage, its initiative, its project, its baseline and its checklist', async () => {
   const page = await library()
   expect(lines(page, 'tbody tr').map((said) => said?.replace(/\d+ h ago$/, ''))).toEqual([
-    'Lake layoutdata modelcapturednone yetnone yet0 of /10 ticked',
-    'Orders <b>extract</b>data pipelinedesignedorders-lakev2 · 22 Dec1 of /13 ticked',
-    'Personalread-only hereWatermarkssystem · Personal, read-onlycapturednone yetnone yet1 of /12 ticked',
-    'Personalread-only hereRefundssystem · Personal, read-onlycapturednone yetnone yet0 of /12 ticked',
-    'Refunds at Contososystemcapturednone yetnone yet0 of /12 ticked',
+    'Lake layoutdata modelcapturednonenone yetnone yet0 of /10 ticked',
+    'Orders <b>extract</b>data pipelinedesignednoneorders-lakev2 · 22 Dec1 of /13 ticked',
+    'Personalread-only hereWatermarkssystem · Personal, read-onlycapturednonenone yetnone yet1 of /12 ticked',
+    'Personalread-only hereRefundssystem · Personal, read-onlycapturednonenone yetnone yet0 of /12 ticked',
+    'Refunds at Contososystemcapturednonenone yetnone yet0 of /12 ticked',
+    'Billing on ORA7systemcapturedMove <b>billing</b>none yetnone yet0 of /12 ticked',
   ])
   expect(page.the('td a', 'Orders').getAttribute('href')).toBe(`/l/acme/design/${ID}`)
-  expect(page.text).toContain('5 designs in acme and Personal · 1 designed with checklist lines still open')
-  expect(page.text).toContain('5 of 5 shown')
+  expect(page.text).toContain('6 designs in acme and Personal · 1 designed with checklist lines still open')
+  expect(page.text).toContain('6 of 6 shown')
 })
 
 it('is filtered by stage, project, level and title, and an address keeps all but the title', async () => {
   const page = await library()
   await page.click(page.the('button', 'designed 1'))
-  await page.click(page.the('button', 'captured 4'))
+  await page.click(page.the('button', 'captured 5'))
   expect(page.the('button', 'designed 1').getAttribute('aria-pressed')).toBe('true')
   await page.fill('Project', 'named orders-lake')
   await page.click(page.the('.choice', 'Personal').querySelector('input') as HTMLElement)
@@ -67,6 +68,39 @@ it('is filtered by stage, project, level and title, and an address keeps all but
   await page.press('Alt+X')
   expect(page.of('/designs').at(-1)?.query).toEqual({ sort: 'checklist', limit: '50' })
   expect(page.the('th[aria-sort]', 'Checklist').getAttribute('aria-sort')).toBe('descending')
+})
+
+const MOVING = 'Move <b>billing</b>'
+const [AUDIT, MOVED] = REALS.initiatives.initiatives.map(({ id }) => id)
+const NAMES = '/api/levels/acme/initiatives/names'
+const choices = (page: ShownPage, label: string) => [...page.the('select', label).querySelectorAll('option')].map((one) => one.textContent)
+
+it('says which initiatives a design belongs to, each a link, and when that is not known', async () => {
+  const [one, ...others] = REALS.list.designs
+  const both = [{ id: 'A', name: 'Audit' }, { id: 'personal:B', name: 'personal:Audit' }]
+  const page = await library('', { [AT]: { ...REALS.list, designs: [{ ...one, initiatives: both }, { ...others[0], initiatives: null }] } })
+  expect(page.all('tbody td:nth-child(3) a').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+    ['Audit', '/l/acme/initiatives/A'], ['Audit', '/l/acme/initiatives/personal%3AB'],
+  ])
+  expect(lines(page, 'tbody td:nth-child(3)')).toEqual(['Audit, Personal Audit', 'not known']) // a dot tells the two apart
+})
+
+it('is filtered by an initiative, or by none, and keeps one that is not there any more', async () => {
+  const page = await library('', { [NAMES]: REALS.initiatives })
+  expect(choices(page, 'Initiative')).toEqual(['Any', 'No initiative', 'Audit · paused', `${MOVING} · done`, 'Learn Rust · Personal'])
+  await page.fill('Initiative', MOVED ?? '')
+  expect(page.of('/designs').at(-1)?.query).toEqual({ initiative: MOVED, limit: '50' })
+  expect(new URLSearchParams(window.location.search).get('initiative')).toBe(MOVED)
+  await page.fill('Initiative', 'none')
+  expect(page.of('/designs').at(-1)?.query).toEqual({ initiative: 'none', limit: '50' })
+  await page.press('Alt+X')
+  expect(page.of('/designs').at(-1)?.query).toEqual({ limit: '50' })
+  close()
+  const gone = await library('?initiative=GONE', { [NAMES]: REALS.initiatives, [AT]: refused(404, 'INITIATIVE_NOT_FOUND', 'there is no such initiative', 'See toft work initiatives.') })
+  expect(choices(gone, 'Initiative').at(-1)).toBe('One that is not listed any more')
+  expect(gone.text).toContain('there is no such initiative')
+  await gone.press('Alt+X')
+  expect(gone.of('/designs').at(-1)?.query).toEqual({ limit: '50' })
 })
 
 it('shows them by stage as well, without asking again, archived ones only when they are picked', async () => {
@@ -110,7 +144,7 @@ it('says nothing of designs before it knows of any, and keeps what it showed whe
   again.answers[AT] = refused(500, 'X', 'the catalog is locked', 'Try again.')
   await later(11_000)
   expect(again.text).toContain('the catalog is locked')
-  expect(again.all('tbody tr').length).toBe(5)
+  expect(again.all('tbody tr').length).toBe(6)
 })
 
 it('does not let the late answer of an earlier filter take the place of the last one', async () => {
@@ -140,7 +174,7 @@ it('has no level to pick in Personal, and says what an archived tenant is', asyn
 it('counts them by stage for each level in Global, and names none', async () => {
   const counts = REALS.counts.counts.map((one) => (one.stage === 'archived' ? { ...one, designs: 7 } : one))
   const page = await show('/global/designs', { [`${AT}/counts`]: { ...REALS.counts, counts } })
-  expect(page.text).toContain('acme3 designs · 2 captured · 1 designed · 7 archived')
+  expect(page.text).toContain('acme4 designs · 3 captured · 1 designed · 7 archived')
   expect(page.shown).not.toContain('Orders')
   expect(page.of('/designs')).toEqual([])
 })
@@ -228,6 +262,38 @@ it('leads to the one that has the title already, and keeps what was typed', asyn
   expect(page.text).toContain('another document has that title already')
   expect(page.link('Open “ORDERS extract”').getAttribute('href')).toBe(`/l/acme/design/${ID}`)
   expect(page.the('.name-it input', '')).toMatchObject({ value: 'Orders extract' })
+})
+
+it('puts it in an initiative of the level that goes on, and its Undo takes the design alone back', async () => {
+  const page = await fresh('', { [NAMES]: REALS.initiatives, [`POST /api/levels/acme/initiatives/${AUDIT}/link`]: {}, [`POST ${TEXTS}/${ID}/delete`]: {} })
+  expect(choices(page, 'Initiative')).toEqual(['None', 'Audit · paused']) // not one that is done, nor personal's
+  await page.fill('Title', 'Orders extract')
+  await page.fill('Initiative', AUDIT ?? '')
+  await page.press('Ctrl+Enter')
+  await isAt(`/l/acme/design/${ID}`)
+  expect(page.of(`${AUDIT}/link`, 'POST').map(({ body }) => body)).toEqual([{ things: [ID] }])
+  expect(page.text).toContain('Made “Orders extract”, a system design, in “Audit” (docs.new, work.initiative_link).')
+  await page.press('Alt+Z')
+  expect(page.asked.filter(({ method }) => method === 'POST').at(-1)?.path).toBe(`${TEXTS}/${ID}/delete`)
+})
+
+it('opens the design also when it could not be put in its initiative, and says so', async () => {
+  const page = await fresh('', { [NAMES]: REALS.initiatives, [`POST /api/levels/acme/initiatives/${AUDIT}/link`]: refused(409, 'LEVEL_BUSY', 'something else writes in acme', 'Try again.') })
+  await page.fill('Title', 'Orders extract')
+  await page.fill('Initiative', AUDIT ?? '')
+  await page.press('Ctrl+Enter')
+  await isAt(`/l/acme/design/${ID}`)
+  expect(page.text).toContain('Made “Orders extract”, a system design (docs.new).')
+  expect(page.text).toContain('It is not in “Audit”: something else writes in acme')
+})
+
+it('offers personal’s initiatives in Personal, and no field where there is none', async () => {
+  const personal = '/api/levels/personal'
+  const own = { initiatives: [{ ...REALS.initiatives.initiatives[2], id: 'R', name: 'Learn Rust', level: 'personal' }] }
+  const page = await show('/l/personal/designs/new', { [`${personal}/designs/templates`]: REALS.templates, [`${personal}/initiatives/names`]: own, [`${personal}/documents`]: { documents: [], more: false } })
+  expect(choices(page, 'Initiative')).toEqual(['None', 'Learn Rust'])
+  close()
+  expect((await fresh('', { [NAMES]: { initiatives: [] } })).all('select[aria-label=Initiative]')).toEqual([])
 })
 
 it('makes one design of two presses, and takes nobody back who left while it was made', async () => {
@@ -471,6 +537,36 @@ it('asks nothing between two stages that both mean the checklist is done', async
   expect(page.the('.notice', '').textContent).toContain('stage in use')
 })
 
+it('says which initiatives it belongs to, and puts it in one, in place of the one it was in', async () => {
+  const at = '/api/levels/acme/initiatives'
+  let its = [{ id: MOVED, name: MOVING, link_id: 'L' }]
+  const found = { artifacts: [{ id: AUDIT, name: 'Audit', type: 'initiative', read_only: false }], more: false }
+  const page = await design({
+    ...ofDesign(), [`${at}/of/${ID}`]: () => ({ id: ID, initiatives: its }), '/api/levels/acme/artifacts': found,
+    [`POST ${at}/${AUDIT}/link`]: () => { its = [{ id: AUDIT, name: 'Audit', link_id: 'M' }]; return { ...REAL.initiatives.linked, name: 'Audit' } },
+  })
+  const field = () => page.the('[role=group]', 'Initiative')
+  expect(field().querySelector('a')?.getAttribute('href')).toBe(`/l/acme/initiatives/${MOVED}`)
+  await page.press('Alt+C')
+  await settled()
+  const box = page.the('.picker input', '')
+  await later(300)
+  box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await settled()
+  await page.press('Enter')
+  expect(page.of(`${AUDIT}/link`, 'POST').map(({ body }) => body)).toEqual([{ things: [ID], instead: true }])
+  expect(field().textContent).toContain('Audit')
+  expect(field().textContent).not.toContain('billing')
+  // the key is the menu's while that is open
+  const copied = vi.fn(() => Promise.resolve())
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } })
+  await page.press('Alt+M')
+  await page.press('Alt+C')
+  expect(copied).toHaveBeenCalledTimes(1)
+  expect(page.all('.form-row')).toEqual([])
+  vi.stubGlobal('navigator', window.navigator)
+})
+
 /** A design whose moves are answered as the test says so. */
 async function moving() {
   const answers = ofDesign({}, { fields: { stage: 'captured' } })
@@ -684,6 +780,7 @@ it('shows personal’s read-only in a tenant: nothing of it can be changed', asy
   expect(page.all('.checklist-line').length).toBe(12)
   expect(page.all<HTMLInputElement>('.checklist-line input').every((box) => box.disabled)).toBe(true)
   expect(page.all('.add-line, .checklist-line button')).toEqual([])
+  expect(page.the('[role=group]', 'Initiative').querySelectorAll('button').length).toBe(0)
   expect(page.all('.design-stages button').every((one) => one.getAttribute('aria-disabled') === 'true')).toBe(true)
   await page.press('Alt+W')
   await page.press('Alt+I')

@@ -132,6 +132,14 @@ export function changes(form: Made, values: Values): Record<string, unknown> {
   return all
 }
 
+/** What was typed over what there `was`, as an operation that changes something takes it: what is as
+ * it was is left out, and one that was emptied is given as nothing. */
+export function edited(fields: readonly Field[], was: Values, values: Values): Record<string, unknown> {
+  const [before, now] = [given(fields, was), given(fields, values)]
+  const other = fields.filter(({ name }) => JSON.stringify(now[name]) !== JSON.stringify(before[name]))
+  return Object.fromEntries(other.map((field) => [field.name, now[field.name] ?? nothing(field)]))
+}
+
 /** Bytes of a request that carries no document's text: the server's own limit (`Limits.body`). It cuts
  * off a larger one while it is sent, which a browser can't tell from a console that has stopped. */
 const MOST = 1024 * 1024

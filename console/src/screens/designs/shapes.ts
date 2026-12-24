@@ -15,6 +15,8 @@ export interface Line {
   stage: string
   /** The projects that implement it. */
   projects: string[]
+  /** Those it belongs to, but for the ones put away; null when they can't be read. */
+  initiatives: { id: string; name: string }[] | null
   /** The version agreed on, when that was kept, and how many versions came since. */
   baseline: number | null
   baseline_saved_at: string | null

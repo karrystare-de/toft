@@ -16,7 +16,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 |---|---|---|---|
 | `pipeline.diff` | main | S0 | Compare two revisions of a pipeline: what changed in its document from A to B. |
 | `pipeline.list` | main | S0 | List the pipelines by name, each with its latest revision and its last run. |
-| `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, once it is fit to run. |
+| `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, with why it can't run if so. |
 | `pipeline.overview` | main | S0 | Tell of each pipeline what a page that lists them shows. |
 | `pipeline.record_run` | main | S0 | Write in the run index that a run began, or how it ended, once. |
 | `pipeline.rename` | main | S1 | Give a pipeline another name; its revisions, runs, tags and links stay with it. |
@@ -78,7 +78,8 @@ print(new.to_pydict())
 - **Its rows stay in memory,** and DuckDB has nowhere to spill, so a sort or a join too big for
   `memory_bytes` fails with `SQL_ERROR`. Raise it with `toft.init(pipeline=PipelineConfig(
   memory_bytes=N))`, or save a pipeline: a run spills to disk.
-- **An expression has no variables.** Write the value itself: `amount > 1`, not `amount > :least`.
+- **An expression has no variables here,** those of a `slice` of a table neither. Write the value
+  itself: `amount > 1`, not `amount > :least`.
 - **A check** returns its findings and no table: `Rows` with one verdict for each rule, as
   `toft.dataset.check` gives and shows them.
 - **Without a table it is a step,** for a pipeline's list (below). A source and a write always
@@ -143,11 +144,14 @@ run of a pipeline with one of them ("A run as a job", below).
   from the file's name. A path that leaves its scope (`../x.csv`) is `PATH_OUTSIDE_SCOPE`, before a
   step runs.
 - **A value that changes is a bind,** and none of the pipeline's variables reaches a source: not its
-  value, and not by its name. `binds` holds a value for each bind, text, a number, true, false or
+  value, and not by its name. When `since` is a variable, a source that asks for `:since` in its SQL,
+  or for `{{since}}` or `/orders/:since` in another arg, is refused. In a text or a comment of the
+  SQL it is just text. `binds` holds a value for each bind, text, a number, true, false or
   null, and a run may give another by the bind's name: `p.run(since="2026-03-01")`, or
   `--var since=2026-03-01`. One that is null in the pipeline is given by each run
   (`VARIABLE_NOT_GIVEN`). A date is text, which the query converts. A bind that several steps
-  have gets the one value in all of them. A bind and a variable can't share a name.
+  have gets the one value in all of them. A bind can't have the name of a variable or of a
+  temporary table.
 - **The value a run gives is kept nowhere,** as a variable's is not. What `binds` holds in the
   document is kept with it.
 - **The binds must be the query's, all of them and no other** (`BIND_MISMATCH`). A run tells before
@@ -319,7 +323,32 @@ refused, and nothing is overwritten that you didn't name.
 - **Give each column that is calculated a name:** `count(*) AS orders`. One without is
   `COLUMN_NOT_NAMED`, `select count(*) from input` too: DuckDB would call it by its text, with the
   values written in it, and a column's name goes to run history and to the lake.
-- **It takes no variable yet.** End it with `ORDER BY` when the order of the rows matters.
+- **It reads the pipeline's variables** by their names, as an expression does:
+  `where day >= :since and id in :ids`. A `:name` in a text or a comment is no variable. DuckDB's
+  own parameters, `$1` and `?`, are refused.
+- **It reads a slice's temporary table** by its name (below), beside its inputs.
+- **End it with `ORDER BY`** when the order of the rows matters.
+
+*Slices and constants.* They keep something under a name for later steps, beside the chain ("Slices
+and variables" below).
+
+| Step | Args | What it does |
+|---|---|---|
+| `slice` | `name`, `from_`, `where`, `columns`, `offset`, `length`, `distinct`, `scalar` | Cuts rows and columns out of its input, or out of the lake table `from_` (`"sales.orders"`, or `"sales.orders@3"`). One name in `columns` makes a list variable, and with `scalar=True` one value; several, or no `columns`, a temporary table. It keeps the rows `where` is true for, then with `distinct` (the default) one of those that are the same, then leaves out `offset` rows and keeps `length`, in the order the rows came in. |
+| `var` | `name`, `value` | Holds a constant: text, a number, true or false, or a list of them. Null is a value that each run gives. It is a step for a pipeline alone. |
+
+```pycon
+>>> pl.slice(orders, "regions", columns=["region"]).to_pydict()
+{'region': ['north', 'south']}
+>>> pl.slice(orders, "big", columns=["id", "amount"], where="amount > 5", length=1).to_pydict()
+{'id': [1], 'amount': [10.0]}
+>>> pl.var("least", 5).args["value"]
+5
+```
+
+- **On a table you hold** it gives the rows it cuts, with their own column names.
+- **A null is no value,** so a list and one value are cut from the rows that have one in that
+  column. A temporary table keeps its nulls.
 
 *Checks.*
 
@@ -418,8 +447,8 @@ again = toft.pipeline.load("big_orders")  # in another notebook, or with rev=1
   `p.save()`. `p.dry_run()` takes the draft as it is. It runs the revision `p` was saved or
   loaded as, whatever was saved since, and when the name is another pipeline's by now it is
   refused (`PIPELINE_RENAMED`).
-- **`print(p)`** shows its steps and what each takes, and none of their args. A notebook shows the
-  same as a table when `p`, or a chain, is the last line of a cell.
+- **`print(p)`** shows its steps, what each takes and the name a slice keeps, and no other arg. A
+  notebook shows the same as a table when `p`, or a chain, is the last line of a cell.
 
 **The document.** A saved pipeline is one JSON document, `PipelineDocument`:
 
@@ -449,9 +478,9 @@ True
 |---|---|
 | `schema_version` | `1`. Another version is `UNSUPPORTED_SCHEMA_VERSION`, naming the one this toft reads; a field this toft does not know is ignored, except in a document given to be saved. |
 | `name`, `description` | Text; the description may be null. |
-| `vars` | Each variable's value: text, a number, true, false or null, or a list of those (a list variable). Null is a value given when the pipeline runs. |
+| `vars` | Each variable's value: text, a number, true, false or null, or a list of those (a list variable), whose values are of one type. Null is a value given when the pipeline runs. |
 | `runtime` | Only when the pipeline names the runtime it runs in. |
-| `steps` | Each step's `op`, its `inputs` (the ids of the steps whose rows it takes), its `args` and its `id`: a letter `a`-`z`, then up to 40 of `a`-`z`, `0`-`9` and `_`. A step without an id is called by its place: `s3` for the third, or the next number free. |
+| `steps` | Each step's `op`, its `inputs` (the ids of the steps whose rows it takes, or the names of temporary tables), its `args` and its `id`: a letter `a`-`z`, then up to 40 of `a`-`z`, `0`-`9` and `_`. A step without an id is called by its place: `s3` for the third, or the next number free. |
 
 - **The same document gives the same bytes on every system,** and so the same sha256: its
   JSON has sorted keys and no spaces, in UTF-8. Nothing is changed to get there. `1`, `1.0`
@@ -459,17 +488,19 @@ True
   would not come back as it was is refused: NaN and infinity, a whole number of more than 38
   digits, half of a character pair, and, in JSON text, a key written twice or a number with
   more digits than a double keeps.
-- **Steps come back in a working order** (`order()`): each after its inputs, and otherwise as
-  the document lists them. What shows a pipeline lists them so too, whatever order its
-  document has them in: `show`, a notebook, and the console's page of it.
+- **Steps come back in a working order** (`order()`): each after its inputs and after the steps that
+  make the variables and the tables it reads, and otherwise as the document lists them. What shows
+  a pipeline lists them so too, whatever order its document has them in: `show`, a notebook, and
+  the console's page of it.
 - **`validate()`** says whether a document may be saved or run, before a row is read. It
   refuses with `INVALID_PIPELINE`, naming the step: a cycle, an input that is no step, an id
   that is taken twice or breaks the rule, an op toft does not have, another number of inputs
   than the op takes, args it does not take, and an expression that does not compile. An
   expression is read against its input's columns when those are known before the pipeline
   runs, such as after a step that picks them; other names are left to the run.
-- **An expression names variables that `vars` holds.** One that is missing is refused, and
-  the hint says to add it: null when it is given as the pipeline runs.
+- **An expression names variables that `vars` holds,** or that a `var` or a `slice` step makes. One
+  that is missing is refused, and the hint says to add it: null when it is given as the pipeline
+  runs.
 - **It loosens no guard.** No arg, and no field of an arg's option block, is called
   `allow_classification`, `password`, `dsn` or `connection`, in any case. What you name
   yourself may be: a column, a header, a bind, a lookup's key, a variable.
@@ -490,6 +521,88 @@ True
   and name the profile.
 - **Limits.** At most 4 MiB of JSON, nested 100 deep with the document itself. Keep data in a
   lake table or a file, and name that.
+
+**Slices and variables.** A slice keeps a part of some rows under a name, for the steps after it:
+
+```python
+p = pl.Pipeline("late_orders", vars={"since": "2026-03-02"})
+orders = p.lake("sales.orders")
+
+# one column is a list: `id in :late`
+orders.slice("late", columns=["id"], where="day >= :since")
+
+# one row of one column, with `scalar`, is a value: `amount < :highest`
+highest = orders.sql("select max(amount) as amount from input")
+highest.slice("highest", columns=["amount"], scalar=True)
+
+# several columns are a temporary table: `from days`, or an input of a join
+p.slice("days", from_="sales.orders", columns=["id", "day"])
+
+p.var("skip", [3])
+kept = orders.filter("id in :late and id not in :skip and amount < :highest")
+kept.select(["id", "amount"]).join("days", on=["id"]).write("sales.late")
+
+print(p.dry_run().variable_values)
+```
+
+```text
+name     kind    value        count
+highest  scalar  5.0          -
+late     list    [1,2,3,4,5]  5
+since    scalar  2026-03-02   -
+skip     list    [3]          1
+```
+
+- **A slice is beside the chain.** The step after it takes the rows the slice was given, not the ones
+  it cut: `p.lake("sales.orders").slice(...).filter(...)` filters the orders. So `slice` and `var`
+  return the handle they were called on, and a pipeline's own the handle of the rows it cut.
+- **What it cuts** is its input, `from_=handle`, or `from_="alias.table"`: a lake table, read as a
+  `lake` step reads one. For a table that an earlier step of the same run makes, give that step's
+  handle: `from_=handle`.
+- **What it makes is told by its args,** before a row is read:
+
+  | Args | It makes | Read as |
+  |---|---|---|
+  | `columns=["id"]` | a list variable | `id in :ids`, in an expression or a `sql` step |
+  | `columns=["id"], scalar=True` | a variable of one value | `amount > :top` |
+  | `columns=["id", "day"]`, or none | a temporary table | `from big` in a `sql` step; `rows.join("big", ...)`, `union`, `lookup` or any other step's input |
+
+- **A variable's value is never SQL.** A list is a file of the run, `v` its one column, that DuckDB
+  reads as a table, so a million values cost no more than any other rows. One value is bound as a
+  parameter. Text in quotes, `$ids` or a column called like the variable change nothing.
+- **In a `sql` step a `:n` is the variable where a value begins:** `id > :n`, `limit :n`, `[:n, 5]`.
+  Right after a value, and in a slice, the colon is DuckDB's own, blanks or not, and `n` a column:
+  `l[1:n]`, `l[:n]`, `{'k' :n}`, `total :n`. Write `l[1:(:n)]` for the variable there, and
+  `interval (:n) day`.
+- **A list with no value** is a list: `in` keeps no row then, and `not in` every one. **One value** is
+  exactly that: a slice with `scalar` that has no row, or two, is `NOT_ONE_VALUE`. It has the type of
+  the column it was cut from, whatever it is that day: the highest of a `DECIMAL(10,2)` is one too,
+  so a new column of it goes on fitting its table. In a dry run
+  that read only a part of the source, no row is a null and a `NO_VALUE_YET` warning. A list, a
+  struct, or a time to the nanosecond is no such value (`VALUE_NOT_READ`): cast it first.
+- **A list is all that `in` matches against:** `id in :ids` or `id not in :ids`. With a value more it is
+  `id in :ids or id = 1`: `in (:ids, 1)`, `id = :ids` and `from :ids` are refused, in a `sql` step too.
+- **`in` compares values as they are:** a list of texts and a column of dates is `SQL_ERROR`, and the
+  hint says to cast one of them. `==` converts the one value. Numbers are the same number or not,
+  whatever their types: 1.2350 is not in a list with 1.24, also when that is a `DECIMAL(38,2)`, as
+  a sum is. A fraction in a DOUBLE is the one it is written as, `19.99`.
+- **One name, one thing.** `vars`, `var` and `slice` can't make the same name twice, in any case: `a`
+  and `A` are one to DuckDB. A temporary table can't have the name of a step, nor `input` or
+  `input_2`. A variable may be called like a step or a lookup.
+- **Each step runs after the ones whose names it reads,** wherever they stand in the document. Two
+  that wait for each other are refused as a cycle, with the names that make it one. A `sql` step
+  waits for a table when a word of its query is the table's name, so call a table something that
+  is no column or alias of yours. Built in Python, a name is made before the step that reads it.
+- **A run may give a variable another value,** also one a slice makes: `p.run(late=[2, 3])`, or
+  `--var 'late=[2,3]'`. The slice is not run then, nor its lake table read. A list takes a list and
+  one value one value (`INVALID_VARIABLE`); a temporary table takes none.
+- **Many thousands of values are better cut with a slice.** toft looks for each value given to a run
+  in all that the run says, to keep it out: 1,000 of them cost nothing you notice, 100,000 some 10
+  seconds. Save them as a lake table and cut it: `p.slice("late", from_="ref.late", columns=["id"])`.
+- **What reads a slice is as strict as the rows it was cut from:** `id in :staff`, with `staff` cut from
+  a confidential table, makes confidential rows. A step that only stands after the slice does not.
+- **A dry run shows each value** in `variable_values`: a list by its first 20, with its `count`. A real
+  run's report has none, and run history has neither's.
 
 **From the command line,** and as `toft.pipeline.<name>(...)` in Python:
 
@@ -513,15 +626,20 @@ Names, `--rev` and the variables of `--var` complete on Tab, and every command t
 |---|---|
 | `since=2026-03-01`, `region=EU`, `note=a=b` | that text; the name ends at the first `=` |
 | `least=12`, `least=-5`, `share=2.5` | a number |
-| `code=007`, `size=1e5` | the text: as a number it would not read back the same |
+| `code=007`, `rate=2.50`, `size=1e5` | the text, as a number would not read back the same; or that number, where the document has a number (below) |
 | `paid=true`, `paid=false` | true, false |
 | `flag="true"`, `least="12"`, `note="[1,2]"` | the text between the quotes |
 | `since=null` | null, with a warning (below) |
 | `note=` | the empty text |
-| `few=[1,2]` | a list, for a variable whose value in the document is a list; else it is refused |
+| `few=[1,2]` | a list, for a list variable: one that is a list in the document, or a slice of one column; else it is refused |
 
 - **For the text `true`** the quotes have to reach toft: `--var 'flag="true"'` in bash and in
   PowerShell 7, `--var 'flag=\"true\"'` in Windows PowerShell 5.1.
+- **A text is a number where the document has one.** For `rate`, 2.5 in the document, `rate=2.50` is
+  2.5 and `rate=1e3` is 1000, with every digit you typed. Any other text is `INVALID_VARIABLE`. So
+  it is with true and false, with the texts of a list and with a bind, from the command line, the
+  console and a notebook. A variable that is text or null in the document, or that a slice makes,
+  takes a text as it is.
 - **A name given twice** has the last value. `--var '{"least": 3, "paid": true}'` gives several
   at once.
 - **A bind of a source** is given its value in the same way, by its name.
@@ -530,12 +648,16 @@ Names, `--rev` and the variables of `--var` complete on Tab, and every command t
 - **A variable that has no value is refused** (`VARIABLE_NOT_GIVEN`), in a dry run too: null in
   the document, and not given. A comparison with null is never true, so the run would keep no
   rows and say nothing. One that is given as null runs, with a `NULL_VARIABLE` warning. Test for
-  it in the expression: `is_null(:since) or day >= :since`.
+  it in the expression: `is_null(:since) or day >= :since`. A list with a null in it warns too: no
+  value is `in` it, and with one no value is `not in` it.
+- **A value of another kind is refused** (`INVALID_VARIABLE`): a list for a variable of one value, one
+  value for a list, a list whose values are not of one type. A value for a slice's variable is used
+  instead of the slice.
 
 **What is kept of a value.**
 
-- **A variable's value is kept nowhere:** not in run history, a log, an error, a preset, the
-  report or a lake table's history. History says `<1 not recorded>`, so running it again from
+- **A variable's value is kept nowhere:** not in run history, a log, an error, a preset, a real run's
+  report or a lake table's history. A dry run's report shows it, to whoever runs it. History says `<1 not recorded>`, so running it again from
   there (`toft runs rerun`) asks for the values. DuckDB's own message is left out when it could
   repeat one.
 - **What is written in the document is kept,** as its owner saved it: a filter's
@@ -566,10 +688,12 @@ artifact of type `pipeline`, with no folder and no file.
   `PIPELINE_CORRUPT`. Save its document again, under the name the pipeline has now, and that
   name loads it: the same revision is put back when only its text was changed, and it is a
   new one when its sha256 was, or when the pipeline was renamed since. One of personal's is
-  saved again in a personal session. A document that does not validate any more is
-  `INVALID_PIPELINE`, and one from a toft with another schema version
-  `UNSUPPORTED_SCHEMA_VERSION`. None of them runs. Fields a newer toft added are left out
-  with a `PIPELINE_FIELDS_IGNORED` warning: saving that document from here would lose them.
+  saved again in a personal session. One from a toft with another schema version is
+  `UNSUPPORTED_SCHEMA_VERSION`. Fields a newer toft added are left out with a
+  `PIPELINE_FIELDS_IGNORED` warning: saving that document from here would lose them.
+- **A document that does not validate any more,** as a later toft knows a rule more, is still yours to
+  read: `pipeline.load` and `pipeline.show` give it, and say what is wrong. Only running and
+  saving it are refused, with `INVALID_PIPELINE`.
 - **What the hash can't tell.** It finds a changed text or a changed sha256, not both changed
   to match, which reads as another document and only has to validate. Nor does it cover the
   rest of a row: a revision whose number was changed is found by the new number, and the
@@ -709,6 +833,7 @@ of which three are kept, its run gives this report:
   "failed": null,
   "variables": [{"name": "since", "kind": "scalar"}],
   "writes": [{"step": "store", "table": "sales.big", "version": 0, "rows": 3}],
+  "variable_values": [],
   "samples": {},
   "verdicts": []
 }
@@ -716,7 +841,7 @@ of which three are kept, its run gives this report:
 
 - **Each step's rows are a file,** `<step id>.parquet`, in a temp scope the run gets and gives
   back. Memory holds a step's file name, columns, row count and level, never its rows.
-- **The report.** A variable's value is never in it.
+- **The report.** A variable's value is in a dry run's alone.
 
   | Key | What it holds |
   |---|---|
@@ -724,10 +849,11 @@ of which three are kept, its run gives this report:
   | `steps` | Each step that ran: how many rows it made (a write: how many it wrote), their columns with their DuckDB types, its seconds, its error, and as `findings` the rules its rows break, a check's own or those of a write's contract: each rule's place there, type, level and number of violations. |
   | `failed` | The id of the first step that failed. |
   | `writes` | Each committed write: its step, table, version and rows. In a dry run, those it would have made. |
-  | `samples` | In a dry run, the first five rows of each step, by its id, with long values cut. |
+  | `variable_values` | In a dry run, each variable's name and kind with its `value`; a list's first 20, and its `count`. One cut by a step the run did not get to is not there. |
+  | `samples` | In a dry run, the first five rows of each step, by its id, with long values cut. A slice that makes a variable has none: its values are above. |
   | `verdicts` | All that each check and each write's contract said, passed or not, with the rule's name and up to `sample_rows` rows that broke it. |
 
-  Only `samples` and `verdicts` hold rows, and neither is kept: run history has the revision and
+  Only the last three hold what is in rows, and none of them is kept: run history has the revision and
   what failed, and `toft pipeline runs` has `writes` and `steps`: without their columns, and with
   the code alone of an error, as the run's own `error` has the message, with every secret taken
   out.
@@ -747,7 +873,8 @@ of which three are kept, its run gives this report:
   - **It says of a step what a real run says of it,** which is refused before its first step: a
     scope, a profile or a lookup that isn't there, a path out of its scope, an option that is
     misspelt.
-- **Levels.** A step's rows are as strict as its strictest input, and so is the report. A write
+- **Levels.** A step's rows are as strict as the strictest of its inputs and of the slices it reads,
+  and so is the report. A write
   into a lake below them is `CLASSIFICATION_BLOCKED`, before a row is read. Write to a lake that
   holds that level, or let this one run do it: `--allow-classification restricted`, or
   `p.run(allow_classification="restricted")`. No saved pipeline can say so for itself.
@@ -762,9 +889,8 @@ of which three are kept, its run gives this report:
   (`toft pipeline runs`), and its table is linked to the run. More presses wait while the run removes its files; one
   that comes 10 s after the first stops that too, and the files then stay until the session
   closes. The files of a killed process go when the next session opens.
-- **Refused before a row is read,** too: a document that does not validate, a list variable
-  (`LIST_VARIABLE_NOT_RUNNABLE`), and a step this toft can save and not run
-  (`STEP_NOT_RUNNABLE`). Two columns of one name, in any case, are `DUPLICATE_COLUMNS` when
+- **Refused before a row is read,** too: a document that does not validate, and a step this toft can
+  save and not run (`STEP_NOT_RUNNABLE`). Two columns of one name, in any case, are `DUPLICATE_COLUMNS` when
   their step runs, in what a source gives too.
 - **A column its file would not keep** is refused when its step runs, with `COLUMN_NOT_WRITTEN`:
   an `INTERVAL`, a `UNION`, a `VARIANT`, a `GEOMETRY`, a struct with no fields, and a `TIMETZ`
@@ -774,9 +900,9 @@ of which three are kept, its run gives this report:
 the sandbox that `dataset.fetch_all(sql=...)` has: it loads no extension, attaches no database
 and changes no setting, and the SQL is read as exactly one SELECT. It sees the inputs the step
 declares, each as a view named for its step and, by its place, as `input` or `input_1`,
-`input_2`; and no other step's rows: not by a name, and not by
-a file, since DuckDB opens only the inputs' files and the step's own. So the level that comes
-from the declared inputs is right for free SQL too.
+`input_2`, and the temporary tables and the variables its text names; and no other step's rows: not
+by a name, and not by a file, since DuckDB opens only the files of those and the step's own. So the
+level that comes from what it names is right for free SQL too.
 
 **Memory.** What a run held at most, over what the process held before: a lake table read,
 filtered and written, on Windows with 16 threads. The rows are random letters and numbers, which
@@ -830,7 +956,14 @@ How it runs is one of three functions: an SQL op's `select` gives a SELECT over 
 a check's `check` gives the rules to test its input against, and a source's or a write's `call`
 gives the operation to dispatch and its params. Another kind's function is `INVALID_OP`. An op
 with none can be saved, and not run yet, and so can one of a kind the runner does not know
-(`python` and `slice`).
+(`python`).
+
+An op of kind `slice` keeps something beside the chain. Its `makes` says what, from the args alone:
+`Made(name, kind)`, the kind of variable or `None` for a temporary table, and with `constant=True`
+the value too. A `slice` op that is no constant has a `select` as well, and `lake="from_"` names the
+arg with a lake table to read in place of an input. Any op's `expressions`, and the `sql` arg of an
+`sql` op, may name variables: that a step waits for the one that makes a name, and is as strict as
+its rows, follows from that, with nothing to declare.
 
 The docstring of its `Params` class is the op's help. In a direct function its inputs' views are
 called `input`, or `input_1`, `input_2` when it takes several; in a run, by their steps' ids. So a
@@ -840,7 +973,8 @@ name that stands in its SQL or in an input (`COLUMN_NOT_NAMED`).
 The ops of this package are in `toft_pipeline.steps`, a module for each group. `steps/shared.py`
 has what a new one needs: `sql_op`, which refuses a wrong column with the same words when a
 pipeline is saved, in a run and in a direct function; `Parts`, for expressions and for errors of
-its own; and `numbered`, which keeps the rows in order through a join, a group or a sort.
+its own, whose `select` keeps the rows in order when an expression reads a list; and `numbered`,
+which keeps them in order through a join, a group or a sort.
 
 Three more fields of an op with a `call`: `in_runtime` says that its operation runs in a runtime,
 so the run is a job; `resolve` gives the params that only main knows, as the run is planned (a saved

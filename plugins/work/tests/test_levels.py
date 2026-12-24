@@ -2,9 +2,31 @@
 
 from __future__ import annotations
 
+import re
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+
 import pytest
 
-from .conftest import listed, new, ok, refused, rows, runs, show, titles
+import toft_work
+from toft.core import catalog as catalog_module
+from toft.testing import inline_session, tenant_command
+
+from .conftest import (
+    catalog_file,
+    done,
+    link,
+    listed,
+    new,
+    ok,
+    refused,
+    rows,
+    runs,
+    show,
+    start,
+    titles,
+)
 
 
 def test_personal_s_tasks_are_read_from_a_tenant(s, personal):
@@ -53,8 +75,6 @@ def test_no_change_reaches_personal_from_a_tenant(s, personal):
     ],
 )
 def test_an_archived_tenant_s_tasks_are_read_and_never_changed(operation, params, s):
-    import toft_work
-    from toft.testing import inline_session, tenant_command
 
     new(s, "x")
     s.close()
@@ -113,3 +133,114 @@ def test_a_link_to_a_task_shows_from_both_sides(s):
     }
     refused(s.dispatch("artifacts.link", source=task, type="about", target=scope), "INVALID_PARAMS")
     assert ("work.show", None) not in runs()
+
+
+@contextmanager
+def unreadable(how: str, level: str, module: str = "runs") -> Iterator[None]:
+    """A catalog of a level that this toft can't read, for as long as it lasts."""
+    path = catalog_file(level, module)
+    (version,) = rows("PRAGMA user_version", level=level, module=module)[0]
+    if how == "damaged":
+        with closing(sqlite3.connect(path)) as con:
+            con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        whole = path.read_bytes()
+        path.write_bytes(b"no catalog at all" * 512)
+        yield
+        path.write_bytes(whole)
+    elif how == "busy":
+        with closing(sqlite3.connect(path, autocommit=True)) as con:
+            con.execute("PRAGMA locking_mode = EXCLUSIVE")
+            con.execute("BEGIN EXCLUSIVE")
+            con.execute("CREATE TABLE held (a)")
+            yield
+            con.execute("ROLLBACK")
+    else:
+        rows(f"PRAGMA user_version = {99 if how == 'too new' else 7}", level=level, module=module)
+        yield
+        rows(f"PRAGMA user_version = {version}", level=level, module=module)
+
+
+@pytest.mark.parametrize("level", ["personal", "t"])
+@pytest.mark.parametrize(
+    ("how", "code", "mends"),
+    [
+        ("older", "CATALOG_OUTDATED", "toft --tenant personal runs list"),
+        ("damaged", "CATALOG_CORRUPT", "toft backup restore NAME"),
+        ("too new", "CATALOG_TOO_NEW", "upgrade toft"),
+        ("busy", "CATALOG_BUSY", "try again"),
+    ],
+)
+def test_a_history_that_can_t_be_read_takes_no_list_down(
+    s, personal, monkeypatch, level, how, code, mends
+):
+    """What moved last is then told by when things were linked, and which history it is is said."""
+    if (level, how) == ("t", "older"):
+        pytest.skip("a tenant's own is brought up to date as it is opened")
+    monkeypatch.setattr(catalog_module, "BUSY_TIMEOUT_MS", 50)
+    monkeypatch.setattr(catalog_module, "MIGRATE_WAIT_S", 0)
+    billing = start(s, "Billing")
+    mine, own = new(personal, "Read the book"), new(s, "Load erp")
+    link(s, billing, f"personal:{mine}", own)
+    run = rows("SELECT max(id) FROM runs", module="runs")[0][0]
+    link(s, billing, f"run:{run}")
+    done(personal, mine)
+    done(s, own)
+    with unreadable(how, level):
+        page = s.read("work.initiative_show", initiative=billing)
+        many = s.read("work.initiatives")
+    whose = "personal's run history" if level == "personal" else "t's run history"
+    for said in (page, many):
+        (warning,) = said.warnings
+        assert warning.code == code and warning.message.startswith(f"{whose} is left out:")
+        assert mends in warning.hint
+    (line,) = ok(many)["initiatives"]
+    assert line["moved"] == ok(page)["moved"]
+    what = [move["what"] for move in ok(page)["moves"]]
+    # only the other level's runs are there, and every link
+    assert ("“Read the book” is done" in what) == (level == "t")
+    assert ("“Load erp” is done" in what) == (level == "personal")
+    assert "“Read the book” and 1 more belong to it now" in what
+    (linked,) = ok(page)["runs"]
+    assert (linked["run_id"], linked["status"]) == (run, "unread" if level == "t" else "success")
+    assert [task["title"] for task in ok(page)["tasks"]] and len(ok(page)["tasks"]) == 2
+
+
+def test_personal_s_tasks_that_can_t_be_read_take_no_page_down(s, personal):
+    billing = start(s, "Billing")
+    link(s, billing, f"personal:{new(personal, 'Read the book')}", new(s, "Load erp"))
+    with unreadable("damaged", "personal", "work"):
+        page = s.read("work.initiative_show", initiative=billing)
+        many = s.read("work.initiatives", level="tenant")
+    assert [task["title"] for task in ok(page)["tasks"]] == ["Load erp"]
+    assert ok(many)["initiatives"][0]["tasks_open"] == 1
+    assert {one.code for one in (*page.warnings, *many.warnings)} == {"CATALOG_CORRUPT"}
+
+
+def test_the_commands_that_are_named_do_bring_personal_up_to_date(s, personal, typed):
+    """A home of the toft before, whose owner only worked in the tenant since."""
+    billing = start(s, "Billing")
+    mine = f"personal:{new(personal, 'Read the book')}"
+    link(s, billing, mine)
+    personal.close()
+    for name in ("TABLE touched", "TRIGGER runs_touched_new", "TRIGGER runs_touched_ended"):
+        rows(f"DROP {name}", level="personal", module="runs")
+    rows("PRAGMA user_version = 7", level="personal", module="runs")
+    rows("DROP TABLE initiatives", level="personal")
+    rows("PRAGMA user_version = 1", level="personal")
+    page = s.read("work.initiative_show", initiative=billing)
+    assert [move["what"] for move in ok(page)["moves"]] == [
+        "“Read the book” belongs to it now", "Made",
+    ]  # fmt: skip
+    named = {
+        re.findall(r"toft (--tenant personal [a-z ]+[a-z])", warning.hint)[0]
+        for warning in (*page.warnings, *s.read("work.initiatives").warnings)
+    }
+    assert named == {"--tenant personal runs list", "--tenant personal work list"}
+    for command in named:
+        typed(*command.split())
+    assert s.read("work.initiatives").warnings == ()
+    page = s.read("work.initiative_show", initiative=billing)
+    assert page.warnings == () and [task["id"] for task in ok(page)["tasks"]] == [mine]
+    assert [move["what"] for move in ok(page)["moves"]] == [
+        "“Read the book” belongs to it now", "“Read the book” was added", "Made",
+    ]  # fmt: skip

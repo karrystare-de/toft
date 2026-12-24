@@ -51,6 +51,13 @@ it('a list goes as one, with its numbers as the numbers they are', () => {
   for (const typed of ['a', '12', '[1', '[1, 007]', "['a']", '{"a": 1}', "''"]) expect(sent(typed, LIST), typed).toBe('This is a list in the document. Type it as [1, 2] or ["a", "b"]')
   expect(sent('[0.12345678901234567890]', LIST)).toContain('it would become 0.12345678901234568')
 })
+it('one that a slice cuts may be given, and need not be', () => {
+  const [ids, top] = [line(null, { kind: 'list', required: false }), line(null, { required: false })]
+  expect([wrongIn(of(ids), {}), wrongIn(of(top), {}), varsOf(of(ids, top), {})]).toEqual([[], [], {}])
+  expect(['[1, 2.50]', '["a"]', '[]'].map((typed) => sent(typed, ids))).toEqual(['v=[1, 2.5]', 'v=["a"]', 'v=[]'])
+  expect(sent('1', ids)).toBe('This is a list in the document. Type it as [1, 2] or ["a", "b"]')
+  expect(['12', '2026-12-20'].map((typed) => sent(typed, top))).toEqual(['v=12', 'v=2026-12-20'])
+})
 it('one that the document has no value for, or values of more kinds, goes as the command line takes it', () => {
   expect(['2026-12-20', '12', '2.50', '"12"', 'true', "''"].map((typed) => sent(typed, ANY))).toEqual(['v=2026-12-20', 'v=12', 'v=2.50', 'v="12"', 'v=true', 'v=""'])
   // a bind that two steps give other values

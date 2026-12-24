@@ -8,6 +8,7 @@ module of its own:
 - `rows`: `filter`, `sort`, `limit`, `top_n`, `sample`
 - `joining`: `join`, `union`, `lookup`
 - `query`: `sql`
+- `slices`: `slice`, `var`
 - `checks`: `check`
 
 An op is a `Params` class, whose docstring is its help, and up to two functions: one that gives the
@@ -33,7 +34,18 @@ from toft_pipeline.steps import (
     lakes,
     query,
     rows,
+    slices,
     sources,
 )
 
-__all__ = ["checks", "cleaning", "columns", "joining", "lakes", "query", "rows", "sources"]
+__all__ = [
+    "checks",
+    "cleaning",
+    "columns",
+    "joining",
+    "lakes",
+    "query",
+    "rows",
+    "slices",
+    "sources",
+]

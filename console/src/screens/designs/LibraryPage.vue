@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Screen 16: every design of a level, and personal's read-only beside them, in a table or by its
-// stage: with the projects that implement it, its baseline and how far its checklist is.
+// stage: with its initiatives, the projects that implement it, its baseline and how far its checklist
+// is.
 import { computed, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
@@ -23,26 +24,29 @@ import { inWords, visible } from '../../text'
 import { ago, midnight, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { titleOf } from '../documents/shapes'
+import { nameOf } from '../initiatives/initiatives'
 import ChecklistBar from './ChecklistBar.vue'
+import { saidOf, useInitiatives } from './initiatives'
 import { allOf, ARCHIVED, type Library, type Line, many, STAGES } from './shapes'
 
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
 const inTenant = computed(() => props.level !== 'personal')
 
-const NARROWS = ['title', 'stages', 'project', 'implemented', 'level'] as const
-const { filters, pick, one, typing } = useFilters(['stages', 'project', 'implemented', 'level', 'sort', 'show'] as const, ['title'])
+const NARROWS = ['title', 'stages', 'initiative', 'project', 'implemented', 'level'] as const
+const { filters, pick, one, typing } = useFilters(['stages', 'initiative', 'project', 'implemented', 'level', 'sort', 'show'] as const, ['title'])
 const filtered = computed(() => NARROWS.some((filter) => filters.value[filter]) || !!text.value.trim())
 const text = typing('title')
 const textBox = useTemplateRef('textBox')
 useKey(() => 'Alt+Q', () => textBox.value?.focus())
 const ofLevel = one('level')
+const initiative = one('initiative')
 const byStage = computed(() => filters.value.show === 'stages')
 const show = (as: '' | 'stages') => pick({ show: as })
 useKey(() => 'Alt+B', () => void show(byStage.value ? '' : 'stages'))
 function clear(): void {
   text.value = ''
-  void pick({ title: '', stages: '', project: '', implemented: '', level: '' })
+  void pick({ title: '', stages: '', initiative: '', project: '', implemented: '', level: '' })
 }
 
 const library = shallowRef<Library | null>(null)
@@ -92,9 +96,17 @@ const project = computed({
   }),
 })
 const projects = computed(() => [...new Set([...library.value?.projects.map((each) => each.name) ?? [], ...(filters.value.project ? [filters.value.project] : [])])])
+const offered = useInitiatives(() => props.level, () => 30_000)
+/** The one that is picked stays, also when it was put away since. */
+const initiatives = computed(() => {
+  const all = (offered.value ?? []).map((each): [string, string] => [each.id, saidOf(each, inTenant.value)])
+  const { value: picked } = initiative
+  if (picked && picked !== 'none' && !all.some(([id]) => id === picked)) all.push([picked, offered.value ? 'One that is not listed any more' : '…'])
+  return all
+})
 const LEVELS = computed((): Choice[] => [{ value: '', label: 'All' }, { value: 'tenant', label: name.value }, { value: 'personal', label: 'Personal' }])
 
-const HEADS = [['Design', 'title', 'ascending'], ['Stage', 'stage', 'ascending'], ['Project', null], ['Baseline', null], ['Checklist', 'checklist', 'descending'], ['Updated', '', 'descending']] as const
+const HEADS = [['Design', 'title', 'ascending'], ['Stage', 'stage', 'ascending'], ['Initiative', null], ['Project', null], ['Baseline', null], ['Checklist', 'checklist', 'descending'], ['Updated', '', 'descending']] as const
 const isPersonals = (line: Line) => inTenant.value && line.level === 'personal'
 const day = (iso: string | null) => monthDay(wholeMoment(iso).slice(0, 10), midnight())
 const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` : 'the last version')
@@ -124,6 +136,13 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
         <ShapeIcon shape="search" />
         <input ref="textBox" v-model="text" type="search" aria-label="Filter designs" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Filter by title">
         <KeyHint keys="Alt+Q" />
+      </label>
+      <label class="labelled">
+        <span class="muted small">Initiative</span>
+        <select v-model="initiative" class="of-initiative" aria-label="Initiative">
+          <option value="">Any</option><option value="none">No initiative</option>
+          <option v-for="[id, called] in initiatives" :key="id" :value="id">{{ called }}</option>
+        </select>
       </label>
       <label class="labelled">
         <span class="muted small">Project</span>
@@ -160,6 +179,10 @@ const sinceOf = ({ since }: Line) => (since ? `${many(since, 'version')} since` 
                 </div>
               </td>
               <td><StagePill :stage="line.stage" /></td>
+              <td>
+                <template v-for="(each, at) in line.initiatives ?? []" :key="each.id">{{ at ? ', ' : '' }}<template v-if="inTenant && each.id.startsWith('personal:')"><LevelDot personal />{{ ' ' }}</template><RouterLink :to="pageIn(level, 'initiatives', each.id)">{{ nameOf(each) }}</RouterLink></template>
+                <span v-if="!line.initiatives?.length" class="muted">{{ line.initiatives ? 'none' : 'not known' }}</span>
+              </td>
               <td><span v-if="line.projects.length">{{ visible(line.projects.join(', ')) }}</span><span v-else class="muted">none yet</span></td>
               <td><span v-if="line.baseline" :title="`${wholeMoment(line.baseline_saved_at)}, ${sinceOf(line)}`">v{{ line.baseline }} · {{ day(line.baseline_saved_at) }}</span><span v-else class="muted">none yet</span></td>
               <td><ChecklistBar :ticked="line.ticked" :lines="line.lines" /></td>

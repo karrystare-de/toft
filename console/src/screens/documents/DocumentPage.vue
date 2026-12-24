@@ -26,6 +26,7 @@ import type { ArtifactPage } from '../artifacts/shapes'
 import TagsRow from '../artifacts/TagsRow.vue'
 import { useDesign } from '../designs/design'
 import { ChecklistPanel, DesignBar, DesignSections } from '../designs/load'
+import { InitiativeField } from '../initiatives/load'
 import { useActs } from './acts'
 import ApartBox from './ApartBox.vue'
 import { backlinksOf } from './backlinks'
@@ -65,7 +66,7 @@ const design = useDesign(() => props.level, document, keeper)
 const { isDesign, design: about } = design
 /** The screen it is on in any level. */
 const screen = computed(() => (isDesign.value ? 'design' : 'documents'))
-const { change: changeArtifact } = useChanges(() => props.level, async () => { await Promise.all([nowLinked(), now()]) })
+const { change: changeArtifact, making: linking } = useChanges(() => props.level, async () => { await Promise.all([nowLinked(), now()]) })
 
 const page = useTemplateRef('page')
 const more = useTemplateRef('more')
@@ -161,6 +162,7 @@ const size = computed(() => {
       <div class="row about-document">
         <KindRow :document="document" :kinds="words.kinds" :without="isDesign ? 'stage' : undefined" :fixed="fixed" :making="making" @kind="acts.setKind" @fields="acts.setFields" />
         <TagsRow :id="document.id" :level="level" :tags="document.tags" :fixed="fixed" :change="changeArtifact" />
+        <InitiativeField v-if="isDesign" :id="document.id" :level="level" :page="artifact" :fixed="fixed" :making="linking" keys="Alt+C" :change="changeArtifact" />
         <span class="muted">Created {{ wholeMoment(document.created_at).slice(0, 10) }} · {{ size }}</span>
       </div>
       <DesignBar v-if="isDesign" :level="level" :document="document" :acts="design" :fixed="fixed" :making="making" :move-to="acts.moveTo" @checklist="showChecklist" />

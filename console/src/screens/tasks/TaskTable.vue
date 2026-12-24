@@ -9,7 +9,7 @@ import { near } from '../../days'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
 import { useTaskFocus } from './focus'
-import { dueText, inOrder, isPersonals, kindOf, lower, many, partOf, type Status, STATUSES, type StatusSet, type Task, titleOf } from './tasks'
+import { dueText, inInitiatives, inOrder, isPersonals, kindOf, lower, many, partOf, type Status, STATUSES, type StatusSet, type Task, titleOf } from './tasks'
 import TaskPill from './TaskPill.vue'
 
 const props = defineProps<{
@@ -73,7 +73,7 @@ const whatOf = (one: StatusSet['tasks'][number]) =>
     ? `${lower(one.was)} → ${lower(one.status)}${one.next_due ? `, and makes the next one, due ${near(one.next_due, props.today)}` : ''}`
     : `stays: it is ${lower(one.status)} already`)
 const about = (task: Task) => [
-  partOf(task),
+  partOf(task), inInitiatives(task),
   task.subtasks && `${task.subtasks_done} of ${task.subtasks} subtasks done`,
   task.status === 'waiting' && task.waiting_for && `for ${visible(task.waiting_for)}`,
 ].filter(Boolean).join(' · ')

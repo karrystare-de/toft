@@ -85,7 +85,7 @@ class Contract(DatasetHandler):
     )
     params_cls = ContractParams
     safety_tier = "S1"
-    history_keys = ("table", "rules", "replaced", "cleared")
+    history_keys = ("table", "rules", "replaced", "cleared", "changed")
 
     def on_handle(self, request: Request) -> Outcome:
         p: ContractParams = request.params
@@ -110,6 +110,7 @@ class Contract(DatasetHandler):
                 "rules": 0 if rules is None else len(rules),
                 "replaced": change.had_rules and rules is not None,
                 "cleared": p.clear,
+                "changed": change.changed,
                 "id": change.contract_id,
             },
             warnings=_replaced(ask, found, change),

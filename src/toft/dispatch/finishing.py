@@ -11,6 +11,8 @@ import threading
 from collections.abc import Iterator, Mapping
 from typing import Any
 
+from toft.core.interrupts import start_thread, unbroken
+
 SLOW_S = 1.5  # how long finishing one may take before the session says what it does
 MOST_PLACES = 3  # how many of the folders files went to a line names
 LEFT = "left by a session that is gone"
@@ -21,11 +23,11 @@ def said_when_slow(operation: str) -> Iterator[None]:
     """Around a job of `operation` being finished: say so once that has taken `SLOW_S`."""
     timer = threading.Timer(SLOW_S, say, (working(operation),))
     timer.daemon = True
-    timer.start()
+    start_thread(timer)
     try:
         yield
     finally:
-        timer.cancel()
+        unbroken(timer.cancel)()  # it sets an event
 
 
 def say(line: str) -> None:

@@ -201,6 +201,13 @@ class DesignsParams(Params):
         default=None,
         metadata={"help": "yes: only those a project implements; no: those that none does yet."},
     )
+    among: list[str] | None = field(
+        default=None,
+        metadata={
+            "help": "Only these, each by its whole id: those of an initiative, say, which "
+            "another plugin knows."
+        },
+    )
     title: str | None = field(
         default=None, metadata={"help": "Part of the title, any case.", "unrecorded": True}
     )

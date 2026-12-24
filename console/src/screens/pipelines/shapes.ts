@@ -47,10 +47,13 @@ export interface Step {
   reads: string | null
   writes: string | null
   query: string | null
+  /** What it keeps for the steps after it, as they name it: `:ids`, or `big` for a temporary table,
+   * which a step may have among its inputs. */
+  makes: string | null
 }
 export interface Variable {
   name: string
-  kind: string // scalar, bind
+  kind: string // scalar, list, bind
   required: boolean
   /** What the document holds, as a person types it. */
   value: string | null

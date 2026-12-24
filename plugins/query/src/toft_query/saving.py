@@ -42,15 +42,16 @@ CHANGED_MAX = 120  # characters of the first changed line, as a list shows it
 @dataclass(frozen=True, kw_only=True)
 class Saved:
     """What a save kept: the query's id, the revision that holds the text, and the query's
-    latest one. `new`: the save made the revision. `restored`: it was there with its file
-    damaged, and the save put the file back. `indexed`: a search finds the text. `unlisted`:
-    the query's files that no row names, which the save left as they are. `undescribed`: why the
-    description was not changed."""
+    latest one. `new`: the save made the revision. `changed`: another one is the latest than
+    before. `restored`: it was there with its file damaged, and the save put the file back.
+    `indexed`: a search finds the text. `unlisted`: the query's files that no row names, which the
+    save left as they are. `undescribed`: why the description was not changed."""
 
     id: str
     revision: RevisionRow
     latest: int
     new: bool = False
+    changed: bool = False
     restored: bool = False
     indexed: bool = True
     unlisted: tuple[int, ...] = ()
@@ -141,8 +142,8 @@ class Saving:
             indexed=indexed,
         )
         return Saved(
-            id=query_id, revision=row, latest=rev, new=kept is None, restored=self._restored,
-            indexed=indexed,
+            id=query_id, revision=row, latest=rev, new=kept is None,
+            changed=query is None or query.latest != rev, restored=self._restored, indexed=indexed,
         )  # fmt: skip
 
     def _change(self, query_id: str, rev: int) -> Change:

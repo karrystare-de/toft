@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import sys
 from decimal import Decimal
 from pathlib import Path
 
@@ -18,7 +19,8 @@ from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
 from toft.runs.catalog import RunCatalog
-from toft.testing import failed, ok
+from toft.testing import ctrl_c_at, failed, ok
+from toft_db.types import sqlite
 
 from .fakes import ORACLE_TYPES, PgColumn, Result
 
@@ -363,6 +365,8 @@ def test_a_postgres_superuser_login_is_refused_before_the_query(s, shop, postgre
     "sql",
     [
         "SELECT nextval('order_seq')",  # PostgreSQL refuses it too (25006): refused in main
+        "SELECT 1 -- one line\r, nextval('order_seq')",  # a \r alone ends the comment there
+        "-- one line\rDELETE FROM orders",
         "SELECT $$ x $$, nextval('order_seq')",
         "SELECT 1 /* /* nested */ still a comment",
         "SELECT $tag$ x $$",
@@ -520,3 +524,17 @@ def test_a_column_type_db_does_not_read_is_column_type_unsupported(s, erp, oracl
     oracle.queries[sql] = Result([("SPAN", interval, 20, None, 2, 6, True)], [])
     e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "COLUMN_TYPE_UNSUPPORTED")
     assert "SPAN" in e.message and "Cast" in e.hint
+
+
+def test_ctrl_c_as_sqlite_asks_what_a_query_may_do_cancels_the_call(s, local):
+    """SQLite drops what is raised there, and says that the query asks for more than a read."""
+
+    def at() -> bool:
+        frame = sys._getframe()
+        while frame is not None and frame.f_code is not sqlite._refuse_changes.__code__:
+            frame = frame.f_back
+        return frame is not None
+
+    with ctrl_c_at(at, sqlite) as got:
+        s.dispatch("db.fetch_all", profile=local, sql="SELECT id FROM orders")
+    assert got.pressed and got.stopped

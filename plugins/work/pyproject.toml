@@ -1,7 +1,7 @@
 [project]
 name = "toft-work"
 version = "0.1.0"
-description = "The owner's tasks: what is to be done, by when, and what waits for whom."
+description = "The owner's tasks and initiatives: what is to be done, by when, and what for."
 requires-python = ">=3.12,<3.13"
 dependencies = ["toft"]
 
@@ -13,9 +13,9 @@ toft = { workspace = true }
 
 [tool.toft]
 title = "Work"
-summary = "Tasks: what is to be done, by when, how it repeats and what it waits for, with subtasks and links to the documents, tables and runs it is about."
+summary = "Tasks: what is to be done, by when, how it repeats and what it waits for, with subtasks and links to the documents, tables and runs it is about. Initiatives: longer work with a goal, and all that belongs to it."
 module = "work"
-tags = ["tasks", "work", "due dates", "repeat rules"]
+tags = ["tasks", "work", "initiatives", "due dates", "repeat rules"]
 
 [tool.toft.features]
 run = "nothing: every operation runs in main"

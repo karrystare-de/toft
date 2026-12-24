@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from toft.core.ids import is_id, new_id
+from datetime import UTC, datetime, timedelta
+
+from toft.core.ids import is_id, made_at, new_id
 
 CROCKFORD = set("0123456789ABCDEFGHJKMNPQRSTVWXYZ")  # no I, L, O or U
 
@@ -25,6 +27,12 @@ def test_an_id_is_26_characters_of_crockford_base32():
     for made in (new_id() for _ in range(100)):
         assert len(made) == 26
         assert set(made) <= CROCKFORD
+
+
+def test_an_id_says_when_it_was_made():
+    before = datetime.now(UTC) - timedelta(milliseconds=1)
+    assert before <= made_at(new_id()) <= datetime.now(UTC) + timedelta(milliseconds=1)
+    assert made_at("01ARZ3NDEKTSV4RRFFQ69G5FAV").isoformat() == "2016-07-30T23:54:10.259000+00:00"
 
 
 def test_is_id_knows_the_ids_toft_makes():

@@ -25,7 +25,10 @@ few rows that say what was done, and that no later call would write.
 
 Which of them holds is read from the stack at the moment of the press, the innermost mark first,
 and one that is `unbroken` before any. A flag, or a signal handler put in place and taken away
-around each part, would leave a step before it is set in which a press still does harm."""
+around each part, would leave a step before it is set in which a press still does harm.
+
+Python's own `threading` knows none of this. Where the main thread waits for another one, it does
+so with an `UnbrokenEvent`, and it starts one with `start_thread`."""
 
 from __future__ import annotations
 
@@ -87,6 +90,29 @@ def unbroken[**P, R](work: Callable[P, R]) -> Callable[P, R]:
         return _whole(work, args, kwargs)
 
     return call
+
+
+class UnbrokenEvent(threading.Event):
+    """An event that the main thread waits for or sets, where a press can come.
+
+    `threading.Event` is Python code around a lock. A press raised in it can leave that lock
+    taken for good: whoever sets the event or waits for it next hangs, and hears no Ctrl-C. Or it
+    comes out as a RuntimeError. Here a press waits until the step is over, so wait in short
+    ones, each with its `timeout`."""
+
+    set = unbroken(threading.Event.set)
+    clear = unbroken(threading.Event.clear)
+
+    @unbroken
+    def wait(self, timeout: float) -> bool:
+        return threading.Event.wait(self, timeout)
+
+
+@unbroken
+def start_thread(thread: threading.Thread) -> None:
+    """`thread.start()`, which waits for an event of its own: a press in it could leave a thread
+    that never begins its work, and that `join` refuses."""
+    thread.start()
 
 
 def pressed_again() -> bool:

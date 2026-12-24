@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
@@ -24,6 +25,7 @@ from toft.core.repeats import Repeat, parse_repeat
 from toft_work.catalog import TaskRow
 from toft_work.halfway import Making
 from toft_work.tasks import Task, Tasks
+from toft_work.titled import Titled
 
 
 @dataclass(frozen=True)
@@ -104,7 +106,7 @@ def make_next(making: Making, done: str, tasks: list[Again]) -> Made:
     rows."""
     first, *subs = (replace(one.row, id=making.one(one.title, one.tags)) for one in tasks)
     rows = (first, *(replace(sub, parent_id=first.id) for sub in subs))
-    return Made(rows, _links_along(making.tasks, done, first.id))
+    return Made(rows, _links_along(making.its, done, first.id))
 
 
 def _again(row: TaskRow) -> TaskRow:
@@ -119,7 +121,7 @@ def _moved(due: str | None, days: int) -> str | None:
     return None if due is None else str(date.fromisoformat(due) + timedelta(days=days))
 
 
-def _links_along(tasks: Tasks, from_: str, to: str) -> tuple[Issue, ...]:
+def _links_along(tasks: Titled[Any], from_: str, to: str) -> tuple[Issue, ...]:
     """Link the next one as the done one is. A link that can't be made again (what it led to is
     gone) is a warning: the task is what matters."""
     links = tasks.context.dispatch("artifacts.related", id=from_, direction="out").report["links"]

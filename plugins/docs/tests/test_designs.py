@@ -600,6 +600,17 @@ def test_the_library_is_filtered_by_the_project_that_implements_a_design(s, pers
     refused(both, "INVALID_PARAMS")
 
 
+def test_the_library_takes_the_designs_that_something_else_picked(s, many):
+    ids = {one["title"]: one["id"] for one in library(s)["designs"]}
+    picked = [ids["Orders"], ids["personal:Backoff"], "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"]
+    assert set(named(s, among=picked)) == {"Orders", "personal:Backoff"}
+    assert named(s, among=picked, level="tenant") == ["Orders"]
+    told = library(s, among=picked, limit=1)  # its counts are of those alone
+    assert (told["found"], len(told["designs"]), told["open"]) == (2, 1, 0)
+    assert sum(one["designs"] for one in told["counts"]) == 2
+    assert named(s, among=[]) == []
+
+
 def test_a_personal_session_reads_only_its_own_designs(s, personal, many):
     assert named(personal) == ["Backoff"]
     refused(personal.dispatch("docs.design_list", level="tenant"), "INVALID_PARAMS")

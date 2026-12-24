@@ -112,6 +112,15 @@ as open until they expire, or until **Finish now**.
   you leave their line; a title, a description, a tag or a subtask once you save it, so leaving the
   page first loses that. Every change is a run, and its notice has **Undo**, as
   `toft work undo RUN_ID` does it. A task is archived on its artifact's page.
+- **Initiatives** (screen 8) lists a level's, and personal's beside them, read-only in a tenant, by
+  status: when each moved last and what that was, in amber after 7 quiet days, and what comes next
+  in it. An initiative moves when something that belongs to it does. A done one stays until you
+  archive it; **Archived ones** shows those.
+- **An initiative's page** has its goal, its next tasks with a line that adds one, what moved it, and
+  all that belongs to it by type. **Link something** (`Alt`+`L`) finds it by part of its name, `×`
+  takes it out, and neither changes the thing itself. **Edit** (`Alt`+`E`) sends only what you changed;
+  a day that you empty is none. `E` archives it and brings it back. On a task's page and an
+  artifact's, **Initiative** (`Alt`+`P`) puts the thing in one, in place of the one it was in.
 - **Tabs, and two pages side by side.** `Alt`+`A` opens the page in a new tab, `Alt`+`J` beside
   itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
   the side you are in. The tabs of a level show in that level only. They are in the page's memory:
@@ -220,15 +229,15 @@ as open until they expire, or until **Finish now**.
   up, and tried again as you type on. Of one text the first 50 are drawn. A click on a drawing puts
   the cursor behind its text.
 - **Design library** (screen 16) lists every design of the level, and personal's beside them,
-  read-only in a tenant: its stage, the projects that implement it, its baseline and how far its
-  checklist is. Filter by stage, project, level or part of the title, and sort by a heading; `Alt`+`B`
-  shows them by stage. Archived ones show when you pick that stage. Global says how many each level
+  read-only in a tenant: its stage, the initiatives it belongs to, the projects that implement it, its
+  baseline and how far its checklist is. Filter by stage, initiative (or none), project, level or part
+  of the title, and sort by a heading; `Alt`+`B` shows them by stage. Archived ones show when you pick that stage. Global says how many each level
   has at each stage, and never which.
 - **New design** (screen 17) shows what each of the five templates brings, its sections, diagrams
   and review checklist, before you pick one (`Alt`+`K`). **Start from** makes it out of an idea or
   research: it is linked to that one (`derived_from`), with what it says first under Context. Any
   other document can be the start too: **Make a design of it…** in its **More**. `Ctrl`+`Enter`
-  makes it and opens it.
+  makes it and opens it. **Initiative** puts it in one of the level that goes on.
 - **A design's page** (screen 18) is a document's page with more around the text. Its stages stand
   above it; one that usually means the checklist is done asks first while lines are open. The
   **baseline** is the version agreed on: mark the text as it is now (`Alt`+`W`; what is in no
@@ -236,7 +245,8 @@ as open until they expire, or until **Finish now**.
   moves it, and `Alt`+`W` then shows what changed since. On the left are its template's sections,
   and which have nothing written in them yet; press one to go there. The **Checklist** (`Alt`+`F`) is
   ticked beside the text and is no part of it; you may add lines for this design alone. A tick, a
-  line and the baseline each have an **Undo**, for an hour.
+  line and the baseline each have an **Undo**, for an hour. **Initiative** says what it belongs to,
+  and `Alt`+`C` puts it in one.
 - **What you type is kept as you go,** and the line beside the title says so: as a draft within 2
   seconds (up to 15 for a text of several MB), and as a version after 60 seconds without a letter,
   when you leave the page or close the browser, and with **Save version** (`Ctrl`+`S`), which can
@@ -635,13 +645,18 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/tasks/counts` | `work.counts`, for Global |
 | `GET …/tasks/ID` | `work.show`. Personal's is `personal:ID` |
 | `POST …/tasks/create`, `…/tasks/status`, `…/tasks/ID/update` | `work.create`, `work.set_status` (also its dry run), `work.update` |
+| `GET …/initiatives` | `work.initiatives` (`archived=true`: those too), up to 500, beside the level's session |
+| `GET …/initiatives/counts` | `work.initiative_counts`, for Global |
+| `GET …/initiatives/names` | `work.initiative_names`: the level's, and personal's beside them, to pick one |
+| `GET …/initiatives/ID`, `…/initiatives/of/ID` | `work.initiative_show`; `work.initiatives_of` a task, an artifact or a run |
+| `POST …/initiatives/ID/status`, `…/link`, `…/unlink` | `work.initiative_set_status`, `work.initiative_link` (`instead`: out of the others), `work.initiative_unlink` |
 | `GET …/documents`, `…/documents/words` | `docs.list`; `docs.kinds` and `docs.settings` |
 | `GET …/documents/ID` | `docs.show`; with `unless_edit=N`, no text while it is still that one |
 | `GET …/documents/ID/versions`, `…/diff` | `docs.versions`, `docs.diff` |
 | `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |
 | `POST …/documents/ID/aside` | `docs.save` with `aside`: a text that another one came before, as a version before the document's own |
 | `POST …/documents/ID/follow` | `artifacts.mentioned`, with recording off: what a `[[link]]` names, by its `target`, as it is written |
-| `GET …/designs`, `…/designs/counts` | `docs.design_list`: the designs, with their projects, baseline and checklist; for Global only how many at each stage |
+| `GET …/designs`, `…/designs/counts` | `docs.design_list`: the designs, with their projects, baseline and checklist, and `work.initiatives_of` those it shows (`initiative=ID`, or `none`: only its designs, by `work.initiative_things`); for Global only how many at each stage |
 | `GET …/designs/templates`, `…/designs/ID` | `docs.templates`; `docs.design_show`: what a design has beside its text |
 | `POST …/designs/ID/baseline`, `…/tick`, `…/lines/add`, `…/lines/remove` | `docs.design_baseline`, `docs.design_tick`, `docs.design_add_line`, `docs.design_remove_line` |
 | `GET …/daily`, `…/daily/DAY` | `docs.daily_days`: the log of a day (today's), the days around it, and the lines that can be carried over |

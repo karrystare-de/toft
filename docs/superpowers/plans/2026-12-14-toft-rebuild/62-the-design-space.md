@@ -48,5 +48,18 @@ links it knows), "Personal, tenant and global", "Screens"
   `data model`, `decision record`, and every other kind's by the kind's own name. `docs.templates`
   lists all of them, with each one's sections and checklist, and `docs new --template NAME` starts
   from one. Ticket 61's screen can list these names and keep a level's own text under the same one.
-- 2026-12-24: filtering the library by initiative, and naming a design's initiative on New design,
-  are for whichever of this ticket and 64 is merged second: there are no initiatives yet.
+- 2026-12-25, from ticket 64, which built initiatives: whichever of 62 and 64 is merged second
+  connects the two. What to connect:
+  - **The Design library's filter:** `work.initiative_names()` gives what it can offer, and
+    `work.initiative_things(initiative, type="document")` the ids of the documents that belong to the
+    one that is picked. The board of tasks has the same filter (`TasksPage.vue`).
+  - **Its column:** `work.initiatives_of(things)`, asked once with the designs of the list, gives the
+    initiatives of each. A list that is asked again and again asks it beside the rest.
+  - **The field** on the Design page and on New design: `InitiativeField`
+    (`console/src/screens/initiatives/load.ts`), which a task's and an artifact's page show; a new
+    design is linked by `work.initiative_link(initiative, things)` once it is made.
+  - All three reads are hidden and record no run.
+- 2026-12-25, merged second: the two are connected here. The library's column and filter are put
+  together by the console's server (`screens/designs.py`), since neither plugin knows the other:
+  `docs.design_list(among=...)` lists only the designs it is given the ids of. **No initiative** is a
+  filter too. On a design's page the field has `Alt+C`: `Alt+P` is taken there.

@@ -8,8 +8,11 @@ from typing import Any
 
 import pytest
 
+from toft.artifacts.catalog import ArtifactCatalog
 from toft.core.errors import ErrorCategory
+from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session, TenantCommands
+from toft_docs.design_list import STAGES
 
 from .conftest import failed
 
@@ -57,6 +60,63 @@ def test_what_changes_a_design_is_a_dispatch(start, target, body, operation, par
     up = start()
     assert up.browser.post(ACME + target, body).status == 200
     assert up.session("acme").calls == [("dispatch", operation, {"doc": D, **params})]
+
+
+A = "01JF3ZK8Q2N4V6W8Y0A2C4E6GA"
+E = "01JF3ZK8Q2N4V6W8Y0A2C4E6GB"
+BILLING = {"id": A, "name": "Billing", "link_id": "L"}
+
+
+def listed(*ids: str) -> dict[str, Any]:
+    return {"designs": [{"id": id_, "title": id_[-1]} for id_ in ids], "found": len(ids)}
+
+
+def belonging(session, things: list[str]) -> dict[str, Any]:
+    """D belongs to Billing, and nothing else to anything."""
+    return {"things": [{"id": id_, "initiatives": [BILLING] if id_ == D else []}
+                       for id_ in things]}  # fmt: skip
+
+
+def test_the_library_says_which_initiatives_each_design_belongs_to(start):
+    up = start({"docs.design_list": listed(D, E), "work.initiatives_of": belonging})
+    said = up.browser.get(f"{ACME}designs").json()
+    assert [one["initiatives"] for one in said["designs"]] == [[{"id": A, "name": "Billing"}], []]
+    assert up.session("acme").calls == [
+        ("read", "docs.design_list", {"limit": 50}),
+        ("read", "work.initiatives_of", {"things": [D, E]}),  # one question for all of them
+    ]
+
+
+def test_the_library_is_filtered_by_an_initiative_or_by_none(start):
+    things = {"id": A, "name": "Billing", "things": [{"id": D, "type": "document"}]}
+    up = start({
+        "docs.design_list": listed(D, E), "work.initiatives_of": belonging,
+        "work.initiative_things": things,
+    })  # fmt: skip
+    calls = up.session("acme").calls if up.browser.get(f"{ACME}designs/templates") else []
+    calls.clear()
+    assert up.browser.get(f"{ACME}designs?initiative={A}&sort=title&limit=2").status == 200
+    assert calls[:2] == [
+        ("read", "work.initiative_things", {"initiative": A, "type": "document"}),
+        ("read", "docs.design_list", {"sort": "title", "limit": 2, "among": [D]}),
+    ]
+    calls.clear()
+    assert up.browser.get(f"{ACME}designs?initiative=none&title=q").status == 200
+    how, operation, params = calls[0]  # every one, archived ones too, to know those in none
+    assert (how, operation, params["title"]) == ("read", "docs.design_list", "q")
+    assert tuple(params["stages"]) == STAGES and params["limit"] >= 100_000
+    assert calls[1] == ("read", "work.initiatives_of", {"things": [D, E]})
+    assert calls[2] == ("read", "docs.design_list", {"title": "q", "limit": 50, "among": [E]})
+
+
+def test_designs_stay_when_their_initiatives_can_t_be_read(start):
+    refusal = failed("work.initiatives_of", "CATALOG_OUTDATED", ErrorCategory.CONFLICT)
+    up = start({"docs.design_list": listed(D), "work.initiatives_of": refusal})
+    said = up.browser.get(f"{ACME}designs").json()
+    assert [(one["id"], one["initiatives"]) for one in said["designs"]] == [(D, None)]
+    assert [one["code"] for one in said["warnings"]] == ["CATALOG_OUTDATED"]
+    # a filter that needs them says so instead of showing the wrong ones
+    assert up.browser.get(f"{ACME}designs?initiative=none").error["code"] == "CATALOG_OUTDATED"
 
 
 def test_a_design_is_made_as_any_document_from_a_template_and_an_idea(start):
@@ -157,6 +217,64 @@ def test_personals_designs_are_read_only_in_a_tenant(real):
     ):
         refused(real.post(f"{at}/{change}", body), "PERSONAL_READ_ONLY")
     assert ok(real.get(at)) == said
+
+
+def initiative(real, name: str, *things: str, level: str = "acme") -> str:
+    with Session(level, record=False) as s:
+        made = s.dispatch("work.initiative_create", name=name, goal="It runs.").raise_for_error()
+        id_ = made.report["id"]
+        if things:
+            s.dispatch("work.initiative_link", initiative=id_, things=[*things]).raise_for_error()
+    return id_
+
+
+def titles(real, query: str = "", level: str = "acme") -> dict[str, list[str]]:
+    said = ok(real.get(f"/api/levels/{level}/designs{query}"))
+    return {one["title"]: [its["name"] for its in one["initiatives"]] for one in said["designs"]}
+
+
+def test_a_design_shows_with_its_initiatives_that_go_on(real):
+    ids = {title: new(real, title) for title in ("One", "Two", "Three", "Four")}
+    mine = new(real, "Backoff", "personal")
+    billing = initiative(real, "Billing", ids["One"], ids["Two"], f"personal:{mine}")
+    audit = initiative(real, "Audit", ids["Two"])
+    gone = initiative(real, "Gone", ids["Three"])
+    away = initiative(real, "Put away", ids["Four"])
+    # personal's own of the same name: two initiatives, never mixed up
+    theirs = initiative(real, "Billing", mine, level="personal")
+    with Session("acme", record=False) as s:
+        s.dispatch("artifacts.set_status", id=away, status="archived").raise_for_error()
+    with ArtifactCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as catalog:
+        catalog.delete(gone)  # no operation does, but a catalog may be older than its links
+    everything = {
+        "One": ["Billing"], "Two": ["Audit", "Billing"], "Three": [], "Four": [],
+        "personal:Backoff": ["Billing", "personal:Billing"],
+    }  # fmt: skip
+    assert {title: sorted(its) for title, its in titles(real).items()} == everything
+    assert set(titles(real, f"?initiative={billing}")) == {"One", "Two", "personal:Backoff"}
+    assert set(titles(real, f"?initiative=personal:{theirs}")) == {"personal:Backoff"}
+    assert set(titles(real, f"?initiative={audit}")) == {"Two"}
+    assert set(titles(real, "?initiative=none")) == {"Three", "Four"}
+    assert titles(real, level="personal") == {"Backoff": ["Billing"]}
+    refused(real.get(f"{ACME}designs?initiative={gone}"), "INITIATIVE_UNREGISTERED")
+    refused(real.get(f"{ACME}designs?initiative={A}"), "INITIATIVE_NOT_FOUND")
+    offered = ok(real.get(f"{ACME}initiatives/names"))["initiatives"]
+    assert {(one["name"], one["level"]) for one in offered} == {
+        ("Billing", "tenant"), ("Audit", "tenant"), ("personal:Billing", "personal"),
+    }  # fmt: skip
+
+
+def test_a_longer_library_is_filtered_before_it_is_cut(real):
+    ids = [new(real, f"Design {n}") for n in range(5)]
+    some = initiative(real, "Billing", *ids[:3])
+    before = operations()
+    said = ok(real.get(f"{ACME}designs?initiative={some}&limit=2&sort=title"))
+    assert ([one["title"] for one in said["designs"]], said["found"]) == (
+        ["Design 0", "Design 1"], 3,
+    )  # fmt: skip
+    said = ok(real.get(f"{ACME}designs?initiative=none&limit=1&sort=title"))
+    assert ([one["title"] for one in said["designs"]], said["found"]) == (["Design 3"], 2)
+    assert operations() == before
 
 
 def test_an_archived_tenants_designs_are_read_and_not_changed(real):

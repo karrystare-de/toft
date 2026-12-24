@@ -16,6 +16,7 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { madeNow } from '../documents/fresh'
 import { type Document, type Found, type Line, titleOf } from '../documents/shapes'
+import { saidOf as saidOfInitiative, useInitiatives } from './initiatives'
 import { aOf, byTopic, many, ofDesigns, type Template, type Templates } from './shapes'
 
 const props = defineProps<{ level: string }>()
@@ -60,6 +61,11 @@ const offered = computed(() => {
 const start = computed(() => offered.value.find(({ id }) => id === from.value))
 const saidOf = (one: Start) => `${visible(titleOf(one))} · ${visible(one.kind)}${one.level === 'personal' && props.level !== 'personal' ? ' · Personal' : ''}`
 
+const offers = useInitiatives(() => props.level, () => null)
+/** Those of the level that go on: one of personal's takes nothing of a tenant's. */
+const initiatives = computed(() => (offers.value ?? []).filter(({ level, status }) => (props.level === 'personal' || level !== 'personal') && ['active', 'paused'].includes(status)))
+const initiative = ref('')
+
 const title = ref('')
 const titleBox = useTemplateRef('titleBox')
 useKey(() => 'Alt+Q', () => titleBox.value?.focus())
@@ -81,14 +87,19 @@ async function make(): Promise<void> {
   making.value = true
   refused.value = taken.value = null
   const { level } = props
+  const into = initiatives.value.find(({ id }) => id === initiative.value)
   const asked = { title: title.value.trim(), template: template.value.name, ...(start.value ? { derived_from: start.value.id } : {}) }
   try {
     const made = await post<{ id: string; title: string }>(inLevel(level, 'documents', 'new'), asked)
+    // it is made: what goes wrong from here is said beside that
+    const notIn = into && await post(inLevel(level, 'initiatives', into.id, 'link'), { things: [made.id] }).then(() => null, failureOf)
+    const besides = notIn ? [{ ...notIn, message: `It is not in “${into.name}”: ${notIn.message}` }] : []
     const open = () => { madeNow(made.id); return router.push(pageIn(level, 'design', made.id)) }
     const undo = () => post(inLevel(level, 'documents', made.id, 'delete'))
     const act = left ? { label: 'Open it', run: open } : undefined // nobody is taken away from where they went
     if (!act) await open()
-    changed(`Made “${made.title}”, ${aOf(asked.template)} design (docs.new).`, undo, act, warningsIn(made))
+    const where = into && !notIn ? `, in “${into.name}” (docs.new, work.initiative_link).` : ' (docs.new).'
+    changed(`Made “${made.title}”, ${aOf(asked.template)} design${where}`, undo, act, [...warningsIn(made), ...besides])
   } catch (error) {
     const failure = failureOf(error)
     if (left) {
@@ -152,6 +163,12 @@ async function findTaken(level: string, said: string): Promise<void> {
           <span class="muted small">{{ start ? 'It gets the link derived_from to that one, and what that one says first under Context.' : 'An idea or research, of those changed last.' }}</span>
         </label>
         <ErrorBox v-if="from && notThere" :issue="notThere" />
+        <label v-if="initiatives.length" class="design-field">Initiative (optional)
+          <select v-model="initiative" aria-label="Initiative">
+            <option value="">None</option>
+            <option v-for="one in initiatives" :key="one.id" :value="one.id">{{ saidOfInitiative(one, false) }}</option>
+          </select>
+        </label>
         <div class="row">
           <span class="muted small">Level</span><LevelDot :personal="level === 'personal'" /><span>{{ name }}</span>
           <span class="muted small">Stage</span><StagePill stage="captured" />

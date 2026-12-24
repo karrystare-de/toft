@@ -24,11 +24,9 @@ Light: no driver."""
 from __future__ import annotations
 
 import dataclasses
-import datetime as dt
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from decimal import Decimal
 from typing import Any
 
 from toft.contracts import Issue
@@ -40,6 +38,7 @@ from toft.dispatch.fetch import LAKE_TABLE
 from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import PipelineDocument, Step
+from toft_pipeline.names import Names, expressions
 from toft_pipeline.ops import (
     OPS,
     Ask,
@@ -52,20 +51,20 @@ from toft_pipeline.ops import (
     file_name,
 )
 from toft_pipeline.params import RunParams
-from toft_pipeline.saved import ignored
-from toft_pipeline.validation import expressions, read_args, source_binds, variable_kinds
+from toft_pipeline.saved import about, ignored
+from toft_pipeline.validation import source_binds
+from toft_pipeline.values import OF_ONE_TYPE, ONE_VALUE, list_column, said
 
 LAKE_WRITE = "dataset.write"
 _NO_TABLE = ("TABLE_NOT_FOUND", "TABLE_VERSION_NOT_FOUND")
-# what a variable may be given: what JSON has for one value, and what a notebook has beside it
-_ONE_VALUE = (str, bool, int, float, Decimal, dt.date, dt.time, type(None))
-_BOUND = (str, bool, int, float, type(None))  # and a bind: what a source's operation takes
+_BOUND = (str, bool, int, float, type(None))  # what a bind takes: what a source's operation does
 
 
 @dataclass(frozen=True, kw_only=True)
 class Asked:
     """What a call of `pipeline.run` asks for: the document, each variable's kind and value, and
     which revision it is (`id`, `rev` and `sha256`: None for a document that was never saved).
+    A slice's variable has a value here only when this run is given one, and its step does not run.
     `binds` has the values given for binds of the document's sources; the document's own are in
     the steps' args.
     `cap` is a dry run's rows of each source, None in a real run, and `allow` the level this run
@@ -96,11 +95,28 @@ class Runnable:
     op: Op
     args: Any
     known: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    tables: tuple[str, ...] = ()  # the temporary tables its SQL reads, beside its inputs
 
     @property
     def id(self) -> str:
         assert self.step.id is not None  # a document names each of its steps
         return self.step.id
+
+    @property
+    def reads_lake(self) -> bool:
+        """Whether it is a slice that cuts a lake table, not the rows of a step."""
+        return self.op.lake_table(self.step.args) is not None
+
+    @property
+    def variable(self) -> str | None:
+        """The variable it makes, if it does."""
+        made = self.step.made
+        return None if made is None or made.is_table else made.name
+
+    @property
+    def output(self) -> str:
+        """What the steps after it call its rows: its id, or the name of its temporary table."""
+        return self.step.output or self.id
 
     @property
     def name(self) -> str:
@@ -129,16 +145,18 @@ class Runnable:
     def rows(
         self, inputs: Sequence[StepFile], level: Classification | str | None = None
     ) -> StepFile:
-        """What the steps after it are told of its rows. A source's are at the `level` it gives;
-        an SQL step's are as strict as its strictest input, which they name; a check's and a
+        """What the steps after it are told of its rows. A source's are at the `level` it gives, and
+        so are those a slice reads itself; an SQL step's are as strict as the strictest of what it
+        reads, its `inputs` and then the slices it names, and say which that is; a check's and a
         write's are the ones it was given."""
         if self.op.kind in (OpKind.CHECK, OpKind.WRITE):
             return inputs[0]
         file = file_name(self.id)
-        if self.op.kind is OpKind.SOURCE:
-            return StepFile(file, strictest(level), self.name)
-        most = strictest(*(given.level for given in inputs))
-        named = (given.level_from for given in inputs if given.level is most)
+        read = [*inputs]
+        if self.op.kind is OpKind.SOURCE or self.reads_lake:
+            read.append(StepFile(file, strictest(level), self.name))
+        most = strictest(*(given.level for given in read))
+        named = (given.level_from for given in read if given.level is most)
         return StepFile(file, most, next(named, self.name))
 
 
@@ -150,6 +168,11 @@ class Ready:
     asked: Asked
     steps: tuple[Runnable, ...]
     lookups: Mapping[str, Any] = field(repr=False)
+
+    def runs(self, step: Runnable) -> bool:
+        """Whether a step has anything to run: a constant has not, nor a slice whose variable this
+        run is given a value for."""
+        return step.step.made is None or step.step.made.name not in self.asked.values
 
     @property
     def values(self) -> dict[str, Any]:
@@ -192,8 +215,10 @@ def asked(p: RunParams, ask: Ask, config: PipelineConfig) -> Asked:
         if p.id is not None and p.id != saved["id"]:
             raise _renamed(saved["name"])
         document = PipelineDocument.from_dict(saved["document"])
-    kinds = variable_kinds(document.vars)
-    values, binds, warnings = _values(document, kinds, p.vars, p.dry_run)
+        with about(saved["name"], saved["rev"]):
+            document.validate()
+    kinds = document.names.kinds
+    values, binds, warnings = _values(document, p.vars, p.dry_run)
     unread = saved.get("ignored")
     return Asked(
         document=document,
@@ -219,28 +244,34 @@ def _renamed(name: str) -> HandlerError:
 
 
 def _values(
-    document: PipelineDocument,
-    kinds: Mapping[str, VariableKind],
-    given: Mapping[str, Any],
-    dry_run: bool,
+    document: PipelineDocument, given: Mapping[str, Any], dry_run: bool
 ) -> tuple[dict[str, Any], dict[str, Any], list[Issue]]:
     """Each variable's value, the one given, else the document's own, and the values given for
     binds of the document's sources. A variable or a bind that has neither is refused, as a
-    comparison with null is never true: the run would keep no rows, and say nothing."""
-    held = source_binds(document.steps)
+    comparison with null is never true: the run would keep no rows, and say nothing. A slice's
+    variable that is not given has its value once its step has run."""
+    names, held = document.names, source_binds(document.steps)
+    kinds = names.kinds
+    given = dict(given)
     for place, name in enumerate(given, 1):
         if name in kinds:
+            given[name] = _said(name, given[name], names.constants.get(name))
             _refuse_kind(name, given[name], kinds[name])
         elif name in held:
+            given[name] = _said(name, given[name], None, held[name])
             _refuse_unbound(name, given[name])
+        elif name in names.tables:
+            raise _no_table_given(name)
         else:
             raise _unknown(place, name, sorted(kinds), sorted(held))
-    variables = {name: given.get(name, value) for name, value in document.vars.items()}
-    missing = [name for name in kinds if variables[name] is None and name not in given]
+    known = {**names.constants, **{name: value for name, value in given.items() if name in kinds}}
+    variables = {name: known[name] for name in kinds if name in known}
+    missing = [name for name, value in variables.items() if value is None and name not in given]
     unbound = [name for name in held if None in held[name] and name not in given]
     if missing or unbound:
         raise _not_given(missing, unbound, dry_run)
     warnings = [_null(name) for name in kinds if name in given and given[name] is None]
+    warnings += [_null_in(name) for name, v in variables.items() if _has_null(kinds[name], v)]
     warnings += [_null_bind(name) for name in held if name in given and given[name] is None]
     return variables, {name: given[name] for name in held if name in given}, warnings
 
@@ -257,6 +288,41 @@ def _unknown(place: int, name: str, known: Sequence[str], binds: Sequence[str]) 
         f"variable {place} of those given is none of the pipeline's",
         hint,
     )
+
+
+def _no_table_given(name: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "INVALID_VARIABLE",
+        f"`{name}` is a temporary table of the pipeline, and a run is given values, not rows",
+        "Leave it out: its slice makes it. A slice of one column makes a variable, which a run "
+        "may give a value.",
+    )
+
+
+def _said(name: str, value: Any, own: Any, bound: Sequence[Any] | None = None) -> Any:
+    """`value`, given for a variable, as what its value in the document is: `own`, one value or a
+    list (see `values.said`). For a bind, `bound` has its value in each step."""
+    many = isinstance(own, list | tuple)
+    if isinstance(value, list | tuple) is not many:
+        return value  # refused by its kind
+    owns = own if many else bound if bound is not None else (own,)
+    try:
+        return [said(one, owns) for one in value] if many else said(value, owns)
+    except ValueError as exc:
+        if any(isinstance(one, bool) for one in owns):
+            holds = "holds true and false" if many else "is true or false"
+            fix = "Give true or false."
+        else:
+            holds = "holds numbers" if many else "is a number"
+            fix = "Give a number, such as 2.5 or -3, of at most 38 digits."
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_VARIABLE",
+            f"the {'variable' if bound is None else 'bind'} `{name}` {holds} in the document, and "
+            f"was given {exc}",
+            f"{fix} It takes any text once its value in the document is text or null.",
+        ) from None
 
 
 def _refuse_unbound(name: str, value: Any) -> None:
@@ -279,15 +345,19 @@ def _refuse_kind(name: str, value: Any, kind: VariableKind) -> None:
     if kind is VariableKind.LIST and not many:
         what = "takes a list, and was given one value"
         hint = f"Give it a list of its own: --var '{name}=[\"a\",\"b\"]', or {name}=['a', 'b']."
+        if isinstance(value, str) and value.lstrip().startswith("["):
+            hint += " A list on the command line is JSON: write 2.5 and not 2.50, 1000 and not 1e3."
     elif kind is VariableKind.SCALAR and many:
         what = "takes one value, and was given a list"
         hint = (
             f"Give it one value. For text that reads as JSON, put it in quotes: "
             f"--var '{name}=\"[1,2]\"'. A list needs a variable whose value in the document is one."
         )
-    elif not all(isinstance(one, _ONE_VALUE) for one in each):
+    elif not all(isinstance(one, ONE_VALUE) for one in each):
         what = "was given what is no value of a variable"
         hint = "Give it text, a number, true, false, null, a date or a time."
+    elif many and list_column(value) is None:
+        what, hint = "was given values that are not of one type", OF_ONE_TYPE
     else:
         return
     raise HandlerError(
@@ -327,6 +397,19 @@ def _null(name: str) -> Issue:
     )
 
 
+def _has_null(kind: VariableKind, value: Any) -> bool:
+    return kind is VariableKind.LIST and any(one is None for one in value)
+
+
+def _null_in(name: str) -> Issue:
+    return Issue(
+        "NULL_VARIABLE",
+        f"the list `{name}` has a null in it in this run",
+        f"`not in :{name}` is never true then, so a filter with it keeps no rows. Leave the null "
+        "out of the list; `in` finds the same rows without it.",
+    )
+
+
 def _null_bind(name: str) -> Issue:
     return Issue(
         "NULL_VARIABLE",
@@ -356,15 +439,7 @@ def ready(run: Asked, ask: Ask) -> Ready:
             "step would run in main",
             "Leave the runtime out and save it: p.runtime = None, then p.save().",
         )
-    lists = [name for name, kind in run.kinds.items() if kind is VariableKind.LIST]
-    if lists:
-        raise HandlerError(
-            ErrorCategory.UNSUPPORTED,
-            "LIST_VARIABLE_NOT_RUNNABLE",
-            f"the variable `{lists[0]}` is a list: this toft can save it, and not run it yet",
-            "Name each value in the expression instead, as in status in ('new', 'paid').",
-        )
-    steps = tuple(_runnable(step) for step in document.order())
+    steps = tuple(_runnable(step, document.names) for step in document.order())
     steps = tuple(_resolved(step, run, ask) for step in steps)
     lookups: dict[str, Any] = {}
     for step in steps:
@@ -375,9 +450,9 @@ def ready(run: Asked, ask: Ask) -> Ready:
     return Ready(asked=run, steps=steps, lookups=lookups)
 
 
-def _runnable(step: Step) -> Runnable:
+def _runnable(step: Step, names: Names) -> Runnable:
     op = OPS[step.op]
-    made = Runnable(step, op, read_args(op, step.args))
+    made = Runnable(step, op, step.read, tables=step.tables(names.by_word))
     if not op.can_run:
         raise HandlerError(
             ErrorCategory.UNSUPPORTED,
@@ -430,7 +505,7 @@ def _of(step: Runnable, exc: HandlerError, hint: str | None) -> HandlerError:
 
 def lake_tables(document: PipelineDocument) -> dict[str, str]:
     """The lake table each write step of a document writes, by the step's id."""
-    steps = [Runnable(s, OPS[s.op], read_args(OPS[s.op], s.args)) for s in document.order()]
+    steps = [Runnable(s, OPS[s.op], s.read) for s in document.order()]
     return {step.id: step.lake_table for step in steps if step.lake_table is not None}
 
 
@@ -447,12 +522,15 @@ def plan_steps(run: Ready, planner: Planner) -> None:
     call is named all the same, and its step says what is wrong when it comes. It reads each
     source as a real run does, so what that needs is planned too."""
     reading = planner.reading()
-    made: dict[str, StepFile] = {}  # by the step's id
+    made: dict[str, StepFile] = {}  # by what the steps after it call it (`Runnable.output`)
+    sliced: dict[str, StepFile] = {}  # the slices that are variables, by their names
     tables: dict[str, Runnable] = {}  # each lake table written so far, with its step
     for step in run.steps:
-        inputs = [made[i] for i in step.step.inputs]
+        if not run.runs(step):
+            continue
+        inputs = read_by(step, made, sliced)
         level = None
-        if step.op.call is not None:
+        if step.op.call is not None or step.reads_lake:
             rows = inputs[0] if step.op.kind is OpKind.WRITE else None
             call = step.call(run.asked, rows)
             try:
@@ -462,9 +540,26 @@ def plan_steps(run: Ready, planner: Planner) -> None:
                     raise _step_refused(step, exc, rows, call, tables) from None
         if step.lake_table is not None:
             tables.setdefault(step.lake_table, step)
-        made[step.id] = step.rows(inputs, level)
+        keep_rows(step, step.rows(inputs, level), made, sliced)
     for table in () if run.is_job else tables:
         planner.defer("artifacts.link", **produced_by(table, planner.run_id))
+
+
+def read_by[T](step: Runnable, made: Mapping[str, T], sliced: Mapping[str, T]) -> list[T]:
+    """All that a step reads of what the steps before it made: its inputs, in their order, and then
+    the temporary tables and the slices' variables it names, which its level and its files come
+    from as well. A variable that this run was given a value for was cut from nothing."""
+    beside = [made[name] for name in step.tables if name not in step.step.inputs]
+    beside += [sliced[name] for name in step.step.variables if name in sliced]
+    return [*(made[name] for name in step.step.inputs), *beside]
+
+
+def keep_rows[T](step: Runnable, rows: T, made: dict[str, T], sliced: dict[str, T]) -> None:
+    """Keep what a step made for the steps after it (`read_by`)."""
+    if step.variable is not None:
+        sliced[step.variable] = rows
+    else:
+        made[step.output] = rows
 
 
 def _step_refused(

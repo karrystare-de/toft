@@ -10,7 +10,16 @@ import time
 import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.sql_text import ORACLE, POSTGRES, SQL_UNREADABLE, SQLITE, bind_names, sql_tokens
+from toft.core.sql_text import (
+    DUCKDB,
+    ORACLE,
+    POSTGRES,
+    SQL_UNREADABLE,
+    SQLITE,
+    bind_names,
+    certain_binds,
+    sql_tokens,
+)
 
 MARKER = "hunter2_Marker"
 
@@ -42,12 +51,31 @@ MARKER = "hunter2_Marker"
         (POSTGRES, "SELECT * FROM t WHERE name LIKE 'A%' AND n % 2 = 0", ()),  # % is itself
         (POSTGRES, "SELECT '%(no)s', $$%(no)s$$, \"%(no)s\" -- %(no)s", ()),
         (POSTGRES, "SELECT '%%(no)s', 'A%%' /* 5%% */ WHERE x = %(yes)s", ("yes",)),
+        (POSTGRES, "SELECT 1 -- it's\r, %(yes)s -- it's\r\n, 2", ("yes",)),  # a \r ends one
+        (SQLITE, "SELECT 1 -- :no\r, :no", ()),  # and here none does
         (POSTGRES, "SELECT 7 % (3) s, 7 % s, 7 %span, 7 %(3) FROM t", ()),  # modulo, each one
         (POSTGRES, "SELECT '%s', $$%(order-id)s$$ /* %b */ WHERE n LIKE '%s'", ()),  # text
     ],
 )
 def test_the_binds_a_text_declares(platform, sql, names):
     assert bind_names(sql, platform) == names
+
+
+@pytest.mark.parametrize(
+    ("sql", "names"),
+    [
+        ("SELECT id FROM t WHERE region = :region AND day>:Since -- :no", {"region", "Since"}),
+        ("SELECT ':no', \":no\", a::no FROM t /* :no */ WHERE x = :yes", {"yes"}),
+        ("SELECT a[1:no], a[:no], a[1 :no] FROM t", set()),  # PostgreSQL's slices
+        ("SELECT $$ :no $$, $a$ :no $a$, E'it\\'s :no' FROM t", set()),  # its texts
+        ("SELECT q'[it's :no]' FROM t WHERE x = :yes", set()),  # SQLite finds no end of it
+        ("SELECT JSON_OBJECT('id' :no), a[1:no] FROM t", set()),  # one is Oracle's, one SQLite's
+        ("SELECT @no, $no, %(no)s FROM t", set()),  # a bind on one platform
+        ("SELECT id FROM t WHERE id = ? AND x = :no", set()),  # a text that one can't read
+    ],
+)
+def test_the_binds_that_a_colon_makes_whatever_the_platform(sql, names):
+    assert certain_binds(sql) == names
 
 
 @pytest.mark.parametrize(
@@ -116,4 +144,43 @@ def test_tokens_say_where_each_part_stands():
         ("comment", " why", "-- why"),
         ("word", "FROM", "FROM"),
         ("word", "T", "t"),
+    ]
+
+
+DUCKDB_TEXTS = [
+    "select 'it''s' as a, E'it\\'s' as b, e'\\\\' as c",
+    "select $$it's$$, $t$ 'x $$ $t$, a$b$ from x",
+    'select "a""\'b", `c\'d` from input -- it\'s\n where a > 1',
+    "select /* 'a /* b' */ 'c */ 1",
+    "select é, née$1 from input where a::int = 1 and s[1:2] = {'k': 1}",
+    "select 'a'\n'b', 1.5e3, n: 2",
+    "select 1 -- one\r, 'two' -- three\r\n, 'four'",
+]
+
+
+@pytest.mark.parametrize("sql", DUCKDB_TEXTS)
+def test_duckdb_s_text_is_split_as_duckdb_splits_it(sql):
+    """Its strings and comments, which hide what stands in them, start where its own tokenizer
+    says."""
+    duckdb = pytest.importorskip("duckdb")
+    hidden = (duckdb.token_type.string_const, duckdb.token_type.comment)
+    theirs = [start for start, kind in duckdb.tokenize(sql) if kind in hidden]
+    raw = sql.encode("utf-8")
+    theirs = [len(raw[:start].decode("utf-8")) for start in theirs]
+    ours = [t.start for t in sql_tokens(sql, DUCKDB) if t.kind in ("string", "comment")]
+    assert ours == theirs
+
+
+def test_duckdb_s_names_are_words_or_quoted():
+    tokens = [(t.kind, t.text) for t in sql_tokens('from née, "a""b", `c d`, $x', DUCKDB)]
+    assert tokens == [
+        ("word", "FROM"),
+        ("word", "NÉE"),
+        ("other", ","),
+        ("name", 'a"b'),
+        ("other", ","),
+        ("name", "c d"),
+        ("other", ","),
+        ("other", "$"),
+        ("word", "X"),
     ]

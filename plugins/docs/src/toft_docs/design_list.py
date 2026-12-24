@@ -91,9 +91,11 @@ class DesignList(DocsRead):
             documents,
             ListParams(kind=DESIGN, title=p.title, level=p.level, status="all", limit=EVERY),
         )
-        kept = kept_of(documents, [one["id"] for one in found.lines])
-        projects = implementing(documents, {one["id"] for one in found.lines})
-        lines = [line(one, kept.get(one["id"], NONE_KEPT), projects) for one in found.lines]
+        among = None if p.among is None else set(p.among)
+        rows = [one for one in found.lines if among is None or one["id"] in among]
+        kept = kept_of(documents, [one["id"] for one in rows])
+        projects = implementing(documents, {one["id"] for one in rows})
+        lines = [line(one, kept.get(one["id"], NONE_KEPT), projects) for one in rows]
         if p.project is not None:
             name = projects.named(p.project)
             lines = [one for one in lines if name in one["projects"]]

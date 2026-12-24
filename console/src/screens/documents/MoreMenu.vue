@@ -4,6 +4,7 @@
 import { nextTick, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
+import OwnKeys from '../../components/OwnKeys.vue'
 import { useKey } from '../../keys'
 import { pageIn, withQuery } from '../../levels'
 import type { Document } from './shapes'
@@ -34,14 +35,16 @@ defineExpose({ focus: () => button.value?.focus() })
 <template>
   <div class="menu-place">
     <KeyButton ref="button" keys="Alt+M" :aria-expanded="open" @press="toggle">More</KeyButton>
-    <div v-if="open" ref="menu" class="menu" role="group" aria-label="More actions">
-      <KeyButton keys="Alt+R" :unavailable="fixed" @press="rename">Rename…</KeyButton>
-      <KeyButton keys="Alt+C" @press="pick(() => emit('copy'))">Copy link</KeyButton>
-      <RouterLink v-if="document.kind !== 'design'" :to="withQuery(pageIn(level, 'designs', 'new'), { from: document.id })">Make a design of it…</RouterLink>
-      <RouterLink :to="pageIn(level, 'artifacts', document.id)">What touched it, its description</RouterLink>
-      <hr>
-      <KeyButton keys="E" :unavailable="fixed ?? making" @press="pick(() => emit('archive'))">{{ document.status === 'archived' ? 'Unarchive' : 'Archive' }}</KeyButton>
-      <KeyButton keys="Alt+X" look="danger" :unavailable="fixed ?? making" @press="pick(() => emit('trash'))">Move to trash</KeyButton>
-    </div>
+    <OwnKeys v-if="open">
+      <div ref="menu" class="menu" role="group" aria-label="More actions">
+        <KeyButton keys="Alt+R" :unavailable="fixed" @press="rename">Rename…</KeyButton>
+        <KeyButton keys="Alt+C" @press="pick(() => emit('copy'))">Copy link</KeyButton>
+        <RouterLink v-if="document.kind !== 'design'" :to="withQuery(pageIn(level, 'designs', 'new'), { from: document.id })">Make a design of it…</RouterLink>
+        <RouterLink :to="pageIn(level, 'artifacts', document.id)">What touched it, its description</RouterLink>
+        <hr>
+        <KeyButton keys="E" :unavailable="fixed ?? making" @press="pick(() => emit('archive'))">{{ document.status === 'archived' ? 'Unarchive' : 'Archive' }}</KeyButton>
+        <KeyButton keys="Alt+X" look="danger" :unavailable="fixed ?? making" @press="pick(() => emit('trash'))">Move to trash</KeyButton>
+      </div>
+    </OwnKeys>
   </div>
 </template>

@@ -4,7 +4,7 @@ import { type Mine, runOf } from '../src/screens/pipelines/mine'
 import type { Answer, Line, Run, Step, Went } from '../src/screens/pipelines/shapes'
 import { groupOf, inOrder, noteOf, resultOf, seconds, stepsOf, toldOf, tookOf, warningsOf } from '../src/screens/pipelines/words'
 
-const step = (id: string, op: string, more: Partial<Step> = {}): Step => ({ id, op, inputs: [], sql_sha256: null, args: [], reads: null, writes: null, query: null, ...more })
+const step = (id: string, op: string, more: Partial<Step> = {}): Step => ({ id, op, inputs: [], sql_sha256: null, args: [], reads: null, writes: null, query: null, makes: null, ...more })
 const STEPS = [step('orders', 'lake', { reads: 'sales.orders' }), step('sane', 'check', { inputs: ['orders'] }), step('kept', 'write', { inputs: ['sane'], writes: 'sales.big' })]
 const went = (id: string, more: Partial<Went> = {}): Went => ({ id, op: 'x', rows: 1200, first_rows: null, seconds: 0.42, findings: [], error: null, ...more })
 const run = (more: Partial<Run> = {}): Run => ({
@@ -68,6 +68,12 @@ it('a dry run says where it read the first rows alone, and that nothing was writ
 it('without a run, or without its steps, a step says what it is made of', () => {
   expect(saidOf(null)).toEqual(['waiting|sales.orders||', 'waiting|||', 'waiting|sales.big||'])
   expect(saidOf(run({ steps: null }), 'sane')[1]).toBe('failed|failed||')
+})
+it('a step that keeps something under a name says that name where it has no rows to tell of', () => {
+  const steps = [step('ids', 'slice', { makes: ':ids', reads: 'sales.orders' }), step('least', 'var', { makes: ':least' })]
+  const says = (of: Run | null) => [...stepsOf(steps, of).values()].map((one) => one.says)
+  expect(says(null)).toEqual([':ids', ':least'])
+  expect(says(run({ steps: [went('ids', { rows: 3 }), went('least', { rows: null })] }))).toEqual(['3 rows', ':least'])
 })
 it('the card says how a run went, what it wrote, and what is lost', () => {
   const wrote = [{ step: 'kept', table: 'sales.big', version: 3, rows: 1 }]

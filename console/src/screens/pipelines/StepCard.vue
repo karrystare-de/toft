@@ -87,9 +87,10 @@ const detailOf = (place: number) => props.told?.verdicts.find((one) => one.step 
   <dl>
     <dt>Takes</dt>
     <dd v-if="step.inputs.length" class="row tight"><KeyButton v-for="input in step.inputs" :key="input" alike small class="mono" @press="emit('pick', input)">{{ visible(input) }}</KeyButton></dd>
-    <dd v-else>nothing: its rows come from outside</dd>
+    <dd v-else>nothing: {{ step.makes && !step.reads ? 'its value is written in it' : 'its rows come from outside' }}</dd>
     <template v-if="step.query"><dt>Query</dt><dd><RouterLink class="mono" :to="pageIn(level, 'queries', step.query)">{{ visible(step.query) }}</RouterLink></dd></template>
     <template v-if="step.reads"><dt>Reads</dt><dd><RouterLink class="mono" :to="pageIn(level, 'lakes', step.reads)">{{ visible(step.reads) }}</RouterLink></dd></template>
+    <template v-if="step.makes"><dt>Makes</dt><dd><span class="mono">{{ visible(step.makes) }}</span>, a {{ step.makes.startsWith(':') ? 'variable' : 'table for the steps after it' }}</dd></template>
     <template v-if="step.writes"><dt>Writes</dt><dd><RouterLink class="mono" :to="pageIn(level, 'lakes', step.writes)">{{ visible(step.writes) }}</RouterLink></dd></template>
     <template v-for="arg in args" :key="arg.name"><dt class="mono">{{ visible(arg.name) }}</dt><dd class="mono">{{ visible(arg.text) }}</dd></template>
     <template v-if="step.args === null"><dt>Args</dt><dd>This toft has no op {{ visible(step.op) }}, so it can’t tell them.</dd></template>

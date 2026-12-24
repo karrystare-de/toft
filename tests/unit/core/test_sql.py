@@ -545,6 +545,65 @@ def test_ctrl_c_stops_a_query_however_often_it_is_pressed(presses, apart):
     assert con.closed and not query_threads()  # its own has ended, not only been told to
 
 
+PRESSED_AT_EVERY_STEP = """
+import faulthandler, itertools, sys, threading
+from toft.core import sql
+from toft.testing import ctrl_c_at
+
+faulthandler.dump_traceback_later(100, exit=True)  # when it hangs, say where
+
+class Long:
+    def __init__(self):
+        self.running, self.asked = False, threading.Semaphore(0)
+
+    def execute(self, sql):
+        self.running = True
+        self.asked.acquire()  # until it is interrupted
+        self.running = False
+        raise RuntimeError("INTERRUPT Error: Interrupted!")
+
+    def interrupt(self):
+        self.asked.release()
+
+    def close(self):
+        assert not self.running
+
+sql._LOOK_S = 0.01  # so that one wait after another begins soon
+again, places = sys.argv[1] == "again", []
+for step in range(70):  # more than one wait has
+    con, left = Long(), itertools.count()
+    held = sql.Stoppable(con)
+
+    def at():
+        if not con.running:
+            return False
+        taken = next(left)
+        return taken >= step if again else taken == step
+
+    with ctrl_c_at(at, threading) as got:
+        held.execute("SELECT 1")
+    assert got.stopped and not con.running, got.pressed
+    held.close()
+    places.append(got.pressed[0])
+print(*{place.split()[-1] for place in places if place.startswith("threading.py:")})
+"""
+
+
+@pytest.mark.parametrize("presses", ["one", "again"])
+def test_ctrl_c_at_any_step_of_the_wait_for_a_query_stops_it(presses):
+    """Also in Python's own `threading`, whose locks it must not leave taken: then the query's
+    thread and the main one wait for each other for good, and hear no Ctrl-C. So this is a
+    process of its own, which can be ended."""
+    done = subprocess.run(
+        [sys.executable, "-c", PRESSED_AT_EVERY_STEP, presses],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr
+    assert {"__enter__", "_release_save", "wait"} <= set(done.stdout.split())
+
+
 class Answers(FakeCursor):
     """A connection that is its own cursor, as DuckDB's is."""
 

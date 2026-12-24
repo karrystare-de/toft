@@ -2,7 +2,7 @@
 import { pageIn } from '../../levels'
 import type { Link } from './shapes'
 
-const PAGES: Record<string, string> = { document: 'documents', task: 'tasks', lake_table: 'lakes', pipeline: 'pipelines' }
+const PAGES: Record<string, string> = { document: 'documents', task: 'tasks', initiative: 'initiatives', lake_table: 'lakes', pipeline: 'pipelines' }
 /** Those that open by their name, not by their id, and in which status nothing opens by it any more:
  * a table that was dropped is archived. */
 const BY_NAME: Record<string, readonly string[]> = { lake_table: ['archived'], pipeline: ['archived', 'superseded'] }

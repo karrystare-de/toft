@@ -14,7 +14,7 @@ const TODAY = '2026-12-22'
 
 const task = (id: string, more: Partial<Task> = {}): Task => ({
   id, title: `Task ${id}`, status: 'open', due: null, late: false, priority: 'normal', repeats: null, waiting_for: null, subtasks: 0, subtasks_done: 0,
-  part_of: null, parent_id: null, tags: [], closed_at: null, level: 'tenant', read_only: false, ...more,
+  part_of: null, parent_id: null, initiatives: [], initiative_ids: [], tags: [], closed_at: null, level: 'tenant', read_only: false, ...more,
 })
 const mine = (id: string, more: Partial<Task> = {}) => task(`personal:${id}`, { title: `personal:Task ${id}`, level: 'personal', read_only: true, ...more })
 const over = (id: string, status: Status, closed_at: string, more: Partial<Task> = {}) => task(id, { status, closed_at: `${closed_at}T03:00:00.000+00:00`, ...more })
@@ -623,6 +623,44 @@ describe('a new task', () => {
     expect(notice(page)).toContain('Added “Reply”, due Fri 25 Dec (work.create).')
     expect(notice(page)).toContain('Undo')
     expect(focused()).toContain('New task')
+  })
+})
+
+describe('the initiatives of tasks', () => {
+  const IN = { initiatives: ['Billing'], initiative_ids: ['I'] }
+  const some = [
+    task('a', IN), task('b', { initiatives: ['Billing', 'Audit'], initiative_ids: ['I', 'J'] }), task('c'),
+    task('sub', { ...IN, part_of: 'Task c', parent_id: 'c' }), mine('d', { initiatives: ['personal:Garden'], initiative_ids: ['personal:G'] }),
+  ]
+  const options = (page: Page) => [...page.the('select', 'Initiative').querySelectorAll('option')].map((e) => e.textContent)
+  it('are on a card, and in a line of the list', async () => {
+    const page = await show(some)
+    expect(card(page, 'b').textContent).toContain('Billing, Audit')
+    expect(card(page, 'personal:d').textContent).toContain('Garden')
+    expect(card(page, 'personal:d').textContent).not.toContain('personal:')
+    await page.press('Alt+B')
+    expect(page.the('table.tasks tr[data-task=b]', '').textContent).toContain('Billing, Audit')
+  })
+  it('are a filter, which shows a subtask that belongs to one itself, and asks for the closed ones too', async () => {
+    const page = await show(some)
+    expect(options(page)).toEqual(['Any initiative', 'Audit', 'Billing', 'Garden'])
+    await page.fill('Initiative', 'I')
+    expect(inColumn(page, 'Open')).toEqual(['a', 'b', 'sub'])
+    expect(window.location.search).toBe('?initiative=I')
+    await page.click(page.the('.choice', 'Late').querySelector('input') as HTMLElement)
+    expect(page.text).toContain('No task matches these filters.') // another one may have some that are
+    expect(page.text).not.toContain('Nothing is late.')
+    expect(page.of('/tasks').at(-1)?.query).toEqual({ closed: 'all' })
+    await page.press('Alt+X')
+    expect(inColumn(page, 'Open')).toEqual(['a', 'b', 'c', 'personal:d'])
+  })
+  it('stay picked while no task is in it, and are no filter where there is none', async () => {
+    const page = await show([task('a')], {}, '?initiative=GONE')
+    expect(options(page)).toEqual(['Any initiative', 'One that has no task here'])
+    expect(page.text).toContain('No task matches these filters.')
+    close()
+    const none = await show([task('a')])
+    expect(none.all('select[aria-label=Initiative]')).toEqual([])
   })
 })
 

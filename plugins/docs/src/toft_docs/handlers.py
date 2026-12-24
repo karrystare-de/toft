@@ -575,7 +575,7 @@ class SetKind(DocsChange):
 
     name = "docs.set_kind"
     params_cls = KindParams
-    history_keys = ("id", "kind", "was", "version", "new")
+    history_keys = ("id", "kind", "was", "version", "new", "changed")
 
     def change(self, request: Request[KindParams]) -> Outcome:
         p, documents = request.params, self.documents
@@ -603,6 +603,7 @@ class SetKind(DocsChange):
             "title": found.title,
             "kind": kind.name,
             "was": was.name,
+            "changed": kind != was,
             "fields": now.fields,
             "version": now.whole.latest,
             "new": done is not None and done.new,
@@ -623,7 +624,7 @@ class SetFields(DocsChange):
 
     name = "docs.set_fields"
     params_cls = FieldsParams
-    history_keys = ("id", "kind", "state")
+    history_keys = ("id", "kind", "state", "changed")
 
     def change(self, request: Request[FieldsParams]) -> Outcome:
         p, documents = request.params, self.documents
@@ -632,6 +633,7 @@ class SetFields(DocsChange):
         found = documents.to_change(p.doc, self.name)
         kind = found.kind
         found.whole  # noqa: B018 - one made halfway keeps no field
+        was = found.fields
         given = {name: kind.value(name, value) for name, value in p.fields.items()}
         kept = {name: value for name, value in given.items() if name != STAGE}
         if kept:
@@ -651,6 +653,7 @@ class SetFields(DocsChange):
             "fields": now.fields,
             "state": next(iter(now.fields.values())),
             "status": now.about["status"],
+            "changed": now.fields != was,
         }
         return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
 

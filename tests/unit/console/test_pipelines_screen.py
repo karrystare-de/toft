@@ -457,6 +457,35 @@ def test_a_dry_run_that_leaves_no_row_still_says_the_columns(page):
     assert told["samples"]["s2"] == {"columns": ["id", "name"], "rows": []}
 
 
+def test_slices_say_what_they_make_and_their_variables_may_be_given_to_a_run(page):
+    cut = {"op": "slice", "inputs": ["s1"]}
+    last = {"expr": "id in :ids and id < :top"}
+    steps = [
+        {"id": "s1", "op": READ[0], "args": READ[1], "inputs": []},
+        {"id": "ids", **cut, "args": {"name": "ids", "columns": ["id"], "where": "id > 3"}},
+        {"id": "top", **cut, "args": {"name": "top", "columns": ["id"], "where": "id == 5",
+                                      "scalar": True}},
+        {"id": "all", **cut, "args": {"name": "big", "from_": "sales.orders"}, "inputs": []},
+        {"id": "few", "op": "filter", "args": last, "inputs": ["big"]},
+        {"id": "kept", "op": WRITE[0], "args": WRITE[1], "inputs": ["few"]},
+    ]  # fmt: skip
+    with session("acme") as s:
+        ok(s.dispatch("pipeline.save", document=document("cuts", steps=steps)))
+    said = page.get(f"{ACME}pipelines/pipeline/cuts").json()
+    assert [(step["id"], step["makes"], step["reads"]) for step in said["steps"]] == [
+        ("s1", None, "sales.orders"), ("ids", ":ids", None), ("top", ":top", None),
+        ("all", "big", "sales.orders"), ("few", None, None), ("kept", None, None),
+    ]  # fmt: skip
+    assert [(one["name"], one["kind"], one["required"], one["value"])
+            for one in said["variables"]] == [
+        ("ids", "list", False, None), ("top", "scalar", False, None),
+    ]  # fmt: skip
+    for given, count in ([], 1), (["ids=[1, 2, 5]"], 2), (["ids=[1, 2, 5]", "top=2"], 1):
+        _, told = run(page, "cuts", vars=given)
+        assert told["writes"][0]["rows"] == count, told
+        assert [step["id"] for step in told["steps"]] == [step["id"] for step in steps]
+
+
 def test_a_value_given_for_a_run_is_kept_nowhere(page):
     with session("acme") as s:
         keep = ("filter", {"expr": "name != :who"})
@@ -464,9 +493,11 @@ def test_a_value_given_for_a_run_is_kept_nowhere(page):
                                                          vars={"who": None})))  # fmt: skip
     said, told = run(page, "who", vars=[f'who="{GIVEN}"'])
     assert said["status"] == "success", said
-    dry, _ = run(page, "who", vars=[f'who="{GIVEN}"'], dry_run=True)
+    dry, seen = run(page, "who", vars=[f'who="{GIVEN}"'], dry_run=True)
+    values = dry["report"].pop("variable_values")  # shown to whoever runs it, there alone
+    assert GIVEN in json.dumps(values)
     shown = page.get(f"{ACME}pipelines/pipeline/who/runs").json()
-    assert GIVEN not in json.dumps([said, told, dry, shown])
+    assert GIVEN not in json.dumps([said, told, dry, seen, shown])
     assert GIVEN.encode() not in kept_under(toft_home())
 
 

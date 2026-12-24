@@ -22,7 +22,7 @@ from queue import SimpleQueue
 from typing import Any, Protocol
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.interrupts import finishes, interruptible
+from toft.core.interrupts import UnbrokenEvent, finishes, interruptible, start_thread
 
 READ_ONLY_SQL = "READ_ONLY_SQL"
 SQL_ERROR = "SQL_ERROR"
@@ -427,7 +427,7 @@ class Stoppable[C: Running]:
             target=_do_each, args=(self._jobs,), name="toft-duckdb", daemon=True
         )
         try:
-            self._thread.start()
+            start_thread(self._thread)
         except BaseException:  # Ctrl-C, before anyone has this to close it
             self._jobs.put(None)
             raise
@@ -446,10 +446,10 @@ class Stoppable[C: Running]:
             raise
         return ran.result()
 
-    def _ask[R](self, work: Callable[[C], R]) -> tuple[Future[R], threading.Event]:
+    def _ask[R](self, work: Callable[[C], R]) -> tuple[Future[R], UnbrokenEvent]:
         """Have `work` done on the connection's thread: what it will give, and when it has."""
         ran: Future[R] = Future()
-        over = threading.Event()
+        over = UnbrokenEvent()
 
         def job() -> None:
             try:
@@ -462,7 +462,7 @@ class Stoppable[C: Running]:
         self._jobs.put(job)
         return ran, over
 
-    def _stop(self, over: threading.Event) -> None:
+    def _stop(self, over: UnbrokenEvent) -> None:
         """Interrupt what runs until it is `over`, `_STOP_S` at most. It is asked again and
         again: what comes before a query starts is lost."""
         until = time.monotonic() + _STOP_S
@@ -515,7 +515,7 @@ class Stoppable[C: Running]:
             ran.result()
 
 
-def _until(over: threading.Event) -> None:
+def _until(over: UnbrokenEvent) -> None:
     while not over.wait(_LOOK_S):  # in short waits: on Windows a long one hears no Ctrl-C
         pass
 

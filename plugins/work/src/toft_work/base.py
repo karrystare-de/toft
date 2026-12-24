@@ -1,8 +1,9 @@
-"""What the work operations start from: the tasks a call reaches."""
+"""What the work operations start from: the tasks and the initiatives a call reaches."""
 
 from __future__ import annotations
 
 from toft.dispatch import Handler
+from toft_work.initiatives import Initiatives
 from toft_work.tasks import Tasks
 
 
@@ -12,6 +13,10 @@ class WorkHandler(Handler):
     @property
     def tasks(self) -> Tasks:
         return Tasks(self.context)
+
+    @property
+    def initiatives(self) -> Initiatives:
+        return Initiatives(self.context)
 
 
 class WorkRead(WorkHandler):

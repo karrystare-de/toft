@@ -3,7 +3,10 @@
 // line goes down between two rows, along between the rows, and never through a step: past the steps
 // that are in its way it goes beside its lane.
 
-export interface Linked { id: string; inputs: readonly string[] }
+/** `makes`: the temporary table it makes, which another may have among its inputs. */
+export interface Linked { id: string; inputs: readonly string[]; makes: string | null }
+/** Whether `step` gives the rows that an input of another names. */
+export const gives = ({ id, makes }: Linked, input: string): boolean => id === input || makes === input
 /** A step in its place; `at`: which of the pipeline's steps it is, from 0. */
 export interface Placed { id: string; at: number; depth: number; lane: number; x: number; y: number }
 /** The way from one step to another that takes its rows, as an SVG path has it. `far`: how far to the
@@ -32,7 +35,7 @@ const cell = (depth: number, lane: number) => `${depth} ${lane}`
 /** The inputs of the step at `at`, each once, by their places: those there are before it. */
 function inputsOf(steps: readonly Linked[], at: number): number[] {
   const before = steps.slice(0, at)
-  const found = (steps[at]?.inputs ?? []).map((input) => before.findLastIndex(({ id }) => id === input))
+  const found = (steps[at]?.inputs ?? []).map((input) => before.findLastIndex((step) => gives(step, input)))
   return [...new Set(found)].filter((one) => one >= 0)
 }
 

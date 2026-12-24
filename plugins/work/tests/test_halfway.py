@@ -22,7 +22,7 @@ from toft.testing import act_before, inline_session
 from toft_work.catalog import WorkCatalog
 from toft_work.tasks import Tasks
 
-from .conftest import listed, new, ok, refused, titles
+from .conftest import initiatives, link, listed, new, ok, refused, start, titles
 
 
 def state(s: Session) -> tuple[Any, ...]:
@@ -31,8 +31,13 @@ def state(s: Session) -> tuple[Any, ...]:
         (one["title"], one["status"], one["due"], one["part_of"], one["tags"], one["repeats"])
         for one in listed(s, status="all", subtasks=True)
     ]
-    found = ok(s.dispatch("artifacts.find", type="task", status="all", wide=True))["artifacts"]
-    return sorted(tasks, key=str), sorted((one["name"], one["tags"], one["links"]) for one in found)
+    larger = [
+        (one["name"], one["goal"], one["status"], one["start"], one["end"], one["things"])
+        for one in initiatives(s)
+    ]
+    found = ok(s.dispatch("artifacts.find", status="all", wide=True))["artifacts"]
+    kept = sorted((one["type"], one["name"], one["tags"], one["links"]) for one in found)
+    return sorted(tasks, key=str), sorted(larger), kept
 
 
 @contextmanager
@@ -118,7 +123,36 @@ def a_renaming(s: Session) -> tuple[str, dict[str, Any]]:
     return "work.update", {"task": weekly(s), "title": "Renamed", "due": "2027-01-01"}
 
 
-CHANGES = {"create": a_create, "done": a_done, "a new title and date": a_renaming}
+def a_task_of_one(s: Session) -> tuple[str, dict[str, Any]]:
+    return "work.create", {"title": "Load erp", "initiative": start(s, "Billing")}
+
+
+def an_initiative(s: Session) -> tuple[str, dict[str, Any]]:
+    return "work.initiative_create", {"name": "Billing", "goal": "All new", "end": "2027-03-31"}
+
+
+def another_name(s: Session) -> tuple[str, dict[str, Any]]:
+    id_ = start(s, "Billing", end="2027-01-31")
+    return "work.initiative_update", {"initiative": id_, "name": "Invoices", "end": "none"}
+
+
+def some_links(s: Session) -> tuple[str, dict[str, Any]]:
+    id_, others = start(s, "Billing"), [new(s, title) for title in ("a", "b")]
+    link(s, id_, others[0])
+    return "work.initiative_link", {
+        "initiative": start(s, "Payroll"), "things": others, "instead": True,
+    }  # fmt: skip
+
+
+CHANGES = {
+    "create": a_create,
+    "done": a_done,
+    "a new title and date": a_renaming,
+    "a task of an initiative": a_task_of_one,
+    "an initiative": an_initiative,
+    "a new name and date": another_name,
+    "links": some_links,
+}
 UNDONE = [(name, undone) for name in CHANGES for undone in (False, True)]
 
 
@@ -157,7 +191,9 @@ def test_after_a_kill_at_any_step_repair_ends_the_change_or_takes_it_back(
 
 
 @pytest.mark.parametrize("change", UNDONE, indirect=True, ids=NAMES)
-def test_ctrl_c_at_any_step_leaves_the_change_made_or_not(s, monkeypatch, tmp_path, clock, change):
+def test_ctrl_c_at_any_step_leaves_the_change_made_or_not(
+    s, monkeypatch, tmp_path, clock, change, request
+):
     """Also just after it was written: then it is made, and no title or task of it is taken away.
     What no press is needed for is done by the call itself, without repair."""
     operation, params = change
@@ -185,7 +221,9 @@ def test_ctrl_c_at_any_step_leaves_the_change_made_or_not(s, monkeypatch, tmp_pa
                 continue
             after = state(pressed)
             break
-    assert before != after and len(ends) >= 4
+    # links are all in one catalog: their undo sees whose they are, and is then one step
+    least = 2 if "undo of links" in request.node.name else 4
+    assert before != after and len(ends) >= least
     assert [end in (before, after) for end in ends] == [True] * len(ends)
     assert ends[0] == before and ends[-1] == after
     named = [sorted(one[0] for one in each[0]) for each in (before, after)]

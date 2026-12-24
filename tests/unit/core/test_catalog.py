@@ -14,6 +14,7 @@ import sqlite3
 import stat
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from collections.abc import Iterator, Sequence
@@ -83,8 +84,9 @@ def path() -> Path:
 
 @pytest.fixture
 def quick_busy(monkeypatch):
-    """Wait 50 ms, not 5 s, for a lock another connection holds."""
+    """Wait 50 ms, not 5 s, for a lock another connection holds; and to migrate no longer."""
     monkeypatch.setattr(catalog_module, "BUSY_TIMEOUT_MS", 50)
+    monkeypatch.setattr(catalog_module, "MIGRATE_WAIT_S", 0)
 
 
 @contextmanager
@@ -246,6 +248,47 @@ def test_an_open_that_must_migrate_waits_for_the_write_lock(path, quick_busy):
 
     assert caught.value.code == "CATALOG_BUSY"
     assert user_version(path) == 1 and tables(path) == {"a"}
+
+
+def test_an_open_waits_longer_than_any_write_for_a_process_that_migrates_the_file(
+    path, monkeypatch
+):
+    """A long run history takes seconds to migrate. Whoever opens it meanwhile waits for it: an
+    open that gave up would lose the record of its run."""
+    monkeypatch.setattr(catalog_module, "BUSY_TIMEOUT_MS", 50)
+    with with_migrations(*Probe.MIGRATIONS[:1])(path):
+        pass
+    in_it, opened = threading.Event(), []
+
+    class Slow(Probe):
+        def migrated(self, version):
+            in_it.set()
+            time.sleep(0.5)  # ten times as long as a write waits for another
+
+    def later() -> None:
+        assert in_it.wait(10)
+        with Probe(path) as cat:
+            cat.execute("INSERT INTO a (v) VALUES ('kept')")
+            opened.append(cat.query("SELECT v FROM a"))
+
+    with ThreadPoolExecutor(4) as pool:
+        waiting = [pool.submit(later) for _ in range(3)]
+        with Slow(path):
+            pass
+        for one in waiting:
+            one.result()
+    assert len(opened) == 3 and user_version(path) == 2
+
+
+def test_an_open_that_waited_for_a_migration_in_vain_says_how_long(path, quick_busy, monkeypatch):
+    monkeypatch.setattr(catalog_module, "MIGRATE_WAIT_S", 0.2)
+    with with_migrations(*Probe.MIGRATIONS[:1])(path):
+        pass
+    with holding_the_write_lock(path), pytest.raises(HandlerError) as caught:
+        began = time.monotonic()
+        Probe(path).open()
+    assert 0.2 <= time.monotonic() - began < 5
+    assert caught.value.code == "CATALOG_BUSY" and "after 0.2 s" in caught.value.message
 
 
 def test_a_new_file_another_connection_holds_is_busy_and_gets_nothing(path, quick_busy):
