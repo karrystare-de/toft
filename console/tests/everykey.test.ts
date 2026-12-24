@@ -29,6 +29,14 @@ const LAKES: Answers = {
   '/api/levels/acme/lakes': REAL.lakes.list, 'POST /api/levels/acme/lakes/facts': REAL.lakes.facts, '/api/levels/acme/lakes/last': REAL.lakes.last,
   [TABLE]: returns, [`${TABLE}/history`]: { ...REAL.lakes.history, more: true }, [`${TABLE}/links`]: REAL.lakes.links,
 }
+const PIPE = '/api/levels/acme/pipelines/pipeline/nightly'
+const nightly = REAL.pipelines.one.nightly
+const PIPELINES: Answers = {
+  '/api/levels/acme/pipelines': REAL.pipelines.list,
+  [PIPE]: { ...nightly, count: 40 },
+  [`${PIPE}/revisions`]: { count: 40, revisions: Array.from({ length: 21 }, (_, at) => ({ ...REAL.pipelines.revisions.revisions[0], rev: 40 - at })) },
+  [`${PIPE}/runs`]: { ...REAL.pipelines.runs.nightly, more: true },
+}
 /** What each page is shown with: its address after the level, and what the server says there, so
  * that every button it can have is there. */
 const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answers: Answers }> = {
@@ -97,6 +105,8 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
   },
   lakes: { at: 'lakes?show=kept', answers: LAKES },
   'lakes/:name': { at: 'lakes/sales.returns', answers: LAKES },
+  pipelines: { at: 'pipelines?show=failed', typed: { filter: 'nightly' }, answers: PIPELINES },
+  'pipelines/:name': { at: 'pipelines/nightly', answers: PIPELINES },
   promote: {
     at: 'promote?type=preset', // its dry run has no address of its own: promote.test.ts opens it
     answers: { '/api/levels/acme/promote': { things: [], counts: [{ type: 'preset', things: 0 }], words: 0 } },
@@ -131,6 +141,7 @@ const addresses = [
     path, address: `/l/acme/${SAMPLES[path]?.at ?? path}`, typed: SAMPLES[path]?.typed, answers: SAMPLES[path]?.answers ?? {},
   }))),
   ...['contract', 'history', 'rows'].map((tab) => ({ path: 'lakes/:name', address: `/l/acme/lakes/sales.returns?tab=${tab}`, typed: undefined, answers: LAKES })),
+  ...['runs', 'revisions'].map((tab) => ({ path: 'pipelines/:name', address: `/l/acme/pipelines/nightly?tab=${tab}`, typed: undefined, answers: PIPELINES })),
   { path: GLOBAL.path, address: '/global', typed: undefined, answers: {} },
 ]
 

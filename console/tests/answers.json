@@ -6957,5 +6957,1708 @@
       "more": false,
       "warnings": []
     }
+  },
+  "pipelines": {
+    "list": {
+      "pipelines": [
+        {
+          "id": "01K00000000000000000000116",
+          "name": "by_region",
+          "rev": 2,
+          "description": "The web shop's <b>orders</b>, by region.",
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "problem": null,
+          "steps": 5,
+          "reads": [
+            "sales.orders"
+          ],
+          "writes": [
+            "sales.by_region"
+          ],
+          "last": {
+            "run_id": "01K00000000000000000000118",
+            "rev": 2,
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "done": 5,
+            "failed": null,
+            "broken": 0,
+            "warned": [
+              {
+                "step": "sane",
+                "rules": 1
+              }
+            ],
+            "writes": [
+              {
+                "step": "store",
+                "table": "sales.by_region",
+                "version": 0,
+                "rows": 2
+              }
+            ],
+            "error": null
+          },
+          "before": [
+            {
+              "run_id": "01K00000000000000000000117",
+              "status": "success",
+              "started_at": "2026-12-22T14:00:00.000+00:00"
+            }
+          ]
+        },
+        {
+          "id": "01K00000000000000000000121",
+          "name": "new_one",
+          "rev": 1,
+          "description": null,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "problem": null,
+          "steps": 2,
+          "reads": [
+            "sales.orders"
+          ],
+          "writes": [
+            "sales.new"
+          ],
+          "last": null,
+          "before": []
+        },
+        {
+          "id": "01K00000000000000000000119",
+          "name": "nightly",
+          "rev": 1,
+          "description": null,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "problem": null,
+          "steps": 4,
+          "reads": [
+            "sales.orders"
+          ],
+          "writes": [
+            "sales.copy",
+            "sales.done"
+          ],
+          "last": {
+            "run_id": "01K00000000000000000000120",
+            "rev": 1,
+            "status": "failed",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "done": 3,
+            "failed": "sane",
+            "broken": 1,
+            "warned": [
+              {
+                "step": "sane",
+                "rules": 1
+              }
+            ],
+            "writes": [
+              {
+                "step": "copy",
+                "table": "sales.copy",
+                "version": 0,
+                "rows": 3
+              }
+            ],
+            "error": {
+              "code": "CHECK_FAILED",
+              "message": "step `sane` (check): 1 rule failed: rule 1 (not_null): 1 violation",
+              "hint": "Written before it, and kept: sales.copy version 0. The report's `verdicts` hold each rule's result and some of the rows that break it. Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on."
+            }
+          },
+          "before": []
+        },
+        {
+          "id": "01K00000000000000000000122",
+          "name": "spoilt",
+          "rev": 1,
+          "description": null,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "problem": {
+            "code": "INVALID_PIPELINE",
+            "message": "revision 1 of the pipeline `spoilt`: it uses ops this toft does not have: `teleport`",
+            "hint": "Upgrade toft if a newer one saved it, or save it with the ops this one has: add, api, blank_to_null, cast, check, dedupe, drop, drop_empty_rows, file, fill_null, filter, join, lake, limit, lookup, map, rename, reorder, sample, select, sort, source, sql, standardize_case, top_n, trim, union, write.",
+            "category": "INVALID_INPUT"
+          },
+          "steps": 2,
+          "reads": [
+            "sales.orders"
+          ],
+          "writes": [],
+          "last": null,
+          "before": []
+        },
+        {
+          "id": "personal:01K00000000000000000000114",
+          "name": "personal:year",
+          "rev": 1,
+          "description": null,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "problem": null,
+          "steps": 2,
+          "reads": [
+            "personal:diary.days"
+          ],
+          "writes": [
+            "personal:diary.year"
+          ],
+          "last": {
+            "run_id": "01K00000000000000000000115",
+            "rev": 1,
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "done": 2,
+            "failed": null,
+            "broken": 0,
+            "warned": [],
+            "writes": [
+              {
+                "step": "kept",
+                "table": "personal:diary.year",
+                "version": 0,
+                "rows": 3
+              }
+            ],
+            "error": null
+          },
+          "before": []
+        }
+      ],
+      "more": 0,
+      "warnings": []
+    },
+    "count": {
+      "pipelines": 4,
+      "failed": 1,
+      "warnings": []
+    },
+    "one": {
+      "by_region": {
+        "id": "01K00000000000000000000116",
+        "name": "by_region",
+        "rev": 2,
+        "latest": 2,
+        "count": 2,
+        "description": "The web shop's <b>orders</b>, by region.",
+        "runtime": null,
+        "steps": [
+          {
+            "id": "orders",
+            "op": "lake",
+            "inputs": [],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "sales.orders"
+              }
+            ],
+            "reads": "sales.orders",
+            "writes": null,
+            "query": null
+          },
+          {
+            "id": "big",
+            "op": "filter",
+            "inputs": [
+              "orders"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "expr",
+                "text": "id >= :low"
+              }
+            ],
+            "reads": null,
+            "writes": null,
+            "query": null
+          },
+          {
+            "id": "sane",
+            "op": "check",
+            "inputs": [
+              "big"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "rules",
+                "text": "[{\"column\": \"status\", \"level\": \"warn\", \"type\": \"not_null\"}]"
+              }
+            ],
+            "reads": null,
+            "writes": null,
+            "query": null
+          },
+          {
+            "id": "regions",
+            "op": "sql",
+            "inputs": [
+              "sane"
+            ],
+            "sql_sha256": "eafe7f5c37a87c42bb7628e4e6f57bbe47b12e1df321d3fc34b5efe4826ceb5e",
+            "args": [],
+            "reads": null,
+            "writes": null,
+            "query": null
+          },
+          {
+            "id": "store",
+            "op": "write",
+            "inputs": [
+              "regions"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "mode",
+                "text": "overwrite"
+              },
+              {
+                "name": "table",
+                "text": "sales.by_region"
+              }
+            ],
+            "reads": null,
+            "writes": "sales.by_region",
+            "query": null
+          }
+        ],
+        "variables": [
+          {
+            "name": "low",
+            "kind": "scalar",
+            "required": false,
+            "value": "1",
+            "is_text": false
+          },
+          {
+            "name": "since",
+            "kind": "scalar",
+            "required": true,
+            "value": null,
+            "is_text": false
+          }
+        ],
+        "problem": null,
+        "warnings": []
+      },
+      "nightly": {
+        "id": "01K00000000000000000000119",
+        "name": "nightly",
+        "rev": 1,
+        "latest": 1,
+        "count": 1,
+        "description": null,
+        "runtime": null,
+        "steps": [
+          {
+            "id": "orders",
+            "op": "lake",
+            "inputs": [],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "sales.orders"
+              }
+            ],
+            "reads": "sales.orders",
+            "writes": null,
+            "query": null
+          },
+          {
+            "id": "copy",
+            "op": "write",
+            "inputs": [
+              "orders"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "sales.copy"
+              }
+            ],
+            "reads": null,
+            "writes": "sales.copy",
+            "query": null
+          },
+          {
+            "id": "sane",
+            "op": "check",
+            "inputs": [
+              "orders"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "rules",
+                "text": "[{\"column\": \"status\", \"level\": \"error\", \"type\": \"not_null\"}, {\"column\": \"status\", \"level\": \"warn\", \"type\": \"not_null\"}]"
+              }
+            ],
+            "reads": null,
+            "writes": null,
+            "query": null
+          },
+          {
+            "id": "done",
+            "op": "write",
+            "inputs": [
+              "sane"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "sales.done"
+              }
+            ],
+            "reads": null,
+            "writes": "sales.done",
+            "query": null
+          }
+        ],
+        "variables": [],
+        "problem": null,
+        "warnings": []
+      },
+      "new_one": {
+        "id": "01K00000000000000000000121",
+        "name": "new_one",
+        "rev": 1,
+        "latest": 1,
+        "count": 1,
+        "description": null,
+        "runtime": null,
+        "steps": [
+          {
+            "id": "orders",
+            "op": "lake",
+            "inputs": [],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "sales.orders"
+              }
+            ],
+            "reads": "sales.orders",
+            "writes": null,
+            "query": null
+          },
+          {
+            "id": "store",
+            "op": "write",
+            "inputs": [
+              "orders"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "sales.new"
+              }
+            ],
+            "reads": null,
+            "writes": "sales.new",
+            "query": null
+          }
+        ],
+        "variables": [],
+        "problem": null,
+        "warnings": []
+      },
+      "spoilt": {
+        "id": "01K00000000000000000000122",
+        "name": "spoilt",
+        "rev": 1,
+        "latest": 1,
+        "count": 1,
+        "description": null,
+        "runtime": null,
+        "steps": [
+          {
+            "id": "orders",
+            "op": "lake",
+            "inputs": [],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "sales.orders"
+              }
+            ],
+            "reads": "sales.orders",
+            "writes": null,
+            "query": null
+          },
+          {
+            "id": "store",
+            "op": "teleport",
+            "inputs": [
+              "orders"
+            ],
+            "sql_sha256": null,
+            "args": null,
+            "reads": null,
+            "writes": null,
+            "query": null
+          }
+        ],
+        "variables": [],
+        "problem": {
+          "code": "INVALID_PIPELINE",
+          "message": "revision 1 of the pipeline `spoilt`: step `store`: `teleport` is no op",
+          "hint": "In step `store`: The ops are add, api, blank_to_null, cast, check, dedupe, drop, drop_empty_rows, file, fill_null, filter, join, lake, limit, lookup, map, rename, reorder, sample, select, sort, source, sql, standardize_case, top_n, trim, union, write.",
+          "category": "INVALID_INPUT"
+        },
+        "warnings": []
+      },
+      "personal:year": {
+        "id": "personal:01K00000000000000000000114",
+        "name": "personal:year",
+        "rev": 1,
+        "latest": 1,
+        "count": 1,
+        "description": null,
+        "runtime": null,
+        "steps": [
+          {
+            "id": "days",
+            "op": "lake",
+            "inputs": [],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "diary.days"
+              }
+            ],
+            "reads": "personal:diary.days",
+            "writes": null,
+            "query": null
+          },
+          {
+            "id": "kept",
+            "op": "write",
+            "inputs": [
+              "days"
+            ],
+            "sql_sha256": null,
+            "args": [
+              {
+                "name": "table",
+                "text": "diary.year"
+              }
+            ],
+            "reads": null,
+            "writes": "personal:diary.year",
+            "query": null
+          }
+        ],
+        "variables": [],
+        "problem": null,
+        "warnings": []
+      }
+    },
+    "earlier": {
+      "id": "01K00000000000000000000116",
+      "name": "by_region",
+      "rev": 1,
+      "latest": 2,
+      "count": 2,
+      "description": "The web shop's <b>orders</b>, by region.",
+      "runtime": null,
+      "steps": [
+        {
+          "id": "orders",
+          "op": "lake",
+          "inputs": [],
+          "sql_sha256": null,
+          "args": [
+            {
+              "name": "table",
+              "text": "sales.orders"
+            }
+          ],
+          "reads": "sales.orders",
+          "writes": null,
+          "query": null
+        },
+        {
+          "id": "big",
+          "op": "filter",
+          "inputs": [
+            "orders"
+          ],
+          "sql_sha256": null,
+          "args": [
+            {
+              "name": "expr",
+              "text": "id >= :low"
+            }
+          ],
+          "reads": null,
+          "writes": null,
+          "query": null
+        },
+        {
+          "id": "store",
+          "op": "write",
+          "inputs": [
+            "big"
+          ],
+          "sql_sha256": null,
+          "args": [
+            {
+              "name": "table",
+              "text": "sales.big"
+            }
+          ],
+          "reads": null,
+          "writes": "sales.big",
+          "query": null
+        }
+      ],
+      "variables": [
+        {
+          "name": "low",
+          "kind": "scalar",
+          "required": false,
+          "value": "1",
+          "is_text": false
+        }
+      ],
+      "problem": null,
+      "warnings": []
+    },
+    "gone": {
+      "error": {
+        "code": "PIPELINE_NOT_FOUND",
+        "message": "there is no pipeline `by_regio` here",
+        "hint": "Did you mean `by_region`? List them: toft artifacts find --type pipeline"
+      }
+    },
+    "no_rev": {
+      "error": {
+        "code": "REVISION_NOT_FOUND",
+        "message": "the pipeline `by_region` has no revision 9",
+        "hint": "Its revisions: 1-2."
+      }
+    },
+    "revisions": {
+      "count": 2,
+      "revisions": [
+        {
+          "rev": 2,
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "description": "The web shop's <b>orders</b>, by region.",
+          "steps": 5,
+          "problem": null
+        },
+        {
+          "rev": 1,
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "description": "The web shop's <b>orders</b>, by region.",
+          "steps": 3,
+          "problem": null
+        }
+      ],
+      "warnings": []
+    },
+    "runs": {
+      "by_region": {
+        "runs": [
+          {
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": null,
+            "duration": "12ms",
+            "opened_by": "script",
+            "notebook": null,
+            "run_id": "01K00000000000000000000123",
+            "rev": null,
+            "steps": null,
+            "writes": null,
+            "error": null,
+            "dry_run": true
+          },
+          {
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "duration": "12ms",
+            "opened_by": "script",
+            "notebook": null,
+            "run_id": "01K00000000000000000000118",
+            "rev": 2,
+            "steps": [
+              {
+                "id": "orders",
+                "op": "lake",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "big",
+                "op": "filter",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "sane",
+                "op": "check",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [
+                  {
+                    "rule": 1,
+                    "type": "not_null",
+                    "level": "warn",
+                    "violations": 1
+                  }
+                ],
+                "error": null
+              },
+              {
+                "id": "regions",
+                "op": "sql",
+                "rows": 2,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "store",
+                "op": "write",
+                "rows": 2,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              }
+            ],
+            "writes": [
+              {
+                "step": "store",
+                "table": "sales.by_region",
+                "version": 0,
+                "rows": 2
+              }
+            ],
+            "error": null,
+            "dry_run": false
+          },
+          {
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "duration": "12ms",
+            "opened_by": "script",
+            "notebook": null,
+            "run_id": "01K00000000000000000000117",
+            "rev": 1,
+            "steps": [
+              {
+                "id": "orders",
+                "op": "lake",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "big",
+                "op": "filter",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "store",
+                "op": "write",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              }
+            ],
+            "writes": [
+              {
+                "step": "store",
+                "table": "sales.big",
+                "version": 0,
+                "rows": 3
+              }
+            ],
+            "error": null,
+            "dry_run": false
+          }
+        ],
+        "more": false,
+        "warnings": []
+      },
+      "nightly": {
+        "runs": [
+          {
+            "status": "failed",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": null,
+            "duration": "12ms",
+            "opened_by": "script",
+            "notebook": null,
+            "run_id": "01K00000000000000000000124",
+            "rev": null,
+            "steps": null,
+            "writes": null,
+            "error": null,
+            "dry_run": true
+          },
+          {
+            "status": "failed",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "duration": "12ms",
+            "opened_by": "script",
+            "notebook": null,
+            "run_id": "01K00000000000000000000120",
+            "rev": 1,
+            "steps": [
+              {
+                "id": "orders",
+                "op": "lake",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "copy",
+                "op": "write",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "sane",
+                "op": "check",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [
+                  {
+                    "rule": 1,
+                    "type": "not_null",
+                    "level": "error",
+                    "violations": 1
+                  },
+                  {
+                    "rule": 2,
+                    "type": "not_null",
+                    "level": "warn",
+                    "violations": 1
+                  }
+                ],
+                "error": {
+                  "code": "CHECK_FAILED"
+                }
+              }
+            ],
+            "writes": [
+              {
+                "step": "copy",
+                "table": "sales.copy",
+                "version": 0,
+                "rows": 3
+              }
+            ],
+            "error": {
+              "code": "CHECK_FAILED",
+              "message": "step `sane` (check): 1 rule failed: rule 1 (not_null): 1 violation",
+              "hint": "Written before it, and kept: sales.copy version 0. The report's `verdicts` hold each rule's result and some of the rows that break it. Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on."
+            },
+            "dry_run": false
+          }
+        ],
+        "more": false,
+        "warnings": []
+      },
+      "new_one": {
+        "runs": [],
+        "more": false,
+        "warnings": []
+      },
+      "spoilt": {
+        "runs": [],
+        "more": false,
+        "warnings": []
+      },
+      "personal:year": {
+        "runs": [
+          {
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "finished_at": "2026-12-22T14:00:07.000+00:00",
+            "duration": null,
+            "opened_by": null,
+            "notebook": null,
+            "run_id": "01K00000000000000000000115",
+            "rev": 1,
+            "steps": [
+              {
+                "id": "days",
+                "op": "lake",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              },
+              {
+                "id": "kept",
+                "op": "write",
+                "rows": 3,
+                "first_rows": null,
+                "seconds": 1.5,
+                "findings": [],
+                "error": null
+              }
+            ],
+            "writes": [
+              {
+                "step": "kept",
+                "table": "personal:diary.year",
+                "version": 0,
+                "rows": 3
+              }
+            ],
+            "error": null,
+            "dry_run": false
+          }
+        ],
+        "more": false,
+        "warnings": []
+      }
+    },
+    "diff": {
+      "id": "01K00000000000000000000116",
+      "name": "by_region",
+      "a": 1,
+      "b": 2,
+      "changes": [
+        {
+          "step": null,
+          "what": "vars.since",
+          "before": null,
+          "after": "null"
+        },
+        {
+          "step": "store",
+          "what": "args.mode",
+          "before": null,
+          "after": "overwrite"
+        },
+        {
+          "step": "store",
+          "what": "args.table",
+          "before": "sales.big",
+          "after": "sales.by_region"
+        },
+        {
+          "step": "store",
+          "what": "inputs",
+          "before": "[\"big\"]",
+          "after": "[\"regions\"]"
+        },
+        {
+          "step": "sane",
+          "what": "step",
+          "before": null,
+          "after": "{\"args\":{\"rules\":[{\"column\":\"status\",\"level\":\"warn\",\"type\":\"not_null\"}]},\"inputs\":[\"big\"],\"op\":\"check\"}"
+        },
+        {
+          "step": "regions",
+          "what": "step",
+          "before": null,
+          "after": "{\"args\":{\"query\":\"select region, count(*) as orders\\nfrom sane group by region order by region\"},\"inputs\":[\"sane\"],\"op\":\"sql\"}"
+        }
+      ],
+      "changed": 6,
+      "warnings": []
+    },
+    "sql": {
+      "sql": "select region, count(*) as orders\nfrom sane group by region order by region",
+      "more": 0,
+      "warnings": []
+    },
+    "dry": {
+      "well": {
+        "operation": "pipeline.run",
+        "ended": true,
+        "run_id": "01K00000000000000000000123",
+        "progress": null,
+        "status": "success",
+        "errors": [],
+        "id": "01K00000000000000000000116",
+        "name": "by_region",
+        "rev": 2,
+        "dry_run": true,
+        "failed": null,
+        "steps": [
+          {
+            "id": "orders",
+            "op": "lake",
+            "rows": 2,
+            "columns": [
+              {
+                "name": "id",
+                "type": "BIGINT"
+              },
+              {
+                "name": "status",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              }
+            ],
+            "first_rows": 2,
+            "seconds": 1.5,
+            "findings": [],
+            "error": null
+          },
+          {
+            "id": "big",
+            "op": "filter",
+            "rows": 2,
+            "columns": [
+              {
+                "name": "id",
+                "type": "BIGINT"
+              },
+              {
+                "name": "status",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              }
+            ],
+            "first_rows": 2,
+            "seconds": 1.5,
+            "findings": [],
+            "error": null
+          },
+          {
+            "id": "sane",
+            "op": "check",
+            "rows": 2,
+            "columns": [
+              {
+                "name": "id",
+                "type": "BIGINT"
+              },
+              {
+                "name": "status",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              }
+            ],
+            "first_rows": 2,
+            "seconds": 1.5,
+            "findings": [
+              {
+                "rule": 1,
+                "type": "not_null",
+                "level": "warn",
+                "violations": 1
+              }
+            ],
+            "error": null
+          },
+          {
+            "id": "regions",
+            "op": "sql",
+            "rows": 2,
+            "columns": [
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "orders",
+                "type": "BIGINT"
+              }
+            ],
+            "first_rows": 2,
+            "seconds": 1.5,
+            "findings": [],
+            "error": null
+          },
+          {
+            "id": "store",
+            "op": "write",
+            "rows": 2,
+            "columns": [
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "orders",
+                "type": "BIGINT"
+              }
+            ],
+            "first_rows": 2,
+            "seconds": 1.5,
+            "findings": [],
+            "error": null
+          }
+        ],
+        "writes": [
+          {
+            "step": "store",
+            "table": "sales.by_region",
+            "version": 1,
+            "rows": 2
+          }
+        ],
+        "samples": {
+          "orders": {
+            "columns": [
+              "id",
+              "status",
+              "region"
+            ],
+            "rows": [
+              [
+                "1",
+                "open",
+                "n"
+              ],
+              [
+                "2",
+                null,
+                "s"
+              ]
+            ]
+          },
+          "big": {
+            "columns": [
+              "id",
+              "status",
+              "region"
+            ],
+            "rows": [
+              [
+                "1",
+                "open",
+                "n"
+              ],
+              [
+                "2",
+                null,
+                "s"
+              ]
+            ]
+          },
+          "sane": {
+            "columns": [
+              "id",
+              "status",
+              "region"
+            ],
+            "rows": [
+              [
+                "1",
+                "open",
+                "n"
+              ],
+              [
+                "2",
+                null,
+                "s"
+              ]
+            ]
+          },
+          "regions": {
+            "columns": [
+              "region",
+              "orders"
+            ],
+            "rows": [
+              [
+                "n",
+                "1"
+              ],
+              [
+                "s",
+                "1"
+              ]
+            ]
+          },
+          "store": {
+            "columns": [
+              "region",
+              "orders"
+            ],
+            "rows": [
+              [
+                "n",
+                "1"
+              ],
+              [
+                "s",
+                "1"
+              ]
+            ]
+          }
+        },
+        "verdicts": [
+          {
+            "step": "sane",
+            "place": 1,
+            "type": "not_null",
+            "name": null,
+            "level": "warn",
+            "passed": false,
+            "violations": 1,
+            "detail": null,
+            "sample": {
+              "columns": [
+                "id",
+                "status",
+                "region"
+              ],
+              "rows": [
+                [
+                  "2",
+                  null,
+                  "s"
+                ]
+              ]
+            }
+          }
+        ],
+        "warnings": [
+          {
+            "code": "CHECK_WARNING",
+            "message": "step `sane` (check): a warn-level rule failed: rule 1 (not_null): 1 violation (seen with only the first 2 rows of a source: a real run may differ)",
+            "hint": "It stops no run; the report's `verdicts` hold some of the rows that break it."
+          },
+          {
+            "code": "FIRST_ROWS_ONLY",
+            "message": "this dry run read only the first 2 rows of step `orders` (lake)",
+            "hint": "A count, a total or a contract may come out otherwise in a real run, which reads them all. Give the dry run a higher `rows` to read more."
+          }
+        ]
+      },
+      "failed": {
+        "operation": "pipeline.run",
+        "ended": true,
+        "run_id": "01K00000000000000000000124",
+        "progress": null,
+        "status": "failed",
+        "errors": [
+          {
+            "code": "CHECK_FAILED",
+            "message": "step `sane` (check): 1 rule failed: rule 1 (not_null): 1 violation",
+            "hint": "The report's `verdicts` hold each rule's result and some of the rows that break it. Fix the rows, or take them out in a step before this one. A rule with level='warn' lets a run go on.",
+            "field": null
+          }
+        ],
+        "id": "01K00000000000000000000119",
+        "name": "nightly",
+        "rev": 1,
+        "dry_run": true,
+        "failed": "sane",
+        "steps": [
+          {
+            "id": "orders",
+            "op": "lake",
+            "rows": 3,
+            "columns": [
+              {
+                "name": "id",
+                "type": "BIGINT"
+              },
+              {
+                "name": "status",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              }
+            ],
+            "first_rows": null,
+            "seconds": 1.5,
+            "findings": [],
+            "error": null
+          },
+          {
+            "id": "copy",
+            "op": "write",
+            "rows": 3,
+            "columns": [
+              {
+                "name": "id",
+                "type": "BIGINT"
+              },
+              {
+                "name": "status",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              }
+            ],
+            "first_rows": null,
+            "seconds": 1.5,
+            "findings": [],
+            "error": null
+          },
+          {
+            "id": "sane",
+            "op": "check",
+            "rows": 3,
+            "columns": [
+              {
+                "name": "id",
+                "type": "BIGINT"
+              },
+              {
+                "name": "status",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              }
+            ],
+            "first_rows": null,
+            "seconds": 1.5,
+            "findings": [
+              {
+                "rule": 1,
+                "type": "not_null",
+                "level": "error",
+                "violations": 1
+              },
+              {
+                "rule": 2,
+                "type": "not_null",
+                "level": "warn",
+                "violations": 1
+              }
+            ],
+            "error": {
+              "code": "CHECK_FAILED",
+              "message": "1 rule failed: rule 1 (not_null): 1 violation"
+            }
+          },
+          {
+            "id": "done",
+            "op": "write",
+            "rows": 3,
+            "columns": [
+              {
+                "name": "id",
+                "type": "BIGINT"
+              },
+              {
+                "name": "status",
+                "type": "VARCHAR"
+              },
+              {
+                "name": "region",
+                "type": "VARCHAR"
+              }
+            ],
+            "first_rows": null,
+            "seconds": 1.5,
+            "findings": [],
+            "error": null
+          }
+        ],
+        "writes": [
+          {
+            "step": "copy",
+            "table": "sales.copy",
+            "version": 1,
+            "rows": 3
+          },
+          {
+            "step": "done",
+            "table": "sales.done",
+            "version": 0,
+            "rows": 3
+          }
+        ],
+        "samples": {
+          "orders": {
+            "columns": [
+              "id",
+              "status",
+              "region"
+            ],
+            "rows": [
+              [
+                "1",
+                "open",
+                "n"
+              ],
+              [
+                "2",
+                null,
+                "s"
+              ],
+              [
+                "3",
+                "open",
+                "s"
+              ]
+            ]
+          },
+          "copy": {
+            "columns": [
+              "id",
+              "status",
+              "region"
+            ],
+            "rows": [
+              [
+                "1",
+                "open",
+                "n"
+              ],
+              [
+                "2",
+                null,
+                "s"
+              ],
+              [
+                "3",
+                "open",
+                "s"
+              ]
+            ]
+          },
+          "done": {
+            "columns": [
+              "id",
+              "status",
+              "region"
+            ],
+            "rows": [
+              [
+                "1",
+                "open",
+                "n"
+              ],
+              [
+                "2",
+                null,
+                "s"
+              ],
+              [
+                "3",
+                "open",
+                "s"
+              ]
+            ]
+          }
+        },
+        "verdicts": [
+          {
+            "step": "sane",
+            "place": 1,
+            "type": "not_null",
+            "name": null,
+            "level": "error",
+            "passed": false,
+            "violations": 1,
+            "detail": null,
+            "sample": {
+              "columns": [
+                "id",
+                "status",
+                "region"
+              ],
+              "rows": [
+                [
+                  "2",
+                  null,
+                  "s"
+                ]
+              ]
+            }
+          },
+          {
+            "step": "sane",
+            "place": 2,
+            "type": "not_null",
+            "name": null,
+            "level": "warn",
+            "passed": false,
+            "violations": 1,
+            "detail": null,
+            "sample": {
+              "columns": [
+                "id",
+                "status",
+                "region"
+              ],
+              "rows": [
+                [
+                  "2",
+                  null,
+                  "s"
+                ]
+              ]
+            }
+          }
+        ],
+        "warnings": [
+          {
+            "code": "CHECK_WARNING",
+            "message": "step `sane` (check): a warn-level rule failed: rule 2 (not_null): 1 violation",
+            "hint": "It stops no run; the report's `verdicts` hold some of the rows that break it."
+          }
+        ]
+      }
+    },
+    "ran": {
+      "operation": "pipeline.run",
+      "ended": true,
+      "run_id": "01K00000000000000000000125",
+      "progress": null,
+      "status": "success",
+      "errors": [],
+      "id": "01K00000000000000000000116",
+      "name": "by_region",
+      "rev": 2,
+      "dry_run": false,
+      "failed": null,
+      "steps": [
+        {
+          "id": "orders",
+          "op": "lake",
+          "rows": 3,
+          "columns": [
+            {
+              "name": "id",
+              "type": "BIGINT"
+            },
+            {
+              "name": "status",
+              "type": "VARCHAR"
+            },
+            {
+              "name": "region",
+              "type": "VARCHAR"
+            }
+          ],
+          "first_rows": null,
+          "seconds": 1.5,
+          "findings": [],
+          "error": null
+        },
+        {
+          "id": "big",
+          "op": "filter",
+          "rows": 3,
+          "columns": [
+            {
+              "name": "id",
+              "type": "BIGINT"
+            },
+            {
+              "name": "status",
+              "type": "VARCHAR"
+            },
+            {
+              "name": "region",
+              "type": "VARCHAR"
+            }
+          ],
+          "first_rows": null,
+          "seconds": 1.5,
+          "findings": [],
+          "error": null
+        },
+        {
+          "id": "sane",
+          "op": "check",
+          "rows": 3,
+          "columns": [
+            {
+              "name": "id",
+              "type": "BIGINT"
+            },
+            {
+              "name": "status",
+              "type": "VARCHAR"
+            },
+            {
+              "name": "region",
+              "type": "VARCHAR"
+            }
+          ],
+          "first_rows": null,
+          "seconds": 1.5,
+          "findings": [
+            {
+              "rule": 1,
+              "type": "not_null",
+              "level": "warn",
+              "violations": 1
+            }
+          ],
+          "error": null
+        },
+        {
+          "id": "regions",
+          "op": "sql",
+          "rows": 2,
+          "columns": [
+            {
+              "name": "region",
+              "type": "VARCHAR"
+            },
+            {
+              "name": "orders",
+              "type": "BIGINT"
+            }
+          ],
+          "first_rows": null,
+          "seconds": 1.5,
+          "findings": [],
+          "error": null
+        },
+        {
+          "id": "store",
+          "op": "write",
+          "rows": 2,
+          "columns": [
+            {
+              "name": "region",
+              "type": "VARCHAR"
+            },
+            {
+              "name": "orders",
+              "type": "BIGINT"
+            }
+          ],
+          "first_rows": null,
+          "seconds": 1.5,
+          "findings": [],
+          "error": null
+        }
+      ],
+      "writes": [
+        {
+          "step": "store",
+          "table": "sales.by_region",
+          "version": 1,
+          "rows": 2
+        }
+      ],
+      "samples": {},
+      "verdicts": [
+        {
+          "step": "sane",
+          "place": 1,
+          "type": "not_null",
+          "name": null,
+          "level": "warn",
+          "passed": false,
+          "violations": 1,
+          "detail": null,
+          "sample": {
+            "columns": [
+              "id",
+              "status",
+              "region"
+            ],
+            "rows": [
+              [
+                "2",
+                null,
+                "s"
+              ]
+            ]
+          }
+        }
+      ],
+      "warnings": [
+        {
+          "code": "CHECK_WARNING",
+          "message": "step `sane` (check): a warn-level rule failed: rule 1 (not_null): 1 violation",
+          "hint": "It stops no run; the report's `verdicts` hold some of the rows that break it."
+        }
+      ]
+    },
+    "refused": {
+      "operation": "pipeline.run",
+      "ended": true,
+      "run_id": "01K00000000000000000000126",
+      "progress": null,
+      "status": "failed",
+      "errors": [
+        {
+          "code": "VARIABLE_NOT_GIVEN",
+          "message": "the variable `since` has no value in the document, and the run gives none",
+          "hint": "Give it a value: --var since=VALUE, or p.run(since=...). A comparison with null is never true, so a run without one could keep no rows; --var NAME=null says that null is meant.",
+          "field": null
+        }
+      ],
+      "id": null,
+      "name": null,
+      "rev": null,
+      "dry_run": null,
+      "failed": null,
+      "steps": null,
+      "writes": null,
+      "samples": {},
+      "verdicts": [],
+      "warnings": []
+    },
+    "forgotten": {
+      "error": {
+        "code": "STARTED_NOT_FOUND",
+        "message": "the console no longer holds that call's answer",
+        "hint": "Its run is in Runs and jobs."
+      }
+    }
   }
 }

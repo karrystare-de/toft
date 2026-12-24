@@ -33,6 +33,7 @@ from toft_pipeline.catalog import RUNNING, PipelineCatalog, RevisionRow
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import PipelineDocument, digest, read_json
 from toft_pipeline.ops import OPS
+from toft_pipeline.overview import Overview
 from toft_pipeline.params import (
     DiffParams,
     LoadParams,
@@ -67,7 +68,16 @@ LINE = {
     "last_status": str,
     "last_started": str,
 }
-STEP = {"id": str, "op": str, "inputs": list, "args": dict, "sql_sha256": str}
+STEP = {
+    "id": str,
+    "op": str,
+    "inputs": list,
+    "args": dict,
+    "sql_sha256": str,
+    "reads": str,
+    "writes": str,
+    "query": str,
+}
 VARIABLE = {"name": str, "kind": str, "required": bool}
 REVISION = {"rev": int, "saved_at": str, "sha256": str, "description": str, "problem": dict}
 PAST_RUN = {
@@ -460,6 +470,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     Save,
     Load,
     List,
+    Overview,
     Show,
     Runs,
     Diff,

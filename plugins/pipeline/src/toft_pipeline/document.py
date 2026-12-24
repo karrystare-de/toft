@@ -296,6 +296,14 @@ class PipelineDocument(_AsJson):
             raise self._cycle(needs, waiting)
         return tuple(ordered)
 
+    def shown_order(self) -> tuple[Step, ...]:
+        """The steps in their `order`, for who looks at them; as the document has them when they
+        have none, which a save refuses and a hand may write."""
+        try:
+            return self.order()
+        except HandlerError:
+            return self.steps
+
     def _needs(self) -> list[dict[int, str]]:
         """For each step the index of each one it needs, and what it reads of that one: `:ids`, or
         the name of a table; "" for its rows, as its `inputs` say so. Every id and input is a
@@ -393,12 +401,12 @@ class PipelineDocument(_AsJson):
     # -- shown -------------------------------------------------------------------------------
 
     def graph(self) -> list[str]:
-        """Each step in a line, with the name it keeps something under and the steps whose rows it
-        takes. No other arg is in it: it may hold a value."""
+        """Each step in a line, as they run, with the name it keeps something under and the steps
+        whose rows it takes. No other arg is in it: it may hold a value."""
         return [
             f"{step.id}: {step.op}{'' if step.made is None else f' {step.made.name}'}"
             f"{f' <- {", ".join(step.inputs)}' if step.inputs else ''}"
-            for step in self.steps
+            for step in self.shown_order()
         ]
 
     # -- whether it may be saved or run ------------------------------------------------------

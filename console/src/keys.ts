@@ -124,7 +124,19 @@ function pressed(event: KeyboardEvent): void {
   const plain = !event.altKey && !event.ctrlKey && !event.metaKey
   if (plain && event.key !== 'Escape' && isTakenBy(event.composedPath()[0], event.key, found)) return
   event.preventDefault()
-  if (!event.repeat) found.run()
+  if (event.repeat) return
+  byKey = found.button?.() ?? null
+  window.setTimeout(() => { byKey = null }) // what it opens is there by then
+  found.run()
+}
+let byKey: Element | null = null // the button that a key presses now
+
+/** What opens a dialog now, which has the focus back as that goes: what has it, or the button whose
+ * key was pressed while nothing had it. */
+export function openedBy(): HTMLElement | null {
+  const at = document.activeElement
+  const by = at && at !== document.body ? at : byKey
+  return by instanceof HTMLElement ? by : null
 }
 
 function matches(event: KeyboardEvent, keys: string): boolean {
