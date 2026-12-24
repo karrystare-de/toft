@@ -6,6 +6,7 @@ import type { Counts } from '../src/counts'
 import type { GraphAnswer } from '../src/graph/shapes'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
 import type { Carried, Day, Started as LogStarted } from '../src/screens/daily/shapes'
+import type { Counts as DesignCounts, Design, Library as Designs, Templates } from '../src/screens/designs/shapes'
 import type { Aside, Diff, Document, Drafted, Found as Documents, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Call, Listed, Past } from '../src/screens/promote/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
@@ -94,6 +95,23 @@ interface Real {
     named_nothing: { names: Named | null } & Warned
     renamed: Renamed & Warned
     reworded: Drafted & Warned
+  }
+  designs: {
+    made: { id: string; title: string } & Warned
+    marked: { baseline: number; undo: string } & Warned
+    ticked: { ticked: number; lines: number; undo: string } & Warned
+    again: { ticked: number; note: string } & Warned
+    added: { line: number; undo: string } & Warned
+    secret: { error: Issue }
+    no_line: { error: Issue }
+    taken: { error: Issue }
+    personals: { error: Issue }
+    templates: Templates & Warned
+    list: Designs & Warned
+    counts: DesignCounts & Warned
+    design: Design & Warned
+    document: Document & Warned
+    of_personal: Design & Warned
   }
   daily: {
     none: Day & Warned

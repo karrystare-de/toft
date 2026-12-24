@@ -6,7 +6,7 @@ Their names are kept here alone: what reads a design by its sections (its open q
 asks for them here.
 
 The checklist is no part of the text: a design gets a copy of its template's as it is made
-(`toft_docs.designing`), so a later toft changes no design's. Nor is what a section is for: the
+(`toft_docs.designs`), so a later toft changes no design's. Nor is what a section is for: the
 console says it beside the text, and nobody has to delete it from there."""
 
 from __future__ import annotations

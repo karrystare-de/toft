@@ -294,6 +294,13 @@ def test_an_undo_is_for_an_hour_and_keeps_nothing_after_it(s, on, id_):
     assert MARKER.encode() not in catalog_file().read_bytes()
 
 
+def test_a_design_in_the_trash_is_still_shown_and_takes_no_change(s, id_):
+    ok(s.dispatch("docs.design_tick", doc=id_, line=1))
+    ok(s.dispatch("docs.delete", doc=id_))
+    assert design(s, id_)["ticked"] == 1
+    refused(s.dispatch("docs.design_tick", doc=id_, line=2), "DOCUMENT_TRASHED")
+
+
 def test_a_design_in_the_trash_or_gone_takes_no_undo(s, id_):
     done = tick(s, id_, 1)
     ok(s.dispatch("docs.delete", doc=id_))

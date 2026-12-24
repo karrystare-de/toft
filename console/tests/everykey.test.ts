@@ -17,6 +17,12 @@ const LOG = REAL.daily.offered
 const aLog = { [`${DOCS}/${LOG.id}`]: REAL.daily.log, '/api/levels/acme/daily/due': REAL.due }
 const linked = artifactOf('linked')
 const personal = { ...linked, artifact: { ...linked.artifact, id: 'personal:A' } } // with every button
+const { designs: DESIGNS } = REAL
+const DESIGN = DESIGNS.design.id
+const aDesign: Answers = {
+  '/api/levels/acme/designs': { ...DESIGNS.list, found: 90 }, '/api/levels/acme/designs/templates': DESIGNS.templates, [`${DOCS}/words`]: REAL.documents.words,
+  [`/api/levels/acme/designs/${DESIGN}`]: { ...DESIGNS.design, ticked: 1 }, [`${DOCS}/${DESIGN}`]: DESIGNS.document, [`${DOCS}/${DESIGN}/versions`]: { ...REAL.documents.versions, more: true },
+}
 const STORAGE = '/api/levels/acme/storage'
 const GRAPH = REAL.graph.level
 const [scope] = REAL.storage.scopes.scopes
@@ -58,6 +64,10 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
       [`${DOCS}/words`]: REAL.documents.words,
     },
   },
+  designs: { at: 'designs?stages=captured,designed&show=stages', typed: { title: 'o' }, answers: aDesign },
+  'designs/new': { at: 'designs/new', answers: aDesign },
+  design: { at: 'design', answers: {} },
+  'design/:id': { at: `design/${DESIGN}`, answers: aDesign },
   daily: { at: 'daily', answers: { '/api/levels/acme/daily/today': LOG, ...aLog } },
   'daily/:day': { at: 'daily/2026-12-11', answers: { '/api/levels/acme/daily/2026-12-11': { ...REAL.daily.earlier, status: 'trashed' } } },
   'presets/:name': {
@@ -137,6 +147,8 @@ const addresses = [
 /** The page with a notice that can be undone, and goes on, and a question that got no answer. */
 async function all(address: string, answers: Answers, typed?: Record<string, string>) {
   const page = await open(address, { [`${RUNS}/counts`]: refused(500, 'X', 'no counts', 'Look.'), ...answers }, typed)
+  await vi.dynamicImportSettled() // some pages come in a file of their own
+  await settled()
   changed('Moved', async () => {}, { label: 'Open', run: () => undefined })
   await settled()
   return page
@@ -161,7 +173,7 @@ it('what is typed in a field of any screen is in no address', async () => {
     close()
   }
   // with these among them, so that this has looked
-  expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'graph', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'tasks']))
+  expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'graph', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'tasks', 'designs', 'designs/new', 'design/:id']))
 }, 30_000)
 const keysOf = (page: Awaited<ReturnType<typeof open>>) =>
   page.all('.keys:not(.focused)').map((hint) => [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'))
@@ -182,7 +194,7 @@ it.each(addresses)('$address: every button shows its key, no key is twice, and a
   expect(keys.filter((key) => isLetter(key) && !LETTERS.includes(key))).toEqual([])
   // a switch says whether it is on; nothing else sounds like one
   const switches = page.all('button[aria-pressed]').map((button) => (button.textContent ?? '').replace(/(Alt|Enter).*$|F$/, '').trim())
-  expect(switches.filter((name) => !/^#|^(Columns|Options.*|With a broken link|Follow.*|Open this page beside.*|Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/.test(name))).toEqual([])
+  expect(switches.filter((name) => !/^#|^(Columns|Options.*|With a broken link|Follow.*|Open this page beside.*|Mon|Tue|Wed|Thu|Fri|Sat|Sun|(captured|researching|designed|building|validated|reusable|in_use|archived) \d+)$/.test(name))).toEqual([])
 })
 
 it('each letter alone that the README names is on a page', async () => {

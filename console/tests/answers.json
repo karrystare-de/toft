@@ -6958,5 +6958,1371 @@
       "more": false,
       "warnings": []
     }
+  },
+  "designs": {
+    "made": {
+      "id": "01K00000000000000000000116",
+      "title": "Orders <b>extract</b>",
+      "kind": "design",
+      "version": 1,
+      "bytes": 1044,
+      "edit": 1,
+      "template": "data pipeline",
+      "derived_from": "01K00000000000000000000115",
+      "warnings": []
+    },
+    "marked": {
+      "id": "01K00000000000000000000116",
+      "title": "Orders <b>extract</b>",
+      "baseline": 2,
+      "was": null,
+      "undo": "01K00000000000000000000117",
+      "warnings": []
+    },
+    "ticked": {
+      "id": "01K00000000000000000000116",
+      "title": "Orders <b>extract</b>",
+      "line": 1,
+      "ticked": 1,
+      "lines": 12,
+      "on": true,
+      "undo": "01K00000000000000000000118",
+      "warnings": []
+    },
+    "again": {
+      "id": "01K00000000000000000000116",
+      "title": "Orders <b>extract</b>",
+      "line": 1,
+      "ticked": 1,
+      "lines": 12,
+      "on": true,
+      "note": "it was so already; nothing changed",
+      "warnings": []
+    },
+    "added": {
+      "id": "01K00000000000000000000116",
+      "title": "Orders <b>extract</b>",
+      "line": 13,
+      "ticked": 1,
+      "lines": 13,
+      "undo": "01K00000000000000000000119",
+      "warnings": []
+    },
+    "secret": {
+      "error": {
+        "code": "SECRET_IN_TEXT",
+        "message": "`text` looks like it holds a secret (a password, a token, a key or a connection string), and an artifact keeps what it is given",
+        "hint": "Leave the credential out: keep it in the vault (toft vault) and name or describe the artifact without it."
+      }
+    },
+    "no_line": {
+      "error": {
+        "code": "LINE_NOT_FOUND",
+        "message": "that design's checklist has no line of that number",
+        "hint": "See its lines: toft docs design-show 01K00000000000000000000116"
+      }
+    },
+    "taken": {
+      "error": {
+        "code": "DOCUMENT_EXISTS",
+        "message": "another document has that title already (titles are compared in any case)",
+        "hint": "See it: toft docs show 01K00000000000000000000116. Pick another title, or write in that one: toft docs save DOC --file FILE"
+      }
+    },
+    "personals": {
+      "error": {
+        "code": "PERSONAL_READ_ONLY",
+        "message": "personal is read-only from a tenant session; docs.design_tick could change it",
+        "hint": "Change it in a personal session, toft.init(tenant=\"personal\") in a new kernel or process, or promote what you wrote (code, a query, a document) from this tenant."
+      }
+    },
+    "templates": {
+      "templates": [
+        {
+          "name": "note",
+          "kind": "note",
+          "about": "Anything written down.",
+          "sections": [
+            {
+              "title": "Notes",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Notes\n"
+        },
+        {
+          "name": "daily log",
+          "kind": "daily log",
+          "about": "What a day held.",
+          "sections": [
+            {
+              "title": "Plan",
+              "about": ""
+            },
+            {
+              "title": "Log",
+              "about": ""
+            },
+            {
+              "title": "Open questions",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Plan\n\n## Log\n\n## Open questions\n"
+        },
+        {
+          "name": "concept",
+          "kind": "concept",
+          "about": "What something is and how it works.",
+          "sections": [
+            {
+              "title": "What it is",
+              "about": ""
+            },
+            {
+              "title": "How it works",
+              "about": ""
+            },
+            {
+              "title": "Example",
+              "about": ""
+            },
+            {
+              "title": "See also",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## What it is\n\n## How it works\n\n## Example\n\n## See also\n"
+        },
+        {
+          "name": "article",
+          "kind": "article",
+          "about": "A longer text to read.",
+          "sections": [
+            {
+              "title": "Summary",
+              "about": ""
+            },
+            {
+              "title": "Text",
+              "about": ""
+            },
+            {
+              "title": "Sources",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Summary\n\n## Text\n\n## Sources\n"
+        },
+        {
+          "name": "idea",
+          "kind": "idea",
+          "about": "Something worth trying.",
+          "sections": [
+            {
+              "title": "Problem",
+              "about": ""
+            },
+            {
+              "title": "Approach",
+              "about": ""
+            },
+            {
+              "title": "Next steps",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Problem\n\n## Approach\n\n## Next steps\n"
+        },
+        {
+          "name": "problem",
+          "kind": "problem",
+          "about": "Something that went wrong, and why.",
+          "sections": [
+            {
+              "title": "Symptoms",
+              "about": ""
+            },
+            {
+              "title": "Cause",
+              "about": ""
+            },
+            {
+              "title": "Fix",
+              "about": ""
+            },
+            {
+              "title": "Prevention",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Symptoms\n\n## Cause\n\n## Fix\n\n## Prevention\n"
+        },
+        {
+          "name": "research",
+          "kind": "research",
+          "about": "A question looked into.",
+          "sections": [
+            {
+              "title": "Question",
+              "about": ""
+            },
+            {
+              "title": "Findings",
+              "about": ""
+            },
+            {
+              "title": "Conclusion",
+              "about": ""
+            },
+            {
+              "title": "Sources",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Question\n\n## Findings\n\n## Conclusion\n\n## Sources\n"
+        },
+        {
+          "name": "system",
+          "kind": "design",
+          "about": "A service or component, and how it fits with the rest.",
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "diagrams": [
+            "context",
+            "component",
+            "sequence",
+            "state"
+          ],
+          "checklist": [
+            {
+              "topic": "Security",
+              "text": "Credentials come from the vault"
+            },
+            {
+              "topic": "Security",
+              "text": "Least privilege for every account"
+            },
+            {
+              "topic": "Security",
+              "text": "No secrets in logs, errors or runs"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "Timeouts and retries are bounded"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "A partial failure leaves no half-written state"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "A restart is safe at any point"
+            },
+            {
+              "topic": "Operability",
+              "text": "Runbook written and linked"
+            },
+            {
+              "topic": "Operability",
+              "text": "Its doctor finds what is wrong with it"
+            },
+            {
+              "topic": "Operability",
+              "text": "Metrics and alerts named"
+            },
+            {
+              "topic": "Testing",
+              "text": "Failure paths have tests"
+            },
+            {
+              "topic": "Testing",
+              "text": "Runs on Linux and Windows"
+            },
+            {
+              "topic": "Testing",
+              "text": "Load measured on real-sized data"
+            }
+          ],
+          "text": "## Context\n\n## Goals and non-goals\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Diagrams\n\n### Context\n\n```mermaid\nflowchart LR\n  source[Source system] --> this[This system]\n  this --> reader[Who uses it]\n```\n\n### Component\n\n```mermaid\nflowchart TD\n  entry[Entry point] --> part[Component]\n  part --> store[(Store)]\n```\n\n### Sequence\n\n```mermaid\nsequenceDiagram\n  participant A as Caller\n  participant B as This system\n  A->>B: asks\n  B-->>A: answers\n```\n\n### State\n\n```mermaid\nstateDiagram-v2\n  [*] --> waiting\n  waiting --> running\n  running --> done\n  running --> failed\n  done --> [*]\n```\n\n## Risks and failure modes\n\n## Open questions\n"
+        },
+        {
+          "name": "data pipeline",
+          "kind": "design",
+          "about": "Moving data from its sources into the lake on a schedule.",
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Sources and targets",
+              "about": "Each source and target: who owns it, how much comes, how often it changes."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Schedule and backfill",
+              "about": "When it runs, how late it may be, and how the past is loaded."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "diagrams": [
+            "context",
+            "data flow",
+            "sequence",
+            "ER",
+            "state"
+          ],
+          "checklist": [
+            {
+              "topic": "Security",
+              "text": "Credentials come from a vault entry"
+            },
+            {
+              "topic": "Security",
+              "text": "The source account is read-only"
+            },
+            {
+              "topic": "Security",
+              "text": "No connection strings or bound values in output"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "Rerunning a window gives the same table"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "A failed merge leaves the target unchanged"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "Late or missing data is detected"
+            },
+            {
+              "topic": "Operability",
+              "text": "Runbook written and linked"
+            },
+            {
+              "topic": "Operability",
+              "text": "Alerts on failure and lateness"
+            },
+            {
+              "topic": "Operability",
+              "text": "Backfill tested on a full month"
+            },
+            {
+              "topic": "Data",
+              "text": "Classification set for every column"
+            },
+            {
+              "topic": "Data",
+              "text": "Row-count and checksum checks"
+            },
+            {
+              "topic": "Data",
+              "text": "Schema change policy agreed"
+            }
+          ],
+          "text": "## Context\n\n## Goals and non-goals\n\n## Sources and targets\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Diagrams\n\n### Context\n\n```mermaid\nflowchart LR\n  source[Source system] --> this[This system]\n  this --> reader[Who uses it]\n```\n\n### Data flow\n\n```mermaid\nflowchart LR\n  source[(Source)] --> stage[Staging]\n  stage --> target[(Target)]\n```\n\n### Sequence\n\n```mermaid\nsequenceDiagram\n  participant A as Caller\n  participant B as This system\n  A->>B: asks\n  B-->>A: answers\n```\n\n### ER\n\n```mermaid\nerDiagram\n  PARENT ||--o{ CHILD : has\n  PARENT {\n    int id PK\n  }\n  CHILD {\n    int id PK\n    int parent_id FK\n  }\n```\n\n### State\n\n```mermaid\nstateDiagram-v2\n  [*] --> waiting\n  waiting --> running\n  running --> done\n  running --> failed\n  done --> [*]\n```\n\n## Schedule and backfill\n\n## Risks and failure modes\n\n## Open questions\n"
+        },
+        {
+          "name": "api",
+          "kind": "design",
+          "about": "Operations other code calls, with typed params and errors.",
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Endpoints",
+              "about": "Each operation: its name, its params, what it answers."
+            },
+            {
+              "title": "Errors and versioning",
+              "about": "The codes a caller can meet, and how a breaking change is made."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "diagrams": [
+            "component",
+            "sequence"
+          ],
+          "checklist": [
+            {
+              "topic": "Security",
+              "text": "Every operation asks for permission"
+            },
+            {
+              "topic": "Security",
+              "text": "Errors carry no secrets"
+            },
+            {
+              "topic": "Security",
+              "text": "Input is refused by typed params"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "Writes are idempotent"
+            },
+            {
+              "topic": "Failure handling",
+              "text": "Timeouts are documented"
+            },
+            {
+              "topic": "Contracts",
+              "text": "Schemas are versioned"
+            },
+            {
+              "topic": "Contracts",
+              "text": "Readers ignore unknown fields"
+            },
+            {
+              "topic": "Contracts",
+              "text": "A breaking change gets a new version"
+            },
+            {
+              "topic": "Operability",
+              "text": "Rate and error metrics"
+            },
+            {
+              "topic": "Operability",
+              "text": "Runbook written and linked"
+            }
+          ],
+          "text": "## Context\n\n## Goals and non-goals\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Endpoints\n\n## Errors and versioning\n\n## Diagrams\n\n### Component\n\n```mermaid\nflowchart TD\n  entry[Entry point] --> part[Component]\n  part --> store[(Store)]\n```\n\n### Sequence\n\n```mermaid\nsequenceDiagram\n  participant A as Caller\n  participant B as This system\n  A->>B: asks\n  B-->>A: answers\n```\n\n## Risks and failure modes\n\n## Open questions\n"
+        },
+        {
+          "name": "data model",
+          "kind": "design",
+          "about": "Tables, keys and history for one domain.",
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Entities",
+              "about": "Each table: what one row of it is."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Keys and history",
+              "about": "How a row is told from another, and what is kept when it changes."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "diagrams": [
+            "ER",
+            "data flow"
+          ],
+          "checklist": [
+            {
+              "topic": "Data",
+              "text": "Grain and keys stated"
+            },
+            {
+              "topic": "Data",
+              "text": "History strategy chosen"
+            },
+            {
+              "topic": "Data",
+              "text": "Classification set for every column"
+            },
+            {
+              "topic": "Data",
+              "text": "Retention set"
+            },
+            {
+              "topic": "Quality",
+              "text": "Row-count and uniqueness checks"
+            },
+            {
+              "topic": "Quality",
+              "text": "Null rules per column"
+            },
+            {
+              "topic": "Operability",
+              "text": "Backfill plan"
+            },
+            {
+              "topic": "Operability",
+              "text": "Schema change policy"
+            },
+            {
+              "topic": "Operability",
+              "text": "Owner named"
+            },
+            {
+              "topic": "Security",
+              "text": "Personal data masked where needed"
+            }
+          ],
+          "text": "## Context\n\n## Goals and non-goals\n\n## Entities\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Keys and history\n\n## Diagrams\n\n### ER\n\n```mermaid\nerDiagram\n  PARENT ||--o{ CHILD : has\n  PARENT {\n    int id PK\n  }\n  CHILD {\n    int id PK\n    int parent_id FK\n  }\n```\n\n### Data flow\n\n```mermaid\nflowchart LR\n  source[(Source)] --> stage[Staging]\n  stage --> target[(Target)]\n```\n\n## Risks and failure modes\n\n## Open questions\n"
+        },
+        {
+          "name": "decision record",
+          "kind": "design",
+          "about": "One decision, the options weighed, and why.",
+          "sections": [
+            {
+              "title": "Context",
+              "about": "What exists today, who it is for, and what it talks to."
+            },
+            {
+              "title": "Goals and non-goals",
+              "about": "What this must do, and what it deliberately will not."
+            },
+            {
+              "title": "Decision drivers",
+              "about": "What the decision has to answer to, by weight."
+            },
+            {
+              "title": "Options",
+              "about": "At least two real options, compared on named criteria in the trade-off table."
+            },
+            {
+              "title": "Decision",
+              "about": "The option picked, why, and what would make you change it."
+            },
+            {
+              "title": "Consequences",
+              "about": "What gets easier, and what gets harder."
+            },
+            {
+              "title": "Interfaces and contracts",
+              "about": "Inputs, outputs and schemas, each with its version."
+            },
+            {
+              "title": "Diagrams",
+              "about": "Mermaid text; the drawing follows as you type."
+            },
+            {
+              "title": "Risks and failure modes",
+              "about": "What can fail, how you will notice, and what happens then."
+            },
+            {
+              "title": "Open questions",
+              "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+            }
+          ],
+          "diagrams": [],
+          "checklist": [
+            {
+              "topic": "Decision",
+              "text": "Options compared on named criteria"
+            },
+            {
+              "topic": "Decision",
+              "text": "Reversibility stated"
+            },
+            {
+              "topic": "Decision",
+              "text": "Owner and date set"
+            },
+            {
+              "topic": "Decision",
+              "text": "Linked to what it affects"
+            },
+            {
+              "topic": "Decision",
+              "text": "Review date set"
+            }
+          ],
+          "text": "## Context\n\n## Goals and non-goals\n\n## Decision drivers\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Consequences\n\n## Interfaces and contracts\n\n## Diagrams\n\n## Risks and failure modes\n\n## Open questions\n"
+        },
+        {
+          "name": "decision",
+          "kind": "decision",
+          "about": "What was decided, and why.",
+          "sections": [
+            {
+              "title": "Context",
+              "about": ""
+            },
+            {
+              "title": "Options",
+              "about": ""
+            },
+            {
+              "title": "Decision",
+              "about": ""
+            },
+            {
+              "title": "Consequences",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Context\n\n## Options\n\n## Decision\n\n## Consequences\n"
+        },
+        {
+          "name": "pattern",
+          "kind": "pattern",
+          "about": "A solution to use again.",
+          "sections": [
+            {
+              "title": "Problem",
+              "about": ""
+            },
+            {
+              "title": "Solution",
+              "about": ""
+            },
+            {
+              "title": "When to use it",
+              "about": ""
+            },
+            {
+              "title": "Example",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Problem\n\n## Solution\n\n## When to use it\n\n## Example\n"
+        },
+        {
+          "name": "runbook",
+          "kind": "runbook",
+          "about": "The steps of a task someone runs.",
+          "sections": [
+            {
+              "title": "When to use it",
+              "about": ""
+            },
+            {
+              "title": "Before you start",
+              "about": ""
+            },
+            {
+              "title": "Steps",
+              "about": ""
+            },
+            {
+              "title": "How to tell it worked",
+              "about": ""
+            },
+            {
+              "title": "If it fails",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## When to use it\n\n## Before you start\n\n## Steps\n\n## How to tell it worked\n\n## If it fails\n"
+        },
+        {
+          "name": "case study",
+          "kind": "case study",
+          "about": "What was done once, and what came of it.",
+          "sections": [
+            {
+              "title": "Situation",
+              "about": ""
+            },
+            {
+              "title": "What was done",
+              "about": ""
+            },
+            {
+              "title": "Result",
+              "about": ""
+            },
+            {
+              "title": "Lessons",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Situation\n\n## What was done\n\n## Result\n\n## Lessons\n"
+        },
+        {
+          "name": "meeting notes",
+          "kind": "meeting notes",
+          "about": "What was said and agreed.",
+          "sections": [
+            {
+              "title": "People",
+              "about": ""
+            },
+            {
+              "title": "Agenda",
+              "about": ""
+            },
+            {
+              "title": "Notes",
+              "about": ""
+            },
+            {
+              "title": "Decisions",
+              "about": ""
+            },
+            {
+              "title": "Actions",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## People\n\n## Agenda\n\n## Notes\n\n## Decisions\n\n## Actions\n"
+        },
+        {
+          "name": "reference",
+          "kind": "reference",
+          "about": "Facts to look up.",
+          "sections": [
+            {
+              "title": "Summary",
+              "about": ""
+            },
+            {
+              "title": "Details",
+              "about": ""
+            },
+            {
+              "title": "Source",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## Summary\n\n## Details\n\n## Source\n"
+        },
+        {
+          "name": "snippet",
+          "kind": "snippet",
+          "about": "Code to copy.",
+          "sections": [
+            {
+              "title": "What it does",
+              "about": ""
+            },
+            {
+              "title": "Code",
+              "about": ""
+            },
+            {
+              "title": "Notes",
+              "about": ""
+            }
+          ],
+          "diagrams": [],
+          "checklist": [],
+          "text": "## What it does\n\n## Code\n\n## Notes\n"
+        }
+      ],
+      "warnings": []
+    },
+    "list": {
+      "designs": [
+        {
+          "title": "Lake layout",
+          "template": "data model",
+          "stage": "captured",
+          "projects": [],
+          "baseline": null,
+          "baseline_saved_at": null,
+          "since": null,
+          "ticked": 0,
+          "lines": 10,
+          "version": 1,
+          "status": "active",
+          "updated": "2026-12-22 14:00:00",
+          "level": "tenant",
+          "id": "01K00000000000000000000120"
+        },
+        {
+          "title": "Orders <b>extract</b>",
+          "template": "data pipeline",
+          "stage": "designed",
+          "projects": [
+            "orders-lake"
+          ],
+          "baseline": 2,
+          "baseline_saved_at": "2026-12-22T14:00:00.000+00:00",
+          "since": 1,
+          "ticked": 1,
+          "lines": 13,
+          "version": 3,
+          "status": "active",
+          "updated": "2026-12-22 14:00:00",
+          "level": "tenant",
+          "id": "01K00000000000000000000116"
+        },
+        {
+          "title": "personal:Watermarks",
+          "template": "system",
+          "stage": "captured",
+          "projects": [],
+          "baseline": null,
+          "baseline_saved_at": null,
+          "since": null,
+          "ticked": 1,
+          "lines": 12,
+          "version": 1,
+          "status": "active",
+          "updated": "2026-12-22 14:00:00",
+          "level": "personal",
+          "id": "personal:01K00000000000000000000114"
+        },
+        {
+          "title": "personal:Refunds",
+          "template": "system",
+          "stage": "captured",
+          "projects": [],
+          "baseline": null,
+          "baseline_saved_at": null,
+          "since": null,
+          "ticked": 0,
+          "lines": 12,
+          "version": 1,
+          "status": "active",
+          "updated": "2026-12-22 14:00:00",
+          "level": "personal",
+          "id": "personal:01K00000000000000000000113"
+        },
+        {
+          "title": "Refunds at Contoso",
+          "template": "system",
+          "stage": "captured",
+          "projects": [],
+          "baseline": null,
+          "baseline_saved_at": null,
+          "since": null,
+          "ticked": 0,
+          "lines": 12,
+          "version": 1,
+          "status": "active",
+          "updated": "2026-12-22 14:00:00",
+          "level": "tenant",
+          "id": "01K00000000000000000000107"
+        }
+      ],
+      "found": 5,
+      "open": 1,
+      "counts": [
+        {
+          "stage": "captured",
+          "designs": 4
+        },
+        {
+          "stage": "researching",
+          "designs": 0
+        },
+        {
+          "stage": "designed",
+          "designs": 1
+        },
+        {
+          "stage": "building",
+          "designs": 0
+        },
+        {
+          "stage": "validated",
+          "designs": 0
+        },
+        {
+          "stage": "reusable",
+          "designs": 0
+        },
+        {
+          "stage": "in_use",
+          "designs": 0
+        },
+        {
+          "stage": "archived",
+          "designs": 0
+        }
+      ],
+      "projects": [
+        {
+          "name": "orders-lake",
+          "level": "tenant",
+          "designs": 1
+        }
+      ],
+      "warnings": []
+    },
+    "counts": {
+      "found": 3,
+      "open": 1,
+      "counts": [
+        {
+          "stage": "captured",
+          "designs": 2
+        },
+        {
+          "stage": "researching",
+          "designs": 0
+        },
+        {
+          "stage": "designed",
+          "designs": 1
+        },
+        {
+          "stage": "building",
+          "designs": 0
+        },
+        {
+          "stage": "validated",
+          "designs": 0
+        },
+        {
+          "stage": "reusable",
+          "designs": 0
+        },
+        {
+          "stage": "in_use",
+          "designs": 0
+        },
+        {
+          "stage": "archived",
+          "designs": 0
+        }
+      ],
+      "warnings": []
+    },
+    "design": {
+      "id": "01K00000000000000000000116",
+      "title": "Orders <b>extract</b>",
+      "template": "data pipeline",
+      "stage": "designed",
+      "latest": 3,
+      "draft": false,
+      "baseline": 2,
+      "baseline_name": "agreed <with> the DBA",
+      "baseline_saved_at": "2026-12-22T14:00:00.000+00:00",
+      "baseline_at": "2026-12-22T14:00:00.000+00:00",
+      "since": 1,
+      "ticked": 1,
+      "lines": 13,
+      "checklist": [
+        {
+          "line": 1,
+          "topic": "Security",
+          "text": "Credentials come from a vault entry",
+          "ticked_at": "2026-12-22T14:00:00.000+00:00",
+          "own": false
+        },
+        {
+          "line": 2,
+          "topic": "Security",
+          "text": "The source account is read-only",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 3,
+          "topic": "Security",
+          "text": "No connection strings or bound values in output",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 4,
+          "topic": "Failure handling",
+          "text": "Rerunning a window gives the same table",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 5,
+          "topic": "Failure handling",
+          "text": "A failed merge leaves the target unchanged",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 6,
+          "topic": "Failure handling",
+          "text": "Late or missing data is detected",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 7,
+          "topic": "Operability",
+          "text": "Runbook written and linked",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 8,
+          "topic": "Operability",
+          "text": "Alerts on failure and lateness",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 9,
+          "topic": "Operability",
+          "text": "Backfill tested on a full month",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 10,
+          "topic": "Data",
+          "text": "Classification set for every column",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 11,
+          "topic": "Data",
+          "text": "Row-count and checksum checks",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 12,
+          "topic": "Data",
+          "text": "Schema change policy agreed",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 13,
+          "topic": "This design",
+          "text": "The <b>DBA</b> read it",
+          "ticked_at": null,
+          "own": true
+        }
+      ],
+      "sections": [
+        {
+          "title": "Context",
+          "about": "What exists today, who it is for, and what it talks to."
+        },
+        {
+          "title": "Goals and non-goals",
+          "about": "What this must do, and what it deliberately will not."
+        },
+        {
+          "title": "Sources and targets",
+          "about": "Each source and target: who owns it, how much comes, how often it changes."
+        },
+        {
+          "title": "Options",
+          "about": "At least two real options, compared on named criteria in the trade-off table."
+        },
+        {
+          "title": "Decision",
+          "about": "The option picked, why, and what would make you change it."
+        },
+        {
+          "title": "Interfaces and contracts",
+          "about": "Inputs, outputs and schemas, each with its version."
+        },
+        {
+          "title": "Diagrams",
+          "about": "Mermaid text; the drawing follows as you type."
+        },
+        {
+          "title": "Schedule and backfill",
+          "about": "When it runs, how late it may be, and how the past is loaded."
+        },
+        {
+          "title": "Risks and failure modes",
+          "about": "What can fail, how you will notice, and what happens then."
+        },
+        {
+          "title": "Open questions",
+          "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+        }
+      ],
+      "read_only": false,
+      "warnings": []
+    },
+    "document": {
+      "id": "01K00000000000000000000116",
+      "title": "Orders <b>extract</b>",
+      "kind": "design",
+      "fields": {
+        "stage": "designed"
+      },
+      "tags": [],
+      "description": null,
+      "level": "tenant",
+      "read_only": false,
+      "status": "active",
+      "restore_by": null,
+      "created_at": "2026-12-22T14:00:00.000+00:00",
+      "updated_at": "2026-12-22T14:00:00.000+00:00",
+      "version": 3,
+      "latest": 3,
+      "versions": 3,
+      "draft": false,
+      "draft_at": null,
+      "edit": 3,
+      "renamed": false,
+      "text": "## Context\n\nReload <b>less</b>.\n\n## Goals and non-goals\n\n## Sources and targets\n\n## Options\n\n| Criterion | Option A | Option B |\n| --------- | -------- | -------- |\n| Fit       |          |          |\n| Cost      |          |          |\n| Risk      |          |          |\n\n## Decision\n\n## Interfaces and contracts\n\n## Diagrams\n\n### Context\n\n```mermaid\nflowchart LR\n  source[Source system] --> this[This system]\n  this --> reader[Who uses it]\n```\n\n### Data flow\n\n```mermaid\nflowchart LR\n  source[(Source)] --> stage[Staging]\n  stage --> target[(Target)]\n```\n\n### Sequence\n\n```mermaid\nsequenceDiagram\n  participant A as Caller\n  participant B as This system\n  A->>B: asks\n  B-->>A: answers\n```\n\n### ER\n\n```mermaid\nerDiagram\n  PARENT ||--o{ CHILD : has\n  PARENT {\n    int id PK\n  }\n  CHILD {\n    int id PK\n    int parent_id FK\n  }\n```\n\n### State\n\n```mermaid\nstateDiagram-v2\n  [*] --> waiting\n  waiting --> running\n  running --> done\n  running --> failed\n  done --> [*]\n```\n\n## Schedule and backfill\n\n## Risks and failure modes\n\n## Open questions\n\nTwo\n",
+      "warnings": []
+    },
+    "of_personal": {
+      "id": "personal:01K00000000000000000000114",
+      "title": "personal:Watermarks",
+      "template": "system",
+      "stage": "captured",
+      "latest": 1,
+      "draft": false,
+      "baseline": null,
+      "baseline_name": null,
+      "baseline_saved_at": null,
+      "baseline_at": null,
+      "since": null,
+      "ticked": 1,
+      "lines": 12,
+      "checklist": [
+        {
+          "line": 1,
+          "topic": "Security",
+          "text": "Credentials come from the vault",
+          "ticked_at": "2026-12-22T14:00:00.000+00:00",
+          "own": false
+        },
+        {
+          "line": 2,
+          "topic": "Security",
+          "text": "Least privilege for every account",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 3,
+          "topic": "Security",
+          "text": "No secrets in logs, errors or runs",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 4,
+          "topic": "Failure handling",
+          "text": "Timeouts and retries are bounded",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 5,
+          "topic": "Failure handling",
+          "text": "A partial failure leaves no half-written state",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 6,
+          "topic": "Failure handling",
+          "text": "A restart is safe at any point",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 7,
+          "topic": "Operability",
+          "text": "Runbook written and linked",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 8,
+          "topic": "Operability",
+          "text": "Its doctor finds what is wrong with it",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 9,
+          "topic": "Operability",
+          "text": "Metrics and alerts named",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 10,
+          "topic": "Testing",
+          "text": "Failure paths have tests",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 11,
+          "topic": "Testing",
+          "text": "Runs on Linux and Windows",
+          "ticked_at": null,
+          "own": false
+        },
+        {
+          "line": 12,
+          "topic": "Testing",
+          "text": "Load measured on real-sized data",
+          "ticked_at": null,
+          "own": false
+        }
+      ],
+      "sections": [
+        {
+          "title": "Context",
+          "about": "What exists today, who it is for, and what it talks to."
+        },
+        {
+          "title": "Goals and non-goals",
+          "about": "What this must do, and what it deliberately will not."
+        },
+        {
+          "title": "Options",
+          "about": "At least two real options, compared on named criteria in the trade-off table."
+        },
+        {
+          "title": "Decision",
+          "about": "The option picked, why, and what would make you change it."
+        },
+        {
+          "title": "Interfaces and contracts",
+          "about": "Inputs, outputs and schemas, each with its version."
+        },
+        {
+          "title": "Diagrams",
+          "about": "Mermaid text; the drawing follows as you type."
+        },
+        {
+          "title": "Risks and failure modes",
+          "about": "What can fail, how you will notice, and what happens then."
+        },
+        {
+          "title": "Open questions",
+          "about": "What is not settled yet, each as a checklist line: - [ ] Who owns the vault entry?"
+        }
+      ],
+      "read_only": true,
+      "warnings": []
+    }
   }
 }
