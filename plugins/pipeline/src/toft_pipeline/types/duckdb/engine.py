@@ -124,14 +124,19 @@ class StepFiles:
         self._lists: dict[str, Path] = {}  # by the variable's name
 
     def make(
-        self, query: Compiled, values: Mapping[str, Any], file: str, inputs: Sequence[str]
+        self,
+        query: Compiled,
+        values: Mapping[str, Any],
+        file: str,
+        inputs: Sequence[str],
+        tables: Sequence[str] = (),
     ) -> int:
         """Run a step's SELECT over `inputs`, the steps it declares, into the new file `file`;
-        how many rows it has. Each is a view called as its step, and as `views` calls it.
-        `values` holds every parameter's (a variable's, a lookup's): only those `query` names are
-        bound, and of the lists' files (`keep_list`) it may open the ones it names. Its SQL is read
-        as exactly one SELECT first, so no text a step takes from its owner ends the COPY round
-        it."""
+        how many rows it has. Each is a view called as its step, and as `views` calls it, and each
+        of the temporary `tables` it names is one called as the table. `values` holds every
+        parameter's (a variable's, a lookup's): only those `query` names are bound, and of the
+        lists' files (`keep_list`) it may open the ones it names. Its SQL is read as exactly one
+        SELECT first, so no text a step takes from its owner ends the COPY round it."""
         target = (self._folder / file).os_path_to_write()
         # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
         copy = f"COPY (\n{query.sql}\n) TO {literal(str(target))} {_AS_PARQUET}"
@@ -144,15 +149,19 @@ class StepFiles:
             _, rows = ran(con, copy, bound, query.raises)
             return int(rows[0][0])
 
-        return self._over(inputs, copied, target, *lists.values())
+        return self._over(inputs, copied, [target, *lists.values()], tables)
 
     def _over[T](
-        self, inputs: Sequence[str], work: Callable[[Stoppable[Any]], T], *files: Path
+        self,
+        inputs: Sequence[str],
+        work: Callable[[Stoppable[Any]], T],
+        files: Sequence[Path] = (),
+        tables: Sequence[str] = (),
     ) -> T:
         """What `work` gives on a DuckDB of its own that has a view for each of `inputs`, called as
-        its step and as `views` calls it, and may open their files and `files`. It is done again
-        when another program held a spill file open."""
-        sources = {step: self._source(step) for step in inputs}
+        its step and as `views` calls it, and for each of `tables`, and may open their files and
+        `files`. It is done again when another program held a spill file open."""
+        sources = {step: self._source(step) for step in (*inputs, *tables)}
         by_place = dict(zip(views(len(inputs)), inputs, strict=True))
         for tried in itertools.count(1):
             with closing(self._alone([*sources.values(), *files])) as con:
@@ -182,6 +191,47 @@ class StepFiles:
         pq.write_table(pa.table({LIST_COLUMN: list_column(values)}), file.os_path_to_write())
         self._lists[name] = file.os_path_to_read()
 
+    def take_list(self, name: str, step: str) -> None:
+        """Take the file of `step`, whose one column is what an expression reads, for the values of
+        the list variable `name`."""
+        self._lists[name] = self._source(step)
+
+    def has_list(self, name: str) -> bool:
+        return name in self._lists
+
+    def first_of(self, name: str, most: int) -> tuple[list[Any], int]:
+        """The first `most` values of the list variable `name`, as `sample` gives a row's, and how
+        many it has."""
+        rows = _read(self._lists[name])
+        _, held = ran(self._con, f"SELECT * FROM {rows} LIMIT {int(most)}")
+        _, ((count,),) = ran(self._con, f"SELECT count(*) FROM {rows}")
+        return [self.shown(value) for (value,) in held], int(count)
+
+    def value(self, step: str, name: str) -> Any:
+        """The one value of `step`, for the variable `name`. A step's SQL is bound to a value of
+        Python's, so one that it can't hold as it is (a time to the nanosecond, a list) is
+        refused."""
+        rows, column = _read(self._source(step)), ident(LIST_COLUMN)
+        _, ((value,),) = ran(self._con, f"SELECT {column} FROM {rows}")
+        same = f"SELECT {column} IS NOT DISTINCT FROM $value FROM {rows}"
+        if not isinstance(value, list | dict):
+            _, ((is_same,),) = ran(self._con, same, {"value": value})
+            if is_same:
+                return value
+        raise HandlerError(
+            ErrorCategory.UNSUPPORTED,
+            "VALUE_NOT_READ",
+            f"`{name}` can't hold the value as it is: a variable is a text, a number, true or "
+            "false, a date or a time",
+            "Make it one of them in a step before the slice, such as `sql` with "
+            "SELECT max(at)::TIMESTAMP AS last.",
+        )
+
+    @staticmethod
+    def shown(value: Any) -> Any:
+        """A value as `sample` gives a row's: as JSON holds it, and a long one cut."""
+        return _short(json_safe(value))
+
     def show(self, step: str, file: str) -> dict[str, str]:
         """Take `file` as `step`'s; its columns with their DuckDB types, in order."""
         import pyarrow.parquet as pq
@@ -197,7 +247,7 @@ class StepFiles:
         """The first `rows` rows of `step`, as JSON holds them, with a long value cut."""
         sql = f"SELECT * FROM {_read(self._source(step))} LIMIT {int(rows)}"
         names, held = ran(self._con, sql)
-        return [{n: _short(json_safe(v)) for n, v in zip(names, row, strict=True)} for row in held]
+        return [{n: self.shown(v) for n, v in zip(names, row, strict=True)} for row in held]
 
     def _source(self, step: str) -> Path:
         return (self._folder / self._files[step]).os_path_to_read()

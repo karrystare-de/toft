@@ -69,8 +69,9 @@ from toft_pipeline.document import (
     read_json,
     unknown_fields,
 )
+from toft_pipeline.names import read_args
 from toft_pipeline.ops import OPS
-from toft_pipeline.validation import read_args, source_binds
+from toft_pipeline.validation import source_binds
 
 ARTIFACT_TYPE = "pipeline"
 SHOWN_REVISIONS = 20  # of a pipeline, unless `show` is asked for more
@@ -169,8 +170,8 @@ class ShownStep(StepLine):
 @dataclass(frozen=True, kw_only=True)
 class VariableLine:
     """A variable, or a bind of a source (`kind`), with its value in the document; `required`: it
-    has none, so each run gives it one. A bind that two steps give other values has a line for
-    each."""
+    has none, so each run gives it one. A slice's has none either, and no run needs to give it one:
+    its rows do. A bind that two steps give other values has a line for each."""
 
     name: str
     kind: str
@@ -766,15 +767,20 @@ def _shown_step(step: Step) -> ShownStep:
 
 def _variables(document: PipelineDocument) -> tuple[VariableLine, ...]:
     found = [
-        (name, "list" if isinstance(value, list) else "scalar", value)
+        (name, "list" if isinstance(value, list) else "scalar", value, value is None)
         for name, value in json_value(document.vars).items()
     ]
+    for made in (step.made for step in document.steps):
+        if made is not None and made.kind is not None:
+            value = json_value(made.value)
+            found.append((made.name, str(made.kind), value, made.constant and value is None))
     for name, values in json_value(source_binds(document.steps)).items():
         # by its type too, as 1 == True
-        found += [(name, report.BIND, v) for v in {(type(v), v): v for v in values}.values()]
+        held = {(type(v), v): v for v in values}.values()
+        found += [(name, report.BIND, value, value is None) for value in held]
     return tuple(
-        VariableLine(name=name, kind=kind, value=value, required=value is None)
-        for name, kind, value in found
+        VariableLine(name=name, kind=kind, value=value, required=required)
+        for name, kind, value, required in found
     )
 
 

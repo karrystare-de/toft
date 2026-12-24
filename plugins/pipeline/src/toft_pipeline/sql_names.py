@@ -1,4 +1,5 @@
-"""What a person's own SQL, a `sql` step's text, names of the pipeline's: variables (`:since`).
+"""What a person's own SQL, a `sql` step's text, names of the pipeline's: variables (`:since`), and
+temporary tables, each by a word or a quoted name.
 
 A name is one outside texts, quoted names and comments, as DuckDB splits the SQL
 (`toft.core.sql_text`). DuckDB has colons of its own, each with what it belongs to right before it:
@@ -20,13 +21,28 @@ from toft.core.sql_text import DUCKDB, SqlToken, UnendedSql, sql_tokens
 _VARIABLE = re.compile(rf"""(?<![\w:"'`)\]}}$]):({VARIABLE_NAME.pattern})(?![\w$])""")
 
 
+def _tokens(sql: str) -> list[SqlToken]:
+    try:
+        return [token for token in sql_tokens(sql, DUCKDB) if token.kind != "comment"]
+    except UnendedSql:
+        return []
+
+
 def _outside(sql: str, marks: str) -> Iterator[SqlToken]:
     """The parts of `sql` that no text, quoted name or comment holds, when it has one of `marks`."""
     if any(mark in sql for mark in marks):
-        try:
-            yield from [token for token in sql_tokens(sql, DUCKDB) if token.kind == "other"]
-        except UnendedSql:
-            return
+        yield from (token for token in _tokens(sql) if token.kind == "other")
+
+
+def words(sql: str) -> frozenset[str]:
+    """Each word and quoted name of `sql` in upper case, but one after a dot: that is a column's
+    or a field's (`o.total`), and no table's."""
+    found, after_dot = set(), False
+    for token in _tokens(sql):
+        if token.kind in ("word", "name") and not after_dot:
+            found.add(token.text.upper())
+        after_dot = token.kind == "other" and token.text == "."
+    return frozenset(found)
 
 
 def _variables(sql: str) -> Iterator[re.Match[str]]:

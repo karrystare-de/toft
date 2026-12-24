@@ -150,3 +150,38 @@ def test_no_value_of_a_list_is_in_run_history_or_an_error(lakes):
         told += json.dumps(ok(lakes.dispatch("runs.show", run_id=res.run_id)), default=str)
         assert [e.code for e in res.errors] == ([code] if code else [])
         assert MARKER not in told and "2026-07-09" not in told
+
+
+IN_ORDER = {
+    "in": ("filter", {"expr": "id in :few"}),
+    "in, and more": ("filter", {"expr": "note != 'y' and id in :few"}),
+    "not in": ("filter", {"expr": "id not in :few or id > 0"}),
+    "add": ("add", {"columns": {"_row": "case(id in :few, -id, 0)"}}),
+    "map": ("map", {"columns": {"id": "id", "_row": "id in :few"}}),
+    "slice": ("slice", {"name": "big", "where": "id in :few", "distinct": False}),
+    "slice, distinct": ("slice", {"name": "big", "where": "id in :few"}),
+}
+
+
+@pytest.mark.parametrize("rows", [6, 5_000, 300_000])
+@pytest.mark.parametrize("what", IN_ORDER)
+def test_a_step_that_reads_a_list_keeps_the_order_of_its_rows(lakes, what, rows):
+    """DuckDB joins the rows with the list, and a join keeps no order by itself."""
+    op, args = IN_ORDER[what]
+    order = [(n * 7_919) % rows for n in range(rows)]  # no order that a join makes by chance
+    table = pa.table({"id": pa.array(order, pa.int64()), "note": ["x"] * rows})
+    Numbers.held = (table,)
+    few = {"name": "few", "columns": ["id"], "where": "id > 1"}
+    steps = [
+        ("numbers", {"n": 1}),
+        {"op": "slice", "args": few, "inputs": ["s1"]},
+        {"op": op, "args": args, "inputs": ["s1"]},
+    ]
+    if op == "slice":
+        steps.append({"op": "sql", "args": {"query": "select * from big"}, "inputs": ["s1"]})
+    run(lakes, *steps, ("look", {})).raise_for_error()
+    found = Look.seen[-1].table
+    expected = dict.fromkeys(("not in", "add", "map"), order)
+    assert found.column("id").to_pylist() == expected.get(what, [n for n in order if n > 1])
+    columns = {"add": ["id", "note", "_row"], "map": ["_row", "id"]}
+    assert found.column_names == columns.get(what, ["id", "note"])

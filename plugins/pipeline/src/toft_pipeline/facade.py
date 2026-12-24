@@ -79,7 +79,7 @@ class PipelineFacade:
     def __repr__(self) -> str:
         """What there is to begin with, then the operations, then the ops by what they work on."""
         group, *operations = repr(self._facade).splitlines()
-        alone = {name for name, op in OPS.items() if op.call is not None}
+        alone = {name for name, op in OPS.items() if not op.on_rows}
         lines = [group, *(_line(name, getattr(self, name)) for name in _OWN)]
         lines += [line for line in operations if not line.startswith("  load(")]  # it is above
         for title, names in ((_ON_A_TABLE, OPS.keys() - alone), (_ALONE, alone)):

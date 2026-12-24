@@ -7,7 +7,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
-from toft.core.dsl import ExpressionError
+from toft.core.dsl import VARIABLE_NAME, ExpressionError
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import holds_unmistakable_credential
 from toft_pipeline.ops import NAME
@@ -63,6 +63,22 @@ def is_text(text: str) -> bool:
 def is_name(text: str) -> bool:
     """Whether `text` may be said in a message: a name by the rule, and no token's shape."""
     return NAME.fullmatch(text) is not None and not holds_unmistakable_credential(text)
+
+
+MAX_VARIABLE_CHARS = 64
+VARIABLE_RULE = (
+    "A variable's name is letters a-z in either case, digits and _, starts with a letter and has "
+    f"at most {MAX_VARIABLE_CHARS} characters."
+)
+
+
+def is_variable_name(name: str) -> bool:
+    """Whether an expression can name a variable so, and a message may say it."""
+    return (
+        VARIABLE_NAME.fullmatch(name) is not None
+        and len(name) <= MAX_VARIABLE_CHARS
+        and not holds_unmistakable_credential(name)
+    )
 
 
 def place_of(arg: str, n: int, key: str | None) -> str:

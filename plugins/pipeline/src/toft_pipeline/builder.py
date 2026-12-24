@@ -23,6 +23,7 @@ import html
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
+from itertools import islice
 from typing import Any, Protocol, Self
 
 from toft.core.errors import did_you_mean, with_names
@@ -37,6 +38,7 @@ from toft_pipeline.calls import (
     method,
     read_call,
     refuse_count,
+    rows_first,
     usage,
 )
 from toft_pipeline.document import PipelineDocument, Step
@@ -111,6 +113,9 @@ class Pipeline:
     - `p.name`, `p.description`, `p.vars` and `p.runtime` are the document's, and setting one
       changes it: `p.name = "mine"` makes another pipeline of it.
     - `p["s2"]` is the handle of the step with that id, such as one of a loaded pipeline.
+    - `p.slice("ids", columns=["id"])` and `p.var("least", 5)` keep something under a name, beside
+      the chain, and return what the step after them takes: `p.lake(...).slice(...).filter(...)`
+      filters the rows of the lake table.
 
     `steps` is the list form: each takes the rows of the one before it. `vars` holds the
     variables expressions may name (`:since`), each with its value, or None for one that is given
@@ -140,14 +145,15 @@ class Pipeline:
                         "Make a step as toft.pipeline.filter('amount > 0') does: without a table.",
                     )
                 if not step.inputs:
-                    step = dataclasses.replace(step, inputs=self._usual(OPS.get(step.op)))
+                    usual = self._usual(OPS.get(step.op), step.args)
+                    step = dataclasses.replace(step, inputs=usual)
                 self._add(step)
 
     def _start(self, document: PipelineDocument, operations: Operations) -> None:
         self._operations = operations
         self._document = document
-        self._kinds = variable_kinds(document.vars)
-        self._columns: dict[str, Columns] = {}  # of each step's output, by its id
+        variable_kinds(document.vars)
+        self._columns: dict[str, Columns] = {}  # of each step's output (`validate_steps`)
         self._saved: _Saved | None = None
 
     @classmethod
@@ -156,7 +162,7 @@ class Pipeline:
         document = PipelineDocument.from_dict(loaded["document"])
         made = cls.__new__(cls)
         made._start(document, operations)
-        made._columns = validate_steps(document, made._kinds)
+        made._columns = validate_steps(document)
         made._saved = _Saved(loaded["id"], loaded["rev"], document.sha256())
         return made
 
@@ -203,9 +209,9 @@ class Pipeline:
         with hinted():
             value = _variables(value) if name == "vars" else value
             document = dataclasses.replace(self._document, **{name: value})
-            kinds = variable_kinds(document.vars)
-            columns = validate_steps(document, kinds)
-        self._document, self._kinds, self._columns = document, kinds, columns
+            variable_kinds(document.vars)
+            columns = validate_steps(document)
+        self._document, self._columns = document, columns
 
     def __getattr__(self, name: str) -> Any:
         op = _op(self, name, "_document")
@@ -228,23 +234,26 @@ class Pipeline:
     def __dir__(self) -> list[str]:
         return sorted({*super().__dir__(), *OPS})
 
-    def _take(self, op: Op, on: WorksOn, /, *given: Any, **named: Any) -> Handle:
+    def _take(self, op: Op, on: WorksOn, /, *given: Any, **named: Any) -> Handle | Pipeline:
         """Add a step of `op`, as a call of its method asks for it."""
         with hinted():
-            asked = read_call(op, given, named, is_input, on)
+            asked = read_call(op, *rows_first(op, given, named, on), is_input, on)
+            args = {k: v for k, v in asked.args.items() if v is not None or k != op.lake}
             inputs = tuple(
                 self._id_of(n, handle, usage(op, on)) for n, handle in enumerate(asked.inputs, 1)
             )
             if inputs or op.min_inputs > 1:  # the step added last is no two of them
                 refuse_count(op, len(inputs), on)
-            step = Step(op=op.name, inputs=inputs or self._usual(op), args=asked.args, id=asked.id)
-            return self._add(step)
+            inputs = inputs or self._usual(op, args)
+            return self._add(Step(op=op.name, inputs=inputs, args=args, id=asked.id))
 
-    def _usual(self, op: Op | None) -> tuple[str, ...]:
-        """What a step of `op` takes when its call names nothing: the step added last."""
-        if op is not None and op.max_inputs == 0:
+    def _usual(self, op: Op | None, args: Mapping[str, Any]) -> tuple[str, ...]:
+        """What a step of `op` takes when its call names nothing: the step added last whose rows
+        are in the chain."""
+        if op is not None and (op.max_inputs == 0 or op.lake_table(args) is not None):
             return ()
-        last = tuple(step.id for step in self._document.steps[-1:])
+        chain = (step.id for step in reversed(self._document.steps) if step.made is None)
+        last = tuple(islice(chain, 1))
         if not last and op is not None and op.min_inputs:
             raise refused(
                 "there is no step yet whose rows it takes",
@@ -254,6 +263,8 @@ class Pipeline:
         return last
 
     def _id_of(self, place: int, given: Any, usage: str) -> str:
+        if isinstance(given, str) and given in self._document.names.tables:
+            return given
         if not isinstance(given, Handle):
             raise bad_args(
                 f"input {place} is {in_words(given)}, and a step takes handles",
@@ -266,18 +277,25 @@ class Pipeline:
             )
         return given.id
 
-    def _add(self, step: Step) -> Handle:
+    def _add(self, step: Step) -> Handle | Pipeline:
+        """Add a step; what the step after it takes, which is not the rows of one that keeps
+        them under a name but those it was given itself."""
         steps = (*self._document.steps, step)
         document = dataclasses.replace(self._document, steps=steps)
         document.order()  # its id is one, and taken by no other step; its inputs are steps
         added = document.steps[-1]
-        columns = self._validated(added)
-        self._document = document
-        self._columns = {**self._columns, added.id: columns}  # a copy of the pipeline has its own
-        return Handle(self, added.id)
-
-    def _validated(self, step: Step) -> Columns:
-        return validate_step(step, self._kinds, [self._columns[i] for i in step.inputs])
+        op = OPS.get(added.op)
+        if op is not None and op.makes is not None:  # a step before it may have its name
+            columns = validate_steps(document)
+        else:
+            inputs = [self._columns[i] for i in added.inputs]
+            made = validate_step(added, document.names, inputs)
+            columns = {**self._columns, added.id: made}  # a copy of the pipeline has its own
+        self._document, self._columns = document, columns
+        if added.made is None:
+            return Handle(self, added.id)
+        ids = {one.id for one in document.steps}
+        return next((Handle(self, given) for given in added.inputs if given in ids), self)
 
     # -- saved and run -------------------------------------------------------------------------
 
@@ -325,7 +343,7 @@ class Pipeline:
         a lake that holds less strict ones."""
         with hinted():
             if allow_classification is not None and _ALLOW in self._given_by_name:
-                kind = "variable" if _ALLOW in self.vars else "bind"
+                kind = "variable" if _ALLOW in self._document.names.kinds else "bind"
                 raise bad_args(
                     f"`{_ALLOW}` is a {kind} of this pipeline, and a permission of a run too",
                     f"Say which: toft.pipeline.run(name={self.name!r}, "
@@ -349,7 +367,8 @@ class Pipeline:
         for name in sorted(given.keys() - set(known), key=lambda n: n not in _NO_VARIABLES):
             hint = "The pipeline has no variables: `vars` declares them."
             if known:
-                own, binds = sorted(self.vars), known[len(self.vars) :]
+                own = sorted(self._document.names.kinds)
+                binds = known[len(own) :]
                 ones = [f"The pipeline's variables are {', '.join(own)}."] if own else []
                 ones += [f"The binds of its sources are {', '.join(binds)}."] if binds else []
                 hint = f"{did_you_mean(name, known)} {' '.join(ones)}".lstrip()
@@ -360,7 +379,8 @@ class Pipeline:
     @property
     def _given_by_name(self) -> list[str]:
         """What a run may give a value: the variables, then the binds of the sources."""
-        return [*sorted(self.vars), *sorted(source_binds(self._document.steps))]
+        kinds = self._document.names.kinds
+        return [*sorted(kinds), *sorted(source_binds(self._document.steps))]
 
     def _what_runs(self) -> dict[str, Any]:
         if self._saved is None or self._draft:
@@ -414,7 +434,15 @@ class Handle:
             return getattr(self.pipeline, name)
         take = partial(self.pipeline._take, op, _ON_HANDLE)
         # a source takes no rows, this step's neither
-        return _step_method(op, take if op.max_inputs == 0 else partial(take, self), _ON_HANDLE)
+        call = take if op.max_inputs == 0 else partial(take, self)
+        if op.makes is not None:
+            return _step_method(op, partial(self._after, call), _ON_HANDLE)
+        return _step_method(op, call, _ON_HANDLE)
+
+    def _after(self, call: Callable[..., Any], /, *given: Any, **named: Any) -> Handle:
+        """This step again, once a step beside the chain is added: the chain goes on from here."""
+        call(*given, **named)
+        return self
 
     def __getitem__(self, id: str) -> Handle:
         """The handle of the pipeline's step with this id."""
@@ -446,8 +474,14 @@ def _unknown(owner: Any, what: str, name: str) -> AttributeError:
     return AttributeError(with_names(what, name, (n for n in dir(owner) if n[0] != "_")))
 
 
-def _step_method(op: Op, call: Callable[..., Handle], on: WorksOn) -> Callable[..., Handle]:
-    note = f"Adds a step and returns its handle. {_whose_rows(op, on)}"
+def _step_method(op: Op, call: Callable[..., Any], on: WorksOn) -> Callable[..., Any]:
+    if op.makes is None:
+        note = f"Adds a step and returns its handle. {_whose_rows(op, on)}"
+        return method(op, call, on=on, returns=Handle, note=note, named=True)
+    goes_on = "this step's handle" if on.own else "the handle of the step whose rows go on"
+    note = f"Adds a step beside the chain and returns {goes_on}."
+    if op.max_inputs != 0:
+        note += f" {_whose_rows(op, on)}"
     return method(op, call, on=on, returns=Handle, note=note, named=True)
 
 
@@ -490,7 +524,10 @@ def _listed(steps: Any) -> Iterable[Any]:
 def _way_to_a_handle(given: Any, usage: str) -> str:
     """The hint for what was given where a handle is taken."""
     if isinstance(given, str):
-        return f"A step is taken by its handle, as p['orders'] for the one called so: {usage}."
+        return (
+            f"A step is taken by its handle, as p['orders'] for the one called so: {usage}. The "
+            "temporary table of a slice is taken by its name."
+        )
     if given is None:
         return f"Keep the handle a step returns: rows = p.lake('sales.orders'). Then: {usage}."
     if holds_inputs(given, is_input):

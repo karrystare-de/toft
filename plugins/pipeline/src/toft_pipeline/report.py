@@ -37,6 +37,8 @@ TABLES: Mapping[str, Mapping[str, type]] = {
     },
     "variables": {"name": str, "kind": str},
     "writes": {"step": str, "table": str, "version": int, "rows": int},
+    # a dry run's alone; the values themselves are of any type, and no column's
+    "values": {"name": str, "kind": str, "count": int},
 }
 
 # What in a run's result is a name: the pipeline's, a step's, an op's, a table's, a variable's, a
@@ -54,6 +56,8 @@ NAMES = (
     "report.steps.*.error.code",
     "report.variables.*.name",
     "report.variables.*.kind",
+    "report.values.*.name",
+    "report.values.*.kind",
     "report.writes.*.step",
     "report.writes.*.table",
     "report.samples",
@@ -262,6 +266,34 @@ def not_looked_up(rows: int) -> Issue:
         "A real run reads the whole table, and fails when the key is not in it. Give the dry run "
         "a higher `rows` to read more.",
     )
+
+
+def no_value_yet(name: str, rows: int) -> Issue:
+    """The warning of a dry run's scalar slice with no row, of a source it did not read to its
+    end."""
+    return Issue(
+        "NO_VALUE_YET",
+        f"no value for `{name}` is in the first {rows:,} rows of a source, which are all this dry "
+        "run read: it is null here, and a comparison with it keeps no row",
+        "A real run reads the whole source, and fails when there is no value in it. Give the dry "
+        "run a higher `rows` to read more.",
+    )
+
+
+def not_one_value(name: str, count: int) -> HandlerError:
+    """The error of a slice with `scalar` that has no row, or several."""
+    has = f"{count:,} rows" if count else "no row with a value"
+    hint = (
+        "Make one row of them in a step before it, such as `sql` with SELECT max(amount) AS top, "
+        "or keep one with length=1. Without `scalar` the values are a list, for `in`."
+    )
+    if not count:
+        hint = (
+            "Look at the slice's `where`, and at the rows it cuts: a null is no value. Or give "
+            f"this run the value: p.run({name}=...)."
+        )
+    message = f"`{name}` is one value, and the slice has {has}"
+    return HandlerError(ErrorCategory.CONFLICT, "NOT_ONE_VALUE", message, hint)
 
 
 def rows_multiplied(rows: int, inputs: Sequence[int]) -> Issue:

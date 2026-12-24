@@ -10,6 +10,8 @@ from collections.abc import Iterable, Sequence
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
+from toft.core.dsl import LIST_COLUMN
+from toft.core.sql import ident
 from toft_pipeline._common import is_text
 
 if TYPE_CHECKING:
@@ -55,6 +57,12 @@ def list_column(values: Sequence[Any]) -> pa.Array | None:
             return pa.array(values, pa.decimal128(_DIGITS, 0))
     except pa.ArrowInvalid:
         return None
+
+
+def as_variable(sql: str) -> str:
+    """The SELECT of one column `sql`, as the one a variable's values are read from."""
+    # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
+    return f"SELECT {ident(LIST_COLUMN)} FROM (\n{sql}\n) AS _cut({ident(LIST_COLUMN)})"
 
 
 def _held(values: Iterable[Any]) -> Iterable[Any]:

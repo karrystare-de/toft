@@ -44,10 +44,11 @@ def expression_op(
     args: type[Params],
     columns: Callable[[Any, tuple[Columns, ...]], Columns],
     select: Select,
+    kind: OpKind = OpKind.SQL,
     **more: Any,
 ) -> Op:
     """`sql_op` for one whose args hold expressions (`expressions`): its `select` is told the kind
-    of each variable they may name."""
+    of each variable they may name. `kind` is another for one whose rows are not in the chain."""
 
     def refusing(
         given: Any, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
@@ -55,7 +56,7 @@ def expression_op(
         columns(given, tuple(frozenset(rows.columns) for rows in inputs))
         return select(given, inputs, kinds)
 
-    return register(Op(name, OpKind.SQL, args, columns=columns, select=refusing, **more))
+    return register(Op(name, kind, args, columns=columns, select=refusing, **more))
 
 
 def same_columns(args: Any, inputs: tuple[Columns, ...]) -> Columns:
@@ -189,6 +190,17 @@ def numbered(rows: Input, row: str) -> str:
     return f"(SELECT *, row_number() OVER () AS {ident(row)} FROM {rows.view})"
 
 
+def at_most(n: int) -> int:
+    """`n` as a count DuckDB takes: it counts in a BIGINT, and no file has more rows."""
+    return min(n, 2**63 - 1)
+
+
+def where(tests: Iterable[str]) -> str:
+    """The WHERE of a SELECT, after a blank, for the rows that each of `tests` keeps."""
+    every = " AND ".join(f"({test})" for test in tests)
+    return f" WHERE {every}" if every else ""
+
+
 def named(names: Iterable[str], of: str = "") -> str:
     """The columns `names`, of the table `of`, as a SELECT lists them."""
     return ", ".join(f"{of}{ident(name)}" for name in names)
@@ -210,7 +222,7 @@ class Parts:
     errors it raises itself. `compiled` gives the whole."""
 
     def __init__(self, rows: Input, kinds: Mapping[str, VariableKind] = {}) -> None:
-        self._columns, self._kinds = frozenset(rows.columns), kinds
+        self._rows, self._columns, self._kinds = rows, frozenset(rows.columns), kinds
         self._parts: list[Compiled] = []
         self._raises: list[RaisedError] = []
 
@@ -226,6 +238,16 @@ class Parts:
         raised = RaisedError(code, message, hint)
         self._raises.append(raised)
         return raised.sql
+
+    def select(self, columns: str, tests: Iterable[str] = ()) -> Compiled:
+        """The SELECT of `columns` from the rows that each of `tests` keeps, in their order. A list
+        variable is read by a join, which keeps none (`numbered`)."""
+        source, order = self._rows.view, ""
+        if any(part.lists for part in self._parts):
+            row = free_name("_row", self._rows)
+            # named by its table, as a column the step makes may be called so
+            source, order = f"{numbered(self._rows, row)} AS _in", f" ORDER BY _in.{ident(row)}"
+        return self.compiled(f"SELECT {columns} FROM {source}{where(tests)}{order}")
 
     def compiled(self, sql: str) -> Compiled:
         raised = [*self._raises, *(error for part in self._parts for error in part.raises)]

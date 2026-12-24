@@ -36,8 +36,9 @@ from toft_pipeline.calls import (
 )
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import Step
+from toft_pipeline.names import read_args, variables_named
 from toft_pipeline.ops import Op, OpKind
-from toft_pipeline.validation import read_args, variables_named
+from toft_pipeline.validation import has_both
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -57,12 +58,12 @@ def direct_function(
     """The direct function of `op`, whose DuckDB takes what `config` allows a step's. A check's
     findings are shown as `operations` shows records, and the hint of a call without a table
     ends with `more`."""
-    on = _ON_TABLES if op.call is None else None
+    on = _ON_TABLES if op.on_rows else None
 
     def call(*given: Any, **named: Any) -> Any:
         has_table = any(map(is_input, (*given, *named.values())))
         with hinted(f"pipeline.{op.name}", "" if has_table else more):
-            if has_table and op.call is not None:
+            if has_table and not op.on_rows:
                 raise _only_a_step(op)
             asked = read_call(op, given, named, is_input, on)
             if not asked.inputs:
@@ -81,9 +82,14 @@ def direct_function(
 
 
 def _only_a_step(op: Op) -> HandlerError:
-    """The refusal of a table given to a source or a write. It names the operation the op's
-    steps go through, which is one whatever their args say: so it is asked for with none."""
-    assert op.call is not None
+    """The refusal of a table given to an op that works on none: a constant, a source or a write. It
+    names the operation the op's steps go through, which is one whatever their args say: so it is
+    asked for with none."""
+    if op.call is None:
+        return bad_args(
+            "it takes no table: it only makes a step, for a pipeline",
+            f"A step is made so: {usage(op, None)}.",
+        )
     operation = op.call(SimpleNamespace(**{f.name: None for f in describe(op.args)})).operation
     now = "read rows now" if op.kind is OpKind.SOURCE else "write a table you hold"
     return bad_args(
@@ -109,6 +115,8 @@ def _run(op: Op, asked: OpCall, config: PipelineConfig, operations: Operations) 
         )
     if asked.id is not None:
         raise bad_args("`id` names a step, and with a table there is none", "Leave `id` out.")
+    if op.lake_table(asked.args) is not None:
+        raise has_both(op)
     tables = [_table(op, n, given) for n, given in enumerate(asked.inputs, 1)]
     refuse_count(op, len(tables), _ON_TABLES)
     args = read_args(op, asked.args)

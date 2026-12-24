@@ -238,11 +238,21 @@ def test_the_last_of_a_name_given_twice_holds_and_one_json_object_does_too(cli):
         ("--var", f"since={MARKER}"),
     ],
 )
-def test_no_way_of_typing_a_value_shows_it_or_keeps_it(cli, typed):
+def test_no_way_of_typing_a_value_keeps_it_or_shows_it_but_as_the_variable_s(cli, typed):
+    """A dry run that goes well shows what each variable holds, there and nowhere else."""
     save(LAKE, ("filter", {"expr": "note != :since"}), vars={"since": None})
     for dry_run in ((), ("--dry-run",)):
         for as_json in ((), ("--json",)):
             code, out, err = cli(*as_json, "pipeline", "run", "p", *typed, *dry_run)
+            if dry_run and code == 0 and as_json:
+                result = json.loads(out)
+                (shown,) = result["report"].pop("values")
+                assert shown["name"] == "since" and MARKER in shown["value"]
+                out = json.dumps(result)
+            elif dry_run and code == 0:
+                line = next(line for line in out.splitlines() if MARKER in line)
+                assert "since" in line
+                out = out.replace(line, "")
             assert MARKER not in out + err
     code, out, err = cli("--json", "runs", "list", "--limit", "50")
     assert code == 0 and MARKER not in out + err

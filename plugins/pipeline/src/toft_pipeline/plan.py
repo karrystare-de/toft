@@ -38,6 +38,7 @@ from toft.dispatch.fetch import LAKE_TABLE
 from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import PipelineDocument, Step
+from toft_pipeline.names import Names, expressions, read_args
 from toft_pipeline.ops import (
     OPS,
     Ask,
@@ -51,7 +52,7 @@ from toft_pipeline.ops import (
 )
 from toft_pipeline.params import RunParams
 from toft_pipeline.saved import ignored
-from toft_pipeline.validation import expressions, read_args, source_binds, variable_kinds
+from toft_pipeline.validation import source_binds
 from toft_pipeline.values import OF_ONE_TYPE, ONE_VALUE, list_column
 
 LAKE_WRITE = "dataset.write"
@@ -63,6 +64,7 @@ _BOUND = (str, bool, int, float, type(None))  # what a bind takes: what a source
 class Asked:
     """What a call of `pipeline.run` asks for: the document, each variable's kind and value, and
     which revision it is (`id`, `rev` and `sha256`: None for a document that was never saved).
+    A slice's variable has a value here only when this run is given one, and its step does not run.
     `binds` has the values given for binds of the document's sources; the document's own are in
     the steps' args.
     `cap` is a dry run's rows of each source, None in a real run, and `allow` the level this run
@@ -93,11 +95,29 @@ class Runnable:
     op: Op
     args: Any
     known: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    tables: tuple[str, ...] = ()  # the temporary tables its SQL reads, beside its inputs
 
     @property
     def id(self) -> str:
         assert self.step.id is not None  # a document names each of its steps
         return self.step.id
+
+    @property
+    def reads_lake(self) -> bool:
+        """Whether it is a slice that cuts a lake table, not the rows of a step."""
+        return self.op.lake_table(self.step.args) is not None
+
+    @property
+    def variable(self) -> str | None:
+        """The variable it makes, if it does."""
+        made = self.step.made
+        return made.name if made is not None and made.kind is not None else None
+
+    @property
+    def output(self) -> str:
+        """What the steps after it call its rows: its id, or the name of its temporary table."""
+        made = self.step.made
+        return made.name if made is not None and made.kind is None else self.id
 
     @property
     def name(self) -> str:
@@ -126,16 +146,18 @@ class Runnable:
     def rows(
         self, inputs: Sequence[StepFile], level: Classification | str | None = None
     ) -> StepFile:
-        """What the steps after it are told of its rows. A source's are at the `level` it gives;
-        an SQL step's are as strict as its strictest input, which they name; a check's and a
+        """What the steps after it are told of its rows. A source's are at the `level` it gives, and
+        so are those a slice reads itself; an SQL step's are as strict as the strictest of what it
+        reads, its `inputs` and then the slices it names, and say which that is; a check's and a
         write's are the ones it was given."""
         if self.op.kind in (OpKind.CHECK, OpKind.WRITE):
             return inputs[0]
         file = file_name(self.id)
-        if self.op.kind is OpKind.SOURCE:
-            return StepFile(file, strictest(level), self.name)
-        most = strictest(*(given.level for given in inputs))
-        named = (given.level_from for given in inputs if given.level is most)
+        read = [*inputs]
+        if self.op.kind is OpKind.SOURCE or self.reads_lake:
+            read.append(StepFile(file, strictest(level), self.name))
+        most = strictest(*(given.level for given in read))
+        named = (given.level_from for given in read if given.level is most)
         return StepFile(file, most, next(named, self.name))
 
 
@@ -147,6 +169,11 @@ class Ready:
     asked: Asked
     steps: tuple[Runnable, ...]
     lookups: Mapping[str, Any] = field(repr=False)
+
+    def runs(self, step: Runnable) -> bool:
+        """Whether a step has anything to run: a constant has not, nor a slice whose variable this
+        run is given a value for."""
+        return step.step.made is None or step.step.made.name not in self.asked.values
 
     @property
     def values(self) -> dict[str, Any]:
@@ -189,8 +216,8 @@ def asked(p: RunParams, ask: Ask, config: PipelineConfig) -> Asked:
         if p.id is not None and p.id != saved["id"]:
             raise _renamed(saved["name"])
         document = PipelineDocument.from_dict(saved["document"])
-    kinds = variable_kinds(document.vars)
-    values, binds, warnings = _values(document, kinds, p.vars, p.dry_run)
+    kinds = document.names.kinds
+    values, binds, warnings = _values(document, p.vars, p.dry_run)
     unread = saved.get("ignored")
     return Asked(
         document=document,
@@ -216,29 +243,31 @@ def _renamed(name: str) -> HandlerError:
 
 
 def _values(
-    document: PipelineDocument,
-    kinds: Mapping[str, VariableKind],
-    given: Mapping[str, Any],
-    dry_run: bool,
+    document: PipelineDocument, given: Mapping[str, Any], dry_run: bool
 ) -> tuple[dict[str, Any], dict[str, Any], list[Issue]]:
     """Each variable's value, the one given, else the document's own, and the values given for
     binds of the document's sources. A variable or a bind that has neither is refused, as a
-    comparison with null is never true: the run would keep no rows, and say nothing."""
-    held = source_binds(document.steps)
+    comparison with null is never true: the run would keep no rows, and say nothing. A slice's
+    variable that is not given has its value once its step has run."""
+    names, held = document.names, source_binds(document.steps)
+    kinds = names.kinds
     for place, name in enumerate(given, 1):
         if name in kinds:
             _refuse_kind(name, given[name], kinds[name])
         elif name in held:
             _refuse_unbound(name, given[name])
+        elif name in names.tables:
+            raise _no_table_given(name)
         else:
             raise _unknown(place, name, sorted(kinds), sorted(held))
-    variables = {name: given.get(name, value) for name, value in document.vars.items()}
-    missing = [name for name in kinds if variables[name] is None and name not in given]
+    known = {**names.constants, **{name: value for name, value in given.items() if name in kinds}}
+    variables = {name: known[name] for name in kinds if name in known}
+    missing = [name for name, value in variables.items() if value is None and name not in given]
     unbound = [name for name in held if None in held[name] and name not in given]
     if missing or unbound:
         raise _not_given(missing, unbound, dry_run)
     warnings = [_null(name) for name in kinds if name in given and given[name] is None]
-    warnings += [_null_in(name) for name, kind in kinds.items() if _has_null(kind, variables[name])]
+    warnings += [_null_in(name) for name, v in variables.items() if _has_null(kinds[name], v)]
     warnings += [_null_bind(name) for name in held if name in given and given[name] is None]
     return variables, {name: given[name] for name in held if name in given}, warnings
 
@@ -254,6 +283,16 @@ def _unknown(place: int, name: str, known: Sequence[str], binds: Sequence[str]) 
         "UNKNOWN_VARIABLE",
         f"variable {place} of those given is none of the pipeline's",
         hint,
+    )
+
+
+def _no_table_given(name: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "INVALID_VARIABLE",
+        f"`{name}` is a temporary table of the pipeline, and a run is given values, not rows",
+        "Leave it out: its slice makes it. A slice of one column makes a variable, which a run "
+        "may give a value.",
     )
 
 
@@ -369,7 +408,7 @@ def ready(run: Asked, ask: Ask) -> Ready:
             "step would run in main",
             "Leave the runtime out and save it: p.runtime = None, then p.save().",
         )
-    steps = tuple(_runnable(step) for step in document.order())
+    steps = tuple(_runnable(step, document.names) for step in document.order())
     steps = tuple(_resolved(step, run, ask) for step in steps)
     lookups: dict[str, Any] = {}
     for step in steps:
@@ -380,9 +419,9 @@ def ready(run: Asked, ask: Ask) -> Ready:
     return Ready(asked=run, steps=steps, lookups=lookups)
 
 
-def _runnable(step: Step) -> Runnable:
+def _runnable(step: Step, names: Names) -> Runnable:
     op = OPS[step.op]
-    made = Runnable(step, op, read_args(op, step.args))
+    made = Runnable(step, op, read_args(op, step.args), tables=step.tables(names.tables))
     if not op.can_run:
         raise HandlerError(
             ErrorCategory.UNSUPPORTED,
@@ -452,12 +491,15 @@ def plan_steps(run: Ready, planner: Planner) -> None:
     call is named all the same, and its step says what is wrong when it comes. It reads each
     source as a real run does, so what that needs is planned too."""
     reading = planner.reading()
-    made: dict[str, StepFile] = {}  # by the step's id
+    made: dict[str, StepFile] = {}  # by what the steps after it call it (`Runnable.output`)
+    sliced: dict[str, StepFile] = {}  # the slices that are variables, by their names
     tables: dict[str, Runnable] = {}  # each lake table written so far, with its step
     for step in run.steps:
-        inputs = [made[i] for i in step.step.inputs]
+        if not run.runs(step):
+            continue
+        inputs = read_by(step, made, sliced)
         level = None
-        if step.op.call is not None:
+        if step.op.call is not None or step.reads_lake:
             rows = inputs[0] if step.op.kind is OpKind.WRITE else None
             call = step.call(run.asked, rows)
             try:
@@ -467,9 +509,26 @@ def plan_steps(run: Ready, planner: Planner) -> None:
                     raise _step_refused(step, exc, rows, call, tables) from None
         if step.lake_table is not None:
             tables.setdefault(step.lake_table, step)
-        made[step.id] = step.rows(inputs, level)
+        keep_rows(step, step.rows(inputs, level), made, sliced)
     for table in () if run.is_job else tables:
         planner.defer("artifacts.link", **produced_by(table, planner.run_id))
+
+
+def read_by[T](step: Runnable, made: Mapping[str, T], sliced: Mapping[str, T]) -> list[T]:
+    """All that a step reads of what the steps before it made: its inputs, in their order, and then
+    the temporary tables and the slices' variables it names, which its level and its files come
+    from as well. A variable that this run was given a value for was cut from nothing."""
+    beside = [made[name] for name in step.tables if name not in step.step.inputs]
+    beside += [sliced[name] for name in step.step.variables if name in sliced]
+    return [*(made[name] for name in step.step.inputs), *beside]
+
+
+def keep_rows[T](step: Runnable, rows: T, made: dict[str, T], sliced: dict[str, T]) -> None:
+    """Keep what a step made for the steps after it (`read_by`)."""
+    if step.variable is not None:
+        sliced[step.variable] = rows
+    else:
+        made[step.output] = rows
 
 
 def _step_refused(
