@@ -6,6 +6,8 @@ import { humanSize } from '../../size'
 
 export interface Field {
   name: string
+  /** What the reader sees for its name, of one that is no param of the operation. */
+  label?: string
   /** As the command line takes it: `--kind`, or `SCOPE` for a positional one. */
   flag: string
   kind: 'text' | 'choice' | 'flag' | 'list' | 'pairs'

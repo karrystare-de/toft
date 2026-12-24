@@ -6848,6 +6848,7 @@ can, otherwise in their own runtime.
     doesn't wait for an install. `dry_run` lists what it would install;
   - `record_run`: hidden, what a run ends with: it writes the run index, as the run begins and
     ends (see "Execution");
+  - `overview`: hidden, a read: what the console's list says of each pipeline *(ticket 102)*;
   - the direct functions.
 - **`run`:** in main when every step can, otherwise in the pipeline's runtime; a saved
   revision or, in a dry run, a draft.
@@ -7495,6 +7496,75 @@ once the owner has turned to something else.
   show as they are.
 - **Not on this screen:** dropping and restoring a table (`toft dataset drop`, `restore`), and
   making a lake (`toft storage create NAME --kind lake`), which the empty list names.
+
+### The Pipelines screen *(ticket 102)*
+
+- **What a look costs.** The list needs of each pipeline its latest revision, what its last run came
+  to and the runs before that, and no operation gave that in one answer. `pipeline.overview` does: a
+  hidden read of the plugin's, with recording off *(call)*. It answers from the run index and the
+  documents alone. Each look is made by a reader of its own, beside the level's session
+  (`Route.apart`). Measured: 60 pipelines take 0.3 s, and 300 of 20 steps and 30 runs each 2.3 s;
+  a page of one 0.13 s. No look is a run. A look at one pipeline reads the revision that shows alone.
+  To list a revision its document is read whole, and 200 of 60 steps took 2 to 7 s, so only the
+  Revisions tab asks for them *(call)*: 20 at first, 200 by a key, and again when one was saved.
+- **What needs a look comes first** *(call)*: the level's own before Personal's, and of those the ones
+  whose last run failed, then those that run now, then the others by when they ran last. The newest
+  that failed also stands above the list, with its step, why, and what it had written by then.
+- **Which run the page shows** *(call)*: the one that was picked; else, for a revision that was picked,
+  its last run; else the last run whose steps are known. A run is drawn on the revision that it ran,
+  never on another: the page says when that is not the latest. It opens at the step that failed.
+- **The steps are listed as they run,** whatever order the document has them in, by `pipeline.show`
+  itself. The page counts by it: "Step 2 of 3", and the one that is at work.
+- **What is known of a run, and from where:**
+
+  | Of | How it went, its error | Each step's rows, time and findings | Rows |
+  | --- | --- | --- | --- |
+  | a real run | the run index | the run index, also while it runs | nowhere |
+  | a dry run that this page started | its answer | its answer, once it ends | its answer: the first of each step, and some that broke a rule |
+  | any other dry run | run history, with the step it failed in | nowhere | nowhere |
+
+  The answer of a dry run is in the console's memory until the page has it, and is then dropped
+  there; the page keeps it in its own memory, for who comes back to it, until a reload *(call)*.
+- **What is not known is said to be so.** A job that is cancelled or killed answers with its error
+  alone, whatever it wrote before. The page shows such a run as going until the run index was asked
+  after its end, and says "nothing was written" only when the index, the run itself or a dry run
+  says so. A step that writes and was at work as the run stopped may have written: the table's own
+  history says it, and the page sends there. Run history is read for the last 1,000 dry runs: of an
+  older run that the index lacks, the list says that it is not known whether it was one.
+- **A dry run to see the rows that broke a rule** opens the form with as many `rows` as the run read of
+  a source, when that is known, as the first 1,000 may hold none of them. The form says that it may
+  still miss them. No setting caps `rows`, so the page doesn't either *(call)*.
+- **The diagram** is drawn by the page itself, without a library *(call)*: a row for each step that
+  must wait for the one above it, a lane for steps side by side, and lines that go between the boxes
+  and through none. It needs nothing of an op but its name, so a new op needs no change here: what a step
+  reads, writes and is given is what `show` and `overview` say. It is one stop of the Tab key: the
+  arrows go from step to step, Enter picks one. A screen reader has each as a button with its id, op
+  and how it went, and what it takes on its card; the lines are hidden from it.
+- **Run and Dry run** open the form that any operation has, with the pipeline's variables for fields.
+  It runs the latest revision, whichever run the page shows; an earlier one only when that was
+  picked, and then the button names it *(call)*. **What it runs stands as it opens:** its pipeline, by
+  the id, and its revision, whatever is saved, renamed or archived meanwhile. When another revision was
+  saved, the form says so and offers to take that one (`Alt`+`N`) *(call)*. The form asks first where a
+  profile of the document is of production, as anywhere.
+- **A value has the kind that it has in the document** *(call)*. Text stays text. A number is sent as
+  Python writes it, and one that is none, or that would lose a digit, is refused on its field. A
+  variable without a value there is read as `--var` reads it, and its help says so. A field is
+  called `:NAME` inside, so a variable may have the name of a param (`dry_run`, `rows`).
+- **What is typed there** goes with the call, in its body. It stays in the page's memory for the next
+  time, a dry run's for the run after it, and is in no address, browser storage, run history or log.
+- **A run that was started here** shows on the page, step by step, with its log. **Open the run** leads
+  to it on Runs and jobs, which has Cancel and Re-run. Two may go at once: the form says when one does.
+- **The address** has the tab, the run, the revision, the step and the two that are compared, so back,
+  a reload and a copied link show the same *(call)*.
+- **Personal's pipelines** are `personal:NAME` in a tenant, and so are their tables. They run and are
+  changed in Personal. The page leads there, and copies the lines that save one of the tenant's own. Those
+  steps then name the tenant's tables: a document holds names of its own level.
+- **The screen's code is a file of its own,** loaded with its first page *(call)*: the console's main file
+  is over 600 kB, and no other page needs this. One that can't be loaded, as the console was stopped,
+  is among what the shell could not ask, and its **Try again** loads it: a reload would lose what is
+  typed on other pages. Every screen that is loaded so uses the one `lazily` (`console/src/lazy.ts`).
+- **Not on this screen:** writing, renaming and archiving a pipeline. A notebook writes one, `toft
+  pipeline rename` renames it, and its artifact page archives it.
 
 ## Knowledge base *(owner)*
 

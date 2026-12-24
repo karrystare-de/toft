@@ -66,6 +66,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "pipeline.diff": {"name": "daily", "a": 1, "b": 2},
     "pipeline.list": {},
     "pipeline.load": {"name": "daily"},
+    "pipeline.overview": {},
     "pipeline.runs": {"name": "daily"},
     "pipeline.show": {"name": "daily"},
     "query.binds": {"sql": "SELECT :x", "engine": "sqlite"},

@@ -31,14 +31,15 @@ CI builds the page again and fails when it is not what is committed.
 | `src/graph/` | A graph of artifacts, on screen 13 and on an artifact's page: `GraphPicture.vue` is the one part that shows one, `NeighboursGraph.vue` an artifact's own. `draw.ts` alone knows Cytoscape.js, which is loaded with the first graph (`load.ts`), and writes the names. `layout.ts` says where each goes, the same each time, in turns that leave the page free; `places.ts` keeps it while the page is open. `look.ts` has the colours, and the words that say the same. |
 | `src/screens/documents/keeper.ts` | `keepText`: what keeps a document's text as it is typed, also once its page was left. The one place that sends one. |
 | `src/screens/documents/open.ts` | `useDocument`: a document that a page has open, with its keeper, and what the page says when it was changed elsewhere. The document's page and the daily log use it. |
-| `src/screens/designs/` | The design space. A design's page is the document's (`screens/documents/DocumentPage.vue`), with these parts around the text; `design.ts` (`useDesign`) has its baseline and its checklist, asked for apart from the text. The parts come in one file of their own (`designs.ts`), so others import them from `late.ts` there. |
+| `src/screens/designs/` | The design space. A design's page is the document's (`screens/documents/DocumentPage.vue`), with these parts around the text; `design.ts` (`useDesign`) has its baseline and its checklist, asked for apart from the text. The parts come in one file of their own (`pages.ts`), so others import them from `load.ts` there. |
 | `src/screens/documents/fresh.ts` | What a document's page opens with: the cursor in a new one's text, or at a section. In the page's memory, for once: a heading is never in an address. |
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. `SqlEditor`: SQL to read and to edit. `DataGrid`: rows of data by the thousand, with the arrows, of which only what is in sight is drawn (`src/grid.ts`). `DiffTable`: what changed between two texts, by line. `KeysWhile`: the keys of a part of a page, only while it shows. |
 | `src/diff.ts` | `diffLines`: the server's diff as lines to show; `changeSaid`: `3 lines added, 1 removed`. |
 | `src/screens/queries/rows.ts` | `useRows`: the rows of a cursor that the console holds, and that it is closed when their reader goes. |
 | `src/screens/lakes/` | `trust.ts`: how far a table's rows can be trusted, of its newest version, the last write and the last check. `facts.ts`: what a list says of each table, asked a part at a time, by marks. `jobs.ts`: `useJob`, a job of a table that its page finds again; what it found is asked of the console each time. |
+| `src/lazy.ts` | `lazily`: a page, or a part of one, that is loaded when it is first opened, so that the console's own file stays small. Export a screen's pages from one file, and give the list of screens `lazily(async () => (await import('./pages')).PipelinesPage)` for each (`src/screens/pipelines/load.ts`); a part has a second argument, what it is in words. One that can't be had is among what the shell could not ask: its **Try again** loads it where it is, and so does the next visit. No other loader for a component is needed. |
+| `src/screens/pipelines/` | `layout.ts`: where each step stands in the diagram, and the lines between them. `words.ts`: what a run and each of its steps is said to have done. `given.ts`: the form of a pipeline's variables. `mine.ts`: `useMine`, a run that the page started, and the rows it alone has. |
 | `src/screens/search/CallBox.vue` | An operation's own form over a page. `sent`: what goes with the call and has no field; `waits`: it stays until the call ended, so a refusal shows beside what was typed; `undone`: the page's own Undo brings back what is lost, so nothing is asked first. |
-| `src/late.ts` | `late(load, what)`: a page or a part that is loaded when it first shows. It says that it is on its way, or why it can't be there. |
 | `src/unsaved.ts` | `askBeforeLosing`: the browser asks before a reload throws away what is typed and kept only in the page. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `sayLast`: what a page says as it goes. `Failure`: why not, with its hint. |
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
@@ -133,6 +134,15 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    Global it says how many runs each level had; `across: NotebooksAcross` shows something else there,
    made of `shell/AcrossLevels.vue`: counts, never a name. A page with `global: true` shows itself
    there, at `/global/PATH`, without a `level`: Tenants and settings, which is of no one level.
+
+   The pages of a large screen are loaded with the first of them, so that the console's own file does
+   not grow: `src/screens/<name>/pages.ts` exports the views, `load.ts` wraps each in `lazily`, and
+   `screens.ts` takes them from there. `tests/page.ts` imports `pages.ts`, so a test needs no wait.
+
+   Its styles are a part of `src/style.css`, which is one file for the whole console: a class with a
+   common name (`bar`, `steps`, `narrow`) reaches every page. Give those of the screen names of its own,
+   under a comment with the screen's name, and put that in `OWN` in `tests/styles.test.ts`: it fails when
+   another page has one of them.
 
 3. Test it through the whole page: `await open('/l/acme/notebooks', { '/api/levels/acme/notebooks': … })`
    gives a page to read, `click` and `press` keys on, and what the server was asked. An error the

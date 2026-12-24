@@ -1,4 +1,4 @@
-// The design space, which is loaded with its first page (`src/late.ts`).
+// The design space, which is loaded with its first page (`src/lazy.ts`).
 export { default as ChecklistPanel } from './ChecklistPanel.vue'
 export { default as DesignBar } from './DesignBar.vue'
 export { default as DesignsAcross } from './DesignsAcross.vue'

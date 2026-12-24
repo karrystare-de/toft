@@ -56,5 +56,6 @@ export default defineConfig({
     // the notices of the packages in it, which their licences ask for in every copy
     license: { fileName: LICENCES },
   },
-  test: { environment: 'happy-dom', include: ['tests/**/*.test.ts'], restoreMocks: true },
+  // a test gets the text of a stylesheet that it asks for (`?raw`), and an empty one of any other
+  test: { environment: 'happy-dom', include: ['tests/**/*.test.ts'], restoreMocks: true, css: { include: /\.css\?raw$/ } },
 })

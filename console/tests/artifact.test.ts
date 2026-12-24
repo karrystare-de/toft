@@ -315,11 +315,11 @@ it('of a level that is archived offers no change, by a button or a key', async (
   expect(page.button('Copy link').getAttribute('aria-disabled')).toBeNull() // that changes nothing
 })
 
-it('of a lake table opens the table’s page by its name, and none once it is dropped', async () => {
-  const table = (status: string) => ({ [AT]: { ...project, artifact: { ...project.artifact, type: 'lake_table', name: 'sales.orders', status } } })
-  expect((await show(table('active'))).link('Open the lake table').getAttribute('href')).toBe('/l/acme/lakes/sales.orders')
+it.each([['lake_table', 'lake table', 'lakes'], ['pipeline', 'pipeline', 'pipelines']])('of a %s opens the page of its name, and none once it is archived', async (type, said, path) => {
+  const one = (status: string) => ({ [AT]: { ...project, artifact: { ...project.artifact, type, name: 'sales.orders', status } } })
+  expect((await show(one('active'))).link(`Open the ${said}`).getAttribute('href')).toBe(`/l/acme/${path}/sales.orders`)
   close()
-  expect((await show(table('archived'))).text).not.toContain('Open the lake table')
+  expect((await show(one('archived'))).text).not.toContain(`Open the ${said}`)
 })
 
 describe('its stage', () => {

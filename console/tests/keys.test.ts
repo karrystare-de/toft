@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { onKey, shownKeys } from '../src/keys'
+import { onKey, openedBy, shownKeys } from '../src/keys'
 
 const offs: (() => void)[] = []
 const on = (keys: string, run: () => void) => offs.push(onKey(keys, run))
@@ -32,6 +32,17 @@ describe('keys', () => {
     off()
     press({ key: 'Escape', code: 'Escape' })
     expect([page.mock.calls.length, dialog.mock.calls.length]).toEqual([1, 1])
+  })
+  it('says which button a key presses as it does, and not a moment later', async () => {
+    const button = document.body.appendChild(document.createElement('button'))
+    const by: (Element | null)[] = []
+    offs.push(onKey('Alt+R', () => by.push(openedBy()), { button: () => button }))
+    press({ key: 'r', code: 'KeyR', altKey: true })
+    await new Promise((later) => setTimeout(later))
+    by.push(openedBy()) // a button that is pressed by hand by then opened what it opens itself
+    expect(by).toEqual([button, null])
+    button.focus()
+    expect(openedBy()).toBe(button)
   })
   it('leaves a letter to the field it is typed in, but not a key with Alt or Ctrl', () => {
     const letter = vi.fn()

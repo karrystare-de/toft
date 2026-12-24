@@ -7,7 +7,7 @@ import ArtifactsAcross from './screens/artifacts/ArtifactsAcross.vue'
 import ArtifactsPage from './screens/artifacts/ArtifactsPage.vue'
 import DailyAcross from './screens/daily/DailyAcross.vue'
 import DailyPage from './screens/daily/DailyPage.vue'
-import { DesignsAcross, LastDesign, LibraryPage, NewDesignPage } from './screens/designs/late'
+import { DesignsAcross, LastDesign, LibraryPage, NewDesignPage } from './screens/designs/load'
 import DocumentPage from './screens/documents/DocumentPage.vue'
 import KnowledgeAcross from './screens/documents/KnowledgeAcross.vue'
 import KnowledgePage from './screens/documents/KnowledgePage.vue'
@@ -17,6 +17,7 @@ import GraphPage from './screens/graph/GraphPage.vue'
 import LakesAcross from './screens/lakes/LakesAcross.vue'
 import LakesPage from './screens/lakes/LakesPage.vue'
 import TablePage from './screens/lakes/TablePage.vue'
+import { PipelinePage, PipelinesAcross, PipelinesPage } from './screens/pipelines/load'
 import PromoteAcross from './screens/promote/PromoteAcross.vue'
 import PromotePage from './screens/promote/PromotePage.vue'
 import QueriesAcross from './screens/queries/QueriesAcross.vue'
@@ -158,6 +159,18 @@ const LAKES: Screen = {
     { path: 'lakes/:name', view: TablePage, title: 'Table' },
   ],
   across: LakesAcross,
+}
+
+const PIPELINES: Screen = {
+  number: 22,
+  label: 'Pipelines',
+  path: 'pipelines',
+  about: 'Pipelines, their steps, and the runs of each step.',
+  pages: [
+    { path: 'pipelines', view: PipelinesPage, title: 'Pipelines' },
+    { path: 'pipelines/:name', view: PipelinePage, title: 'Pipeline' },
+  ],
+  across: PipelinesAcross,
 }
 
 const TENANTS: Screen = {
@@ -316,7 +329,7 @@ export const GROUPS: Group[] = [
       LAKES,
       later(20, 'Sources', 'sources', 'Where data comes from.'),
       QUERIES,
-      later(22, 'Pipelines', 'pipelines', 'Pipelines, their steps, and the runs of each step.'),
+      PIPELINES,
       later(23, 'Dictionaries', 'dictionaries', 'What tables and columns mean.'),
     ],
   },

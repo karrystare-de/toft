@@ -17,6 +17,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | `pipeline.diff` | main | S0 | Compare two revisions of a pipeline: what changed in its document from A to B. |
 | `pipeline.list` | main | S0 | List the pipelines by name, each with its latest revision and its last run. |
 | `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, once it is fit to run. |
+| `pipeline.overview` | main | S0 | Tell of each pipeline what a page that lists them shows. |
 | `pipeline.record_run` | main | S0 | Write in the run index that a run began, or how it ended, once. |
 | `pipeline.rename` | main | S1 | Give a pipeline another name; its revisions, runs, tags and links stay with it. |
 | `pipeline.run` | main | S1 | Run a saved pipeline: each step in order, as one recorded run. |
@@ -459,7 +460,8 @@ True
   digits, half of a character pair, and, in JSON text, a key written twice or a number with
   more digits than a double keeps.
 - **Steps come back in a working order** (`order()`): each after its inputs, and otherwise as
-  the document lists them.
+  the document lists them. What shows a pipeline lists them so too, whatever order its
+  document has them in: `show`, a notebook, and the console's page of it.
 - **`validate()`** says whether a document may be saved or run, before a row is read. It
   refuses with `INVALID_PIPELINE`, naming the step: a cycle, an input that is no step, an id
   that is taken twice or breaks the rule, an op toft does not have, another number of inputs
@@ -646,7 +648,7 @@ worker: its other steps too, and its writes. It is still one run, with one id, i
 
 **The runs of a pipeline.** `toft pipeline runs NAME` lists its real runs, the newest first:
 the revision, how each ended, what each step did and what was written. A listing shows each
-pipeline's last run.
+pipeline's last run. In `toft console`, Pipelines draws the steps of each run and starts new ones.
 
 - **Each real run is there once,** however it ends: one that its plan refused, one that fails at
   its first step, one that is stopped. It is there as soon as toft has read the document, before

@@ -1,8 +1,6 @@
 // The design space (screens 16, 17 and 18), with the server's own answers.
 import { EditorView } from '@codemirror/view'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h } from 'vue'
-import { late } from '../src/late'
 import type { Design } from '../src/screens/designs/shapes'
 import { statesOf } from '../src/screens/designs/sections'
 import { keepers } from '../src/screens/documents/keeper'
@@ -678,19 +676,4 @@ it('reads a text of very many headings once, not once for each', () => {
   const began = performance.now()
   expect(statesOf(text, [{ title: 'Context' }, { title: 'Options' }, { title: 'Decision' }, { title: 'All' }], '')).toEqual(['written', 'written', 'empty', 'written'])
   expect(performance.now() - began).toBeLessThan(1500) // it took 5.7 s when each looked for its end by itself
-})
-
-it('says so in its place when a part of the page can’t be loaded, and that it is on its way', async () => {
-  vi.useFakeTimers()
-  const [broken, slow] = [late(() => Promise.reject(new Error('no such file')), 'the design space'), late(() => new Promise(() => {}), 'the design space')]
-  const place = document.createElement('div')
-  const app = createApp(defineComponent({ render: () => [h(broken), h(slow), h('p', 'the rest')] }))
-  app.mount(place)
-  await later(300)
-  expect(place.textContent).toContain('the design space could not be loaded')
-  expect(place.textContent).toContain('Reload the page. If the console was stopped, start it again with toft console.')
-  expect(place.textContent).toContain('Loading the design space…')
-  expect(place.textContent).toContain('the rest')
-  app.unmount()
-  vi.useRealTimers()
 })
