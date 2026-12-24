@@ -17,6 +17,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | `pipeline.diff` | main | S0 | Compare two revisions of a pipeline: what changed in its document from A to B. |
 | `pipeline.list` | main | S0 | List the pipelines by name, each with its latest revision and its last run. |
 | `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, once it is fit to run. |
+| `pipeline.overview` | main | S0 | Tell of each pipeline what a page that lists them shows. |
 | `pipeline.record_run` | main | S0 | Write in the run index that a run began, or how it ended, once. |
 | `pipeline.rename` | main | S1 | Give a pipeline another name; its revisions, runs, tags and links stay with it. |
 | `pipeline.run` | main | S1 | Run a saved pipeline: each step in order, as one recorded run. |

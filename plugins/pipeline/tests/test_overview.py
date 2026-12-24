@@ -1,0 +1,169 @@
+"""`pipeline.overview`: each pipeline as a list for people shows it: how its last run went, how the
+runs before it did, and which tables and queries it reads and writes."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from toft.core.tenant import TenantContext, toft_home
+from toft.testing import inline_session
+from toft_pipeline.catalog import PipelineCatalog
+
+from .conftest import ok, refused
+from .running import NoArgs, chain, orders, run
+from .test_run_index import MARKER, past, write
+from .test_saved import edit
+
+LAKE = ("lake", {"table": "sales.orders"})
+
+
+def overview(s: Any, **params: Any) -> dict[str, dict[str, Any]]:
+    """What is said of each pipeline, by its name; no value of a run's or a step's is in it."""
+    report = ok(s.read("pipeline.overview", **params))
+    assert MARKER not in json.dumps(report)
+    return {line["name"]: line for line in report["pipelines"]}
+
+
+def test_a_pipeline_that_ran_says_how_and_what_it_reads_and_writes(lakes):
+    first = run(lakes, LAKE, write("sales.a"), write("sales.b"))
+    second = run(lakes, LAKE, write("sales.a"), write("sales.b"), write("sales.a"))
+    ok(first), ok(second)
+    line = overview(lakes)["p"]
+    (kept, before) = past(lakes)
+    assert (line["rev"], line["problem"], line["steps"]) == (2, None, 4)
+    assert (line["reads"], line["writes"]) == (["sales.orders"], ["sales.a", "sales.b"])
+    last = line["last"]
+    told = ("run_id", "rev", "status", "started_at", "finished_at", "writes")
+    assert {name: last[name] for name in told} == {name: kept[name] for name in told}
+    assert (last["error"], last["failed"], last["done"]) == (None, None, 4)
+    assert line["before"] == [
+        {"run_id": first.run_id, "status": "success", "started_at": before["started_at"]}
+    ]
+    # what the list says, it says in the same words
+    (listed,) = ok(lakes.dispatch("pipeline.list"))["pipelines"]
+    same = ("id", "name", "rev", "description", "saved_at", "problem")
+    assert {name: line[name] for name in same} == {name: listed[name] for name in same}
+
+
+def test_a_run_that_failed_says_in_which_step_and_how_many_rules_it_broke(lakes):
+    lakes.dispatch(
+        "dataset.write", orders(3, note=MARKER), table="sales.orders", mode="overwrite"
+    ).raise_for_error()
+    broken = {"type": "accepted_values", "column": "note", "values": [f"{MARKER}-b"]}
+    rules = [{**broken, "level": "warn"}, broken, {**broken, "name": MARKER}]
+    res = run(lakes, LAKE, write("sales.a"), ("check", {"rules": rules}), write("sales.b"))
+    refused(res, "CHECK_FAILED")
+    last = overview(lakes)["p"]["last"]
+    assert (last["status"], last["failed"], last["broken"], last["done"]) == ("failed", "s3", 2, 3)
+    assert last["warned"] == [{"step": "s3", "rules": 1}]
+    assert last["error"]["code"] == "CHECK_FAILED" and last["error"]["hint"]
+    assert [w["table"] for w in last["writes"]] == ["sales.a"]
+
+
+def test_a_run_that_its_plan_refused_failed_in_no_step(lakes):
+    refused(run(lakes, LAKE, write("nolake.t")), "LAKE_NOT_FOUND")
+    last = overview(lakes)["p"]["last"]
+    assert (last["failed"], last["broken"], last["done"]) == (None, 0, 0)
+    assert last["error"]["code"] == "LAKE_NOT_FOUND"
+
+
+def test_one_that_never_ran_has_no_run_and_a_dry_run_is_none(lakes):
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("sales.a"))))
+    ok(lakes.dispatch("pipeline.run", name="p", dry_run=True))
+    line = overview(lakes)["p"]
+    assert (line["last"], line["before"]) == (None, [])
+
+
+def test_only_so_many_runs_before_the_last_are_told_the_newest_first(lakes):
+    runs = [run(lakes, LAKE, write("sales.a")).run_id for _ in range(4)]
+    line = overview(lakes, before=2)["p"]
+    assert line["last"]["run_id"] == runs[3]
+    assert [one["run_id"] for one in line["before"]] == [runs[2], runs[1]]
+    assert overview(lakes, before=0)["p"]["before"] == []
+    refused(lakes.read("pipeline.overview", before=-1), "INVALID_PARAMS")
+
+
+def test_a_run_whose_process_was_killed_does_not_run_any_more(lakes):
+    ok(run(lakes, LAKE, write("sales.a")))
+    (kept,) = past(lakes)
+    with PipelineCatalog.for_tenant(TenantContext.at(toft_home(), "t")) as catalog:
+        catalog.start_run("0" * 25 + "1", overview(lakes)["p"]["id"], 1)
+        catalog.start_run("0" * 25 + "2", overview(lakes)["p"]["id"], 1)
+    line = overview(lakes)["p"]
+    states = [line["last"]["status"], *(one["status"] for one in line["before"])]
+    assert states == ["interrupted", "interrupted", "success"]
+    assert line["before"][-1]["run_id"] == kept["run_id"]
+
+
+def test_what_a_source_asks_a_database_is_told_by_the_saved_query_s_name(jobs, local):
+    sql = "select id, amount from orders where region = :region"
+    ok(jobs.dispatch("query.save", name="orders_of", sql=sql, engine="sqlite"))
+    asked = {"profile": "local", "saved_query": "orders_of", "binds": {"region": MARKER}}
+    source = {"op": "source", "args": asked, "inputs": []}
+    ok(jobs.dispatch("pipeline.save", document=chain(source, write("sales.a"))))
+    line = overview(jobs)["p"]
+    assert (line["reads"], line["writes"]) == (["orders_of"], ["sales.a"])
+
+
+def test_one_that_cant_be_read_shows_with_why_and_hides_no_other(lakes):
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("sales.a"), name="good")))
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("sales.a"), name="changed")))
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("sales.a"), name="newer")))
+    of = {name: line["id"] for name, line in overview(lakes).items()}
+    edit("UPDATE revisions SET document = 'x' WHERE pipeline_id = ?", of["changed"])
+    edit("UPDATE revisions SET ops = 'lake teleport' WHERE pipeline_id = ?", of["newer"])
+    found = overview(lakes)
+    assert found["good"]["writes"] == ["sales.a"] and found["good"]["problem"] is None
+    assert (found["changed"]["steps"], found["changed"]["writes"]) == (None, [])
+    assert found["newer"]["problem"]["code"] == "INVALID_PIPELINE"
+
+
+def test_a_step_whose_op_this_toft_lacks_is_passed_over(lakes):
+    """A newer toft saved it: what the other steps read and write is told."""
+    from toft_pipeline.ops import OPS, Op, OpKind, register
+
+    register(Op("teleport", OpKind.SQL, NoArgs, select=lambda *_: None))
+    steps = (LAKE, ("teleport", {}), write("sales.a"))
+    ok(lakes.dispatch("pipeline.save", document=chain(*steps)))
+    del OPS["teleport"]
+    line = overview(lakes)["p"]
+    assert line["problem"]["code"] == "INVALID_PIPELINE"
+    assert (line["steps"], line["reads"], line["writes"]) == (3, ["sales.orders"], ["sales.a"])
+
+
+def test_a_shown_step_names_the_table_and_the_query_it_reads_or_writes(jobs, local):
+    ok(jobs.dispatch("query.save", name="orders_of", sql="select 1 as id", engine="sqlite"))
+    source = {"op": "source", "args": {"profile": "local", "saved_query": "orders_of"}}
+    steps = ({**source, "inputs": []}, ("lake", {"table": "sales.orders@0"}), write("sales.a"))
+    ok(jobs.dispatch("pipeline.save", document=chain(*steps)))
+    shown = ok(jobs.dispatch("pipeline.show", name="p"))["steps"]
+    told = [(step["query"], step["reads"], step["writes"]) for step in shown]
+    assert told == [
+        ("orders_of", None, None),
+        (None, "sales.orders", None),
+        (None, None, "sales.a"),
+    ]
+
+
+@pytest.fixture
+def personals(lakes) -> Any:
+    with inline_session("personal") as mine:
+        ok(mine.dispatch("storage.create", scope="mine", kind="lake"))
+        ok(mine.dispatch("dataset.write", orders(2), table="mine.days"))
+        ok(run(mine, ("lake", {"table": "mine.days"}), write("mine.year"), dry_run=False))
+        yield mine
+
+
+def test_personal_s_come_after_the_tenant_s_own_with_the_prefix(lakes, personals):
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("sales.a"), name="z")))
+    found = overview(lakes)
+    assert [*found] == ["z", "personal:p"]
+    theirs = found["personal:p"]
+    assert theirs["id"].startswith("personal:") and theirs["last"]["status"] == "success"
+    # as the tenant names them: its own lakes have other tables
+    assert theirs["reads"] == ["personal:mine.days"]
+    assert theirs["writes"] == ["personal:mine.year"]
+    assert [w["table"] for w in theirs["last"]["writes"]] == ["personal:mine.year"]
