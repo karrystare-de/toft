@@ -109,6 +109,13 @@ def test_what_changed_nothing_is_no_change(s):
     assert touching(s, {"g": ["A"]}, leave_out=leave_out) == {"g": [(ended, ["A"])]}
 
 
+def test_an_undo_that_failed_took_nothing_back(s):
+    make(s, "A")
+    last = make(s, "A")
+    make(s, "A", by="undo", run_id=last, fails=True)
+    assert touching(s, {"g": ["A"]}, leave_out={"*.undo": {}}) == {"g": [(last, ["A"])]}
+
+
 def test_a_run_that_was_undone_changed_nothing(s):
     was, undone = make(s, "A"), make(s, "A")
     make(s, "A", by="undo", run_id=f" {undone.lower()} ")
@@ -121,9 +128,68 @@ def test_a_child_run_tells_what_it_changed_and_its_parent_the_rest(s, home):
                            "ORDER BY id DESC")  # fmt: skip
     assert child["parent_run_id"] == parent["id"]
     assert touching(s, {"g": ["P", "T"]}, limit=5) == {
-        "g": [(child["id"], ["T"]), (parent["id"], ["P"])]
+        "g": [(parent["id"], ["P"]), (child["id"], ["T"])]  # the child ended first
     }
     assert touching(s, {"g": ["T"]}, limit=5) == {"g": [(child["id"], ["T"])]}
+
+
+def kept(home, artifact: str, began: str, ended: str | None) -> str:
+    """A run in acme's history that changed `artifact`, between two times of one day."""
+    with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat:
+        (one, *_) = cat.query("SELECT * FROM runs WHERE operation = 'maker.write'")
+        row = {
+            **one,
+            "id": new_id(),
+            "status": "success" if ended else "running",
+            "started_at": f"2026-12-01T{began}:00.000Z",
+            "finished_at": ended and f"2026-12-01T{ended}:00.000Z",
+            "artifacts_json": json.dumps([artifact]),
+        }
+        columns, marks = ", ".join(row), ", ".join("?" * len(row))
+        cat.execute(f"INSERT INTO runs ({columns}) VALUES ({marks})", tuple(row.values()))
+        return row["id"]
+
+
+def test_a_run_counts_at_its_end_and_a_running_one_at_its_start(s, home):
+    make(s, "seed")
+    long = kept(home, "A", "08:00", "20:00")
+    short = kept(home, "A", "09:00", "09:01")
+    running = kept(home, "A", "10:00", None)
+    newest_first = [(long, ["A"]), (running, ["A"]), (short, ["A"])]
+    for limit in (1, 2, 3):  # the newest alone is the newest of many
+        assert touching(s, {"g": ["A"]}, limit=limit) == {"g": newest_first[:limit]}
+    report = ok(s.read("runs.touching", artifacts={"g": ["A"]}, limit=3))
+    assert [run["at"][11:16] for run in report["groups"][0]["runs"]] == ["20:00", "10:00", "09:01"]
+
+
+def test_a_run_that_ends_later_moves_to_its_end(s, home):
+    """Its row is written twice, as it starts and as it ends, and again by a cancel after that."""
+    make(s, "seed")
+    long, short = kept(home, "A", "08:00", None), kept(home, "A", "09:00", "09:01")
+    assert touching(s, {"g": ["A"]}, limit=9) == {"g": [(short, ["A"]), (long, ["A"])]}
+    for ended in ("20:00", "21:00"):
+        with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat:
+            cat.execute(
+                "UPDATE runs SET status = 'success', finished_at = ?, artifacts_json = ? "
+                "WHERE id = ?",
+                (f"2026-12-01T{ended}:00.000Z", json.dumps(["A", "B"]), long),
+            )
+            kept_at = cat.query("SELECT artifact, at FROM touched WHERE run_id = ?", (long,))
+        assert sorted((row["artifact"], row["at"][11:16]) for row in kept_at) == [
+            ("A", ended), ("B", ended),
+        ]  # fmt: skip
+        assert touching(s, {"g": ["A"]}, limit=9) == {"g": [(long, ["A"]), (short, ["A"])]}
+
+
+def test_a_child_that_does_not_count_leaves_its_parent_to_tell_it(s, home):
+    make(s, "T", of_child=["T"], says={"note": "x"})
+    (child, parent) = rows(home, "SELECT * FROM runs WHERE module = 'maker' "
+                           "ORDER BY id DESC")  # fmt: skip
+    with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat:
+        cat.execute("UPDATE runs SET operation = 'maker.rename' WHERE id = ?", (child["id"],))
+    assert touching(s, {"g": ["T"]}, leave_out={"*.rename": {}}, limit=5) == {
+        "g": [(parent["id"], ["T"])]
+    }
 
 
 def test_personal_s_runs_are_read_from_a_tenant(home):

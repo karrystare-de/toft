@@ -8,8 +8,9 @@ the run), and those the caller leaves out: by operation (`*.rename`), and by wha
 under a key (`{"*": {"changed": 0}}`: nothing changed). A child run tells what it changed, and its
 parent the rest.
 
-It takes the same time however long the history is: the `touched` table has each artifact's runs in
-their order (`toft.runs.catalog`)."""
+A run counts at its end, and while it runs at its start: that is the order of the `touched` table
+(`toft.runs.catalog`), and the `at` given with it. So it takes the same time however long the
+history is, and the newest alone is the newest of many."""
 
 from __future__ import annotations
 
@@ -25,13 +26,13 @@ from toft.core.personal import PERSONAL, PREFIX, from_tenant, level_catalog, own
 from toft.core.search import check_limit
 from toft.core.tenant import TenantContext
 from toft.dispatch import Outcome, Request
-from toft.runs.catalog import RunCatalog, RunRow, process_runs, status_of
+from toft.runs.catalog import RunCatalog, RunRow, at_of, process_runs, status_of
 from toft.runs.listing import HISTORY_KEY, about
 from toft.runs.reading import Read, Report, invalid
 
 UPGRADE = f"toft --tenant {PERSONAL} runs list"
 UNDO = ".undo"
-UNDONE_MAX = 10_000  # the runs a level undid that are looked at: SQLite binds 32,766 values
+UNDONE_MAX = 10_000  # the runs a level undid that are looked at, twice: SQLite binds 32,766
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -74,10 +75,10 @@ class _Levels(Read):
 
 @dataclass(frozen=True)
 class Changed:
-    """A run that changed some artifacts of a group."""
+    """A run that changed some artifacts of a group, and when it counts."""
 
     run_id: str
-    parent_run_id: str | None
+    at: str
     artifacts: tuple[str, ...]
 
 
@@ -105,10 +106,8 @@ class Touching(_Levels):
             if catalog is None:
                 continue
             with catalog:
-                for id_, run_id, parent in newest(catalog, keys_, p.leave_out, p.limit):
-                    prefix = PREFIX if personal else ""
-                    up = None if parent is None else prefix + parent
-                    one = Changed(prefix + run_id, up, (keys_[id_],))
+                for id_, run_id, at in newest(catalog, keys_, p.leave_out, p.limit):
+                    one = Changed((PREFIX if personal else "") + run_id, at, (keys_[id_],))
                     runs_of.setdefault(keys_[id_], []).append(one)
         groups = {key: told(ids, runs_of)[: p.limit] for key, ids in p.artifacts.items()}
         wanted = {run.run_id for runs in groups.values() for run in runs}
@@ -135,9 +134,9 @@ class Touching(_Levels):
 
 def newest(
     cat: RunCatalog, ids: Collection[str], leave_out: Mapping[str, Mapping[str, Any]], limit: int
-) -> list[tuple[str, str, str | None]]:
-    """The last `limit` runs that changed each of the artifacts `ids`: the artifact, the run, and
-    the run that one is a child of."""
+) -> list[tuple[str, str, str]]:
+    """The last `limit` runs that changed each of the artifacts `ids`, but for what a child of
+    them tells: the artifact, the run, and when it counts."""
     # what history has of them, which is few: one step in the index for each
     operations = [
         row["operation"]
@@ -148,30 +147,46 @@ def newest(
             "SELECT operation FROM each WHERE operation IS NOT NULL"
         )
     ]
-    where = ["json_extract(r.params_json, '$.dry_run') IS NOT 1"]
+    back = undone(cat, operations)
+    counts, values = counted("r", operations, back, leave_out)
+    child_counts, more = counted("c", operations, back, leave_out)
+    rows = cat.query(
+        f"SELECT a.value AS artifact, up.id AS run_id, {at_of('up')} AS at FROM json_each(?) a "
+        "JOIN runs up ON up.id IN (SELECT t.run_id FROM touched t JOIN runs r ON r.id = t.run_id "
+        f"WHERE t.artifact = a.value AND {counts} AND NOT EXISTS (SELECT 1 FROM runs c "
+        "JOIN touched its ON its.artifact = t.artifact AND its.run_id = c.id "
+        f"AND its.at = {at_of('c')} WHERE c.parent_run_id = r.id AND {child_counts}) "
+        "ORDER BY t.at DESC, t.run_id DESC LIMIT ?)",
+        (json.dumps(list(ids)), *values, *more, limit),
+    )
+    return [(row["artifact"], row["run_id"], row["at"]) for row in rows]
+
+
+def counted(
+    run: str,
+    operations: Collection[str],
+    back: Collection[str],
+    leave_out: Mapping[str, Mapping[str, Any]],
+) -> tuple[str, list[Any]]:
+    """The condition that `run`, a row of `runs` in a statement, counts, and its values."""
+    where = [f"json_extract({run}.params_json, '$.dry_run') IS NOT 1"]
     values: list[Any] = []
 
     def one_of(column: str, names: Collection[str]) -> str:
         values.extend(names)  # each bound by itself: a list in one value is read again for each run
-        return f"{column} IN ({', '.join('?' * len(names))})"
+        return f"{run}.{column} IN ({', '.join('?' * len(names))})"
 
-    where.append(f"NOT {one_of('r.id', undone(cat, operations))}")
+    where.append(f"NOT {one_of('id', back)}")
     for pattern, report in leave_out.items():
         named = [name for name in operations if fnmatchcase(name, pattern)]
         if not report:
-            where.append(f"NOT {one_of('r.operation', named)}")
+            where.append(f"NOT {one_of('operation', named)}")
         for key, value in report.items():
             where.append(
-                f"NOT ({one_of('r.operation', named)} AND json_extract(r.result_json, ?) IS ?)"
+                f"NOT ({one_of('operation', named)} AND json_extract({run}.result_json, ?) IS ?)"
             )
             values += [f"$.report.{key}", value]
-    rows = cat.query(
-        "SELECT a.value AS artifact, up.id AS run_id, up.parent_run_id FROM json_each(?) a "
-        "JOIN runs up ON up.id IN (SELECT t.run_id FROM touched t JOIN runs r ON r.id = t.run_id "
-        f"WHERE t.artifact = a.value AND {' AND '.join(where)} ORDER BY t.run_id DESC LIMIT ?)",
-        (json.dumps(list(ids)), *values, limit),
-    )
-    return [(row["artifact"], row["run_id"], row["parent_run_id"]) for row in rows]
+    return " AND ".join(where), values
 
 
 def undone(cat: RunCatalog, operations: Collection[str]) -> list[str]:
@@ -188,7 +203,7 @@ def undone(cat: RunCatalog, operations: Collection[str]) -> list[str]:
 
 def told(ids: Iterable[str], runs_of: Mapping[str, list[Changed]]) -> list[Changed]:
     """The runs that changed the artifacts `ids`, the newest first, each once with all of them
-    that it changed and that no child of it told already."""
+    that it changed."""
     runs: dict[str, Changed] = {}
     for id_ in dict.fromkeys(ids):
         for one in runs_of.get(id_, ()):
@@ -196,16 +211,8 @@ def told(ids: Iterable[str], runs_of: Mapping[str, list[Changed]]) -> list[Chang
             runs[one.run_id] = (
                 one if had is None else replace(had, artifacts=(*had.artifacts, *one.artifacts))
             )
-    by_child: dict[str, set[str]] = {}
-    left = []
     # by its id alone: personal's runs and the tenant's are of one time
-    for run in sorted(runs.values(), key=lambda run: own_part(run.run_id), reverse=True):
-        if run.parent_run_id is not None:
-            by_child.setdefault(run.parent_run_id, set()).update(run.artifacts)
-        its = tuple(a for a in run.artifacts if a not in by_child.get(run.run_id, ()))
-        if its:
-            left.append(replace(run, artifacts=its))
-    return left
+    return sorted(runs.values(), key=lambda run: (run.at, own_part(run.run_id)), reverse=True)
 
 
 def rows_of(cat: RunCatalog, ids: Collection[str]) -> dict[str, RunRow]:
@@ -220,7 +227,7 @@ def said(row: RunRow, run: Changed, tell: Collection[str]) -> Report:
         "operation": row.operation,
         "status": row.status,
         "started_at": row.started_at,
-        "at": row.finished_at or row.started_at,
+        "at": run.at,
         "artifacts": list(run.artifacts),
         "report": {key: report.get(key) for key in tell},
     }

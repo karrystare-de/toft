@@ -506,7 +506,9 @@ toft code a module or plugin may import.
 - **`toft.core.catalog`:** `Catalog(path)`; a subclass sets `NAME` and `MIGRATIONS`.
   - **Opening:** numbered migrations recorded in `PRAGMA user_version`, each applied inside
     `BEGIN IMMEDIATE`. A file migrated by a newer toft is refused. WAL mode, `busy_timeout`,
-    foreign keys on.
+    foreign keys on. A process that finds the file behind while another one migrates it waits
+    up to a minute for it, longer than for any write (`MIGRATE_WAIT_S`, *ticket 64*): a run
+    whose history can't be opened would have no record.
   - **A new catalog *(ticket 106)*** is made and migrated in a file beside its place, flushed
     once and moved in, never over one that is there. Processes that open it at once don't
     wait for each other, and one killed on the way leaves no half-made file. It is made in
@@ -7757,12 +7759,21 @@ starts that time again *(owner, ticket 56)*.
     when a task is done, and it can't be wrong after a restore or a repair. Upkeep moves nothing: a
     new name, tags, an archive, a `doctor`, a restore, a dry run, what changed nothing or was
     undone since. A run that failed does. One that history has no longer moved when it was made.
+  - **A run counts at its end, and one that still runs at its start**, on the list and on the page:
+    both read one order (the table `touched` of run history). A run names what it changed when it
+    ends, so what it works on moves then. One that was stopped before its first step (its document
+    has an error, a source is missing) names nothing, and moves nothing.
   - **Quiet** is seven of the owner's days, or more, since the day it moved, and of an `active` one
     alone: nothing is expected of a paused one, and one that is done or dropped is over.
   - **Status and archive are two things.** `done` and `dropped` keep the day it ended, and warn
     while tasks are open (`TASKS_OPEN`), which stay so. An archived one is in no list, takes no
     change (`INITIATIVE_ARCHIVED`) and keeps its links. One in the trash, or gone, has nothing.
   - **Undo** takes back each change of one as it does a task's, links and an inbox flag too.
+  - **Two catalogs of a level get a new version**, each the first time this toft opens it where it
+    can be written: `work.sqlite` the table `initiatives`, and `runs.sqlite`, in every level, the
+    table `touched` (8). What is in them stays. There is no way back but a backup: an older toft
+    refuses both (`CATALOG_TOO_NEW`), so its tasks and its run history can't be read, and what it
+    runs is not recorded (`RUN_NOT_RECORDED`). A history of 400,000 runs takes 2 s.
   - **The list reads all that belongs to each**, so it is asked beside the console's other
     questions: 50 initiatives of 100 tasks each, in a history of 15,000 runs, take half a second.
 

@@ -257,6 +257,7 @@ def filled(s, initiatives_: int, things: int) -> list[str]:
     """That many initiatives with as many tasks each, and three runs for every task."""
     owned = [start(s, f"Initiative {n}") for n in range(initiatives_)]
     tasks, made = [], stamp(datetime.now(OSLO) - timedelta(days=30))
+    now = stamp(datetime.now(OSLO) + timedelta(seconds=1))  # after they were made
     for ref in owned:
         tasks += [(new_id(), ref, n) for n in range(things)]
     many("artifacts",
@@ -271,7 +272,7 @@ def filled(s, initiatives_: int, things: int) -> list[str]:
          "INSERT INTO runs (id, operation, module, safety_tier, level, status, started_at, "
          "finished_at, params_json, result_json, artifacts_json) VALUES (?, 'work.update', 'work', "
          "'S1', 'tenant', 'success', ?, ?, '{}', '{\"report\": {\"changed\": true}}', ?)",
-         [(new_id(), made, made, json.dumps([id_])) for id_, _, _ in tasks * 3])  # fmt: skip
+         [(new_id(), made, now, json.dumps([id_])) for id_, _, _ in tasks * 3])  # fmt: skip
     return owned
 
 

@@ -52,6 +52,16 @@ stands in that tenant's history (see the tenants README); shell completion recor
 | `result` | The result contract as history keeps it: of the report, only the keys the operation names in `history_keys` (short values only), and every warning and error, redacted. |
 | `artifacts` | The ids of the artifacts it touched. |
 
+Beside the runs, the table `touched` has the runs of each artifact, by when they count: at their
+end, and while they run at their start. `runs.touching` reads it, for what moved last. The catalog
+keeps it itself (two triggers), of every run that may change something.
+
+It came with version 8 of the catalog. The first time a toft that knows it opens a history to
+write, it is made from the runs that are there: 2 s for 400,000 runs, while the others that open it
+wait. **There is no way back**: an older toft refuses the history from then on
+(`CATALOG_TOO_NEW`). What it is asked it still does, but the run is not recorded
+(`RUN_NOT_RECORDED`).
+
 The caller always gets the whole result; only history keeps less. An operation that returns
 a secret (`vault.secret`) names no history key, so its secret is never stored.
 
