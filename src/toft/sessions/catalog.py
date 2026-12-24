@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import astuple, dataclass, fields
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from typing import Self
 
 from toft.core.catalog import Catalog
 from toft.core.processes import Liveness, ProcessIdentity, liveness
@@ -235,6 +236,16 @@ class SessionsCatalog(Catalog):
         "token, tenant, environment, notebook, pid, opened_at, last_call_at, expires_at, "
         "status, closed_at, opened_by"
     )
+
+    def carry_over(self, today: Self | None) -> None:
+        """Sessions and jobs are processes, with their scratch in `temp/`: today's stay as
+        they are, and a job that ran when the backup was made runs no more."""
+        with self.transaction():
+            self.execute("DELETE FROM job_effects")
+            self.execute("DELETE FROM jobs")
+            if today is not None:
+                for table in ("sessions", "jobs", "job_effects"):
+                    self.take_rows(today, table)
 
     def record(self, token: str) -> SessionRecord | None:
         return self.one(

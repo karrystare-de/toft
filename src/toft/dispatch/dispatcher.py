@@ -1854,6 +1854,7 @@ def _operation_info(handler: type[Handler]) -> OperationInfo:
         returns=handler.returns,
         value_required=handler.value_required,
         needs_terminal=handler.needs_terminal,
+        needs_level_alone=handler.needs_level_alone,
         asks_first=handler.asks_first,
     )
 

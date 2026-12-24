@@ -45,7 +45,7 @@ def invalid_contract(where: str, what: str, hint: str | None = None) -> HandlerE
         if contract in _NEVER_STORED:
             fix = f"main and the runtime may run different tofts, so {_REBUILD}"
         else:
-            fix = "run the call again for a new one, or restore the catalog it came from "
+            fix = "run the call again for a new one, or restore the level from a backup "
             fix += "(toft backup restore NAME)."
         hint = f"This {contract} is not as toft wrote it: {fix}"
     return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_CONTRACT", f"{where}: {what}", hint)

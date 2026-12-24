@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, Protocol, get_args
+from typing import Any, Literal, Protocol, Self, get_args
 
 from toft.contracts import ExecutionResult
 from toft.core.ages import stamp
@@ -27,6 +27,7 @@ from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import other_types
+from toft.core.level_copy import caught_running
 from toft.core.processes import Liveness, ProcessIdentity, liveness, own_start
 from toft.dispatch import Level, OpenedBy, RunLog, RunStart, failed_result
 
@@ -235,6 +236,23 @@ class RunCatalog(Catalog):
     MIGRATIONS = MIGRATIONS
     # a pruned log is overwritten on disk, not left in free pages for a reader of the file
     SECURE_DELETE = True
+
+    def carry_over(self, today: Self | None) -> None:
+        """A run that was running when the backup was made (the backup's own) has an end that
+        nobody knows: it is ended as cut short. The runs of this process go on, the restore's
+        own among them, so today's history hands them over."""
+        moment = utc_now()
+        with self.transaction():
+            for run in _not_ended(self):
+                cut = failed_result(run.operation, caught_running(), run_id=run.id)
+                _interrupt(self, cut, moment)
+            if today is not None:
+                # by its start too: a pid is used again, and an earlier process may have left
+                # a run `running` under it (NULL: one of a toft that kept no start)
+                mine = (
+                    "status = ? AND finished_at IS NULL AND pid = ? AND process_started IN (?, '')"
+                )
+                self.take_rows(today, "runs", mine, (RUNNING, os.getpid(), own_start()))
 
     def preset(self, artifact: str) -> PresetRow | None:
         return self.one("SELECT * FROM presets WHERE id = ?", (artifact,), row=PresetRow)
@@ -579,13 +597,16 @@ def end_unbegun(cat: RunCatalog, run_id: str, moment: datetime) -> list[LeftRun]
     return left
 
 
-def _not_ended(cat: RunCatalog, column: Literal["id", "session_id"], value: str) -> list[LeftRun]:
-    """The runs with `value` in `column` that never got an end."""
+def _not_ended(
+    cat: RunCatalog, column: Literal["id", "session_id"] | None = None, value: str = ""
+) -> list[LeftRun]:
+    """The runs that never got an end: those with `value` in `column`, or every one."""
+    of = "" if column is None else f" AND {column} = ?"
     left = cat.query(
         "SELECT id, operation, CASE WHEN json_valid(params_json) "
         "THEN json_extract(params_json, '$.dry_run') END AS dry_run FROM runs "
-        f"WHERE {column} = ? AND status = ? AND finished_at IS NULL",
-        (value, RUNNING),
+        f"WHERE status = ? AND finished_at IS NULL{of}",
+        (RUNNING,) if column is None else (RUNNING, value),
     )
     return [LeftRun(row["id"], row["operation"], row["dry_run"] == 1) for row in left]
 

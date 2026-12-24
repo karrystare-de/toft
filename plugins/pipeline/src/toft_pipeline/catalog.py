@@ -20,14 +20,16 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Self
 
 from toft.core.ages import stamp
 from toft.core.catalog import Catalog
+from toft.core.level_copy import caught_running
 from toft_pipeline.document import PipelineDocument, digest
 
 DESCRIPTION_CHARS = 200  # of a description, in a listing; the document has all of it
 RUNNING = "running"  # the status of a run that has not ended
+INTERRUPTED = "interrupted"  # of one that was cut short, as run history shows it
 
 # STRICT: SQLite otherwise keeps a text in an INTEGER column, or bytes in a TEXT one, and one
 # such row, put there by hand, would break a listing of every pipeline
@@ -149,6 +151,14 @@ _REVISION = ", ".join(f"r.{name}" for name in _COLUMNS)
 class PipelineCatalog(Catalog):
     NAME = "pipeline"
     MIGRATIONS = MIGRATIONS
+
+    def carry_over(self, today: Self | None) -> None:
+        """A run the backup caught running is ended as cut short, as run history ends its own
+        row of it. None of today's is taken: no job runs while a level is restored."""
+        why = caught_running()
+        error = {"code": why.code, "message": why.message, "hint": why.hint}
+        for run in self._runs("finished_at IS NULL"):
+            self.end_run(run.run_id, INTERRUPTED, error)
 
     def keep(self, pipeline_id: str, document: PipelineDocument) -> tuple[RevisionRow, bool]:
         """The revision of pipeline `pipeline_id` that holds `document`, made when none does

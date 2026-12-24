@@ -122,7 +122,7 @@ that toft." instead.
 - A result that is not what it says (a missing field, a wrong type) is `INVALID_CONTRACT`.
   The message names the field and where it is, such as ``result.warnings[0]: missing
   `message` ``, never the value read: a result can hold anything, a secret too. The hint
-  says to run the call again, or to restore the catalog it came from.
+  says to run the call again, or to restore the level from a backup.
 - A status or category this toft does not know is `INVALID_CONTRACT` too, with the hint to
   upgrade toft: a newer toft may know more values.
 - A new contract reads its fields with the helpers in `schema.py` (`field_of` takes a type or

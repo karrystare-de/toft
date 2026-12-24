@@ -1,0 +1,289 @@
+// Screen 33, Backups: the list, and making, restoring, pruning and deleting one: each shows what a
+// dry run says first, and is made in its operation's form.
+import { afterEach, describe, expect, it } from 'vitest'
+import type { Started } from '../src/screens/search/form'
+import type { Backup } from '../src/screens/storage/shapes'
+import { formOf, REAL } from './answers'
+import { type Answers, close, focused, later, open, refused, type ShownPage, START } from './page'
+
+afterEach(close)
+const LEVEL = '/api/levels/acme'
+const AT = '/l/acme/storage/backups'
+const { backups: LISTED, plans: PLANS } = REAL.storage
+const [first] = LISTED.backups as [Backup]
+const PASSPHRASE = 'correct horse'
+const listed = (backups: object[] = [first]) => ({ [`${LEVEL}/storage/backups`]: { ...LISTED, backups } })
+const asked = (page: ShownPage, operation: string) =>
+  page.of(`/commands/${operation}/start`, 'POST').map(({ body }) => body as { params: Record<string, unknown>; confirmed?: string[] })
+const ASKS = ['It takes the place of the level.']
+
+/** The operation's form, its dry run (`dry`), and what a call of it came to (`done`). */
+function call(operation: 'backup.create' | 'backup.restore' | 'backup.prune', dry: Partial<Started>, done: Partial<Started> = {}, asks: string[] = []): Answers {
+  return {
+    [`${LEVEL}/commands/${operation}`]: formOf(operation),
+    [`POST ${LEVEL}/commands/${operation}/start`]: ({ body }) => {
+      const { params, confirmed } = body as { params: Record<string, unknown>; confirmed?: string[] }
+      if (params.dry_run) return { problems: [], asks: [], started: `${operation}-dry` }
+      return asks.length && !confirmed ? { problems: [], asks, started: null } : { problems: [], asks: [], started: operation }
+    },
+    [`${LEVEL}/started/${operation}-dry`]: { operation, ended: true, run_id: 'D', warnings: [], errors: [], status: 'success', ...dry },
+    [`${LEVEL}/started/${operation}`]: { operation, ended: true, run_id: 'R', warnings: [], errors: [], status: 'success', ...done },
+  }
+}
+const typeSecrets = async (page: ShownPage, ...texts: string[]) => {
+  const fields = page.all<HTMLInputElement>('.form-box input').filter((field) => field.type !== 'checkbox')
+  expect(fields).toHaveLength(texts.length)
+  for (const [at, text] of texts.entries()) {
+    const field = fields[at] as HTMLInputElement
+    field.value = text
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  await later(1)
+}
+const notice = (page: ShownPage) => page.the('.notice', '').textContent ?? ''
+
+describe('the backups of a level', () => {
+  it('shows each with when it was made, its size and what it holds, and where they go', async () => {
+    const other = { ...first, name: 'acme-2026-12-20T0805-replaced', replaced: true, secrets: 3, files: 1234 }
+    const page = await open(AT, listed([first, other, { ...first, name: 'acme-x', whole: false, left_out: 2, elsewhere: true }]))
+    const rows = page.all('table.backups tbody tr').map((row) => row.textContent)
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toMatch(/256\.0 KiB.*\d+ catalogs · 0 files/)
+    expect(rows[0]).not.toMatch(/Delete|replaced|elsewhere/)
+    expect(rows[1]).toMatch(/replaced by a restore.*1,234 files · 3 secrets \(encrypted\).*Delete/)
+    expect(rows[2]).toMatch(/made elsewhere.*lacks 2/)
+    expect(page.text).toContain('/home/me/.toft-backups')
+    expect(page.text).toContain('prune keeps the last 10')
+    expect(page.the('.tabs a', 'Backups').textContent).toContain('3')
+    expect(page.text).toContain('Storage, Doctor and backups')
+  })
+  it('says what to do when there are none, and offers nothing in an archived level', async () => {
+    const page = await open(AT)
+    expect(page.text).toContain('No backups of acme yet')
+    expect(page.text).toContain('toft --tenant acme backup create')
+    close()
+    const levels = START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one))
+    const archived = await open(AT, { '/api/start': { ...START, levels }, ...listed() })
+    expect(archived.button('Back up now').getAttribute('aria-disabled')).toBe('true')
+    expect(archived.all('table.backups button')).toHaveLength(0)
+  })
+  it('shows a name as the text it is, and the first fifty until more are asked for', async () => {
+    const page = await open(AT, listed(Array.from({ length: 60 }, (_, at) => ({ ...first, name: `<img src=x>${at}` }))))
+    expect(page.all('table.backups img')).toHaveLength(0)
+    expect(page.all('table.backups tbody tr')).toHaveLength(50)
+    await page.press('Alt+M')
+    expect(page.all('table.backups tbody tr')).toHaveLength(60)
+  })
+  it('counts them on the other tabs too, and says nothing there of a folder that can’t be read', async () => {
+    const page = await open('/l/acme/storage', { [`${LEVEL}/storage/backups`]: refused(400, 'PATH_IN_SOURCE_TREE', 'it is in a checkout', 'Move it.') })
+    expect(page.text).not.toContain('it is in a checkout')
+    close()
+    const own = await open(AT, { [`${LEVEL}/storage/backups`]: refused(400, 'PATH_IN_SOURCE_TREE', 'it is in a checkout', 'Move it.') })
+    expect(own.text).toMatch(/it is in a checkout.*Move it\./)
+  })
+})
+
+describe('making a backup', () => {
+  it('shows a dry run first, then takes the passphrase twice, and can be undone', async () => {
+    const page = await open(AT, {
+      ...listed(), ...call('backup.create', PLANS.create, PLANS.made),
+      [`POST ${LEVEL}/commands/backup.delete/start`]: ({ body }) => ((body as { confirmed?: string[] }).confirmed ? { problems: [], asks: [], started: 'X' } : { problems: [], asks: ['Gone for good.'], started: null }),
+      [`${LEVEL}/started/X`]: { operation: 'backup.delete', ended: true, run_id: 'X', warnings: [], errors: [], status: 'success', report: {} },
+    })
+    await page.press('Alt+B')
+    await later(500)
+    expect(asked(page, 'backup.create').map(({ params }) => params)).toEqual([{ dry_run: true }])
+    const plan = page.the('.plan', '').textContent
+    expect(plan).toMatch(/dry run.*It holds.*\d+ catalogs.*It skips.*temp scopes and the trash/)
+    expect(plan).not.toContain('promote word') // personal has none
+    expect(focused()).not.toBe('')
+    await typeSecrets(page, PASSPHRASE, 'another')
+    await page.press('Ctrl+Enter')
+    expect(page.text).toContain('the two are not the same')
+    expect(asked(page, 'backup.create')).toHaveLength(1)
+    await typeSecrets(page, PASSPHRASE, PASSPHRASE)
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    expect(asked(page, 'backup.create').at(-1)?.params).toEqual({ passphrase: PASSPHRASE })
+    expect(notice(page)).toContain('Backed up acme as personal-2026-12-22T1400 (backup.create).')
+    expect(page.shown + new XMLSerializer().serializeToString(document.body) + JSON.stringify([{ ...localStorage }, { ...sessionStorage }]) + location.href).not.toContain(PASSPHRASE)
+    await page.press('Alt+Z')
+    await later(1000)
+    expect(asked(page, 'backup.delete').at(-1)).toMatchObject({ params: { name: 'personal-2026-12-22T1400' }, confirmed: ['Gone for good.'] })
+    expect(notice(page)).toContain('Undone.')
+  })
+  it('holds the form back until the dry run has said something, and shows why one failed', async () => {
+    let ended = false
+    const errors = [{ code: 'DISK_FULL', message: 'there is no room', hint: 'Free some.', field: null }]
+    const page = await open(AT, {
+      ...listed(), ...call('backup.create', {}),
+      [`${LEVEL}/started/backup.create-dry`]: () => ({ operation: 'backup.create', ended, run_id: 'D', warnings: [], errors: ended ? errors : [], status: ended ? 'failed' : undefined, report: {} }),
+    })
+    await page.press('Alt+B')
+    await later(500)
+    expect(page.the('.form-box', '').textContent).toContain('Seeing what it would do')
+    expect(page.all('.form-box .run-form')).toHaveLength(0)
+    ended = true
+    await later(3000)
+    expect(page.the('.form-box', '').textContent).toMatch(/DISK_FULL.*there is no room.*Free some\./)
+    expect(page.all('.form-box .run-form')).toHaveLength(0)
+    await page.press('Escape')
+    expect(page.all('.form-box')).toHaveLength(0)
+  })
+})
+
+describe('restoring one', () => {
+  const restoring = (dry: Partial<Started> = {}, done: Partial<Started> = {}) => ({
+    ...listed(), ...call('backup.restore', { ...PLANS.restore, ...dry }, { report: { name: first.name, replaced_level: 'acme-then-replaced' }, ...done }, ASKS),
+  })
+  it('shows what it would put back, asks, and says where the level as it was is kept', async () => {
+    const page = await open(AT, restoring())
+    await page.click(page.the('table.backups button', 'Restore'))
+    await later(500)
+    expect(asked(page, 'backup.restore').map(({ params }) => params)).toEqual([{ name: first.name, dry_run: true }])
+    expect(page.the('.plan', '').textContent).toMatch(/It would put back.*\d+ catalogs.*It leaves.*the level as it is now: it is kept/)
+    await typeSecrets(page, PASSPHRASE) // the backup it is about can't be changed: it has no field
+    await page.press('Ctrl+Enter')
+    await later(700)
+    expect(page.the('.confirm', '').textContent).toContain(ASKS[0])
+    expect(page.the('.confirm', '').textContent).toContain(first.name)
+    expect(page.shown).not.toContain(PASSPHRASE)
+    await page.press('Enter')
+    await later(1000)
+    expect(asked(page, 'backup.restore').at(-1)).toMatchObject({ params: { name: first.name, passphrase: PASSPHRASE }, confirmed: ASKS })
+    expect(notice(page)).toMatch(/Restored acme from personal-2026-12-22T1400 \(backup\.restore\)\. As it was, it is kept as acme-then-replaced/)
+    expect(page.of('/storage/scopes').length).toBeGreaterThan(1) // what there is now shows
+  })
+  it('says first what one that is not whole lacks, and asks whether to restore it all the same', async () => {
+    const lacks = { code: 'BACKUP_LEFT_OUT', message: '1 file(s) or folder(s) do not come back: raw/link', hint: null }
+    const page = await open(AT, { ...restoring({ warnings: [lacks] }), ...listed([{ ...first, whole: false, left_out: 1 }]) })
+    await page.click(page.the('table.backups button', 'Restore'))
+    await later(500)
+    expect(page.the('.plan', '').textContent).toContain(lacks.message)
+    const box = page.the('.form-box input[type=checkbox]', '') as HTMLInputElement // it shows, not only under Options
+    expect(box.checked).toBe(false)
+    await page.click(box)
+    await typeSecrets(page, PASSPHRASE)
+    await page.press('Ctrl+Enter')
+    await later(700)
+    await page.press('Enter')
+    await later(1000)
+    expect(asked(page, 'backup.restore').at(-1)?.params).toEqual({ name: first.name, passphrase: PASSPHRASE, incomplete: true })
+  })
+  it('does not ask that of a whole one', async () => {
+    const page = await open(AT, restoring())
+    await page.click(page.the('table.backups button', 'Restore'))
+    await later(500)
+    expect(page.all('.form-box input[type=checkbox]')).toHaveLength(0)
+  })
+  it('counts the promote words a backup has, and says when some go, before it and after', async () => {
+    const [report, taken] = [PLANS.restore.report as { holds: object }, { code: 'PROMOTE_WORDS_TAKEN_OFF', message: '2 word(s) go', hint: 'toft tenant undo-settings acme RUN' }]
+    const held = { ...report, holds: { ...report.holds, settings: { promote_words: 3 } } }
+    const page = await open(AT, restoring({ report: held, warnings: [taken] }, { warnings: [taken, { code: 'OTHER', message: 'more', hint: null }] }))
+    await page.click(page.the('table.backups button', 'Restore'))
+    await later(500)
+    expect(page.the('.plan', '').textContent).toMatch(/It would put back.*3 promote words.*It leaves.*2 word\(s\) go/)
+    await typeSecrets(page, PASSPHRASE)
+    await page.press('Ctrl+Enter')
+    await later(700)
+    await page.press('Enter')
+    await later(1000)
+    expect(page.text).toMatch(/2 word\(s\) go \(and 1 more: its run has them all\).*toft tenant undo-settings acme RUN/)
+  })
+  it('says how far it is while it runs, also to a reader who left and came back', async () => {
+    let now: Partial<Started> = { ended: false, progress: null }
+    const page = await open(AT, { ...restoring(), [`${LEVEL}/started/backup.restore`]: () => ({ operation: 'backup.restore', run_id: null, warnings: [], ...now }) })
+    await page.click(page.the('table.backups button', 'Restore'))
+    await later(500)
+    await typeSecrets(page, PASSPHRASE)
+    await page.press('Ctrl+Enter')
+    await later(700)
+    await page.press('Enter')
+    expect(page.the('.note', '').textContent).toMatch(/Restoring acme….*The pages of acme wait/)
+    now = { ended: false, progress: { done: 1024, total: 4096 } }
+    await page.click(page.the('.tabs a', 'Usage'))
+    await later(5000)
+    await page.click(page.the('.tabs a', 'Backups'))
+    expect(page.the('.note', '').textContent).toContain('Restoring acme: 1.0 KiB of 4.0 KiB (25%)')
+    expect(page.button('Back up now').getAttribute('aria-disabled')).toBe('true')
+    now = { ended: true, status: 'success', report: { name: 'x', replaced_level: 'y' }, errors: [] }
+    await later(6000)
+    expect(page.all('.note')).toHaveLength(0)
+    expect(notice(page)).toContain('Restored acme from x')
+  })
+  it('leaves nothing of what its level could not answer meanwhile', async () => {
+    let now: Partial<Started> = { ended: false }
+    let held = false
+    const unless = (answer: object) => () => (held ? refused(503, 'LEVEL_BUSY', 'backup.restore has this level to itself', 'Wait.') : answer)
+    const page = await open(AT, {
+      ...restoring(),
+      [`${LEVEL}/storage/scopes`]: unless({ scopes: [], personal: [], trash: { entries: 0, bytes: 0, oldest: null }, left: 0 }),
+      [`${LEVEL}/storage/doctor`]: unless({ look: null }),
+      [`${LEVEL}/storage/backups`]: unless({ ...LISTED, backups: [first] }),
+      [`${LEVEL}/started/backup.restore`]: () => ({ operation: 'backup.restore', run_id: null, warnings: [], ...now }),
+    })
+    await page.click(page.the('table.backups button', 'Restore'))
+    await later(500)
+    await typeSecrets(page, PASSPHRASE)
+    await page.press('Ctrl+Enter')
+    await later(700)
+    held = true
+    await page.press('Enter')
+    await later(16_000)
+    expect(page.of('/storage/scopes').length).toBeGreaterThan(1) // asked meanwhile, and not answered
+    expect(page.all('[role=alert]')).toHaveLength(0) // its own restore is what it waits for: no error
+    expect(page.all('.note').map((note) => note.textContent)).toEqual([expect.stringMatching(/Restoring acme….*The pages of acme wait/)])
+    await page.click(page.the('.tabs a', 'Usage'))
+    await later(16_000)
+    expect(page.all('[role=alert]')).toHaveLength(0)
+    expect(page.all('.note').map((note) => note.textContent)).toEqual([expect.stringMatching(/Restoring acme….*The pages of acme wait/)])
+    await page.click(page.the('.tabs a', 'Backups'))
+    held = false
+    now = { ended: true, status: 'success', report: { name: 'x', replaced_level: 'y' }, errors: [] }
+    for (let tries = 0; tries < 60 && !page.shown.includes('Restored acme'); tries += 1) await later(100)
+    await later(500)
+    expect(page.shown).toContain('Restored acme')
+    expect(page.all('[role=alert]').map((said) => said.textContent)).toEqual([])
+  })
+  it('says so when a level it does not restore is busy', async () => {
+    const page = await open(AT, { ...listed(), [`${LEVEL}/storage/backups`]: () => refused(503, 'LEVEL_BUSY', 'another call still runs', 'Wait.') })
+    await later(500)
+    expect(page.all('[role=alert]').map((said) => said.textContent).join()).toContain('LEVEL_BUSY')
+  })
+  it('shows who is in its way, and a passphrase that is wrong', async () => {
+    const issue = { code: 'LEVEL_IN_USE', message: 'job 01X runs', hint: 'Wait for it.' }
+    const wrong = { status: 'failed', report: {}, errors: [{ code: 'EXPORT_NOT_DECRYPTED', message: 'the passphrase is not the one', hint: 'Type it again.', field: null }] }
+    const page = await open(AT, restoring({ warnings: [issue] }, wrong))
+    await page.click(page.the('table.backups button', 'Restore'))
+    await later(500)
+    expect(page.the('.plan', '').textContent).toMatch(/LEVEL_IN_USE.*job 01X runs.*Wait for it\./)
+    await typeSecrets(page, 'nope')
+    await page.press('Ctrl+Enter')
+    await later(700)
+    await page.press('Enter')
+    await later(1000)
+    expect(notice(page)).toMatch(/backup\.restore failed: the passphrase is not the one.*Type it again\./)
+  })
+})
+
+describe('pruning', () => {
+  it('lists what goes and what stays, and asks', async () => {
+    const report = { ...PLANS.prune.report, deleted: 1, backups: [{ ...first, name: 'acme-old' }] }
+    const page = await open(AT, { ...listed(), ...call('backup.prune', { report }, { report }, ['They can’t be brought back.']) })
+    await page.press('Alt+P')
+    await later(500)
+    expect(page.the('.plan', '').textContent).toMatch(/It deletes.*acme-old · 256\.0 KiB.*It keeps \(keep_last = 10\).*the newest 1/)
+    await page.press('Ctrl+Enter')
+    await later(700)
+    await page.press('Enter')
+    await later(1000)
+    expect(notice(page)).toContain('Pruned 1 backup (backup.prune). Deleted backups can’t be restored.')
+  })
+  it('offers nothing to run when there is nothing to delete', async () => {
+    const page = await open(AT, { ...listed(), ...call('backup.prune', PLANS.prune) })
+    await page.press('Alt+P')
+    await later(500)
+    expect(page.the('.plan', '').textContent).toMatch(/It deletesnothing/)
+    expect(page.all('.form-box .run-form')).toHaveLength(0)
+  })
+})

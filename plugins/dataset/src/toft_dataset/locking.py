@@ -33,13 +33,14 @@ from toft.core import locks
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id, new_id
 from toft.core.locks import LockFolder
+from toft.core.paths import LAKE_LOCKS
 from toft.core.scoped_paths import ScopedPath
 from toft_dataset.refs import Located, is_table_name
 
 if TYPE_CHECKING:
     from toft.dispatch.fetch import WriteMode
 
-LOCKS = "toft.locks"  # in the lake's folder: a folder for each table that was written
+LOCKS = LAKE_LOCKS
 STAMP = "contract-{}.stamp"  # its id is in its name: a look at it opens no file
 CHANGE, WRITE = "change", "write"  # the locks one holder takes at a time (`<name>.lock`)
 _LOCK_FILES = (f"{CHANGE}.lock", f"{WRITE}.lock")
