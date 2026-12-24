@@ -138,7 +138,11 @@ OUTSIDE_FIELDS: dict[str, dict[str, frozenset[str]]] = {
     "backup": {"BackupConfig": frozenset({"dir"})},
     "db": {"FileParams": frozenset({"database"})},
     "query": {"SaveParams": frozenset({"file"})},
-    "docs": {"AddParams": frozenset({"file"}), "SaveParams": frozenset({"file"})},
+    "docs": {
+        "AddParams": frozenset({"file"}),
+        "SaveParams": frozenset({"file"}),
+        "LibraryAddParams": frozenset({"file"}),
+    },
     "toolkit": {"Given": frozenset({"outside"}), "VerifyParams": frozenset({"zip"})},
 }
 PATH_TYPES = ("ScopedPath", "OutsidePath")

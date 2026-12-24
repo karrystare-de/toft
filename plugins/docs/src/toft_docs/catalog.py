@@ -35,6 +35,9 @@ each with the edit that made: for Undo, and so that a text which was typed meanw
 (`toft_docs.carrying`). It has none of their words: they are in the version, from character `at`
 on.
 
+`library_files` has the library's files (`toft_docs.library_catalog`): not their bytes, which are
+files of the module's own scope.
+
 Each text is the last column of its table: SQLite keeps a long one apart from its row, and reads
 none of it for a statement that names only the columns before it."""
 
@@ -50,6 +53,8 @@ from toft.core.errors import HandlerError
 from toft.core.mentions import mentions_in, readings
 from toft.core.names import same_name_key
 from toft.core.search import INDEX_STALE, IndexedCatalog, SearchIndex
+from toft_docs.library_catalog import MIGRATION as LIBRARY_FILES
+from toft_docs.library_catalog import LibraryTable
 
 SEARCH = "documents_search"
 INDEX = SearchIndex(
@@ -163,6 +168,8 @@ MIGRATIONS = (
     ) STRICT, WITHOUT ROWID;
     CREATE UNIQUE INDEX carried_run ON carried (run_id);
     """,
+    # 4: the files of the library (`toft_docs.library_catalog`)
+    LIBRARY_FILES,
 )
 _ADD_WORDS = f"INSERT INTO {SEARCH} (rowid, text) SELECT rowid, ? FROM documents WHERE id = ?"
 _ROW = """d.id, d.fields, d.edit, d.writer, d.number, d.trashed_at,
@@ -345,7 +352,7 @@ def unless_damaged[T](read: Callable[[], T]) -> T | None:
         return None
 
 
-class DocsCatalog(IndexedCatalog):
+class DocsCatalog(LibraryTable, IndexedCatalog):
     NAME = "docs"
     MIGRATIONS = MIGRATIONS
     INDEX = INDEX

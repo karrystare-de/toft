@@ -11,6 +11,8 @@ from toft_docs.daily import HANDLERS as DAILY
 from toft_docs.doctor import Doctor
 from toft_docs.editing import Edit
 from toft_docs.handlers import HANDLERS
+from toft_docs.library_adding import HANDLERS as LIBRARY_ADDING
+from toft_docs.library_params import LIBRARY_FILE
 from toft_docs.params import DOCUMENT, KIND
 from toft_docs.search import Search
 from toft_docs.trash import HANDLERS as TRASH
@@ -19,14 +21,15 @@ from toft_docs.unsaved import LIBRARY
 MODULE = ModuleSpec(
     "docs",
     DocsConfig,
-    (*HANDLERS, Search, Edit, *TRASH, *DAILY, *CARRYING, Doctor),
+    (*HANDLERS, Search, Edit, *TRASH, *DAILY, *CARRYING, *LIBRARY_ADDING, Doctor),
     owns_scope=True,
     scope=LIBRARY,
-    artifact_types=(DOCUMENT,),
+    artifact_types=(DOCUMENT, LIBRARY_FILE),
     catalog=DocsCatalog,
     names={
         # the titles: the tenant's, then personal:TITLE
         DOCUMENT: NameSource("artifacts.names", key="artifacts", where={"type": DOCUMENT}),
+        LIBRARY_FILE: NameSource("artifacts.names", key="artifacts", where={"type": LIBRARY_FILE}),
         KIND: NameSource("docs.kinds", key="kinds"),
     },
 )
