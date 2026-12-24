@@ -137,8 +137,8 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   (`.github/workflows/toolkit.yml`) lints, tests and bundles it on Linux and Windows. The
   toolkit's checks: `toolkit/README.md`.
 
-CI runs the unit tests in parts, each on a runner of its own: six for Windows, five for
-macOS, three for Linux (`test (windows-latest, part 1 of 6)` and so on). The required checks
+CI runs the unit tests in parts, each on a runner of its own: eight for Windows, seven
+for macOS, four for Linux (`test (windows-latest, part 1 of 8)` and so on). The required checks
 `test (ubuntu-latest)`, `test (windows-latest)` and `test (macos-latest)` pass once every part
 of theirs has passed.
 `--part I/N` (the root `conftest.py`) runs only the test files dealt to part I of N, whole, by
@@ -151,7 +151,7 @@ tests are all integration or end-to-end ones never runs in a part, so its stored
 Every test runs in exactly one part. To run one part as CI does:
 
 ```sh
-uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/6
+uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/8
 ```
 
 When parts get slow, look for the cause before you refresh the times or add a part:
