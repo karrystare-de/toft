@@ -3376,7 +3376,11 @@ mode="copy", confirm=False, dry_run=False)`.
   one copied (`SOURCE_CHANGED`, CONFLICT; a folder's hint says a file was added or changed in
   it). Either removes the copy and leaves the original untouched. Only then does the copy go
   into place and the original go, file by file, each one's size and change time compared again
-  just before its delete, then its emptied folders. A file moved this way reports its
+  just before its delete, then its emptied folders. An original that was not at rest
+  (`toft.core.paths.seen`, see "Backup") is read once more there and goes only when its SHA-256 is
+  the copy's; at rest means ten minutes here, as the drop folder may be a server's, with a slow
+  clock. The original of a file that `--if-exists skip` left out of the scope stays. A file moved
+  this way reports its
   `sha256`. A copy is checked too when it stages an outside file for a call
   (`planner.stage`: identity, size and change time before and after, `SOURCE_CHANGED`; see
   "Reading a file (`FileSource`)", `outside`) *(ticket 21's review)*.
@@ -5343,7 +5347,9 @@ did about a scope or a lake inside a folder is gone.
     while it is packed is `FILE_CHANGED` (CONFLICT) naming it, hint "Pack again once nothing
     is writing to it.": one that holds more or fewer bytes than were measured, or whose size
     or modified time (in ns), asked of the open file, differs before and after it is read (a
-    file rewritten in place may keep its size). No zip is written, and the temp scope goes.
+    file rewritten in place may keep its size), or that was saved just before (not at rest,
+    `toft.core.paths.seen`) and has another CRC when it is read once more. No zip is written,
+    and the temp scope goes.
   - A lake is refused, as a read refuses it (`LAKE_FILES_REFUSED`).
   - The level is the scope's (`storage.path`'s `level`). It is passed to
     `storage.write_file` as `classification`, with `allow_classification`.
@@ -6786,6 +6792,17 @@ can, otherwise in their own runtime.
   taken out of the trash, an Office save. So the files are **gone over again until nothing in them
   moved**, three rounds at most (`level_copy.Copying`): what came or changed is copied again, what
   went is dropped. What still moves after the third is named, and the backup is not whole.
+- **What says that a file moved** *(call, after a backup held the first of two quick saves)*. Its
+  size and modified time, and for a file whose time can't tell, its SHA-256. A disk's clock goes in
+  steps (up to 16 ms, 2 s on FAT), so two saves within one step have the same time. The rule is
+  `toft.core.paths.seen`, for whoever compares a file with what it was: a file is **at rest** when
+  its modified time (on POSIX its change time too) was 3 s old or more as the reading of it began,
+  and a later look that finds the same size, times and file says it was surely not written to. Any
+  other is read again, and only other bytes count as moved: one just saved, one dated in the
+  future, one that another file took the place of. So files at rest cost nothing more, and files
+  just written cost a second read of those alone. Two writes stay unseen: one through a memory
+  map, whose program has yet to let Windows know of it, and on Windows one by a program that then
+  puts the old time back.
 - **One moment for all catalogs** (`level_copy.one_moment`). Each catalog's write lock is taken,
   a read is begun on every one, and the locks are let go some milliseconds later; the copies are
   made from those reads. While one is busy none is held, so no writer waits for what the backup

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,6 +17,7 @@ from toft.core.paths import (
     home_hidden,
     locate,
     same_name_key,
+    seen,
     shown_home,
     write_atomic,
 )
@@ -222,3 +225,72 @@ def test_any_other_refusal_is_told_at_once(error):
     with pytest.raises(type(error)):
         paths.while_held(do)
     assert len(tries) == 1
+
+
+# -- whether a file was written to -----------------------------------------------------------------
+
+S = 1_000_000_000  # a second, in ns
+NOW = 1_800_000_000 * S
+
+
+@pytest.fixture
+def look(monkeypatch):
+    """`look(age_s, ...)`: `seen` of a file that was changed so long ago, at `NOW`."""
+    monkeypatch.setattr(time, "time_ns", lambda: NOW)
+
+    def at(age_s: float, *, changed_s: float = 1000, rests_s: float | None = None, **other):
+        found = {"st_size": 5, "st_mtime_ns": NOW - int(age_s * S), "st_dev": 1, "st_ino": 2}
+        found["st_ctime_ns"] = NOW - int(changed_s * S)
+        how = {} if rests_s is None else {"rests_s": rests_s}
+        return seen(lambda: SimpleNamespace(**(found | other)), **how)
+
+    return at
+
+
+def test_a_write_shows_in_the_size_or_the_time(look):
+    before = look(100)
+    for after in (look(100, st_size=6), look(1), look(101)):  # a time set back shows too
+        assert before.moved(after) and not before.surely(after)
+    assert not before.moved(look(100))
+
+
+@pytest.mark.parametrize(
+    ("age_s", "surely"), [(100, True), (3, True), (2.9, False), (0, False), (-86400, False)]
+)
+def test_the_same_time_is_sure_only_of_a_file_that_was_at_rest(look, age_s, surely):
+    """FAT keeps a time to two seconds: a write after the look may leave it. So may one to a file
+    that is dated in the future, for as long as it is."""
+    before = look(age_s)
+    assert before.surely(look(age_s)) is surely and not before.moved(look(age_s))
+
+
+def test_another_file_with_the_same_time_is_not_surely_the_same(look):
+    for other in ({"st_ino": 3}, {"st_dev": 3}):
+        assert not look(100).surely(look(100, **other)) and not look(100).moved(look(100, **other))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows gives the time a file was made instead")
+def test_a_time_that_was_put_back_shows_in_the_change_time(look):
+    assert not look(100).surely(look(100, changed_s=50))
+    assert not look(100, changed_s=1).surely(look(100, changed_s=1))  # just now: a second may come
+
+
+def test_a_server_s_clock_may_be_slow(look):
+    """A file just written there looks as old as its clock is behind."""
+    assert look(290).surely(look(290))
+    slow = look(290, rests_s=paths.OTHER_CLOCK_S)
+    assert not slow.surely(look(290)) and look(601, rests_s=600).surely(look(601))
+
+
+def test_the_clock_is_read_before_the_file_is_looked_at(monkeypatch):
+    """A process may be held up in between, and a write in that time must not look old."""
+    clock = [NOW]
+    monkeypatch.setattr(time, "time_ns", lambda: clock[0])
+
+    def late() -> SimpleNamespace:
+        found = SimpleNamespace(st_size=1, st_mtime_ns=NOW, st_ctime_ns=0, st_dev=1, st_ino=1)
+        clock[0] += 60 * S
+        return found
+
+    before = seen(late)
+    assert not before.surely(before)
