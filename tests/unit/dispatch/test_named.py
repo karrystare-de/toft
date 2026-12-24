@@ -1,7 +1,8 @@
 """What a plugin keeps by name (`toft.dispatch.named`): its artifacts found at the call's level
 and at personal's, a name that is none refused with the plugin's own code and what may have
 been meant, and the artifact of a save found, or registered when there is none. `box` is a test
-module that keeps `note`s so."""
+module that keeps `note`s so. Then what the pipeline and the query plugin share of it: how a name
+is refused, and the number a new revision takes."""
 
 from __future__ import annotations
 
@@ -306,6 +307,72 @@ def test_numbers_are_said_as_ranges(numbers, said):
     assert ranges(numbers) == said
 
 
+# -- the plugins that keep things so are refused alike -------------------------------------------
+
+
+def save(s, kind: str, name: str) -> str:
+    """A saved pipeline or query `name`; its artifact's id."""
+    step = {"id": "read", "op": "lake", "args": {"table": "raw.orders"}}
+    given: dict[str, Any] = {
+        "pipeline": {"document": {"schema_version": 1, "name": name, "steps": [step]}},
+        "query": {"name": name, "sql": "SELECT 1", "engine": "oracle"},
+    }[kind]
+    return str(ok(s.dispatch(f"{kind}.save", **given)).report["id"])
+
+
+@pytest.mark.parametrize(
+    ("kind", "lists", "lists_personal"),
+    [
+        (
+            "pipeline",
+            "toft artifacts find --type pipeline",
+            "toft artifacts find --type pipeline --name personal:",
+        ),
+        ("query", "toft query list", "toft query list"),
+    ],
+)
+def test_pipelines_and_queries_are_refused_alike(s, personal, kind, lists, lists_personal):
+    """But for their noun, their code and the command that lists them."""
+
+    def said(session, name: str) -> tuple[str, str]:
+        res = session.dispatch(f"{kind}.show", name=name)
+        issue = failed(res, f"{kind.upper()}_NOT_FOUND")
+        return issue.message, issue.hint or ""
+
+    active = "Make it active again: toft artifacts set_status"
+    theirs = "toft --tenant personal artifacts"
+    other = {"pipeline": "query", "query": "pipeline"}[kind]
+    save(s, other, "orders")  # a name is one of its own type's alone
+    assert said(s, "orders") == (f"there is no {kind} `orders` here", f"List them: {lists}")
+    old, new = save(s, kind, "orders"), save(s, kind, "orders_v2")
+    rates, kept = save(personal, kind, "rates"), save(personal, kind, "kept")
+    assert said(s, "orderz") == (
+        f"there is no {kind} `orderz` here", f"Did you mean `orders`? List them: {lists}",
+    )  # fmt: skip
+    assert said(s, "rates") == (
+        f"there is no {kind} `rates` here", f"Did you mean `personal:rates`? List them: {lists}",
+    )  # fmt: skip
+    assert said(s, "personal:ratez") == (
+        f"there is no {kind} `personal:ratez` in personal",
+        f"Did you mean `personal:rates`? List them: {lists_personal}",
+    )
+    ok(s.dispatch("artifacts.set_status", id=old, status="archived"))
+    assert said(s, "orders") == (f"the {kind} `orders` is archived", f"{active} {old} active")
+    ok(s.dispatch("artifacts.set_status", id=old, status="active"))
+    ok(s.dispatch("artifacts.set_status", id=old, status="superseded", superseded_by=new))
+    assert said(s, "orders") == (
+        f"the {kind} `orders` is superseded",
+        f"toft artifacts get {old} shows what replaced it. {active} {old} active",
+    )
+    more = {"status": "superseded", "superseded_by": kept}
+    ok(personal.dispatch("artifacts.set_status", id=rates, **more))
+    assert said(s, "personal:rates") == (
+        f"the {kind} `personal:rates` is superseded",
+        f"{theirs} get {rates} shows what replaced it. "
+        f"Make it active again: {theirs} set_status {rates} active",
+    )
+
+
 # -- the number a new revision takes, with each plugin's own tables ---------------------------
 
 
@@ -313,7 +380,7 @@ def saved_pipelines(path: Path, id_: str, revs: int) -> None:
     """A pipeline with revisions 1 to `revs`, each with a run."""
     with PipelineCatalog(path) as catalog, catalog.transaction():
         for n in range(1, revs + 1):
-            step = {"id": "read", "op": "read", "args": {"table": f"raw.t{n}"}}
+            step = {"id": "read", "op": "lake", "args": {"table": f"raw.t{n}"}}
             document = {"schema_version": 1, "name": id_, "steps": [step]}
             catalog.keep(id_, PipelineDocument.from_dict(document))
             catalog.start_run(f"{id_}-{n}", id_, n)
