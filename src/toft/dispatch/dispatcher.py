@@ -284,9 +284,9 @@ class _Frame:
     either. `started`: when the last recorded run started. `module` and `caller`: whose operation
     it is, and who called it (`Request.caller`). `applied`: the runs whose runtime result was
     applied in this call (`record_imported`), so none is applied twice. `operation`: the last
-    run's; "" for a finished job, whose result main applies. `bounds`: what main's plan of the
-    call allows its handler (`Handler.planned_in_main`); None when it had none. `telling`: how
-    telling of its end goes."""
+    run's; "" for a finished job, whose result main applies, and `tenant` the level that one was
+    called at. `bounds`: what main's plan of the call allows its handler
+    (`Handler.planned_in_main`); None when it had none. `telling`: how telling of its end goes."""
 
     runs: tuple[str, ...]
     recorded: tuple[str, ...]
@@ -298,6 +298,7 @@ class _Frame:
     started: datetime | None = None
     applied: set[str] = field(default_factory=set, compare=False)
     operation: str = ""
+    tenant: str | None = None
     bounds: Grants | None = None
     telling: _Telling = field(default_factory=_Telling, compare=False)
 
@@ -415,9 +416,13 @@ class Dispatcher:
         opener: Opener | None = None,
         grants: Grants | None = None,
         gateway: TenantGateway | None = None,
+        home: Dispatcher | None = None,
     ) -> None:
         self.tenant = tenant
         self._gateway = gateway  # the way into another level, for the tenants module
+        # reading personal from a tenant's session: that session's own Dispatcher, in its tenant,
+        # which has the runtimes its calls run in (`at_home`)
+        self._home = home
         self.session_id = session_id or new_id()  # the session's token, or an id of its own
         self._opener = opener  # what opened the session: each of its runs keeps it
         # what this Dispatcher allows: main's rules, or one ticket's grants (worker mode)
@@ -873,7 +878,7 @@ class Dispatcher:
             exc.toft_run_id = run_id  # type: ignore[attr-defined]
 
     def _level(self) -> Level:
-        return "personal" if self.tenant is not None and self.tenant.name == PERSONAL else "tenant"
+        return _level_of(self.tenant.name if self.tenant is not None else None)
 
     @contextlib.contextmanager
     def _in(self, module: str, frame: _Frame) -> Iterator[None]:
@@ -888,6 +893,23 @@ class Dispatcher:
             with self._lock:
                 self._calls[module].remove(frame)
             self._frame.reset(token)
+
+    @contextlib.contextmanager
+    def at_home(self, context: HandlerContext) -> Iterator[HandlerContext]:
+        """What `HandlerContext.at_home` calls. The calls made there are children of the call in
+        progress here: in its run, its log and its secrets. NOT_EXECUTOR for any module but the
+        executor's: another one could change the tenant from a read of personal's."""
+        holder = self.executor_module()
+        if context.module != holder:
+            raise _not_executor_at_home(context.module, holder)
+        if not self._gave(context):
+            raise _not_a_handler_context(context.module)
+        if self._home is None:
+            yield context
+            return
+        frame = self._frame_of(context)
+        with contextlib.nullcontext() if frame is None else self._home._in(context.module, frame):
+            yield self._home._context(context.module)
 
     def _frame_of(self, context: HandlerContext) -> _Frame | None:
         """The call `context` acts in: this thread's, else (a thread its handler started) its
@@ -1549,7 +1571,7 @@ class Dispatcher:
         notes: list[Issue] = []
         for record in records:
             try:
-                run = self._imported(record, ids, parent, secrets, window)
+                run = self._imported(record, ids, parent, secrets, window, frame.tenant)
             except HandlerError as exc:
                 note: Issue | None = Issue.from_error(exc)
             else:
@@ -1581,7 +1603,7 @@ class Dispatcher:
         module = context.module  # never the owner's call: what it applies, a job asked for
         frame = _Frame(
             (job.run_id,), (job.run_id,), capture, module, module,
-            owns_log=True, started=job.started,
+            owns_log=True, started=job.started, tenant=job.tenant,
         )  # fmt: skip
         try:
             with self._in(context.module, frame):
@@ -1618,10 +1640,12 @@ class Dispatcher:
         parent: str | None,
         secrets: Collection[str],
         window: tuple[datetime | None, datetime],
+        called_at: str | None = None,
     ) -> _ImportedRun:
         """One run of `record_imported`, read: RUN_RECORD_INVALID when the record is not one
         toft's worker writes (a field missing or of another type, a result of another run).
-        Its times are kept within `window` (from the call's start to now)."""
+        Its times are kept within `window` (from the call's start to now). `called_at`: the
+        level of a finished job's call, which may have read personal; None: this Dispatcher's."""
         if not isinstance(record, Mapping):
             raise _record_invalid("it is not a record")
         operation = _text(record, "operation")
@@ -1635,6 +1659,7 @@ class Dispatcher:
         began = _clamped(_time(record, "started_at"), *window)
         ended = window[1] if record.get("finished_at") is None else _time(record, "finished_at")
         tenant = self.tenant
+        name = called_at or (tenant.name if tenant else None)
         own = [f.name for f in dataclasses.fields(cls.params_cls)] if cls else ()
         start = RunStart(
             run_id=run_id,
@@ -1643,8 +1668,8 @@ class Dispatcher:
             safety_tier=cls.safety_tier if cls else _text(record, "safety_tier"),
             caller=None if caller is None else _text(record, "caller"),
             parent_run_id=named if named in ids else parent,
-            tenant=tenant.name if tenant else None,
-            level=self._level(),
+            tenant=name,
+            level=_level_of(name),
             environment=tenant.environment if tenant else None,
             session_id=self.session_id,
             params=scrubbed_params(params, Scrubber(secrets).scrub, own),
@@ -2232,16 +2257,22 @@ def _for_history(
     )
 
 
+def _level_of(tenant: str | None) -> Level:
+    return "personal" if tenant == PERSONAL else "tenant"
+
+
 @dataclass(frozen=True)
 class FinishedJob:
     """A job whose main is gone, as `Dispatcher.finish_job` finishes its run: its run and
-    operation, when it started, its whole log in pieces (its worker scrubbed it; run history
-    redacts it again, then cuts it), and where it ran (`placement`, kept in its history).
-    `at_end` is what its plan gave for the operation it ends with (`Planner.at_end`; None when
-    that is told of nothing) and `progress` how far it got, for one that left no result."""
+    operation, the level it was called at (`tenant`: personal for a read of it), when it started,
+    its whole log in pieces (its worker scrubbed it; run history redacts it again, then cuts it),
+    and where it ran (`placement`, kept in its history). `at_end` is what its plan gave for the
+    operation it ends with (`Planner.at_end`; None when that is told of nothing) and `progress`
+    how far it got, for one that left no result."""
 
     run_id: str
     operation: str
+    tenant: str
     started: datetime | None
     log: Iterable[str] = ()
     placement: Placement | None = None
@@ -2345,6 +2376,17 @@ def _not_executor(module: str, acting_for: str, holder: str | None) -> HandlerEr
         f"module {module!r} cannot dispatch as module {acting_for!r}",
         "Only the module that provides the executor may act for another module; dispatch as "
         "your own module with self.context.dispatch(operation, ...)."
+        + (f" The executor is `{holder}`." if holder else ""),
+    )
+
+
+def _not_executor_at_home(module: str, holder: str | None) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "NOT_EXECUTOR",
+        f"module {module!r} cannot act in the session's own tenant from another level",
+        "Only the module that provides the executor may, for the runtime a call runs in; what "
+        "your own module needs there is a call of its own through the session."
         + (f" The executor is `{holder}`." if holder else ""),
     )
 

@@ -106,7 +106,8 @@ class JobRecord:
     planned and its deferred writes (`DeferredGrant`s, their ids included). A job that
     `ends_with_main` keeps none: one of them holds a secret (or main's job object let its
     worker not break away), so its worker ends with main and nothing of it is applied after.
-    `tenant` and `environment` are the call's: only a session of both finishes it; `runtime`
+    `tenant` and `environment` are the call's: only a session of both finishes it, or, for a
+    read of personal's (`personal`), one of the tenant whose catalog this is; `runtime`
     and `installed` are where it ran, as its run's history keeps them. `tries`: how many
     sessions began to finish it since one last applied a deferred write of it, that one too
     (0: none ever began). `told`: all that keeps how a run ended has its end. A main that lives and

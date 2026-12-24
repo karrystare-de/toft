@@ -99,3 +99,5 @@ main died before it resumed it. It runs nothing, ends never, and holds its temp 
   `CATALOG_READ_ONLY` or `PATH_READ_ONLY` before a worker starts, as `runtimes.ensure` writes each
   use of a runtime to personal's own catalog. So no such job can be killed as it starts; should one
   start some day, its run is ended in the session's own tenant, where it is kept (a test).
+  2026-12-24, mended: such a call runs in the session's own tenant's runtime
+  (`tests/unit/runtimes/test_personal_reads.py` kills it as it starts, too).
