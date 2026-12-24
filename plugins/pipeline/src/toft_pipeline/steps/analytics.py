@@ -295,7 +295,7 @@ def _pct_change(args: PctChangeArgs, inputs: tuple[Input, ...]) -> Compiled:
 @dataclass(frozen=True, kw_only=True)
 class CagrArgs(Params):
     """Add the compound growth rate: the part a value grows by in each period to get from `start` to
-    `end`, (end / start) ** (1 / periods) - 1. From 100 to 121 in 2 periods is 0.1. It is null where
+    `end`, (end / start) ** (1 / periods) - 1. From 100 to 225 in 2 periods is 0.5. It is null where
     one is null, `start` or `periods` is not above 0, or `end` is below 0."""
 
     start: str = field(metadata={"help": "The column with the value at the start."})

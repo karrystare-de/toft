@@ -457,7 +457,7 @@ def _explode(args: ExplodeArgs, inputs: tuple[Input, ...]) -> Compiled:
         )
     items = f"CASE WHEN len({held}) > 0 THEN CAST({held} AS {item}[]) ELSE [NULL] END"
     columns = {name: ident(name) for name in rows.columns} | {args.column: f"unnest({items})"}
-    return Compiled(_several(rows, columns, f"greatest(coalesce(len({held}), 0), 1)"))
+    return Compiled(_several(rows, columns, f"len({items})"))
 
 
 # -- the ops ----------------------------------------------------------------------------------

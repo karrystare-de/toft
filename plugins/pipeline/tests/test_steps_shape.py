@@ -118,6 +118,16 @@ def test_group_by_of_no_row_makes_none(lakes):
     assert got.num_rows == 0 and got.column_names == ["region", "n"]
 
 
+def test_the_two_zeros_of_a_double_are_one_key_and_come_out_as_0(lakes):
+    """They are equal, and which of them came out would be up to the row that DuckDB saw first."""
+    table = pa.table({"x": [-0.0, 0.0, -0.0, None, math.nan, math.nan], "n": [1, 2, 4, 8, 16, 32]})
+    agg = {"low": "min(x)", "n": "sum(n)", "high": "max(x)"}
+    got = same(lakes, table, "group_by", keys=["x"], agg=agg)
+    assert str(rows(got)) == "[(0.0, 0.0, 0.0, 7), (nan, nan, nan, 48), (None, None, None, 8)]"
+    got = same(lakes, table, "pivot", on="n", values=[1, 2, 4, 8, 16, 32], agg="count(*)")
+    assert str([row[0] for row in rows(got)]) == "[0.0, nan, None]"
+
+
 def test_a_group_with_no_value_has_a_count_of_0_and_nulls(lakes):
     table = pa.table({"g": ["a", "a"], "x": money(None, None), "f": pa.array([None, None], "f8")})
     agg = {name: f"{name}(x)" for name in ("sum", "avg", "min", "max", "median", "geomean")}
