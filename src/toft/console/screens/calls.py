@@ -8,7 +8,7 @@ from __future__ import annotations
 from toft.console.levels import problem_shown
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.fields import invalid
-from toft.console.starts import Started
+from toft.console.starts import Started, progress_of
 
 
 def calls(asked: Asked) -> Report:
@@ -28,13 +28,14 @@ def _told(call: Started) -> Report:
     return {
         "id": call.id,
         "level": call.level,
-        "operation": call.operation,
+        "operation": call.ran or call.operation,
         "dry_run": call.dry,
         "run_id": call.run_id,
         "began_at": call.began_at,
         "ended_at": call.ended_at,
         "status": call.status,
         "error": None if call.error is None else problem_shown(call.error),
+        "progress": progress_of(call),
     }
 
 

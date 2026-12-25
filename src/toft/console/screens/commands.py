@@ -23,7 +23,7 @@ from toft.console.screens.fields import (
     usage,
 )
 from toft.console.screens.production import weighed
-from toft.console.starts import Started
+from toft.console.starts import Started, progress_of
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.kept import given_again
@@ -296,13 +296,11 @@ def going(place: Place, path: Mapping[str, str]) -> Report | None:
 
 
 def _said(call: Started) -> Report:
-    ended = call.ended  # asked once, as it may end meanwhile
-    done, total = call.progress or (0, 0)
     return {
         "operation": call.operation,
-        "ended": ended,
+        "ended": call.ended,
         "run_id": call.run_id,
-        "progress": {"done": done, "total": total} if total and not ended else None,
+        "progress": progress_of(call),
     }
 
 

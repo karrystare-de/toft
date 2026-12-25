@@ -767,7 +767,7 @@ describe('running it', () => {
     expect(toldOf(page)).toContain('running')
     expect(page.of('/started/S1/left', 'POST')).toEqual([])
     page.answers[ANSWER] = said.dry.failed
-    await later(800)
+    await later(2100)
     window.dispatchEvent(new Event('pagehide')) // it is told once
     expect(page.of('/started/S1/left', 'POST')).toHaveLength(1)
     expect(toldOf(page)).toContain('Step sane failed. Dry run of')
@@ -834,7 +834,7 @@ describe('running it', () => {
       expect(toldOf(page)).toContain('running')
       expect(toldOf(page)).not.toContain('sane')
       const asked = page.of('/answer/S2').length
-      await later(800)
+      await later(2100)
       expect(page.of('/answer/S2').length).toBeGreaterThan(asked) // it is followed still
       close()
     }
@@ -871,7 +871,7 @@ describe('running it', () => {
     let tell: (runs: Runs) => void = () => undefined
     page.answers[RUNS] = () => new Promise((ok) => { tell = ok })
     page.answers[ANSWER] = { ...said.refused, run_id: 'NEW', errors: [{ code: 'JOB_CANCELLED', message: 'it was cancelled while it ran', hint: 'Run it again.', field: null }] }
-    await later(800)
+    await later(2100)
     expect(toldOf(page)).not.toContain('Nothing was written') // until the index says so
     tell({ runs: [{ ...now, status: 'cancelled', finished_at: done.finished_at }], more: false })
     await settled()

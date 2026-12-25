@@ -11726,5 +11726,287 @@
         "hint": "Its run is in Runs and jobs."
       }
     }
-  }
+  },
+  "changes": [
+    {
+      "run_id": "run_id-0",
+      "operation": "docs.design_add_line",
+      "about": "Orders <b>extract</b>",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-1",
+      "operation": "docs.design_tick",
+      "about": "Orders <b>extract</b>",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-2",
+      "operation": "docs.design_baseline",
+      "about": "Orders <b>extract</b>",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-3",
+      "operation": "work.initiative_unlink",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-4",
+      "operation": "work.initiative_link",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-5",
+      "operation": "work.initiative_set_status",
+      "about": "Move <b>billing</b>",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-6",
+      "operation": "work.set_status",
+      "about": "Count them",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-7",
+      "operation": "work.create",
+      "about": "Count them",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-8",
+      "operation": "work.set_status",
+      "about": "Ask for the keys",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-9",
+      "operation": "work.create",
+      "about": "Ask for the keys",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-10",
+      "operation": "work.create",
+      "about": "2031-01-06",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-11",
+      "operation": "work.update",
+      "about": null,
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-12",
+      "operation": "work.set_status",
+      "about": "done",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-13",
+      "operation": "work.set_status",
+      "about": "done",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-14",
+      "operation": "work.create",
+      "about": "normal",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-15",
+      "operation": "work.create",
+      "about": "2031-01-20",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-16",
+      "operation": "work.create",
+      "about": "2031-02-03",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-17",
+      "operation": "work.create",
+      "about": "2031-01-06",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-18",
+      "operation": "work.set_status",
+      "about": "waiting",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-19",
+      "operation": "work.create",
+      "about": "2026-12-01",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    },
+    {
+      "run_id": "run_id-20",
+      "operation": "artifacts.tag",
+      "about": "01K00000000000000000000020",
+      "at": "2026-12-22T14:00:00.000+00:00"
+    }
+  ],
+  "calls": [
+    {
+      "id": "id-0",
+      "level": "acme",
+      "operation": "storage.list",
+      "dry_run": false,
+      "run_id": "run_id-0",
+      "began_at": "2026-12-22T14:00:00.000+00:00",
+      "ended_at": "2026-12-22T14:00:07.000+00:00",
+      "status": "success",
+      "error": null,
+      "progress": null
+    },
+    {
+      "id": "id-1",
+      "level": "acme",
+      "operation": "storage.show",
+      "dry_run": false,
+      "run_id": "run_id-1",
+      "began_at": "2026-12-22T14:00:00.000+00:00",
+      "ended_at": "2026-12-22T14:00:07.000+00:00",
+      "status": "failed",
+      "error": {
+        "code": "SCOPE_NOT_FOUND",
+        "message": "no scope 'sale'",
+        "hint": "Did you mean `sales`? See them all: toft storage list"
+      },
+      "progress": null
+    },
+    {
+      "id": "id-2",
+      "level": "acme",
+      "operation": "storage.list",
+      "dry_run": false,
+      "run_id": "run_id-2",
+      "began_at": "2026-12-22T14:00:00.000+00:00",
+      "ended_at": "2026-12-22T14:00:07.000+00:00",
+      "status": "success",
+      "error": null,
+      "progress": null
+    },
+    {
+      "id": "id-3",
+      "level": "acme",
+      "operation": "storage.list",
+      "dry_run": false,
+      "run_id": "run_id-3",
+      "began_at": "2026-12-22T14:00:00.000+00:00",
+      "ended_at": "2026-12-22T14:00:07.000+00:00",
+      "status": "success",
+      "error": null,
+      "progress": null
+    },
+    {
+      "id": "id-4",
+      "level": "personal",
+      "operation": "backup.create",
+      "dry_run": true,
+      "run_id": "run_id-4",
+      "began_at": "2026-12-22T14:00:00.000+00:00",
+      "ended_at": "2026-12-22T14:00:07.000+00:00",
+      "status": "success",
+      "error": null,
+      "progress": null
+    },
+    {
+      "id": "id-5",
+      "level": "personal",
+      "operation": "backup.create",
+      "dry_run": false,
+      "run_id": "run_id-5",
+      "began_at": "2026-12-22T14:00:00.000+00:00",
+      "ended_at": "2026-12-22T14:00:07.000+00:00",
+      "status": "success",
+      "error": null,
+      "progress": null
+    },
+    {
+      "id": "id-6",
+      "level": "personal",
+      "operation": "backup.restore",
+      "dry_run": true,
+      "run_id": "run_id-6",
+      "began_at": "2026-12-22T14:00:00.000+00:00",
+      "ended_at": "2026-12-22T14:00:07.000+00:00",
+      "status": "success",
+      "error": null,
+      "progress": null
+    },
+    {
+      "id": "id-7",
+      "level": "personal",
+      "operation": "backup.prune",
+      "dry_run": true,
+      "run_id": "run_id-7",
+      "began_at": "2026-12-22T14:00:00.000+00:00",
+      "ended_at": "2026-12-22T14:00:07.000+00:00",
+      "status": "success",
+      "error": null,
+      "progress": null
+    },
+    {
+      "id": "id-8",
+      "level": "acme",
+      "operation": "tenant.promote",
+      "dry_run": true,
+      "run_id": "run_id-8",
+      "began_at": "2026-12-22T14:00:00.000+00:00",
+      "ended_at": "2026-12-22T14:00:07.000+00:00",
+      "status": "success",
+      "error": null,
+      "progress": null
+    },
+    {
+      "id": "id-9",
+      "level": "acme",
+      "operation": "tenant.promote",
+      "dry_run": false,
+      "run_id": "run_id-9",
+      "began_at": "2026-12-22T14:00:00.000+00:00",
+      "ended_at": "2026-12-22T14:00:07.000+00:00",
+      "status": "failed",
+      "error": {
+        "code": "PROMOTE_FINDINGS_OPEN",
+        "message": "nothing is copied: 6 findings, 1 name to change in 1 of 1 thing",
+        "hint": "Edit the copy, or drop the thing. See what was found: the same call without confirm. Then put something else in every copy (--replace OLD=NEW; for a credential --replace '‹password, covered›=<from the vault>'), give one another name (--rename THING=NAME), or leave the thing out of the call."
+      },
+      "progress": null
+    },
+    {
+      "id": "id-10",
+      "level": "acme",
+      "operation": "tenant.promote",
+      "dry_run": true,
+      "run_id": "run_id-10",
+      "began_at": "2026-12-22T14:00:00.000+00:00",
+      "ended_at": "2026-12-22T14:00:07.000+00:00",
+      "status": "success",
+      "error": null,
+      "progress": null
+    },
+    {
+      "id": "id-11",
+      "level": "acme",
+      "operation": "tenant.promote",
+      "dry_run": false,
+      "run_id": "run_id-11",
+      "began_at": "2026-12-22T14:00:00.000+00:00",
+      "ended_at": "2026-12-22T14:00:07.000+00:00",
+      "status": "success",
+      "error": null,
+      "progress": null
+    }
+  ]
 }

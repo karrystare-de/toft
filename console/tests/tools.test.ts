@@ -370,7 +370,7 @@ describe('a restore from its form', () => {
     }
     expect(asked).toBeGreaterThan(5)
     over = true
-    for (let step = 0; step < 10 && !result().includes('EXPORT_NOT_DECRYPTED'); step += 1) await later(100)
+    for (let step = 0; step < 21 && !result().includes('EXPORT_NOT_DECRYPTED'); step += 1) await later(100)
     expect(result()).toContain('EXPORT_NOT_DECRYPTED') // soon
     expect(note(page)).toBe('')
     await later(6000)
@@ -469,12 +469,12 @@ describe('an operation’s page', () => {
     await page.press('Ctrl+Enter')
     expect(times()).toBe(1) // history has no run of it yet
     page.answers[`${LEVEL}/started/S1`] = began
-    await later(1000)
+    await later(2100)
     expect(times()).toBe(2)
     await later(3000)
     expect(times()).toBe(2)
     page.answers[`${LEVEL}/started/S1`] = ended
-    await later(1000)
+    await later(2100)
     expect(times()).toBe(3)
     await later(60_000)
     expect(times()).toBe(3)

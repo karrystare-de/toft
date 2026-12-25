@@ -56,6 +56,7 @@ class Started:
     id: str = field(default_factory=new_id)
     token: str | None = None
     run_id: str | None = None
+    ran: str | None = None  # the operation of that run: another one of a call made again
     progress: tuple[int, int] | None = None  # bytes copied, and of how many, while it copies
     result: ExecutionResult | None = None
     failure: Issue | None = None
@@ -75,6 +76,12 @@ class Started:
         self.ended_at = stamp(datetime.now(UTC))
         self.status = CANCELLED if error is not None and error.code == "JOB_CANCELLED" else status
         self.error = error
+
+
+def progress_of(call: Started) -> dict[str, int] | None:
+    """The bytes that a call has copied, and of how many, while it copies something large."""
+    done, total = call.progress or (0, 0)
+    return {"done": done, "total": total} if total and call.status == RUNNING else None
 
 
 class Starts:
@@ -143,6 +150,7 @@ class Starts:
             # is a part of it, or how another level keeps it
             if start.parent_run_id is None and (not run or start.handed_by is not None):
                 run[:] = [start.run_id]
+                started.ran = start.operation
                 if own is None:
                     started.run_id = start.run_id
 

@@ -40,7 +40,7 @@ watch(notice, async () => {
 // it is read out by a place that is always there: what comes with its own words may not be heard. Once,
 // and without its buttons
 const said = computed(() => {
-  if (!notice.value) return null
+  if (!notice.value || notice.value.quiet) return null
   const { text, hint, warnings, act, undo: change, failed } = notice.value
   const parts = [text, hint, ...(warnings ?? []).map(({ message }) => message), act && `Alt+D: ${act.label}.`, change && 'Ctrl+Z takes it back.']
   return { text: visible(parts.filter(Boolean).join(' ')), failed }

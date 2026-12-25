@@ -386,7 +386,7 @@ describe('the presets', () => {
     await page.press('Ctrl+Enter')
     expect(page.all('.note')).toEqual([]) // it restores nothing
     page.answers[`${LEVEL}/started/S1`] = REAL.ended.table
-    await later(1500)
+    await later(2100)
     await page.click(page.the('.param', 'dry_run').querySelector('input') as HTMLElement)
     expect(page.text).not.toContain('Kept as a dry run')
     page.answers[`${LEVEL}/started/S1`] = { ...STARTED, run_id: null }

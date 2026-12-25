@@ -16,6 +16,8 @@ interface Poll<T> {
   /** Whether the server works on what it asks for, beside the question: it then rests no long time
    * after an answer that took one, such as the first of a level. */
   soon?: () => boolean
+  /** What to wait for before it is asked, such as its turn: that is no work of the server's. */
+  turn?: () => Promise<void> | undefined
   /** What the question depends on: it is asked again at once when this changes, and what was
    * asked before is dropped. */
   key?: () => unknown
@@ -37,7 +39,7 @@ export const askAgain = (): void => { for (const now of [...polls.values()]) voi
 
 /** Ask the server now and again while the component is on the page: never twice at once, and
  * not while nobody sees the page. */
-export function usePoll<T>({ ask, got, every, whenShown, soon, key, own }: Poll<T>) {
+export function usePoll<T>({ ask, got, every, whenShown, soon, turn, key, own }: Poll<T>) {
   const failure = shallowRef<Failure | null>(null)
   const warnings = shallowRef<Issue[]>([])
   let timer: number | undefined
@@ -52,6 +54,9 @@ export function usePoll<T>({ ask, got, every, whenShown, soon, key, own }: Poll<
     asked?.abort()
     due = false
     const mine = (asked = new AbortController())
+    const wait = turn?.()
+    if (wait) await wait
+    if (mine.signal.aborted) return // it was asked something else, or left
     const began = performance.now()
     let error: Failure | null = null
     try {
@@ -69,11 +74,11 @@ export function usePoll<T>({ ask, got, every, whenShown, soon, key, own }: Poll<
     failure.value = error
     if (error && !own) failing.set(me, { failure: error, now })
     else failing.delete(me)
-    const wait = every()
-    if (wait === null) return
+    const next = every()
+    if (next === null) return
     // a level that said it was busy did no work for the question, and may be free any moment
     const work = error?.code === 'LEVEL_BUSY' ? 0 : REST * (performance.now() - began)
-    const rest = Math.max(wait, Math.min(work, soon?.() ? REST_WHEN_SOON : LONGEST_REST), error ? AFTER_FAILURE : 0)
+    const rest = Math.max(next, Math.min(work, soon?.() ? REST_WHEN_SOON : LONGEST_REST), error ? AFTER_FAILURE : 0)
     timer = window.setTimeout(() => {
       if (every() === null) return // it was put off meanwhile
       if (document.hidden) due = true

@@ -9,6 +9,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import WarningList from '../../components/WarningList.vue'
+import { useClaim } from '../../following'
 import { notActive, pageIn } from '../../levels'
 import { attempt, changed, tellFailure, undoRun } from '../../notices'
 import { usePoll } from '../../poll'
@@ -35,6 +36,7 @@ const { failure, now } = usePoll<Run>({
   every: () => (!run.value || run.value.status === 'running' ? 2000 : run.value.undo ? 60_000 : null),
 })
 useTitle(() => run.value?.operation)
+useClaim(() => props.runId, 'run') // the page says how it ended
 
 const running = computed(() => run.value?.status === 'running')
 const report = computed(() => run.value?.result?.report ?? {})

@@ -21,23 +21,29 @@ UNDO_FOR = timedelta(hours=1)  # as the modules have it, for what went to the tr
 CHANGED = ("success", "partial")  # how a run that changed something ended
 SET_WORDS, UNDO_WORDS = "tenant.set_promote_words", "tenant.undo_settings"
 TRASH = "storage.trash"
+NAMED = 10  # as many changes as Ctrl+Z goes back through say what they were of by its name
 
 
 def changes(asked: Asked) -> Report:
     """The changes that a console made in the level and that can still be undone, the newest
     first: what Ctrl+Z goes back through. The list is whole, or this fails: a change that is not
     in it can't be undone any more."""
-    ids = [run for module in sorted(_modules(asked)) for run in _of_module(asked, module)]
-    ids += [*_of_settings(asked), *_of_trash(asked)]
+    of = {run: thing for m in sorted(_modules(asked)) for run, thing in _of_module(asked, m)}
+    ids = [*of, *_of_settings(asked), *_of_trash(asked)]
     named = asked.read("runs.named", ids=ids)["runs"] if ids else []
     # an undo is no change to go back through: Ctrl+Z again would only do it over
-    mine = (r for r in named if r["opened_by"] == "console" and r["operation"] != UNDO_WORDS)
+    mine = [r for r in named if r["opened_by"] == "console" and r["operation"] != UNDO_WORDS]
+    mine.sort(key=lambda run: run["run_id"], reverse=True)
+    things = [thing for run in mine[:NAMED] if (thing := of.get(run["run_id"]))]
+    shown = asked.read("artifacts.named", ids=things)["artifacts"] if things else []
+    names = dict(zip(things, (one["name"] for one in shown), strict=True))
     told = [
-        {"run_id": r["run_id"], "operation": r["operation"], "about": r["about"],
+        {"run_id": r["run_id"], "operation": r["operation"],
+         "about": names.get(of.get(r["run_id"])) or r["about"],
          "at": r["finished_at"] or r["started_at"]}
         for r in mine
     ]  # fmt: skip
-    return {"changes": sorted(told, key=lambda one: one["run_id"], reverse=True)}
+    return {"changes": told}
 
 
 def can_be_undone(asked: Asked, shown: Mapping[str, Any]) -> bool:
@@ -53,7 +59,7 @@ def can_be_undone(asked: Asked, shown: Mapping[str, Any]) -> bool:
         if operation in (SET_WORDS, UNDO_WORDS):
             return run_id in _of_settings(asked)
         module = operation.partition(".")[0]
-        return module in _modules(asked) and run_id in _of_module(asked, module)
+        return module in _modules(asked) and run_id in dict(_of_module(asked, module))
     except HandlerError as exc:
         asked.warnings.append(Issue.from_error(exc))
         return False
@@ -87,8 +93,10 @@ def _report(run: Mapping[str, Any]) -> Mapping[str, Any]:
     return (run.get("result") or {}).get("report") or {}
 
 
-def _of_module(asked: Asked, module: str) -> list[str]:
-    return [one["run_id"] for one in asked.read(f"{module}.undoable")["changes"]]
+def _of_module(asked: Asked, module: str) -> list[tuple[str, str | None]]:
+    """The runs it can take back, each with the artifact that it changed."""
+    kept = asked.read(f"{module}.undoable")["changes"]
+    return [(one["run_id"], one.get("artifact")) for one in kept]
 
 
 def _of_settings(asked: Asked) -> Iterable[str]:

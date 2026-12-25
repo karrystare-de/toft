@@ -23,7 +23,9 @@ import type { Counts as TaskCounts, Found as Tasks, StatusSet, Task, Updated, Wh
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Tool } from '../src/screens/tools/tools'
 import type { Issue } from '../src/api'
+import type { Call as FollowedCall } from '../src/following'
 import type { Start } from '../src/levels'
+import type { Made as Undoable } from '../src/undos'
 import answers from './answers.json'
 
 type Warned = { warnings: Issue[] }
@@ -57,6 +59,8 @@ interface Real {
   presets: { presets: PresetLine[] } & Warned
   preset: Preset & Warned
   saved: Saved_ & Warned
+  changes: Undoable[]
+  calls: (Told<FollowedCall> & { ended_at: string | null })[]
   tenants: { tenants: Tenant[] } & Warned
   settings: Record<keyof typeof answers.settings, Settings & Warned>
   words_saved: WordsChanged & Warned

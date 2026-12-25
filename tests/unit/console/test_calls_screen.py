@@ -141,6 +141,7 @@ def test_a_call_made_again_names_the_run_it_made(real):
     again = real.post(f"{ACME}runs/{one['run_id']}/rerun", {"once": "k2"}).json()
     assert again["started"], again
     (made,) = over(real)
+    assert made["operation"] == "storage.create"  # not `runs.rerun`, which has made it
     run = real.get(f"{ACME}runs/{made['run_id']}").json()
     assert (run["operation"], run["rerun_of"]) == ("storage.create", one["run_id"])
 
@@ -206,6 +207,7 @@ def test_why_it_failed_is_all_that_is_told_of_it(start):
     assert "Zq7-plum" not in json.dumps(said)
     assert set(said[0]) == {
         "id", "level", "operation", "dry_run", "run_id", "began_at", "ended_at", "status", "error",
+        "progress",
     }  # fmt: skip
 
 

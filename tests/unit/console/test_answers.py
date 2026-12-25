@@ -65,6 +65,8 @@ SAME = {
     "last_run_at": "2026-12-22T14:00:00.000+00:00",
     "moved_at": "2026-12-22T14:00:00.000+00:00",
     "made_at": "2026-12-22T14:00:00.000+00:00",
+    "began_at": "2026-12-22T14:00:00.000+00:00",
+    "ended_at": "2026-12-22T14:00:07.000+00:00",
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "changed_at": "2026-12-22T14:00:00.000+00:00",
     "draft_at": "2026-12-22T14:00:00.000+00:00",
@@ -993,6 +995,15 @@ def daily_of(browser: Browser, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
         }
 
 
+def numbered(told: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """With ids of its own for each, so that the other ids stay as they were."""
+    ids = {"id", "run_id"}
+    return [
+        {key: f"{key}-{nth}" if key in ids and value else value for key, value in one.items()}
+        for nth, one in enumerate(told)
+    ]
+
+
 @pytest.fixture
 def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
     """What the console answers of a level with a run of each kind."""
@@ -1060,6 +1071,8 @@ def answers(tmp_path, start_job, gone_session, monkeypatch) -> dict[str, Any]:
                 "designs": designs_of(browser),
                 "library": library_of(browser, tmp_path / "files"),
                 "pipelines": pipelines_of(),  # the last, so the other ids stay as they were
+                "changes": numbered(get("levels/acme/changes")["changes"]),
+                "calls": numbered(get("calls")["calls"]),
             }
         )
 

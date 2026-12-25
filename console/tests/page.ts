@@ -7,6 +7,7 @@ import App from '../src/App.vue'
 import { broken, opened } from '../src/opened'
 import { hide } from '../src/notices'
 import { forgetChanges } from '../src/undos'
+import { forgetCalls, pace } from '../src/following'
 import { start } from '../src/levels'
 import { newRouter } from '../src/router'
 import '../src/screens/designs/pages' // loaded late by the page, and here before any test
@@ -84,6 +85,7 @@ const NOTHING: Record<string, object> = {
   '/promote/before': { copies: [], more: false },
   '/promote/count': { things: 0 },
   '/changes': { changes: [] },
+  '/api/calls': { calls: [] },
 }
 
 let app: VueApp | undefined
@@ -316,6 +318,7 @@ export function addressesSeen(): () => string {
  * finds it. */
 export async function open(address: string, answers: Answers = {}, typed: Record<string, string> = {}): Promise<ShownPage> {
   vi.useFakeTimers({ now: new Date('2026-12-22T15:00:00Z') })
+  pace.first = 0
   const page = new ShownPage(answers)
   const step = { back: null, current: address, forward: null, position: window.history.length - 1, replaced: true, scroll: null }
   window.history.replaceState(Object.keys(typed).length ? { ...step, typed } : null, '', address)
@@ -343,6 +346,7 @@ export function close(): void {
   awaited.clear()
   hide()
   forgetChanges()
+  forgetCalls()
   document.body.replaceChildren()
   vi.useRealTimers()
   vi.unstubAllGlobals()

@@ -1,11 +1,11 @@
 // A call that was started, followed by a page that does not wait for it.
 import { Failure, failureOf, get, inLevel, post, sayLast } from '../../api'
+import { type Call, atOnce, claim, news, saw, turn } from '../../following'
 import { humanSize } from '../../size'
 import type { Begun, Started } from './form'
 
-const [AGAIN, SLOWER, SLOWEST] = [300, 1.3, 5000] // ms: a call may wait long before it runs
-
 const PASSING = new Set(['CONSOLE_STOPPED', 'LEVEL_BUSY'])
+const AGAIN = 5000 // ms after one of these
 
 /** `1.0 KiB of 4.0 KiB (25%)`: how much of what it copies is copied. */
 export const shareOf = ({ done, total }: NonNullable<Started['progress']>): string =>
@@ -16,28 +16,51 @@ export const shareOf = ({ done, total }: NonNullable<Started['progress']>): stri
 export const awaited = new Set<string>()
 window.addEventListener('pagehide', () => { for (const call of awaited) sayLast(`${call}/left`, {}) })
 
-/** How a started call goes, asked again until `enough` is known of it; `see` is told of each answer.
- * It goes on when the reader leaves the page. */
-export const follow = (level: string, startedId: string, enough: (now: Started) => unknown, see?: (now: Started) => void): Promise<Started> =>
-  followAt(inLevel(level, 'started', startedId), enough, { see })
+/** How a call goes that runs, as the one question about all of them says it. */
+const runs = ({ operation, run_id, progress }: Call): Started => ({ operation, ended: false, run_id, progress, warnings: [] })
+interface How<T> {
+  see?: (now: T) => void
+  told?: (failure: Failure | null) => void
+  /** What of the news of a running call is enough to go on with, without asking for its answer. */
+  runs?: (call: Call) => T
+  /** Whoever started the call says how it ended, so this does not keep the notice from it. */
+  aside?: boolean
+}
+/** How a started call goes, until `enough` is known of it; `see` is told of all that is new. It goes
+ * on when the reader leaves the page, and says how the call ended in place of the notice of
+ * `following.ts`. */
+export const follow = (level: string, startedId: string, enough: (now: Started) => unknown, see?: (now: Started) => void, aside = false): Promise<Started> =>
+  followAt(inLevel(level, 'started', startedId), startedId, enough, { see, runs, aside })
 /** The same, of a call that answers at `path`. With `told`, it is asked again too while the console
  * gives no answer, and that is told each time (null once it does). */
-export async function followAt<T>(
-  path: string, enough: (now: T) => unknown, { see, told }: { see?: (now: T) => void; told?: (failure: Failure | null) => void } = {},
-): Promise<T> {
-  for (let wait = AGAIN; ; wait = Math.min(wait * SLOWER, SLOWEST)) {
-    try {
-      const now = await get<T>(path)
-      told?.(null)
-      see?.(now)
-      if (enough(now)) return now
-    } catch (error) {
-      const failure = failureOf(error)
-      if (!told || !PASSING.has(failure.code)) throw error
-      told(failure)
-      wait = SLOWEST
+export async function followAt<T extends { ended: boolean }>(path: string, id: string, enough: (now: T) => unknown, { see, told, runs: said, aside }: How<T> = {}): Promise<T> {
+  const give = aside ? () => {} : claim(id)
+  try {
+    await atOnce()
+    for (;;) {
+      try {
+        const now = await get<T>(path)
+        told?.(null)
+        see?.(now)
+        if (now.ended && !aside) saw(id)
+        if (enough(now)) return now
+      } catch (error) {
+        const failure = failureOf(error)
+        if (!told || !PASSING.has(failure.code)) throw error
+        told(failure)
+        await new Promise((later) => setTimeout(later, AGAIN))
+        await turn()
+        continue
+      }
+      for (let call = await news(id); said && call?.status === 'running'; call = await news(id)) {
+        const now = said(call)
+        see?.(now)
+        if (enough(now)) return now
+      }
+      await atOnce(true)
     }
-    await new Promise((later) => setTimeout(later, wait))
+  } finally {
+    give()
   }
 }
 

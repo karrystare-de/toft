@@ -35,7 +35,7 @@ async function run(level: string, what: 'scan' | 'copy', body: object, told: (fa
   const leave = () => sayLast(`${path}/left`, {})
   window.addEventListener('pagehide', leave)
   try {
-    return await followAt<Call>(path, ({ ended }) => ended, { told })
+    return await followAt<Call>(path, started, ({ ended }) => ended, { told })
   } finally {
     window.removeEventListener('pagehide', leave)
   }

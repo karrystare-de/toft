@@ -60,7 +60,7 @@ const lastOf = ({ table_id: id }: Table, one: Write): Last => ({ writes: { [id]:
 const NEVER: Last = { writes: {}, named: {}, checks: {} }
 const archived = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
 const rulesOf = (page: ShownPage) => page.all<HTMLInputElement>('.run-form :is(input, textarea)')[0]?.value
-const changes = (page: ShownPage) => page.asked.filter(({ method, path }) => method !== 'GET' && !path.endsWith('/lakes/facts'))
+const changes = (page: ShownPage) => page.asked.filter(({ method, path }) => method !== 'GET' && !path.endsWith('/lakes/facts') && path !== '/api/calls/seen')
 
 // -- the list ------------------------------------------------------------------------------------
 
@@ -495,7 +495,7 @@ function jobs(table: string, job: 'summary' | 'check', answer: object, run = 'JO
     [`${AT}/lakes/answer/S1`]: () => (ended ? answer : { ...said.summary, ended: false, run_id: run, status: undefined, errors: undefined, columns: null }),
     [`${AT}/runs/${run}/log`]: { log: 'reading the table\n', start: 0, end: 18, size: 18, live: true },
   }
-  return { more, end: async () => { ended = true; await later(1100) } }
+  return { more, end: async () => { ended = true; await later(2100) } }
 }
 describe('the columns', () => {
   it('are summarized by a job, with its log while it runs, then with nulls, distinct, smallest and largest', async () => {

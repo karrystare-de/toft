@@ -1,6 +1,7 @@
 // What the page says of what was done, one notice at a time, and how the last changes are taken back.
 import { shallowRef } from 'vue'
 import { type Failure, failureOf, type Issue, warningsIn } from './api'
+import type { Call } from './following'
 import { labelOf } from './levels'
 import { type Change, inTurn, keep, type Made, newest, ofRun, others, sayMade, takenBack, type Undo } from './undos'
 
@@ -14,6 +15,10 @@ export interface Notice {
   act?: { label: string; run: () => unknown }
   /** What the change said besides. */
   warnings?: Issue[]
+  /** The calls whose end it tells. */
+  ends?: readonly Call[]
+  /** It was read out before, and comes back. */
+  quiet?: boolean
 }
 
 const SHOWN_MS = 6000
@@ -53,6 +58,9 @@ const failedWith = ({ message, hint }: Issue): Notice => ({ text: message, hint,
 export const tell = (text: string, more: Pick<Notice, 'hint' | 'act' | 'warnings'> = {}): void => show({ text, ...more })
 /** Say what went wrong with something nobody waits for any more; it stays until it is read. */
 export const tellFailure = (failure: Issue, act?: Notice['act']): void => show({ ...failedWith(failure), act })
+
+/** Say how calls ended that nobody waits for on the page (`following.ts`). */
+export const showEnds = (ends: readonly Call[], said: Notice, quiet: boolean): void => show({ ...said, ends, quiet })
 
 /** After every change: what was done, with Undo when it can be undone, which Ctrl+Z does for an hour
  * after the notice went. `warnings`: what it said besides, for one that `attempt` did not make. */

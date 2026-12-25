@@ -66,7 +66,8 @@ def test_each_kind_of_change_is_told_and_taken_back(real):
     assert [operation for operation, _ in told(real)] == [
         "storage.trash", "tenant.set_promote_words", "work.create", "artifacts.tag",
     ]  # fmt: skip
-    assert told(real)[0][1] == "old"
+    # by its name: the first text of a task's params is any word of them
+    assert [about for _, about in told(real)] == ["old", "acme", "Ask for it", "raw"]
     assert [can_be_undone(real, run) for run in made] == [True] * 4
     assert runs() == before  # what is asked to show it is no run
     for run in made:
