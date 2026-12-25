@@ -154,10 +154,45 @@ def test_sqlite_says_the_line_and_the_word_though_python_gives_no_place(
     assert e.message.startswith(said) and e.at == Place(*place) and e.hint
 
 
-def test_a_sum_that_may_stand_in_one_of_two_places_says_no_line(s, local):
-    sql = "SELECT sum(id) FROM orders\nWHERE sum(id) > 1"
-    e = failed(s.dispatch("db.fetch_all", profile=local, sql=sql), "AGGREGATE_MISPLACED")
-    assert e.message.startswith("the SQL was refused: a sum, ") and e.at is None
+@pytest.mark.parametrize(
+    ("sql", "code", "said", "place"),
+    [
+        (
+            "SELECT note,\n id\nFROM orders\nJOIN note USING (id)",
+            "NO_SUCH_TABLE", "line 4: note: there", (4, 6),
+        ),
+        (
+            "SELECT o.note,\n id\nFROM orders o\nJOIN note USING (id)",
+            "NO_SUCH_TABLE", "line 4: note: there", (4, 6),
+        ),
+        (
+            "SELECT sum(id) FROM orders\nWHERE sum(id) > 1",
+            "AGGREGATE_MISPLACED", "line 2: sum: a sum", (2, 7),
+        ),
+        (
+            "SELECT abs(id), 1 AS abs,\n Abs() FROM orders",
+            "ARGUMENTS_DO_NOT_FIT", "line 2: Abs: ", (2, 2),
+        ),
+        (
+            "SELECT id, note AS regin FROM orders\nWHERE id = 1\n AND orders.regin = 1",
+            "NO_SUCH_COLUMN", "line 3: orders.regin: ", (3, 6),
+        ),
+        (
+            "SELECT regin, count(*)\nFROM orders\nGROUP BY regin",
+            "NO_SUCH_COLUMN", "line 1: regin: ", (1, 8),
+        ),
+    ],
+)  # fmt: skip
+def test_of_several_places_sqlite_s_own_is_marked(s, local, sql, code, said, place):
+    e = failed(s.dispatch("db.fetch_all", profile=local, sql=sql), code)
+    assert e.message.startswith(said) and e.at == Place(*place)
+
+
+def test_a_name_without_letters_to_tell_its_places_by_is_said_without_a_line(s, local):
+    """SQLite reads only the letters a to z in any case."""
+    sql = "SELECT id,\n ơđ FROM orders"
+    e = failed(s.dispatch("db.fetch_all", profile=local, sql=sql), "NO_SUCH_COLUMN")
+    assert e.at is None and e.message == "ơđ: there is no such column"
 
 
 def test_a_name_that_is_right_in_a_subquery_is_marked_where_it_is_wrong(s, local):
@@ -181,6 +216,9 @@ def test_an_error_inside_a_view_is_none_of_this_text(s, local, app_db):
         s.dispatch("db.fetch_all", profile=local, sql="SELECT id FROM broken"), "NO_SUCH_TABLE"
     )
     assert e.at is None and e.message == "the SQL was refused: there is no such table or view"
+    sql = "SELECT id AS gone\nFROM broken"  # and none of a word that is as the view's
+    e = failed(s.dispatch("db.fetch_all", profile=local, sql=sql), "NO_SUCH_TABLE")
+    assert e.at is None and "line" not in e.message
 
 
 def test_what_a_text_quotes_is_marked_and_never_said(s, erp, shop, oracle, postgres):

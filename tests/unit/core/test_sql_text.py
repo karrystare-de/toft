@@ -24,16 +24,16 @@ from toft.core.sql_text import (
     SQLITE,
     UnendedSql,
     bind_names,
+    called_at,
     certain_binds,
-    column_at,
+    is_name,
     letters_in,
     name_at,
-    names_in,
+    names_of,
     psycopg_at,
     refused_sql,
     sign_at,
     sql_tokens,
-    wheres_of,
 )
 
 MARKER = "hunter2_Marker"
@@ -294,28 +294,30 @@ def test_a_refusal_that_no_place_is_known_of_says_none():
         ("regin", "Regin: there is no such column"),  # as the text writes it
         ("Marker7", "the SQL was refused: there is no such column"),  # in quotes there
         ("nope", "the SQL was refused: there is no such column"),  # in a string, a comment
-        ("r", "the SQL was refused: there is no such column"),
+        ("t.id", "T.id: there is no such column"),
+        ("id", "T.id: there is no such column"),
+        ("T.regin", "the SQL was refused: there is no such column"),
         ("", "the SQL was refused: there is no such column"),
     ],
 )
 def test_a_name_of_no_known_place_is_said_without_a_line(name, said):
-    sql = "SELECT Regin, 'nope', \"Marker7\" /* nope */ FROM t"
+    sql = "SELECT Regin, 'nope', T.id, \"Marker7\" /* nope */ FROM t"
     e = refused_sql(sql, SQLITE, NO_COLUMN, None, name=name)
     assert e.at is None and e.message == said
 
 
 def test_the_name_or_the_sign_that_stands_at_a_letter():
     sql = "SELECT O.\"Regin\", 'x' - 1 - (a // b) FROM t -- a - b"
-    assert name_at(sql, DUCKDB, 7) == "o.regin" and name_at(sql, DUCKDB, 9) == "regin"
-    for nowhere in (6, 8, 10, 18, len(sql) - 5, len(sql) + 3):
-        assert name_at(sql, DUCKDB, nowhere) == ""
+    there = name_at(sql, DUCKDB, 7)
+    assert there and there.parts == ("o", "regin") and sql[there.start : there.end] == 'O."Regin"'
+    for nowhere in (None, 6, 8, 9, 18, len(sql) - 5, len(sql) + 3):
+        assert name_at(sql, DUCKDB, nowhere) is None
     first, second = sql.index("- 1"), sql.index("- (")
     assert sign_at(sql, DUCKDB, "-", first, first) == first
     assert sign_at(sql, DUCKDB, "-", second, len(sql)) == second
     assert sign_at(sql, DUCKDB, "//", second, len(sql)) == sql.index("//")
     assert sign_at(sql, DUCKDB, "-", 7, len(sql)) is None  # two of them: which one is not known
     assert sign_at(sql, DUCKDB, "-", sql.index("//"), len(sql)) is None  # in a comment
-    assert names_in(sql, DUCKDB) == {"select", "o", "regin", "a", "b", "from", "t"}
 
 
 def test_a_word_that_history_would_hide_is_not_said():
@@ -371,45 +373,30 @@ def test_the_letter_that_psycopg_sent_as_another():
     assert psycopg_at(many, sent.index("regin")) == many.index("regin")
 
 
+def test_the_names_of_a_text():
+    sql = "SELECT O.\"Regin\", foo (a), 'b' AS `Tên hàng` FROM t -- c"
+    got = [(".".join(n.parts), sql[n.start : n.end], n.called) for n in names_of(sql, SQLITE)]
+    assert got == [
+        ("select", "SELECT", False),
+        ("o.regin", 'O."Regin"', False),
+        ("foo", "foo", True),
+        ("a", "a", False),
+        ("as", "AS", False),
+        ("tên hàng", "`Tên hàng`", False),
+        ("from", "FROM", False),
+        ("t", "t", False),
+    ]
+    assert called_at(sql, SQLITE, sql.index("foo")) and not called_at(sql, SQLITE, 7)
+    assert not called_at(sql, SQLITE, None)
+
+
 @pytest.mark.parametrize(
-    ("sql", "name", "of", "found"),
-    [
-        ("SELECT regin FROM t", "regin", "any", ["regin"]),
-        ("SELECT REGIN, 'regin', \"regin\" -- regin\nFROM t", "Regin", "any", ["REGIN", '"regin"']),
-        ("SELECT o.regin, p.regin, regin FROM t", "regin", "any", ["o.regin", "p.regin", "regin"]),
-        ("SELECT o.regin, p.regin, regin FROM t", "p.regin", "any", ["p.regin"]),
-        ("SELECT o.x AS regin, regin FROM t", "regin", "any", ["regin"]),  # there it gets the name
-        ("SELECT t.id FROM t", "t", "any", ["t"]),  # a table's, and not the column's of it
-        ("SELECT foo, foo(1), foo (2) FROM t", "foo", "function", ["foo", "foo"]),
-        ("SELECT foo(1) FROM t", "foo", "any", []),
-        ("SELECT id FROM t", "regin", "any", []),
-        ("SELECT x.id, x, c.x.id, y.x FROM t", "x", "owner", ["x.id"]),
-        ("SELECT CAST(a AS foo), a::foo, foo(1) AS b", "foo", "type", ["foo", "foo", "foo"]),
-    ],
+    ("said", "means"),
+    [("Regin", True), ("o.regin", True), ("s.o.regin", False), ("o", False), ("egin", False)],
 )
-def test_where_a_name_stands_as_a_name(sql, name, of, found):
-    wheres = wheres_of(sql, SQLITE, name, of)
-    assert [sql[start:end] for start, end in wheres] == found
-
-
-def test_a_column_that_stands_at_several_places_is_the_one_the_engine_refuses():
-    """The first is right (a subquery has such a column), and the third is wrong."""
-    sql = "SELECT x.region, (SELECT region FROM c) FROM (SELECT region FROM c) x WHERE region = 1"
-    asked = []
-
-    def refused(text: str) -> bool:
-        asked.append(text)
-        return text.endswith("WHERE region = 1")
-
-    assert column_at(sql, SQLITE, "region", refused) == sql.rindex("region")
-    assert asked[0] == (
-        "SELECT x.region, (SELECT NULL FROM c) FROM (SELECT NULL FROM c) x WHERE NULL = 1"
-    )
-    assert column_at(sql, SQLITE, "region", lambda _: False) is None  # none is surely the one
-    assert column_at("SELECT region FROM t", SQLITE, "region", refused) == 7 and len(asked) == 4
-    many = f"SELECT {', '.join(['region'] * 50)} FROM t"
-    asked.clear()
-    assert column_at(many, SQLITE, "region", refused) is None and len(asked) <= 20
+def test_a_name_that_a_database_says_may_leave_out_what_stands_before_it(said, means):
+    (name,) = names_of('O."regin"', SQLITE)
+    assert is_name(name, said) is means
 
 
 # What a text of the comparison is made of: what opens and closes something, in every engine.

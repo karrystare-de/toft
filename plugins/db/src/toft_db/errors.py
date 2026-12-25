@@ -141,11 +141,18 @@ def refused(kind: Refusal, profile: str, code: str | None, why: str) -> HandlerE
 
 
 def wrong_sql(
-    sql: str, platform: str, profile: str, fault: Fault, at: int | None, code: str = ""
+    sql: str,
+    platform: str,
+    profile: str,
+    fault: Fault,
+    at: int | None,
+    code: str = "",
+    name: str = "",
 ) -> HandlerError:
     """The error for SQL that profile `profile`'s database cannot run: `fault`, by the engine's
-    table of codes, at letter `at` of `sql` (None: it gave no place). A code that a database has
-    for two faults is told by what stands there: a function, or no function."""
+    table of codes, at letter `at` of `sql` (None: it gave no place, and `name` is the one it says
+    is wrong). A code that a database has for two faults is told by what stands there: a function,
+    or no function."""
     if called_at(sql, platform, at):
         fault = {NO_COLUMN: NO_FUNCTION, NOT_GROUPED: MISPLACED}.get(fault, fault)
     of = f"--profile {word(profile)}"
@@ -153,7 +160,7 @@ def wrong_sql(
         NO_COLUMN.code: f" See a table's columns: toft db show TABLE {of}",
         NO_TABLE.code: f" See what this login can read: toft db list {of} --pattern 'ord*'",
     }.get(fault.code, "")
-    return refused_sql(sql, platform, fault, at, code, f"{fault.hint}{more}")
+    return refused_sql(sql, platform, fault, at, code, f"{fault.hint}{more}", name)
 
 
 def placed_sql(error: HandlerError, sql: str, platform: str, at: int | None) -> HandlerError:

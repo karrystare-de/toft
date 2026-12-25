@@ -27,7 +27,7 @@ from toft.core.packages import needs
 from toft.core.rules import Connection
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import ident, single_select, sql_error, words_of
-from toft.core.sql_text import DUCKDB, names_in
+from toft.core.sql_text import DUCKDB, names_of
 from toft_dataset.refs import Located, TableRef, VisibleLake, scan
 from toft_dataset.rulesets import rule_cannot_run
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed
@@ -424,7 +424,7 @@ class Query:
         """What is wrong with the query (`refused.wrong_sql`), when it is its text."""
         if not isinstance(exc, db.CatalogException | db.BinderException):
             return sql_error(exc, self.sql)
-        named = names_in(self.sql, DUCKDB)
+        named = {part for name in names_of(self.sql, DUCKDB) for part in name.parts}
         columns = [
             field.name
             for read in self._made.values()

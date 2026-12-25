@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, NamedTuple
 
@@ -65,7 +65,6 @@ _Q_CLOSE = {"[": "]", "{": "}", "<": ">", "(": ")"}
 _DOLLAR_TAG = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")
 
 TokenKind = Literal["word", "name", "string", "comment", "other"]
-NameOf = Literal["any", "function", "owner", "type"]
 
 
 class SqlToken(NamedTuple):  # not a dataclass: a text of 1 MB is a million of them
@@ -441,7 +440,6 @@ _ONE_STATEMENT = Fault(
     "Take out the `;` and what follows it, and run that on its own.",
 )
 
-_MOST_ASKED = 20  # places of one name that an engine is asked about
 _WORD_MOST = 128  # letters of a word that a message says
 _NAMES = ("word", "name")
 _SIGNS = frozenset("(),;=<>+-*/|%.:[]{}!&^~?@#")
@@ -488,13 +486,6 @@ def placed(
     return HandlerError(error.category, error.code, f"{where}{error.message}", error.hint, at=place)
 
 
-def called_at(sql: str, platform: str, at: int | None) -> bool:
-    """Whether a function's name stands at letter `at` of `sql`: a `(` follows it."""
-    tokens = [] if at is None else [t for t in _tokens(sql, platform) if t.end > at]
-    path = _path(tokens, 0) if tokens else []
-    return bool(path) and len(tokens) > len(path) and tokens[len(path)].text == "("
-
-
 def starts_at(sql: str, platform: str, at: int) -> bool:
     """Whether a part of `sql`, a word or a sign, starts at letter `at`."""
     return any(token.start == at for token in _tokens(sql, platform))
@@ -531,47 +522,45 @@ def letters_in(sql: str, size: int) -> int | None:
         return None
 
 
-def wheres_of(sql: str, platform: str, name: str, of: NameOf = "any") -> list[tuple[int, int]]:
-    """Where `name` (`regin`, `o.regin`) stands in `sql` as a name, in any case, for an engine
-    that says which name it does not know and not where: from its first letter to past its last,
-    with what stands before it (`o.` of `o.regin`). None in a string or a comment. `of`: a
-    `function`'s, which a `(` follows; an `owner`'s, which a column follows (`o` of `o.regin`); a
-    `type`'s, which AS may stand before; `any` other's, where after AS a new name is given."""
-    looked = tuple(name.casefold().split("."))
-    tokens = _tokens(sql, platform)
-    found, i = [], 0
+class SqlName(NamedTuple):
+    """A name of a SQL text with those a dot joins to it: `o.regin`."""
+
+    parts: tuple[str, ...]  # each folded and without its quotes
+    start: int
+    end: int
+    called: bool  # a `(` follows it: a function's
+    plain: bool  # none of it stands in quotes
+
+
+def names_of(sql: str, platform: str) -> list[SqlName]:
+    """The names and the words of `sql`, in their order: none in a string or a comment."""
+    tokens, found, i = _tokens(sql, platform), [], 0
     while i < len(tokens):
         path = _path(tokens, i)
-        if not path:
-            i += 1
-            continue
-        parts = tuple(sql_name(sql, part).casefold() for part in path[::2])
-        after = tokens[i + len(path)].text if i + len(path) < len(tokens) else ""
-        given = i > 0 and tokens[i - 1].kind == "word" and tokens[i - 1].text == "AS"
-        if of == "owner":
-            fits = len(parts) > len(looked) and parts[: len(looked)] == looked
-        else:
-            fits = parts[-len(looked) :] == looked and not (given and of != "type")
-        if fits and (of == "type" or (of == "function") is (after == "(")):
-            found.append((path[0].start, path[-1].end))
-        i += len(path)
+        i += max(len(path), 1)
+        if path:
+            parts = tuple(sql_name(sql, part).casefold() for part in path[::2])
+            called = i < len(tokens) and tokens[i].text == "("
+            plain = all(token.kind != "name" for token in path)
+            found.append(SqlName(parts, path[0].start, path[-1].end, called, plain))
     return found
 
 
-def names_in(sql: str, platform: str) -> frozenset[str]:
-    """Every name and word of `sql`, folded and without its quotes: none in a string or a
-    comment."""
-    named = (token for token in _tokens(sql, platform) if token.kind in _NAMES)
-    return frozenset(sql_name(sql, token).casefold() for token in named)
+def name_at(sql: str, platform: str, at: int | None) -> SqlName | None:
+    """The name that starts at letter `at` of `sql`, if one does."""
+    return next((name for name in names_of(sql, platform) if name.start == at), None)
 
 
-def name_at(sql: str, platform: str, at: int) -> str:
-    """The name that starts at letter `at` of `sql` with those a dot joins to it (`o.regin`),
-    folded and without its quotes; "" when none starts there."""
-    tokens = _tokens(sql, platform)
-    i = next((i for i, token in enumerate(tokens) if token.start == at), None)
-    path = [] if i is None else _path(tokens, i)
-    return ".".join(sql_name(sql, part).casefold() for part in path[::2])
+def called_at(sql: str, platform: str, at: int | None) -> bool:
+    """Whether a function's name starts at letter `at` of `sql`."""
+    name = name_at(sql, platform, at)
+    return name is not None and name.called
+
+
+def is_name(name: SqlName, said: str) -> bool:
+    """Whether a database that says `said` (`o.regin`, `regin`) may mean `name`: it can leave out
+    what stands before a name."""
+    return f".{'.'.join(name.parts)}".endswith(f".{said.casefold()}")
 
 
 def sign_at(sql: str, platform: str, sign: str, start: int, end: int) -> int | None:
@@ -580,24 +569,6 @@ def sign_at(sql: str, platform: str, sign: str, start: int, end: int) -> int | N
     signs = [t.start for t in _tokens(sql, platform) if t.kind == "other"]
     found = [at for at in signs if sql.startswith(sign, at) and (at == start or start < at < end)]
     return found[0] if start in found or len(found) == 1 else None
-
-
-def column_at(sql: str, platform: str, name: str, refused: Callable[[str], bool]) -> int | None:
-    """Where in `sql` the column `name` stands that the engine refused, when it said no more. Of
-    several places it is the first that `refused` (whether the engine refuses a text for that
-    name) says so of while NULL stands at the others: in a subquery the name may be right."""
-    wheres = wheres_of(sql, platform, name)
-    if len(wheres) == 1:
-        return wheres[0][0]
-    for kept in wheres[:_MOST_ASKED]:
-        text, past = [], 0
-        for start, end in wheres:
-            text.append(sql[past:start])
-            text.append(sql[start:end] if (start, end) == kept else "NULL")
-            past = end
-        if refused("".join([*text, sql[past:]])):
-            return kept[0]
-    return None
 
 
 def sql_name(sql: str, token: SqlToken) -> str:
@@ -613,8 +584,10 @@ def _where(sql: str, platform: str, at: int) -> tuple[str, Place]:
         place = _place(sql, tokens[-1].end if tokens else 0)
         return f"line {place.line}, at the end: ", place
     start = tokens[i].start
-    place = _place(sql, start)
-    word = _bind_at(sql, platform, start) or _sayable(sql, _path(tokens, i) or [tokens[i]])
+    place, name = _place(sql, start), name_at(sql, platform, start)
+    word = _bind_at(sql, platform, start) or (_sayable(sql, name) if name else "")
+    if not word and tokens[i].kind == "other" and tokens[i].text in _SIGNS:
+        word = f"`{tokens[i].text}`"
     return f"line {place.line}: {f'{word}: ' if word else ''}", place
 
 
@@ -654,22 +627,16 @@ def _bind_at(sql: str, platform: str, at: int) -> str:
     return found[0] if found and name and BIND_NAME.fullmatch(name) else ""
 
 
-def _written(sql: str, platform: str, name: str) -> str:
-    """`name` as `sql` writes it, when it does so as a word that may be said, or ""."""
-    looked = name.casefold()
-    for token in _tokens(sql, platform) if looked else ():
-        if token.kind == "word" and sql_name(sql, token).casefold() == looked:
-            return _sayable(sql, [token])
-    return ""
+def _written(sql: str, platform: str, said: str) -> str:
+    """The name that a database says as `said`, as `sql` writes it, when that may be said."""
+    names = names_of(sql, platform) if said else []
+    return next((_sayable(sql, name) for name in names if is_name(name, said) and name.plain), "")
 
 
-def _sayable(sql: str, path: list[SqlToken]) -> str:
-    """The word as an error may say it, which run history keeps: never a value."""
-    if path[0].text in _SIGNS and path[0].kind == "other":
-        return f"`{path[0].text}`"
-    word = sql[path[0].start : path[-1].end]
-    plain = all(token.kind in ("word", "other") for token in path) and path[0].kind == "word"
-    return word if plain and len(word) <= _WORD_MOST and redact(word) == word else ""
+def _sayable(sql: str, name: SqlName) -> str:
+    """The name as an error may say it, which run history keeps: never a value."""
+    word = sql[name.start : name.end]
+    return word if name.plain and len(word) <= _WORD_MOST and redact(word) == word else ""
 
 
 _LINE_END = re.compile(r"\r\n?|\n")

@@ -32,7 +32,7 @@ from toft.core.sql_text import (
     Fault,
     letters_in,
     name_at,
-    names_in,
+    names_of,
     refused_sql,
     sign_at,
 )
@@ -165,8 +165,10 @@ def _place(con: Stoppable[Any], sql: str, data: Mapping[str, Any], name: str) ->
     written = _WRITTEN_AS.get(name.casefold(), name)
     if _SIGN.fullmatch(written):  # its place, or that of all it stands in: `id % note`
         return sign_at(sql, DUCKDB, written, at, end)
-    there = f".{name_at(sql, DUCKDB, at)}."
-    return at if f".{written.casefold()}." in there else None
+    there = name_at(sql, DUCKDB, at)
+    # of `o.regin` it says `regin`, and of `x.id` that there is no `x`
+    named = there and f".{written.casefold()}." in f".{'.'.join(there.parts)}."
+    return at if named else None
 
 
 def _location(data: Mapping[str, Any]) -> tuple[int | None, int]:
@@ -184,7 +186,7 @@ def _letter(sql: str, size: Any) -> int | None:
 
 def _calls_a_macro(con: Stoppable[Any], sql: str) -> bool:
     macros = {str(name).casefold() for (name,) in con.execute(_MACROS).fetchall()}
-    return not macros.isdisjoint(names_in(sql, DUCKDB))
+    return any(name.parts[-1] in macros for name in names_of(sql, DUCKDB))
 
 
 def _hint(
