@@ -1,0 +1,82 @@
+"""work.add: a task in one line, which says at its end by when, how pressing and what about."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from .conftest import initiative, killed_adding, listed, new, ok, refused, rows, show, start
+
+LINE = "Ask the DBA fri !high #oracle #scn/logs"
+
+
+def test_a_line_makes_the_task_that_it_says(s):
+    made = ok(s.dispatch("work.add", line=LINE))
+    assert (made["title"], made["due"], made["priority"]) == ("Ask the DBA", "2026-12-25", "high")
+    assert made["tags"] == ["oracle", "scn/logs"]
+    task = show(s, made["id"])
+    assert (task["title"], task["due"], task["priority"]) == ("Ask the DBA", "2026-12-25", "high")
+    assert sorted(task["tags"]) == ["oracle", "scn/logs"]
+
+
+def test_a_line_that_says_nothing_more_is_the_title_of_an_ordinary_task(s):
+    made = ok(s.dispatch("work.add", line="Reply by fri"))
+    assert (made["title"], made["due"], made["priority"]) == ("Reply by fri", None, "normal")
+    assert made["tags"] == [] and show(s, made["id"])["tags"] == []
+
+
+def test_words_are_kept_in_the_title_when_one_says_so(s):
+    made = ok(s.dispatch("work.add", line="Watch the film fri #oracle", keep=["fri"]))
+    assert (made["title"], made["due"], made["tags"]) == ("Watch the film fri", None, ["oracle"])
+
+
+def test_it_may_be_a_subtask_or_belong_to_an_initiative(s):
+    parent, billing = new(s, "Compare the engines"), start(s, "Billing")
+    sub = ok(s.dispatch("work.add", line="Time a full load fri", parent=parent))
+    assert sub["part_of"] == "Compare the engines"
+    of = ok(s.dispatch("work.add", line="Copy the invoices !low", initiative="Billing"))
+    assert of["initiative"] == "Billing"
+    assert [one["title"] for one in initiative(s, billing)["tasks"]] == ["Copy the invoices"]
+
+
+def test_undo_takes_it_away_with_its_tags(s):
+    made = ok(s.dispatch("work.add", line=LINE))
+    ok(s.dispatch("work.undo", run_id=made["undo"]))
+    assert listed(s) == []
+    assert ok(s.dispatch("artifacts.find", tags=["oracle"]))["artifacts"] == []
+
+
+def test_one_that_is_killed_halfway_leaves_no_task(s):
+    killed_adding("work.add", line=LINE)
+    assert listed(s) == []
+
+
+@pytest.mark.parametrize(
+    ("line", "code"),
+    [("", "INVALID_PARAMS"), ("a" * 201 + " fri", "INVALID_PARAMS"),
+     ("  \n", "INVALID_PARAMS"), ("personal:Reply fri", "PERSONAL_READ_ONLY"),
+     ("password=hunter2-hunter2 fri", "SECRET_IN_TEXT")],
+)  # fmt: skip
+def test_a_title_that_can_t_be_one_is_refused_as_ever(s, line, code):
+    error = refused(s.dispatch("work.add", line=line), code)
+    assert "hunter2" not in error.message
+    assert listed(s) == []
+
+
+def test_run_history_keeps_no_word_of_the_line(s):
+    ok(s.dispatch("work.add", line="Call Atreyu Friday 1 Jan #Falkor", keep=["Friday 1 Jan"]))
+    ok(s.dispatch("work.add", line="Call Bastian fri"))
+    kept = str(rows("SELECT * FROM runs WHERE operation LIKE 'work.%'", module="runs"))
+    assert "work.add" in kept and "2026-12-25" in kept
+    for word in ("Atreyu", "Friday", "Falkor", "Bastian"):
+        assert word not in kept, word
+
+
+def test_a_person_adds_one_from_the_command_line(cli):
+    code, out, err = cli("work", "add", LINE)
+    assert code == 0, err
+    assert "2026-12-25" in out and "Ask the DBA" in out
+    code, out, err = cli("--json", "work", "add", "Watch the film fri", "--keep", "fri")
+    assert code == 0, err
+    assert json.loads(out)["report"]["title"] == "Watch the film fri"

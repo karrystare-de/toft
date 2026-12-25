@@ -133,13 +133,19 @@ def helped(cli, capsys, *argv) -> str:
 
 def test_the_help_says_what_each_command_is_for(cli, capsys):
     out = helped(cli, capsys, "work", "--help")
-    for command in ("create", "list", "show", "update", "set-status", "undo", "doctor"):
+    for command in ("add", "create", "list", "show", "update", "set-status", "undo", "doctor"):
         assert command in out
     for command in ("initiatives", "initiative-create", "initiative-link", "initiative-unlink"):
         assert command in out
-    assert "names" not in out and "initiative-things" not in out and "initiatives-of" not in out
+    assert (
+        "read-line" not in out
+        and "names" not in out
+        and "initiative-things" not in out
+        and "initiatives-of" not in out
+    )
     out = helped(cli, capsys, "work", "create", "--help")
     assert "tomorrow" in out and "FREQ=WEEKLY" in out
+    assert "'Ask the DBA fri !high #oracle'" in helped(cli, capsys, "work", "add", "--help")
 
 
 def test_last_among_several_tasks(s):

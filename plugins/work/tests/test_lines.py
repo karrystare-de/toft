@@ -50,7 +50,7 @@ def test_a_day_a_priority_and_tags_are_read_in_any_order(s, line, title, due, pr
 @pytest.mark.parametrize(
     "line",
     [
-        "Order 66", "Fix #1234", "Plan for May", "Meet Fri", "C#", "Learn C#", "Raise it 50% !",
+        "", "Order 66", "Fix #1234", "Plan for May", "Meet Fri", "C#", "Learn C#", "Raise it 50% !",
         "Read https://example.com/a#part", "Read #", "Read #oracle/", "Read #/a", "Read #a//b",
         "Read #a.b", "Look at it !!", "Look at it !hi", "Look at it high!",
         "fri", "24 Dec", "thu 24 Dec", "next week", "!high", "#oracle", "today",

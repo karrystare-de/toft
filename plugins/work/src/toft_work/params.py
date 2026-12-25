@@ -72,6 +72,32 @@ Said = Literal["day", "priority", "tag"]  # what a line's end can say of a task
 
 
 @dataclass(frozen=True, kw_only=True)
+class AddParams(Params):
+    line: str = field(
+        metadata={
+            "help": "What is to be done, in single quotes (a shell may read ! and # else): "
+            "'Ask the DBA fri !high #oracle'. A day, !high, !normal or !low and #tags are read "
+            "at its end; of several lines the first counts.",
+            "positional": True,
+            "unrecorded": True,
+        }
+    )
+    keep: tuple[str, ...] = field(
+        default=(),
+        metadata={
+            "help": "Words at its end that belong to the title, as they are typed there: fri.",
+            "unrecorded": True,
+        },
+    )
+    parent: str | None = _words(
+        "The task it is a subtask of: subtasks go one level deep.", complete=TASK_NAMES
+    )
+    initiative: str | None = named_initiative(
+        "The initiative it belongs to (toft work initiatives): its name or its id."
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class LineParams(Params):
     line: str = field(
         metadata={

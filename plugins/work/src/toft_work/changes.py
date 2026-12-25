@@ -13,7 +13,7 @@ what a task waits for are the owner's words: no run, log or error message holds 
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
@@ -29,7 +29,16 @@ from toft_work.base import WorkChange
 from toft_work.belonging import link_of
 from toft_work.catalog import CLOSED, TaskRow, WorkCatalog
 from toft_work.halfway import Making, busy
-from toft_work.params import AT_ONCE, NONE, CreateParams, StatusParams, UpdateParams, invalid
+from toft_work.lines import read_line
+from toft_work.params import (
+    AT_ONCE,
+    NONE,
+    AddParams,
+    CreateParams,
+    StatusParams,
+    UpdateParams,
+    invalid,
+)
 from toft_work.repeating import Made, Next, again, make_next, next_of, rule_of
 from toft_work.tasks import Task, Tasks, gone, refuse_parent
 from toft_work.undo import changing, undo_id
@@ -123,21 +132,33 @@ def still(catalog: WorkCatalog, rows: Mapping[str, TaskRow]) -> None:
 # -- the operations ----------------------------------------------------------------------------
 
 
-class Create(WorkChange):
-    """Add a task: what is to be done, and if you like by when and how it repeats."""
+@dataclass(frozen=True)
+class Asked:
+    """A task that is asked for: what it says, and what it is part of (as it was typed)."""
 
-    name = "work.create"
-    params_cls = CreateParams
+    title: str
+    due: date | None
+    priority: str
+    rule: Repeat | None = None
+    description: str = ""
+    tags: Sequence[str] = ()
+    parent: str | None = None
+    initiative: str | None = None
+
+
+class MakesTask(WorkChange):
+    """What makes one task from what a call says of it."""
+
     history_keys = ("id", "due", "priority")
 
-    def on_handle(self, request: Request[CreateParams]) -> Outcome:
-        p, tasks, today = request.params, self.tasks, clock.today()
-        title = tasks.new_title(p.title, self.name)
-        due = parse_day(p.due, "due", today) if p.due else None
-        due, rule = scheduled(today, due, p.repeat or None)
-        description = checked_description(tasks, p.description or "")
-        parent = tasks.to_change(p.parent, self.name) if p.parent else None
-        within = self.initiatives.to_change(p.initiative, self.name) if p.initiative else None
+    def make(self, request: Request[Any], asked: Asked) -> tuple[str, Report]:
+        """Make the task; its id, and what is said of it."""
+        tasks = self.tasks
+        title = tasks.new_title(asked.title, self.name)
+        parent = tasks.to_change(asked.parent, self.name) if asked.parent else None
+        within = (
+            self.initiatives.to_change(asked.initiative, self.name) if asked.initiative else None
+        )
         making = Making(tasks, request.run_id)
         try:
             if parent is not None:  # before anything is made
@@ -145,12 +166,12 @@ class Create(WorkChange):
                     refuse_parent(catalog, parent.id)
             making.begin([title])
             row = TaskRow(
-                id=making.one(title),
+                id=making.one(title, ",".join(asked.tags)),
                 parent_id=parent.id if parent is not None else None,
-                due=None if due is None else str(due),
-                priority=p.priority,
-                repeat=None if rule is None else rule.text,
-                description=description,
+                due=None if asked.due is None else str(asked.due),
+                priority=asked.priority,
+                repeat=None if asked.rule is None else asked.rule.text,
+                description=asked.description,
             )
             if within is not None:  # it goes with the artifact, if that is taken back
                 self.context.dispatch("artifacts.relink", add=[link_of(within.id, row.id)])
@@ -163,18 +184,57 @@ class Create(WorkChange):
         except BaseException:
             making.take_back()
             raise
-        report = {
+        return row.id, {
             "id": row.id,
             "title": title,
             "status": row.status,
             "due": row.due,
             "priority": row.priority,
-            "repeats": None if rule is None else rule.words,
+            "repeats": None if asked.rule is None else asked.rule.words,
             "part_of": None if parent is None else parent.title,
             "initiative": None if within is None else within.title,
             **undo_id(journal, request),
         }
-        return Outcome(report=report, artifacts=(row.id,))
+
+
+class Create(MakesTask):
+    """Add a task: what is to be done, and if you like by when and how it repeats."""
+
+    name = "work.create"
+    params_cls = CreateParams
+
+    def on_handle(self, request: Request[CreateParams]) -> Outcome:
+        p, today = request.params, clock.today()
+        due = parse_day(p.due, "due", today) if p.due else None
+        due, rule = scheduled(today, due, p.repeat or None)
+        description = checked_description(self.tasks, p.description or "")
+        id_, report = self.make(
+            request,
+            Asked(p.title, due, p.priority, rule, description, (), p.parent, p.initiative),
+        )
+        return Outcome(report=report, artifacts=(id_,))
+
+
+class Add(MakesTask):
+    """Add a task in one line, with a day, a priority and tags at its end if you like.
+
+    toft work add 'Ask the DBA fri !high #oracle' is "Ask the DBA", due on Friday. Those words are
+    read at the end only, in any order; one that may belong to the title stays there."""
+
+    name = "work.add"
+    params_cls = AddParams
+
+    def on_handle(self, request: Request[AddParams]) -> Outcome:
+        p, today = request.params, clock.today()
+        line = read_line(p.line, today, p.keep)
+        day, priority, tags = line.of("day"), line.of("priority"), line.of("tag")
+        due = date.fromisoformat(day[0]) if day else None
+        asked = Asked(
+            line.title, due, priority[0] if priority else "normal", tags=tags,
+            parent=p.parent, initiative=p.initiative,
+        )  # fmt: skip
+        id_, report = self.make(request, asked)
+        return Outcome(report=report | {"tags": tags}, artifacts=(id_,))
 
 
 @dataclass(frozen=True)
@@ -441,4 +501,4 @@ class Update(WorkChange):
         return new
 
 
-HANDLERS = (Create, SetStatus, Update)
+HANDLERS = (Add, Create, SetStatus, Update)

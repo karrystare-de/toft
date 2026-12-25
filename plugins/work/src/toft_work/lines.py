@@ -83,7 +83,7 @@ def read_line(
     found: list[tuple[int, int, Read]] = []  # from the last to the first, with where it stands
     in_title: set[int] = set()  # those of them that stay in it
     said: dict[Said, int] = {}  # which of them the day and the priority are
-    while (at := _last(first, words, today)) is not None:
+    while words and (at := _last(first, words, today)) is not None:
         start, one = at
         here = len(found)
         found.append((start, end, one))
