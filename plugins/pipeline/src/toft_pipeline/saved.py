@@ -360,14 +360,7 @@ class SavedPipelines:
         tenant's runs use only its own, so changing personal's changes none of them."""
         named = self._name(name)
         if named.personal:
-            raise HandlerError(
-                ErrorCategory.PERMISSION,
-                "PERSONAL_NOT_COPIED",
-                f"a tenant runs only its own pipelines, and `{named.shown}` is personal's",
-                f"Take a copy into this tenant and run that, in a notebook: p = "
-                f"toft.pipeline.load({named.shown!r}); p.name = {named.name!r}; p.save(); "
-                "p.run().",
-            )
+            raise self.named.not_copied(named)
 
     def load(self, name: str, rev: int | None = None) -> LoadedPipeline:
         """The pipeline's latest revision, or revision `rev`. A stored text that is not the one

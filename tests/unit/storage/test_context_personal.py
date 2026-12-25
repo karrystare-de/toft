@@ -120,6 +120,25 @@ def test_one_that_is_unlinked_is_no_longer_picked(s, project, mine):
     assert left(write(s)) == [NOTE]
 
 
+def test_the_original_of_a_copy_stays_picked_while_the_owner_links_it_themself(s, project):
+    """Its own link to the copy that Use here made says nothing: the tenant has that text. So a
+    pick of the original stands on the owner's link, and goes with it, as any other's."""
+    with inline_session("personal", modules=MODULES) as personal:
+        original = f"personal:{new(personal, NOTE, f'{WORDS} of a document', kind='design')}"
+    copy = ok(s.dispatch("tenant.use_here", name=original, to="Extract"))["id"]
+    link(s, "orders", "implements", copy)
+    assert left(write(s)) == [] and "owner's own" not in files(project)["README.md"]
+    by_hand = link(s, copy, "references", original)
+    assert left(write(s, bring=[NOTE])) == []
+    assert "designs/zanzibar-salary-talk.md" in files(project)
+    assert left(write(s)) == [] and "designs/zanzibar-salary-talk.md" in files(project)
+    ok(s.dispatch("artifacts.unlink", link_id=by_hand))
+    done = write(s)
+    assert left(done) == [] and done.report["personal"] == []
+    assert "designs/zanzibar-salary-talk.md" not in files(project)
+    assert "designs/extract.md" in files(project)  # the text is there, as the tenant's own
+
+
 def test_one_that_cannot_be_read_just_now_is_said_and_stays_picked(s, project, mine):
     design = new(s, "Orders extract", kind="design")
     link(s, "orders", "implements", design)
