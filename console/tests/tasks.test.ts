@@ -430,7 +430,8 @@ describe('Next, with the keys', () => {
     await page.press('Alt+F')
     await page.press('Alt+G')
     await page.fill('The day it is due: another day', 'fri')
-    for (let i = 0; i < 2; i += 1) await page.press('Enter')
+    await Promise.all([press({ key: 'Enter' }), press({ key: 'Enter' })]) // the second before the page shows anything of the first
+    await page.press('Enter')
     answer?.()
     await later(100)
     expect(did(page)).toEqual([['tasks/late/update', { due: 'fri' }]])
@@ -491,6 +492,18 @@ describe('the board', () => {
     expect(page.all('.moving')).toEqual([])
     expect(at()).toBe('today')
     expect(notice(page)).toContain('“Task today” is in progress')
+  })
+  it('picks up no card that has the focus only because the one before it went', async () => {
+    const page = await show()
+    card(page, 'today').focus()
+    page.answers[TASKS] = found(SOME.filter(({ id }) => id !== 'today'))
+    while (page.all('.task-card[data-row=today]').length) await later(100)
+    expect(at()).toBe('soon')
+    await page.press(' ')
+    expect(page.all('.moving')).toEqual([])
+    await later(500)
+    await page.press(' ')
+    expect(page.the('.moving', '').textContent).toContain('Moving “Task soon”')
   })
   it('Esc puts a card back, and nothing was changed', async () => {
     const page = await show()
