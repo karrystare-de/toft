@@ -549,10 +549,12 @@ def _names(rows: Input, paths: Iterable[_Path], args: JsonFlattenArgs) -> dict[s
                 'need, as in keys=["no", "customer.id"].',
             )
         if len(name) > _MOST_NAME:
+            alone = len(name) - len(args.prefix or "") <= _MOST_NAME
             raise _bad_key(
                 "JSON_TOO_WIDE",
-                f"keys of nested objects make a name of over {_MOST_NAME:,} characters",
-                "Set a smaller `depth`.",
+                f"{'a key and the `prefix`' if alone else 'keys of nested objects'} make a name of "
+                f"over {_MOST_NAME:,} characters",
+                "Set a shorter `prefix`." if alone else "Set a smaller `depth`.",
             )
         if name.casefold() in before:
             raise _bad_key(

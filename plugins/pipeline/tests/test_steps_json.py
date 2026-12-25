@@ -353,6 +353,51 @@ def test_wrong_args_of_json_flatten_are_refused_as_the_pipeline_is_saved(lakes, 
     assert all_refuse(lakes, bodies("{}"), "json_flatten", **args).startswith(said)
 
 
+TOKEN = "gh" + "p_" + "a1B2" * 9  # no secret: it only has the shape of one
+
+
+@pytest.mark.parametrize("texts", [[{TOKEN: 1, TOKEN.lower(): 2}], [{"ID": 1, TOKEN: 2}]])
+def test_a_key_that_looks_like_a_credential_stands_in_no_message(lakes, texts):
+    """A program that puts tokens where names belong finds none of them in its run history."""
+    table = bodies(*map(json.dumps, texts)).rename_columns([TOKEN.upper(), "body"])
+    for error in both_refuse(lakes, table, "json_flatten", column="body"):
+        assert error.code == "DUPLICATE_COLUMNS" and "one with other signs than" in error.message
+        assert TOKEN.lower() not in f"{error.message}{error.hint}".lower()
+
+
+def test_a_thousand_keys_are_columns_and_one_more_is_refused(lakes):
+    """In whichever row, and beside rows that hold something else than an object at a place."""
+    wide = json.dumps(dict.fromkeys(range(1000), 1))
+    more = ["[1]", "5", '{"0": [1]}']
+    got = same(lakes, bodies(wide, *more), "json_flatten", column="body")
+    assert got.num_columns == 1002 and got["999"].to_pylist() == ["1", None, None, None]
+    places = {f"p{n}": {"k": 1} if n % 2 else {} for n in range(700)}
+    others = {f"p{n}": 5 for n in range(700)}
+    for texts in (
+        [wide, *more, '{"new": 1}'],
+        [json.dumps(places), json.dumps(others | {f"q{n}": 1 for n in range(301)})],
+        [json.dumps({"o": dict.fromkeys(range(1001))}), '{"o": 5}'],
+    ):
+        for error in both_refuse(lakes, bodies(*texts), "json_flatten", column="body", depth=2):
+            assert error.code == "JSON_TOO_WIDE" and "over 1,000 keys" in error.message
+
+
+@pytest.mark.parametrize(
+    ("held", "args", "said", "mended"),
+    [
+        ({"k" * 999: 1}, {"prefix": "p_"}, "`prefix`", {"prefix": "p"}),
+        ({"k" * 600: {"l" * 398: 1}}, {"prefix": "p_", "depth": 2}, "`prefix`", {"prefix": "p"}),
+        ({"k" * 600: {"l" * 400: 1}}, {"prefix": "p_", "depth": 2}, "`depth`", {"depth": 1}),
+    ],
+)
+def test_a_name_that_is_too_long_is_told_what_makes_it_so(lakes, held, args, said, mended):
+    table = bodies(json.dumps(held))
+    for error in both_refuse(lakes, table, "json_flatten", column="body", **args):
+        assert error.code == "JSON_TOO_WIDE" and said in str(error.hint)
+        assert ("`prefix`" in error.message) == (said == "`prefix`")
+    assert same(lakes, table, "json_flatten", column="body", **args | mended).num_columns == 3
+
+
 # -- json_flatten with keys --------------------------------------------------------------------
 
 KEPT = ["no", "customer.id", "customer", '"a.b"', 'customer."home town".zip', "gone.away"]
