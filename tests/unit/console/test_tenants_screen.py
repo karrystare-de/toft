@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import threading
 import urllib.parse
@@ -15,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from toft.core.processes import ProcessIdentity
-from toft.core.tenant import TenantContext, toft_home
+from toft.core.tenant import TenantColour, TenantContext, toft_home
 from toft.dispatch.jobs import STOP_FILE
 from toft.session import Session, TenantCommands
 from toft.sessions.catalog import SessionsCatalog
@@ -55,8 +56,12 @@ def test_the_list_has_every_tenant_and_personal_with_dates_and_counts(real):
     said(real.post(f"{ALL}/beta/archive"))
     personal, acme, beta = said(real.get(ALL))["tenants"]
     assert set(acme) == {
-        "name", "display_name", "status", "created_at", "archived_at", "personal", "word_count",
+        "name", "display_name", "number", "colour", "status", "created_at", "archived_at",
+        "personal", "word_count",
     }  # fmt: skip
+    assert [(t["number"], t["colour"]) for t in (personal, acme, beta)] == [
+        (1, None), (2, "blue"), (3, "brown"),
+    ]  # fmt: skip
     assert (personal["name"], personal["personal"], personal["word_count"]) == ("personal", True, 0)
     assert (acme["name"], acme["status"], acme["archived_at"]) == ("acme", "active", None)
     assert acme["word_count"] == 2 and acme["created_at"].endswith("+00:00")
@@ -69,6 +74,24 @@ def test_a_home_with_no_tenant_has_an_empty_list_and_stays_unmade():
         assert not toft_home().exists()
         said(browser.post(ALL, {"name": "acme"}))
         assert [t["name"] for t in said(browser.get(ALL))["tenants"]] == ["personal", "acme"]
+
+
+def test_the_list_says_what_the_next_tenant_gets_and_so_it_does(monkeypatch):
+    with over_own_sessions() as browser:
+
+        def coming():
+            return said(browser.get(ALL))["next"]
+
+        assert coming() == {"number": 2, "colour": "blue"}  # before there is any, too
+        for name in ("acme", "beta", "cobalt"):
+            expected = coming()
+            made = said(browser.post(ALL, {"name": name}))
+            assert {key: made[key] for key in expected} == expected
+            said(browser.post(f"{ALL}/{name}/archive"))  # it keeps both
+        assert coming() == {"number": 5, "colour": "pink"}
+        with monkeypatch.context() as held:  # one that may not see the others is not told of them
+            held.setenv("TOFT_TENANT", "acme")
+            assert coming() is None
 
 
 def test_loading_the_screen_records_no_run_in_any_level(real):
@@ -161,6 +184,43 @@ def test_a_name_the_rules_refuse_is_refused_from_the_page_too_and_makes_nothing(
     assert sorted(p for p in toft_home().rglob("*") if p.is_dir()) == before
     assert [t["name"] for t in said(real.get(ALL))["tenants"]] == ["personal", "acme", "beta"]
     assert holding(toft_home(), WORD) == []
+
+
+# -- a colour --------------------------------------------------------------------------------------
+
+
+def test_a_colour_that_is_picked_is_on_every_page_at_once_and_the_other_tenant_has_the_old_one(
+    real,
+):
+    said(real.post(f"{ALL}/beta/archive"))
+    changed = said(real.post(f"{ALL}/acme/colour", {"colour": "brown"}))
+    assert (changed["name"], changed["colour"], changed["was"]) == ("acme", "brown", "blue")
+    assert (changed["swapped_with"], changed["changed"]) == ("beta", True)
+    levels = said(real.get("/api/start"))["levels"]
+    assert [(level["name"], level["number"], level["colour"]) for level in levels] == [
+        ("personal", 1, None), ("acme", 2, "brown"), ("beta", 3, "blue"),
+    ]  # fmt: skip
+    assert levels[2]["archived_at"] and not levels[1]["archived_at"]
+    (run,) = runs("acme")
+    assert run["operation"] == "tenant.set_colour" and "beta" not in json.dumps(run)
+    assert [o for o in operations("beta") if "colour" in o] == []
+
+
+def test_the_page_draws_the_colours_that_toft_gives_in_the_same_order():
+    """It offers those of its own list, and the first of either is a new tenant's. That the styles
+    have each is held by console/tests/contrast.test.ts."""
+    tones = (Path(__file__).parents[3] / "console/src/tones.ts").read_text("utf-8")
+    drawn = tones.split("export const TONES = {")[1].split("}")[0]
+    assert re.findall(r"(\w+): '#[0-9a-f]{6}'", drawn) == [*TenantColour]
+
+
+def test_a_colour_there_is_not_or_for_personal_is_refused(real):
+    refused(real.post(f"{ALL}/acme/colour", {"colour": "gold"}), 400, "INVALID_PARAMS")
+    refused(real.post(f"{ALL}/acme/colour", {}), 400, "INVALID_PARAMS")
+    refused(real.post(f"{ALL}/acme/colour", {"colour": "teal", "to": 1}), 400, "INVALID_REQUEST")
+    refused(real.post(f"{ALL}/personal/colour", {"colour": "teal"}), 422, "PERSONAL_HAS_ITS_COLOUR")
+    refused(real.post(f"{ALL}/nobody/colour", {"colour": "teal"}), 404, "TENANT_NOT_FOUND")
+    assert [t["colour"] for t in said(real.get(ALL))["tenants"]] == [None, "blue", "brown"]
 
 
 # -- archived, and brought back --------------------------------------------------------------------

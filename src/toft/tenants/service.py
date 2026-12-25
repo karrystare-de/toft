@@ -54,7 +54,7 @@ def create(home: Path, name: str, display_name: str | None = None) -> Report:
         if personal_created:
             _add(catalog, home, PERSONAL, None)
         record = _add(catalog, home, name, display_name)
-    return {**_report(home, record), "personal_created": personal_created}
+    return {**report_of(home, record), "personal_created": personal_created}
 
 
 def list_tenants(home: Path) -> list[Report]:
@@ -70,7 +70,7 @@ def list_tenants(home: Path) -> list[Report]:
     if locked:
         records = [r for r in records if r.name in (locked, PERSONAL)]
     return [
-        {**_report(home, r), "word_count": sizes.get(r.name, 0), "current": r.name == current}
+        {**report_of(home, r), "word_count": sizes.get(r.name, 0), "current": r.name == current}
         for r in records
     ]
 
@@ -79,7 +79,7 @@ def show(home: Path, name: str) -> Report:
     """Tenant `name`, with how many promote words it has: which they are is in its settings."""
     reachable(name)
     with opened(home, name) as catalog:
-        report = _report(home, find(catalog, name))
+        report = report_of(home, find(catalog, name))
         return {**report, "word_count": catalog.setting_sizes(PROMOTE_WORDS).get(name, 0)}
 
 
@@ -92,9 +92,9 @@ def set_archived(home: Path, name: str, archived: bool) -> Report:
     with opened(home, name) as catalog, catalog.changing():
         record = find(catalog, name)
         if record.archived == archived:
-            return {**_report(home, record), "already": True}
+            return {**report_of(home, record), "already": True}
         catalog.set_archived(name, archived)
-        return {**_report(home, find(catalog, name)), "already": False}
+        return {**report_of(home, find(catalog, name)), "already": False}
 
 
 def reachable(name: str) -> None:
@@ -174,7 +174,8 @@ def _display_name(given: str | None) -> str | None:
     return text or None
 
 
-def _report(home: Path, record: TenantRecord) -> Report:
+def report_of(home: Path, record: TenantRecord) -> Report:
+    """What a tenant command says of a tenant."""
     return {
         **dataclasses.asdict(record),
         "status": record.status.value,

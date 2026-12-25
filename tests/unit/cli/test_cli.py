@@ -55,7 +55,7 @@ def test_toft_help_lists_every_group_and_operation(capsys):
     out = capsys.readouterr().out
     for word in ("tenant", "sessions", "demo", "--tenant", "--environment", "--json"):
         assert word in out
-    commands = "archive, create, list, promote, set_promote_words, settings, show"
+    commands = "archive, create, list, promote, set_colour, set_promote_words, settings, show"
     assert f"tenant {commands}" in " ".join(out.split())
     with pytest.raises(SystemExit):
         main(["tenant", "--help"])

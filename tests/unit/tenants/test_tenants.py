@@ -181,15 +181,15 @@ def test_tenants_created_at_once_get_one_row_each_and_one_personal():
     assert sum(bool(r.report.get("personal_created")) for r in results) == 1
 
 
-def test_list_shows_every_tenant_personal_first_and_marked(tenants, create):
+def test_list_shows_every_tenant_by_its_number_personal_first_and_marked(tenants, create):
     assert ok(tenants.dispatch("tenant.list"))["tenants"] == []
     assert not toft_home().exists()  # reading makes nothing
     create("beta", "acme")
     ok(tenants.dispatch("tenant.archive", name="beta"))
     listed = ok(tenants.dispatch("tenant.list"))["tenants"]
-    assert [t["name"] for t in listed] == ["personal", "acme", "beta"]
+    assert [t["name"] for t in listed] == ["personal", "beta", "acme"]
     assert [t["personal"] for t in listed] == [True, False, False]
-    assert [t["status"] for t in listed] == ["active", "active", "archived"]
+    assert [t["status"] for t in listed] == ["active", "archived", "active"]
     assert all(t["created_at"] for t in listed)
 
 
@@ -343,6 +343,7 @@ def test_the_tenant_commands_are_a_managing_module():
         "tenant.show": "S0",
         "tenant.archive": "S1",
         "tenant.unarchive": "S1",
+        "tenant.set_colour": "S1",
         "tenant.settings": "S0",
         "tenant.set_promote_words": "S1",
         "tenant.undo_settings": "S1",

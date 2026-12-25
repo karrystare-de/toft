@@ -115,6 +115,7 @@ NEEDS_NO_QUESTION = {
     "tenant.archive": PUT_BACK,
     "tenant.create": MAKES,
     "tenant.promote": "it makes new things in personal, and only with confirm",
+    "tenant.set_colour": "it says what takes it back: `was` and `swapped_with`",
     "tenant.set_promote_words": "tenant.undo_settings takes it back, for an hour",
     "tenant.undo_settings": PUT_BACK,
     "tenant.unarchive": PUT_BACK,

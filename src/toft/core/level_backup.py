@@ -93,6 +93,7 @@ FORMAT, SCHEMA = "toft-backup", 1
 MANIFEST_MAX = 8 * 1024 * 1024  # bytes; a manifest names scopes and profiles, never files
 SECRETS_MAX = 64 * 1024 * 1024  # more than the vault takes back
 SETTINGS_MAX = 8 * 1024 * 1024
+MARK_MAX = 20  # characters of a tenant's number or colour
 NAMED = 200  # how many of the things left out a manifest names; it counts them all
 SPARE = 32 * 1024 * 1024  # room a copy wants beside its own size
 BACKUP_ROOM = ("the backup", "the backup folder")  # what a full disk has no room for, and where
@@ -107,12 +108,14 @@ _ANY = rf"-{_TIME}(-{REPLACED})?(-\d{{1,4}})?"  # either's, after the name of it
 class Holds:
     """What a level's backup holds besides its catalogs and files: the vault's export, the
     profiles whose secret it has and those whose secret was gone already; its settings, and how
-    many values each has; the scopes a copy treats apart; and what else of the level no copy of
-    its folders has."""
+    many values each has; a tenant's number and colour; the scopes a copy treats apart; and what
+    else of the level no copy of its folders has."""
 
     secrets: bytes
     settings: bytes
     setting_sizes: Mapping[str, int]
+    number: int | None = None
+    colour: str | None = None
     with_secret: tuple[str, ...] = ()
     needs_secret: tuple[str, ...] = ()
     skips: Skips = field(default_factory=Skips)
@@ -141,6 +144,8 @@ class Manifest:
     left_out: tuple[LeftOut, ...] = ()
     left_out_count: int = 0
     replaced: bool = False
+    number: int | None = None  # with `colour`, the tenant's. None: personal's, or an older toft's
+    colour: str | None = None
 
     @property
     def whole(self) -> bool:
@@ -187,6 +192,8 @@ class Manifest:
                 ),
                 left_out_count=_count(read["left_out_count"]),
                 replaced=read["replaced"] is True,
+                number=_mark(int, read.get("number"), 0),
+                colour=_mark(str, read.get("colour"), ""),
             )
         except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
             raise _unreadable() from None
@@ -215,6 +222,14 @@ def _count(value: object) -> int:
     if type(value) is not int or value < 0:
         raise TypeError
     return value
+
+
+def _mark[T: (int, str)](kind: type[T], value: object, no_tenants: T) -> T | None:
+    """The tenant's number or colour that a manifest says. One of another type is given as one
+    that no tenant has: the restore says that it is no use, and brings back all the rest."""
+    if value is None:
+        return None
+    return value if type(value) is kind and len(str(value)) <= MARK_MAX else no_tenants
 
 
 def _items(value: object) -> list[Any]:
@@ -599,6 +614,8 @@ class Level:
             listing_sha256=listing_sha256,
             left_out=tuple(left_out[:NAMED]),
             left_out_count=len(left_out),
+            number=holds.number,
+            colour=holds.colour,
         )
 
     # -- restoring -----------------------------------------------------------------------------

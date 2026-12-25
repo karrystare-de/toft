@@ -15,7 +15,8 @@ change came between (CHANGED_SINCE), so two pages that edit one list never lose 
 without saying so.
 
 **A backup of the tenant has a copy** (`copied`): what each setting holds, and never what its last
-change replaced. A restore puts the copy back (`put_back`), a change as any other."""
+change replaced. A restore puts the copy back (`put_back`), a change as any other. The tenant's
+number and colour go beside it, never in it (`toft.tenants.marks`)."""
 
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PERSONAL
 from toft.core.tenant import SettingRecord, TenantCatalog, TenantContext
 from toft.dispatch import refuse_changes
+from toft.tenants import marks
 from toft.tenants.service import PROMOTE_WORDS, Report, find, opened, reachable
 from toft.tenants.words import read_words, word_key
 
@@ -143,20 +145,31 @@ def undo(home: Path, name: str, undone: str, *, run_id: str, operation: str) -> 
     }
 
 
-def copied(home: Path, name: str) -> tuple[bytes, dict[str, int]]:
-    """Tenant `name`'s settings for its backup, and how many values each holds."""
+def copied(home: Path, name: str) -> tuple[bytes, Report]:
+    """Tenant `name`'s settings for its backup; and what may be told: how many values each of
+    `settings` holds, and the tenant's number and colour."""
     reachable(name)
     with opened(home, name) as catalog:
-        find(catalog, name)
+        mark = marks.copied(find(catalog, name))
         held = {kept.name: words for kept in catalog.settings(name) if (words := _words(kept))}
-    return json.dumps(held).encode(), {setting: len(words) for setting, words in held.items()}
+    sizes = {setting: len(words) for setting, words in held.items()}
+    return json.dumps(held).encode(), {"settings": sizes, **mark}
 
 
 def put_back(
-    home: Path, name: str, copy: object, *, dry_run: bool, run_id: str, operation: str
-) -> Report:
+    home: Path,
+    name: str,
+    copy: object,
+    *,
+    number: int | None,
+    colour: str | None,
+    dry_run: bool,
+    run_id: str,
+    operation: str,
+) -> tuple[Report, tuple[Issue, ...]]:
     """Make tenant `name`'s settings what `copy` (`copied`) has, or with `dry_run` only say what
-    that would change. A setting the copy has not was empty; one that is the same is left alone."""
+    that would change. A setting the copy has not was empty; one that is the same is left alone.
+    With them its number and colour, and what to say of those (`marks.put_back`)."""
     held = _read_copy(copy)
     reachable(name)
     with (
@@ -170,12 +183,14 @@ def put_back(
             kept = now.get(setting)
             edit = kept.edit + 1 if kept else 1
             _write(catalog, name, setting, held.get(setting, []), _words(kept), edit, run_id)
-    return {
+        said = marks.put_back(catalog, name, number, colour, dry_run=dry_run)
+    report = {
         **_compared(name, _words(now.get(PROMOTE_WORDS)), held.get(PROMOTE_WORDS, [])),
         "changed": changed,
         "dry_run": dry_run,
         "undo": run_id if changed and not dry_run else None,
     }
+    return report, said
 
 
 def _read_copy(copy: object) -> dict[str, list[str]]:
