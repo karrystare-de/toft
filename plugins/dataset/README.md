@@ -19,6 +19,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.contract` | main | S1 | Set a lake table's contract: quality rules every write to the table must keep. |
 | `dataset.contract_rules` | main | S0 | Read a lake table's contract rules, for a write or a check (none when it has none). |
 | `dataset.doctor` | main | S0 | Test the lakes: their folders, notes and contracts, and lake_table artifacts. |
+| `dataset.download` | main | S1 | Write every row of a lake table, or of one SELECT over the lakes, to a file in a scope. |
 | `dataset.drop` | main | S1 | Drop a lake table: move its folder, every version, to the trash and archive its artifact. |
 | `dataset.facts` | main | S0 | Tell of lake tables what a list of them shows, a part at a time. |
 | `dataset.fetch_all` | main | S0 | Fetch every row as one table, up to `max_rows`. |
@@ -85,11 +86,20 @@ toft dataset fetch-all sales.changes --to sales.orders --mode merge --keys id
 toft dataset tables --lake sales
 toft dataset show sales.orders            # version, who wrote it, rows, columns, note, contract
 toft dataset history sales.orders         # each commit with the run that made it
+toft dataset download sales.orders --to-scope work --to-name orders_{date}.parquet
 toft dataset drop sales.orders            # to the trash; prints its restore command
 toft dataset restore TRASH_ID
 ```
 
-- **Rows in a file.** An operation that has made too many rows to pass as a value (a pipeline's
+- **A table as a file.** `dataset.download` writes every row of a table (`sales.orders@3`: of that
+  version), or of one SELECT (`--sql`), to one Parquet or CSV file in a scope. It runs in main, as
+  the fetch verbs do, and the rows go to the file as they come, so the table may be larger than the
+  memory. The file is as strict as its lake: a scope that holds less is `CLASSIFICATION_BLOCKED`
+  before a row is read, unless the call passes `allow_classification`. `--if-exists` says what
+  happens to a file that is there, and `--dry-run` only where it would go. Run history keeps the
+  table, its version and how many rows went, and none of them. The console's "Save all rows"
+  opens its form.
+- **Rows in a file, for a write.** An operation that has made too many rows to pass as a value (a pipeline's
   write step) gives them as `parquet`: a Parquet file inside its own run's temp scope. Every
   rule here holds for them too. A contract is tested on a copy the write makes for itself, as
   for any rows, so what is tested is what is written. A path that leaves that temp scope, a

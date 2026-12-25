@@ -86,6 +86,7 @@ export const ALONE = {
   saveCopy: 'Alt+S', source: 'Alt+O', intoPreview: 'Alt+P', wide: 'Alt+W', giveFile: 'Alt+F',
   pickFiles: 'Alt+F', path: 'Alt+P',
   // lakes, queries, pipelines
+  copyNames: 'Alt+B', saveRows: 'Alt+S', // of the rows that a page shows
   rowsAndBack: 'F6', summarize: 'Alt+S', setContract: 'Alt+S', openBad: 'Alt+O',
   // projects and runtimes
   lint: 'Alt+L', reset: 'Alt+W', approve: 'Alt+K',

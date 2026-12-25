@@ -753,6 +753,18 @@ def queries_of(folder: Path) -> dict[str, Any]:
                 said["batch"]["rows"] = said["batch"]["rows"][:3]
             return said
 
+        def all_saved() -> Any:
+            """How a call that writes every row to a file ended."""
+            with session("shop") as s:
+                s.dispatch("storage.create", scope="out", kind="folder").raise_for_error()
+            params = {"profile": "app", "sql": second, "binds": '{"region": "EU"}',
+                      "to_scope": "out", "to_name": "orders.csv", "format": "csv"}  # fmt: skip
+            body = {"params": params, "once": "s1"}
+            begun = browser.post(f"{at}/commands/db.download/start", body).json()["started"]
+            now = until(lambda: said if (said := get(f"started/{begun}"))["ended"] else None)
+            del now["report"]["effects"]  # they say where the test's own folder is
+            return now
+
         saved = save("orders", first, 0, description="Orders of one region.")
         with session("shop") as s:
             s.dispatch("artifacts.tag", id=saved["id"], tags=["orders", "sales"]).raise_for_error()
@@ -784,8 +796,12 @@ def queries_of(folder: Path) -> dict[str, Any]:
                 "done": read(begun["started"], "ended", have=1),
                 "failed": read(rows(once="4", sql="DELETE FROM orders")["started"], "ended"),
             },
-            "cell": get(f"cursors/{begun['started']}/cell?batch=1&row=1&column=2"),
+            "cells": browser.post(
+                f"{at}/cursors/{begun['started']}/cells", {"cells": [[1, 1, 2]]}
+            ).json(),
             "typed": typed_in(browser, at, saved["id"], second),
+            "save_form": get("commands/db.download"),
+            "all_saved": all_saved(),
         }
 
 
@@ -878,6 +894,14 @@ def lakes_of() -> dict[str, Any]:
             begun = post(f"/table/{name}/contract", replaces="", once=once, **body)
             return answered(begun, "started")
 
+        def all_saved(once: str, **more: str) -> Any:
+            """How a call that writes every row of a table to a file ended."""
+            params = {"table": "sales.orders", "to_scope": "reports", "to_name": "orders.csv",
+                      "format": "csv", **more}  # fmt: skip
+            start = "/api/levels/harbor/commands/dataset.download/start"
+            begun = browser.post(start, {"params": params, "once": once}).json()
+            return answered(begun, "started")
+
         wants = [{"type": "accepted_values", "column": "status", "values": ["open"]}]
         contract("sales.checked", "1", rules=json.dumps([*unique, *wants, {"type": "row_count",
                  "max": 2, "level": "warn"}]))  # fmt: skip
@@ -905,6 +929,9 @@ def lakes_of() -> dict[str, Any]:
             "summary": answered(post("/table/sales.orders/job/summary", once="3", of="")),
             "checked": checked,
             "contract_form": browser.get("/api/levels/harbor/commands/dataset.contract").json(),
+            "save_form": browser.get("/api/levels/harbor/commands/dataset.download").json(),
+            "not_saved": all_saved("s1"),
+            "all_saved": all_saved("s2", allow_classification="confidential"),
             "set": contract("sales.loose", "4", rules=json.dumps(unique)),
             "refused": contract("sales.odd", "5", rules='[{"type": "uniqe", "columns": ["id"]}]'),
         }

@@ -597,10 +597,11 @@ def options_for_writing(params: Params, fmt: FileFormat) -> Config:
     """The options a written `fmt` file follows, from `params`' block of that format (`csv`,
     `parquet`, `json`, `xml`, `excel`: JSON or built), its defaults when none is given.
     INVALID_PARAMS for options another format takes, INVALID_CONFIG for one that says how a
-    file is read (the block's `validate_for_writing`)."""
+    file is read (the block's `validate_for_writing`). A caller that writes some of the formats
+    has the blocks of those alone."""
     own = _WRITTEN_BLOCK[fmt]
     for block, cls in _WRITTEN_CLASSES.items():
-        if block != own and _asks(getattr(params, block), cls):
+        if block != own and _asks(getattr(params, block, {}), cls):
             raise _invalid(
                 f"`{block}` options do not apply to a {fmt} file",
                 f"Remove `{block}`, or pass {own}={{...}}.",
