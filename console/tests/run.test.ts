@@ -251,7 +251,7 @@ describe('a running job', () => {
     await page.press('Enter')
     expect(page.of('/cancel', 'POST')).toHaveLength(1)
     // it had come to its end by then, and nobody is told that it was cancelled
-    expect(page.the('[role=status]', '').textContent).toContain('storage.test ended before it could be cancelled: it succeeded.')
+    expect(page.the('.notice', '').textContent).toContain('storage.test ended before it could be cancelled: it succeeded.')
   })
   it('whose log let its start go offers nothing before what it holds', async () => {
     const page = await show(RUNNING, log('line 9\n', { live: true, start: 900, end: 907, size: 907, first: 900 }))

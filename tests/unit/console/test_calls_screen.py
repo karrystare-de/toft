@@ -256,7 +256,7 @@ def test_only_the_code_of_why_it_failed_is_told_of_it(start):
     assert said[0]["error"] == {"code": "X"}
     assert set(said[0]) == {
         "id", "level", "operation", "dry_run", "run_id", "began_at", "ended_at", "status", "error",
-        "progress", "runs_made",
+        "progress", "can_cancel", "runs_made",
     }  # fmt: skip
 
 
