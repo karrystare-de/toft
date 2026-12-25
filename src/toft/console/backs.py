@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import time
 import unicodedata
@@ -39,7 +40,7 @@ AT_ONCE = 100  # links of a text that are looked up at once
 ENDED_WELL = (Status.SUCCESS, Status.PARTIAL)  # how a run that changed something ended
 
 HOW = ("from_version", "take_over", "mode")  # the params that say whether a call can go back
-SAYS = (*FLAGS, "version")  # and what of its report says so, or how
+SAYS = (*FLAGS, "version", "trash_id")  # and what of its report says so, or how
 
 type Read = Callable[..., Mapping[str, Any]]  # the report of a read: `read(operation, **params)`
 type Call = tuple[str, dict[str, Any]]  # an operation, and its params
@@ -87,7 +88,8 @@ class Did:
 class Back:
     """How one operation is taken back. `find`: reads the thing. `calls`: what takes it back; None
     when nothing does. `given`: the param that names it before the call, when it is of one that
-    is there; `says`: the key of the report that names it after, when that may be another.
+    is there; `says`: the key of the report that names it after, when that may be another, or what
+    makes that name of the report.
     `only`: the param without which it is not taken back, so nothing is read for it. `whole`: only
     while nothing at all of it changed, as the thing goes then: else while what the call changed
     is as it left it. `waits`: the call may take long, so a page does not wait for it in one
@@ -96,7 +98,7 @@ class Back:
     find: Callable[[Read, str], Thing]
     calls: Callable[[Did], Sequence[Call] | None]
     given: str | None = None
-    says: str | None = None
+    says: str | Callable[[Mapping[str, Any]], str] | None = None
     only: str | None = None
     whole: bool = False
     waits: bool = False
@@ -114,6 +116,8 @@ class Back:
         before = self.named(params)
         if before is not None and before.startswith(PIN) and "id" in report:
             return f"{PIN}{report['id']}"
+        if callable(self.says):
+            return self.says(report)
         name = report.get(self.says) if self.says is not None else None
         return name if isinstance(name, str) else before
 
@@ -204,6 +208,46 @@ def _backup(read: Read, at: str) -> Thing:
             facts = {key: backup[key] for key in ("bytes", "files")}
             return Thing(at, {"id": f"{at} {backup['made_at']}", **facts})
     raise _gone("the backup")
+
+
+IN = "\0"  # between a scope and a path in it, as neither can have it
+SHOWN = 1000  # entries of a folder, as many as one look at it gives
+
+
+def _stored_at(report: Mapping[str, Any]) -> str:
+    """Where `storage.restore` put an entry of the trash."""
+    return f"{report['scope']}{IN}{report['path'] or ''}"
+
+
+def _stored(read: Read, at: str) -> Thing:
+    """A scope, or what is at a path in one. What is in a folder is told by its entries, and by
+    how many each folder among them has: deeper down nothing is looked at, as that may take
+    minutes. The trash keeps whatever goes there with it."""
+    scope, _, path = at.partition(IN)
+    its: dict[str, Any] = {"id": read("storage.show", scope=scope)["id"]}
+    if path:
+        one = _entry(read, scope, path)
+        its = {"id": f"{its['id']} {path} {one['kind']}", "held": [one["bytes"], one["modified"]]}
+        if one["kind"] != "folder":
+            return Thing(at, its)
+    held = read("storage.browse", scope=scope, dir=path, limit=SHOWN)["entries"]
+    return Thing(at, its | {"held": [[*one.values()] for one in held]})
+
+
+def _entry(read: Read, scope: str, path: str) -> Mapping[str, Any]:
+    folder, _, name = path.rpartition("/")
+    just = "?" + re.sub(r"[*?[]", r"[\g<0>]", name[1:])  # a glob of its name, and hardly another's
+    found = read("storage.browse", scope=scope, dir=folder, name=just, limit=SHOWN)["entries"]
+    for one in found:
+        if one["name"] == name:
+            return one
+    raise _gone("it")
+
+
+def _table(read: Read, at: str) -> Thing:
+    """A lake table. Its mark is another once it was written to, or its note or contract changed."""
+    now = read("dataset.show", table=at)
+    return Thing(now["table"], {"id": now["artifact_id"], "held": now["mark"]})
 
 
 def _pipeline(read: Read, at: str) -> Thing:
@@ -366,6 +410,16 @@ def _made(did: Did) -> list[Call] | None:
     return [("docs.delete", {"doc": did.after().at})] if did.report.get("made") else None
 
 
+def _to_trash(did: Did) -> list[Call]:
+    """An entry that came back from the trash goes there again."""
+    scope, _, path = did.after().at.partition(IN)
+    return [("storage.trash", {"scope": scope} | ({"path": path} if path else {}))]
+
+
+def _undropped(did: Did) -> list[Call]:
+    return [("dataset.restore", {"trash_id": did.report["trash_id"]})]
+
+
 def _name_back(did: Did) -> list[Call]:
     return [("query.rename", {"name": did.after().at, "to": did.before().at})]
 
@@ -395,6 +449,9 @@ BACKS: dict[str, Back] = {
     "artifacts.views": Back(_view, _view_back, "name"),
     "dataset.annotate": Back(_note, _note_back, "table"),
     "dataset.contract": Back(_contract, _contract_back, "table", waits=True),
+    "dataset.drop": Back(_table, _undropped, "table"),
+    "dataset.restore": Back(_table, _by("dataset.drop", "table"), says="table", whole=True),
+    "storage.restore": Back(_stored, _to_trash, says=_stored_at, whole=True),
     "runs.preset_save": Back(_preset, _preset_back, "name", "name"),
     "tenant.archive": Back(_tenant, _by("tenant.unarchive", "name"), "name"),
     "tenant.unarchive": Back(_tenant, _by("tenant.archive", "name"), "name"),
@@ -478,7 +535,8 @@ class Backs:
         kept = self.of(run_id)
         if kept is not None and (kept.same or kept.undoes is not None):
             return None
-        back = bool(report.get("undo") or report.get("trash_id")) or self.can(run_id)
+        in_trash = operation not in BACKS and report.get("trash_id")  # a restore's has one too
+        back = bool(report.get("undo") or in_trash) or self.can(run_id)
         at = stamp(datetime.now(UTC))
         return {
             "run_id": run_id, "level": level, "operation": operation, "at": at, "undoable": back,
@@ -595,7 +653,7 @@ def _is_typed_in(now: Thing | None, read: Read) -> bool:
 
 SAID = {"restore_by": "place in the trash", "latest": "latest revision", "saved_at": "call",
         "params": "call", "bytes": "copy", "files": "copy",
-        "archived_at": "status"}  # fmt: skip
+        "archived_at": "status", "held": "content"}  # fmt: skip
 
 
 def changed_since(why: str) -> HandlerError:
