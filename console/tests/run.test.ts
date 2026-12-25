@@ -215,8 +215,11 @@ describe('a running job', () => {
     const steps = [{ id: 'rates', op: 'file', rows: 2 }]
     const page = await show({ ...RUNNING, progress: { steps, writes: [] } }, log('reading\n', { live: true }))
     expect(page.the('section.card', 'Result').textContent).toMatch(/Running for.*So far.*steps.*rates/s)
+    expect(page.text).not.toContain('usually') // history has too few runs like it to say so
     close()
-    expect((await show(RUNNING, log('', { live: true }))).the('section.card', 'Result').textContent).not.toContain('So far')
+    const result = (await show({ ...RUNNING, usually_takes: '8m02s' }, log('', { live: true }))).the('section.card', 'Result')
+    expect(result.textContent).not.toContain('So far')
+    expect(result.textContent).toMatch(/Running for \S+\. It usually takes 8m02s\./)
   })
   it('that is no job has nothing to cancel here', async () => {
     const page = await show({ ...RUNNING, job: false, runs_in: 'main' }, log(null, { note: 'none yet' }))

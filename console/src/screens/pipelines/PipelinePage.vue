@@ -18,6 +18,7 @@ import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import { number } from '../lakes/words'
 import type { Run as InHistory } from '../runs/shapes'
+import { useUsual } from '../runs/usual'
 import { runOf, useMine } from './mine'
 import RevisionsTab from './RevisionsTab.vue'
 import RunBox from './RunBox.vue'
@@ -149,8 +150,9 @@ const errors = computed(() => answer.value?.errors ?? (run.value?.error ? [run.v
 /** Why the step failed: the run index keeps only the code of it at the step, and the rest at the run. */
 const failedWith = computed(() => errors.value[0] ?? null)
 const warnings = computed(() => answer.value?.warnings ?? inHistory.value?.result?.warnings ?? (run.value ? warningsOf(run.value) : []))
+const usual = useUsual(() => runsIn.value, () => (run.value && isRunning(run.value) ? run.value.run_id : null))
 const told = computed(() => toldOf(run.value, { steps: page.value?.steps ?? [], rev: filters.value.rev ? page.value?.rev ?? 0 : 0, level: ranIn.value }, {
-  errors: errors.value, warnings: warnings.value, failed: failedIn.value, rows: !!answer.value?.verdicts.some(({ passed, sample }) => !passed && sample.rows.length),
+  errors: errors.value, warnings: warnings.value, failed: failedIn.value, rows: !!answer.value?.verdicts.some(({ passed, sample }) => !passed && sample.rows.length), usual: usual.value,
 }))
 const step = computed(() => {
   const picked = filters.value.step || failedIn.value

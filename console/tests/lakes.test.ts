@@ -507,6 +507,9 @@ describe('the columns', () => {
     expect(textOf(page.the('section', 'Job'))).toContain('A job reads version 1 in a runtime')
     expect(page.text).toContain('reading the table')
     expect(page.link('Open its run').getAttribute('href')).toBe('/l/acme/runs/JOB')
+    page.answers[`${AT}/runs/JOB`] = { usually_takes: '8m02s' }
+    await later(2000)
+    expect(textOf(page.the('section', 'Job'))).toContain('It usually takes 8m02s.')
     await page.press('Alt+S') // a second press starts none
     expect(page.of('/job/summary', 'POST')).toHaveLength(1)
     expect(page.of('/job/summary', 'POST')[0]?.body).toMatchObject({ of: ORDERS.version_id }) // nor one of another page

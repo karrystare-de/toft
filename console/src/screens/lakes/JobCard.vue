@@ -9,6 +9,7 @@ import StatusPill from '../../components/StatusPill.vue'
 import WarningList from '../../components/WarningList.vue'
 import { pageIn } from '../../levels'
 import RunLog from '../runs/RunLog.vue'
+import { useUsual } from '../runs/usual'
 import type { OneJob } from './jobs'
 
 const props = defineProps<{
@@ -22,6 +23,7 @@ const props = defineProps<{
 const { now, running, refused, cancel } = props.job
 const found = ({ code }: Issue) => !props.finds?.includes(code)
 const run = computed(() => now.value?.run_id ?? null)
+const usual = useUsual(() => props.level, () => (running.value ? run.value : null))
 const errors = computed(() => (now.value?.errors ?? []).filter(found))
 /** Its answer is one that failed; that it was cancelled is its error's to say. */
 const cancelled = computed(() => errors.value.some(({ code }) => code === 'JOB_CANCELLED'))
@@ -45,6 +47,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       <RouterLink v-if="run" class="button small" :to="pageIn(level, 'runs', run)">Open its run</RouterLink>
       <KeyButton keys="Alt+C" small :unavailable="run ? null : 'It has not begun yet'" @press="cancel">Cancel</KeyButton>
     </div>
+    <p v-if="usual" class="muted small">{{ usual }}</p>
     <p v-if="slow" class="muted small">The first job of its kind in a level also makes its runtime, which may take a minute.</p>
     <RunLog v-if="run" :key="run" :level="level" :run-id="run" running />
   </section>

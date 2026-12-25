@@ -213,6 +213,22 @@ describe('a call that this page started', () => {
     await later(20_000)
     expect(said(page)).toBe('')
   })
+  it('says how long it usually takes, which is asked once of one that takes a while', async () => {
+    const asked = (page: ShownPage) => page.of(`/runs/${run}`).length
+    const { page } = await begun() // its first seconds are over
+    expect(page.the('[aria-label=Result]', '').textContent).not.toContain('usually')
+    expect(asked(page)).toBe(1)
+    page.answers[`${LEVEL}/runs/${run}`] = { usually_takes: '8m02s' }
+    await page.press('Alt+0')
+    window.history.back()
+    await later(3000)
+    expect(page.the('[aria-label=Result]', '').textContent).toContain('It usually takes 8m02s.')
+    await later(30_000)
+    expect(asked(page)).toBe(2)
+    page.answers[`${LEVEL}/started/1`] = WELL
+    await later(3000)
+    expect(page.the('[aria-label=Result]', '').textContent).not.toContain('usually')
+  })
   it('is told by a notice once its form was left', async () => {
     const { now, page } = await begun()
     await page.press('Alt+0')

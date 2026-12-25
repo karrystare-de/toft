@@ -371,10 +371,12 @@ describe('the page of a pipeline', () => {
   it('follows a run that goes on, step by step, with its log', async () => {
     const [, done] = runsOf('by_region').runs as [Run, Run]
     const going: Run = { ...done, status: 'running', finished_at: null, writes: [], steps: (done.steps ?? []).slice(0, 2) }
-    const page = await show(REGIONS, { [pathOf('by_region', 'runs')]: { runs: [going], more: false }, [`${AT}/runs/${going.run_id}/log`]: { log: 'step 2 of 5\n', start: 0, end: 12, size: 12, live: true } })
+    const page = await show(REGIONS, { [pathOf('by_region', 'runs')]: { runs: [going], more: false }, [`${AT}/runs/${going.run_id}`]: { usually_takes: '8m02s' }, [`${AT}/runs/${going.run_id}/log`]: { log: 'step 2 of 5\n', start: 0, end: 12, size: 12, live: true } })
     expect(toldOf(page)).toMatch(/running Running since TIME\. Step 3 of 5: sane\./)
     expect(stepsOf(page).slice(1, 4)).toEqual(['done: big, filter, 3 rows, 1.5 s', 'running: sane, check, running', 'waiting: regions, sql'])
     expect(page.text).toContain('step 2 of 5')
+    await later(2000)
+    expect(toldOf(page)).toMatch(/Running since TIME\. It usually takes 8m02s\. Step 3 of 5: sane\./)
     page.answers[pathOf('by_region', 'runs')] = runsOf('by_region')
     await later(1500)
     expect(toldOf(page)).toContain('Every step ended well.')

@@ -55,6 +55,8 @@ export interface Run extends RunLine {
   params: Record<string, unknown> | null
   /** How far a running job got, when it says so itself: a pipeline's steps. */
   progress?: Record<string, unknown>
+  /** How long such a run usually takes (`8m02s`), of one that runs, once that can be said. */
+  usually_takes?: string
   result: { report?: Record<string, unknown>; errors?: Issue[]; warnings?: Issue[] } | null
   children: RunLine[]
   artifacts: NamedArtifact[]
