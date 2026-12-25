@@ -42,7 +42,7 @@ class RealDebugpy:
     process: subprocess.Popen[str] | None = None
     lines: queue.Queue[str] = field(default_factory=queue.Queue)
 
-    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None) -> int:
+    def __call__(self, argv, *, cwd, env, hide=(), tail=None, stdout=None, waits_for=None) -> int:
         if argv[1] in SYNC_STEPS:
             return 0
         words = argv[argv.index("--") + 1 :]

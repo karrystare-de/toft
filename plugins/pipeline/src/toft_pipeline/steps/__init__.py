@@ -9,6 +9,7 @@ module of its own:
 - `joining`: `join`, `union`, `lookup`
 - `shape`: `group_by`, `pivot`, `unpivot`, `explode`
 - `analytics`: `window`, `ratio_to_total`, `pct_change`, `cagr`
+- `json`: `json_flatten`, `json_explode`
 - `xml`: `xml_get`, `xml_explode`
 - `query`: `sql`
 - `slices`: `slice`, `var`
@@ -35,6 +36,7 @@ from toft_pipeline.steps import (
     cleaning,
     columns,
     joining,
+    json,
     lakes,
     query,
     rows,
@@ -50,6 +52,7 @@ __all__ = [
     "cleaning",
     "columns",
     "joining",
+    "json",
     "lakes",
     "query",
     "rows",

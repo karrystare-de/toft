@@ -49,6 +49,7 @@ from toft_dataset.rulesets import (
     UNABLE,
     Tested,
     broken,
+    constant_in_contract,
     contract_of,
     try_rules,
     verdict_counts,
@@ -79,6 +80,15 @@ def duckdb_engine() -> Any:
     from toft_dataset.types.duckdb import engine
 
     return engine
+
+
+def column_names(found: refs.Located) -> list[str]:
+    """The table's columns, for a hint: none when it can't be opened, as a call that reads it says
+    why."""
+    try:
+        return list(delta_engine().column_names(found))
+    except HandlerError:
+        return []
 
 
 class Locating(Asking):
@@ -792,7 +802,11 @@ class Show(DatasetHandler):
         if contract.get("unreadable"):  # and how to put it right
             warnings = (Issue.from_error(contract_unreadable(found.ref.name)),)
         else:
-            contract["rules"] = [] if entry is None or entry.rules is None else entry.rules
+            rules = [] if entry is None or entry.rules is None else entry.rules
+            contract["rules"] = rules
+            names = [str(column["name"]) for column in facts["columns"]]
+            constant = constant_in_contract(found.ref.name, rules, names)
+            warnings = () if constant is None else (constant,)
         artifact = refs.artifact_id(ask, found.ref)
         return Outcome(
             report={

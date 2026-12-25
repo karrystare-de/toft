@@ -16,7 +16,7 @@ import functools
 import re
 from collections.abc import Iterator
 
-from toft.core.redact import is_secret_name
+from toft.core.redact import is_no_word, is_secret_name
 from toft.tenants.values import (
     MOST,
     Credential,
@@ -26,7 +26,6 @@ from toft.tenants.values import (
     in_comment,
     literal_at,
     literals_from,
-    looks_secret,
     opened_by,
     said_in_code,
     says_nothing,
@@ -184,7 +183,8 @@ def _after(
     assert shut is not None  # it matches nothing too
     at = shut.end()
     if (setting := _SET.match(text, at)) is not None:
-        return _set(text, start, setting.end(), shut[0], kind, code, sure)
+        one = _cell(text, start, setting.end(), kind, code) if sure else None  # `| password: | x |`
+        return one or _set(text, start, setting.end(), shut[0], kind, code, sure)
     if not sure or text[start - 2 : start] == "</":
         return None
     if (one := _VALUE_OF_IT.match(text, at)) is not None:
@@ -252,7 +252,7 @@ def _on_the_next_line(text: str, at: int, kind: Kind, code: bool) -> Credential 
     if literal_at(text, at, code=code) is not None:
         return value_at(text, at, kind, code=code, told=Told.LITTLE)
     word = _NEXT_WORD.match(text, at)
-    if word is None or not looks_secret(word["value"]) or _setting(word["value"]):
+    if word is None or not is_no_word(word["value"]) or _setting(word["value"]):
         return None
     return value_at(text, at, kind, code=code, told=Told.LITTLE)
 
@@ -311,7 +311,9 @@ def _word(word: re.Match[str], kind: Kind) -> Credential | None:
 _ROW_MAX = 2000  # characters of a row that are looked at
 _ROWS = 100_000
 _RULE = re.compile(r"[ \t]*\|?[ \t]*:?-{1,}:?[ \t]*(?:\|[ \t]*:?-{1,}:?[ \t]*)*\|?[ \t]*\Z")
-_CELL_BEFORE = re.compile(r"(?:\A|\|)[ \t]*[*_`]{0,4}\Z")
+_CELL_BEFORE = re.compile(  # words before the name may say whose it is: `| DB password | x |`
+    r"(?:\A|\|)[ \t]*[*_`]{0,4}(?P<whose>(?:[\w-]{1,20}[ \t]){0,3})\Z"
+)
 _PLAIN_CELL = re.compile(r"[ \t]*[\"']?[^\W\d][\w .-]{0,40}[\"']?[ \t]*\Z")
 
 
@@ -319,7 +321,8 @@ def _cell(text: str, start: int, at: int, kind: Kind, code: bool) -> Credential 
     """The value in the cell beside the name's, in a row that is not a table's head."""
     line = max(text.rfind("\n", max(0, start - _ROW_MAX), start) + 1, start - _ROW_MAX, 0)
     bar = _BAR.match(text, at)
-    if bar is None or not _CELL_BEFORE.search(text[line:start]):
+    before = _CELL_BEFORE.search(text[line:start]) if bar is not None else None
+    if bar is None or before is None:
         return None
     if code and not in_comment(text, start) and text[line : line + 1] != "|":
         return None
@@ -327,7 +330,10 @@ def _cell(text: str, start: int, at: int, kind: Kind, code: bool) -> Credential 
     if _RULE.match(text[end + 1 : _end_of_line(text, end + 1)].rstrip("\r")):
         return None  # the head: its column has the values
     shut = text.find("|", bar.end(), end)
-    return cell_value(text, bar.end(), end if shut < 0 else shut, kind)
+    one = cell_value(text, bar.end(), end if shut < 0 else shut, kind)
+    if one is not None and before["whose"] and not is_no_word(text[one.start : one.end]):
+        return None  # `| Forgot password | Settings |`
+    return one
 
 
 _BAR = re.compile(r"[ \t]*\|")
@@ -371,7 +377,7 @@ def _column(text: str, start: int, end: int, kind: Kind, code: bool) -> Iterator
 
 def _csv_value(text: str, start: int, end: int, kind: Kind) -> Credential | None:
     said = text[start:end].strip().strip("\"'")
-    if not looks_secret(said):
+    if not is_no_word(said):
         return None
     start = text.index(said, start)
     return Credential(start, start + len(said), kind)

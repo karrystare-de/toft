@@ -105,15 +105,22 @@ class Made:
         return f"`{self.called}`"
 
 
+# The rows that a SELECT gives
+type Look = Callable[[str], Sequence[tuple[Any, ...]]]
+
+
 @dataclass(frozen=True)
 class Input:
     """An input of an SQL step, as the step's SELECT reads it: the view that holds its rows,
     quoted already, and each of its columns with its DuckDB type, in order. `type_of` asks DuckDB
-    for the type of a part of an expression over them."""
+    for the type of a part of an expression over them. `look` gives the rows of a SELECT of
+    toft's own over the view, a few that Python holds: an op whose columns, or what it says of the
+    rows, come from their values looks at them first."""
 
     view: str
     columns: Mapping[str, str]
     type_of: TypeOf | None = field(default=None, repr=False, compare=False)
+    look: Look | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -181,9 +188,18 @@ class Unread:
     in_part: bool = False
 
 
+@dataclass(frozen=True)
+class Reading:
+    """The SELECT of a step that reads text, and what it says of its rows, all it looked for: one
+    that no row broke has 0 `rows`."""
+
+    query: Compiled
+    unread: tuple[Unread, ...]
+
+
 # An SQL step's SELECT, from its args, its inputs and each variable's kind. A variable's value
 # is in none of it: the runner binds what `Compiled` names.
-type Select = Callable[[Any, tuple[Input, ...], Mapping[str, VariableKind]], Compiled]
+type Select = Callable[[Any, tuple[Input, ...], Mapping[str, VariableKind]], Compiled | Reading]
 
 
 @dataclass(frozen=True)

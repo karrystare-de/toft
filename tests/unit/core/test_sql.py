@@ -430,6 +430,7 @@ def test_sandbox_statements_lock_duckdb_into_its_folders(tmp_path):
     got = sandbox_statements([temp, tmp_path / "other"], temp, [tmp_path / "it's.parquet"])
     assert got == [
         "SET TimeZone = 'UTC'",
+        "SET enable_progress_bar = false",
         "SET autoinstall_known_extensions = false",
         "SET autoload_known_extensions = false",
         f"SET temp_directory = '{temp / 'duckdb'}'",

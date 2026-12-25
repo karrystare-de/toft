@@ -26,7 +26,14 @@ from toft.core.classification import DEFAULT_LEVEL, Classification, check_classi
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import WINDOWS_NAME_RULE, name_problem
 from toft.core.params import Params
-from toft.core.paths import LONG_PATHS_HINT, path_too_long
+from toft.core.paths import (
+    LONG_PATHS_HINT,
+    is_within,
+    path_too_long,
+    plain_spelling,
+    real_path,
+    same_path,
+)
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.tenant import TenantContext
 from toft.dispatch import IF_EXISTS_FIELD, IfExists, Outcome, Request
@@ -422,10 +429,9 @@ def in_temp(
     not `what` (`a file`, `a folder`)."""
     if not isinstance(staged, str) or not staged:
         raise staged_error("`staged` is not a path")
-    root = os.path.realpath(tenant.temp / SCOPES)
-    real = os.path.realpath(staged)
-    inside = os.path.normcase(real).startswith(os.path.normcase(root.rstrip(os.sep)) + os.sep)
-    parts = Path(os.path.relpath(real, root)).parts if inside else ()
+    root, real = real_path(tenant.temp / SCOPES), real_path(staged)
+    inside = is_within(real, root) and not same_path(real, root)
+    parts = Path(plain_spelling(real)).relative_to(plain_spelling(root)).parts if inside else ()
     row = cat.temp(parts[0]) if cat is not None and parts else None
     if row is None or row.session_id != session:
         raise staged_error(f"`staged` is not {what} inside a temp scope of this session")

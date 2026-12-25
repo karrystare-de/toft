@@ -1009,10 +1009,10 @@ toft storage context work/fx                    # copies of its designs and task
 
 | Operation | Tier | What it does |
 |---|---|---|
-| `approve_secrets SCOPE [--confirm]` | S1 | approves the secrets `[tool.toft.secrets]` asks for |
+| `approve_secrets SCOPE [--confirm] [--seen NAME=PROFILE ...]` | S1 | approves the secrets `[tool.toft.secrets]` asks for |
 | `debug SCOPE TASK [ARGS...]` | S1 | runs a task under debugpy, waiting for VS Code to attach |
 | `project_status SCOPE` | S0 | Python, packages, outdated ones, git branch and changes, the last lint and test |
-| `project_reset SCOPE [--dry-run]` | S1 | clears the caches and makes the venv again from `uv.lock` |
+| `project_reset SCOPE [--dry-run]` | S1 | clears the caches and makes the venv again from `uv.lock`; the old one stays until the new one is whole |
 | `build SCOPE` | S1 | `uv build` into `dist/` |
 | `command SCOPE ARGV...` | S2 | main's escape hatch: one program in the project's folder, recorded |
 | `open SCOPE` | S0 | opens the project in VS Code |
@@ -1031,7 +1031,9 @@ ERP = "erp-prod"
 it needs `--confirm` (`CONFIRM_REQUIRED`, whose hint gives the command), and any answer but
 yes changes nothing (`NOT_APPROVED`). The approval is of the table as it is: the report lists
 the approvals `added` and `removed`, a changed profile in both, and approving it again
-unchanged asks nothing. The project's own code can edit its `pyproject.toml`, so a changed
+unchanged asks nothing. A page or a script that showed the table first gives what it showed
+(`--seen ERP=erp-prod`, once for each): when the file asks for anything else by then, nothing is
+approved (`SECRETS_CHANGED`). The project's own code can edit its `pyproject.toml`, so a changed
 table needs approving again: until then its tasks are `SECRET_NOT_APPROVED`, naming each
 prefix that changed. **Anything able to run toft in main can approve secrets**: a script, a
 notebook or a coding agent running as you included. toft keeps the approvals in the storage
@@ -1067,16 +1069,58 @@ project's venv lacks it. The template's dev group holds debugpy.
 terminal. The outdated packages come from `storage.outdated`, and the last lint and test
 results (their run, exit code and when they ended) from the runs toft started. What it
 can't read is a warning, not a failure: `VENV_MISSING` before a sync, `NOT_LOCKED` with no
-`uv.lock`, git's problem (`NOT_INSTALLED`, `GIT_CONFIG_RUNS_COMMAND`). It runs nothing a
-project's git config names. A submodule at another commit is a change; what changed in its folder
-is not looked for, as git would run what the submodule's own config names.
+`uv.lock`, git's problem (`NOT_INSTALLED`, `NOT_A_REPOSITORY`, `GIT_CONFIG_RUNS_COMMAND`). It runs nothing a
+project's git config names. A submodule at another commit is a change, and so is a changed file in its
+folder. Where a submodule's own config names a command that git would run, its folder is not looked
+into, and a warning says so (`GIT_CONFIG_RUNS_COMMAND`).
 
-**`project_reset`** removes `.venv`, `.pytest_cache`, `.ruff_cache` and every
-`__pycache__` (a link named as one is removed as itself, never followed), then runs toft's
-own sync, which makes the venv from `uv.lock`; `--dry-run` lists them and removes nothing. A
-cache it can't remove stops it with `RESET_BLOCKED`, before the sync, saying why (a file
-still open, as VS Code's Python on the venv holds one; a file it may not delete) and how to
-free it. **`build`** runs
+**Looking at projects.** Five hidden operations read projects for a page of the console. They write
+nothing, record no run and ask nothing of the network: which packages have newer releases is what
+the last `storage.outdated` said, with its time (the catalog's `project_outdated`), and git runs
+with its optional locks off.
+
+| Operation | What it gives |
+|---|---|
+| `projects [--brief]` | The level's projects: kind, purpose, Python, how the last lint and test ended, the parts of the template each lacks. The files of four projects are read at a time. One with a file that can't be read has its `problem`, which names the file, and is in the list all the same. `brief`: only what toft keeps of each, and no file of a project is read. |
+| `projects_git` | Where git stands in each: the branch, a merge or a rebase that goes on (`doing`), how many files changed, and why the changed files in a submodule are not among them (`unseen`; null when they are). Git is asked of four projects at a time. |
+| `project_look SCOPE` | One project: what `project_status` says, and its tasks, the secrets it asks for (each a variable's prefix, its profile's name and whether it is approved), its debug port, and the first 200,000 bytes of its README. Of the changed files 500 are named, and all counted. |
+| `project_files SCOPE [--dir FOLDER] [--limit N]` | One folder of it, its folders first: 500 entries unless asked for more (5,000 at most), of how many (`total`). `.git`, `.venv`, other folders that can be built again and what git ignores are left out and counted (`left_out`); asking for `.git`, a venv or a cache is `FOLDER_LEFT_OUT`. A link is listed as one, and one that leads out of the project says so and does not open. |
+| `project_place SCOPE` | What is at the place of a project that is not made yet: whether a folder is `there`, how much it `holds`, and whether it is a `git` repository. `create` takes such a folder over. A name that `create` refuses is refused here, with the same code. |
+
+**Ending what runs.** A call that waits for a project's program (a task, `test`, `debug`, uv, git) is
+ended with `runs.cancel` from another session of the same process, as a page of the console does. The
+program ends with whatever it started: on Windows uv starts a project's command as a program that
+would go on without it, so each runs in a job object of its own from its first moment
+(`procs.Together`), and ends at once. Elsewhere it is told to stop first.
+
+- **The project is as it was.** When uv is ended while it changes the project, by a cancel or by
+  Ctrl-C, toft puts `pyproject.toml`, `uv.lock` and `.python-version` back (`putback.py`). A file that
+  you changed meanwhile stays, and a line in the log says so. A package that uv had half installed or
+  half taken out is taken away, so that the next sync puts it in (`halfway.py`). When toft's own
+  process dies too, a dry run or a reset is made good by the next operation on the project.
+- **git leaves no lock of its own.** `.git/index.lock` of a git that was ended is deleted. One that was
+  there before, or that another git holds, stays: `GIT_FAILED` then names it, and says what to do. The
+  lock of the maintenance that git starts by itself (`objects/maintenance.lock`) is none of these: it
+  holds up no git, and toft leaves it.
+- **What can't be made good is not ended** (`NOT_CANCELLABLE`): a change of a runtime, `uv version`,
+  the building step of `build`, `format` and `lint --fix`, and every git command but `add`, `fetch`,
+  `push` and those that only read. Ctrl-C in a terminal still ends them.
+- **What a project's own task wrote stays.** toft can't know what that was.
+- **A program may leave its job object** when it asks to (`CREATE_BREAKAWAY_FROM_JOB` on Windows, a
+  session of its own elsewhere). It then goes on after a cancel, as it does after Ctrl-C.
+- **When the console's process is killed**, its job objects go with it but end nothing: a debug run
+  goes on waiting for VS Code, and holds its port (`DEBUG_PORT_BUSY`). Attach from VS Code and stop it
+  there, or end it by its process id. On Windows: `Get-NetTCPConnection -LocalPort PORT` shows
+  the id as `OwningProcess`, and `Stop-Process -Id ID` ends it. Elsewhere: `lsof -i :PORT`, then
+  `kill ID`.
+
+**`project_reset`** removes `.pytest_cache`, `.ruff_cache` and every `__pycache__` (a link named as one
+is removed as itself, never followed), moves `.venv` to the project's temp folder, and runs toft's own
+sync, which makes the venv from `uv.lock`. Once the new venv is whole the old one is deleted; when it
+can't be made (no network, a mistake in `uv.lock`) or the call is ended, the old one is put back
+(`rebuilding.py`). `--dry-run` lists them and removes nothing. A cache that it can't remove, or a venv
+that it can't move, stops it with `RESET_BLOCKED`, before the sync, saying why (a file still open, as
+VS Code's Python on the venv holds one; a file it may not delete) and how to free it. **`build`** runs
 `uv build ROOT --out-dir ROOT/dist --offline --no-build-isolation` on the project's venv
 during toft's sync, while the build backends are in it: the project's own code builds
 without main's index variables. Its report lists the files it wrote. A project with no
@@ -1189,7 +1233,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `SCOPE_EXISTS` | The name is taken (by a scope, or a file or folder at its place). |
 | `SCOPE_NOT_FOUND` | No scope has the name; the hint has the closest one, says a module's scope is made on its first write, or that `runtimes` is a plain folder. |
 | `SCOPE_FOLDER_MISSING` | A write into, or a `browse` of, a scope whose folder was deleted or moved by hand (a warning of `show --size`). toft never makes it again: put it back, make an empty one, or trash the scope. |
-| `FOLDER_UNREADABLE` | `browse` of a folder the system does not let toft list. |
+| `FOLDER_UNREADABLE` | `browse` of a folder the system does not let toft list, or `trash` of one, or of a scope or folder with one in it: nothing moves. |
 | `SIZE_INCOMPLETE` (warning) | `show --size` could not read every folder: the size is what the rest takes. |
 | `SCOPE_RESERVED` | The name is a module's own scope, or `runtimes` or a name in it (only runtimes and the store sit there). The hint offers only names that would be taken. |
 | `KIND_RESERVED` | `create` of a `temp` scope, or of a `runtime` or `store` scope by anyone but the runtimes module. |
@@ -1271,22 +1315,28 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `UV_WORKSPACE_OUTSIDE` | uv would take a `pyproject.toml` above the project as its workspace; the hint names it. Add `[tool.uv.workspace]` with `members = []` to the project. |
 | `VENV_MISSING` | `outdated` or `uv pip` before the project has a venv; `toft storage sync SCOPE` makes it. |
 | `UV_OUTPUT_UNREADABLE` | `outdated` could not read uv's list (a uv older than 0.13?). |
-| `TASK_FAILED`, `GIT_FAILED` | The task or git exited with an error; its output is above. |
+| `TASK_FAILED`, `GIT_FAILED` | The task or git exited with an error; its output is above. When git found a lock file in the way (`.git/index.lock`), the hint names it: close the program whose git runs in the project, or delete the file when none does. |
+| `EDITED_MEANWHILE` | You changed `pyproject.toml` while a dry run had uv write in it. Your change stays, with what uv wrote beside it: take out what you did not write, then run it again. |
 | `PROJECT_TEMP_LEFT` (warning) | `trash` of a project could not remove its `temp/projects/<scope id>/` (the message says why); the sweep removes it once it is free, or the fix names the link to remove. |
 | `PATH_FOLDER_DROPPED` (warning) | A folder of your `PATH` holds a `toft` command, so runs in a project don't get it; uv and git still reach them. |
 | `GIT_CONFIG_RUNS_COMMAND` | The project's own git config, or a submodule's, sets a key that runs a command, or includes a file from outside the project; the hint names the keys. |
 | `SECRET_NOT_APPROVED` | The project asks for secrets that are not approved as they are now; the message names each prefix, the hint gives `toft storage approve_secrets SCOPE`. |
+| `SECRETS_CHANGED` | `approve_secrets --seen` of a table that is another one by now; nothing was approved. Look at it again, then approve what it asks for. |
 | `CONFIRM_REQUIRED`, `NOT_APPROVED` | `approve_secrets` off a terminal without `--confirm`; any answer but yes. Nothing changed. |
 | `NOT_AVAILABLE` | A task asks for secrets in a session without the vault. |
 | `SECRET_ENV_INVALID` | The vault answered with a variable outside the project's prefixes (a bug); nothing ran. |
 | `DEBUG_PORT_BUSY` | Something holds the port `debug` waits on (another debug run?), checked before it starts and read from debugpy's output after; wait on another with `--port`. |
-| `RESET_BLOCKED` | `project_reset` could not remove a cache (a program holds a file in it, or toft may not delete one); the message says which, nothing was synced. |
+| `RESET_BLOCKED` | `project_reset` could not remove a cache or move the venv out of the way (a program holds a file in it, or toft may not delete one); the message says which, nothing was synced. |
+| `RESET_RUNNING` | A reset runs on the project, and its venv is not whole yet. Wait for it to end, then run again. |
+| `OLD_VENV_LEFT` (warning) | The new venv is there, but the old one could not be deleted from the project's temp folder. It is out of the project and only takes room; the next reset deletes it. |
 | `BUILD_SETTING_MISSING` | `build` of a project with no `[build-system]`; `project_update` adds it. |
 | `COMMAND_NOT_FOUND`, `COMMAND_REFUSED` | `command` was given a program not on the run's PATH or in the project, or a path out of the project. |
 | `COMMAND_FAILED` | The program `command` ran exited with an error; its output is above. |
 | `OPEN_FAILED` | VS Code's `code` command could not start, did not end, or failed; open the folder from VS Code. |
 | `TOFT_NOT_ON_PATH` (warning) | `open` found no `toft` for VS Code's buttons: run `uv sync` in toft's checkout. |
 | `NOT_LOCKED` (warning) | `project_status` of a project with no `uv.lock`. |
+| `NOT_A_REPOSITORY` (warning) | `project_status` of a project whose folder has no git repository; `toft storage git SCOPE init` makes one. |
+| `FOLDER_LEFT_OUT` | `project_files` was asked for git's own folder, a venv or a cache, which no page shows; open the project in VS Code. |
 | `CONTEXT_RUNNING` | Another call is writing the same project's context package. |
 | `CONTEXT_PLACE_TAKEN` | A link, or a file toft did not write, is where the context package goes (`.toft/docs`, a folder of it, its `README.md` or `tasks.md`); nothing was written. |
 | `CONTEXT_NOT_WRITTEN` | A file of the context package could not be written (open in another program, or the disk is full); the next `context` writes every file anew. |

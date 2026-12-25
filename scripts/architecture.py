@@ -171,6 +171,7 @@ BUILDERS = frozenset(
         "os.path.realpath", "os.path.expanduser", "os.path.expandvars", "os.path.normpath",
         "os.getcwd", "tempfile.gettempdir", "tempfile.mkdtemp", "tempfile.mkstemp",
         "tempfile.NamedTemporaryFile", "tempfile.TemporaryDirectory", "tempfile.TemporaryFile",
+        f"{TOP}.core.paths.real_path", f"{TOP}.core.paths.resolved",
     }
 )  # fmt: skip
 

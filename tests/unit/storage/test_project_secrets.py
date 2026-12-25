@@ -183,6 +183,20 @@ def test_approving_what_is_approved_already_asks_nothing(s, monkeypatch):
     assert report["added"] == report["removed"] == []
 
 
+def test_what_a_dialog_showed_is_what_gets_approved_and_nothing_newer(s, project):
+    """Between the question and the yes, the project's own code may ask for another profile."""
+    seen = {"API": "erp"}
+    edit_pyproject(project, 'API = "erp"', 'API = "erp"\nDB = "erp"')
+    e = err(
+        s.dispatch("storage.approve_secrets", scope="s", confirm=True, seen=seen), "SECRETS_CHANGED"
+    )
+    assert "DB" in e.message and "API" not in e.message  # what changed, and nothing else
+    err(s.dispatch("storage.test", scope="s"), "SECRET_NOT_APPROVED")  # nothing was approved
+    both = {"API": "erp", "DB": "erp"}
+    report = ok(s.dispatch("storage.approve_secrets", scope="s", confirm=True, seen=both))
+    assert report["approved"] == both
+
+
 # -- the run gets them -----------------------------------------------------------------------------
 
 

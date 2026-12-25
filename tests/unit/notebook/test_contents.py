@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 from pathlib import Path
 
 import pytest
 from tornado.web import HTTPError
 
 from toft.notebook.types.jupyterlab.contents import InsideContentsManager
+from toft.testing import act_as_looked_up
 
 NOTEBOOK = json.dumps({"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5})
 TEXT = {"type": "file", "format": "text", "content": "mine"}
@@ -70,3 +72,17 @@ def test_a_listing_leaves_the_link_out_and_the_folder_works(folders):
     assert asyncio.run(cm.list_checkpoints("q3/one.ipynb")) == [checkpoint]
     asyncio.run(cm.save(TEXT, "q3/new.txt"))
     assert asyncio.run(cm.get("q3/new.txt"))["content"] == "mine"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="how Windows says where a file is")
+@pytest.mark.parametrize("after", [False, True], ids=["as it is asked", "right after"])
+def test_a_notebook_that_goes_as_the_server_looks_is_not_found(
+    folders, tmp_path, monkeypatch, after
+):
+    """JupyterLab saves by a rename: a notebook of the folder was refused as out of it."""
+    cm, _ = folders
+    one = tmp_path / "notebooks/q3/one.ipynb"
+    act_as_looked_up(monkeypatch, one, one.unlink, after=after)
+    with pytest.raises(HTTPError) as e:
+        asyncio.run(cm.get("q3/one.ipynb"))
+    assert e.value.status_code == 404 and not one.exists()

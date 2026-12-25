@@ -17,17 +17,16 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from toft.core.params import Params
-from toft.core.sql import TEXTS
 from toft_pipeline._common import bad_args, is_name, place_of
 from toft_pipeline.ops import Columns, Input, Reshaped, Unread
 from toft_pipeline.steps.shared import (
     python_op,
     refuse_clash,
     refuse_names,
+    refuse_no_text,
     refuse_out,
     refuse_unknown,
 )
-from toft_pipeline.steps.types import ONLY_NULLS, said
 from toft_pipeline.xml_paths import XmlPath, read_path
 
 if TYPE_CHECKING:
@@ -42,13 +41,13 @@ _SHOWN = 5  # the most fields a warning names
 
 
 def _refuse_no_text(column: str, rows: Input) -> None:
-    held = rows.columns[column]
-    if held not in TEXTS and held != ONLY_NULLS:
-        raise bad_args(
-            f"`column` holds {said(held)}, and this step reads XML from text",
-            "Name the text column with the documents. Bytes are made text in a `sql` step before "
-            "this one: SELECT * REPLACE (decode(body) AS body) FROM input.",
-        )
+    refuse_no_text(
+        column,
+        rows,
+        "XML",
+        "Name the text column with the documents. Bytes are made text in a `sql` step before "
+        "this one: SELECT * REPLACE (decode(body) AS body) FROM input.",
+    )
 
 
 def _beside(known: frozenset[str], new: Mapping[str, str]) -> frozenset[str]:

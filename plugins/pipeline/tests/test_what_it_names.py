@@ -34,6 +34,8 @@ NAMES_NOTHING = {
     "filter": (),
     "group_by": ("keys", "rollup", "cube", "grouping_sets"),
     "join": ("on", "how", "suffix"),
+    "json_explode": ("column", "path"),  # a path in a text, no file's
+    "json_flatten": ("column", "prefix", "depth", "keys"),
     "lake": (),
     "limit": ("n",),
     "lookup": ("column", "mapping", "key", "value", "to", "on_missing"),
@@ -162,6 +164,26 @@ def test_the_whole_document_names_these(s):
         {"table": "out.sales"},
         {"table": "raw.orders"},
     ]
+
+
+@pytest.mark.parametrize(
+    ("reads", "made"),
+    [
+        ((), True),
+        (({"op": "lake", "args": {"table": "raw.orders"}},), True),
+        (({"op": "lake", "args": {"table": "Out.Sales@2"}},), False),
+        (({"op": "slice", "args": {"name": "ids", "from_": "out.sales"}},), False),
+    ],
+)
+@pytest.mark.parametrize("first", [True, False])
+@pytest.mark.parametrize("mode", ["append", "overwrite", "merge"])
+def test_a_table_that_a_pipeline_only_writes_is_made_by_its_run(s, reads, made, first, mode):
+    """A run is planned before any step writes, so one that is read must be there."""
+    write = {"op": "write", "args": {"table": "out.sales", "mode": mode}}
+    told = said(s, of(*(write, *reads) if first else (*reads, write)))
+    names = {n["name"]: n["made"] for n in told["names"]}
+    assert names.pop("out.sales") is made
+    assert not any(names.values())
 
 
 @pytest.mark.parametrize(

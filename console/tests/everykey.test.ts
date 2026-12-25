@@ -55,6 +55,19 @@ const PIPELINES: Answers = {
   [`${PIPE}/revisions`]: { count: 40, revisions: Array.from({ length: 21 }, (_, at) => ({ ...REAL.pipelines.revisions.revisions[0], rev: 40 - at })) },
   [`${PIPE}/runs`]: { ...REAL.pipelines.runs.nightly, more: true },
 }
+const ofProject = { ...REAL.projects.one, secrets: [{ name: 'SFTP', profile: 'partner', approved: false }] }
+const manyRuns = { runs: REAL.projects.runs.runs.slice(0, 3).map((one, at) => ({ ...one, run_id: `G${at}`, status: 'running' })), more: false }
+const goingLog = { log: 'x', start: 5, end: 6, size: 6, live: true }
+const PROJECTS: Answers = {
+  '/api/levels/acme/projects': REAL.projects.list, '/api/levels/acme/projects/git': REAL.projects.git, '/api/levels/acme/projects/project/scn-extract': ofProject,
+  '/api/levels/acme/projects/project/scn-extract/files': { ...REAL.projects.files, more: true }, '/api/levels/acme/runs/about': manyRuns,
+  ...Object.fromEntries([0, 1, 2].flatMap((at) => [[`${RUNS}/G${at}`, { ...REAL.run, run_id: `G${at}`, status: 'running', result: null, can_cancel: true }], [`${RUNS}/G${at}/log`, goingLog]])),
+}
+const [, dev] = REAL.runtimes.list.runtimes as [object, { findings: object[] }]
+const RUNTIMES: Answers = {
+  ...PROJECTS, '/api/levels/acme/runtimes': { ...REAL.runtimes.list, runtimes: Array.from({ length: 12 }, (_, at) => ({ ...dev, name: `dev${at}`, scope: `runtimes/dev${at}` })) },
+  '/api/levels/acme/runtimes/sizes': REAL.runtimes.sizes, '/api/levels/acme/runtimes/runtime/dev': REAL.runtimes.one.dev,
+}
 const VAULT = '/api/levels/acme/vault'
 const ofVault: Answers = {
   [VAULT]: REAL.vault.list, [`${VAULT}/forms`]: REAL.vault.forms, [`${VAULT}/copied`]: REAL.vault.on,
@@ -137,6 +150,10 @@ const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answ
   'library/:id': { at: `library/${LIBRARY.page.pdf.id}`, answers: ofLibrary },
   pipelines: { at: 'pipelines?show=failed', typed: { filter: 'nightly' }, answers: PIPELINES },
   'pipelines/:name': { at: 'pipelines/nightly', answers: PIPELINES },
+  projects: { at: 'projects?kind=library', typed: { text: 's' }, answers: PROJECTS },
+  'projects/:name': { at: 'projects/scn-extract', answers: PROJECTS },
+  runtimes: { at: 'runtimes?status=stale', answers: RUNTIMES },
+  'runtimes/:name': { at: 'runtimes/dev', answers: RUNTIMES },
   notebooks: { at: 'notebooks', answers: { '/api/levels/acme/notebooks': REAL.notebooks.running, '/api/levels/acme/notebooks/beside': REAL.notebooks.beside } },
   vault: { at: 'vault?show=look', answers: ofVault },
   'vault/:profile': { at: 'vault/partner', answers: ofVault },
@@ -211,7 +228,7 @@ it('what is typed in a field of any screen is in no address', async () => {
     close()
   }
   // with these among them, so that this has looked
-  expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'graph', 'library', 'library/:id', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'tasks', 'designs', 'designs/new', 'design/:id']))
+  expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'graph', 'library', 'library/:id', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'tasks', 'projects', 'projects/:name', 'designs', 'designs/new', 'design/:id']))
 }, 30_000)
 const keysOf = (page: Awaited<ReturnType<typeof open>>) =>
   page.all('.keys:not(.focused)').map((hint) => [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'))
@@ -232,7 +249,7 @@ it.each(addresses)('$address: every button shows its key, no key is twice, and a
   expect(keys.filter((key) => isLetter(key) && !LETTERS.includes(key))).toEqual([])
   // a switch says whether it is on; nothing else sounds like one
   const switches = page.all('button[aria-pressed]').map((button) => (button.textContent ?? '').replace(/(Alt|Enter).*$|F$/, '').trim())
-  expect(switches.filter((name) => !/^#|^(Columns|Options.*|With a broken link|Follow.*|Open this page beside.*|Mon|Tue|Wed|Thu|Fri|Sat|Sun|(captured|researching|designed|building|validated|reusable|in use|archived) \d+)$/.test(name))).toEqual([])
+  expect(switches.filter((name) => !/^#|^(Columns|Options.*|With a broken link|Follow.*|Log of .*|Open this page beside.*|Mon|Tue|Wed|Thu|Fri|Sat|Sun|(captured|researching|designed|building|validated|reusable|in use|archived) \d+)$/.test(name))).toEqual([])
 })
 
 it('each letter alone that the README names is on a page', async () => {
@@ -247,7 +264,7 @@ it('each letter alone that the README names is on a page', async () => {
 })
 
 it('the keys the README says the shell takes are those it takes', async () => {
-  const page = await all('/l/acme/projects', {})
+  const page = await all('/l/acme/dictionaries', {})
   const [, said = ''] = /The shell has ([^.]*)\./.exec(readme.replace(/\s+/g, ' ')) ?? []
   const taken = [...said.matchAll(/`([^`]+)`/g)].map(([, key]) => key)
   const ownKeys = ['Alt+B'] // this page's own
@@ -258,10 +275,10 @@ it('the keys the README says the shell takes are those it takes', async () => {
 })
 
 it('a key for two things in one view is an error the page shows', async () => {
-  const later = SCREENS.find((screen) => screen.path === 'projects') ?? GLOBAL
+  const later = SCREENS.find((screen) => screen.path === 'dictionaries') ?? GLOBAL
   const twice = ref(true)
   later.pages = [{
-    path: 'projects', title: 'Projects',
+    path: 'dictionaries', title: 'Dictionaries',
     view: defineComponent(() => {
       const none = () => undefined
       useKey(() => 'Alt+D', none)
@@ -270,7 +287,7 @@ it('a key for two things in one view is an error the page shows', async () => {
     }),
   }]
   try {
-    const page = await open('/l/acme/projects')
+    const page = await open('/l/acme/dictionaries')
     expect(page.the('main', '').textContent).toContain('here')
     expect(page.the('[role=alert]', '').textContent).toContain('PAGE_FAILED')
     expect(String(page.threw())).toContain('Alt+D')

@@ -491,6 +491,11 @@ def describe(found: Located) -> dict[str, Any]:
     }
 
 
+def column_names(found: Located) -> list[str]:
+    """The names of the table's columns, from its log."""
+    return list(_schema(open_table(found)).names)
+
+
 def version_id(read: Whole) -> str:
     """What tells the version that was read from another of its number (`commits.info`)."""
     return str(_commit(read.found, read.table)["version_id"])

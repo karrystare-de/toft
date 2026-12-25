@@ -98,20 +98,20 @@ class Browse(StorageHandler):
             row = find_scope(cat, validate_scope_name(p.scope), self.requester(request).reserved)
             refuse_temp(row, "browsing it")
         folder = scoped(self.tenant, row, p.dir, writable=False)
-        entries = sorted(_listed(folder, row.name), key=_place)
+        entries = sorted(listed_in(folder, row.name), key=place_of)
         if p.name:
             entries = [e for e in entries if name_matches(e.name, p.name)]
         report = {
             "scope": row.name,
             "dir": folder.relative,
-            "entries": [_shown(e) for e in entries[: p.limit]],
+            "entries": [shown_entry(e) for e in entries[: p.limit]],
             "total": len(entries),
             "more": len(entries) > p.limit,
         }
         return Outcome(report=report)
 
 
-def _listed(folder: ScopedPath, scope: str) -> list[os.DirEntry[str]]:
+def listed_in(folder: ScopedPath, scope: str) -> list[os.DirEntry[str]]:
     """What is right in `folder`; the refusal that says why when it can't be listed."""
     if not folder.is_dir():
         if not folder.relative:
@@ -139,12 +139,12 @@ def _is_folder(entry: os.DirEntry[str]) -> bool:
     return entry.is_dir(follow_symlinks=False) and not entry.is_junction()
 
 
-def _place(entry: os.DirEntry[str]) -> tuple[bool, str, str]:
+def place_of(entry: os.DirEntry[str]) -> tuple[bool, str, str]:
     """Where an entry stands in its list: folders first, by name in any case."""
     return not _is_folder(entry), entry.name.casefold(), entry.name
 
 
-def _shown(entry: os.DirEntry[str]) -> dict[str, Any]:
+def shown_entry(entry: os.DirEntry[str]) -> dict[str, Any]:
     kind = Entry.LINK if _is_link(entry) else Entry.FOLDER if _is_folder(entry) else Entry.FILE
     size = modified = None
     try:
