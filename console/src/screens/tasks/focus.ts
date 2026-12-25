@@ -1,5 +1,6 @@
 // Tasks move between lists as they change. The focus moves with its task (`data-task`: a card, or
-// a row and what is in it), and goes to the one that took its place when its own no longer shows.
+// a row and what is in it), and goes to the one that took its place when its own no longer shows. It
+// goes to the box when what had it stood beside the tasks, and is gone.
 import { nextTick, onBeforeUpdate, onUpdated } from 'vue'
 
 export function useTaskFocus(box: () => HTMLElement | null | undefined): { focusOn: (id: string) => Promise<void> } {
@@ -7,9 +8,10 @@ export function useTaskFocus(box: () => HTMLElement | null | undefined): { focus
   let had: { id: string | undefined; place: number; tag: string } | null = null
   onBeforeUpdate(() => {
     const now = document.activeElement
-    const rows = now && box()?.contains(now) ? all() : []
+    if (!now || !box()?.contains(now)) return void (had = null)
+    const rows = all()
     const place = rows.findIndex((one) => one.contains(now))
-    had = place < 0 ? null : { id: rows[place]?.dataset.task, place, tag: now?.tagName ?? '' }
+    had = { id: rows[place]?.dataset.task, place, tag: now.tagName }
   })
   onUpdated(() => {
     if (!had || document.activeElement !== document.body) return

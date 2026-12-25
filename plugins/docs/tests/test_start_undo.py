@@ -139,6 +139,23 @@ def test_a_task_was_changed(s, design):
     assert state(s, design) == after and starts_kept() == []
 
 
+@pytest.mark.parametrize(
+    ("operation", "given"),
+    [("set_due", {"due": "2027-02-01"}), ("set_priority", {"priority": "high"}),
+     ("add", {"line": "Ask the DBA !high"})],
+)  # fmt: skip
+def test_a_task_got_a_day_a_priority_or_a_subtask_in_one_line(s, design, operation, given):
+    """Each is the owner's word on it, which an undo would take along."""
+    done = ok(begin(s, design))
+    task = done["tasks"][0]["id"]
+    ok(s.read("work.read_line", line="Ask the DBA !high"))  # what is read changes nothing
+    to = {"parent": task} if operation == "add" else {"tasks": [task]}
+    ok(s.dispatch(f"work.{operation}", **given, **to))
+    after = state(s, design)
+    assert "a task" in refused(undo(s, done["undo"]), "CHANGED_SINCE").message
+    assert state(s, design) == after and starts_kept() == [] and projects(s) == [NAME]
+
+
 @pytest.mark.parametrize("change", ["a file added", "a file changed"])
 def test_the_project_holds_what_toft_did_not_write(s, design, change):
     run = ok(begin(s, design))["undo"]

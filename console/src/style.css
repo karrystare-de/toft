@@ -363,12 +363,23 @@ select.of-initiative { width: 170px; }
 .moving { position: fixed; bottom: 78px; left: 16px; right: 16px; z-index: 30; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; width: fit-content; margin: 0 auto; padding: 8px 14px; border: 1px solid var(--accent); border-radius: 8px; background: #e8eefc; box-shadow: 0 8px 24px rgb(0 0 0 / .12); }
 .line { height: 30px; width: 100%; min-width: 0; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--white); color: var(--ink); font: inherit; }
 .line.short { width: 130px; }
+.line.day { width: 104px; height: 26px; font-size: 12px; }
+.add-task { gap: 4px; }
+/* its chips come as one types, and move nothing: one row, however many there are, with room for the
+   ring of the one that has the focus. Clip and not scroll, which would cut off the key above it */
+.read-off { flex-wrap: nowrap; height: 24px; margin: 0 -4px; padding: 0 4px; overflow-x: clip; }
+.read-off > .muted { flex: none; }
+.button.read-chip { flex: none; gap: 5px; border-color: #bfcdf3; background: #f6f8fd; color: #1e44a8; }
+.button.read-chip.is-tag { flex: 0 1 auto; min-width: 40px; } /* they alone give way: which day it is must show */
+.button.read-chip.is-high { border-color: #f3c9c4; background: #fff8f7; color: var(--bad); }
+.read-chip .icon { width: 11px; height: 11px; }
 .line.grow { width: auto; }
 .line:read-only { background: var(--soft); color: #6f7177; }
 .quick { gap: 4px; }
 .part { gap: 6px; }
 .part + .part { margin-top: 4px; }
 .picked { border-color: #bfcdf3; }
+.to-set { flex: 0 0 470px; max-width: 100%; min-height: 30px; } /* as wide for each thing: what is below stays where it is */
 .would { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .would li { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 table.tasks { min-width: 700px; table-layout: fixed; }

@@ -25,8 +25,8 @@ import CallBox from '../search/CallBox.vue'
 import NextTasks from './NextTasks.vue'
 import TaskBoard from './TaskBoard.vue'
 import {
-  type Counts, DUE_NAMES, fixedAt, type Found, initiativesOf, isClosed, isDue, isLately, isPersonals, many, PRIORITIES, saidOfNew,
-  saidOfStatus, saidOfUpdate, type Status, STATUSES, type StatusSet, type Task, titleOf, type Updated,
+  type AnySet, type Counts, DUE_NAMES, fixedAt, type Found, initiativesOf, isClosed, isDue, isLately, isPersonals, many, PRIORITIES, saidOfMany, saidOfNew,
+  saidOfStatus, saidOfUpdate, type Seen, type Status, STATUSES, type StatusSet, type Task, titleOf, type Updated, type What,
 } from './tasks'
 import TaskTable from './TaskTable.vue'
 
@@ -123,12 +123,22 @@ const waitFor = (task: Task, whom: string) => {
   const asked = { waiting_for: whom }
   return inTurn<Updated>(['tasks', task.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value))
 }
-const set = (ids: string[], to: Status) => change(['tasks', 'status'], { status: to, tasks: ids }, said)
-async function dry(ids: string[], to: Status): Promise<StatusSet | null> {
-  let answer: StatusSet | null = null
-  await attempt(async () => (answer = await post<StatusSet>(inLevel(props.level, 'tasks', 'status'), { status: to, tasks: ids, dry_run: true })))
+/** One status, day or priority for many, as the page has `seen` them. */
+const forMany = (what: What, value: string, seen: Seen) => ({ [what]: value, tasks: Object.keys(seen), seen })
+async function give(what: What, value: string, seen: Seen): Promise<string[] | null> {
+  let left: string[] = []
+  const done = await change<AnySet>(['tasks', what], forMany(what, value, seen), (answer) => {
+    left = answer.tasks.filter((task) => task.why).map((task) => task.id)
+    return saidOfMany(answer, today.value)
+  })
+  return done ? left : null
+}
+async function dry(what: What, value: string, seen: Seen): Promise<AnySet | null> {
+  let answer: AnySet | null = null
+  await attempt(async () => { answer = await post<AnySet>(inLevel(props.level, 'tasks', what), { ...forMany(what, value, seen), dry_run: true }) })
   return answer
 }
+const moveAll = (late: Task[], day: string) => give('due', day, Object.fromEntries(late.map((task) => [task.id, task.edit])))
 const adding = ref(false)
 const added = (report: Record<string, unknown>) => saidOfNew(report as unknown as Updated, today.value)
 </script>
@@ -148,7 +158,7 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
         <span>A task needs only a title. Add one here, or with <TypedCommand :command="`--tenant ${level} work create &quot;Reply to the DBA&quot; --due fri`" />.</span>
       </EmptyState>
       <template v-else>
-        <NextTasks :level="level" :tasks="tasks" :today="today" :fixed="fixed" :making="making" @done="finish" @later="later" />
+        <NextTasks :level="level" :tasks="tasks" :today="today" :fixed="fixed" :making="making" @done="finish" @later="later" @all="moveAll" />
         <div class="row">
           <div class="segments" role="group" aria-label="Show as">
             <KeyButton alike look="segment" :current="!asList" @press="show('board')">Board</KeyButton>
@@ -174,7 +184,7 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
         </div>
         <EmptyState v-if="filtered && !seen.length" :title="due === 'late' && !text.trim() && !priority && !initiative ? 'Nothing is late.' : 'No task matches these filters.'" />
         <TaskTable
-          v-else-if="asList" :level="level" :tasks="listed" :today="today" :older="older" :fixed="fixed" :making="making" :set="set" :dry="dry"
+          v-else-if="asList" :level="level" :tasks="listed" :today="today" :older="older" :fixed="fixed" :making="making" :give="give" :dry="dry"
           @older="showOlder('done', 'dropped')"
         />
         <TaskBoard

@@ -121,6 +121,10 @@ def a_create(s: Session) -> tuple[str, dict[str, Any]]:
     return "work.create", {"title": "Weekly", "due": "2026-12-30", "description": "Words"}
 
 
+def a_line(s: Session) -> tuple[str, dict[str, Any]]:
+    return "work.add", {"line": "Load erp fri #ops", "parent": new(s, "Weekly")}
+
+
 def a_done(s: Session) -> tuple[str, dict[str, Any]]:
     return "work.set_status", {"status": "done", "tasks": [weekly(s)]}
 
@@ -159,6 +163,7 @@ def some_links(s: Session) -> tuple[str, dict[str, Any]]:
 
 CHANGES = {
     "create": a_create,
+    "a line": a_line,
     "done": a_done,
     "a new title and date": a_renaming,
     "a task of an initiative": a_task_of_one,
