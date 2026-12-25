@@ -404,6 +404,16 @@ def test_a_decimal_too_wide_for_the_common_scale_fails_safely(s):
     assert "DECIMAL" in e.hint and "exclude" in e.hint
 
 
+def test_a_measure_whose_sum_overflows_says_to_leave_it_out(s):
+    """Nothing in a comparison casts a measure, so a hint to do that is of no use."""
+    huge = pa.array([Decimal(6 * 10**37)] * 2, pa.decimal128(38, 0))
+    table = pa.table({"id": [1, 2], "g": ["a", "a"], "v": huge})
+    two(s, table, table)
+    e = error(reconcile(s, group_by=["g"], measures=["v"]))
+    assert e.code == "NUMBER_OVERFLOW" and "60000" not in e.message
+    assert "exclude" in e.hint and "leave it out" in e.hint and "Cast" not in e.hint
+
+
 @pytest.mark.parametrize("side", ["a", "b"])
 def test_a_data_file_duckdb_cannot_read_is_named_as_the_cause_not_a_wide_decimal(s, side):
     two(s, orders(), orders())

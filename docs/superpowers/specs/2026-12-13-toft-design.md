@@ -4643,8 +4643,9 @@ The expression language and the rule engine in `toft.core`.
   `EXCLUDE_NOT_FOUND` warning that names it and suggests a close column; `summary` lists only
   the columns it skipped.
 - **A group only one side has** is reported whatever its sum (even an all-NULL one).
-- **A failed comparison** (a decimal too wide for `DECIMAL(38, s)` at the wider scale, an
-  overflowing sum) is `SQL_ERROR` with the error's type only and a hint that names `exclude`.
+- **A failed comparison** keeps no value, and its hint names `exclude`: a decimal too wide for
+  `DECIMAL(38, s)` at the wider scale is `SQL_ERROR` with the error's type only, and a sum that
+  overflows is `NUMBER_OVERFLOW` *(ticket 88)*.
 - **Classification** is the strictest of the two tables' lakes.
 - **Params** take lists from Python (`keys=["id"]`); the CLI repeats the flag.
 
@@ -6586,13 +6587,18 @@ step's args, the functions and an example.
   An op names such args in `Op.calls`, so a wrong function, column or variable in one is refused as
   the pipeline is saved. *Rejected:* aggregates in the row language, where `price - sum(price)` would
   have to say over which rows. `toft.core.dsl` knows their names, to say where they belong.
+- **A call that names no column is refused.** `count("Unit price")` is a text to an expression, and
+  would count every row without a word. The hint gives the `rename` that makes the column one an
+  expression can write. *Rejected:* a way to quote a column in an expression, which every step's
+  language would need.
 - **No aggregate is DuckDB's own where that gives another number.** The median of a DECIMAL
   drops a digit (19.99 and 20.00 make 19.99), an average is a DOUBLE, and a sum of DOUBLEs differs
   from run to run on several threads. So `avg` and `median` of whole numbers and decimals are
   decimals, worked out digit by digit and rounded once, half away from zero: `avg` with ten places
   more than its values (fewer where less than 18 digits would be left before the point), `median` with
-  one. DOUBLEs are added in the rows' order with Kahan's sum. `geomean`, `product`, `cumprod`,
-  the ratios and the growth rates are DOUBLEs.
+  one. DOUBLEs are added in the rows' order with Kahan's sum. Of values that are equal and not the
+  same, 0.0 and -0.0 or two NaNs, `min`, `max`, `median` and the keys always give one. `geomean`,
+  `product`, `cumprod`, the ratios and the growth rates are DOUBLEs.
 - **A sum is a BIGINT, a DECIMAL of 38 digits or an error.** DuckDB's sum of whole numbers is a
   HUGEINT, which a Parquet file keeps as a DOUBLE. An overflow is `NUMBER_OVERFLOW` in all SQL of
   toft.
