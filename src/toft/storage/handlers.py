@@ -468,6 +468,7 @@ class Trash(StorageHandler):
         "(toft storage gc)."
     )
     params_cls = TrashParams
+    history_keys = ("trash_id",)  # what takes it back, for the page of its run
 
     def on_handle(self, request: Request) -> Outcome:
         p: TrashParams = request.params

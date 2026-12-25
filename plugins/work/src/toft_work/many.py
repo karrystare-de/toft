@@ -23,7 +23,7 @@ from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkChange
 from toft_work.belonging import link_of
-from toft_work.catalog import CREATE_FOR, Left, TaskRow
+from toft_work.catalog import CREATE_FOR, Journal, Left, TaskRow
 from toft_work.changes import checked_description
 from toft_work.halfway import Making, end_stopped, settle
 from toft_work.params import AT_ONCE, invalid
@@ -97,11 +97,11 @@ class CreateFor(WorkChange):
         """What an earlier call made for this `change`. What one began and did not end goes."""
         end_stopped(self.tasks, p.change)
         with self.tasks.to_write() as catalog:
-            made = catalog.made_for(p.change)
-        if made is None:
+            before = catalog.made_for(p.change)
+        if before is None:
             return None
-        report = {"thing": p.thing, "made": 0, "tasks": [{"id": id_} for id_ in made]}
-        return Outcome(report=report | {"dry_run": False}, artifacts=tuple(made))
+        report = {"thing": p.thing, "made": 0, "tasks": [{"id": id_} for id_ in before.made]}
+        return Outcome(report=report | {"dry_run": False}, artifacts=tuple(before.made))
 
     def checked(self, at: int, one: dict[str, str], many: int) -> tuple[str, str]:
         """A task's title and description, refused as those of one task are, with which it is."""
@@ -145,11 +145,12 @@ class UndoFor(WorkChange):
         if not p.dry_run:
             end_stopped(tasks, p.change)
         with tasks.to_write() as catalog:
-            made = catalog.made_for(p.change) or {}
-        marks = tasks.marks(made)  # another catalog's: read before this one is locked
+            what = catalog.made_for(p.change) or Journal()
+        made, marks = what.made, tasks.marks(what.made)  # another catalog's: not under this lock
         with tasks.to_write() as catalog, catalog.transaction():
             there = catalog.tasks(made)
-            stay = [row.id for row in changed_ones(catalog, made, there, marks)]
+            what = catalog.made_for(p.change) or what
+            stay = [row.id for row in changed_ones(catalog, what, there, marks)]
             if stay and not p.leave_changed:
                 raise worked_on(there[stay[0]], made)
             # `change`: a call after this one ends it, if this one is killed

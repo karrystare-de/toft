@@ -2,6 +2,7 @@
 // never show it, and the copy of one that the page never gets.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { changed } from '../src/notices'
+import { inPage } from '../src/undos'
 import type { ClipState, Profile } from '../src/screens/vault/shapes'
 import { aboutOf, groupsOf, lineOf, namedSaid, needsALook, verdictOf } from '../src/screens/vault/words'
 import { REAL, VAULT } from './answers'
@@ -287,7 +288,7 @@ describe('a copy', () => {
     const { world, answers } = server()
     const page = await show('vault', { answers })
     await page.click(inRow(page, 'partner', 'Copy secret'))
-    changed('Moved a task', async () => undefined)
+    changed('Moved a task', inPage('acme', async () => undefined))
     world.clip = { ...world.clip, state: 'cleared' }
     await later(2500)
     expect(notice(page)).toContain('Moved a task')

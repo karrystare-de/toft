@@ -229,9 +229,13 @@ describe('files that come into a text', () => {
     expect(editor?.text()).toBe('one two')
     redo(view)
     view.dispatch({ changes: { from: 0, insert: 'zero ' } })
-    expect(put?.()).toBe(true)
+    expect(put?.out()).toBe(true)
     expect(editor?.text()).toBe('zero one two')
-    expect(put?.()).toBe(true) // it is out of it
+    expect(put?.out()).toBe(true) // it is out of it
+    view.dispatch({ changes: { from: 0, insert: 'x' } })
+    put?.again()
+    expect(editor?.text()).toBe('xzero one two\n![[a.png]]\n![[b.png]]')
+    expect([put?.out(), editor?.text()]).toEqual([true, 'xzero one two'])
   })
   it('stay when the writer changed them since', () => {
     const view = taking('one')
@@ -239,7 +243,7 @@ describe('files that come into a text', () => {
     const put = kept[0]?.spot.put('![[a.png]]')
     const at = view.state.doc.toString().indexOf('a.png')
     view.dispatch({ changes: { from: at, insert: 'x' } })
-    expect([put?.(), editor?.text().includes('![[xa.png]]')]).toEqual([false, true])
+    expect([put?.out(), editor?.text().includes('![[xa.png]]')]).toEqual([false, true])
   })
   it('go nowhere once the text is read-only, or its page is left', () => {
     const view = taking('one')

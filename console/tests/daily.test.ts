@@ -14,6 +14,8 @@ const AT = '/api/levels/acme'
 const ID = DAILY.offered.id as string
 const FRIDAY = DAILY.earlier.id as string
 const NEW = '- [ ] Draft the <b>grants</b>'
+const CARRIED = DAILY.carried.runs_made?.[0]?.run_id ?? ''
+const STARTED = DAILY.started.runs_made?.[0]?.run_id ?? ''
 let day: Day
 let log: Document & { text: string }
 
@@ -48,7 +50,7 @@ function served(first: Day = DAILY.offered, more: Answers = {}): Answers {
       put(`${log.text}${NEW}\n`)
       return { ...DAILY.carried, edit: log.edit }
     },
-    [`POST ${AT}/changes/${DAILY.carried.undo}/undo`]: () => { put(log.text.replace(`${NEW}\n`, '')); day = DAILY.offered; return DAILY.undone },
+    [`POST ${AT}/changes/${CARRIED}/undo`]: () => { put(log.text.replace(`${NEW}\n`, '')); day = DAILY.offered; return DAILY.undone },
     ...more,
   }
 }
@@ -93,7 +95,7 @@ it('opens at today’s log, and making none is no change', async () => {
 })
 
 it('says that today has no log yet, starts it with the cursor in its text, and takes that back', async () => {
-  const page = await open('/l/acme/daily', served(DAILY.before, { [`POST ${AT}/documents/${ID}/delete`]: () => { day = { ...DAILY.offered, status: 'trashed' }; return REAL.documents.deleted } }))
+  const page = await open('/l/acme/daily', served(DAILY.before, { [`POST ${AT}/changes/${STARTED}/undo`]: () => { day = { ...DAILY.offered, status: 'trashed' }; return REAL.documents.deleted } }))
   expect(page.text).toContain('No log for today yet')
   expect(page.text).toContain('offers the unticked lines of your last log, Fri 11 Dec')
   await page.press('Alt+M')
@@ -101,22 +103,21 @@ it('says that today has no log yet, starts it with the cursor in its text, and t
   expect(posted(page, '/daily/start')).toEqual([{}])
   await vi.waitFor(async () => { await settled(); expect(document.activeElement?.className).toBe('editor') }, { timeout: 5000 })
   await page.click(page.button('Undo'))
-  expect(posted(page, `${ID}/delete`)).toEqual([{}])
+  expect(posted(page, `${STARTED}/undo`)).toEqual([{}])
   expect(page.text).toContain('Today’s log is in the trash')
 })
 
-it('takes a log back with what was typed in it, which the trash has then', async () => {
-  const page = await open('/l/acme/daily', served(DAILY.before, { [`POST ${AT}/documents/${ID}/delete`]: () => { day = { ...DAILY.offered, status: 'trashed' }; return REAL.documents.deleted } }))
+it('asks for a log to be taken back after what was typed in it, and keeps it when the console says that it was written in', async () => {
+  const since = refused(409, 'CHANGED_SINCE', "it can't be undone any more: its text was changed since", 'Look at it.', { over: true })
+  const page = await open('/l/acme/daily', served(DAILY.before, { [`POST ${AT}/changes/${STARTED}/undo`]: since }))
   await page.press('Alt+M')
   await written(page)
   await type(page, 'Typed\n')
   await page.press('Alt+Z')
-  const sent = page.asked.filter(({ method, path }) => method === 'POST' && path.includes(`/documents/${ID}/`))
-  expect(sent.at(-1)?.path).toContain('/delete')
-  expect(log.text).toBe('## Plan\nTyped\n')
-  await later(90_000)
-  expect(page.of(`${ID}/draft`, 'POST').length + page.of(`${ID}/save`, 'POST').length).toBe(sent.length - 1)
-  expect(page.text).not.toContain('typed last')
+  const sent = page.asked.filter(({ method, path }) => method === 'POST' && (path.includes(`/documents/${ID}/`) || path.includes('/changes/')))
+  expect(sent.map(({ path }) => path.split('/').at(-1))).toEqual(['draft', 'undo'])
+  expect([log.text, textOf(page)]).toEqual(['## Plan\nTyped\n', '## Plan\nTyped\n'])
+  expect(page.text).toContain("Not undone: Started today’s log from the daily log template (docs.daily). It can't be undone any more: its text was changed since.")
 })
 
 it('says once that the console does not answer', async () => {
@@ -161,7 +162,7 @@ it('takes them out again with Undo, and offers them again', async () => {
 })
 
 it('says which lines an undo leaves there', async () => {
-  const page = await show(undefined, { [`POST ${AT}/changes/${DAILY.carried.undo}/undo`]: { ...DAILY.undone, removed: 1, stay: 1, note: '1 of the lines stays: changed since' } })
+  const page = await show(undefined, { [`POST ${AT}/changes/${CARRIED}/undo`]: { ...DAILY.undone, removed: 1, stay: 1, note: '1 of the lines stays: changed since' } })
   await page.press('Alt+C')
   await page.press('Alt+Z')
   expect(page.the('.notice', 'Undone').textContent).toContain('1 of the lines stays: changed since')
@@ -353,7 +354,7 @@ describe('a change of the lines elsewhere, that comes into what is typed here', 
     expect(page.the('.notice', 'elsewhere').textContent).toMatch(/Lines were carried over/)
   })
   it('and one made here is not: its notice, with Undo or of it, stays', async () => {
-    const page = await show(undefined, { [`POST ${AT}/changes/${DAILY.carried.undo}/undo`]: () => { log = { ...log, edit: 3 }; return { ...DAILY.undone, edit: 3 } } })
+    const page = await show(undefined, { [`POST ${AT}/changes/${CARRIED}/undo`]: () => { log = { ...log, edit: 3 }; return { ...DAILY.undone, edit: 3 } } })
     await page.press('Alt+C')
     await type(page, 'Typed\n')
     brings(page, 4)

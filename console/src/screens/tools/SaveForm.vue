@@ -34,7 +34,7 @@ const kept = ({ params, asks }: { params: Record<string, unknown>; asks: string[
   Object.fromEntries(Object.entries(params).filter(([name]) => !asks.includes(name)))
 function saved(preset: Saved): void {
   keeping.value = null
-  saidSaved(props.level, preset)
+  saidSaved(preset)
   emit('saved')
 }
 </script>

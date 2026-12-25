@@ -96,6 +96,69 @@ def test_a_new_task_that_was_worked_on_is_not_taken_away(s, door):
     assert show(s, made["id"])["id"] == made["id"]
 
 
+def undo_all_but(s, first):
+    """Take back each change there is, the newest first, but for the run `first`."""
+    while True:
+        kept = {
+            one["run_id"]: module
+            for module in ("work", "artifacts")
+            for one in ok(s.dispatch(f"{module}.undoable"))["changes"]
+        }
+        if (last := max(kept)) == first:
+            return
+        ok(s.dispatch(f"{kept[last]}.undo", run_id=last))
+
+
+WITH_UNDO = [door for door in DOORS if door != "a pin"]
+
+
+@pytest.mark.parametrize("door", WITH_UNDO)
+def test_a_new_task_whose_later_changes_were_undone_is_taken_away(s, door):
+    """An undo puts back what lets the change before it go on: two presses, two changes."""
+    made = ok(s.dispatch("work.create", title="Draft"))
+    if door == "a tag less":
+        artifact(s, "tag", id=made["id"], tags=["old"])
+    DOORS[door](s, made["id"])
+    undo_all_but(s, made["undo"])
+    ok(s.dispatch("work.undo", run_id=made["undo"]))
+    assert "Draft" not in titles(s, status="all", subtasks=True)
+
+
+@pytest.mark.parametrize("door", [*WITH_UNDO, *OF_THE_NEXT])
+def test_a_next_task_whose_later_changes_were_undone_is_taken_away(s, weekly, door):
+    report = done(s, weekly)
+    (DOORS | OF_THE_NEXT)[door](s, report["tasks"][0]["next_id"])
+    undo_all_but(s, report["undo"])
+    ok(s.dispatch("work.undo", run_id=report["undo"]))
+    assert show(s, weekly)["status"] == "open"
+
+
+def test_several_changes_of_a_new_task_are_undone_and_then_the_task(s):
+    made = ok(s.dispatch("work.create", title="Draft"))
+    for given in ({"due": "tomorrow"}, {"title": "Draft 2", "due": "fri"}, {"priority": "high"}):
+        update(s, made["id"], **given)
+    undo_all_but(s, made["undo"])
+    assert (show(s, made["id"])["title"], show(s, made["id"])["due"]) == ("Draft", None)
+    ok(s.dispatch("work.undo", run_id=made["undo"]))
+
+
+def test_a_change_by_hand_that_puts_back_what_was_is_work_all_the_same(s):
+    """Only an undo lets the one before it go on: this may have been meant."""
+    made = ok(s.dispatch("work.create", title="Draft"))
+    update(s, made["id"], due="tomorrow")
+    update(s, made["id"], due="none")
+    refused(s.dispatch("work.undo", run_id=made["undo"]), "CHANGED_SINCE")
+
+
+def test_what_was_changed_between_is_not_lost_with_the_undo_of_the_last(s):
+    made = ok(s.dispatch("work.create", title="Draft"))
+    update(s, made["id"], priority="high")
+    last = ok(s.dispatch("work.update", task=made["id"], due="tomorrow"))["undo"]
+    ok(s.dispatch("work.undo", run_id=last))
+    refused(s.dispatch("work.undo", run_id=made["undo"]), "CHANGED_SINCE")
+    assert show(s, made["id"])["priority"] == "high"
+
+
 def test_reading_a_task_is_no_work_on_it(s, weekly):
     """Its page was opened, which artifacts keeps among the recent ones; and the done one and
     others were changed."""

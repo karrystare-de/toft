@@ -6,6 +6,7 @@ import NoticeBar from './components/NoticeBar.vue'
 import TypedCommand from './components/TypedCommand.vue'
 import { guardDrops } from './drops'
 import { followFocus } from './focus'
+import { goingOn, useFollowing } from './following'
 import { firstLevel, labelOf, loadStart, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
 import { usePoll } from './poll'
@@ -50,10 +51,11 @@ usePoll({
   every: () => 30_000,
 })
 
+useFollowing(() => level.value, (of, ...path) => router.push(pageIn(of, ...path)))
 watchEffect(() => {
   const of = title.value ?? (route.meta.title as string | undefined)
   if (of) nameTab(visible(of))
-  document.title = [of, level.value && labelOf(level.value), 'toft']
+  document.title = [goingOn(level.value), of, level.value && labelOf(level.value), 'toft']
     .filter((part) => typeof part === 'string').map((part) => visible(part)).join(' · ')
 })
 onUnmounted(forgetTabs)
@@ -126,7 +128,7 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promi
   </div>
   <LabFrames v-if="labs.size" />
   <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @open="openPicked" />
-  <NoticeBar />
+  <NoticeBar :level="known ? level : null" />
   <!-- of which every field is, so that the browser keeps nothing typed in one: tests/fields.test.ts -->
   <form id="nowhere" hidden novalidate autocomplete="off" @submit.prevent />
 </template>

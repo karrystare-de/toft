@@ -11,6 +11,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import { focusFrom } from '../../focus'
+import { atOnce, saw, turn, useClaim } from '../../following'
 import { notActive } from '../../levels'
 import { usePoll } from '../../poll'
 import { saidOf, visible } from '../../text'
@@ -228,6 +229,7 @@ const busy = computed(() => {
 })
 const cannot = computed(() => (props.form.tier === 'S0' ? null : notActive(props.level)) ?? busy.value)
 
+useClaim(() => call.value)
 const { failure: lost } = usePoll<Started | null>({
   ask: (signal) => (call.value && !started.value?.ended // that of a promote is given once
     ? get<Started>(inLevel(props.level, 'started', call.value), {}, signal)
@@ -239,12 +241,14 @@ const { failure: lost } = usePoll<Started | null>({
     if (call.value) {
       heard(props.level, call.value, answer)
       if (answer.ended) awaited.delete(inLevel(props.level, 'started', call.value))
+      if (answer.ended && !before?.ended) saw(call.value)
     }
     if (answer.run_id !== (before?.run_id ?? null) || answer.ended !== !!before?.ended) emit('went')
     if (answer.ended && !failureIn(answer) && ran === JSON.stringify(kept.value)) left?.drop()
     if (answer.ended) void show((answer.errors ?? []).flatMap(({ field, message, hint }) => (field ? [{ field, message, hint: hint ?? null }] : [])), true)
   },
-  every: (): number | null => (running.value ? 700 : null),
+  every: (): number | null => (running.value ? 1000 : null),
+  turn: () => (running.value ? started.value ? turn() : atOnce() : undefined),
   soon: () => running.value, // it ends any moment, however long the level took to say so
   key: () => call.value,
   own: 'all',

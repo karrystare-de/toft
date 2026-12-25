@@ -151,7 +151,7 @@ describe('a new project', () => {
     })
     expect(page.text).toContain('It is being made…')
     calls.end('storage.create', { report: { name: 'fx' } })
-    await later(800)
+    await later(1200)
     expect(location.pathname).toBe('/l/acme/projects/fx')
     expect(notice.value?.text).toBe('Made the project fx (storage.create).')
   })
@@ -160,7 +160,7 @@ describe('a new project', () => {
     calls.says['storage.create'] = { errors: [{ code: 'SCOPE_EXISTS', message: 'scope exists', hint: 'Pick a free name: fx-2.', field: null }] }
     await page.fill('scope', 'fx')
     await page.press('Ctrl+Enter')
-    await later(800)
+    await later(1200)
     expect(page.text).toContain('SCOPE_EXISTS')
     expect(page.text).toContain('Pick a free name: fx-2.')
     expect(page.all<HTMLInputElement>('.param input')[0]?.value).toBe('fx')
@@ -216,7 +216,7 @@ describe('a new project', () => {
     await page.fill('scope', 'fx')
     await page.press('Ctrl+Enter')
     calls.end('storage.create', { status: 'interrupted', report: null })
-    await later(800)
+    await later(1200)
     expect(page.the('dialog', 'New project').textContent).toMatch(/CALL_STOPPED.*storage\.create was interrupted before its end/s)
     expect(location.pathname).toBe('/l/acme/projects')
     expect(page.all('dialog .param input').map((field) => (field as HTMLInputElement).value)).toContain('fx')
@@ -365,7 +365,7 @@ describe('its files', () => {
     const before = page.of('/files').length
     await page.press('Alt+F')
     calls.end('storage.format')
-    await later(800)
+    await later(1200)
     expect(page.of('/files').length).toBe(before + 1)
   })
 })
@@ -386,7 +386,7 @@ describe('its buttons', () => {
     await page.press(keys)
     expect(calls.started).toHaveLength(1)
     calls.end(operation)
-    await later(800)
+    await later(1200)
     expect(linesOf(page)[0]).toMatch(/^succeeded: /)
     await page.press(keys)
     expect(calls.started).toHaveLength(2)
@@ -405,7 +405,7 @@ describe('its buttons', () => {
     calls.says['storage.context'] = { report: { folder: '.toft/docs', documents: 3, tasks: 1 } }
     await page.press('Alt+M')
     await page.press('C')
-    await later(800)
+    await later(1200)
     expect(page.text).toContain('3 documents and 1 open task are in .toft/docs, for the coding agents that work in it.')
   })
   it('only the button asks the index what is newer', async () => {
@@ -415,7 +415,7 @@ describe('its buttons', () => {
     await page.press('Alt+M')
     await page.press('O')
     calls.end('storage.outdated', { report: { packages: [{ name: 'httpx' }, { name: 'six' }] } })
-    await later(800)
+    await later(1200)
     expect(page.text).toContain('2 packages with a newer release.')
   })
   it('a test takes words as a shell does, and a format can only report', async () => {
@@ -424,7 +424,7 @@ describe('its buttons', () => {
     await page.press('Alt+S')
     expect(calls.of('storage.test')?.params).toEqual({ scope: 'scn-extract', args: ['-k', 'two words', '-x'] })
     calls.end('storage.test')
-    await later(800)
+    await later(1200)
     await page.fill('Words for the test', '-k "two')
     await page.press('Alt+S')
     expect(page.text).toContain('A quote in the words for the test is not closed')
@@ -450,13 +450,13 @@ describe('its buttons', () => {
     calls.logs = { R1: 'linting\n', R2: 'testing\n' }
     await page.press('Alt+L')
     await page.press('Alt+S')
-    await later(800)
+    await later(1200)
     expect(linesOf(page)).toEqual(['running: Test', 'running: Lint'])
     expect(page.the('[role=log]', '').textContent).toContain('testing')
     await page.click(page.button('Log of Lint'))
     expect(page.the('[role=log]', '').textContent).toContain('linting')
     calls.end('storage.test', { errors: [{ code: 'TASK_FAILED', message: 'task test exited with code 1', hint: 'Its output is above.', field: null }] })
-    await later(800)
+    await later(1200)
     expect(linesOf(page)).toEqual(['failed: Test', 'running: Lint'])
     expect(page.text).toContain('TASK_FAILED')
     expect(page.text).toContain('Its output is above.')
@@ -467,10 +467,10 @@ describe('its buttons', () => {
     calls.logs = { R1: 'linting\n', R2: 'testing\n', R3: 'formatting\n' }
     await page.press('Alt+L')
     await page.press('Alt+S')
-    await later(800)
+    await later(1200)
     await page.click(page.button('Log of Lint'))
     await page.press('Alt+F')
-    await later(800)
+    await later(1200)
     expect(page.the('[role=log]', '').textContent).toContain('formatting')
   })
   it('keeps the last 20 that ended, and none that the console forgot before its run was known', async () => {
@@ -478,13 +478,13 @@ describe('its buttons', () => {
     calls.says['storage.lint'] = {}
     for (let at = 0; at < 24; at += 1) {
       await page.press('Alt+L')
-      await later(800)
+      await later(1200)
     }
     expect(calls.started).toHaveLength(24)
     expect(linesOf(page)).toHaveLength(21) // the last, and the 20 that had ended when it was started
     calls.forgets = true
     await page.press('Alt+S')
-    await later(800)
+    await later(1200)
     expect(linesOf(page).filter((line) => line.includes('Test'))).toEqual([])
   })
   it('the key that cancels is of the one whose log shows, and of the one that goes on once that is over', async () => {
@@ -492,11 +492,11 @@ describe('its buttons', () => {
     calls.logs = { R1: 'testing\n', R2: 'linting\n' }
     await page.press('Alt+S')
     await page.press('Alt+L')
-    await later(800)
+    await later(1200)
     const keyed = () => page.all('.started-call').findIndex((line) => line.querySelector('[aria-keyshortcuts="Alt+C"]'))
     expect(keyed()).toBe(0)
     calls.end('storage.lint')
-    await later(800)
+    await later(1200)
     expect(linesOf(page)).toEqual(['succeeded: Lint', 'running: Test'])
     expect(keyed()).toBe(1)
     expect(page.all('.started-call')[0]?.textContent).toContain('linting') // its log is under its own line
@@ -507,7 +507,7 @@ describe('its buttons', () => {
     const { page, calls } = await show()
     await page.press(keys)
     calls.end(operation, { status: 'failed', errors: how.errors })
-    await later(800)
+    await later(1200)
     const [error] = how.errors ?? []
     expect(page.text).toContain(error?.code)
     expect(page.text).toContain(error?.hint?.slice(0, 40))
@@ -523,7 +523,7 @@ describe('its buttons', () => {
     const { page, calls } = await show()
     calls.says['storage.open'] = { errors: [{ code: 'NOT_INSTALLED', message: '`code` was not found', hint: 'Add it to PATH.', field: null }] }
     await page.press('Alt+O')
-    await later(800)
+    await later(1200)
     expect(page.text).toContain('NOT_INSTALLED')
     expect(page.text).toContain('Add it to PATH.')
     expect(page.text).toContain('Its log: it wrote nothing to stderr.') // and no empty box
@@ -534,15 +534,43 @@ describe('its buttons', () => {
   it('one still running when the page is left is there, as it is by then, when it is opened again', async () => {
     const { page, calls } = await show(ONE, LIST)
     await page.press('Alt+S')
-    await later(800)
+    await later(1200)
     await page.click(page.the('.crumbs a', 'Projects'))
     const asked = page.of('/started/S1').length
     await later(5000)
     expect(page.of('/started/S1').length).toBe(asked) // no page: nothing is asked
     calls.end('storage.test')
     await page.click(page.link('scn-extract'))
-    await later(800)
+    await later(1200)
     expect(linesOf(page)).toEqual(['succeeded: Test'])
+  })
+  it('one that its card shows is asked for with all the others, and no notice says again how it ended', async () => {
+    const { page, calls } = await show(ONE, LIST)
+    await page.press('Alt+S')
+    await page.press('Alt+L')
+    await later(6000)
+    expect(page.of('/started/S1')).toHaveLength(1) // as it began
+    expect(page.of('/api/calls').length).toBeLessThanOrEqual(8) // once a second, of however many
+    calls.end('storage.test', { errors: [{ code: 'TASK_FAILED', message: 'task test exited with code 1', hint: null, field: null }] })
+    await later(6000)
+    expect(page.of('/started/S1')).toHaveLength(2) // and as it ended
+    expect(linesOf(page)).toEqual(['running: Lint', 'failed: Test'])
+    expect(notice.value).toBeNull()
+    expect(calls.seen).toEqual(['S1'])
+  })
+  it('one that ends when its page was left says so in a notice, and its line is there afterwards', async () => {
+    const { page, calls } = await show(ONE, LIST)
+    await page.press('Alt+S')
+    await later(1200)
+    await page.click(page.the('.crumbs a', 'Projects'))
+    calls.end('storage.test', { errors: [{ code: 'TASK_FAILED', message: 'task test exited with code 1', hint: null, field: null }] })
+    await later(6000)
+    expect(notice.value?.text).toContain('storage.test')
+    expect(calls.seen).toEqual([]) // it failed: the notice stays until it is hidden
+    await page.click(page.link('scn-extract'))
+    await later(1200)
+    expect(linesOf(page)).toEqual(['failed: Test'])
+    expect(calls.seen).toEqual(['S1'])
   })
   it('one that another page or the command line started shows too, and is followed by its run', async () => {
     const [run] = said.runs.runs
@@ -560,16 +588,16 @@ describe('its buttons', () => {
   it('a call can be cancelled after a question, by the keyboard alone', async () => {
     const { page, calls } = await show(ONE, { [`POST ${AT}/runs/R1/cancel`]: { run_id: 'R1', operation: 'storage.test', status: 'cancelled' } })
     await page.press('Alt+S')
-    await later(800)
+    await later(1200)
     calls.going['storage.test'] = { can_cancel: false } // it is between two programs: a cancel holds for the whole call
-    await later(800)
+    await later(1200)
     await page.press('Alt+C')
     expect(textOf(page.the('[role=alertdialog]', 'Cancel Test?'))).toMatch(/is ended, with all that it started\. What it wrote stays, but toft puts a project’s pyproject\.toml, uv\.lock and \.python-version back/)
     await later(600)
     await page.press('Enter')
     expect(page.of('/runs/R1/cancel', 'POST')).toHaveLength(1)
     calls.end('storage.test', { status: 'cancelled', errors: [{ code: 'CALL_CANCELLED', message: 'it was cancelled', hint: 'Start it again.', field: null }] })
-    await later(800)
+    await later(1200)
     expect(linesOf(page)).toEqual(['cancelled: Test'])
   })
   it('one that was stopped, by a terminal say, is not said to have done what it does', async () => {
@@ -580,7 +608,7 @@ describe('its buttons', () => {
     calls.end('storage.approve_secrets', { status: 'cancelled', report: null })
     await page.press('Alt+U')
     calls.end('storage.build', { status: 'interrupted', report: null })
-    await later(800)
+    await later(1200)
     expect(linesOf(page)).toEqual(['interrupted: Build', 'cancelled: Approve secrets'])
     const said = textOf(page.all('.started-calls')[0])
     expect(said).toContain('It was cancelled before its end. Its log says how far it came.')
@@ -639,7 +667,7 @@ describe('what says first what it would do', () => {
     expect(calls.started.filter(({ params }) => !params.dry_run)).toHaveLength(1)
     expect(linesOf(page)).toEqual(['running: Reset'])
     calls.end('storage.project_reset', { report: { removed: ['.ruff_cache', '.venv'] } })
-    await later(800)
+    await later(1200)
     expect(page.text).toContain('Its venv was made again, and 1 cache removed.')
   })
   it('Esc leaves everything as it is, and gives the focus back', async () => {

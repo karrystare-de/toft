@@ -14,11 +14,12 @@ import { followLost } from '../../focus'
 import { changed } from '../../notices'
 import { visible } from '../../text'
 import { startedAt } from '../../time'
+import { takenBack } from '../../undos'
 import CallBox from '../search/CallBox.vue'
 import type { Started } from '../search/form'
 import type { Left } from '../search/left'
 import { failureIn } from '../search/started'
-import { keepTyped, setContract, typedOf } from './contract'
+import { clearContract, keepTyped, typedOf } from './contract'
 import JobCard from './JobCard.vue'
 import type { OneJob } from './jobs'
 import type { Table, Verdict } from './shapes'
@@ -48,12 +49,12 @@ interface Setting {
   title: string; sent: Record<string, string>; filled: Record<string, string>
   /** What was typed is of a contract that is there no more. */
   since: boolean; keeps: Left
-  then: (ended?: Started) => void; said: (report: Record<string, unknown>) => string; undo: (now: Started) => (() => Promise<unknown>) | null
+  then: (ended?: Started) => void; said: (report: Record<string, unknown>) => string
 }
 const setting = shallowRef<Setting | null>(null)
 const setButton = useTemplateRef('setButton')
 function set(): void {
-  const [level, table, was, unreadable] = [props.level, props.table.table, seen(), contract.value.unreadable]
+  const [level, table, was] = [props.level, props.table.table, seen()]
   const [typed, kept] = [typedOf(level, table), keepTyped(level, table, was.id)]
   setting.value = {
     title: `Contract of ${table}`,
@@ -66,12 +67,6 @@ function set(): void {
       if (!left) emit('changed')
     },
     said: ({ rules: count, cleared }) => (cleared ? saysCleared(table) : `Set the contract of ${visible(table)}: ${many(Number(count), 'rule')} (dataset.contract).`),
-    undo: ({ report }) => {
-      const replaces = report?.cleared ? '' : String(report?.id)
-      if (was.text) return () => setContract(level, table, { replaces, rules: was.text })
-      // one that can't be read has no text to bring back
-      return unreadable || report?.cleared ? null : () => setContract(level, table, { replaces, clear: true })
-    },
   }
 }
 const saysCleared = (table: string) => `Cleared the contract of ${visible(table)} (dataset.contract).`
@@ -81,9 +76,8 @@ const clear = () => alone(async () => {
   const [level, table, was] = [props.level, props.table.table, seen()]
   refused.value = null
   try {
-    const { warnings } = await setContract(level, table, { clear: true, replaces: was.id })
-    const undo = () => setContract(level, table, { replaces: '', rules: was.text }).finally(() => emit('changed'))
-    changed(saysCleared(table), was.text ? undo : undefined, undefined, warnings)
+    const cleared = await clearContract(level, table, was.id)
+    changed(saysCleared(table), takenBack(cleared, () => emit('changed')), { warnings: cleared.warnings })
   } catch (error) {
     refuse(failureOf(error), `The contract of ${visible(table)} was not cleared`)
   }
@@ -192,7 +186,7 @@ const said = computed(() => {
     </template>
     <CallBox
       v-if="setting" :level="level" operation="dataset.contract" :title="setting.title" :undone="!contract.unreadable" :sent="setting.sent" :filled="setting.filled"
-      :shown="['rules', 'rules_scope', 'rules_file']" stays :keeps="setting.keeps" :then="setting.then" :said="setting.said" :undo="setting.undo" @done="setting = null"
+      :shown="['rules', 'rules_scope', 'rules_file']" stays :keeps="setting.keeps" :then="setting.then" :said="setting.said" @done="setting = null"
     >
       <p v-if="setting.since" class="small" role="alert"><b>The contract was changed since you typed these.</b> Run puts them in the place of what is there now; “Start over” shows that.</p>
     </CallBox>

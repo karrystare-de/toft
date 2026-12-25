@@ -7,8 +7,15 @@ import { bringsFiles, filesOf } from '../drops'
 
 export interface Spot {
   /** Put `text` there, as one step to take back; null when that can't be: the text is read-only by
-   * now, or its editor is closed. What it gives takes it out again: true once it is out. */
-  put: (text: string) => (() => boolean) | null
+   * now, or its editor is closed. */
+  put: (text: string) => Put | null
+}
+/** A text that was put there. */
+export interface Put {
+  /** Take it out again: true once it is out. */
+  out: () => boolean
+  /** Put it back where it was taken out. */
+  again: () => void
 }
 export interface Brought { files: File[]; folders: string[] }
 export type Takes = (brought: Brought, spot: Spot, how: 'pasted' | 'dropped') => void
@@ -40,13 +47,21 @@ export function files(takes: Takes): Extension {
         for (const other of behind) other.to = from + text.length
         const held = { from, to: from + text.length }
         ranges.add(held)
-        return () => {
-          if (closed || view.state.readOnly) return false
-          const start = Math.min(held.from, held.to)
-          const end = start + text.length
-          const there = view.state.sliceDoc(start, end) === text
-          if (there) view.dispatch({ changes: { from: start, to: end }, userEvent: 'delete' })
-          return there || held.from >= held.to
+        const start = () => Math.min(held.from, held.to)
+        return {
+          out() {
+            if (closed || view.state.readOnly) return false
+            const end = start() + text.length
+            const there = view.state.sliceDoc(start(), end) === text
+            if (there) view.dispatch({ changes: { from: start(), to: end }, userEvent: 'delete' })
+            return there || held.from >= held.to
+          },
+          again() {
+            if (closed || view.state.readOnly) return
+            const from = start()
+            view.dispatch({ changes: { from, insert: text }, userEvent: 'input.paste' });
+            [held.from, held.to] = [from, from + text.length]
+          },
         }
       },
     }

@@ -93,7 +93,7 @@ const { change, making } = useDocumentChanges(() => props.level, now, undefined,
 const heading = useTemplateRef('heading')
 const open = (id: string) => router.push(pageIn(props.level, 'library', id))
 async function restore(line: Line): Promise<void> {
-  await change(line.id, ['restore'], () => ({ text: `${briefly(line.title)} is back (docs.library_restore).`, back: ['delete'] }), {
+  await change(line.id, ['restore'], () => ({ text: `${briefly(line.title)} is back (docs.library_restore).`, back: ['delete'], left: { status: 'active' } }), {
     // another has its title by now, say: its page brings it back under another
     refused: (failure) => tellFailure(failure, { label: 'Open it', run: () => open(line.id) }),
   })

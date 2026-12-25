@@ -10,6 +10,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import { labelOf, pageIn } from '../../levels'
 import { changed, tellFailure } from '../../notices'
 import { visible } from '../../text'
+import { takenBack } from '../../undos'
 import type { Form, Problem, Started, Values } from '../search/form'
 import { useLeft } from '../search/left'
 import RunForm from '../search/RunForm.vue'
@@ -94,7 +95,7 @@ async function started(id: string): Promise<void> {
   emit('made')
   const name = String(now.report?.name ?? '')
   const open = () => router.push(pageIn(level, 'projects', name))
-  changed(`Made the project ${name} (storage.create).`, undefined, gone ? { label: 'Open it', run: open } : undefined, now.warnings)
+  changed(`Made the project ${name} (storage.create).`, takenBack(now), { act: gone ? { label: 'Open it', run: open } : undefined, warnings: now.warnings })
   if (!gone) await open()
 }
 </script>

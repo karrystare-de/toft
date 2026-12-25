@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { dueText, type Read, saidOfAdded, saidOfRead } from '../src/screens/tasks/tasks'
 import { initiativeOf, REAL, taskOf } from './answers'
-import { type Answers, type Asked, close, focused, later, open, refused, settled } from './page'
+import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -20,7 +20,7 @@ const read = ({ body }: Asked) => ((body as { keep: string[] }).keep.length ? RE
 const ON = REAL.many.read.read_on // the day the server read it on
 const show = (more: Answers = {}) => open(`/l/acme/tasks/${task.id}`, {
   [`${LEVEL}/tasks/${task.id}`]: task, [`${LEVEL}/artifacts/words`]: REAL.words,
-  [`POST ${LEVEL}/tasks/line`]: read, [`POST ${LEVEL}/tasks/add`]: { ...REAL.many.added, undo: RUN }, ...more,
+  [`POST ${LEVEL}/tasks/line`]: read, [`POST ${LEVEL}/tasks/add`]: { ...REAL.many.added, ...madeBy(RUN) }, ...more,
 })
 const field = (page: Page, label = FIELD) => page.the(`input[aria-label="${label}"]`, '') as HTMLInputElement
 const chips = (page: Page) => page.all('.read-chip .chip-name').map((e) => e.textContent)
@@ -225,7 +225,7 @@ describe('a line that adds a task', () => {
   it('is the same on an initiative’s page, and by keyboard alone', async () => {
     const billing = initiativeOf('moving')
     const page = await open(`/l/acme/initiatives/${billing.id}`, {
-      [`${LEVEL}/initiatives/${billing.id}`]: billing, [`POST ${LEVEL}/tasks/line`]: read, [`POST ${LEVEL}/tasks/add`]: { ...REAL.many.added, undo: RUN },
+      [`${LEVEL}/initiatives/${billing.id}`]: billing, [`POST ${LEVEL}/tasks/line`]: read, [`POST ${LEVEL}/tasks/add`]: { ...REAL.many.added, ...madeBy(RUN) },
     })
     await page.press('Alt+S')
     expect(document.activeElement).toBe(field(page, 'Add a task to it'))

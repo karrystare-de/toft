@@ -52,6 +52,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.saved": {"counted": True},
     "artifacts.search": {"text": "raw", "part": True, "wide": True},
     "artifacts.types": {},
+    "artifacts.undoable": {},
     "artifacts.unfinished": {"id": "{design}"},
     "backup.doctor": {},
     "backup.list": {},
@@ -79,6 +80,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.settings": {},
     "docs.show": {"doc": "{document}"},
     "docs.templates": {},
+    "docs.undoable": {},
     "docs.unfinished": {"id": "{design}"},
     "docs.versions": {"doc": "{document}"},
     "httpapi.connector_schema": {"platform": "http"},
@@ -105,6 +107,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runs.kept": {"run_id": "{run}"},
     "runs.latest": {"operations": ["query.save"], "key": "id"},
     "runs.list": {"all": True, "wide": True},
+    "runs.ended": {"since": "1h"},
     "runs.log": {"run_id": "{job}"},
     "runs.names_profile": {"profile": "app"},
     "runs.preset_show": {"name": "raw"},
@@ -167,6 +170,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "work.names": {},
     "work.read_line": {"line": "Load raw again fri !high #raw", "keep": ["fri"]},
     "work.show": {"task": "{task}"},
+    "work.undoable": {},
 }
 # where a module keeps what its changes replaced, for the hour that each can be undone in
 KEPT_FOR_UNDO = {"artifacts": "changes", "docs": "design_changes", "work": "changes"}

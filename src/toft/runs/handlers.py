@@ -50,6 +50,7 @@ from toft.runs.catalog import (
     status_of,
     utc_now,
 )
+from toft.runs.ended import EndedRuns
 from toft.runs.latest import LatestRuns
 from toft.runs.listing import CountRuns, ListRuns, wide
 from toft.runs.logs import Log
@@ -60,6 +61,7 @@ from toft.runs.reading import (
     RunParams,
     duration,
     find,
+    lasting,
     limit_field,
     line,
     refuse_below_one,
@@ -67,6 +69,7 @@ from toft.runs.reading import (
     runtime_operations,
 )
 from toft.runs.touching import NamedRuns, Touching
+from toft.runs.usual import usually
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -113,6 +116,7 @@ class Show(Read):
             shown["operation"] = "  " * (k.depth - 1) + shown["operation"]  # the tree
             children.append(shown)
         progress = read_progress(job.temp_folder) if job is not None else None
+        usual = usually(cat, row) if status == RUNNING else None
         return {
             "run_id": row.id,
             "operation": row.operation,
@@ -143,6 +147,8 @@ class Show(Read):
             "children": children,
             # how far a running job got, when it says so itself (a pipeline's steps)
             **({} if progress is None else {"progress": progress}),
+            # how long such a run usually takes, once that can be said
+            **({} if usual is None else {"usually_takes": lasting(usual)}),
         }
 
 
@@ -540,6 +546,6 @@ def _not_cancelled(row: RunRow, refused: Issue) -> HandlerError:
 
 
 HANDLERS: tuple[type[Handler], ...] = (
-    ListRuns, CountRuns, LatestRuns, RunMakers, Touching, NamedRuns, Show, Recent, Log, Cancel,
-    Rerun, *presets.HANDLERS, SessionFinished, JobRunning, JobUnbegun, JobCancelled,
+    ListRuns, CountRuns, LatestRuns, RunMakers, Touching, NamedRuns, EndedRuns, Show, Recent, Log,
+    Cancel, Rerun, *presets.HANDLERS, SessionFinished, JobRunning, JobUnbegun, JobCancelled,
 )  # fmt: skip

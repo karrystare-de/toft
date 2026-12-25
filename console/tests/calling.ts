@@ -1,11 +1,12 @@
 // A server that starts calls, for the pages that show how theirs go: a test says when each ends.
+import type { Call } from '../src/following'
 import type { Started } from '../src/screens/search/form'
 import { type Answers, type Asked, refused, type ShownPage } from './page'
 
 const AT = '/api/levels/acme'
 export const TWICE = 'It asks once more: are you sure?'
 type Params = Record<string, unknown>
-export interface Going { operation: string; params: Params; confirmed: string[] | undefined; id: string; run: string }
+export interface Going { operation: string; params: Params; confirmed: string[] | undefined; id: string; run: string; at: string }
 
 export class Calls {
   readonly started: Going[] = []
@@ -22,6 +23,8 @@ export class Calls {
   readonly going: Record<string, Partial<Started>> = {}
   logs: Record<string, string> = {}
   forgets = false
+  /** Those whose end a page has shown. */
+  readonly seen: string[] = []
 
   /** The answers of `operations`, for the page. */
   answers(...operations: string[]): Answers {
@@ -34,6 +37,25 @@ export class Calls {
         if (!live && !text) return { log: null, live, note: 'it wrote nothing to stderr' } // as the server says it
         return { log: text, start: 0, end: text.length, size: text.length, live }
       }])),
+      '/api/calls': () => this.#told(),
+      'POST /api/calls/seen': ({ body }: Asked) => {
+        this.seen.push(...(body as { ids: string[] }).ids)
+        return this.#told()
+      },
+    }
+  }
+
+  /** What any page is told of them: those that go on, and those that ended and no page has shown. */
+  #told(): { calls: Call[] } {
+    const left = this.forgets ? [] : this.started.filter(({ id }) => !this.seen.includes(id))
+    return {
+      calls: left.map(({ operation, params, id, run, at }) => {
+        const [end, now] = [this.#ended.get(id), this.#now(id) as Started]
+        return {
+          id, level: 'acme', operation, dry_run: !!params.dry_run, run_id: run, began_at: at, progress: null,
+          status: end ? now.status ?? '' : 'running', error: now.errors?.[0] ?? null, can_cancel: now.can_cancel ?? false,
+        }
+      }),
     }
   }
 
@@ -42,7 +64,7 @@ export class Calls {
     const more = params.dry_run ? [] : this.#asks(operation, confirmed ?? [])
     if (more.length) return { problems: [], asks: more, started: null, warnings: [] }
     const at = this.started.length + 1
-    this.started.push({ operation, params, confirmed, id: `S${at}`, run: `R${at}` })
+    this.started.push({ operation, params, confirmed, id: `S${at}`, run: `R${at}`, at: new Date().toISOString() })
     const said = this.says[params.dry_run ? `${operation} dry` : operation]
     if (said) this.#ended.set(`S${at}`, said)
     return { problems: [], asks: [], started: `S${at}`, warnings: [] }

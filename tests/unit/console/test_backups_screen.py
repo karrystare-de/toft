@@ -196,6 +196,9 @@ def test_while_a_level_is_restored_its_pages_hear_so_soon_and_other_levels_answe
         going = got(up.browser, f"started/{started}")
         assert (going["ended"], going["run_id"]) == (False, None)
         assert going["progress"] == {"done": 100, "total": 300}
+        (told,) = up.browser.get("/api/calls").json()["calls"]  # which any page asks
+        assert (told["id"], told["status"]) == (started, "running")
+        assert (told["run_id"], told["progress"]) == (None, going["progress"])
         assert got(up.browser, "runs", "beta")["runs"] == []
         assert time.monotonic() - since < 10  # none of them waited for its turn
     finally:

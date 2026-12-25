@@ -86,9 +86,14 @@ export function useOwnKeys(modal = false, here: () => boolean = () => true): voi
   onBeforeUnmount(() => { modals.splice(modals.indexOf(view), 1) })
 }
 
-/** What is in this component has its keys whatever is open over the page: the notice, which is on
- * top of that. Nothing else has any of them. */
-export const useKeysAnywhere = (): void => provide(VIEW, { above: Infinity, anywhere: true })
+/** This component's keys, and those of what is in it, work whatever is open over the page: the
+ * notice's, which is on top of that. Nothing else has any of them. */
+export function useKeysAnywhere(): void {
+  const view = { above: Infinity, anywhere: true }
+  provide(VIEW, view)
+  const me = getCurrentInstance()
+  if (me) own.set(me, view)
+}
 
 /** What is in this component has its keys while `here` says so, before the shell. A page takes
  * none of the shell's. */
@@ -152,6 +157,14 @@ export function openedBy(): HTMLElement | null {
   const by = at && at !== document.body ? at : byKey
   return by instanceof HTMLElement ? by : null
 }
+
+/** Whether the focus is in a field that takes text, which has an undo of its own. */
+export function isTyping(): boolean {
+  let at = document.activeElement
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement // an editor's
+  return at instanceof HTMLElement && (at.isContentEditable || at.matches(TEXT))
+}
+const TEXT = `textarea, input${['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file'].map((type) => `:not([type=${type}])`).join('')}`
 
 function matches(event: KeyboardEvent, keys: string): boolean {
   const parts = keys.split('+')

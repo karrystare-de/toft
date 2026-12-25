@@ -6,6 +6,7 @@ import { Failure, failureOf, inLevel, type Issue, post } from '../../api'
 import { askBeforeLosing } from '../../unsaved'
 import { labelOf } from '../../levels'
 import { changed, partly, tell, tellFailure } from '../../notices'
+import { takenBack, type Told, type Undo } from '../../undos'
 import { follow, failureIn } from '../search/started'
 import { sendFile, Stopped } from './sending'
 import { type Added, briefly, counted } from './shapes'
@@ -38,7 +39,7 @@ export interface Copying {
   stop: (() => void) | null
 }
 /** What came of one: with none of these it was stopped, and nothing of it is kept. */
-export interface Outcome { file: Coming; added?: Added; failure?: Failure }
+export interface Outcome { file: Coming; added?: Added & Told; failure?: Failure }
 
 const LONG = 400 // ms: what is done sooner shows no card
 
@@ -102,7 +103,7 @@ export class Queue {
     return outcomes
   }
 
-  async #one(file: Coming, { source, tags }: Details): Promise<Added> {
+  async #one(file: Coming, { source, tags }: Details): Promise<Added & Told> {
     const { from, name, title, own, takeOver, confirm, move, back, of } = file
     const said = back ?? of
       ? { confirm }
@@ -119,24 +120,20 @@ export class Queue {
     return sending.answer
   }
 
-  /** Move files that were just added to the trash, which is what takes adding them back. */
-  async takeBack(ids: readonly string[]): Promise<string> {
-    try {
-      for (const id of ids) await post(inLevel(this.level, 'library', id, 'delete'))
-    } finally {
-      this.last.value = []
-    }
-    return `${ids.length === 1 ? 'It is' : 'They are'} in the library’s trash for 30 days. What you gave is where it was.`
+  /** What takes back that files were added: they go to the trash, which `gone` says. */
+  unadd(added: readonly Told[], gone: string): Undo {
+    const runs_made = added.flatMap((one) => one.runs_made ?? [])
+    return takenBack({ runs_made }, () => { this.last.value = [] }, async (undo) => { await undo(); return gone })
   }
 }
 
 /** Start a call that copies a file, and follow it to its end: its report, or why there is none. */
-export async function ended<Report>(level: string, path: string[], body: object, told: (gone: number) => void = () => undefined): Promise<Report> {
+export async function ended<Report>(level: string, path: string[], body: object, told: (gone: number) => void = () => undefined): Promise<Report & Told> {
   const begun = await post<{ started: string }>(inLevel(level, ...path), body)
   const now = await follow(level, begun.started, ({ ended: over }) => over, ({ progress }) => { if (progress) told(progress.done) })
   const failure = failureIn(now)
   if (failure) throw failure
-  return now.report as Report
+  return { ...now.report as Report, runs_made: now.runs_made }
 }
 
 const queues = shallowReactive(new Map<string, Queue>())
@@ -154,7 +151,7 @@ export async function addFiles(level: string, files: readonly Coming[], details:
   const outcomes = await queue.bring(files, details)
   const all = outcomes.flatMap(({ added }) => (added ? [added] : []))
   const made = all.filter(({ added }) => added)
-  const [back, there] = [true, false].map((given) => outcomes.flatMap(({ file, added }) => (added && !added.added && !!file.back === given ? [added] : []))) as [Added[], Added[]]
+  const [back, there] = [true, false].map((given) => outcomes.flatMap(({ file, added }) => (added && !added.added && !!file.back === given ? [added] : []))) as [(Added & Told)[], Added[]]
   const why = whyNot(outcomes)
   const moved = all.some((one) => one.moved)
   const library = `${labelOf(level)}’s library`
@@ -169,10 +166,11 @@ export async function addFiles(level: string, files: readonly Coming[], details:
   ].filter(Boolean).join(' ')
   const [one] = all
   const act = all.length === 1 && one ? { label: 'Open it', run: () => open(one.id) } : undefined
-  const undo = made.length && !moved ? () => queue.takeBack(made.map(({ id }) => id)) : undefined
+  // files that were moved have no way back, and one that was missing is not made missing again
+  const undo = queue.unadd(made.length ? made : back, `${made.length === 1 ? 'It is' : 'They are'} in the library’s trash for 30 days. What you gave is where it was.`)
   if (why.length && !all.length && why.length === 1 && outcomes.length === 1) tellFailure(why[0] as Issue)
   else if (why.length) partly(text, why, undo)
-  else if (made.length || back.length) changed(text, undo, act)
+  else if (made.length || back.length) changed(text, undo, { act })
   else tell(text, { act })
 }
 

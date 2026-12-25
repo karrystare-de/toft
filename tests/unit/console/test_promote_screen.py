@@ -97,6 +97,7 @@ def test_loading_the_screen_records_no_run(browser):
 def test_a_dry_run_gives_each_copy_with_its_findings_and_no_credential(browser, wrote):
     call = asked(browser, "scan", [wrote["Order rules"], wrote["orders"]])
     assert (call["errors"], call["copied"], call["made"]) == ([], 0, [])
+    assert "runs_made" not in call  # it changed nothing
     rules, orders = call["copies"]
     assert (rules["id"], rules["type"], rules["kind"]) == (
         wrote["Order rules"],
@@ -250,6 +251,17 @@ def test_the_copies_are_made_once_nothing_is_open_and_listed_from_then_on(browse
     assert said(browser.post(f"{ACME}/promote/copy", body)) == first  # a second press
     call = asked(browser, "copy", body["items"], once="c", **body["copies"])
     assert (call["errors"], call["copied"]) == ([], 2)
+    # a page says of the scan before it that it was a dry run
+    told = said(browser.get("/api/calls"))["calls"]
+    assert [(one["operation"], one["dry_run"], one["status"]) for one in told] == [
+        ("tenant.promote", True, "success"),
+        ("tenant.promote", False, "failed"),
+        ("tenant.promote", False, "success"),
+    ]
+    (made,) = call["runs_made"]
+    assert (made["operation"], made["level"], made["undoable"]) == (
+        "tenant.promote", "acme", False,
+    )  # fmt: skip
     assert [(one["id"], one["name"]) for one in call["made"]] == [
         (id_, "Rules"), (wrote["orders"], "orders"),
     ]  # fmt: skip

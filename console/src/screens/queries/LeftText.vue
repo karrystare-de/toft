@@ -12,6 +12,7 @@ import { pageIn } from '../../levels'
 import { attempt, changed } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
+import { inPage } from '../../undos'
 import type { Left } from './keeper'
 import KeptLine from './KeptLine.vue'
 import SaveAs from './SaveAs.vue'
@@ -36,7 +37,7 @@ const discard = () => alone(async () => {
   let was: Awaited<ReturnType<typeof keeper.discard>> = null
   if (!await attempt(async () => { was = await keeper.discard() })) return
   const [back, since] = [was as typeof state.value.text, keeper.state.text]
-  changed(`Discarded what you typed for the ${name} of before`, back ? () => keeper.back(back, since) : undefined)
+  changed(`Discarded what you typed for the ${name} of before`, back ? inPage(props.level, () => keeper.back(back, since)) : undefined)
 })
 </script>
 

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { longDay, monday, monthDay, monthsOf, near, plus, shortDay, stripDay, wholeDay } from '../src/days'
 import { dueText, type DueSet, kindOf, partsOf, type PrioritySet, ruleOf, saidOfMany, saidOfOne, saidOfStatus, type Status, type StatusSet, type Task } from '../src/screens/tasks/tasks'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, open, refused, settled, START } from './page'
+import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled, START } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -33,7 +33,7 @@ const found = (tasks: Task[], more = {}) => ({
   tasks, total: tasks.length, counts: { acme: countsOf(tasks.filter((one) => !one.read_only), more), personal: countsOf(tasks.filter((one) => one.read_only)) },
 })
 const setTo = (status: Status, ids: string[], more: Partial<StatusSet['tasks'][number]> = {}): StatusSet => ({
-  status, changed: ids.length, unchanged: 0, left: 0, made: more.next_due ? 1 : 0, undo: RUN,
+  status, changed: ids.length, unchanged: 0, left: 0, made: more.next_due ? 1 : 0, ...madeBy(RUN),
   tasks: ids.map((id) => ({ id, title: `Task ${id}`, was: 'open' as const, status, changes: true, why: null, next_id: null, next_due: null, subtasks_open: 0, ...more })),
 })
 /** A server that keeps the tasks it is told of: what is changed shows the next time it is asked. */
@@ -49,13 +49,13 @@ function server(tasks: Task[], more: Answers = {}): Answers {
     },
     ...Object.fromEntries(tasks.map(({ id }) => [`POST ${TASKS}/${encodeURIComponent(id)}/update`, ({ body }: Asked) => {
       put([id], body as Partial<Task>)
-      return { title: `Task ${id}`, due: null, repeats: null, ...body as object, undo: RUN }
+      return { title: `Task ${id}`, due: null, repeats: null, ...body as object, ...madeBy(RUN) }
     }])),
     ...more,
   }
 }
 const dueTo = (due: string | null, ids: string[], more: Partial<DueSet> = {}): DueSet => ({
-  due, changed: ids.length, unchanged: 0, left: 0, undo: RUN,
+  due, changed: ids.length, unchanged: 0, left: 0, ...madeBy(RUN),
   tasks: ids.map((id) => ({ id, title: `Task ${id}`, was: null, due, repeats: null, changes: true, why: null })), ...more,
 })
 type Page = Awaited<ReturnType<typeof open>>
@@ -650,7 +650,7 @@ describe('the list', () => {
     expect(page.all('.picked')).toEqual([])
   })
   it('changes none when the dry run says that none would change', async () => {
-    const none = { ...dueTo('2026-12-18', ['late']), changed: 0, unchanged: 1, undo: null }
+    const none = { ...dueTo('2026-12-18', ['late']), changed: 0, unchanged: 1, undo: null, runs_made: [] }
     const page = await list(SOME, { [`POST ${TASKS}/due`]: none })
     await tick(page, 'Select Task late')
     await turnTo(page, 'Day')
@@ -701,7 +701,7 @@ describe('the list', () => {
     expect(notice(page)).toContain('2 tasks have no due date now (work.set_due).')
   })
   it('gives several a priority, but for those that have it', async () => {
-    const answer: PrioritySet = { priority: 'high', changed: 1, unchanged: 0, left: 0, undo: RUN, tasks: [{ id: 'today', title: 'Task today', was: 'normal', priority: 'high', changes: true, why: null }] }
+    const answer: PrioritySet = { priority: 'high', changed: 1, unchanged: 0, left: 0, ...madeBy(RUN), tasks: [{ id: 'today', title: 'Task today', was: 'normal', priority: 'high', changes: true, why: null }] }
     const page = await list(SOME, { [`POST ${TASKS}/priority`]: answer })
     await tick(page, 'Select Task late')
     await turnTo(page, 'Priority')
@@ -727,7 +727,8 @@ describe('the list', () => {
     expect(did(page).at(-1)?.[1]).toMatchObject({ seen: { late: 1, today: 1 } })
     expect(notice(page)).toContain('“Task today” is due Mon 28 Dec (work.set_due). Left as they are: “Task late”, “Task soon”.')
     expect(notice(page)).toContain('changed meanwhile')
-    expect(page.the('.notice', '').getAttribute('role')).toBe('alert') // it stays until it is read
+    await later(7000)
+    expect(notice(page)).toContain('Left as they are') // it stays until it is read
     expect(notice(page)).toContain('Undo')
     expect(page.the('.picked', '').textContent).toContain('1 task selected')
     await later(500)
@@ -735,7 +736,7 @@ describe('the list', () => {
     expect(did(page).at(-1)?.[1]).toMatchObject({ tasks: ['late'], seen: { late: 7 } })
   })
   it('says that nothing changed when each was left, and offers no Undo', async () => {
-    const none = { ...dueTo('2026-12-28', []), left: 1, undo: null }
+    const none = { ...dueTo('2026-12-28', []), left: 1, undo: null, runs_made: [] }
     none.tasks = [{ id: 'late', title: 'Task late', was: null, due: null, repeats: null, changes: false, why: 'changed meanwhile' }]
     const page = await list(SOME, { [`POST ${TASKS}/due`]: none })
     await tick(page, 'Select Task late')
@@ -851,7 +852,7 @@ describe('a new task', () => {
     const page = await show(SOME, {
       [`${LEVEL}/commands/work.create`]: FORM,
       [`POST ${LEVEL}/commands/work.create/start`]: { problems: [], asks: [], started: 'S1' },
-      [`${LEVEL}/started/S1`]: { operation: 'work.create', ended: true, run_id: RUN, status: 'success', errors: [], warnings: [], report: { title: 'Reply', due: '2026-12-25', undo: RUN } },
+      [`${LEVEL}/started/S1`]: { operation: 'work.create', ended: true, run_id: RUN, status: 'success', errors: [], warnings: [], report: { title: 'Reply', due: '2026-12-25' }, ...madeBy(RUN) },
     })
     page.button('New task…').focus()
     await page.press('Alt+N')

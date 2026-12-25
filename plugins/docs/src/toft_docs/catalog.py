@@ -652,6 +652,19 @@ class DocsCatalog(LibraryTable, StartsTable, IndexedCatalog):
             row=CarriedRow,
         )
 
+    def kept_changes(self, after: str) -> list[dict[str, Any]]:
+        """What `design_change` and `carried_by` have of the runs after then, the newest first: each
+        with its operation (None of lines that were carried over), its document and its time."""
+        sql = (
+            "SELECT run_id, operation, document_id AS artifact, made_at FROM design_changes"
+            " WHERE made_at > ?"
+            " UNION ALL SELECT run_id, NULL, document_id, made_at FROM carried WHERE made_at > ?"
+            " AND undoes IS NULL"
+            " AND NOT EXISTS (SELECT 1 FROM carried u WHERE u.undoes = carried.run_id)"
+            " ORDER BY run_id DESC"
+        )
+        return [dict(row) for row in self.query(sql, (after, after))]
+
     def carried_run(self, run_id: str) -> CarriedRow | None:
         """What a run carried over, also when that was undone."""
         return self.one("SELECT * FROM carried WHERE run_id = ?", (run_id,), row=CarriedRow)

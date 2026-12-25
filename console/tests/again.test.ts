@@ -2,7 +2,7 @@
 // command to copy. What is sent, what is asked first and what is shown nowhere is what matters.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { madeOf, REAL } from './answers'
-import { type Answers, type Asked, close, later, open, refused, row, settled } from './page'
+import { type Answers, type Asked, close, later, open, refused, row, settled, undoneBy } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -284,7 +284,7 @@ describe('the last failed run', () => {
 describe('a preset of a run', () => {
   const SAVED = { ...REAL.saved, id: 'P1', name: 'daily' }
   it('is saved under a name that is there already, and undone', async () => {
-    const page = await show({ [`POST ${LEVEL}/presets`]: SAVED, [`POST ${LEVEL}/artifacts/P1/status`]: {} })
+    const page = await show({ [`POST ${LEVEL}/presets`]: () => ({ ...SAVED, ...undoneBy() }) })
     await page.press('Alt+P')
     const [name] = page.all<HTMLInputElement>('dialog input') as [HTMLInputElement]
     expect(document.activeElement).toBe(name)
@@ -296,7 +296,7 @@ describe('a preset of a run', () => {
     expect(inBox(page)).toEqual([])
     expect(notice(page)).toContain('Saved the preset daily (runs.preset_save).')
     await page.press('Alt+Z')
-    expect(page.of('/artifacts/P1/status', 'POST').map(({ body }) => body)).toEqual([{ status: 'archived' }])
+    expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
   })
   it('says what it asks for each time, and that a name is taken', async () => {
     const taken = refused(409, 'PRESET_EXISTS', 'there is a preset `daily` here already', 'Pick another name.')
@@ -386,7 +386,7 @@ describe('the presets', () => {
     await page.press('Ctrl+Enter')
     expect(page.all('.note')).toEqual([]) // it restores nothing
     page.answers[`${LEVEL}/started/S1`] = REAL.ended.table
-    await later(1500)
+    await later(2100)
     await page.click(page.the('.param', 'dry_run').querySelector('input') as HTMLElement)
     expect(page.text).not.toContain('Kept as a dry run')
     page.answers[`${LEVEL}/started/S1`] = { ...STARTED, run_id: null }

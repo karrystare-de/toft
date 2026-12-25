@@ -16,11 +16,12 @@ import SqlEditor from '../../components/SqlEditor.vue'
 import { useFilters } from '../../filters'
 import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
-import { attempt, changed, notice, tell } from '../../notices'
+import { attempt, changed, heard, notice, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
+import { inPage, takenBack, type Told } from '../../undos'
 import { useKept } from '../../visits'
 import { openIn } from '../artifacts/address'
 import MadeFrom from '../use/MadeFrom.vue'
@@ -84,9 +85,12 @@ function knows(answer: QueryAnswer): void {
   const was = its.seen(answer.typed)
   if (!was) return
   const now = its.state.text
-  changed(
+  const { sql, rev, latest } = answer.query
+  // it is no draft any more, and could be none
+  if (!now && rev === latest && sql === was.sql) return tell(`${name} was saved elsewhere: this text is its rev ${rev}`)
+  heard(
     now ? `${name} was typed on elsewhere, and that text shows now` : `The edit of ${name} was saved or thrown away elsewhere`,
-    () => its.back(was, now),
+    inPage(props.level, () => its.back(was, now)),
   )
 }
 /** Another query has the name now. What was typed for the one of before shows beside it: it is no
@@ -162,7 +166,7 @@ const discard = () => alone(async () => {
   let was: Edit | null = null
   if (!of || !its?.state.text || !await attempt(async () => { was = await its.discard() })) return
   const [back, now] = [was as Edit | null, its.state.text]
-  changed(`Discarded the edit of ${of.name}${now ? ': the one that was typed elsewhere shows now' : ''}`, back ? () => its.back(back, now) : undefined)
+  changed(`Discarded the edit of ${of.name}${now ? ': the one that was typed elsewhere shows now' : ''}`, back ? inPage(its.level, () => its.back(back, now)) : undefined)
 })
 const saveFailure = shallowRef<Issue | null>(null)
 watch(text, () => { saveFailure.value = null })
@@ -171,7 +175,7 @@ function save(): void {
   if (editing.value && meanwhile.value) tell(`Rev ${meanwhile.value} is the latest now`, { hint: 'See what it changed first, or save over it.' })
   else void saveOver()
 }
-interface Saved { rev: number; latest: number; new: boolean; saved_at: string; binds: string[]; warnings?: Issue[] }
+interface Saved extends Told { rev: number; latest: number; new: boolean; saved_at: string; binds: string[]; warnings?: Issue[] }
 /** The same, over a revision that is the latest since the edit began. */
 const saveOver = (over?: number) => alone(async () => {
   const [of, level, its] = [query.value, props.level, keeper.value]
@@ -193,16 +197,14 @@ const saveOver = (over?: number) => alone(async () => {
     if (!was) shows(saved)
     if (saved.latest === before) tell(`Rev ${saved.rev} of ${of.name} has this text already`, { warnings: saved.warnings })
     else {
-      const said = saved.new
-        ? `Saved ${of.name} as rev ${saved.rev}. Rev ${before} is kept, and what used it still has it.`
-        : `Rev ${saved.rev} of ${of.name} ${was ? 'has this text already, and is' : 'is'} the latest now`
-      changed(said, async () => {
-        if (was) its?.still(null) // before anything is changed
-        const { query: last } = await get<QueryAnswer>(inLevel(level, 'query', of.name), { rev: before })
-        await post(inLevel(level, 'query', of.name, 'save'), { sql: last.sql, engine: of.engine, after: saved.latest, of: of.id })
-        if (was) await its?.back(was, null)
-        if (here) void now()
-      }, undefined, saved.warnings)
+      const [said, hint] = saved.new
+        ? [`Saved ${of.name} as rev ${saved.rev}`, `Rev ${before} is kept, and what used it still has it.`]
+        : [`Rev ${saved.rev} of ${of.name} ${was ? 'has this text already, and is' : 'is'} the latest now`]
+      changed(said, takenBack(saved, () => { if (here) void now() }, async (undo) => {
+        await undo()
+        if (!was || !its || await its.reopen(was)) return
+        return `What was typed since is still the edit of ${of.name}. The text that was saved is its rev ${saved.rev}.`
+      }), { hint, warnings: saved.warnings })
     }
     if (!here) return
     if (filters.value.rev) void pick({ rev: '' })
@@ -219,15 +221,15 @@ const saveOver = (over?: number) => alone(async () => {
 const renaming = ref(false)
 const renameButton = useTemplateRef('renameButton')
 watch(renaming, (open) => { if (!open) void nextTick(() => renameButton.value?.focus()) })
-function renamed(name: string): void {
+function renamed(name: string, answer: Told): void {
   const [was, level] = [props.name, props.level]
   const at = (which: string) => pageIn(level, 'queries', which)
   const follow = (old: string, next: string) => (router.currentRoute.value.path === at(old) ? router.replace(at(next)) : undefined)
   renaming.value = false
-  changed(`Renamed ${was} to ${name}`, async () => {
-    await post(inLevel(level, 'query', name, 'rename'), { to: was })
+  changed(`Renamed ${was} to ${name}`, takenBack(answer, undefined, async (undo) => {
+    await undo()
     await follow(name, was)
-  })
+  }))
   void follow(was, name)
 }
 

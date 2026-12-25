@@ -34,6 +34,7 @@ from concurrent.futures import Future
 from dataclasses import asdict
 from typing import Any, Protocol
 
+from toft.console.changing import ENDS
 from toft.console.run_script import toft_here
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
@@ -90,10 +91,13 @@ class Problem(Protocol):
 
 
 def problem_shown(problem: Problem) -> dict[str, Any]:
-    """`problem` as a page reads it, with the place in the call's own text that it is `at`."""
+    """`problem` as a page reads it, with the place in the call's own text that it is `at`. `over`:
+    there is no use in trying the same again."""
     shown = {"code": problem.code, "message": problem.message, "hint": problem.hint}
     at = getattr(problem, "at", None)  # a refused request has none
-    return shown if at is None else {**shown, "at": asdict(at)}
+    if at is not None:
+        shown["at"] = asdict(at)
+    return shown | {"over": True} if problem.code in ENDS else shown
 
 
 class Reads(Protocol):

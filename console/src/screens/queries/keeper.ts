@@ -13,6 +13,7 @@ import { shallowReactive } from 'vue'
 import { Failure, failureOf, get, inLevel, type Issue, post, warningsIn } from '../../api'
 import { failing } from '../../poll'
 import { atClose, bytesOf, type Closing, inTime, isNotRun, pauseAfter } from '../../sending'
+import { changedSince } from '../../undos'
 import { type Drafted, ENGINES, type LeftOut, type Typed } from './shapes'
 
 const PAUSE = 2000 // ms after the last letter
@@ -69,6 +70,7 @@ export interface State<T> {
   other: { text: T; at: string | null } | null
 }
 export interface Keeper<T> extends Closing {
+  readonly level: string
   readonly state: State<T>
   /** The reader typed `text`. `isSaved`: it is what is saved, or nothing at all, so no draft. */
   typed: (text: T, isSaved?: boolean) => void
@@ -84,6 +86,9 @@ export interface Keeper<T> extends Closing {
   still: (now: T | null) => void
   /** The same, and have `text` as the draft again. */
   back: (text: T, now: T | null) => Promise<void>
+  /** A save was taken back: have the `text` it saved as the draft again. False when something was
+   * typed since, here or elsewhere: that is what the draft is. */
+  reopen: (text: T) => Promise<boolean>
   /** Of two that were typed at once, go on with this one, or the other: the one that goes. */
   takeMine: () => Promise<T | null>
   takeOther: () => Promise<T | null>
@@ -258,6 +263,7 @@ function keepTyped<T extends { sql: string }>(level: string, of: string, read: (
   }
 
   const me: Keeper<T> = {
+    level,
     state,
     typed(text, isSaved = false) {
       typedAt = Date.now()
@@ -323,12 +329,19 @@ function keepTyped<T extends { sql: string }>(level: string, of: string, read: (
     },
     still(now) {
       if (isSame(state.text, now)) return
-      throw new Failure({ code: 'EDITED_SINCE', message: `${name} was edited again since`, hint: 'Discard that edit first, or go on with it.' })
+      throw new Failure({ code: 'EDITED_SINCE', message: `an edit of ${name} that began since is not saved`, hint: 'Discard that edit first, or go on with it.' })
     },
     async back(text, now) {
       me.still(now)
       me.typed(text)
       await send()
+    },
+    async reopen(text) {
+      const now = state.text ? null : await inTurn(draftNow).catch(() => null)
+      if (now) me.seen(now)
+      if (state.text) return false
+      await me.back(text, null).catch(() => {}) // its page says why it is not kept
+      return true
     },
     async takeMine() {
       const gone = state.other
@@ -410,6 +423,12 @@ export function newOf(level: string): Keeper<NewText> {
 /** What is typed and not saved, as far as this page knows; undefined when it does not. */
 export const typedOf = (level: string, id: string): Edit | null | undefined => edits.get(keyOf(level, id))?.state.text
 export const typedNew = (level: string): NewText | null | undefined => news.get(level)?.state.text
+
+/** For the Undo of a first save, which archives the query: refuse while an edit of it waits here, as
+ * the console does for one that it has. */
+export function refuseTyped(level: string, id: string): void {
+  if (typedOf(level, id)) throw changedSince('an edit of it was typed since, and is not saved')
+}
 
 /** For a test: a page that starts anew has none. */
 export function forgetKeepers(): void {

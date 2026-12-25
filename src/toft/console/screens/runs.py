@@ -6,6 +6,7 @@ from __future__ import annotations
 from toft.console.screens.again import dropped, not_here
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.fields import invalid
+from toft.console.screens.undoing import can_be_undone
 
 PAGE = 50  # runs on a page
 FILTERS = (
@@ -41,11 +42,17 @@ def about(asked: Asked) -> Report:
 
 def run(asked: Asked) -> Report:
     """One run, its artifacts by name (history keeps ids only); `no_rerun`: why the console
-    does not make its call again; `asks_for`: the params history did not keep of it."""
+    does not make its call again; `asks_for`: the params history did not keep of it; `undo`:
+    whether what it changed can be taken back now."""
     shown = asked.read("runs.show", run_id=asked.path["run_id"])
     if shown.get("artifacts"):
         shown["artifacts"] = asked.read("artifacts.named", ids=shown["artifacts"])["artifacts"]
-    return {**shown, "no_rerun": not_here(asked, shown), "asks_for": dropped(asked, shown)}
+    return {
+        **shown,
+        "no_rerun": not_here(asked, shown),
+        "asks_for": dropped(asked, shown),
+        "undo": can_be_undone(asked, shown),
+    }
 
 
 def log(asked: Asked) -> Report:

@@ -10,6 +10,7 @@ import ValueTable from '../../components/ValueTable.vue'
 import WarningList from '../../components/WarningList.vue'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
+import { useUsual } from '../runs/usual'
 import type { Started } from './form'
 import { shareOf } from './started'
 
@@ -19,6 +20,7 @@ const isTable = (value: unknown): value is Row[] =>
   Array.isArray(value) && value.length > 0 && value.every((row) => typeof row === 'object' && row !== null && !Array.isArray(row))
 const report = computed(() => Object.entries(props.started?.report ?? {}))
 const tables = computed(() => report.value.filter((entry): entry is [string, Row[]] => isTable(entry[1])))
+const usual = useUsual(() => props.level, () => (props.started?.ended ? null : props.started?.run_id))
 const values = computed(() => Object.fromEntries(report.value.filter(([, value]) => !isTable(value))))
 </script>
 
@@ -33,7 +35,7 @@ const values = computed(() => Object.fromEntries(report.value.filter(([, value])
     <ErrorBox v-if="lost" :issue="lost" />
     <template v-else>
       <p v-if="!started?.ended" class="muted">
-        {{ visible(operation) }} is running{{ started?.progress ? `: ${shareOf(started.progress)}` : '' }}. It goes on when you leave this page: Runs and jobs has it, with its log.
+        {{ visible(operation) }} is running{{ started?.progress ? `: ${shareOf(started.progress)}` : '' }}. It goes on when you leave this page: Runs and jobs has it, with its log. {{ usual }}
       </p>
       <template v-else>
         <ErrorBox v-for="(issue, at) in started.errors" :key="at" :issue="issue" />

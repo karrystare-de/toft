@@ -11,8 +11,9 @@ import { forgetKeepers } from '../src/screens/queries/keeper'
 import { KEPT } from '../src/screens/queries/rows'
 import type { Cell, Told, Typed } from '../src/screens/queries/shapes'
 import { beside } from '../src/tabs'
+import type { Run } from '../src/undos'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
+import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 afterEach(() => {
   forgetKeepers()
@@ -173,7 +174,7 @@ it('Global counts each level’s queries and names none', async () => {
 
 const NONE_NEW: Typed = { ...said.typed.none.typed, of: 'new', name: null, status: null, engine: null }
 it('a new query is saved as rev 1, and its page opens', async () => {
-  const page = await open('/l/acme/queries', { ...LIBRARY, [`POST ${AT}/query/days/save`]: { ...said.saved, name: 'days', rev: 1 }, [`${AT}/query/days`]: said.query.other })
+  const page = await open('/l/acme/queries', { ...LIBRARY, [`POST ${AT}/query/days/save`]: () => ({ ...said.saved, name: 'days', rev: 1, ...undoneBy() }), [`${AT}/query/days`]: said.query.other })
   await page.press('Alt+N')
   expect(page.the('dialog', 'New query').textContent).toContain('It must be one SELECT')
   await page.fill('Name', 'days')
@@ -226,16 +227,44 @@ it('a new query’s draft goes with its first save, and Undo has both back', asy
   const drafts = drafting(said.typed.new.typed, 'new')
   const page = await open('/l/acme/queries', { ...LIBRARY, ...drafts.answers, [`POST ${AT}/query/days/save`]: () => {
     drafts.typed = { ...NONE_NEW, edit: drafts.typed.edit + 1 }
-    return { ...said.saved, id: 'Q', rev: 1, latest: 1 }
-  }, [`${AT}/query/days`]: said.query.orders, [`POST ${AT}/artifacts/Q/status`]: {} })
+    return { ...said.saved, id: 'Q', rev: 1, latest: 1, ...undoneBy() }
+  }, [`${AT}/query/days`]: said.query.orders })
   await page.press('Alt+N')
   await page.press('Ctrl+S')
   expect(page.of('/query/days/save', 'POST')[0]?.body).toMatchObject({ sql: 'SELECT 1', draft: 'new', base: 1 })
   await page.press('Alt+Z')
-  expect(page.of('/artifacts/Q/status', 'POST').map(({ body }) => body)).toEqual([{ status: 'archived' }])
+  expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
+  expect(notice.value).toMatchObject({ text: 'Undone: Saved days as rev 1', hint: 'days is archived. New query has what you typed.' })
   expect(window.location.pathname).toBe('/l/acme/queries')
   expect(drafts.typed).toMatchObject({ sql: 'SELECT 1', name: 'days', engine: 'oracle' })
   expect(page.text).toContain('What you typed for a new query, days, is not saved yet')
+})
+it.each([['a new query', 'has what you typed since'], ['the query itself', '']])('Undo of a first save loses nothing that was typed since: of %s', async (_, which) => {
+  const [drafts, its] = [drafting(said.typed.new.typed, 'new'), drafting({ ...said.typed.none.typed, of: 'Q' }, 'Q')]
+  const query = { ...said.query.orders.query, id: 'Q', name: 'days', rev: 1, latest: 1 }
+  const page = await open('/l/acme/queries', { ...LIBRARY, ...drafts.answers, ...its.answers, ...binds,
+    [`${AT}/query/days`]: () => ({ ...said.query.orders, query, typed: its.typed }), [`POST ${AT}/query/days/save`]: () => {
+      drafts.typed = { ...NONE_NEW, edit: drafts.typed.edit + 1 }
+      return { ...said.saved, id: 'Q', rev: 1, latest: 1, ...undoneBy() }
+    } })
+  await page.press('Alt+N')
+  await page.press('Ctrl+S')
+  if (which) {
+    await page.click(page.the('#main a', 'Queries'))
+    await page.press('Alt+N')
+    await page.fill('Name', 'another')
+  } else await write(page, 'SELECT 2')
+  await page.press('Alt+Z')
+  if (which) {
+    expect(notice.value).toMatchObject({ text: 'Undone: Saved days as rev 1', hint: `days is archived. New query ${which}.` })
+    expect(field(page, 'Name').value).toBe('another')
+    return
+  }
+  expect(page.of('/changes/RUN1/undo', 'POST')).toEqual([])
+  expect(notice.value).toMatchObject({ failed: true, text: 'Not undone: Saved days as rev 1' })
+  expect(notice.value?.hint).toContain('an edit of it was typed since, and is not saved')
+  await later(2000)
+  expect([await sqlIn(page), its.typed.sql, window.location.pathname]).toEqual(['SELECT 2', 'SELECT 2', '/l/acme/queries/days'])
 })
 it('what was typed for a new query is thrown away on request, and Undo has it back', async () => {
   const drafts = drafting(said.typed.new.typed, 'new')
@@ -293,7 +322,7 @@ it('a query shows its text, what it is, and when it was saved', async () => {
   expect(page.asked.filter(({ method }) => method !== 'GET')).toEqual([])
 })
 it('an edit is saved as a new revision, made from the one it began with', async () => {
-  const page = await edit({ [`POST ${ONE}/save`]: { ...said.saved, rev: 3, latest: 3 } })
+  const page = await edit({ [`POST ${ONE}/save`]: () => ({ ...said.saved, rev: 3, latest: 3, ...undoneBy() }) })
   await write(page, `${sql}LIMIT 5`)
   expect(page.text).toContain('edited, not saved')
   await page.press('Ctrl+S')
@@ -528,6 +557,23 @@ it('what another tab typed on shows here once nothing waits, and is said, with U
   await page.press('Alt+Z')
   expect(await sqlIn(page)).toBe('SELECT mine')
 })
+it('what another tab typed is no change of this one: Ctrl+Z does not come to it once its notice went', async () => {
+  const { page, drafts, other } = await saving()
+  await write(page, 'SELECT mine')
+  await later(2000)
+  other.types('SELECT theirs')
+  await later(10_000)
+  const first = notice.value?.undo
+  other.types('SELECT theirs, and more')
+  await later(10_000)
+  // one whose text is gone by now is refused, and no press tries it again
+  await expect(first?.back(async () => ({}))).rejects.toMatchObject({ code: 'EDITED_SINCE', over: true })
+  hide()
+  page.the('select', 'Showing').focus()
+  await page.press('Ctrl+Z')
+  expect(notice.value?.text).toBe('Nothing to undo in acme')
+  expect([await sqlIn(page), drafts.typed.sql]).toEqual(['SELECT theirs, and more', 'SELECT theirs, and more'])
+})
 
 /** orders is open, and becomes another query (`replace`) that was saved under its name. */
 async function replaced(status = 'archived', name = 'orders') {
@@ -562,7 +608,7 @@ it.each(['a save', 'the page’s own look'])('a text typed for a query whose nam
   await later(2000)
   expect([old.typed.sql, theirs.typed.sql]).toEqual(['SELECT mine', 'SELECT new'])
 })
-it('it is saved under a new name with its draft, and Undo has it back', async () => {
+it.each(['', 'SELECT more'])('it is saved under a new name with its draft, and Undo has it back, unless that one has an edit by then: %j', async (more) => {
   const { page, old, replace } = await replaced()
   await write(page, 'SELECT mine')
   await later(2000)
@@ -573,16 +619,23 @@ it('it is saved under a new name with its draft, and Undo has it back', async ()
   await page.fill('Its name', 'days')
   await page.press('Enter')
   expect(page.the('dialog', '').textContent).toContain('there is a query `days` here already')
-  page.answers[`POST ${AT}/query/mine/save`] = () => { old.typed = { ...said.typed.none.typed, edit: old.typed.edit + 1 }; return { ...said.saved, id: 'MINE', rev: 1, latest: 1 } }
-  page.answers[`${AT}/query/mine`] = { ...said.query.orders, query: { ...said.query.orders.query, id: 'MINE', name: 'mine' } }
-  page.answers[`POST ${AT}/artifacts/MINE/status`] = {}
+  page.answers[`POST ${AT}/query/mine/save`] = () => { old.typed = { ...said.typed.none.typed, edit: old.typed.edit + 1 }; return { ...said.saved, id: 'MINE', rev: 1, latest: 1, ...undoneBy() } }
+  const its = drafting({ ...said.typed.none.typed, of: 'MINE' }, 'MINE')
+  Object.assign(page.answers, its.answers, { [`${AT}/query/mine`]: () => ({ ...said.query.orders, query: { ...said.query.orders.query, id: 'MINE', name: 'mine' }, typed: its.typed }) })
   await later(400) // two quick presses are one
   await page.fill('Its name', 'mine')
   await page.press('Enter')
   expect(page.of('/query/mine/save', 'POST').map(({ body }) => body)).toEqual([{ sql: 'SELECT mine', engine: 'sqlite', after: 0, draft: ID, ...SENT }])
   expect([window.location.pathname, page.all('dialog'), notice.value?.text]).toEqual(['/l/acme/queries/mine', [], 'Saved mine as rev 1'])
+  if (more) {
+    await write(page, more)
+    await page.press('Alt+Z')
+    expect([page.of('/changes/RUN1/undo', 'POST'), notice.value?.text, await sqlIn(page)]).toEqual([[], 'Not undone: Saved mine as rev 1', more])
+    return
+  }
   await page.press('Alt+Z')
-  expect(page.of('/artifacts/MINE/status', 'POST').map(({ body }) => body)).toEqual([{ status: 'archived' }])
+  expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
+  expect(notice.value?.hint).toBe('mine is archived. The orders of before has your text as its draft again: Queries lists it.')
   expect([old.typed.sql, window.location.pathname]).toEqual(['SELECT mine', '/l/acme/queries'])
 })
 it('a press that takes the text of another query from the page gives the focus to the one that shows', async () => {
@@ -626,37 +679,98 @@ it.each(['Send it now', 'Discard the edit'])('%s goes from the page once it is d
   expect([page.all('.unkept'), document.activeElement?.closest('section')?.getAttribute('aria-label')]).toEqual([[], 'SQL'])
   expect(document.activeElement?.closest('.sql')).toBeTruthy()
 })
-it('a save drops the draft, and Undo has the revision before it and the edit back', async () => {
+/** orders, of which each save drops the draft, and its Undo has rev 2 as the latest again. */
+async function saving() {
   const drafts = drafting()
-  let latest = 2
-  const page = await edit({ ...drafts.answers,
-    [ONE]: ({ query: { rev } }: Asked) => (rev || latest === 2 ? { ...said.query.orders, typed: drafts.typed } : { ...said.query.orders, query: { ...said.query.orders.query, rev: 3, latest: 3, sql: 'SELECT 1' }, typed: drafts.typed }),
+  const is = { saved: null as string | null, runs: [] as Run[] }
+  const page = await edit({ ...drafts.answers, [`${AT}/changes`]: () => ({ changes: is.runs.map((run) => ({ ...run, about: 'orders' })) }),
+    [ONE]: () => ({ ...said.query.orders, typed: drafts.typed, ...(is.saved === null ? {} : { query: { ...said.query.orders.query, rev: 3, latest: 3, sql: is.saved } }) }),
     [`POST ${ONE}/save`]: ({ body }: Asked) => {
-      latest = (body as { sql: string }).sql === 'SELECT 1' ? 3 : 2
+      is.saved = (body as { sql: string }).sql
       drafts.typed = { ...said.typed.none.typed, edit: drafts.typed.edit + 1 }
-      return { ...said.saved, rev: latest, latest, new: latest === 3 }
+      const made = undoneBy(() => { Object.assign(is, { saved: null, runs: [] }); return {} }, { operation: 'query.save' })
+      is.runs = made.runs_made
+      return { ...said.saved, rev: 3, latest: 3, new: true, ...made }
     } })
+  /** Another tab types on, or saves what is typed. */
+  const other = {
+    types: (text: string) => { drafts.typed = { ...drafts.typed, sql: text, after: 3, rev: 3, edit: drafts.typed.edit + 1, typed_at: '2026-12-22T15:00:00Z' } },
+    saves: () => { is.saved = drafts.typed.sql; drafts.typed = { ...said.typed.none.typed, edit: drafts.typed.edit + 1 } },
+  }
+  return { page, drafts, is, other }
+}
+it('a save drops the draft, and Undo has the revision before it and the edit back', async () => {
+  const { page, drafts } = await saving()
   await write(page, 'SELECT 1')
   await later(2000)
   await page.press('Ctrl+S')
-  expect(notice.value?.text).toBe('Saved orders as rev 3. Rev 2 is kept, and what used it still has it.')
+  expect(notice.value).toMatchObject({ text: 'Saved orders as rev 3', hint: 'Rev 2 is kept, and what used it still has it.' })
   expect(page.of('/save', 'POST')[0]?.body).toMatchObject({ after: 2, base: 1, number: 2, writer: (page.of('/draft', 'POST')[0]?.body as { writer: string }).writer })
   expect(page.text).not.toContain('edited, not saved')
   await page.press('Alt+Z')
-  expect(page.of('/save', 'POST')[1]?.body).toEqual({ sql, engine: 'sqlite', after: 3, of: ID })
+  expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
+  expect(notice.value).toMatchObject({ text: 'Undone: Saved orders as rev 3', hint: null })
   expect([await sqlIn(page), drafts.typed.sql]).toEqual(['SELECT 1', 'SELECT 1'])
   expect(page.text).toContain('Edited from rev 2, not saved')
   await later(10_000)
   expect(page.text).toContain('edited, not saved')
   expect(page.all('.changed-since')).toEqual([])
 })
-it('Undo of a save never goes over an edit that began since', async () => {
-  const page = await edit({ [`POST ${ONE}/save`]: { ...said.saved, rev: 3, latest: 3 } })
+const STAYS = 'What was typed since is still the edit of orders. The text that was saved is its rev 3.'
+describe('Undo of a save takes back the save alone while a further edit waits', () => {
+  it.each([['before it was sent', 0], ['once it is kept', 2000]])('that was typed here, %s', async (_, wait) => {
+    const { page, drafts, is } = await saving()
+    await write(page, 'SELECT 1')
+    await page.press('Ctrl+S')
+    await write(page, 'SELECT 2')
+    await later(wait)
+    await page.press('Alt+Z')
+    expect([is.saved, notice.value?.text, notice.value?.hint]).toEqual([null, 'Undone: Saved orders as rev 3', STAYS])
+    await later(10_000)
+    expect([await sqlIn(page), drafts.typed.sql]).toEqual(['SELECT 2', 'SELECT 2'])
+    expect(page.the('.changed-since', '').textContent).toContain('Rev 2 is the latest now')
+  })
+  it.each([['before this one heard of it', 0], ['once it shows here', 10_000]])('that was typed in another tab, %s', async (_, wait) => {
+    const { page, drafts, is, other } = await saving()
+    await write(page, 'SELECT 1')
+    await page.press('Ctrl+S')
+    other.types('SELECT theirs')
+    await later(wait)
+    if (wait) { // its notice went by then, and a text has a Ctrl+Z of its own
+      page.the('select', 'Showing').focus()
+      await page.press('Ctrl+Z')
+    } else await page.press('Alt+Z')
+    expect([is.saved, notice.value?.text, notice.value?.hint]).toEqual([null, 'Undone: Saved orders as rev 3', STAYS])
+    await later(10_000)
+    expect([await sqlIn(page), drafts.typed.sql, page.all('.unkept')]).toEqual(['SELECT theirs', 'SELECT theirs', []])
+  })
+  it('that comes while it is undone', async () => {
+    const { page, drafts, other } = await saving()
+    await write(page, 'SELECT 1')
+    await page.press('Ctrl+S')
+    let isAsked = false
+    page.answers[`${AT}/queries/${ID}/typed`] = () => {
+      const now = { typed: drafts.typed }
+      if (!isAsked) other.types('SELECT theirs') // right after the answer
+      isAsked = true
+      return now
+    }
+    page.answers[`POST ${AT}/queries/${ID}/draft`] = refused(409, said.typed.stale.error.code, said.typed.stale.error.message, said.typed.stale.error.hint ?? '')
+    await page.press('Alt+Z')
+    expect(notice.value).toMatchObject({ text: 'Undone: Saved orders as rev 3' })
+    expect(page.the('.unkept', '').textContent).toContain('was typed on elsewhere too')
+    expect([await sqlIn(page, 'section[aria-label=SQL] .sql'), drafts.typed.sql]).toEqual(['SELECT 1', 'SELECT theirs'])
+  })
+})
+it('an edit that another tab saved is no draft any more, and has no Undo of its own here', async () => {
+  const { page, other } = await saving()
   await write(page, 'SELECT 1')
-  await page.press('Ctrl+S')
-  await write(page, 'SELECT 2')
-  await expect(notice.value?.undo?.()).rejects.toMatchObject({ code: 'EDITED_SINCE' })
-  expect(page.of('/save', 'POST')).toHaveLength(1)
+  await later(2000)
+  other.saves()
+  await later(10_000)
+  expect(notice.value).toMatchObject({ text: 'orders was saved elsewhere: this text is its rev 3' })
+  expect(notice.value?.undo).toBeUndefined()
+  expect([await sqlIn(page), page.text.includes('edited, not saved')]).toEqual(['SELECT 1', false])
 })
 it('a discard that is refused leaves the edit, and says why', async () => {
   const page = await edit({ [`POST ${AT}/queries/${ID}/draft`]: ({ body }: Asked) => ('discard' in (body as object) ? refused(503, 'LEVEL_BUSY', 'the level is busy', 'Wait.') : said.typed.drafted) })
@@ -683,18 +797,18 @@ it('an earlier revision’s text is an edit though it is typed back at once, bef
   expect(page.text).toContain('edited, not saved')
 })
 it('an earlier revision is read, made the latest again, or edited', async () => {
-  const page = await edit({ [`POST ${ONE}/save`]: { ...said.saved, rev: 1, latest: 1, new: false } }, '/l/acme/queries/orders?rev=1')
+  const page = await edit({ [`POST ${ONE}/save`]: () => ({ ...said.saved, rev: 1, latest: 1, new: false, ...undoneBy() }) }, '/l/acme/queries/orders?rev=1')
   expect(await sqlIn(page)).toBe(said.earlier.query.sql)
   expect(page.text).toContain('Not the latest text.')
   await page.press('Ctrl+S')
   expect(page.of('/save', 'POST')[0]?.body).toEqual({ sql: said.earlier.query.sql, engine: 'sqlite', after: 2, of: ID })
   expect(window.location.search).toBe('')
   expect(notice.value?.text).toBe('Rev 1 of orders is the latest now')
-  await page.press('Alt+Z') // the one that was the latest is again, from the text that the server has of it
-  expect(page.of('/save', 'POST')[1]?.body).toEqual({ sql, engine: 'sqlite', after: 1, of: ID })
+  await page.press('Alt+Z') // the one that was the latest is again
+  expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
 })
 it('an edit that says what an earlier revision has makes that one the latest', async () => {
-  const page = await edit({ [`POST ${ONE}/save`]: { ...said.saved, rev: 1, latest: 1, new: false } })
+  const page = await edit({ [`POST ${ONE}/save`]: () => ({ ...said.saved, rev: 1, latest: 1, new: false, ...undoneBy() }) })
   await write(page, said.earlier.query.sql ?? '')
   await page.press('Ctrl+S')
   expect(notice.value?.text).toBe('Rev 1 of orders has this text already, and is the latest now')
@@ -721,14 +835,14 @@ it('an edit of an earlier revision goes on while the address follows', async () 
   expect(await sqlIn(page)).toBe('SELECT 1, 2')
 })
 it('a query is renamed, and Undo gives it its name back', async () => {
-  const page = await edit({ [`POST ${ONE}/rename`]: { name: 'sales' }, [`${AT}/query/sales`]: said.query.orders, [`POST ${AT}/query/sales/rename`]: { name: 'orders' } })
+  const page = await edit({ [`POST ${ONE}/rename`]: () => ({ name: 'sales', ...undoneBy() }), [`${AT}/query/sales`]: said.query.orders })
   await page.press('Alt+E')
   await page.fill('The new name', 'sales')
   await page.press('Enter')
   expect(page.of('/orders/rename', 'POST')[0]?.body).toEqual({ to: 'sales' })
   expect(window.location.pathname).toBe('/l/acme/queries/sales')
   await page.press('Alt+Z')
-  expect(page.of('/sales/rename', 'POST')[0]?.body).toEqual({ to: 'orders' })
+  expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
   expect(window.location.pathname).toBe('/l/acme/queries/orders')
 })
 it('a query that is gone leaves its edited text to be copied', async () => {
@@ -1265,7 +1379,7 @@ it('Undo of a discard never goes over a newer edit', async () => {
   await page.press('Alt+X')
   const undo = notice.value?.undo
   await write(page, 'SELECT 2')
-  await expect(undo?.()).rejects.toMatchObject({ code: 'EDITED_SINCE' })
+  await expect(undo?.back(async () => ({}))).rejects.toMatchObject({ code: 'EDITED_SINCE' })
   expect(await sqlIn(page)).toBe('SELECT 2')
 })
 it('a save that fails once its reader is elsewhere says so there', async () => {
@@ -1438,7 +1552,7 @@ async function saveAndRun() {
   const page = await edit({ ...served(said.rows.opened).answers, [`POST ${ONE}/save`]: () => new Promise((done) => {
     let_.save = () => {
       page.answers[ONE] = { ...said.query.orders, query: { ...query, sql: 'SELECT 3', rev: 3, latest: 3, binds: [] }, typed: { ...said.typed.none.typed, edit: 9 } }
-      done({ ...said.saved, rev: 3, latest: 3, binds: [] })
+      done({ ...said.saved, rev: 3, latest: 3, binds: [], ...undoneBy() })
     }
   }) })
   await write(page, 'SELECT 2')
@@ -1568,7 +1682,7 @@ it('of a query of Personal’s, which does not run here, nothing is asked', asyn
   expect((await editorOf(page)).contentDOM.querySelector('.is-run')).toBeNull()
 })
 it('words that are picked to be copied raise no error, until they are run', async () => {
-  const { page } = await several({ [`POST ${AT}/queries/binds`]: () => refused(400, 'SQL_UNREADABLE', 'line 1: the SQL holds a quote that never ends', 'Close it.', { line: 1, column: 1, length: 2 }) }, 11, 27)
+  const { page } = await several({ [`POST ${AT}/queries/binds`]: () => refused(400, 'SQL_UNREADABLE', 'line 1: the SQL holds a quote that never ends', 'Close it.', { at: { line: 1, column: 1, length: 2 } }) }, 11, 27)
   expect(page.text).not.toContain('never ends')
   await page.press('Ctrl+Enter')
   expect(page.text).toContain('line 3: the SQL holds a quote that never ends')
@@ -1747,13 +1861,13 @@ it('nor while the question about production stands open for that one', async () 
   expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain('line 4: region: ')
   expect(editor.contentDOM.querySelector('.sql-wrong')).toBeNull()
   // what was asked about is the last still: its own refusal is marked
-  page.answers[`POST ${ONE}/rows`] = refused(400, 'READ_ONLY_SQL', 'line 1: 1: no', '', { line: 1, column: 8, length: 1 })
+  page.answers[`POST ${ONE}/rows`] = refused(400, 'READ_ONLY_SQL', 'line 1: 1: no', '', { at: { line: 1, column: 8, length: 1 } })
   await page.press('Enter')
   await settled()
   expect(editor.contentDOM.querySelector('.sql-wrong')?.textContent).toBe('1')
 })
 it('a refusal before a cursor opens is placed too, and one of all the text keeps its line', async () => {
-  const page = await edit({ ...served(said.rows.opened).answers, [`POST ${ONE}/rows`]: refused(400, 'READ_ONLY_SQL', 'line 2: the SQL reads a sequence', 'Leave it out.', { line: 2, column: 2, length: 9 }) })
+  const page = await edit({ ...served(said.rows.opened).answers, [`POST ${ONE}/rows`]: refused(400, 'READ_ONLY_SQL', 'line 2: the SQL reads a sequence', 'Leave it out.', { at: { line: 2, column: 2, length: 9 } }) })
   await write(page, 'SELECT\n s.nextval')
   await page.press('Ctrl+Enter')
   await settled()

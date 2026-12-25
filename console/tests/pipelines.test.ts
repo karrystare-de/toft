@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { notice } from '../src/notices'
 import type { Answer, Line, Listed, Pipeline, Revision, Revisions, Run, Runs, Step, Went } from '../src/screens/pipelines/shapes'
 import { REAL } from './answers'
-import { addressesSeen, type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
+import { addressesSeen, type Answers, type Asked, callOf, callsTold, close, later, open, refused, settled, type ShownPage, START } from './page'
 
 afterEach(close)
 const said = REAL.pipelines
@@ -371,10 +371,12 @@ describe('the page of a pipeline', () => {
   it('follows a run that goes on, step by step, with its log', async () => {
     const [, done] = runsOf('by_region').runs as [Run, Run]
     const going: Run = { ...done, status: 'running', finished_at: null, writes: [], steps: (done.steps ?? []).slice(0, 2) }
-    const page = await show(REGIONS, { [pathOf('by_region', 'runs')]: { runs: [going], more: false }, [`${AT}/runs/${going.run_id}/log`]: { log: 'step 2 of 5\n', start: 0, end: 12, size: 12, live: true } })
+    const page = await show(REGIONS, { [pathOf('by_region', 'runs')]: { runs: [going], more: false }, [`${AT}/runs/${going.run_id}`]: { usually_takes: '8m02s' }, [`${AT}/runs/${going.run_id}/log`]: { log: 'step 2 of 5\n', start: 0, end: 12, size: 12, live: true } })
     expect(toldOf(page)).toMatch(/running Running since TIME\. Step 3 of 5: sane\./)
     expect(stepsOf(page).slice(1, 4)).toEqual(['done: big, filter, 3 rows, 1.5 s', 'running: sane, check, running', 'waiting: regions, sql'])
     expect(page.text).toContain('step 2 of 5')
+    await later(2000)
+    expect(toldOf(page)).toMatch(/Running since TIME\. It usually takes 8m02s\. Step 3 of 5: sane\./)
     page.answers[pathOf('by_region', 'runs')] = runsOf('by_region')
     await later(1500)
     expect(toldOf(page)).toContain('Every step ended well.')
@@ -675,6 +677,24 @@ describe('running it', () => {
     await page.press('Alt+O')
     expect(location.pathname).toBe('/l/acme/runs/NEW')
   })
+  it('is told by no notice, neither while its page asks nor once that showed how it ended', async () => {
+    const its = { operation: 'pipeline.run', run_id: 'NEW' }
+    const { now, seen, answers } = callsTold(callOf('S1', its))
+    const page = await show(NEW, running({ ...answers, [ANSWER]: { ...going, run_id: 'NEW' } }))
+    await page.press('Alt+R')
+    await page.press('Ctrl+Enter')
+    expect(starts(page)).toHaveLength(1)
+    await page.press('Alt+H')
+    now.calls = [callOf('S1', { ...its, status: 'success' })] // one question may hear it before the other
+    await later(8000)
+    expect([page.all('.notice'), seen]).toEqual([[], []])
+    page.answers[ANSWER] = { ...said.dry.well, run_id: 'NEW' }
+    await later(6000)
+    expect(seen).toEqual(['S1'])
+    await page.click(page.all('nav a').find((one) => one.textContent?.includes('Pipelines')) as HTMLElement)
+    await later(8000)
+    expect(page.all('.notice')).toEqual([])
+  })
   it('sends a text variable as text, a number as one, and an empty text as that', async () => {
     const [low, since] = REGIONS.variables
     const text = { ...low, name: 'region', value: '7', is_text: true, required: false } as Pipeline['variables'][0]
@@ -763,7 +783,7 @@ describe('running it', () => {
     expect(toldOf(page)).toContain('running')
     expect(page.of('/started/S1/left', 'POST')).toEqual([])
     page.answers[ANSWER] = said.dry.failed
-    await later(800)
+    await later(2100)
     window.dispatchEvent(new Event('pagehide')) // it is told once
     expect(page.of('/started/S1/left', 'POST')).toHaveLength(1)
     expect(toldOf(page)).toContain('Step sane failed. Dry run of')
@@ -830,7 +850,7 @@ describe('running it', () => {
       expect(toldOf(page)).toContain('running')
       expect(toldOf(page)).not.toContain('sane')
       const asked = page.of('/answer/S2').length
-      await later(800)
+      await later(2100)
       expect(page.of('/answer/S2').length).toBeGreaterThan(asked) // it is followed still
       close()
     }
@@ -867,7 +887,7 @@ describe('running it', () => {
     let tell: (runs: Runs) => void = () => undefined
     page.answers[RUNS] = () => new Promise((ok) => { tell = ok })
     page.answers[ANSWER] = { ...said.refused, run_id: 'NEW', errors: [{ code: 'JOB_CANCELLED', message: 'it was cancelled while it ran', hint: 'Run it again.', field: null }] }
-    await later(800)
+    await later(2100)
     expect(toldOf(page)).not.toContain('Nothing was written') // until the index says so
     tell({ runs: [{ ...now, status: 'cancelled', finished_at: done.finished_at }], more: false })
     await settled()

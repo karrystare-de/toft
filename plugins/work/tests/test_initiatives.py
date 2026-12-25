@@ -277,6 +277,22 @@ def test_a_new_one_that_was_worked_on_is_not_taken_away(s, door):
     assert names(s) == ["Billing"]
 
 
+@pytest.mark.parametrize("first", ["the initiative", "the task"])
+@pytest.mark.parametrize("change", CHANGES)
+def test_what_was_made_is_taken_back_once_its_later_changes_are(s, change, first):
+    """An undo puts back what lets the change before it go on: two presses, two changes."""
+    ok(s.dispatch("storage.create", scope="erp"))
+    ok(s.dispatch("storage.create", scope="other"))
+    made = ok(s.dispatch("work.initiative_create", name="Billing", goal=GOAL, end="2027-01-31"))
+    task = ok(s.dispatch("work.create", title="a"))
+    earlier = [link(s, made["id"], "erp")["undo"], link(s, made["id"], task["id"])["undo"]]
+    last = ok(CHANGES[change](s, made["id"]))["undo"]
+    for run in (last, *reversed(earlier)):
+        ok(s.dispatch("work.undo", run_id=run))
+    one = made if first == "the initiative" else task
+    ok(s.dispatch("work.undo", run_id=one["undo"]))
+
+
 def test_no_change_reaches_personal_from_a_tenant_and_reading_does(s, personal):
     mine, own = start(personal, "Learn Rust"), new(s, "a")
     task = new(personal, "Read the book", initiative=mine)

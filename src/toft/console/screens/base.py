@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 from toft import modules
 from toft.cli.complete import LazyRunner, NameFinder
+from toft.console.backs import Backs, reads_in
 from toft.console.cursors import Cursor, Cursors
 from toft.console.doctors import Doctors, Look, Tell
 from toft.console.leaving import Leaving
@@ -49,6 +50,8 @@ class Place:
     began: str  # when the console did
     leaving: Leaving
     held: Callable[[], AbstractContextManager[None]]  # nothing of the console's opens it meanwhile
+    backs: Backs  # what takes back the changes it made
+    of_tenants: bool = False  # what is asked is about the tenants themselves, in no level
     untidied: Issue | None = None  # why `docs.gc` failed here as the console started
 
 
@@ -90,8 +93,23 @@ class Asked:
         return self._report(self._session.personal.read(operation, from_cli=True, **params))
 
     @property
+    def session(self) -> LevelSession:
+        """The session that answers it, for what reads and changes a thing by itself (`Backs`)."""
+        return self._session
+
+    @property
+    def backs(self) -> Backs:
+        """What the console keeps of the changes it made."""
+        return self._place.backs
+
+    @property
     def level(self) -> str:
         return self._place.level
+
+    @property
+    def kept_as(self) -> str | None:
+        """The level whose changes these are; None of one about the tenants themselves."""
+        return None if self._place.of_tenants else self.level
 
     @property
     def environment(self) -> str | None:
@@ -141,6 +159,11 @@ class Asked:
     def cursor(self, cursor_id: str) -> Cursor:
         """A cursor a page of this level opened (`Action.open`)."""
         return self._place.cursors.of(self._place.level, cursor_id)
+
+    @property
+    def starts(self) -> Starts:
+        """The calls that the console's pages started, in every level."""
+        return self._place.starts
 
     @property
     def leaving(self) -> Leaving:
@@ -204,10 +227,14 @@ def warn_not_emptied(asked: Asked, what: str) -> None:
 @dataclass
 class Action(Asked):
     """A request that changes something, or starts a job. `run_id`: the last run it made. `file`:
-    the one the page sends (`Route.brings`), which the operation it does gets as its value."""
+    the one the page sends (`Route.brings`), which the operation it does gets as its value.
+    `runs_made`: the changes it made, which its page is told of for Ctrl+Z. `undoing`: the runs
+    that it takes back itself, which is no change to go back through."""
 
     run_id: str | None = None
     file: Coming | None = None
+    runs_made: list[Report] = field(default_factory=list)
+    undoing: tuple[str, ...] | None = None
 
     def do(
         self, operation: str, /, *, from_cli: bool = True, personal: bool = False, **params: Any
@@ -216,11 +243,17 @@ class Action(Asked):
         it, or not at all without `from_cli`: `none` is then the word. `personal`: at personal,
         as the level reaches it, where a change is PERSONAL_READ_ONLY."""
         session = self._session.personal if personal else self._session
-        if self.file is not None:
-            params |= {"value": self.file}
-        result = session.dispatch(operation, from_cli=from_cli, **params)
+        given = params if self.file is None else params | {"value": self.file}
+        backs = self.backs
+        result = backs.call(
+            self.kept_as, operation, params, reads_in(session),
+            lambda: session.dispatch(operation, from_cli=from_cli, **given), self.undoing,
+        )  # fmt: skip
         self.run_id = result.run_id
-        return self._report(result)
+        report = self._report(result)
+        if (change := backs.change_of(self.kept_as, operation, params, result)) is not None:
+            self.runs_made.append(change)
+        return report
 
     def start(
         self,
@@ -232,21 +265,34 @@ class Action(Asked):
         personal: bool = False,
         alone: bool = False,
         alike: str | None = None,
+        dry: bool | None = None,
     ) -> Started:
         """Start a recorded run, in `environment` when it needs one, and wait for nothing:
         `started` says how it went. The same `once` again starts nothing more. `personal`: at
         personal, as `do` has it; the run is the level's. `alone`: it must have the level to
         itself (`OperationInfo.needs_level_alone`), so nothing of the console's stays in its way,
         and it is made in the level's own session. `alike`: a call that still runs and was
-        started with the same words is this one (`Starts.start`)."""
+        started with the same words is this one (`Starts.start`). `dry`: it only says what it would
+        do, which its `dry_run` says too."""
         starts = self._place.starts
+        dry = bool(params.get("dry_run")) if dry is None else dry
         if not alone:
             return starts.start(
-                self.level, operation, params, once, environment, personal=personal, alike=alike
+                self.level,
+                operation,
+                params,
+                once,
+                environment,
+                personal=personal,
+                alike=alike,
+                dry=dry,
+                undoing=self.undoing,
             )
         own = self._place.worker()
         self._place.sizes.give_way(self.level)
-        return starts.start(self.level, operation, params, once, own=own, held=self._place.held)
+        return starts.start(
+            self.level, operation, params, once, own=own, held=self._place.held, dry=dry
+        )
 
     def open(
         self,

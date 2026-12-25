@@ -227,9 +227,26 @@ describe('a dry run', () => {
     await put(page, 0, 'the team')
     await type(page.the('.name-field', ''), 'Rules')
     await page.click(page.the('.notice button', 'Undo'))
-    expect(page.text).toContain('the copy was changed since, so this was not taken back')
+    expect(page.text).toContain("It can't be undone any more: the copy was changed since")
     expect(copyLines(page)[1]).toBe('2Ask the team first.')
     expect((page.the('.name-field', '') as HTMLInputElement).value).toBe('Rules')
+  })
+  it('brings back no text that was left out once the copy was changed again', async () => {
+    const page = await open('/l/acme/promote', server().answers)
+    await look(page, 'Order rules', 'orders_daily')
+    const typed = async (text: string) => {
+      await page.press('Alt+E')
+      await type(document.activeElement, text)
+    }
+    await typed('# One\n')
+    await page.press('Escape')
+    expect(page.text).toContain('What you typed was left out')
+    await typed('# Two\n')
+    await page.click(page.the('.button.thing', 'orders_daily')) // what was typed is kept, and no notice says so
+    await page.click(page.the('.notice button', 'Undo'))
+    expect(page.text).toContain("It can't be undone any more: the copy was changed since")
+    await page.click(page.the('.button.thing', 'Order rules'))
+    expect(copyLines(page)).toContain('1# Two')
   })
   it('shows what a note holds that would act on the page', async () => {
     const page = await open('/l/acme/promote', server([{ ...RULES, notes: ['1 file stays: a\u202egnp.sql, no text'] }]).answers)
@@ -513,6 +530,17 @@ describe('a dry run', () => {
     expect(page.text).toContain('Picked none: 1 changed copy left out')
     await page.click(page.the('.notice button', 'Undo'))
     expect(page.the('.pick-bar', '').textContent).toContain('1 copy changed')
+  })
+  it('leaves the picks as they are when others were picked since', async () => {
+    const page = await open('/l/acme/promote', server().answers)
+    await look(page, 'Order rules')
+    await put(page, 0, 'them')
+    await page.click(page.link('Pick others'))
+    await page.press('Alt+U')
+    await tick(page, 'orders_daily')
+    await page.click(page.the('.notice button', 'Undo'))
+    expect(page.text).toContain("It can't be undone any more: others were picked")
+    expect(page.the('.pick-bar', '').textContent).not.toContain('copy changed')
   })
 })
 

@@ -2,10 +2,10 @@
 // dry run says first, and is made in its operation's form.
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Started } from '../src/screens/search/form'
-import { heard, underWay, watched } from '../src/screens/storage/backups'
+import { heard, underWay, watched, watchOver } from '../src/screens/storage/backups'
 import type { Backup } from '../src/screens/storage/shapes'
 import { formOf, REAL } from './answers'
-import { type Answers, close, focused, later, open, refused, type ShownPage, START } from './page'
+import { type Answers, callOf, callsTold, close, focused, later, madeBy, open, refused, type ShownPage, START } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -42,6 +42,18 @@ const typeSecrets = async (page: ShownPage, ...texts: string[]) => {
   await later(1)
 }
 const notice = (page: ShownPage) => page.the('.notice', '').textContent ?? ''
+
+it('says how one ended that was started from another form, which is gone', async () => {
+  const its = { operation: 'backup.create' }
+  const { now, answers } = callsTold(callOf('X', its))
+  const page = await open('/l/acme/runs', { ...answers, [`${LEVEL}/started/X`]: { ...PLANS.made, ended: false } })
+  void watchOver('acme', 'backup.create', 'X')
+  await later(2000)
+  page.answers[`${LEVEL}/started/X`] = PLANS.made
+  now.calls = [callOf('X', { ...its, status: 'success' })]
+  await later(6000)
+  expect(page.text).toContain('backup.create ended well.')
+})
 
 describe('the backups of a level', () => {
   it('shows each with when it was made, its size and what it holds, and where they go', async () => {
@@ -87,11 +99,8 @@ describe('the backups of a level', () => {
 describe('making a backup', () => {
   it('shows a dry run first, then takes the passphrase twice, and can be undone', async () => {
     const page = await open(AT, {
-      ...listed(), ...call('backup.create', PLANS.create, PLANS.made),
-      [`POST ${LEVEL}/commands/backup.delete/start`]: ({ body }) => {
-        const { confirmed = [] } = body as { confirmed?: string[] } // one of tier S2 asks twice
-        return confirmed.length === 2 ? { problems: [], asks: [], started: 'X' } : { problems: [], asks: ['Gone for good.', 'It asks twice.'].slice(0, confirmed.length + 1), started: null }
-      },
+      ...listed(), ...call('backup.create', PLANS.create, { ...PLANS.made, ...madeBy('R', { operation: 'backup.create' }) }),
+      [`POST ${LEVEL}/changes/R/undo`]: { started: 'X' },
       [`${LEVEL}/started/X`]: { operation: 'backup.delete', ended: true, run_id: 'X', warnings: [], errors: [], status: 'success', report: {} },
     })
     await page.press('Alt+B')
@@ -113,8 +122,8 @@ describe('making a backup', () => {
     expect(page.shown + new XMLSerializer().serializeToString(document.body) + JSON.stringify([{ ...localStorage }, { ...sessionStorage }]) + location.href).not.toContain(PASSPHRASE)
     await page.press('Alt+Z')
     await later(1000)
-    expect(asked(page, 'backup.delete').at(-1)).toMatchObject({ params: { name: 'personal-2026-12-22T1400' }, confirmed: ['Gone for good.', 'It asks twice.'] })
-    expect(notice(page)).toContain('Undone.')
+    expect(page.of('/changes/R/undo', 'POST')).toHaveLength(1)
+    expect(notice(page)).toContain('Undone: ')
   })
   it('holds the form back until the dry run has said something, and shows why one failed', async () => {
     let ended = false

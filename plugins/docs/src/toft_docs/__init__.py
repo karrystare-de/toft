@@ -27,7 +27,7 @@ from toft_docs.search import Search
 from toft_docs.start_project import DESIGN_PERSONAL
 from toft_docs.start_project import HANDLERS as STARTING
 from toft_docs.trash import HANDLERS as TRASH
-from toft_docs.undoing import Undo
+from toft_docs.undoing import Undo, Undoable
 from toft_docs.unfinished import Unfinished
 from toft_docs.unsaved import LIBRARY as SCOPE
 
@@ -51,8 +51,9 @@ MODULE = ModuleSpec(
         *LIBRARY_SHOWN,
         *LIBRARY_TRASH,
         *LIBRARY_USES,
-        Unfinished,
         Undo,
+        Undoable,
+        Unfinished,
         Doctor,
     ),
     owns_scope=True,

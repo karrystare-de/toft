@@ -2,7 +2,8 @@
 carried over into a daily log (`toft_docs.carrying`), a change of a design's baseline or review
 checklist (`toft_docs.designs`), or a project started from one (`toft_docs.starts`). Each can be
 taken back once, for an hour, and only while what it changed is still as it left it. A document's
-text needs none: every version of it is kept."""
+text needs none: every version of it is kept. `docs.undoable` says which there are, for the page
+of a run and for Ctrl+Z in the console."""
 
 from __future__ import annotations
 
@@ -13,10 +14,10 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
-from toft_docs.base import DocsChange
+from toft_docs.base import DocsChange, DocsRead
 from toft_docs.carrying import Carry, take_back
 from toft_docs.designs import take_back_change
-from toft_docs.starts import undo
+from toft_docs.starts import can_be_undone, undo
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -49,7 +50,7 @@ class Undo(DocsChange):
         after = stamp(clock.now() - clock.UNDO_FOR)
         with documents.to_write() as catalog:
             start = catalog.start(run_id)
-        if start is not None and (start.state != "made" or start.held_at > after):
+        if start is not None and (start.state != "made" or can_be_undone(start, after)):
             report = undo(documents, start, request.run_id)
             return Outcome(report=report, artifacts=(start.document_id,))
         with documents.to_write() as catalog:
@@ -81,6 +82,32 @@ class Undo(DocsChange):
             report["note"] = f"{many}: changed since, or beside one that says the same"
         warnings = documents.tell(row.document_id)
         return Outcome(report=report, warnings=warnings, artifacts=(row.document_id,))
+
+
+class Undoable(DocsRead):
+    """The changes that `docs.undo` can still take back, the newest first (screens only).
+
+    Each names what it changed: a document, or the project that was started from a design."""
+
+    name = "docs.undoable"
+    params_cls = Params
+    hidden = True
+
+    def on_handle(self, request: Request[Params]) -> Outcome:
+        catalog = self.documents.catalog()
+        if catalog is None:
+            return Outcome(report={"changes": []})
+        after = stamp(clock.now() - clock.UNDO_FOR)
+        with catalog:
+            kept, starts = catalog.kept_changes(after), catalog.starts()
+        changes = [{**one, "operation": one["operation"] or Carry.name} for one in kept]
+        changes += [
+            {"run_id": row.run_id, "operation": "docs.start_project",
+             "artifact": row.plan.project_id, "made_at": row.held_at}
+            for row in starts if can_be_undone(row, after)
+        ]  # fmt: skip
+        changes.sort(key=lambda one: str(one["run_id"]), reverse=True)  # ids are in time's order
+        return Outcome(report={"changes": changes})
 
 
 def no_change() -> HandlerError:

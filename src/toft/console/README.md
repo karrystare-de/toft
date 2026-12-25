@@ -96,8 +96,8 @@ time to close them: they show as open until they expire, or until **Finish now**
   saved view means the same tomorrow. A list stops at 1,000.
 - **An artifact's page** has what it is, its links both ways, and the runs that touched it. Tag it,
   describe it, move its stage, archive or supersede it, link or unlink it: each is a run, and
-  **Undo** takes back that one change, or says that it was changed again since. It is on the notice
-  for 6 seconds, and `toft artifacts undo RUN_ID` does it for an hour. Until then what the change
+  **Undo** takes back that one change, or says that it was changed again since. `Ctrl`+`Z` and the run's
+  page have it for an hour (see **Undo** below), as `toft artifacts undo RUN_ID` does. Until then what the change
   replaced, such as a description, is in the level's catalog; after it, in no file of toft's (see
   "Undo" in [artifacts](../artifacts/README.md)).
 - **Tasks** (screen 6) starts with what is late or due today, beside what waits on others. Under it
@@ -177,7 +177,10 @@ time to close them: they show as open until they expire, or until **Finish now**
   follows it; **Earlier** goes back through a long one. **Cancel job** is `toft runs cancel`,
   whichever session started the job. A call that this console started and that waits for a program,
   such as a project's tests, has its log and **Cancel run** there too. The notice says how the run
-  ended, which may be before the cancel came.
+  ended, which may be before the cancel came. A run that goes on says how long it usually takes,
+  once its operation ran three times on the same thing and those took about as long. **Undo**
+  (`Alt`+`U`) is there for as long as what it changed can be taken back, also when a terminal or a
+  notebook made it.
 - **Re-run** (`Alt`+`R`) is `toft runs rerun`: the same call, as a new run, which the notice opens.
   It starts at once when run history kept all of it, and otherwise shows the operation's form with
   what was kept filled in and what was dropped to give again: a secret, bind values. What deletes or
@@ -288,7 +291,8 @@ time to close them: they show as open until they expire, or until **Finish now**
   out both.
 - **Daily log** (screen 11) opens at today's, with the days before it: `Alt`+`P` and `Alt`+`F` step
   to the days that have a log, `Alt`+`O` comes back to today. Looking makes nothing: **Start today's
-  log** (`Alt`+`M`) makes it from its template, and its **Undo** moves it to the trash. The unticked
+  log** (`Alt`+`M`) makes it from its template, and its **Undo** moves it to the trash, as long as nothing
+  was typed in it. The unticked
   lines of your last log stand above it, each to be ticked or not; of two that say the same it gives
   the numbers. `Alt`+`C` carries those that are ticked over into today's plan, with an **Undo**,
   which says which lines stay and why (later than its notice: `toft docs undo RUN_ID`, for an hour);
@@ -381,6 +385,9 @@ time to close them: they show as open until they expire, or until **Finish now**
   above the text says when, and `edited, not saved` stands beside the name, in the list too. It is
   there after a reload, a crash of the browser and a restart of the console. A save or **Discard the
   edit** (`Alt`+`X`) drops it, each with an **Undo** that brings it back.
+  - **Undo of a save** makes the revision before it the latest again; of a first save it archives the
+    query, and **New query** has your text. What you typed after the save, here or in another tab, stays
+    as it is: the text that was saved is still in its revision.
   - **Typed in two places at once** (two tabs, say), neither text is lost: the page that comes second
     shows both, and **Go on with mine** (`Alt`+`Y`) or **Go on with the other** (`Alt`+`G`) says which
     one stays, with an **Undo**. Yours is on that page only until then. A page where you typed nothing
@@ -550,6 +557,36 @@ time to close them: they show as open until they expire, or until **Finish now**
   there, as that only reads, if a runtime with the database's driver was made before the tenant was
   archived. Where none was, **Run** says so and does nothing. Rows that a page shows as its tenant
   is archived stay, and the next ones come.
+- **Undo** (`Ctrl`+`Z`) takes back the last change, also when its notice has gone, and says which.
+  Again takes back the one before, up to ten and for an hour. In a field `Ctrl`+`Z` is the field's own, as
+  in any program. `Alt`+`Z` does the same outside a field, and in one only while a notice offers it.
+  - *Which changes:* in a level all of that level's that were made in the console, by any tab and before
+    a reload too, and what this tab changed anywhere. In another level, and in Global, only what this tab
+    changed; the notice then says which operation, in which level and when, and no name. What a terminal
+    or a notebook changed is not among them: its run's page has **Undo**.
+  - *One that can't be undone* (a secret, a finished load, a new version of a document) is said first: the
+    press changes nothing, names it, and says what the next press takes back.
+  - *It takes back that very thing as it was left.* When a terminal has renamed or changed it since, the
+    press says so and changes nothing, and the next one goes on to the change before. A document that was
+    written in since it was made or restored is never moved to the trash, nor is a new query archived
+    while an edit of it is not saved.
+  - *When toft is busy* the change stays the next one: press again. While one is being undone the notice says
+    **Undoing…**; a press meanwhile waits its turn. It also waits for what a page is still saving, but
+    not for a file that is being sent nor for a call that a form started and that still runs.
+  - *After the console was started again* it still undoes what toft itself keeps: changes of artifacts,
+    tasks, initiatives and designs, a project started from a design, a daily log's carried lines, promote
+    words, and what went to the trash.
+    The others (a document's title or place, a query's name or text, a saved view, a note, a contract, a preset,
+    a tenant that was archived, a backup) it names, and says that they can't be undone.
+- **What you started tells how it ended,** on whichever page you are by then, in any level, and after a
+  reload. A notice says so, with the way to its run. One that failed stays until you hide it (`Alt`+`H`);
+  several that end at once are one notice with how many. In another level it says that it failed, and
+  the run's page says why. The tab's title counts them: `2 running`, `1 failed` until you saw it. The
+  page that shows how a call goes says it itself, and no notice does. What a terminal or a notebook
+  started is in Runs and jobs, and is not told here. When the console stops it forgets what it
+  has not told yet: run history has it.
+- **Notices** go after 6 seconds, but not while the mouse or the focus is on one, nor while the page is
+  not in sight. They keep out of the way of the line you type in.
 - **Keys.** Every button shows its key, in it or in its tip. `Alt`+`1`…`9` picks a level,
   `Alt`+`0` Global, `Alt`+`←` and `Alt`+`→` go back and forward, `Esc` and `Enter` answer a
   question.
@@ -561,7 +598,7 @@ What changes something is a recorded run, with **the console** as what started i
 you start from a form, also one that only reads, as the same command would be. Search as you type is
 not, nor is following a link, the Tools screen, a form that is only filled in, or its command.
 Doctor is: each doctor is a run, as `toft doctor` makes it. What the page only reads (a list, a run, a log that is
-followed, a lake's tables) is read with recording off (`Session.read`),
+followed, how the calls go that you started, a lake's tables) is read with recording off (`Session.read`),
 so looking around adds nothing to `toft runs list`, and what shows beside JupyterLab is asked for
 every few seconds that way; nor does a draft that is kept as you type, while
 each version is a run (`docs.save`). Reading does count as use: a level's session does not expire
@@ -748,9 +785,36 @@ ROUTES = (
 ```
 
 The first route that fits an address answers it: `notebooks/counts` goes before `notebooks/{id}`, or
-it is the notebook named `counts`. A change of an artifact needs no route that takes it back: its report's
-`undo` is its run's id, which the page gives to `POST …/changes/RUN_ID/undo`
-(`screens/artifacts.py`), as `useChanges` does.
+it is the notebook named `counts`.
+
+### A change that can be undone
+
+A route that changes something needs no other that takes it back. Every answer of a `POST`, and every
+call that a form started, says what it changed:
+
+```json
+"runs_made": [{"run_id": "01K…", "level": "acme", "operation": "work.done", "at": "…", "undoable": true}]
+```
+
+The page gives that `run_id`, and nothing else, to `POST …/changes/RUN_ID/undo` (`screens/undoing.py`).
+A change is a call that ended well, was no dry run, and whose operation changes something
+(`changing.py`): a report with `changed`, `new`, `made`, `added` or `moved` says itself when nothing was.
+There are two ways to have one undone:
+
+- **The module keeps what its changes replace.** It has an operation `<module>.undo` that takes a
+  `run_id`, puts that id in the report of each change as `undo`, and beside it has the hidden read
+  `<module>.undoable`, which lists the runs that can still be taken back. This one also works in a terminal
+  and after the console was started again.
+- **The console remembers it.** A row in `BACKS` (`backs.py`) says how the thing is read (by its id), and
+  which call puts back what was. The console reads it before and after the change, and once more
+  right before the undo. When what the change changed is not as it left it, that is `CHANGED_SINCE`;
+  with `whole=True` nothing at all of it may have changed, as for what then goes to the trash. It is kept
+  in memory, for an hour and never on disk.
+
+`tests/unit/console/test_backs.py` has one table of all rows, and each is tried with the thing changed
+since, and with another of its name in its place. A refusal that no further try gets past goes in
+`ENDS` (`changing.py`): it is answered with `over`, and the page then goes on to the change before. After any
+other, such as `CATALOG_BUSY`, the next press tries the same change again.
 
 A route with `of="tenants"` is of no level: it is asked at `/api/<path>`, and the tenant commands
 answer it (`screens/tenants.py`). What it `do`es is in the history of the tenant that it names.
@@ -821,7 +885,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
 | `GET /api/levels/LEVEL/goes-on` | `runs.counts`, `sessions.waiting_jobs`: what archiving it leaves to go on |
 | `GET /api/levels/LEVEL/settings` | `tenant.settings`, of that level alone: the only answer with the promote word list |
-| `POST …/settings/words`, `…/settings/undo` | `tenant.set_promote_words`, for the list as the page showed it (`base`); `tenant.undo_settings`. Both name the words they took away |
+| `POST …/settings/words` | `tenant.set_promote_words`, for the list as the page showed it (`base`). It names the words it took away |
 | `GET /api/levels/LEVEL/promote`, `…/promote/count` | `tenant.promote_kinds`, and `artifacts.find` and `artifacts.counts` of those: what the owner wrote; `tenant.settings` for how many words the scan has |
 | `GET …/promote/before` | `runs.list`, `runs.show` and `artifacts.named`: the last 20 copies that were made |
 | `POST …/promote/scan`, `…/promote/copy` | `tenant.promote`, started beside the page: a dry run with the copies' texts; confirmed |
@@ -830,7 +894,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/promote/calls/ID`, `POST …/promote/calls/ID/left` | How that call goes, and what it found or made: its answer once; the page goes before it came |
 | `GET /api/levels/LEVEL/runs` | `runs.list`, 50 runs; `before=RUN_ID` for older ones |
 | `GET …/runs/counts` | `runs.counts` |
-| `GET …/runs/RUN_ID` | `runs.show`, `artifacts.named` |
+| `GET …/runs/RUN_ID` | `runs.show`, `artifacts.named`; whether it can be undone (`undo`), by what `…/changes` asks |
 | `GET …/runs/RUN_ID/log` | `runs.log`, its end; `after=` or `before=` a byte |
 | `POST …/runs/RUN_ID/cancel` | `runs.cancel` |
 | `GET …/sessions` | `sessions.list` |
@@ -841,7 +905,10 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
 | `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
-| `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`, `docs.undo`) |
+| `GET …/changes` | `runs.ended`: what the console changed in the last hour, the newest first. Whether each can still be undone (`undoable`): `undoable` of each module that has an `undo`, `tenant.settings`, `storage.trash_list` with `runs.latest`, and what the console remembers; `runs.named` and `artifacts.named` for what each was |
+| `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`, `docs.undo`), `tenant.undo_settings` for promote words, `storage.restore` for what went to the trash, and else the calls that its row in `BACKS` names. `with`: other runs that go back with it, or none of them does |
+| `POST /api/tenants/changes/RUN_ID/undo` | the same for a tenant that was archived or brought back |
+| `GET /api/calls`, `POST /api/calls/seen` | none: the calls that the pages started, in every level, that run or that ended and no page has shown (`ids`: those that one has shown now). Of an error it says the code alone: the page may be of another level |
 | `GET …/graph` | `artifacts.graph` with its counts: at most 500 artifacts and the newest 4,000 links between them (`more_links` says that they have more); with `id`, its neighbours to a `depth` |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` |
 | `GET …/runs/RUN_ID/rerun`, `POST` the same | `runs.kept` for the form; `runs.rerun`, once it is valid and, where it asks, confirmed |
@@ -906,7 +973,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/lakes/last` | `runs.latest`: the last write of each table by the table's id (`writes`), or by the name it was given when it kept no id (`named`), and the last check of each contract at a version (`checks`), each with how the rules went |
 | `GET …/lakes/table/TABLE` | `dataset.show`; with its `mark`, nothing while the table is as it was. Personal's is `personal:TABLE` |
 | `GET …/lakes/table/TABLE/history`, `…/links` | `dataset.history`, with who made each version (`runs.makers`); `artifacts.graph` |
-| `POST …/lakes/table/TABLE/note`, `…/contract` | `dataset.annotate`, in the place of the note that was read (`was`); `dataset.contract`, of the contract that was (`replaces`): to clear it, or for an Undo to put its rules back as they were (`put_back`) |
+| `POST …/lakes/table/TABLE/note`, `…/contract` | `dataset.annotate`, in the place of the note that was read (`was`); `dataset.contract`, of the contract that was (`replaces`): to clear it, or to put rules back as they were (`put_back`) |
 | `POST …/lakes/table/TABLE/job/summary`, `…/job/check` | `dataset.stats`, `dataset.check`, each a started job; `of` is what the page shows, and one that runs for a page that shows the same is that one; a `GET` says why an archived tenant can't start it (`runtimes.explain`) |
 | `GET …/lakes/answer/ID` | how that job goes, and what it found |
 | `POST …/lakes/table/TABLE/rows` | `dataset.fetch_many`, in a session and a thread of its own |
@@ -988,6 +1055,8 @@ It is for the console's own page, which is built with it, and changes with it.
 | `sizes.py` | What each scope takes, counted beside the page. |
 | `doctors.py` | Doctor, run beside the page when the owner asks. |
 | `starts.py` | The calls a page starts and does not wait for, each with its own session and thread. |
+| `changing.py` | What counts as a change that `Ctrl+Z` goes back through, and which refusals of an undo are its end. |
+| `backs.py` | What takes back a change whose module keeps nothing of it, and what the console remembers for that. |
 | `leaving.py` | What a page sent as it closed and could not be kept at once: tried again until it is. |
 | `transfers.py` | Files that go through the console: one that a page sends, and one that it is given. |
 | `tidy.py` | `docs.gc` as the console starts, in a thread of its own: looked at first, and a run only where something goes. |

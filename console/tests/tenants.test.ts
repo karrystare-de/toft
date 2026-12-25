@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Settings, Tenant } from '../src/screens/tenants/shapes'
 import { between, merged, wordsIn } from '../src/screens/tenants/words'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, open, refused, START, settled } from './page'
+import { type Answers, type Asked, close, focused, later, open, refused, settled, START, undoneBy } from './page'
 
 afterEach(close)
 const tenant = (name: string, more: Partial<Tenant> = {}): Tenant => ({
@@ -36,8 +36,10 @@ function server(words: string[] = [SECRET, 'ORA7']) {
   }
   const move = (name: string, status: string) => () => {
     const already = world.tenants.find((one) => one.name === name)?.status === status
-    world.tenants = world.tenants.map((one) => (one.name === name ? { ...one, status, archived_at: status === 'active' ? null : '2026-12-22T15:00:00Z' } : one))
-    return { ...world.tenants.find((one) => one.name === name), already, run_id: `RUN-${status}` }
+    const was = world.tenants
+    world.tenants = was.map((one) => (one.name === name ? { ...one, status, archived_at: status === 'active' ? null : '2026-12-22T15:00:00Z' } : one))
+    const undone = already ? {} : undoneBy(() => { world.tenants = was; return {} }, { level: null, operation: `tenant.${status}` })
+    return { ...world.tenants.find((one) => one.name === name), already, run_id: `RUN-${status}`, ...undone }
   }
   const answers: Answers = {
     '/api/start': () => ({ ...START, levels: world.tenants.map(({ name, display_name, status }) => ({ name, display_name, status, current: false })) }),
@@ -47,9 +49,8 @@ function server(words: string[] = [SECRET, 'ORA7']) {
       const { words: given, base } = body as { words: string[]; base: number }
       if (base !== world.settings.edit) return refused(409, 'CHANGED_SINCE', "acme's promote word list was changed since yours was read", 'Nothing was saved.')
       world.set(wordsIn(given.join('\n')))
-      return { word_count: world.settings.promote_words.length, changed: true, edit: world.settings.edit, undo: 'RUN-SET' }
+      return { word_count: world.settings.promote_words.length, changed: true, edit: world.settings.edit, undo: 'RUN-SET', ...undoneBy(() => { world.set(words); return {} }) }
     },
-    [`POST ${WORDS}/undo`]: () => { world.set(words); return { word_count: words.length, edit: world.settings.edit, undo: 'RUN-UNDO' } },
     ...Object.fromEntries(['acme', 'borealis', 'dunmore'].flatMap((name): [string, Answers[string]][] => [
       [`/api/levels/${name}/goes-on`, { running: 0, waiting: 0 }],
       [`POST /api/tenants/${name}/archive`, move(name, 'archived')], [`POST /api/tenants/${name}/unarchive`, move(name, 'active')],
@@ -169,7 +170,7 @@ describe('archiving', () => {
 
     await moment()
     await page.press('Alt+Z')
-    expect(page.of('/acme/unarchive', 'POST')).toHaveLength(1)
+    expect(page.of('/api/tenants/changes/RUN1/undo', 'POST')).toHaveLength(1)
     expect(groupOf(page, 'Active').textContent).toContain('Acme Retail')
     expect(document.activeElement).toBe(rowOf(page, 'acme').querySelector('a'))
   })
@@ -177,7 +178,7 @@ describe('archiving', () => {
     let now = { running: 0, waiting: 2 }
     const page = await open('/l/personal/tenants', { ...server().answers, [GOES_ON]: () => now })
     await pressOn(page, '[data-tenant=acme] button', 'Archive')
-    const said = () => page.the('dialog [aria-live]', '').textContent
+    const said = () => page.the('dialog p[aria-live]', '').textContent
     expect(said()).toBe('2 jobs have ended and wait to be collected: they stay as they are until you bring acme back.')
     now = { running: 1, waiting: 1 }
     await later(6_000)
@@ -420,7 +421,6 @@ describe('the word list', () => {
     expect(page.all('ul.words li').map((one) => one.textContent)).toEqual([SECRET, 'x1'])
     expect(focused()).toContain('Edit')
     await page.press('Alt+Z')
-    expect(page.of('/settings/undo', 'POST')[0]?.body).toEqual({ run_id: 'RUN-SET' })
     expect(world.settings.promote_words).toEqual([SECRET, 'ORA7'])
     expect(page.all('ul.words li').map((one) => one.textContent)).toEqual([SECRET, 'ORA7'])
   })
@@ -498,12 +498,12 @@ describe('the word list', () => {
         await page.press('Ctrl+Enter')
         if (leave === 'Escape') await page.press('Escape')
         else await page.click(page.the('nav a', leave))
-        await post.give(done ? { word_count: 1, changed: true, edit: 2, undo: 'RUN-SET' } : BUSY())
+        await post.give(done ? { word_count: 1, changed: true, edit: 2, undo: 'RUN-SET', ...undoneBy() } : BUSY())
         const notice = page.the('.notice', '')
         if (done) {
           expect(notice.textContent).toContain("Saved acme's word list: 1 word")
           await page.press('Alt+Z')
-          expect(page.of('/settings/undo', 'POST')[0]?.body).toEqual({ run_id: 'RUN-SET' })
+          expect(page.of('/changes/RUN1/undo', 'POST')).toHaveLength(1)
         } else {
           expect(notice.textContent).toContain("acme's word list was not saved: another call of this level still runs")
           expect(notice.textContent).not.toContain('mine')

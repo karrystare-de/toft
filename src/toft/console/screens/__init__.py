@@ -6,6 +6,7 @@ from __future__ import annotations
 from toft.console.screens import (
     again,
     artifacts,
+    calls,
     commands,
     cursors,
     daily,
@@ -27,6 +28,7 @@ from toft.console.screens import (
     tasks,
     tenants,
     tools,
+    undoing,
     use,
     vault,
 )
@@ -43,6 +45,7 @@ ROUTES: tuple[Route, ...] = (
     *graph.ROUTES,
     *search.ROUTES,
     *commands.ROUTES,
+    *calls.ROUTES,
     *cursors.ROUTES,
     *lakes.ROUTES,
     *library.ROUTES,
@@ -56,6 +59,7 @@ ROUTES: tuple[Route, ...] = (
     *tenants.ROUTES,
     *promote.ROUTES,
     *tools.ROUTES,
+    *undoing.ROUTES,
     *use.ROUTES,
     *vault.ROUTES,
 )

@@ -12,8 +12,10 @@ import StagePill from '../../components/StagePill.vue'
 import { useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { changed, tellFailure } from '../../notices'
+import type { Told } from '../../undos'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
+import { unmake } from '../documents/changes'
 import { madeNow } from '../documents/fresh'
 import { type Document, type Found, type Line, titleOf } from '../documents/shapes'
 import { saidOf as saidOfInitiative, useInitiatives } from './initiatives'
@@ -90,16 +92,17 @@ async function make(): Promise<void> {
   const into = initiatives.value.find(({ id }) => id === initiative.value)
   const asked = { title: title.value.trim(), template: template.value.name, ...(start.value ? { derived_from: start.value.id } : {}) }
   try {
-    const made = await post<{ id: string; title: string }>(inLevel(level, 'documents', 'new'), asked)
+    const made = await post<{ id: string; title: string } & Told>(inLevel(level, 'documents', 'new'), asked)
     // it is made: what goes wrong from here is said beside that
-    const notIn = into && await post(inLevel(level, 'initiatives', into.id, 'link'), { things: [made.id] }).then(() => null, failureOf)
+    let runs = made.runs_made ?? []
+    const notIn = into && await post<Told>(inLevel(level, 'initiatives', into.id, 'link'), { things: [made.id] }).then(({ runs_made }) => { runs = [...runs, ...runs_made ?? []]; return null }, failureOf)
     const besides = notIn ? [{ ...notIn, message: `It is not in “${into.name}”: ${notIn.message}` }] : []
     const open = () => { madeNow(made.id); return router.push(pageIn(level, 'design', made.id)) }
-    const undo = () => post(inLevel(level, 'documents', made.id, 'delete'))
+    const undo = unmake({ runs_made: runs }, level, made.id)
     const act = left ? { label: 'Open it', run: open } : undefined // nobody is taken away from where they went
     if (!act) await open()
     const where = into && !notIn ? `, in “${into.name}” (docs.new, work.initiative_link).` : ' (docs.new).'
-    changed(`Made “${made.title}”, ${aOf(asked.template)} design${where}`, undo, act, [...warningsIn(made), ...besides])
+    changed(`Made “${made.title}”, ${aOf(asked.template)} design${where}`, undo, { act, warnings: [...warningsIn(made), ...besides] })
   } catch (error) {
     const failure = failureOf(error)
     if (left) {

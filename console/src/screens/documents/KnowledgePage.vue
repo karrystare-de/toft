@@ -111,7 +111,7 @@ const sortBy = (sort: string) => void pick({ sort })
 
 const making = ref(false)
 const { change, making: changing } = useDocumentChanges(() => props.level, () => Promise.all([now(), count()]))
-const restore = (line: Line) => change(line.id, ['restore'], () => ({ text: `“${line.title}” is back (docs.restore).`, back: ['delete'] }))
+const restore = (line: Line) => change(line.id, ['restore'], () => ({ text: `“${line.title}” is back (docs.restore).`, back: ['delete'], left: { status: 'active' } }))
 </script>
 
 <template>

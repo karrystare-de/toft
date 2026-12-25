@@ -10,6 +10,7 @@ import { followLost } from '../../focus'
 import { attempt, changed } from '../../notices'
 import { visible } from '../../text'
 import { startedAt } from '../../time'
+import { inPage } from '../../undos'
 import type { Keeper } from './keeper'
 
 const props = defineProps<{
@@ -44,7 +45,7 @@ const choose = (which: 'mine' | 'other') => alone(async () => {
   const [back, now] = [gone as T | null, keeper.state.text]
   changed(
     which === 'mine' ? `Your text of ${name} goes on, in place of the other one` : `The other text of ${name} goes on, in place of yours`,
-    back ? () => keeper.back(back, now) : undefined,
+    back ? inPage(keeper.level, () => keeper.back(back, now)) : undefined,
   )
 })
 followLost(() => [state.value.other, state.value.phase], () => ({ focus: () => emit('gone') }))

@@ -3,6 +3,7 @@ import type { Issue } from '../../api'
 import { pageIn } from '../../levels'
 import { inWords } from '../../text'
 import { startedAt } from '../../time'
+import type { Told } from '../../undos'
 import { openIn, type Opened } from '../artifacts/address'
 
 /** The types of what a tenant takes a copy of; a design is a document. */
@@ -35,7 +36,7 @@ export interface Look {
   problem: string | null
 }
 /** The copy that was made. */
-export interface Copied { id: string; type: string; name: string; warnings?: Issue[] }
+export interface Copied extends Told { id: string; type: string; name: string; warnings?: Issue[] }
 /** What a copy was made of, as it is now; what is gone has no name and no type, and neither has what
  * can't be read. `why`: what of it can't be read, and what to do. */
 export interface Original {

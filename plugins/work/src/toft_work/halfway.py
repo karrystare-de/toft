@@ -109,7 +109,7 @@ def settle(its: Titled[Any], run_id: str, left: Left, *, all_: bool = True) -> t
     issues = []
     for id_, (has, back) in left.titles.items():
         try:
-            its.rename(id_, back, has)
+            its.rename(id_, back, has, left.at.get(id_))
         except HandlerError as exc:
             issues.append(Issue.from_error(exc))
     issues += its.unregister(left.gone)

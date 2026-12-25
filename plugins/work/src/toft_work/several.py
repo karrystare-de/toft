@@ -173,7 +173,8 @@ class SetColumn[P: DueParams | PriorityParams](Several[P, Step]):
         changed = [step.task.id for step in steps if step.changes]
         report = self.report(request.params, steps, left) | undo_id(journal, request)
         touched = tuple(changed or (step.task.id for step in steps))
-        return Outcome(report=report, warnings=told(left) + tasks.tell(changed), artifacts=touched)
+        warnings = told(left) + tasks.tell(changed, request.run_id)
+        return Outcome(report=report, warnings=warnings, artifacts=touched)
 
 
 class SetDue(SetColumn[DueParams]):

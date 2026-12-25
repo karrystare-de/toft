@@ -73,10 +73,6 @@ def set_words(asked: Action) -> Report:
     return asked.do("tenant.set_promote_words", from_cli=False, name=asked.level, **asked.given)
 
 
-def undo(asked: Action) -> Report:
-    return asked.do("tenant.undo_settings", name=asked.level, **asked.given)
-
-
 ROUTES = (
     Route("GET", "tenants", tenants, of="tenants"),
     Route("POST", "tenants", create, takes=("name", "display_name"), of="tenants"),
@@ -86,5 +82,4 @@ ROUTES = (
     Route("GET", "goes-on", still, opens=False),
     Route("GET", "settings", settings),
     Route("POST", "settings/words", set_words, takes=("words", "base")),
-    Route("POST", "settings/undo", undo, takes=("run_id",)),
 )

@@ -63,7 +63,17 @@ def failed(operation: str, code: str, category: ErrorCategory, message="no", hin
     return result(operation, status=Status.FAILED, errors=(error,))
 
 
-# what a level with no runs, no profile and no other session answers
+def _none(session: FakeSession, **_: Any) -> ExecutionResult:
+    return failed("a read", "THING_NOT_FOUND", ErrorCategory.NOT_FOUND)
+
+
+DOCUMENT = {
+    "id": "D1", "title": "A document", "kind": "note", "status": "active", "restore_by": None,
+    "tags": [], "description": None, "fields": {}, "text": "",
+}  # fmt: skip
+# what a level with no runs, no profile and no other session answers, and none of the things that a
+# change is of but a document: the console looks at one before and after it changes it
+# (`toft.console.backs`)
 NOTHING: Mapping[str, Answer] = {
     "runs.list": {"runs": []},
     "runs.counts": {"counts": [{"filter": "total", "value": None, "runs": 0}]},
@@ -71,6 +81,20 @@ NOTHING: Mapping[str, Answer] = {
     "storage.list": {"scopes": []},
     "storage.trash_list": {"trash": []},
     "vault.list": {"profiles": []},
+    "runs.ended": {"runs": []},
+    "artifacts.saved": {"views": [], "pins": [], "recent": []},
+    "backup.list": {"backups": []},
+    "docs.show": DOCUMENT,
+    **dict.fromkeys(
+        (
+            "docs.library_show",
+            "query.show",
+            "dataset.show",
+            "runs.preset_show",
+            "tenant.show",
+        ),
+        _none,  # fmt: skip
+    ),
 }
 
 
@@ -134,6 +158,11 @@ class FakeSession:
 
     def dispatch(self, operation: str, /, **params: Any) -> ExecutionResult:
         return self._answer("dispatch", operation, params)
+
+    @property
+    def dispatched(self) -> list[tuple[str, dict[str, Any]]]:
+        """What was changed: the calls but for the looks at a thing before and after that."""
+        return [(operation, params) for how, operation, params in self.calls if how == "dispatch"]
 
     def read(self, operation: str, /, **params: Any) -> ExecutionResult:
         return self._answer("read", operation, params)

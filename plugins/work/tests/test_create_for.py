@@ -128,6 +128,18 @@ def test_not_when_one_was_changed_since(s, project):
     assert [one["id"] for one in listed(s, status="all")] == [first]
 
 
+def test_one_whose_later_change_was_undone_is_as_it_was_made(s, project):
+    first, second = (one["id"] for one in ok(create(s, project))["tasks"])
+    changes = [
+        ok(s.dispatch("work.set_due", tasks=[first, second], due="fri"))["undo"],
+        ok(s.dispatch("work.update", task=first, title="Who has it?"))["undo"],
+    ]
+    refused(undo(s), "CHANGED_SINCE")
+    for run in reversed(changes):
+        ok(s.dispatch("work.undo", run_id=run))
+    assert ok(undo(s))["removed"] == [first, second]
+
+
 def test_a_task_with_a_subtask_of_the_owners_stays(s, project):
     first, second = (one["id"] for one in ok(create(s, project))["tasks"])
     new(s, "Mine", parent=first)
@@ -182,6 +194,13 @@ def test_one_that_was_killed_as_it_took_them_back_is_ended_by_the_next(s, projec
     ok(undo(s))
     assert titles(s) == [] and links(s, project) == set()
     assert begun() == []  # nothing is left for the doctor, whenever that runs
+
+
+def test_it_is_no_change_of_the_owners_to_go_back_through(s, project):
+    ok(create(s, project))
+    mine = ok(s.dispatch("work.create", title="Mine"))["undo"]
+    kept = ok(s.dispatch("work.undoable"))["changes"]
+    assert [one["run_id"] for one in kept] == [mine]
 
 
 def test_the_owner_takes_it_back_with_the_whole_only(s, project):
