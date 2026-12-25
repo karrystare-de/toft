@@ -5,7 +5,7 @@ sorted.
 
 **Blocked by:** None (can start at once)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What the screen review settled", "The console"
 
