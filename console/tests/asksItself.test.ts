@@ -6,6 +6,7 @@ import { type Component, createApp } from 'vue'
 import { get } from '../src/api'
 import ProvenFrame from '../src/components/ProvenFrame.vue'
 import { lazily } from '../src/lazy'
+import { loadStart } from '../src/levels'
 import { console_, here, met, nobody, stranger } from './consoles'
 
 class FakeWorker {
@@ -96,6 +97,27 @@ it('loads no part of the page from a stranger', async () => {
   await onItsWay()
   expect([load.mock.calls.length, cookies()]).toEqual([0, []])
   expect(document.body.textContent).toContain('Not loaded: the part')
+  app.unmount()
+})
+
+// -- another tab -----------------------------------------------------------------------------------
+
+it('that says the levels changed has this one ask who is there first, and give nothing away', async () => {
+  const { useOtherTabs } = await import('../src/othertabs')
+  let hears: (() => Promise<void>) | undefined
+  const told: unknown[] = []
+  vi.stubGlobal('BroadcastChannel', class {
+    set onmessage(now: () => Promise<void>) { hears = now }
+    postMessage(said: unknown) { told.push(said) }
+    close() { /* it is gone */ }
+  })
+  const app = shows({ setup() { useOtherTabs(async () => { await loadStart().catch(() => undefined) }); return () => null } })
+  here.at = stranger
+  await onItsWay()
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000)
+  await hears?.()
+  vi.restoreAllMocks()
+  expect([here.came.map(({ path }) => path), cookies(), told]).toEqual([['/api/start'], [], []])
   app.unmount()
 })
 

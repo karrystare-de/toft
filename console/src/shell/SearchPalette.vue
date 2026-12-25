@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Ctrl+K: any artifact by part of its name, any document by its text, any operation, any screen,
-// from the keyboard alone.
+// Ctrl+K: any artifact by part of its name, any document by its text, any operation, any screen, any
+// level, from the keyboard alone.
 // In Global it says how many match in each level, never which.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { countMatches, useAcross } from '../across'
@@ -12,7 +12,7 @@ import KeyHint from '../components/KeyHint.vue'
 import MarkedText from '../components/MarkedText.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
 import WarningList from '../components/WarningList.vue'
-import { screensLike, type Way } from '../goto'
+import { levelsLike, screensLike, type Way } from '../goto'
 import { useKey, useOwnKeys, usePartKeys } from '../keys'
 import { labelOf, pageIn, start } from '../levels'
 import { lookingFor, type Place } from '../looking'
@@ -169,6 +169,7 @@ const groups = computed<Group[]>(() => {
     all.push({ name: 'Operations', picks: (onlyOperations(typed.value) ? some : some.slice(0, MOST)).map(operationPick) })
   }
   if (looked.value && !onlyOperations(typed.value)) {
+    all.push({ name: 'Another level', picks: levelsLike(words.value, level) })
     all.push({ name: 'Screens', picks: screensLike(words.value, level) })
     if (words.value.every((word) => KEYS_LIKE.includes(word))) {
       all.push({ name: 'Do it', picks: [{ key: 'keys', label: marked('Keys of this page', words.value), hint: ACTS.keys }] })

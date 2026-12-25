@@ -40,7 +40,8 @@ const still = computed(() => {
   <ConfirmBox over danger :title="`Archive ${visible(calledOf(tenant))}?`" keep="Keep it active" :does="`Archive ${name}`" @keep="emit('keep')" @act="emit('act')">
     <p>
       Nothing in {{ name }} can be changed any more: no run that writes, no new document, no task. All of
-      it stays and can be read, and you can bring {{ name }} back at any time.
+      it stays and can be read, and you can bring {{ name }} back at any time. It keeps its number and its
+      colour, and stands under “More” in the level switcher.
     </p>
     <p aria-live="polite">{{ still }}</p>
     <p>

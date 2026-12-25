@@ -13,6 +13,7 @@ const WAYS = {
   'new Worker': /\bnew (?:Shared)?Worker\b/g,
   EventSource: /\bnew EventSource\b/g,
   WebSocket: /\bnew WebSocket\b/g,
+  BroadcastChannel: /\bnew BroadcastChannel\b/g,
   sendBeacon: /\bsendBeacon\b/g,
   serviceWorker: /\bserviceWorker\b/g,
   'import(': /(?<!typeof )(?<![.\w])import\(/g,
@@ -43,6 +44,8 @@ const SOURCES: [file: string, way: Way, times: number, why: string][] = [
   ['screens/library/PreviewCard.vue', '_blank', 1, 'a PDF in a tab of its own: the reader opens it, as a bookmark (the design says what that means)'],
   ['screens/library/DetailsCard.vue', '_blank', 1, 'where a file came from: another site, which gets nothing of the console’s'],
   ['screens/library/FilePage.vue', 'createElement', 1, 'a download: `beSure` before it is pressed'],
+  ['tones.ts', 'createElement', 1, 'the tab’s icon: a `data:` address, so nobody is asked'],
+  ['othertabs.ts', 'BroadcastChannel', 1, 'to any tab at this address, a stranger’s too: it says nothing, and one that hears it asks `/api/start` with `get`'],
   ['screens/documents/embedded.ts', 'createElement', 1, 'a picture in a text: `onceSure` before it has an address'],
   ['screens/documents/embedded.ts', '.src', 1, 'that picture'],
 ]
@@ -87,6 +90,7 @@ describe('in the sources', () => {
 const BUILT: [part: RegExp, way: Way, times: number, why: string][] = [
   [/^index-.*js$/, 'fetch(', 2, '`recognise.ts` and `api.ts`'],
   [/^index-.*js$/, 'import(', 12, '`lazily` and `fromConsole`, each with the parts and styles it needs, which come with it'],
+  [/^index-.*js$/, 'BroadcastChannel', 1, '`othertabs.ts`'],
   [/^kinds-.*js$/, 'XMLHttpRequest', 1, '`library/sending.ts`'],
   [/^editor-.*js$/, 'new Worker', 1, '`diagrams/draw.ts`'],
   [/^draw-.*js$/, 'new Image', 1, 'Cytoscape draws a picture in a node, when its style names one: ours names none'],

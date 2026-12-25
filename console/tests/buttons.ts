@@ -19,7 +19,7 @@ const BY_NAME: Record<string, readonly Act[]> = {
   'screens/runs/RunsPage.vue: act': ['status', 'runsIn', 'module', 'environment', 'startedFrom'],
   'screens/search/SearchPage.vue: facet.act': ['type', 'kind', 'level', 'stage'],
   'screens/storage/ScopesPage.vue: act': ['kind', 'status', 'classification'],
-  'shell/TopBar.vue: LEVELS[at]': LEVELS,
+  'shell/LevelButton.vue: act': [...LEVELS, 'global'], 'shell/ArchivedLevels.vue: act': LEVELS.slice(1),
   'components/ConfirmBox.vue: by': ['confirm', 'yes'],
   // who has one of these names its act, and is read there
   'components/KeyButton.vue: props.act': [], 'components/ChoiceRow.vue: props.act': [], 'components/CheckRow.vue: props.act': [],
@@ -77,7 +77,7 @@ export function literalsOf(code: string): string[] {
 /** What a button that is drawn says, without its key. */
 export function saysOf(button: Element): string {
   const words = button.cloneNode(true) as Element
-  for (const other of words.querySelectorAll('.keys, .tip, .count')) other.remove()
+  for (const other of words.querySelectorAll('.keys, .tip, .count, .level-square')) other.remove()
   return button.getAttribute('aria-label') ?? (words.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 /** The table's keys, and what a button says that has one: nothing else is behind that key, and what says

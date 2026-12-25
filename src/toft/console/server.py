@@ -71,7 +71,8 @@ FORGET = (
     '"cache", "storage"'  # what it keeps of this address: files, and a service worker with them
 )
 APP_PATHS = ("/l/", "/global")  # the page's own addresses, beside `/`: it reads the rest itself
-LEVEL_KEYS = ("name", "display_name", "status", "current")  # what the page is told of a level
+# what the page is told of a level
+LEVEL_KEYS = ("name", "display_name", "number", "colour", "status", "archived_at", "current")
 SAFE_INT = 2**53 - 1  # the largest whole number a browser reads exactly
 QUERY_FIELDS = 50
 
