@@ -885,7 +885,7 @@ argument. A function's name is written as the list has it: `TRIM(x)` is refused,
 the pipeline's steps `group_by`, `pivot` and `window`, and refused here with the step in the hint.
 
 **A condition that names nothing** is the same for each row: `"Unit price" > 5` compares a text, and
-`1 == 1` two numbers. `parse` and `to_sql` take it, and `parse(text).constant_conditions()` gives each
+`1 == 1` two numbers. `parse` and `to_sql` take it, and `Expression.constant_conditions` gives each
 one: a comparison, a call that gives true or false (`Function.condition`), and what `and`, `or`,
 `not` and `case` take, that names no column, no variable and no lookup. A pipeline's steps refuse
 them, with the column's name in the hint. `dataset.check` and a contract take one as it is.
