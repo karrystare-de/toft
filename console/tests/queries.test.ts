@@ -974,6 +974,64 @@ it.each([
   expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain(said)
   expect(editor.contentDOM.querySelector('.sql-wrong')?.textContent).toBe(word)
 })
+// "the last" is what the box has marked: an answer for a statement before it is told, and marks nothing
+const LATE = { how: 'failed', error: { code: 'NO_SUCH_COLUMN', message: 'line 2: region: there is no such column', hint: '', at: { line: 2, column: 19 } } } as const
+it('a refusal that comes while another statement is on its way marks nothing in that one', async () => {
+  let now = told('opening')
+  const { page, editor } = await several({ [CURSOR]: () => now })
+  await page.fill(':region', 'EU')
+  await page.press('Ctrl+Enter')
+  await settled()
+  let answer: (said: object) => void = () => undefined
+  page.answers[`POST ${ONE}/rows`] = () => new Promise((done) => { answer = done })
+  page.answers[`${AT}/cursors/D`] = said.rows.opened
+  editor.dispatch({ selection: { anchor: 0 } })
+  await later(400)
+  await page.press('Ctrl+Enter')
+  now = told('ended', LATE)
+  await later(3000)
+  expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain('line 4: region: ') // where it was asked
+  expect(editor.contentDOM.querySelector('.sql-wrong')).toBeNull()
+  answer({ ...said.begun, started: 'D' })
+  await later(200)
+  expect([editor.contentDOM.querySelector('.sql-wrong'), page.all('.error')]).toEqual([null, []])
+  expect(page.text).toContain('from app, statement 1')
+})
+it('a key pressed while a statement is on its way sends nothing, and its refusal is marked', async () => {
+  let answer: (said: object) => void = () => undefined
+  const { page, editor } = await several({ [`POST ${ONE}/rows`]: () => new Promise((done) => { answer = done }), [CURSOR]: told('ended', LATE) })
+  await page.fill(':region', 'EU')
+  await page.press('Ctrl+Enter')
+  editor.dispatch({ selection: { anchor: 0 } })
+  await later(400)
+  await page.press('Ctrl+Enter')
+  expect(page.of('/rows', 'POST')).toHaveLength(1)
+  answer({ ...said.begun, started: 'C' })
+  await later(200)
+  expect(editor.contentDOM.querySelector('.sql-wrong')?.textContent).toBe('region')
+})
+it('nor while the question about production stands open for that one', async () => {
+  let now = told('opening')
+  const { page, editor } = await several({ [CURSOR]: () => now })
+  await page.fill(':region', 'EU')
+  await page.press('Ctrl+Enter')
+  await settled()
+  page.answers[`POST ${ONE}/rows`] = said.asks
+  await page.fill('Profile', 'app-prod')
+  editor.dispatch({ selection: { anchor: 0 } })
+  await later(400)
+  await page.press('Ctrl+Enter')
+  expect(page.all('dialog')).toHaveLength(1)
+  now = told('ended', LATE)
+  await later(3000)
+  expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain('line 4: region: ')
+  expect(editor.contentDOM.querySelector('.sql-wrong')).toBeNull()
+  // what was asked about is the last still: its own refusal is marked
+  page.answers[`POST ${ONE}/rows`] = refused(400, 'READ_ONLY_SQL', 'line 1: 1: no', '', { line: 1, column: 8 })
+  await page.press('Enter')
+  await settled()
+  expect(editor.contentDOM.querySelector('.sql-wrong')?.textContent).toBe('1')
+})
 it('a refusal before a cursor opens is placed too, and one of all the text keeps its line', async () => {
   const page = await edit({ ...served(said.rows.opened).answers, [`POST ${ONE}/rows`]: refused(400, 'READ_ONLY_SQL', 'line 2: the SQL reads a sequence', 'Leave it out.', { line: 2, column: 2 }) })
   await write(page, 'SELECT\n s.nextval')

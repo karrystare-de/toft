@@ -29,7 +29,7 @@ import RevisionsTab from './RevisionsTab.vue'
 import { useRows } from './rows'
 import RunCard from './RunCard.vue'
 import { bindIn, type QueryAnswer } from './shapes'
-import { movedBy, useToRun } from './torun'
+import { movedBy, type Sent, useToRun } from './torun'
 
 const props = defineProps<{ level: string; name: string }>()
 const router = useRouter()
@@ -184,7 +184,7 @@ function renamed(name: string): void {
 const sqlBox = useTemplateRef<InstanceType<typeof SqlEditor>>('sqlBox')
 const results = useTemplateRef<InstanceType<typeof ResultCard>>('results')
 /** What would run is a part of the text, all of the edited one, or a revision. */
-const { chosen, part, sql: toRun, sqlNow, refusal, sends, placed } = useToRun(
+const { chosen, part, sql: toRun, sqlNow, refusal, take } = useToRun(
   () => (personal.value ? null : sqlBox.value), () => text.value, () => (editing.value ? edited.value : undefined))
 function toRows(): void {
   if (!results.value?.toRows()) tell('No rows to go to yet')
@@ -196,7 +196,7 @@ const { shown, live, start, next, end, whole } = useRows(() => props.level, () =
 watch(gone, (is) => { if (is) void end(true) }) // renamed or in the trash: its rows stay
 /** Why it failed, as the text here has it. */
 const why = shallowRef<Issue | null>(null)
-watch(() => shown.value?.error, (error) => { why.value = error ? placed(error) : null })
+watch(() => shown.value?.error, (error) => { why.value = error ? (shown.value?.ran.placed?.(error) ?? error) : null })
 const rows = computed(() => shown.value && { ...shown.value, error: why.value })
 /** The binds of the text that would run, as the server reads them, when it is not the saved one. */
 const asked = shallowRef<{ sql: string; binds: string[]; issue: Issue | null } | null>(null)
@@ -243,22 +243,22 @@ const problems = shallowRef<{ field: string; message: string; hint: string }[]>(
 const runFailure = shallowRef<Issue | null>(null)
 const asks = shallowRef<{ said: string[]; again: () => void } | null>(null)
 const starting = ref(false)
-let ran = '' // what of the text was sent, as its rows say it
-async function run(given: Given, sql = sqlNow(), rev = query.value?.rev ?? 0, confirmed?: string[]): Promise<void> {
+async function run(given: Given, sent?: Sent, rev = query.value?.rev ?? 0, confirmed?: string[]): Promise<void> {
   if (starting.value) return
   starting.value = true
   problems.value = []
   runFailure.value = asks.value = null
-  if (!confirmed) ran = sends() ?? (sql === undefined ? `rev ${rev}` : 'the edited text')
+  const now = sent ?? take()
+  const { sql, called, placed } = now
   try {
     const begun = await start(
       ['query', props.name, 'rows'],
       { ...given, ...(sql === undefined ? { rev } : { sql }), once: crypto.randomUUID(), ...(confirmed ? { confirmed } : {}) },
-      { from: `${given.profile}, ${ran}`, what: 'query', size: given.size },
+      { from: `${given.profile}, ${called ?? (sql === undefined ? `rev ${rev}` : 'the edited text')}`, what: 'query', size: given.size, placed },
     )
     problems.value = begun.problems
     // what is asked about is what runs, whatever is typed meanwhile
-    if (begun.asks.length) asks.value = { said: begun.asks, again: () => void run(given, sql, rev, begun.asks) }
+    if (begun.asks.length) asks.value = { said: begun.asks, again: () => void run(given, now, rev, begun.asks) }
   } catch (error) {
     runFailure.value = placed(failureOf(error))
   } finally {

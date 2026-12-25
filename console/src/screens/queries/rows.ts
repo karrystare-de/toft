@@ -20,6 +20,8 @@ export interface Ran {
   from: string
   what: 'query' | 'table'
   size: number
+  /** How its refusal is told, when a box holds what was sent. */
+  placed?: (issue: Issue) => Issue
 }
 export interface Shown {
   ran: Ran

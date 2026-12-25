@@ -12,6 +12,16 @@ interface Box {
   wrong: (at: At) => number | null
 }
 
+/** What a run sent, for what is refused of it later. */
+export interface Sent {
+  /** Undefined for a text that is saved, and runs as the revision it is. */
+  sql: string | undefined
+  /** What it is called, when it is a part of the text. */
+  called: string | null
+  /** `issue`, about it, as the box has it: its line is the box's, and its word is marked. */
+  placed: (issue: Issue) => Issue
+}
+
 /** `issue` with its line moved by the `lines` that stand before what was sent, in its place and in
  * what it says first of all (`line 2: regin: ...`). */
 export function movedBy(issue: Issue, lines: number): Issue {
@@ -53,19 +63,23 @@ export function useToRun(box: () => Box | null | undefined, text: () => string, 
       hint: 'Pick one of them, or pick nothing: then the statement at the cursor runs.',
     }
   }
-  let before = 0 // lines of the text over what was sent
-  /** Take what is sent now for what is refused later. What it is called, when it is a part. */
-  function sends(): string | null {
+  let last = 0
+  /** Take what is sent now. An answer belongs to what it was asked with: once another run went out,
+   * what comes back for this one has the line it had then, and marks no word. */
+  function take(): Sent {
+    const mine = ++last
+    const all = sqlNow()
     const now = box()?.part()
     if (now) box()?.sends(now)
-    before = now && !now.whole ? now.lines[0] - 1 : 0
-    return !now || now.whole ? null : now.picked ? 'the picked text' : `statement ${now.no}`
+    const before = now && !now.whole ? now.lines[0] - 1 : 0 // lines of the text over it
+    return {
+      sql: all, called: !now || now.whole ? null : now.picked ? 'the picked text' : `statement ${now.no}`,
+      placed(issue) {
+        if (!issue.at) return issue
+        const line = mine === last ? box()?.wrong(issue.at) : null
+        return movedBy(issue, line ? line - issue.at.line : before)
+      },
+    }
   }
-  /** `issue`, about what was sent, as the box has it: its word is marked, and its line is the box's. */
-  function placed(issue: Issue): Issue {
-    if (!issue.at) return issue
-    const line = box()?.wrong(issue.at)
-    return movedBy(issue, line ? line - issue.at.line : before)
-  }
-  return { chosen, part, sql, sqlNow, refusal, sends, placed }
+  return { chosen, part, sql, sqlNow, refusal, take }
 }

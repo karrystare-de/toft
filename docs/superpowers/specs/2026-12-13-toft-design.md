@@ -7792,7 +7792,9 @@ have no way out. The page cuts a text into statements, and only there: the serve
 and refuses two. What ends a statement (a `;`, on Oracle also a line that holds only `/`) and the
 comments behind it are no statement, on the page and on the server: a second one that Ctrl+/ comments
 out does not break the first. Words that hold two statements don't run. After a refusal the word is marked, and the
-cursor stands behind it without picking it, or the next Ctrl+Enter would run that word alone.
+cursor stands behind it without picking it, or the next Ctrl+Enter would run that word alone. A
+refusal belongs to the statement that it was asked for: one that comes when another was sent since is
+told with its line, and marks nothing.
 
 The letters after G, as the owner approved them (ticket 112). The menu shows them, and so does a list
 that opens a third of a second after G. Quick capture has none, as it has a key of its own.
