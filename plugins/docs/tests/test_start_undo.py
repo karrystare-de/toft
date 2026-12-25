@@ -64,6 +64,16 @@ def test_no_file_holds_what_was_kept_of_it_once_it_is_over(s, design):
         assert holding(b"") and not holding(b'"project_id"')
 
 
+def test_nor_after_its_hour_once_another_is_begun(s, design, monkeypatch):
+    first = ok(begin(s, design))["project_id"].encode()
+    later(monkeypatch, minutes=61)
+    with closing(sqlite3.connect(catalog_file())) as other:
+        other.execute("SELECT count(*) FROM documents").fetchone()
+        assert holding(first)
+        ok(begin(s, design, name="second"))
+        assert holding(b"") and not holding(first)
+
+
 def holding(words: bytes) -> list[bytes]:
     """The files of docs' catalog that have these words."""
     files = catalog_file().parent.glob("docs.sqlite*")

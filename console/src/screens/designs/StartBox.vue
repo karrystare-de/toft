@@ -137,7 +137,7 @@ const saidOf = ({ project, tasks, stage, stage_was }: ProjectMade) => [
       <CheckRow v-if="questions.length" v-model="asTasks" name="A task for each open question" keys="Alt+Q" :choices="questions.map((text) => ({ value: text, label: text }))" />
       <p v-else-if="!notRead" class="muted">It has no open question: the project starts with no task.</p>
       <label v-if="isAhead(STAGES, design.stage, BUILDING)" class="choice ticked"><input v-model="moves" type="checkbox"><span class="choice-label">Move this design from {{ inWords(design.stage || STAGES[0]) }} to building<span v-if="open" class="muted"> · {{ many(open, 'line') }} of its checklist {{ open === 1 ? 'is' : 'are' }} still open</span></span></label>
-      <CheckRow v-if="design.personal.length" v-model="brought" :name="`Your own, from personal, that this design is linked to. Copied into ${visible(labelOf(level))}’s project folder only if you tick it`" keys="Alt+P" :choices="design.personal.map((one) => ({ value: one.id, label: one.type === 'task' ? `${one.title} (a task)` : one.title }))" />
+      <CheckRow v-if="design.personal.length" v-model="brought" name="Your own, from personal" :note="`This design is linked to them. Copied into ${visible(labelOf(level))}’s project folder only if you tick it.`" keys="Alt+P" :choices="design.personal.map((one) => ({ value: one.id, label: one.type === 'task' ? `${one.title} (a task)` : one.title }))" />
       <p v-if="initiatives.length" class="muted small">The project and its tasks go in {{ initiatives.join(' and ') }} too, as this design is.</p>
     </template>
     <ErrorBox v-if="refused" :issue="refused">
@@ -145,7 +145,7 @@ const saidOf = ({ project, tasks, stage, stage_was }: ProjectMade) => [
       <p v-if="there">It implements this design already: it was made from another tab, or by a call whose answer was lost. <RouterLink :to="endOf(level, there)">Open {{ visible(there.name) }}</RouterLink></p>
     </ErrorBox>
     <div class="row ends">
-      <span class="grow muted" role="status">{{ busy ? `${busy}. You can close this: a notice says when it is done.` : '' }}</span>
+      <span class="muted" :class="{ grow: busy }" role="status">{{ busy ? `${busy}. You can close this: a notice says when it is done.` : '' }}</span>
       <KeyButton v-if="halfway" keys="Alt+B" :unavailable="cannot" @press="takeBack">Take it back</KeyButton>
       <KeyButton keys="Escape" @press="emit('close')">{{ busy ? 'Close' : 'Cancel' }}</KeyButton>
       <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="make">{{ halfway ? 'Go on with it' : 'Create project' }}</KeyButton>

@@ -141,6 +141,7 @@ main { flex: 1; }
 .with-aside { display: flex; align-items: flex-start; gap: 20px; }
 aside { flex: none; width: 184px; display: flex; flex-direction: column; gap: 14px; }
 .choices-name { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #5a5c62; }
+.choices-note { margin: 0; padding: 0 8px 4px; }
 .choice { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: 5px; font-size: 12.5px; cursor: pointer; }
 .choice input { position: absolute; opacity: 0; pointer-events: none; }
 .choice-label { min-width: 0; overflow-wrap: anywhere; }
