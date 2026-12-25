@@ -1168,11 +1168,13 @@ the name without quotes, or, for a name with a blank or a sign in it, which no e
 a `rename` first:
 
 ```python
-steps = [
-    pl.lake("sales.orders"),
-    pl.rename({"Trạng thái": "trang_thai"}),
-    pl.filter("trang_thai == 'open'"),
-]
+sheet = pa.table({"Mã đơn": [1, 2, 3], "Trạng thái": ["open", "paid", "open"]})
+orders = pl.rename(sheet, {"Trạng thái": "trang_thai"})
+print(pl.filter(orders, "trang_thai == 'open'").to_pydict())
+```
+
+```text
+{'Mã đơn': [1, 3], 'trang_thai': ['open', 'open']}
 ```
 
 - **`1 == 1` and `'a' == 'b'` are refused too,** as is a `filter` by `1`. Leave out a condition that
