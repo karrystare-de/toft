@@ -78,7 +78,10 @@ class _Json:
             ident(free_name(name, rows)) for name in names
         )
         text = f"CAST({self.column} AS VARCHAR)"
-        strict = f"NOT (regexp_matches({text}, {literal(_LAX)}) AND {_lax(text)})"  # few get so far
+        # A CASE, as DuckDB works out both sides of an AND for each row: it took eight times as long
+        strict = (
+            f"CASE WHEN regexp_matches({text}, {literal(_LAX)}) THEN NOT {_lax(text)} ELSE true END"
+        )
         long = f"regexp_matches({self.text}, {literal(_MAY_BE_LONG)})"
         self.source = (
             f"(SELECT *, {self._marked()} AS {self.exact} FROM "
