@@ -297,6 +297,43 @@ def test_no_text_sent_before_the_save_comes_back_after_it(s, orders):
     assert drafts(s) == []
 
 
+@pytest.mark.parametrize(
+    "told", [{"sql": EDIT}, {"sql": "SELECT 5", "base": 1}], ids=["the very text", "made from it"]
+)
+def test_the_order_holds_over_a_save_from_a_terminal(s, orders, told):
+    """It names no writer: who wrote last, and how far that page was, is known still."""
+    keep(s, orders, writer="a", number=5)
+    save(s, **told)
+    save(s, sql="SELECT 6")  # and one more, with no draft there
+    late(s.dispatch("query.draft", of=orders, sql="half of it", writer="a", number=4))
+    late(s.dispatch("query.draft", of=orders, sql=EDIT, writer="a", number=5))
+    assert drafts(s) == []
+    assert keep(s, orders, "typed since", writer="a", number=6)["draft"] is True
+
+
+def test_the_order_holds_over_a_discard_from_a_terminal(s, orders):
+    keep(s, orders, writer="a", number=5)
+    keep(s, orders, None, discard=True, base=1)
+    late(s.dispatch("query.draft", of=orders, sql="half of it", writer="a", number=4))
+    assert drafts(s) == []
+
+
+def test_a_text_from_a_terminal_is_nobody_s_so_a_page_does_not_go_over_it_unseen(s, orders):
+    keep(s, orders, "of a", writer="a", number=1)
+    keep(s, orders, "of a terminal", base=1)
+    refused(
+        s.dispatch("query.draft", of=orders, sql="of a, more", base=1, writer="a", number=2),
+        "DRAFT_STALE",
+    )
+    assert typed(s, orders)["sql"] == "of a terminal"
+
+
+def test_a_save_from_a_terminal_leaves_no_row_for_a_query_that_had_no_draft(s, orders):
+    save(s, sql="SELECT 2")
+    with QueryCatalog.for_tenant(s.context) as catalog:
+        assert catalog.query("SELECT * FROM drafts") == []
+
+
 def test_the_first_save_drops_the_new_query_s_draft_and_no_other_does(s, orders):
     keep(s, "new", EDIT, name="returns", engine="sqlite", writer="a", number=1)
     keep(s, orders)

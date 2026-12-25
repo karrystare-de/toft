@@ -161,13 +161,16 @@ def late(of: str, row: DraftRow) -> Issue:
 
 
 def _put(catalog: QueryCatalog, row: DraftRow, typed: Typed | None, sent: Writing) -> None:
-    """Make `typed` the text of the draft `row`, written by `sent`'s writer."""
+    """Make `typed` the text of the draft `row`, written by `sent`'s writer. When one who names no
+    writer drops it, as from a terminal, the last one stays known: a page's older text may come."""
+    if typed == row.typed and sent.writer is None:
+        return
     if typed != row.typed:
         at = None if typed is None else stamp(datetime.now(UTC))
         row = dataclasses.replace(row, edit=row.edit + 1, typed=typed, typed_at=at)
-    elif row.edit == 0 and sent.writer is None:
-        return  # there was none, and nobody's later text is to be told from an older one
-    catalog.put_draft(dataclasses.replace(row, writer=sent.writer, number=sent.number))
+    if typed is not None or sent.writer is not None:
+        row = dataclasses.replace(row, writer=sent.writer, number=sent.number)
+    catalog.put_draft(row)
 
 
 def _is_nothing_new(catalog: QueryCatalog, of: str, typed: Typed) -> bool:
