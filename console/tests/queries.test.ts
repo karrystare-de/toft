@@ -11,6 +11,7 @@ import { forgetKeepers } from '../src/screens/queries/keeper'
 import { KEPT } from '../src/screens/queries/rows'
 import type { Cell, Told, Typed } from '../src/screens/queries/shapes'
 import { beside } from '../src/tabs'
+import { visible } from '../src/text'
 import type { Run } from '../src/undos'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START, undoneBy } from './page'
@@ -1096,27 +1097,169 @@ it('what a run is given that can’t be kept is said, and the run goes on', asyn
 it('a null, an empty text and a cut text each show as what they are', async () => {
   const rows: Cell[][] = [[null, ''], ['null', 'two\nlines'], ['١٢', { cut: 'long', size: 9000 }]]
   const columns = [{ name: 'a', type: 'large_string', kind: 'text' }, { name: 'b', type: 'large_string', kind: 'text' }]
-  const { page } = await runs(told('open', { batches: 1, rows: 3, batch: { number: 1, columns, rows } }), { [`${CURSOR}/cell`]: { text: 'long, and all of it' } })
+  const { page } = await runs(told('open', { batches: 1, rows: 3, batch: { number: 1, columns, rows } }), { [`POST ${CURSOR}/cells`]: { texts: ['long, and all of it'] } })
   expect(cells(page)).toEqual([['null', "''"], ['null', 'two ⏎ lines'], ['١٢', 'long…']])
   expect(page.all('.is-none').map((cell) => cell.textContent?.trim())).toEqual(['null']) // the text `null` is none
   const grid = page.the('[role=grid]', '')
   grid.focus()
   await page.press('Ctrl+End')
   await page.press('Enter')
-  expect(page.of('/cell')[0]?.query).toEqual({ batch: '1', row: '2', column: '1' })
+  expect(page.of('/cells', 'POST').map(({ body }) => body)).toEqual([{ cells: [[1, 2, 1]] }])
   expect(page.the('dialog', 'b, row 3').textContent).toContain('long, and all of it')
 })
 it('Ctrl+C copies the whole value of a cell', async () => {
-  const { page } = await runs(said.rows.opened, { [`${CURSOR}/cell`]: said.cell })
-  const copied = vi.fn<(text: string) => Promise<void>>(async () => undefined)
-  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } })
+  const { page } = await runs(said.rows.opened, { [`POST ${CURSOR}/cells`]: said.cells })
+  const copied: string[] = []
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { write: async ([item]: ClipboardItem[]) => { copied.push(await (await item?.getType('text/plain'))?.text() ?? '') } } })
   page.the('[role=grid]', '').focus()
   await page.press('ArrowDown')
   await page.press('Ctrl+C')
   await page.press('ArrowRight')
   await page.press('ArrowRight')
   await page.press('Ctrl+C')
-  expect(copied.mock.calls).toEqual([['9007199254740993'], [said.cell.text]])
+  expect(copied).toEqual(['9007199254740993', said.cells.texts[0]])
+})
+/** What the server answers to "Save all rows": the form, and that the call it starts ended as `ended`. */
+const downloads = (ended: object = said.all_saved): Answers => ({
+  [`${AT}/commands/db.download`]: said.save_form,
+  [`POST ${AT}/commands/db.download/start`]: { problems: [], asks: [], started: 'S' },
+  [`${AT}/started/S`]: ended,
+})
+const saved = (page: ShownPage) => page.of('/commands/db.download/start', 'POST').map(({ body }) => (body as { params: Record<string, string> }).params)
+it('Save all rows opens the form of the download, with the query, its profile, its values and the format filled in', async () => {
+  const { page } = await runs(said.rows.opened, downloads())
+  await page.press('Alt+S')
+  const box = page.the('dialog', 'Save all rows of orders')
+  const { sql } = said.query.orders.query
+  expect(box.querySelector('pre')?.textContent).toBe(sql)
+  expect(box.textContent).toContain('It runs anew: the file gets every row, not only the 3 rows that came, and they may differ from these.')
+  expect(box.textContent).toMatch(/Runs on\s*app/)
+  expect(box.textContent).toMatch(/With the values you gave:\s*:region is EU/)
+  expect(page.all('dialog .param-name b').map((name) => name.textContent)).toEqual(['to_scope', 'to_name', 'format'])
+  expect([field(page, 'to_name').value, field(page, 'format').value]).toEqual(['orders_{date}.parquet', 'parquet'])
+  expect(document.activeElement?.id).toBe(field(page, 'to_scope').id)
+  await page.fill('to_scope', 'out')
+  await page.press('Ctrl+Enter')
+  await later(500)
+  expect(saved(page)).toEqual([{ profile: 'app', sql, binds: '{"region":"EU"}', to_scope: 'out', to_name: 'orders_{date}.parquet', format: 'parquet' }])
+  expect([page.all('dialog'), notice.value?.text]).toEqual([[], 'Saved 60 rows as orders.csv in out.'])
+  expect(cells(page)).toHaveLength(3) // what came is as it was, and so is its cursor
+  expect(page.of('/cursors/C/end', 'POST')).toEqual([])
+})
+it('that Excel runs what looks like a formula in a CSV file is said where CSV is picked, and there alone', async () => {
+  const { page } = await runs(said.rows.opened, downloads())
+  const warned = () => page.the('dialog', '').textContent?.includes('Excel runs a text that begins like a formula, such as =1+1, when it opens a CSV file.')
+  await page.press('Alt+S')
+  expect(warned()).toBe(false)
+  await page.fill('format', 'csv')
+  expect(warned()).toBe(true)
+  await page.press('Escape')
+  await page.press('Alt+S')
+  expect(warned()).toBe(true) // it opened as it was left
+  await page.click(page.button('Start over'))
+  expect(warned()).toBe(false)
+})
+it('a value of the save shows what the eye can’t see in it, and an archived tenant saves nothing', async () => {
+  const { page } = await runs(said.rows.opened, downloads())
+  await page.fill(':region', 'E\u202eU')
+  await page.press('Ctrl+Enter')
+  await later(500)
+  await page.press('Alt+S')
+  expect(page.the('dialog', '').textContent).toContain(`:region is ${visible('E\u202eU')}`)
+  close()
+  const archived = await runs(said.rows.opened, { ...downloads(), '/api/start': ARCHIVED })
+  expect(archived.page.button('Save all rows').getAttribute('aria-disabled')).toBe('true')
+})
+it('the name’s ending goes with the format, and what was typed is there when the form opens again', async () => {
+  const { page } = await runs(said.rows.opened, downloads())
+  await page.press('Alt+S')
+  await page.fill('format', 'csv')
+  expect(field(page, 'to_name').value).toBe('orders_{date}.csv')
+  await page.fill('to_name', 'mine.dat')
+  await page.fill('format', 'parquet')
+  expect(field(page, 'to_name').value).toBe('mine.dat')
+  await page.fill('to_scope', 'out')
+  await page.press('Escape')
+  expect(page.all('dialog')).toEqual([])
+  await page.press('Alt+S')
+  expect([field(page, 'to_scope').value, field(page, 'to_name').value]).toEqual(['out', 'mine.dat'])
+})
+it('what is saved is what was run: the text, the values and the profile as they were then', async () => {
+  const { page } = await runs(said.rows.opened, downloads())
+  await page.fill('What :region is', 'number')
+  await page.fill(':region', '9007199254740993')
+  await page.press('Alt+S')
+  await page.fill('to_scope', 'out')
+  await page.press('Ctrl+Enter')
+  await later(500)
+  await write(page, 'SELECT 1 AS other WHERE 1 = :region')
+  await later(500)
+  await page.press('Ctrl+Enter')
+  await later(500)
+  await page.press('Alt+S')
+  await later(500) // a yes takes a moment
+  await page.press('Ctrl+Enter')
+  await later(500)
+  expect(saved(page).map(({ sql, binds }) => [sql, binds])).toEqual([
+    [said.query.orders.query.sql, '{"region":"EU"}'], ['SELECT 1 AS other WHERE 1 = :region', '{"region":9007199254740993}'],
+  ])
+})
+/** orders on production: its question is open, and the page asks for the query anew. */
+async function questioned(now: object) {
+  const asked = ({ body }: Asked) => ((body as { confirmed?: string[] }).confirmed ? { ...said.begun, started: 'C' } : said.asks)
+  const { page } = await runs(said.rows.opened, { ...downloads(), [`POST ${ONE}/rows`]: asked })
+  expect(page.all('dialog')).toHaveLength(1)
+  page.answers[ONE] = now
+  await later(11_000)
+  return page
+}
+it('a revision that is saved elsewhere while production is asked about is not the one that is saved whole', async () => {
+  const { query: was } = said.query.orders
+  const page = await questioned({ ...said.query.orders, query: { ...was, rev: 3, latest: 3, sql: 'SELECT 3 AS other WHERE 1 = :region', binds: ['region'] } })
+  expect(await sqlIn(page)).toContain('SELECT 3')
+  await page.press('Enter')
+  await later(500)
+  expect(page.of('/rows', 'POST').map(({ body }) => (body as { rev: number }).rev)).toEqual([2, 2])
+  expect(page.the('section[aria-label=Rows]', '').textContent).toContain('app, rev 2')
+  await page.press('Alt+S')
+  expect(page.the('dialog', 'Save all rows of orders').querySelector('pre')?.textContent).toBe(was.sql)
+  await page.fill('to_scope', 'out')
+  await page.press('Ctrl+Enter')
+  await later(500)
+  expect(saved(page).map(({ sql }) => sql)).toEqual([was.sql])
+})
+it('a question about a query whose name another one has now goes, and nothing runs', async () => {
+  const { query: was } = said.query.orders
+  const page = await questioned({ ...said.query.orders, query: { ...was, id: 'OTHER', sql: 'SELECT 9 AS other WHERE 1 = :region' } })
+  expect(page.all('dialog')).toEqual([])
+  await page.press('Enter')
+  await later(500)
+  expect(page.of('/rows', 'POST')).toHaveLength(1)
+})
+it('a file that is there already and stays is not said to be saved', async () => {
+  const [file] = said.all_saved.report?.files as object[]
+  const skipped = { ...said.all_saved, report: { profile: 'app', format: 'csv', dry_run: false, files: [{ ...file, action: 'skipped' }] } }
+  const { page } = await runs(said.rows.opened, downloads(skipped))
+  await page.press('Alt+S')
+  await later(500)
+  await page.press('Ctrl+Enter')
+  await later(1000)
+  expect(notice.value?.text).toBe('orders.csv is in out already: it stays, and no row was written.')
+})
+it('Save all rows on production asks each time, and why it was refused is said', async () => {
+  const asks = ['This uses production: `app` is a profile of prod.']
+  const failed = { ...said.all_saved, status: 'failed', report: null, errors: [{ code: 'FILE_EXISTS', message: '1 file(s) of this call already exist', hint: 'Pass if_exists.', field: null }] }
+  const { page } = await runs(said.rows.opened, { ...downloads(failed),
+    [`POST ${AT}/commands/db.download/start`]: ({ body }: Asked) => ((body as { confirmed?: string[] }).confirmed ? { problems: [], asks: [], started: 'S' } : { problems: [], asks, started: null }) })
+  await page.press('Alt+S')
+  await page.fill('to_scope', 'out')
+  await page.press('Ctrl+Enter')
+  expect(page.the('dialog dialog', 'Run db.download').textContent).toContain('is a profile of prod')
+  await later(500)
+  await page.press('Enter')
+  await later(500)
+  expect(page.of('/commands/db.download/start', 'POST').map(({ body }) => (body as { confirmed?: string[] }).confirmed)).toEqual([undefined, asks])
+  expect(notice.value).toMatchObject({ failed: true, text: 'db.download failed: 1 file(s) of this call already exist' })
 })
 it('the next batch is asked for on request, and comes under the first', async () => {
   const { page, cursor } = await runs([said.rows.opened])
@@ -1284,6 +1427,36 @@ it('the rows in sight and the picked one stay where they are as the first rows g
   expect(cells(page)[0]).toEqual(first)
   expect(isIn(page)).toBe(picked)
   expect(top - grid.scrollTop).toBe(500 * ROW)
+})
+it('a cut text is asked for by the batch it came in, also once the first rows went', async () => {
+  const cutted = (number: number, first: number, rows: number) => {
+    const batch = numbered(number, first, rows)
+    return { ...batch, columns: [...batch.columns, { name: 'note', type: 'string', kind: 'text' }], rows: batch.rows.map(([n]): Cell[] => [n ?? '', { cut: `text ${n}`, size: 900 }]) }
+  }
+  const { page, cursor } = await runs([told('open', { batches: 1, rows: KEPT, batch: cutted(1, 1, KEPT) })], { [`POST ${CURSOR}/cells`]: ({ body }: Asked) => ({ texts: (body as { cells: number[][] }).cells.map(() => 'all of it') }) })
+  cursor.now = told('open', { batches: 2, rows: KEPT + 500, batch: cutted(2, KEPT + 1, 500) })
+  await page.press('Alt+M')
+  await later(300)
+  const asked = () => page.of('/cells', 'POST').at(-1)?.body
+  theGrid(page).focus()
+  await page.press('Ctrl+Home')
+  await page.press('ArrowRight')
+  await page.press('Enter')
+  expect(page.the('dialog', '').textContent).toContain('note, row 501')
+  expect(asked()).toEqual({ cells: [[1, 500, 1]] })
+  await page.press('Escape')
+  await page.press('Ctrl+End')
+  await page.press('Enter')
+  expect(asked()).toEqual({ cells: [[2, 499, 1]] })
+})
+it('that the rows that came are not all is said of a sort, while there may be more', async () => {
+  const { page, cursor } = await runs([told('open', { batches: 1, rows: 3, batch: numbered(1, 1, 3) })])
+  await page.click(page.the('[role=columnheader].is-number', ''))
+  expect(page.text).toContain('only the 3 rows that came, not the rest.')
+  cursor.now = told('ended', { how: 'done', batches: 1, rows: 3 })
+  await page.press('Alt+M')
+  await later(300)
+  expect(page.text).toContain('only the 3 rows that came.')
 })
 it('a reader of rows that went is at the first that are left', async () => {
   const { page, cursor } = await runs([told('open', { batches: 1, rows: KEPT, batch: numbered(1, 1, KEPT) })])

@@ -4,7 +4,7 @@
 // ended, with Undo when it can be taken back, and `then` shows what there is now, wherever the
 // reader is by then: after the call, with how it ended, and after an Undo. What a page shows
 // above the form, such as what the call would do, is in the slot; `waits` holds the form back until
-// that is there.
+// that is there. What it says of the values as they are typed, under them, is in the slot `typed`.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { failureOf, get, inLevel } from '../../api'
@@ -48,6 +48,8 @@ const props = defineProps<{
   fixed?: boolean
   /** What is filled in is what there is: only what is changed goes with the call. */
   edits?: boolean
+  /** The values once one of them is another, for one that goes with it (`RunForm`). */
+  follows?: (now: Values, changed: string) => Values
   /** What was done, in words, made of the call's report. */
   said?: (report: Record<string, unknown>) => string
   /** Told how the call goes, from its start until it has ended (null). */
@@ -172,9 +174,11 @@ function say(now: Started, { level, operation, then, said, undo = takenBack(now,
     <div v-if="waits" class="row ends"><KeyButton act="cancel" @press="emit('done')">Cancel</KeyButton></div>
     <div v-else ref="box">
       <RunForm
-        :key="which" :level="level" :form="form" :at="['commands', operation, 'start']" :filled="draft ? opened : filled" :sent="sent" :undone="undone" :shown="shown" :does="does" :fixed="fixed" :edits="edits" :keeps="keeping" :wrong="wrong" in-box :waits="going"
+        :key="which" :level="level" :form="form" :at="['commands', operation, 'start']" :filled="draft ? opened : filled" :sent="sent" :undone="undone" :shown="shown" :does="does" :fixed="fixed" :edits="edits" :follows="follows" :keeps="keeping" :wrong="wrong" in-box :waits="going"
         @started="started" @cancel="emit('done')"
-      />
+      >
+        <template v-if="$slots.typed" #command="{ typed }"><slot name="typed" :typed="typed()" /></template>
+      </RunForm>
     </div>
     <div v-if="draft?.keeper" class="row">
       <span class="muted small grow"><KeptLine v-if="draft.text" :state="draft.keeper.state" esc /><template v-else>Esc keeps what you typed, and closes this.</template></span>

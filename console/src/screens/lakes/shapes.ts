@@ -1,5 +1,6 @@
 // What the server says of lakes and their tables (src/toft/console/screens/lakes.py).
 import type { Issue } from '../../api'
+import type { GridCell } from '../../components/DataGrid.vue'
 
 export interface Listed { table: string; artifact_id: string | null }
 export interface Lake {
@@ -128,7 +129,7 @@ export interface Verdict {
   passed: boolean
   violations: number | null
   detail: string | null
-  sample: { columns: string[]; rows: (string | null)[][] }
+  sample: { columns: string[]; rows: GridCell[][] }
 }
 /** How a job of a table goes, and what it found once it ended. */
 export interface Answer {

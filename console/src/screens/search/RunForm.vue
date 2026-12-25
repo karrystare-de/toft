@@ -51,6 +51,9 @@ const props = defineProps<{
   fixed?: boolean
   /** What is filled in is what there is: only what is changed goes with the call. */
   edits?: boolean
+  /** The values once one of them (`changed`) is another, for one that goes with it, such as a file's
+   * ending with its format. */
+  follows?: (now: Values, changed: string) => Values
   /** What its button says, for `Run`. */
   does?: string
   /** For a page whose fields are not the operation's params: what is typed as the call takes it, and
@@ -139,7 +142,8 @@ function changed(field: Field): void {
   problems.value = problems.value.filter((problem) => problem.field !== field.name)
 }
 function set(field: Field, value: Values[string]): void {
-  values.value = { ...values.value, [field.name]: value }
+  const now = { ...values.value, [field.name]: value }
+  values.value = props.follows?.(now, field.name) ?? now
   changed(field)
 }
 function setAgain(field: Field, value: string): void {
