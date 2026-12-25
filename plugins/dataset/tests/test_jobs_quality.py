@@ -99,6 +99,10 @@ def test_a_bad_inline_rule_is_refused_while_planning(j):
     assert error(audit(j, "dataset.check", table="sales.people", rules=bad)).code == (
         "EXPRESSION_INVALID"
     )
+    params = {"table": "sales.people", "rules": [{"type": "expect", "expr": "'note' != 'x'"}]}
+    with pytest.raises(HandlerError) as e:
+        plan_of(j, "auditor.audit", run="dataset.check", params=params)
+    assert e.value.code == "INVALID_RULES" and "write note without quotes" in e.value.hint
     with pytest.raises(HandlerError) as e:
         plan_of(j, "auditor.audit", run="dataset.check", params={"table": "sales.people"})
     assert e.value.code == "RULES_REQUIRED"

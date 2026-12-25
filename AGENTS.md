@@ -189,14 +189,19 @@ QoL as a finding.**
   secret appears in output, errors or stored runs.
 - A bug fix starts with a test that reproduces it.
 - Never skip, delete, loosen or `xfail` a test to get green. Fix the cause.
-- **Run only the tests your change can affect.** A change inside one module runs that
-  module's tests; inside a plugin, that plugin's tests and the tests that import every plugin;
-  to a core package, every unit test and every plugin's tests; to `runtimes` or `storage`, the
-  end-to-end tests too; to `pyproject.toml`, `uv.lock` or the root `conftest.py`, everything;
-  to tests only, the tests you changed; to docs only, nothing.
-  `uv run python scripts/affected_tests.py` prints this selection (see Checks). CI runs the
-  full suite on every pull request, except one that changes only the toolkit, which the
-  toolkit's workflow tests.
+- **What CI runs is not run again locally.** While you work, run the test you are writing and
+  the tests of the code you are changing: their file, or the module's or plugin's folder. When a
+  step is done, commit, push and go on: CI runs the full suite on Linux, macOS and Windows on
+  every pull request, except one that changes only the toolkit, which the toolkit's workflow
+  tests. Read its result before the next commit, and fix there what it found.
+- **Locally, run what CI can't:** the console in a real browser, your own code broken on purpose
+  to see that a test fails, races, large data, times and memory.
+- With no pull request yet, `uv run python scripts/affected_tests.py` prints the tests a change
+  can affect (see Checks). A change inside one module selects that module's tests; inside a
+  plugin, that plugin's tests and the tests that import every plugin; to a core package, every
+  unit test and every plugin's tests; to `runtimes` or `storage`, the end-to-end tests too; to
+  `pyproject.toml`, `uv.lock` or the root `conftest.py`, everything; to tests only, the tests you
+  changed; to docs only, nothing.
 - Larger runs go in parallel with pytest-xdist: `-n logical --dist worksteal`. Each test has
   its own `tmp_path` and `TOFT_HOME`, so a test must not rely on another test's files or on a
   fixed port.
@@ -225,10 +230,10 @@ QoL as a finding.**
    (intent, goals, non-goals, anti-goals, approaches, design).
 3. **Plan.** Break the work into tickets, each with its own tests and commit.
 4. **Build test-first**, one ticket at a time.
-5. **Verify.** Run the checks below (locally, the affected tests only) and read the output.
+5. **Verify.** Push, and read CI's result; locally, run what CI can't (see Tests).
    Never claim "done" or "passing" without fresh evidence.
 6. **Review and fix loop.** Review your own diff as a stranger would: correctness, the rules
-   in this file, secrets, Windows, missing tests, docs. Fix every finding, re-run the checks,
+   in this file, secrets, Windows, missing tests, docs. Fix every finding, push, read CI,
    review again. Stop when a full pass finds nothing. For large changes ask a second reviewer.
 7. **PR.** Small, focused, one topic. Describe what changed, why, and how it was verified.
 
@@ -278,7 +283,7 @@ QoL as a finding.**
 ## Definition of done
 
 - Behaviour matches the design; every rule in this file holds.
-- New and changed code has tests; the checks below pass locally and in CI.
+- New and changed code has tests; CI is green on the last commit.
 - Docs, help text, generated READMEs and the ticket's status and criteria are updated.
 - The review-and-fix loop found nothing on its last pass.
 
@@ -290,7 +295,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run python scripts/architecture.py && uv run python scripts/gen_plugin_readmes.py --check
 uv run python scripts/gen_kit_extras.py --check                                # each kit's extra, and the index of the kits
 sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
-  uv run pytest -m "not integration and not e2e" -n logical --dist worksteal $sel  # while you work
+  uv run pytest -m "not integration and not e2e" -n logical --dist worksteal $sel  # with no pull request yet
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     # every unit test
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/12  # one CI part
 uv run toft --version

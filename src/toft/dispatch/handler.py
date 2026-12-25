@@ -239,6 +239,15 @@ class HandlerContext:
         planner fetched). A caller that prints or raises it then leaves no trace of it."""
         self.dispatcher.mark_secret(self, value)
 
+    def waits_for(
+        self, stop: Callable[[], None], keeps: str | None = None
+    ) -> AbstractContextManager[None]:
+        """Say that the block starts a program and waits for it, and that `stop` ends it (nothing,
+        before it has started): `runs.cancel` of the call calls it, on another thread, and the
+        block then ends as Ctrl-C ends one (`toft.dispatch.programs`). `keeps`, a sentence, says
+        why the program can't be cancelled, where its end would leave something half changed."""
+        return self.dispatcher.waits_for(self, stop, keeps)
+
     def mark_open(self, *values: Any) -> None:
         """Say that `values`, which this handler gives calls it makes as binds, are no secrets: the
         owner wrote them down where toft keeps them (a constant of a saved pipeline's). Nothing

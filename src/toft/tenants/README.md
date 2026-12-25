@@ -212,7 +212,7 @@ toft --tenant acme tenant promote query:orders "document:Order rules" \
 |---|---|
 | `word` | A word of the promote word list, in any case, inside longer words (`KESTREL_DW`), with other accents, in bold, with a hyphen where a line ends, or as a URL, HTML or a string in code writes it (`Nestl%C3%A9`, `Nestl&eacute;`, `Nestl\xe9`). |
 | `tenant` | The tenant's name and its display name, the same way. A name of one or two characters only as a word of its own (the warning `SHORT_TENANT_NAME`). |
-| `credential` | A key, a token, a password or a connection string with one. A password is what stands with a word for one (`password`, `pwd`, `pw`, `pass`, `passphrase`, `secret`, `token`, `apikey`, `passwort`, `kennwort`, also inside a longer name), whatever is between them: `**Password:** x`, a table's cell, `cfg["password"] = "x"`, `<password>x</password>`, `user:x@host`. Only its kind is told (`a password`), also in what you edited: its text is in no answer, run or log. |
+| `credential` | A key, a token, a password or a connection string with one. A password is what stands with a word for one (`password`, `pwd`, `pw`, `pass`, `passphrase`, `secret`, `token`, `apikey`, `passwort`, `kennwort`, also inside a longer name), whatever is between them: `**Password:** x`, a table's cell, `cfg["password"] = "x"`, `<password>x</password>`, `user:x@host`. A token is known by its shape (GitHub's, AWS's, a client's secret of Azure, a private key of age and [more](../core/README.md#text-toftcoreredact)), and the code in an address when it is random (`?code=0.AXoA9f3K...`). Only its kind is told (`a password`), also in what you edited: its text is in no answer, run or log. |
 | `email`, `ip`, `host` | Email addresses, IP addresses (never this machine's, nor those kept for examples) and hostnames: any name that ends as one on the internet or in an office does (`db.halde.shop`, `srv.corp`), and a bare one with a user or a port of a database, SFTP or mail (`ann@oradb`, `oradb:1521`). Never `example.com` and the like, nor well-known public sites. |
 
 It reads every text that would be copied: the SQL, a pipeline's steps, a preset's params, each file
@@ -302,10 +302,12 @@ and `--json` prints the result contract. In a notebook it is `s.tenant.use_here(
   write it in yours.
 - **What it names is the tenant's from then on.** `personal:` goes from the names that a pipeline or
   a preset has, wherever one stands (a lookup in an expression too), so a step that read
-  `personal:rates` reads the tenant's `rates`. Nothing of that is copied along. A dry run and the call both say what the tenant doesn't have (`COPY_NAMES_MISSING`),
-  with the command that gets each: a query first, say, or a profile. A `[[link]]` in a document
-  still means personal's, and so does a file it shows: `[[Columns]]` is `[[personal:Columns]]` in the
-  copy. The links that personal has of the original stay there, and the report's `notes` say so.
+  `personal:rates` reads the tenant's `rates`. Nothing of that is copied along. A dry run and the
+  call both say what the tenant doesn't have (`COPY_NAMES_MISSING`), with the command that gets each:
+  a query first, say, or a profile. A lake table that a pipeline writes and never reads is not
+  missing, as its first run makes it; the lake it goes in may be. A `[[link]]` in a document still
+  means personal's, and so does a file it shows: `[[Columns]]` is `[[personal:Columns]]` in the copy.
+  The links that personal has of the original stay there, and the report's `notes` say so.
 - **A revision of personal's means nothing in the tenant,** so no copy keeps to one: a preset's
   `rev=1`, a table's `raw.orders@2` and the revision a pipeline's query had all stay behind, and the
   copy runs the tenant's newest. The dry run and the call name each one (`COPY_NOT_PINNED`, `pins` in

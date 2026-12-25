@@ -1,6 +1,8 @@
 """`runs.log`: what a run wrote to stderr. A run that ended has its log kept in the catalog,
 redacted and cut to its end; a running job's is read live, from the `worker.log` its worker
-writes in the job's temp scope, scrubbed by the worker before it was written.
+writes in the job's temp scope, scrubbed by the worker before it was written. That of a call which
+this very process runs in main (the console's own) is read live too, from its memory
+(`toft.dispatch.runlog`).
 
 Either is read whole or a part at a time (`--after`, `--before`, `--limit`), by where a part
 starts and ends in bytes, so a reader follows a log as it grows and goes back through a long
@@ -18,6 +20,7 @@ from toft.core.errors import HandlerError
 from toft.core.redact import MAX_SPAN, Scrubber
 from toft.core.sizes import human_size
 from toft.dispatch.jobs import JobReport, open_log
+from toft.dispatch.runlog import Capture, running
 from toft.runs.catalog import (
     INTERRUPTED,
     MIB,
@@ -89,21 +92,23 @@ def refuse_no_part(p: LogParams) -> None:
         )
 
 
-def part_of(read: Reader, size: int, p: LogParams, most: int, *, growing: bool) -> Part:
+def part_of(
+    read: Reader, size: int, p: LogParams, most: int, *, growing: bool, first: int = 0
+) -> Part:
     """The part of a log of `size` bytes that `p` asks for, at most `most` bytes of it: after a
     position, before one, or its end. `growing`: more may be written, so a last line that has
-    no end yet waits for it."""
+    no end yet waits for it. `first`: where what is still held of it begins."""
     most = p.limit or most
     if p.after is not None:
-        start = min(p.after, size)
+        start = min(max(p.after, first), size)
         stop = min(start + most, size)
     else:
-        stop = size if p.before is None else min(p.before, size)
-        start = max(0, stop - most)
-    context = max(0, start - MAX_SPAN)
+        stop = size if p.before is None else min(max(p.before, first), size)
+        start = max(first, stop - most)
+    context = max(first, start - MAX_SPAN)
     raw = read(context, stop)
     lead, piece = raw[: start - context], raw[start - context :]
-    if p.after is None and start > 0 and not lead.endswith(b"\n"):
+    if p.after is None and start > first and not lead.endswith(b"\n"):
         skipped = _to_line_start(piece)
         lead, piece, start = lead + piece[:skipped], piece[skipped:], start + skipped
     if p.before is None and (growing or stop < size):
@@ -179,9 +184,30 @@ class Log(Read):
             if "note" in live and status_of(row) == INTERRUPTED:  # its worker is gone
                 live["note"] = ENDED if live["log"] is None else f"{ENDED}: this is what it wrote"
             return {**report, "live": True, **live}
+        here = running(row.id) if row.status == RUNNING else None
+        if here is not None:
+            live = self._here(here, p, config.max_log_bytes or MIB)
+            return {**report, "live": True, **live}
         if row.parent_run_id and row.log_written is None:
             report["kept_in"] = _top_level(cat, row.id)
         return {**report, "log": None, "note": self._none(cat, row, config)}
+
+    @staticmethod
+    def _here(capture: Capture, p: LogParams, most: int) -> Report:
+        """The same of a call that this process runs. `first`: where what it still holds of a long
+        log begins."""
+        first, data = capture.live()
+        size = first + len(data)
+        if not size:
+            return {"log": None, "note": "it is still running, and has written nothing yet"}
+        part = part_of(
+            lambda a, b: data[a - first : b - first],
+            size, p, p.limit or most, growing=True, first=first,
+        )  # fmt: skip
+        report = {**part.report(), **({"first": first} if first else {})}
+        if p.parted:
+            return report
+        return {**report, "note": "it is still running: this is what it wrote so far"}
 
     @staticmethod
     def _live(job: JobReport, p: LogParams, most: int) -> Report:

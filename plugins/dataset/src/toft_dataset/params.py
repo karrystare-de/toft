@@ -329,6 +329,13 @@ class ContractParams(Params):
             "when the table has another by now, nothing changes (CONTRACT_REPLACED)."
         },
     )
+    put_back: bool = field(
+        default=False,
+        metadata={
+            "help": "The rules are those of a contract that the table had, as dataset show gave "
+            "them: they mean what they meant, also one that a new contract may not have."
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

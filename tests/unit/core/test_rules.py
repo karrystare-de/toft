@@ -22,6 +22,7 @@ from toft.core.rules import (
     RuleNotRun,
     Verdict,
     compile_rule,
+    constant_rules,
     evaluate,
     family,
     json_safe,
@@ -187,6 +188,30 @@ def test_an_unknown_function_names_the_allowed_ones():
         load_rules([{"type": "expect", "expr": "evil(amount) > 1", "name": "positive"}])
     assert "rule 1 (expect): " in exc.value.message
     assert "trim" in exc.value.hint and "coalesce" in exc.value.hint
+
+
+def test_rules_that_are_the_same_for_each_row_are_told_by_place_with_their_texts():
+    """`load_rules` lets them through: it knows no columns to name in a hint, and a contract that is
+    stored keeps its own."""
+    given = [
+        {"type": "expect", "expr": "amount >= 0"},
+        {"type": "expect", "expr": "\"Trạng thái\" != 'open'"},
+        {"type": "sql", "sql": "SELECT * FROM data WHERE 1 = 1"},
+        {"type": "expect", "expr": "amount > 0 or 'a' == 'b' or is_null('c')"},
+        {"type": "expect", "expr": "1"},
+        {"type": "expect", "expr": "country == 'amount'"},
+    ]
+    assert constant_rules(load_rules(given)) == [
+        (2, ("Trạng thái", "open")),
+        (4, ("a", "b", "c")),
+        (5, ()),
+    ]
+    assert constant_rules(load_rules(ALL_TEN)) == []
+
+
+def test_a_stored_rule_that_no_new_one_may_be_is_told_too():
+    (old,) = load_rules([{"type": "expect", "expr": "0.33333333333333333333 < 1"}], stored=True)
+    assert constant_rules([old]) == [(1, ())]
 
 
 def test_family_names_a_type_s_family_or_none():

@@ -5,15 +5,19 @@ a write (`handlers.py`) the targets and the verdicts of its table's contract."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
+from toft.contracts import Issue
+from toft.core import dsl
 from toft.core import rules as core_rules
 from toft.core.classification import Classification
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import ErrorCategory, HandlerError, close_names, did_you_mean
 from toft.core.scoped_paths import ScopedPath
+from toft.core.sql import ident
 from toft.dispatch import HISTORY_TEXT_MAX
 from toft_dataset import refs
 from toft_dataset.params import CheckParams, ContractParams
@@ -38,7 +42,7 @@ def rules_forms(command: str, rule: str, table: str = "sales.orders") -> str:
 
 
 def rules_in_file(
-    ask: refs.Locator, scope: str, path: str, *, command: str
+    ask: refs.Locator, scope: str, path: str, *, command: str, stored: bool = False
 ) -> list[dict[str, Any]]:
     """The validated rules of the TOML file `path` in `scope`, read in main for `toft dataset
     COMMAND`. Messages name the file as `scope:path`, never a host path."""
@@ -52,7 +56,7 @@ def rules_in_file(
     shown = f"{scope}:{path}"
     # storage refuses `..`, links that lead out and a scope that is not there
     text = _rules_text(ask.path(scope, path), shown)
-    return core_rules.load_rules(core_rules.parse_rules_toml(text, source=shown))
+    return core_rules.load_rules(core_rules.parse_rules_toml(text, source=shown), stored=stored)
 
 
 def _rules_text(path: ScopedPath, shown: str) -> str:
@@ -110,10 +114,12 @@ def given_rules(
     *,
     command: str,
     read: Callable[[str, str], list[dict[str, Any]]],
+    stored: bool = False,
 ) -> list[dict[str, Any]] | None:
     """The rules a call was given: inline (validated here), or the TOML file `rules_file`
     in `rules_scope`, which `read` reads and validates in main; None when it was given
-    neither. Both, or half the file pair, is INVALID_PARAMS."""
+    neither. Both, or half the file pair, is INVALID_PARAMS. `stored`: they are a contract's that
+    the table had, and mean what they meant."""
     scope, path = params.rules_scope, params.rules_file
     if params.rules is not None and (scope, path) != (None, None):
         raise HandlerError(
@@ -124,7 +130,7 @@ def given_rules(
             "to read a file.",
         )
     if params.rules is not None:
-        return core_rules.load_rules(list(params.rules))
+        return core_rules.load_rules(list(params.rules), stored=stored)
     if scope is None and path is None:
         return None
     if scope is None or path is None:
@@ -137,6 +143,93 @@ def given_rules(
             f"Add {missing}, as in: {file_form(command)}",
         )
     return read(scope, path)
+
+
+# -- a rule that is the same for each row ------------------------------------------------------
+
+_SAME_FOR_EACH = "a condition names no column, so it is the same for each row"
+
+
+def refuse_constant(
+    rules: Sequence[Mapping[str, Any]], columns: Callable[[], Sequence[str]]
+) -> None:
+    """INVALID_RULES for the first of the new `rules` that is the same for each row
+    (`core_rules.constant_rules`): it would pass, or fail, whatever the table holds. `columns` gives
+    the table's, for the hint: it is asked only then, as good rules need no look at the table."""
+    constant = core_rules.constant_rules(rules)
+    if constant:
+        place, texts = constant[0]
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            core_rules.INVALID_RULES,
+            f"rule {place} (expect): {_SAME_FOR_EACH}",
+            _name_a_column(texts, columns()),
+        )
+
+
+def constant_in_contract(
+    table: str, rules: Sequence[Mapping[str, Any]], columns: Sequence[str] | None = None
+) -> Issue | None:
+    """CONTRACT_RULE_CONSTANT: rules of `table`'s contract that are the same for each row, from
+    before toft refused such a one. They keep their meaning. With the table's `columns` the hint
+    says what to write in their place, else where that is said."""
+    constant = core_rules.constant_rules(rules)
+    if not constant:
+        return None
+    places = " and ".join(str(place) for place, _ in constant)
+    if columns is None:
+        hint = f"See what to write instead with: toft dataset show {table}."
+    else:
+        texts = [text for _, of_one in constant for text in of_one]
+        hint = f"{_name_a_column(texts, columns)} {_set_contract(table)}."
+    return Issue(
+        "CONTRACT_RULE_CONSTANT",
+        f"rule{'s' * (len(constant) > 1)} {places} (expect) of {table}'s contract: "
+        f"{_SAME_FOR_EACH}",
+        hint,
+    )
+
+
+def _name_a_column(texts: Sequence[str], columns: Sequence[str]) -> str:
+    """How to name the column that one of `texts`, a rule's, is the name of or close to. None of
+    `texts` is repeated: one may be a value. A lake table's column has no other name in a rule, so
+    one that an expression can't write goes in a rule of another type."""
+    found, asks = dsl.meant_columns(texts, columns), ""
+    if not found:
+        found = tuple(near for text in texts for near in close_names(text, columns, most=1))[:1]
+        asks = "".join(f"Did you mean `{near}`? " for near in found)
+    if not found:
+        hint = "Name a column of the table, without quotes, such as status == 'open'."
+        if columns:
+            hint += f" The columns are {refs.listed(columns)}."
+        for column in _unwritten(columns or ["Unit price"])[:1]:
+            hint += f" An expression can't write {column}. {_other_rules(column)}"
+        return hint
+    a_text = f"{asks}In quotes {'it' if len(found) == 1 else 'each'} is a text"
+    unwritten = _unwritten(found)
+    if not unwritten:
+        return f"{a_text}: write {' and '.join(found)} without quotes."
+    which = "that name" if len(found) == 1 else " and ".join(unwritten)
+    return f"{a_text}, and an expression can't write {which}. {_other_rules(unwritten[0])}"
+
+
+def _unwritten(columns: Sequence[str]) -> list[str]:
+    """Those of `columns` whose name an expression can't write."""
+    return [column for column in columns if not dsl.can_name(column)]
+
+
+def _other_rules(column: str) -> str:
+    """The rules that take a column's name as it is."""
+    rule = {"type": "accepted_values", "column": column, "values": ["open"]}
+    return (
+        "A rule of another type takes the name as it is: "
+        f"{json.dumps(rule, ensure_ascii=False)}, or one of not_null, unique or range. For any "
+        "other condition, a sql rule selects the rows that break it: SELECT * FROM data WHERE "
+        f"{ident(column)} = 'cancelled'."
+    )
+
+
+# -- a contract's rules ------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)

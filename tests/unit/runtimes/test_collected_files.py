@@ -826,7 +826,7 @@ def test_a_job_left_before_an_upgrade_is_finished_after_it(s):
         (
             "storage",
             5,
-            "DROP TABLE project_made; DROP TABLE project_personal; "
+            "DROP TABLE project_outdated; DROP TABLE project_made; DROP TABLE project_personal; "
             "ALTER TABLE scopes DROP COLUMN moving",
         ),
     ):

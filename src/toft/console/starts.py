@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import threading
+import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future
 from contextlib import AbstractContextManager, nullcontext
@@ -26,8 +27,10 @@ from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.sizes import watched
+from toft.dispatch import programs
 
 AT_ONCE = 20  # sessions open at once: each call holds one, and a thread, until it is closed
+CANCELLED_S = 5.0  # for the records of the calls whose program was ended as the console stops
 ENDED_KEPT = 50  # calls that ended whose answer is kept for the page to ask
 
 type OpenIn = Callable[[str, str], LevelSession]  # a level, and an environment of it
@@ -195,8 +198,15 @@ class Starts:
             worker.stop()
 
     def closed(self, by: float) -> None:
-        """Wait for them until `by`, then close their sessions here (`Worker.closed`)."""
+        """Wait for them until `by`, then close their sessions here (`Worker.closed`). A job goes on
+        without the console. A program that main itself runs, a project's tests or a debug run,
+        can't: nobody would follow it, and it holds the project's secrets. So it is ended, and its
+        run says cancelled."""
         with self._lock:
             workers = list(self._workers)
+        for worker in workers:
+            worker.wait(by)
+        if programs.cancel_all():
+            by = max(by, time.monotonic() + CANCELLED_S)
         for worker in workers:
             worker.closed(by)

@@ -106,6 +106,18 @@ def test_a_whole_modules_scope_is_refused(d, files):
     assert (files / "notes/a.md").exists()
 
 
+@pytest.mark.parametrize("dry_run", [True, False])
+@pytest.mark.parametrize("path", [None, "raw"])
+def test_a_folder_that_cannot_be_listed_is_refused_and_nothing_moves(
+    d, home, work, locked, path, dry_run
+):
+    locked(work / "raw")
+    given = {"scope": "work/q3", "path": path, "dry_run": dry_run}
+    e = err(d.dispatch("storage.trash", **given), "FOLDER_UNREADABLE")
+    assert "toft storage show work/q3" in e.hint and "elsewhere" not in str(e)
+    assert (work / "raw/a.csv").exists() and trash_rows(home) == [] and slots(home) == []
+
+
 def _hold_open(path):
     """Hold `path` open as Excel does: no sharing for delete (Python's open on Windows)."""
     return open(path, "rb")  # noqa: SIM115

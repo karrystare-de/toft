@@ -165,7 +165,7 @@ class Drop(DatasetHandler):
     def _dropped(self, p: DropParams, found: refs.Located, ask: Ask) -> Outcome:
         ref = found.ref
         refs.require_table(found)  # another drop may have taken it since
-        delta_engine().refuse_unlisted_log(found)  # storage would fail on it, and not say why
+        delta_engine().refuse_unlisted_log(found)  # storage would name the scope, not the table
         artifact = refs.artifact_id(ask, ref)
         # the folder first: a failed move (a file held open) leaves the rest as it was
         trashed = self.context.dispatch(

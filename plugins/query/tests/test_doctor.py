@@ -179,6 +179,18 @@ def test_a_latest_revision_with_no_row_is_a_finding_and_its_file_is_read_in(two)
     assert stale.code == STALE
 
 
+@pytest.mark.parametrize("rev", [None, 1, 7])
+def test_a_query_that_lost_every_revision_says_so_and_how_to_go_on(two, rev):
+    damage("DELETE FROM revisions")
+    given = {} if rev is None else {"rev": rev}
+    e = refused(two.dispatch("query.show", name="orders", **given), "QUERY_CORRUPT")
+    assert e.message == "the query `orders`: its latest revision, 2, is gone"
+    assert e.hint.endswith(
+        ". Restore the level from a backup (toft backup restore NAME)."
+    )  # NAME as it is written everywhere else
+    assert "revision by its number" not in e.hint  # there is none
+
+
 def test_a_latest_file_put_back_with_the_search_index_broken_too_says_both(two):
     path = next(p for p in folder().rglob("2.sql"))
     text = path.read_text(encoding="utf-8")

@@ -170,7 +170,8 @@ class SavedQueries:
 
     def at(self, name: LevelName, rev: int | None = None) -> QueryAt:
         """The query `name` at its latest revision, or at `rev`. QUERY_NOT_FOUND, with the
-        closest name or the revisions there are."""
+        closest name or the revisions there are; QUERY_CORRUPT when the latest, or each of them,
+        is gone from the catalog."""
         found = self.named.found(name)
         catalog = self.catalog(personal=found.name.personal)
         if catalog is None:
@@ -183,7 +184,7 @@ class SavedQueries:
             if row is not None:
                 return QueryAt(artifact=found, query=query, revision=row)
             numbers = catalog.numbers(found.id)
-        if rev is None:
+        if rev is None or not numbers:
             raise latest_gone(found, query, numbers)
         raise self.named.not_found(
             f"the query `{found.name.shown}` has no revision {rev}",
@@ -265,8 +266,9 @@ def corrupt(
 ) -> HandlerError:
     """QUERY_CORRUPT, with what still works: saving the text again (`keeps_latest`: it is an
     earlier revision's, so the latest one stays), another revision."""
-    read = f"Read another revision by its number ({ranges(others)}), " if others else ""
-    restore = "restore the level from a backup (toft backup restore NAME)"
+    or_else = "restore the level from a backup (toft backup restore NAME)"
+    if others:
+        or_else = f"Read another revision by its number ({ranges(others)}), or {or_else}"
     stays = f", and revision {query.latest} stays the latest" if keeps_latest else ""
     return HandlerError(
         ErrorCategory.RESOURCE,
@@ -274,7 +276,7 @@ def corrupt(
         message,
         f"{why}Save its text again as {found.where}, which puts it back{stays}: "
         f"{SAVE_AGAIN.format(name=found.name.name, engine=query.engine)}. "
-        f"{read + 'or ' + restore if read else restore.capitalize()}.",
+        f"{or_else[0].upper()}{or_else[1:]}.",  # `capitalize` would write NAME small
     )
 
 

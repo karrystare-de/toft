@@ -641,6 +641,42 @@ def test_a_python_variable_is_no_table(tmp_path):
         con.close()
 
 
+_DRAWS = """
+import os, sys
+from pathlib import Path
+import duckdb  # finds `first` as the process's stdout
+from toft.core.sql import sandboxed
+
+def connect():
+    con = duckdb.connect()
+    con.execute("SET progress_bar_time = 0")  # draw at once, not after two seconds
+    return con
+
+con = sandboxed(connect, None)
+os.dup2(int(sys.argv[1]), 1)  # `first` is closed, so the next file may get its number
+files = [open(f"{n}.txt", "wb") for n in range(6)]
+con.run(lambda c: c.execute("SELECT count(DISTINCT md5(i::VARCHAR)) FROM range(200000) t(i)"))
+con.close()
+print([file.name for file in files if os.path.getsize(file.name)])
+"""
+
+
+def test_duckdb_draws_no_progress_bar(tmp_path):
+    """DuckDB draws one of its own in a process without a script: a prompt, a notebook, a test's
+    worker. On Windows it draws to the handle that was stdout as it was loaded. When stdout is
+    swapped later, that handle's number may be another file's: its own spill file, once, which
+    it then called corrupt."""
+    start = (
+        "import os, sys; second = os.dup(1); first = os.open('first', os.O_CREAT | os.O_WRONLY); "
+        f"os.dup2(first, 1); os.close(first); sys.argv[1] = str(second); exec({_DRAWS!r})"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", start, "second"], cwd=tmp_path, capture_output=True, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.split() == [b"[]"]
+
+
 def test_spill_in_temp_scope(lakes, monkeypatch, tmp_path):
     """A sort bigger than DuckDB's memory spills, and only into the call's temp scope: from
     main, one storage makes for the call and removes when its cursor closes."""

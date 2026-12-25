@@ -13,6 +13,9 @@ import '../src/screens/initiatives/pages'
 import '../src/screens/library/pages'
 import '../src/screens/notebooks/pages'
 import '../src/screens/pipelines/pages'
+import '../src/screens/projects/pages'
+import '../src/screens/runtimes/pages'
+import { forgetCalls } from '../src/screens/calls/calls'
 import '../src/screens/vault/pages'
 import { forgetPromotes } from '../src/screens/promote/store'
 import { awaited } from '../src/screens/search/started'
@@ -78,6 +81,14 @@ const NOTHING: Record<string, object> = {
   '/library': { files: [], uses: {}, more: false },
   '/pipelines': { pipelines: [], more: 0 },
   '/pipelines/count': { pipelines: 0, failed: 0 },
+  '/projects': { projects: [], more: 0 },
+  '/projects/git': { projects: [] },
+  '/projects/count': { projects: 0, failing: 0 },
+  '/projects/place': { scope: '', there: false, holds: 0, git: false },
+  '/runtimes': { runtimes: [], store_large_at: 2 ** 31 },
+  '/runtimes/count': { runtimes: 0, found: 0, bytes: 0, left: 0 },
+  '/runtimes/sizes': { runtimes: {}, store: null, left: 0 },
+  '/runs/about': { runs: [], more: false },
   '/notebooks': { server: null },
   '/notebooks/beside': { session: null, jobs: [], more: false, others: [], more_others: 0 },
   '/vault': { profiles: [] },
@@ -361,6 +372,7 @@ export function close(): void {
   start.value = null
   foundIn.clear()
   forgetPromotes()
+  forgetCalls()
   forgetHeld()
   awaited.clear()
   hide()
