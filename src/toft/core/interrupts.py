@@ -41,8 +41,8 @@ callback, one of the garbage collector's. It drops what is raised there, a press
 
 Only `_pressed` can see whether that code goes on. To ask it at each step takes longer than a small
 `__del__` does, so it is asked for `BURST_S` only. A thread ends the rest that follows: so the press
-may come some ms after that step. The thread's press also ends a `time.sleep` or a read that has
-begun by then, as one from outside does, but not on Windows.
+may come some tens of ms after that step. The thread's press also ends a `time.sleep` or a read
+that has begun by then, as one from outside does, but not on Windows.
 
 In a call two presses are still lost, and the person has to press again: one that a place in C
 drops and tells nobody, such as the `close()` that Python calls for a file object which nobody
@@ -56,6 +56,8 @@ from __future__ import annotations
 
 import _thread
 import functools
+import itertools
+import operator
 import signal
 import sys
 import threading
@@ -68,7 +70,7 @@ from typing import Any, NamedTuple, cast
 CLEAN_UP_S = 10.0  # how long after a press the next one waits for what it stopped
 STEP_S = 0.1  # after this long a dropped press is raised though that step is not over
 LONGEST_S = 1.0  # and after this long at most in code that dropped it before
-BURST_S = 0.01  # how long `_pressed` is asked at each step whether it is
+BURST_S = 0.01  # how long `_pressed` is asked at each step whether that step is over
 REST_S = 0.005  # how often a thread looks whether to ask it again
 _SIGNALS = (signal.SIGTERM, signal.SIGINT)
 _Answer = Callable[[int, FrameType | None], Any]
@@ -398,15 +400,24 @@ def _keep(signum: int, dropped: _Dropped) -> None:
 
 def _press_at_the_next_step(signum: int) -> None:
     """Python looks for a press after each call, so one made by a call would be answered in here,
-    while `_ignored` runs. A `map` that is spread out makes it without. For the same reason
-    `_put_off` does nothing after this."""
-    _ = [*map(_thread.interrupt_main, (signum,))]
+    while `_ignored` runs. An iterator of C's that is spread out makes it without. For the same
+    reason `_put_off` does nothing after this.
+
+    Python also writes each press to a socket, for an event loop that waits. The first press has
+    woken it, and one at each step would fill that: so this one is made without the socket."""
+    taken: list[int] = []  # the socket, meanwhile
+    does = (
+        (taken.extend, map(signal.set_wakeup_fd, (-1,))),
+        (_thread.interrupt_main, signum),
+        (list, map(signal.set_wakeup_fd, taken)),
+    )
+    _ = [*itertools.starmap(operator.call, does)]
 
 
 def _press_later(signum: int, since: float, main: int) -> None:
-    """In a thread of its own: press while `_dropped` keeps that press, `since` then. But not when
-    the work answers the signal itself, and only once until `_pressed` is asked: a wait in C that
-    begins anew after each signal would never end."""
+    """In a thread of its own: press for as long as `_dropped` keeps the press that was dropped at
+    `since`. But not when the work answers the signal itself, and only once until `_pressed` is
+    asked: a wait in C that begins anew after each signal would never end."""
     pressed = -1  # how often `_pressed` had been asked by the last press
     while True:
         time.sleep(REST_S)

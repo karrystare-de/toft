@@ -1719,17 +1719,17 @@ after it.
   dropped it before it waits twice as long each time, up to 1 s. To ask at each step of Python's
   whether that code goes on takes longer than a small `__del__` does, so toft asks for 10 ms at a
   time. A thread ends the rest after that: it sends the signal, never after the call. So a press
-  may come some ms late. What the press raised first is what is raised again, so a handler of the
-  person's own is not asked twice; and a press that the work caught is not raised again when an
-  error from its clean-up is dropped later. The hook that was there (pytest's, a notebook's) is
-  told of all else, and is put back as the call ends. So it is in a kernel, in the CLI and in a
-  worker that is told to stop; the console runs its calls in threads, which no signal reaches.
-  SIGTERM is treated the same. Accepted gaps: Python drops a press as ever outside any call of
-  toft's; in the few places in C that tell nobody (the `close()` that Python calls for a file
-  object nobody holds any more); and, once the work has put a hook of its own in place of toft's,
-  while that hook runs, or when it does not tell the one it found. The next press is then the one
-  that is answered. On Windows a `time.sleep` that comes right after such a press ends first: two
-  real signals at the same moment end the process there, so the thread uses Python's
+  may come some tens of ms late. What the press raised first is what is raised again, so a handler
+  of the person's own is not asked twice; and a press that the work caught is not raised again
+  when an error from its clean-up is dropped later. The hook that was there (pytest's, a
+  notebook's) is told of all else, and is put back as the call ends. So it is in a kernel, in the
+  CLI and in a worker that is told to stop; the console runs its calls in threads, which no signal
+  reaches. SIGTERM is treated the same. Accepted gaps: Python drops a press as ever outside any
+  call of toft's; in the few places in C that tell nobody (the `close()` that Python calls for a
+  file object nobody holds any more); and, once the work has put a hook of its own in place of
+  toft's, while that hook runs, or when it does not tell the one it found. The next press is then
+  the one that is answered. On Windows a `time.sleep` that comes right after such a press ends
+  first: two real signals at the same moment end the process there, so the thread uses Python's
   `interrupt_main`.
 - A pipeline's write that was committed as Ctrl-C came is the run's all the same: dataset says on
   the exception which version it made (`say_committed`), and the run keeps it in its index and

@@ -12,6 +12,7 @@ import io
 import itertools
 import os
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -1090,6 +1091,29 @@ def test_a_burst_follows_each_rest_until_the_step_is_over(told, press_later, mon
     with pytest.raises(KeyboardInterrupt):
         finishes(work)()
     assert done == told == press_later == []
+
+
+def test_an_event_loop_hears_of_a_dropped_press_once(told, press_later):
+    """Python writes each press to the loop's socket, in a notebook say. One for each step of what
+    it runs next would fill that, and be said on the screen."""
+
+    @interruptible
+    def work() -> None:
+        held = [*(OnDel(lambda: go_on([])) for _ in range(100)), Pressed()]
+        del held
+        go_on([])
+
+    woken, wakes = socket.socketpair()
+    with woken, wakes:
+        wakes.setblocking(False)
+        before = signal.set_wakeup_fd(wakes.fileno())
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                finishes(work)()
+        finally:
+            assert signal.set_wakeup_fd(before) == wakes.fileno()
+        assert woken.recv(1000) == bytes([signal.SIGINT])
+    assert told == []
 
 
 def test_a_dropped_press_comes_also_after_clean_ups_that_wait(told, monkeypatch):
