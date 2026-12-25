@@ -137,13 +137,14 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   (`.github/workflows/toolkit.yml`) lints, tests and bundles it on Linux and Windows. The
   toolkit's checks: `toolkit/README.md`.
 
-CI runs the unit tests in parts, each on a runner of its own: eight for Windows, seven
-for macOS, four for Linux (`test (windows-latest, part 1 of 8)` and so on). The required checks
+CI runs the unit tests in parts, each on a runner of its own: twelve for Windows, nine
+for macOS, five for Linux (`test (windows-latest, part 1 of 12)` and so on). The required checks
 `test (ubuntu-latest)`, `test (windows-latest)` and `test (macos-latest)` pass once every part
 of theirs has passed.
 `--part I/N` (the root `conftest.py`) runs only the test files dealt to part I of N, whole, by
 their stored times in `tests/durations.json`: the longest file first, each to the part with
-the least time so far. A file longer than a part's share (the stored total over N) could not
+the least time so far. Part 1 also runs the checks that are not tests, so it starts with 1% of the
+whole time and gets less. A file longer than a part's share (the stored total over N) could not
 fit in any part, so its tests are dealt one by one over every part, each by a hash of its id;
 no file is that long today. A file with no stored time, a new one, is dealt with the others by
 an estimate from its size, so a new test file needs no stored time to land well. A file whose
@@ -151,28 +152,34 @@ tests are all integration or end-to-end ones never runs in a part, so its stored
 Every test runs in exactly one part. To run one part as CI does:
 
 ```sh
-uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/8
+uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/12
 ```
 
 When parts get slow, look for the cause before you refresh the times or add a part:
 
 - A slow runner takes up to twice as long as a usual one over any part: Linux runners alone come
-  with processors that differ that much. That is no cause; run it again.
+  with processors that differ that much. That is no cause; run it again. The steps before the tests
+  tell: they take each runner of a system about as long. One Windows runner took five times as long
+  over each of them, and met the 15 minutes that a part is given.
 - One test can take a third of a part. The slowest part is then the one that holds it, and that
   is another number on each branch, as a new file deals the others anew. Run the slow part with
   `--durations=20` on its own system: a test may cost ten times more there than on Windows.
 - The estimates are rough, and tests get slower, so in time the parts drift apart: refresh the
-  times when the same part is the slowest run after run.
+  times when the same part is the slowest run after run, or many test files are new.
 
-To refresh them, run the whole suite once with `--store-durations`, with four workers as a CI
-runner has, and commit `tests/durations.json`. The committed times are the mean of CI's Linux,
-macOS and Windows runners, each system's times first scaled to the same total: the times of one
-system balance the parts of another less well. So do times from your own machine, but every
-test still runs exactly once.
+Each part says how long its files took, the slowest first, at the end of its log ("Time of each
+test file"). To refresh the stored times from what CI's last five green runs on `main` took, run
+this and commit `tests/durations.json`:
 
 ```sh
-uv run pytest -m "not integration and not e2e" -n 4 --dist worksteal --store-durations
+uv run python scripts/refresh_durations.py
 ```
+
+It reads those logs with GitHub's `gh`, signed in, and says how long the parts of each system took.
+Give it the ids of runs to use those instead, a branch's too: three or more, so that one slow
+runner does not count. Each system's times are scaled to the same total and their mean is
+stored, as the times of one system balance the parts of another less well. When the file conflicts
+with another branch's, take either side and run it again.
 
 ## Read
 

@@ -331,19 +331,28 @@ class ProcessWatch:
         return liveness(self._identity) is Liveness.GONE
 
 
-@pytest.fixture
-def process_watch() -> Iterator[Callable[[int], ProcessWatch]]:
-    """`process_watch(pid)`: a `ProcessWatch` on a process a test started (a worker, a
-    stand-in for main); each one still running after the test is killed."""
+@contextlib.contextmanager
+def watched() -> Iterator[Callable[[int], ProcessWatch]]:
+    """`process_watch` for a block: what one fixture makes for many tests has its own."""
     made: list[ProcessWatch] = []
 
     def watch(pid: int) -> ProcessWatch:
         made.append(ProcessWatch(pid))
         return made[-1]
 
-    yield watch
-    for w in made:
-        w.end()
+    try:
+        yield watch
+    finally:
+        for w in made:
+            w.end()
+
+
+@pytest.fixture
+def process_watch() -> Iterator[Callable[[int], ProcessWatch]]:
+    """`process_watch(pid)`: a `ProcessWatch` on a process a test started (a worker, a
+    stand-in for main); each one still running after the test is killed."""
+    with watched() as watch:
+        yield watch
 
 
 def started_by(pid: int) -> list[int]:
@@ -474,12 +483,19 @@ STOPS_WHEN_TOLD = (
 def start_job(tmp_path, process_watch) -> Callable[..., JobRecord]:
     """`start_job(session)`: a job of a session that runs (its worker waits to be told to
     stop), its run `running`."""
+    return job_starter(tmp_path, process_watch)
+
+
+def job_starter(
+    folder: Path, watch: Callable[[int], ProcessWatch]
+) -> Callable[[Session], JobRecord]:
+    """What `start_job` is, with the jobs' temp folders in `folder`."""
 
     def start(session: Session) -> JobRecord:
-        temp = tmp_path / f"t-{new_id()}"
+        temp = folder / f"t-{new_id()}"
         temp.mkdir()
         worker = subprocess.Popen([sys.executable, "-c", STOPS_WHEN_TOLD, str(temp), STOP_FILE])
-        process_watch(worker.pid)
+        watch(worker.pid)
         started = started_at(worker.pid)
         assert started is not None
         job = job_record(
