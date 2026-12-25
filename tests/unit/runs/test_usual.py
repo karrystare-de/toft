@@ -54,11 +54,21 @@ def test_only_runs_on_the_same_thing_that_did_the_work_count(s, ran):
         ran(60, text="orders")
         ran(5, text="orders", dry_run=True)
         ran(1, status="failed", text="orders")
+        ran(60, status="partial", text="regions")
         ran(1, status="cancelled", text="orders")
         ran(9000, text="customers")
     assert usually(s, ran(text="orders")) == "1m00s"
     assert usually(s, ran(text="orders", dry_run=True)) == "5.00s"
-    assert usually(s, ran(text="regions")) is None
+    assert usually(s, ran(text="regions")) == "1m00s"  # they did their work too, or most of it
+    assert usually(s, ran(text="cities")) is None
+
+
+def test_what_was_run_after_it_says_nothing_of_it(s, ran):
+    first = ran()
+    for _ in range(3):
+        ran(60)
+    assert usually(s, first) is None
+    assert usually(s, ran()) == "1m00s"
 
 
 def test_the_last_ones_count_as_a_thing_may_have_grown(s, ran):
@@ -70,7 +80,8 @@ def test_the_last_ones_count_as_a_thing_may_have_grown(s, ran):
 @pytest.mark.parametrize(
     ("took", "said"),
     [((60, 60, 600), "1m00s"), ((1, 60, 600), None), ((10, 60, 60, 600), None),
-     ((40, 60, 60, 110, 600), "1m00s"), ((0.1, 0.2, 0.2), "200ms")],
+     ((40, 60, 60, 110, 600), "1m00s"), ((0.1, 0.2, 0.2), "200ms"),
+     ((25, 60, 130), None), ((30, 60, 130), "1m00s"), ((25, 60, 120), "1m00s")],
 )  # fmt: skip
 def test_nothing_is_said_of_one_that_varies_too_much(s, ran, took, said):
     for seconds in took:

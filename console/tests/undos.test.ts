@@ -4,7 +4,7 @@ import { post } from '../src/api'
 import { openEditor } from '../src/editor/editor'
 import { attempt, changed, hide, tell } from '../src/notices'
 import { changedSince, inPage, type Listed, takenBack } from '../src/undos'
-import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage } from './page'
+import { type Answers, type Asked, callOf, callsTold, close, later, open, refused, settled, type ShownPage } from './page'
 
 afterEach(close)
 const text = (page: ShownPage) => page.all('.notice').map((one) => one.textContent?.replace(/\s+/g, ' ').trim()).join()
@@ -219,7 +219,42 @@ describe('a press that is refused', () => {
   })
 })
 
+describe('the focus', () => {
+  const on = (type: string) => {
+    const field = document.body.appendChild(document.createElement('input'))
+    field.type = type
+    field.focus()
+    return field
+  }
+  it.each(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file'])('on a field that takes no text (%s) leaves the key to the page', async (type) => {
+    await shown()
+    make('Renamed it.')
+    const field = on(type)
+    await page.press('Ctrl+Z')
+    field.remove()
+    expect(world.back).toEqual(['R1'])
+  })
+  it.each(['text', 'search', 'number', 'date'])('in a field that is typed in (%s) keeps its own undo', async (type) => {
+    await shown()
+    make('Renamed it.')
+    const field = on(type)
+    await page.press('Ctrl+Z')
+    field.remove()
+    expect(world.back).toEqual([])
+  })
+})
+
 describe('what was changed by another tab, or before the page was loaded again', () => {
+  it('shows what there is after it, of what the page asks by itself, and leaves what is typed there', async () => {
+    await shown({}, '/l/acme/designs/new')
+    change()
+    await later(10_000)
+    page.asked.length = 0
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R1'])
+    const again = page.asked.map(({ path }) => path).filter((path) => !path.includes('/changes') && path !== '/api/calls')
+    expect(again).toEqual(['/api/start', '/api/levels/acme/runs/counts']) // not the words of a form, which it asked once
+  })
   it('is taken back in its own level, the newest first of all', async () => {
     await shown()
     change({ operation: 'work.update', about: null })
@@ -256,6 +291,33 @@ describe('what was changed by another tab, or before the page was loaded again',
       expect(text(page)).toContain('Nothing to undo')
       close()
     }
+  })
+  it('is that tab’s alone when a call of it ended meanwhile, also elsewhere', async () => {
+    for (const [mine, undone] of [[true, ['R1']], [false, []]] as const) {
+      await shown({ 'POST /api/levels/acme/commands/storage.create/start': { started: 'S1' } }, '/l/borealis/runs')
+      if (mine) await post('/api/levels/acme/commands/storage.create/start', {})
+      const one = change({ operation: 'storage.create', about: 'raw' })
+      Object.assign(page.answers, callsTold(callOf('S1', { operation: 'storage.create', status: 'success', run_id: one.run_id, runs_made: [{ ...one, level: 'acme' }] })).answers)
+      await later(20_000)
+      hide()
+      await page.press('Ctrl+Z')
+      expect(world.back).toEqual(undone)
+      close()
+    }
+  })
+  it('is this page’s own once the call that it started says so, though the level said it first', async () => {
+    await shown({ 'POST /api/levels/acme/commands/storage.create/start': { started: 'S1' } })
+    await post('/api/levels/acme/commands/storage.create/start', {})
+    const one = change({ operation: 'storage.create', about: 'raw' })
+    const free = refuse(one, 'CATALOG_BUSY', 'busy')
+    await page.press('Ctrl+Z') // the level tells of it, before the call has ended here
+    free()
+    Object.assign(page.answers, callsTold(callOf('S1', { operation: 'storage.create', status: 'success', run_id: one.run_id, runs_made: [{ ...one, level: 'acme' }] })).answers)
+    window.history.pushState(null, '', '/global/runs')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await later(20_000)
+    await page.press('Ctrl+Z')
+    expect(world.back).toEqual(['R1'])
   })
   it('is over once another tab took it back, or the page of its run', async () => {
     await shown()

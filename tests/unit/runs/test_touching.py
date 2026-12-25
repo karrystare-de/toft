@@ -8,12 +8,14 @@ import sqlite3
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 
 from toft import modules
 from toft.contracts import Status
+from toft.core.ages import stamp
 from toft.core.config import ModuleConfig
 from toft.core.ids import new_id
 from toft.core.params import Params
@@ -303,6 +305,17 @@ def test_what_ended_before_the_moment_is_left_out(s, home):
     with sqlite3.connect(home / "tenants/acme/catalogs/runs.sqlite") as cat:
         cat.execute("UPDATE runs SET started_at = '2026-12-01T00:00:00.000+00:00'")
     assert ended(s) == [long]
+
+
+def test_what_began_first_and_ended_last_comes_first(s, home):
+    """A load that ran for ten minutes is newer than the tag that was put on something meanwhile."""
+    long, short = make(s, "A"), make(s, "B")
+    with sqlite3.connect(home / "tenants/acme/catalogs/runs.sqlite") as cat:
+        cat.execute(
+            "UPDATE runs SET finished_at = ? WHERE id = ?",
+            (stamp(datetime.now(UTC) + timedelta(minutes=10)), long),
+        )
+    assert ended(s) == [long, short]
 
 
 def test_a_level_with_no_history_yet_has_none_that_ended(s):

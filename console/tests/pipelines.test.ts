@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { notice } from '../src/notices'
 import type { Answer, Line, Listed, Pipeline, Revision, Revisions, Run, Runs, Step, Went } from '../src/screens/pipelines/shapes'
 import { REAL } from './answers'
-import { addressesSeen, type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
+import { addressesSeen, type Answers, type Asked, callOf, callsTold, close, later, open, refused, settled, type ShownPage, START } from './page'
 
 afterEach(close)
 const said = REAL.pipelines
@@ -680,6 +680,24 @@ describe('running it', () => {
     expect(toldOf(page)).toContain('running')
     await page.press('Alt+O')
     expect(location.pathname).toBe('/l/acme/runs/NEW')
+  })
+  it('is told by no notice, neither while its page asks nor once that showed how it ended', async () => {
+    const its = { operation: 'pipeline.run', run_id: 'NEW' }
+    const { now, seen, answers } = callsTold(callOf('S1', its))
+    const page = await show(NEW, running({ ...answers, [ANSWER]: { ...going, run_id: 'NEW' } }))
+    await page.press('Alt+R')
+    await page.press('Ctrl+Enter')
+    expect(starts(page)).toHaveLength(1)
+    await page.press('Alt+H')
+    now.calls = [callOf('S1', { ...its, status: 'success' })] // one question may hear it before the other
+    await later(8000)
+    expect([page.all('.notice'), seen]).toEqual([[], []])
+    page.answers[ANSWER] = { ...said.dry.well, run_id: 'NEW' }
+    await later(6000)
+    expect(seen).toEqual(['S1'])
+    await page.click(page.all('nav a').find((one) => one.textContent?.includes('Pipelines')) as HTMLElement)
+    await later(8000)
+    expect(page.all('.notice')).toEqual([])
   })
   it('sends a text variable as text, a number as one, and an empty text as that', async () => {
     const [low, since] = REGIONS.variables

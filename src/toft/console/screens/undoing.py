@@ -202,7 +202,7 @@ def _of_trash(asked: Asked) -> Iterable[str]:
     part of another run is not among them: to restore that alone would undo half of the other."""
     if not (kept := {one["trash_id"] for one in asked.read("storage.trash_list")["trash"]}):
         return []
-    ran = asked.read("runs.latest", operations=[TRASH], key="trash_id", dry_runs=False)["latest"]
+    ran = asked.read("runs.latest", operations=[TRASH], key="trash_id")["latest"]
     since = datetime.now(UTC) - UNDO_FOR
     return [
         one["run_id"]

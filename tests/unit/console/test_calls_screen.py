@@ -4,6 +4,8 @@ by, wherever its reader is and after a reload (ticket 118)."""
 from __future__ import annotations
 
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
@@ -12,7 +14,7 @@ from toft.console import starts
 from toft.console.server import Limits
 from toft.core.errors import ErrorCategory
 
-from .conftest import START_S, FakeSession, failed, result, until
+from .conftest import START_S, TENANTS, FakeSession, failed, result, until
 from .test_backups_screen import PASSPHRASE, agreed, back_up
 from .test_commands import begin, ended, slow  # noqa: F401 (a fixture)
 
@@ -146,6 +148,36 @@ def test_a_call_made_again_names_the_run_it_made(real):
     assert (run["operation"], run["rerun_of"]) == ("storage.create", one["run_id"])
 
 
+def test_the_run_of_a_call_is_not_that_of_a_part_of_it(real):
+    begin(real, "docs.new", title="Plan", kind="note")
+    (one,) = over(real)
+    runs = {run["run_id"]: run for run in real.get(f"{ACME}runs?all=true").json()["runs"]}
+    assert len(runs) > 1  # what it had other modules do
+    assert (one["operation"], runs[one["run_id"]]["operation"]) == ("docs.new", "docs.new")
+    assert [made["run_id"] for made in one["runs_made"]] == [one["run_id"]]
+
+
+def test_how_they_go_is_said_while_a_tenant_command_runs(start):
+    """Making one, or archiving one, may take long: every page asks this once a second."""
+    begun, go, waits = threading.Event(), threading.Event(), []
+
+    def listed(session, **params):
+        if waits:
+            begun.set()
+            assert go.wait(START_S)
+        return TENANTS
+
+    browser = start(tenants=listed).browser
+    waits.append("from now on")
+    with ThreadPoolExecutor(1) as other:
+        slow_one = other.submit(browser.get, "/api/tenants")
+        try:
+            assert begun.wait(START_S)
+            assert calls(browser) == [] and not slow_one.done()
+        finally:
+            go.set()
+
+
 def test_what_the_page_left_goes_on_and_is_still_told(start, slow):  # noqa: F811
     """A pipeline's page is closed: its answer is nobody's, and how it ended is."""
     runs, go, answer = slow
@@ -175,6 +207,21 @@ def test_a_running_call_that_was_left_is_not_let_go_of_with_the_ended_ones(
     for n in range(4):
         ended(up.browser, begin(up.browser, "artifacts.types", f"t{n}").json()["started"])
     assert id_ in [one["id"] for one in calls(up.browser)]
+
+
+def test_the_oldest_that_ended_are_let_go_of_also_when_their_page_left(start, monkeypatch):
+    """They would stay in memory for as long as the console runs."""
+    monkeypatch.setattr(starts, "ENDED_KEPT", 1)
+    up = start()
+    for n in range(4):
+        id_ = begin(up.browser, "artifacts.types", f"t{n}").json()["started"]
+        until(lambda n=n: ended_of(up.browser, n))
+        up.browser.post(f"{ACME}started/{id_}/left", {})
+    assert len(calls(up.browser)) == 2  # one of those that ended, and the one just started
+
+
+def ended_of(browser, n: int) -> bool:
+    return bool(calls(browser)) and calls(browser)[-1]["status"] != "running"
 
 
 def test_a_dry_run_that_the_page_left_is_told_as_one(start, slow):  # noqa: F811

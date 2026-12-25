@@ -2,10 +2,10 @@
 // dry run says first, and is made in its operation's form.
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Started } from '../src/screens/search/form'
-import { heard, underWay, watched } from '../src/screens/storage/backups'
+import { heard, underWay, watched, watchOver } from '../src/screens/storage/backups'
 import type { Backup } from '../src/screens/storage/shapes'
 import { formOf, REAL } from './answers'
-import { type Answers, close, focused, later, madeBy, open, refused, type ShownPage, START } from './page'
+import { type Answers, callOf, callsTold, close, focused, later, madeBy, open, refused, type ShownPage, START } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -42,6 +42,18 @@ const typeSecrets = async (page: ShownPage, ...texts: string[]) => {
   await later(1)
 }
 const notice = (page: ShownPage) => page.the('.notice', '').textContent ?? ''
+
+it('says how one ended that was started from another form, which is gone', async () => {
+  const its = { operation: 'backup.create' }
+  const { now, answers } = callsTold(callOf('X', its))
+  const page = await open('/l/acme/runs', { ...answers, [`${LEVEL}/started/X`]: { ...PLANS.made, ended: false } })
+  void watchOver('acme', 'backup.create', 'X')
+  await later(2000)
+  page.answers[`${LEVEL}/started/X`] = PLANS.made
+  now.calls = [callOf('X', { ...its, status: 'success' })]
+  await later(6000)
+  expect(page.text).toContain('backup.create ended well.')
+})
 
 describe('the backups of a level', () => {
   it('shows each with when it was made, its size and what it holds, and where they go', async () => {

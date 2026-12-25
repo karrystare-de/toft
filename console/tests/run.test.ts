@@ -79,6 +79,20 @@ describe('a run’s page', () => {
     expect(page.the('.notice', '').textContent).toMatch(/Undone: artifacts\.tag of raw, at \d\d:00:07\./)
     expect(page.all('main button').map((one) => one.textContent)).not.toContainEqual(expect.stringContaining('Undo'))
   })
+  it('is taken back once, however often its key is pressed meanwhile', async () => {
+    let done: (answer: unknown) => void = () => undefined
+    const page = await show({}, undefined, {
+      [RUN]: () => run({ undo: true }),
+      'POST /api/levels/acme/changes/R/undo': () => new Promise((answer) => { done = answer }),
+    })
+    await page.press('Alt+U')
+    expect(page.button('Undo').getAttribute('aria-disabled')).toBe('true')
+    await page.press('Alt+U')
+    done({})
+    await settled()
+    expect(page.of('/changes/R/undo', 'POST')).toHaveLength(1)
+    expect(page.the('.notice', '').textContent).toContain('Undone')
+  })
   it('says why its change can’t be taken back, and lets go of the button after the hour', async () => {
     let left = true
     const page = await show({}, undefined, {

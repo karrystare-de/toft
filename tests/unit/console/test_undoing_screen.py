@@ -93,6 +93,9 @@ def test_the_run_that_took_words_back_can_be_undone_but_ctrl_z_does_not_go_round
     first = ok(real.post(f"{ACME}settings/words", {"words": ["Contoso"], "base": 0}))["undo"]
     again = undo(real, first)["undo"]
     assert told(real) == [] and can_be_undone(real, again)
+    undo(real, again)
+    assert ok(real.get(f"{ACME}settings"))["promote_words"] == ["Contoso"]
+    assert told(real) == [("tenant.set_promote_words", "acme")]  # it is in effect again
 
 
 def test_what_went_to_the_trash_over_an_hour_ago_has_no_undo(start):
@@ -114,6 +117,36 @@ def test_a_scope_that_went_to_the_trash_with_something_larger_does_not_come_back
     assert can_be_undone(up.browser, RUN)
     row["parent_operation"] = "library.remove_all"
     assert not can_be_undone(up.browser, RUN)
+
+
+def test_what_left_the_trash_has_no_undo(start):
+    """It was restored, or it is gone for good."""
+    at = datetime.now(UTC).isoformat()
+    row = {"run_id": RUN, "value": "T", "finished_at": at, "parent_operation": None}
+    trash = {"trash": [{"trash_id": "OTHER"}]}
+    up = start({"runs.show": {"run_id": RUN, "operation": "storage.trash", "status": "success"},
+                "runs.kept": {"asks_for": []}, "storage.trash_list": trash,
+                "runs.latest": lambda s, **_: {"latest": [row]}})  # fmt: skip
+    assert not can_be_undone(up.browser, RUN)
+    trash["trash"].append({"trash_id": "T"})
+    assert can_be_undone(up.browser, RUN)
+
+
+def test_a_change_that_ended_in_part_can_be_undone_and_one_that_failed_not(start):
+    shown = {"run_id": RUN, "operation": "work.update"}
+    up = start({"runs.show": shown, "runs.kept": {"asks_for": []},
+                "work.undoable": {"changes": [{"run_id": RUN}]}})  # fmt: skip
+    for status, can in (("partial", True), ("failed", False), ("running", False)):
+        shown["status"] = status
+        assert can_be_undone(up.browser, RUN) is can
+
+
+def test_a_run_that_can_t_be_read_is_not_taken_back_as_another_module_s(start):
+    """Which module made the change is not known, so none is asked: the next press tries again."""
+    up = start({"runs.show": failed("runs.show", "CATALOG_BUSY", ErrorCategory.RESOURCE)})
+    error = up.browser.post(f"{ACME}changes/{RUN}/undo", {}).error
+    assert (error["code"], "over" in error) == ("CATALOG_BUSY", False)
+    assert up.session("acme").dispatched == []
 
 
 def test_a_run_that_changed_nothing_has_no_undo(real):

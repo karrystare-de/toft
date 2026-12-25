@@ -9,7 +9,7 @@ import { forgetNotes } from '../src/screens/lakes/notes'
 import type { Answer, Fact, Lake, Last, Summary, Table, Write } from '../src/screens/lakes/shapes'
 import type { Form } from '../src/screens/search/form'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, madeBy, open, refused, settled, type ShownPage, START, undoneBy } from './page'
+import { type Answers, type Asked, callOf, callsTold, close, focused, later, madeBy, open, refused, settled, type ShownPage, START, undoneBy } from './page'
 
 afterEach(() => {
   close()
@@ -546,6 +546,22 @@ describe('the columns', () => {
     await page.press('Alt+S')
     await end()
     expect(rowsOf(page, 'Columns')[0]).toMatch(/^idBIGINT2 \(<0\.1%\)/)
+  })
+  it('have a job that no notice tells of, neither while its page asks nor once it showed how it ended', async () => {
+    const { more, end } = jobs(ORDERS.table, 'summary', said.summary)
+    const its = { operation: 'dataset.summary', run_id: 'JOB' }
+    const { now, seen, answers } = callsTold(callOf('S1', its))
+    const page = await show(ORDERS, { ...more, ...answers })
+    await page.press('Alt+S')
+    now.calls = [callOf('S1', { ...its, status: 'success' })] // one question may hear it before the other
+    await later(8000)
+    expect([page.all('.notice'), seen]).toEqual([[], []])
+    await end()
+    await later(3000)
+    expect(seen).toEqual(['S1'])
+    await page.click(page.all('nav a').find((one) => one.textContent?.includes('Lakes')) as HTMLElement)
+    await later(8000)
+    expect(page.all('.notice')).toEqual([])
   })
   it('do not show the answer before as that of the job that is started now', async () => {
     const { more, end } = jobs(ORDERS.table, 'summary', said.summary)

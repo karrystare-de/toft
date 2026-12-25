@@ -251,6 +251,13 @@ def test_the_copies_are_made_once_nothing_is_open_and_listed_from_then_on(browse
     assert said(browser.post(f"{ACME}/promote/copy", body)) == first  # a second press
     call = asked(browser, "copy", body["items"], once="c", **body["copies"])
     assert (call["errors"], call["copied"]) == ([], 2)
+    # a page says of the scan before it that it was a dry run
+    told = said(browser.get("/api/calls"))["calls"]
+    assert [(one["operation"], one["dry_run"], one["status"]) for one in told] == [
+        ("tenant.promote", True, "success"),
+        ("tenant.promote", False, "failed"),
+        ("tenant.promote", False, "success"),
+    ]
     (made,) = call["runs_made"]
     assert (made["operation"], made["level"], made["undoable"]) == (
         "tenant.promote", "acme", False,

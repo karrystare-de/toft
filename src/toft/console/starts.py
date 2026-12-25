@@ -153,7 +153,7 @@ class Starts:
         def began(start: RunStart) -> None:
             # its first, or the one that this was handed over to (a call made again); any other
             # is a part of it, or how another level keeps it
-            if start.parent_run_id is None and (not run or start.handed_by is not None):
+            if not run or start.handed_by is not None:
                 run[:] = [start.run_id]
                 started.ran = start.operation
                 if own is None:

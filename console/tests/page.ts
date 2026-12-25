@@ -9,7 +9,7 @@ import { broken, opened } from '../src/opened'
 import { hide } from '../src/notices'
 import { forgetPresses } from '../src/undoing'
 import { forgetChanges, type Run } from '../src/undos'
-import { forgetCalls, pace } from '../src/following'
+import { type Call, forgetCalls, pace } from '../src/following'
 import { start } from '../src/levels'
 import { newRouter } from '../src/router'
 import '../src/screens/designs/pages' // loaded late by the page, and here before any test
@@ -100,6 +100,26 @@ const NOTHING: Record<string, object> = {
 /** What an answer says of the run that changed something, for Ctrl+Z. */
 export const madeBy = (run_id: string, more: Partial<Run> = {}): { runs_made: Run[] } =>
   ({ runs_made: [{ run_id, level: 'acme', operation: 'artifacts.tag', at: new Date().toISOString(), undoable: true, ...more }] })
+/** The console, with what it says of the calls that pages started; it forgets those that ended and
+ * that a page has shown (`seen`). */
+export function callsTold(...first: Call[]) {
+  const now = { calls: first }
+  const seen: string[] = []
+  const answers: Answers = {
+    '/api/calls': () => ({ calls: now.calls }),
+    'POST /api/calls/seen': ({ body }) => {
+      const { ids } = body as { ids: string[] }
+      seen.push(...ids)
+      now.calls = now.calls.filter(({ id, status }) => status === 'running' || !ids.includes(id))
+      return { calls: now.calls }
+    },
+  }
+  return { now, seen, answers }
+}
+/** A call that a page started, as the console says it. */
+export const callOf = (id: string, more: Partial<Call> = {}): Call => ({
+  id, level: 'acme', operation: 'dataset.write', dry_run: false, run_id: `R${id}`, began_at: '2026-12-22T14:00:00+00:00', status: 'running', error: null, progress: null, ...more,
+})
 const backs = new Map<string, () => unknown>()
 /** The same of a run of its own, which the console takes back by `back`. */
 export function undoneBy(back: () => unknown = () => ({}), more: Partial<Run> = {}): { runs_made: Run[] } {

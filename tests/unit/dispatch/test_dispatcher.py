@@ -708,10 +708,12 @@ def test_who_waits_for_a_call_is_told_its_runs_as_history_has_them(tenant, store
             (False, res.run_id),
         ]
         store.fail = True
-        d.dispatch("b.child")  # it runs, and history lost it
-        family(tenant).dispatch("a.parent")  # one that keeps no history
-    d.dispatch("a.parent")  # nobody waits for this one
-    assert len(told) == 2
+        assert d.dispatch("a.parent").ok  # it runs, and history lost it
+        assert family(tenant).dispatch("a.parent").ok  # one that keeps no history
+        assert len(told) == 2
+        store.fail = False
+    assert d.dispatch("a.parent").ok  # nobody waits for this one
+    assert len(told) == 2 and len(store.started_runs) == 4
 
 
 def test_a_child_gets_the_parents_tenant(tenant):

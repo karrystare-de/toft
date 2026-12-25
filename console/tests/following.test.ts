@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { type Call, pace } from '../src/following'
 import { tell } from '../src/notices'
 import { follow } from '../src/screens/search/started'
-import { type Answers, close, later, open, settled, type ShownPage } from './page'
+import { type Answers, callOf, callsTold, close, later, open, refused, settled, type ShownPage } from './page'
 import { formOf, REAL } from './answers'
 
 let hidden = false
@@ -16,28 +16,15 @@ async function look(away: boolean): Promise<void> {
   await settled()
 }
 
-const LONG_AGO = '2026-12-22T14:00:00+00:00'
-const call = (id: string, more: Partial<Call> = {}): Call => ({
-  id, level: 'acme', operation: 'dataset.write', dry_run: false, run_id: `R${id}`, began_at: LONG_AGO, status: 'running', error: null, progress: null, ...more,
-})
+const call = callOf
 const failed = (id: string, more: Partial<Call> = {}) => call(id, { status: 'failed', error: { code: 'DISK_FULL' }, ...more })
 /** Its run, which alone has the words. */
 const full = { ...REAL.run.failed, result: { errors: [{ code: 'DISK_FULL', message: 'the disk is full', hint: 'Make room.' }] } }
-/** The console, with what it says of the calls; it forgets those that a page has seen. */
+/** The console with these calls, and with the runs of those that failed. */
 function console_(first: Call[] = []) {
-  const now = { calls: first }
-  const seen: string[] = []
-  const answers: Answers = {
-    ...Object.fromEntries(['1', '2', 'f1', 'f2', 'a', 'b', 'c', 'd', 'e'].map((id) => [`/api/levels/acme/runs/R${id}`, full])),
-    '/api/calls': () => ({ calls: now.calls }),
-    'POST /api/calls/seen': ({ body }) => {
-      const { ids } = body as { ids: string[] }
-      seen.push(...ids)
-      now.calls = now.calls.filter(({ id, status }) => status === 'running' || !ids.includes(id))
-      return { calls: now.calls }
-    },
-  }
-  return { now, seen, answers }
+  const told = callsTold(...first)
+  const runs = Object.fromEntries(['1', '2', 'f1', 'f2', 'a', 'b', 'c', 'd', 'e'].map((id) => [`/api/levels/acme/runs/R${id}`, full]))
+  return { ...told, answers: { ...runs, ...told.answers } }
 }
 const said = (page: ShownPage) => page.all('.notice').map((one) => one.textContent?.replace(/\s+/g, ' ').trim()).join()
 const questions = (page: ShownPage) => page.asked.filter(({ path }) => path.startsWith('/api/calls') || path.includes('/started/'))
@@ -174,6 +161,11 @@ describe('a call that ended', () => {
     await later(12_000)
     expect(said(page)).toContain('dataset.write failed: the disk is full')
     expect(seen).toEqual([]) // no other tab takes it for read either
+  })
+  it('refused before history had a run is said in Global by its code, and leads nowhere', async () => {
+    const page = await open('/global/runs', console_([failed('1', { run_id: null })]).answers)
+    await later(4000)
+    expect(said(page)).toMatch(/dataset\.write in acme failed \(DISK_FULL\)\. Hide/)
   })
   it('that another tab says first is not said here', async () => {
     const { now, answers } = console_([call('1')])
@@ -336,6 +328,41 @@ describe('a call that this page started', () => {
       close()
     }
   })
+  it('is said by no notice while the page that waits for it is still told how it ended', async () => {
+    for (const aside of [false, true]) { // `aside`: whoever started it says so, and that may be a form that is gone
+      const { now, seen, answers } = console_([its()])
+      const page = await open('/l/acme/runs', { ...form(answers), [`${LEVEL}/started/1`]: RUNNING })
+      const over = follow('acme', '1', ({ ended }) => ended, undefined, aside)
+      await later(2000)
+      let tell: (how: unknown) => void = () => undefined
+      page.answers[`${LEVEL}/started/1`] = () => new Promise((done) => { tell = done })
+      now.calls = [its({ status: 'success' })]
+      await later(8000)
+      expect(said(page)).toContain(aside ? 'storage.create ended well.' : '')
+      expect(page.all('.notice')).toHaveLength(aside ? 1 : 0)
+      tell(WELL)
+      await over
+      await later(8000)
+      expect(page.all('.notice')).toHaveLength(0)
+      expect(seen).toEqual(['1'])
+      close()
+    }
+  })
+  it('is said by no notice once its page has shown it while nobody looked', async () => {
+    const { now, seen, answers } = console_([its()])
+    const page = await open('/l/acme/runs', { ...form(answers), [`${LEVEL}/started/1`]: RUNNING })
+    const over = follow('acme', '1', ({ ended }) => ended)
+    await later(1000)
+    await look(true)
+    page.answers[`${LEVEL}/started/1`] = WELL
+    now.calls = [its({ status: 'success' })]
+    await later(20_000)
+    await over
+    expect([said(page), seen]).toEqual(['', []])
+    await look(false)
+    await later(5000)
+    expect([said(page), seen]).toEqual(['', ['1']])
+  })
   it('is asked about a moment after it began, as many have ended by then', async () => {
     const page = await open('/l/acme/runs', form({ [`${LEVEL}/started/1`]: WELL }))
     pace.first = 250
@@ -412,5 +439,20 @@ describe('the console', () => {
     page.asked.length = 0
     await later(60_000)
     expect(questions(page)).toEqual([])
+  })
+  it('is asked every five seconds of what runs while nobody sees the page, or while it gives no answer', async () => {
+    const page = await open('/l/acme/tools', console_([call('1')]).answers)
+    await later(1000)
+    await look(true)
+    await later(10_000)
+    page.asked.length = 0
+    await later(60_000)
+    expect(questions(page)).toHaveLength(12)
+    await look(false)
+    page.answers['/api/calls'] = refused(503, 'CONSOLE_STOPPED', 'the console was stopped', 'Start it.')
+    await later(10_000)
+    page.asked.length = 0
+    await later(60_000)
+    expect(questions(page)).toHaveLength(12)
   })
 })

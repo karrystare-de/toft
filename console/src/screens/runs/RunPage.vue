@@ -86,7 +86,6 @@ const cannotRerun = computed(() => {
 
 const undoing = ref(false)
 async function undo({ run_id, operation, about, started_at, finished_at }: Run): Promise<void> {
-  if (undoing.value) return
   undoing.value = true
   await undoRun({ level: props.level, run_id, operation, at: finished_at ?? started_at, undoable: true }, about, now)
   undoing.value = false
