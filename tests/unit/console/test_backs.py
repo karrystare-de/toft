@@ -675,6 +675,14 @@ def test_a_change_is_not_taken_back_in_another_level_than_its_own(page, hand):
     assert len(views(hand)[0]) == 1 and undo(page, run) is None and views(hand)[0] == []
 
 
+@pytest.mark.parametrize("kind", [name for name in KINDS if name.startswith("a copy of")])
+def test_a_copy_that_was_archived_since_is_left_so(page, hand, kind):
+    run = made(page, hand, KINDS[kind])
+    (copy,) = page.get(f"{ACME}runs/{run}").json()["artifacts"]
+    do(hand, "artifacts.set_status", id=copy["id"], status="archived")
+    refused_and_left(page, hand, KINDS[kind], run)
+
+
 def test_a_backup_that_was_just_made_is_deleted_again(page, hand):
     secret = {"passphrase": "marker-of-a-passphrase"}
     began = page.post(f"{ACME}make/backup.create", {"params": {**secret, "dry_run": True}}).json()

@@ -219,7 +219,7 @@ def _copy(read: Read, at: str) -> Thing:
     its = read("artifacts.get", id=at)
     find = COPIED.get(its["type"])
     now = _document(read, at) if find is None else find(read, its["name"])
-    return Thing(at, {**now.facts, "status": its["status"]})
+    return Thing(at, now.facts)
 
 
 def _gone(what: str) -> HandlerError:

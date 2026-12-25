@@ -257,10 +257,11 @@ describe('the presets to run', () => {
     expect(location.pathname).toBe('/l/acme/tools') // more may be taken from here
     expect(page.of('/presets').length).toBeGreaterThan(asked)
     expect(focused()).toContain('Use here')
-    page.answers[`POST ${LEVEL}/artifacts/${REAL.use.copy.id}/status`] = {}
+    const undo = `/changes/${REAL.use.copy.runs_made?.[0]?.run_id}/undo`
+    page.answers[`POST ${LEVEL}${undo}`] = {}
     const once = page.of('/presets').length
     await page.press('Alt+Z')
-    expect(page.of(`${REAL.use.copy.id}/status`, 'POST').map(({ body }) => body)).toEqual([{ status: 'archived' }])
+    expect(page.of(undo, 'POST')).toHaveLength(1)
     expect(page.of('/presets').length).toBeGreaterThan(once) // the copy is gone from the list
     expect(location.pathname).toBe('/l/acme/tools') // the reader was not on its page
   })
