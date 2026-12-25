@@ -42,8 +42,8 @@ tables are newer than its last good run.
     a value that was given to the run are "Not known", and are told beside a newer table too.
   - "Its last good run was of revision 1" when the latest is another. A pipeline that reads what
     another one writes says "Run first", and names that one, while that one has to run itself: an
-    input of it is newer, or its last run did not end well. One that nobody ever ran is a draft,
-    and is not named.
+    input of it is newer, its latest revision has not run well, or its last run did not end well.
+    One that nobody ever ran is a draft, and is not named.
   - A table is used through a contract too: a write is refused when its contract looks at a table
     that is gone. The page of that table and the question before its drop name the contract and
     the pipelines that write there, and such a pipeline's own line says "Not known: the contract

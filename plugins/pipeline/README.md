@@ -1098,6 +1098,9 @@ pipeline's last run. In `toft console`, Pipelines draws the steps of each run an
   mistyped name, revision or variable, which is no run of the pipeline.
 - **Each lake table it wrote is linked to the run** (`produced_by`), as soon as it is written: so
   the link is there when a later step fails (`toft artifacts related TABLE`).
+- **What can't be written of this** is a warning (`START_NOT_RECORDED`, `STEPS_NOT_KEPT`,
+  `RUN_NOT_LINKED`, `END_NOT_RECORDED`), and the run goes on. For a run that was a job, the
+  session's next call writes the rest of its end.
 
 **Which pipelines are behind.** `toft pipeline list` says in `inputs` whether what a pipeline reads
 is newer than what its last good run read. The Pipelines list of `toft console` says the same, and
@@ -1106,7 +1109,7 @@ is newer than what its last good run read. The Pipelines list of `toft console` 
 | It says | When |
 |---|---|
 | `Inputs newer: sales.orders, 09:02` | the table has another version than the run read, committed at 09:02 today; another day has its date |
-| `Run first: load_orders` | the pipeline that writes an input has to run before this one: an input of its own is newer, or its last run did not end well |
+| `Run first: load_orders` | the pipeline that writes an input has to run before this one: an input of its own is newer, its latest revision has not run well yet, or its last run did not end well |
 | `Its last good run was of revision 1` | the latest revision has not run well yet, or an older one ran after it (`run --rev 1`) |
 | `Not known: database erp` | it reads something that toft has no version of |
 | `Not known: the contract of sales.a, which can't be tested` | it writes `sales.a`, whose contract looks at a table that is gone: its next run would be refused |
@@ -1126,8 +1129,8 @@ is newer than what its last good run read. The Pipelines list of `toft console` 
   was committed after that run began, and else it is `Not known: what the last run read of
   sales.orders`. One more run settles that.
 - **The last run** is the one that began last by this computer's clock. When that clock ran ahead and
-  was put right, a run from before stays the last one until its time has come: its inputs may be
-  called newer though a later run read them.
+  was put right, a run from before stays the last one until its time has come, as if the later ones
+  had not been. So an input may be called newer though a later run read it.
 - **A pipeline that nobody ever ran is a draft.** It is never named after `Run first`, though it says
   that it writes an input.
 - **A table read as `sales.orders@3`** is only newer when version 3 itself is another one now.
@@ -1147,10 +1150,6 @@ that this toft can't read is named as one that may use it.
 A table is used through a contract too. When the contract of `sales.facts` looks at `sales.customers`
 (a `relationship` rule), a write to `sales.facts` is refused once `sales.customers` is gone. So the
 page of `sales.customers` names that contract, and each pipeline that writes `sales.facts`.
-
-- **What can't be written of this** is a warning (`START_NOT_RECORDED`, `STEPS_NOT_KEPT`,
-  `RUN_NOT_LINKED`, `END_NOT_RECORDED`), and the run goes on. For a run that was a job, the
-  session's next call writes the rest of its end.
 
 This document reads `sales.orders`, keeps its big orders since a day, and replaces `sales.big`
 with them:

@@ -7562,7 +7562,9 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   that run was of another revision and nothing is newer, the list says of which. The newest is the one
   that began last by the clock, as everywhere in the run index: to go by the order in which runs came
   in would read every run of each pipeline, or need an index and so a migration. After a clock that ran
-  ahead the list may say "newer" too long, and never "no input is newer" too soon.
+  ahead the list goes by that run until its time has come, as if the later ones had not been. That
+  says "newer" too long. It says "no input is newer" wrongly only of a table that was put back
+  meanwhile to just what that run had read.
 - **Not known** are a database, an address, a file, a lookup, a table whose log can't be read, a slice
   that the run was given the value of, and a step with an op, an argument or an expression that this
   toft can't read. It is said beside whatever is newer, and it wins over "no input is newer".
@@ -7571,15 +7573,15 @@ nobody can tell. So nothing says "up to date". The best that is said is "no inpu
   input: new rows in it change nothing in what the pipeline writes.
 - **One after another.** A pipeline that reads what another writes, while that other has to run, says
   "Run first: …", also through several. A circle of them ends. Another has to run when an input of it
-  is newer, and when its last run did not end well, or none ever did *(owner's review)*. One that
-  nobody ever ran is a draft, and is not named.
+  is newer, when its last good run was of another revision, and when its last run did not end well, or
+  none ever did *(owner's review)*. One that nobody ever ran is a draft, and is not named.
 - **In two places, in one wording.** `toft pipeline list` says it in a sentence, and the console on a
   line for each thing. `console/tests/inputs.json` has the cases both are tested by. For a program the
   list has `inputs_detail`, the state and the names, which plain output leaves out.
 - **What it costs.** `dataset.newest`, a hidden read of dataset's, answers for all tables in one call.
   It lists the log's folder and reads the newest commit alone, so it opens no table; what it read of a
   commit is kept by the file's time and size. 500 tables take 0.3 s the first time and 0.2 s after
-  (1 s when Windows has none of the files in its memory). 200 pipelines that read 401 of those,
+  (the review measured 1.0 s for a first time). 200 pipelines that read 401 of those,
   measured in turns with the code before it, medians of ten: the console's list 0.66 s as before at
   first, and then 0.48 s for 0.67 s, as the documents are read more lightly (`Step.stored`).
   `pipeline.list` 0.38 s for 0.04 s, and `toft pipeline list` as it is typed 3.9 s for 3.4 s. Most of
