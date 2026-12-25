@@ -298,6 +298,16 @@ def test_two_statements_in_one_text_say_so(s, erp, shop, oracle, postgres):
         assert "only one statement runs at a time" in e.message and e.at.line in (1, 2)
 
 
+@pytest.mark.parametrize("name", ["token", "o.Password", "api_key"])
+def test_a_column_that_is_called_as_a_secret_is_said_readably(s, local, name):
+    """`token: there` is a secret and its value to what takes secrets out of a message."""
+    e = failed(
+        s.dispatch("db.fetch_all", profile=local, sql=f"SELECT id,\n {name} FROM orders o"),
+        "NO_SUCH_COLUMN",
+    )
+    assert e.message == f"line 2: `{name}`: there is no such column"
+
+
 @pytest.mark.parametrize("end", [";", ";\n-- select 2;", "; -- all of them", ";;\n/* c */;\n"])
 def test_what_follows_the_last_semicolon_is_no_statement(s, local, end):
     got = ok(s.dispatch("db.fetch_all", profile=local, sql=f"SELECT id FROM orders{end}"))

@@ -497,7 +497,7 @@ def refused_sql(
             at = unended.start
     why = f"{fault.why} ({said})" if said else fault.why
     if at is None:
-        why = f"{_written(sql, platform, name) or 'the SQL was refused'}: {why}"
+        why = f"{_before(_written(sql, platform, name) or 'the SQL was refused')}{why}"
     error = HandlerError(ErrorCategory.INVALID_INPUT, fault.code, why, hint or fault.hint)
     return error if at is None else placed(error, sql, platform, at)
 
@@ -617,7 +617,13 @@ def _where(sql: str, platform: str, at: int) -> tuple[str, Place]:
     if not word and token.kind == "other" and token.text in _SIGNS and end == token.end:
         word = f"`{token.text}`"
     place = _place(sql, token.start, end)
-    return f"line {place.line}: {f'{word}: ' if word else ''}", place
+    return f"line {place.line}: {_before(word) if word else ''}", place
+
+
+def _before(word: str) -> str:
+    """`word` as a sentence about it begins: in backticks when it is a secret's name, or what
+    keeps secrets out of a run takes the sentence for its value (token: <redacted> is no ...)."""
+    return f"{word}: " if redact(f"{word}: x") == f"{word}: x" else f"`{word}`: "
 
 
 def _last_word(sql: str, platform: str, tokens: list[SqlToken]) -> tuple[int, int]:
