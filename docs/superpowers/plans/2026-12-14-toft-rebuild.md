@@ -16,6 +16,7 @@ tickets build all of it, in the phases of the design's "Build order".
 - **Split on 2026-12-22 (owner):** 72, 78, 85 and 86 were each two pieces of work. They keep
   their numbers for the part other tickets wait for; the rest is 100 to 103, listed after them.
   On 2026-12-23 ticket 51 was split the same way: its screens are 111.
+  On 2026-12-25 ticket 58 was split in four: 58 keeps writing, the rest is 137 to 139.
 
 ## Phase 1: foundation
 
@@ -84,10 +85,10 @@ tickets build all of it, in the phases of the design's "Build order".
 | 55 | [The daily log](2026-12-14-toft-rebuild/55-the-daily-log.md) | 51, 111 | A log per day that offers to carry over open items from the most recent one; screen 11. |
 | 56 | [Mockups: tasks, schedule, initiatives, templates, review queue](2026-12-14-toft-rebuild/56-mockups-tasks-schedule-initiatives-templates-review-queue.md) **(owner)** | none | Approved clickable mockups for screens 6, 7, 8, 14 and 15. |
 | 57 | [Tasks](2026-12-14-toft-rebuild/57-tasks.md) | 13, 46, 56 | The `work` plugin's tasks (status, due date, links) from the CLI and screen 6: board, list and task page. |
-| 58 | [The editor's full QoL](2026-12-14-toft-rebuild/58-the-editors-full-qol.md) | 51, 52, 54, 57, 111 | Live preview and the rest of the design's "The editor". |
-| 59 | [Quick capture and the inbox](2026-12-14-toft-rebuild/59-quick-capture-and-the-inbox.md) | 51, 53, 57 | Ctrl+Shift+Space and `toft capture` save a note, idea, link, task or file unsorted (global saves to personal); screen 2 sorts one or many at once, with Undo. |
-| 60 | [Today](2026-12-14-toft-rebuild/60-today.md) | 55, 57, 59 | Screen 1: tasks due or carried over, today's daily log, running jobs and recent failures. |
-| 61 | [Templates and the Review queue](2026-12-14-toft-rebuild/61-templates-and-the-review-queue.md) | 52, 56, 59 | Screen 14 edits document templates; screen 15 lists unsorted items, documents with open questions and items not looked at for a while. |
+| 58 | [The editor's full QoL](2026-12-14-toft-rebuild/58-the-editors-full-qol.md) | 51, 52, 54, 57, 111, 113, 119 | Live preview and the rest of the design's "The editor". |
+| 59 | [Quick capture and the inbox](2026-12-14-toft-rebuild/59-quick-capture-and-the-inbox.md) | 51, 53, 57, 113, 114, 118, 136 | Ctrl+Shift+Space and `toft capture` save a note, idea, link, task or file unsorted (global saves to personal); screen 2 sorts one or many at once, with Undo. |
+| 60 | [Today](2026-12-14-toft-rebuild/60-today.md) | 55, 57, 59, 118, 129, 130 | Screen 1: tasks due or carried over, today's daily log, running jobs and recent failures. |
+| 61 | [Templates and the Review queue](2026-12-14-toft-rebuild/61-templates-and-the-review-queue.md) | 52, 56, 59, 114 | Screen 14 edits document templates; screen 15 lists unsorted items, documents with open questions and items not looked at for a while. |
 
 ## Phase 3: planning
 
@@ -97,7 +98,7 @@ tickets build all of it, in the phases of the design's "Build order".
 | 63 | [Stages and starting a project from a design](2026-12-14-toft-rebuild/63-stages-and-starting-a-project-from-a-design.md) | 39, 57, 62 | Stage moves only warn ("Move anyway"); "Start a project" makes a project of the right kind linked by `implements`, moves the design to building, turns open questions into tasks and names the project in kebab case; `storage.context` writes the context package. |
 | 64 | [Initiatives](2026-12-14-toft-rebuild/64-initiatives.md) | 57 | Initiatives in `work` grouping tasks, designs and projects; screen 8. |
 | 65 | [The schedule](2026-12-14-toft-rebuild/65-the-schedule.md) | 56, 60 | The `schedule` plugin: entries with repeats and `.ics` import; screen 7; Today shows today's schedule. |
-| 66 | [The weekly review](2026-12-14-toft-rebuild/66-the-weekly-review.md) | 64, 65 | Screen 5; it can be finished only once every open item is planned or dropped. |
+| 66 | [The weekly review](2026-12-14-toft-rebuild/66-the-weekly-review.md) | 64, 65, 136 | Screen 5; it can be finished only once every open item is planned or dropped. |
 
 ## Phase 4: the remaining plugins
 
@@ -141,7 +142,7 @@ tickets build all of it, in the phases of the design's "Build order".
 | 93 | [Mockups: vault, promote, tenants and settings, global](2026-12-14-toft-rebuild/93-mockups-vault-promote-tenants-and-settings-global.md) **(owner)** | none | Approved clickable mockups for screens 30, 31, 32 and 34. |
 | 94 | [Tenant settings and the Tenants screen](2026-12-14-toft-rebuild/94-tenant-settings-and-the-tenants-screen.md) | 46, 93 | Tenant settings as catalog records (`toft tenant settings`), the promote word list among them; screen 32. |
 | 95 | [Promote](2026-12-14-toft-rebuild/95-promote.md) | 13, 37, 51, 68, 72, 82, 94 | The `tenants` module's gateway; promote scans for the word list, credentials, emails, IPs and hostnames, lists findings in a dry run and copies to personal only with `confirm=True`, leaving no tenant trace; screen 31. |
-| 96 | [The global view](2026-12-14-toft-rebuild/96-the-global-view.md) | 65, 95 | Screen 34: each level's facts (created, last active, status, storage, counts) and trends, and the global schedule showing tenants as busy only. |
+| 96 | [The global view](2026-12-14-toft-rebuild/96-the-global-view.md) | 65, 95, 134 | Screen 34: each level's facts (created, last active, status, storage, counts) and trends, and the global schedule showing tenants as busy only. |
 | 97 | [The vault screen and copy without showing](2026-12-14-toft-rebuild/97-the-vault-screen-and-copy-without-showing.md) | 19, 46, 93 | `vault.copy` copies a secret kept out of clipboard history, cleared after 30 s and logged by name; screen 30 never shows a value. |
 | 98 | [Use here: personal items in a tenant](2026-12-14-toft-rebuild/98-use-here-personal-items-in-a-tenant.md) | 51, 68, 72, 78, 85, 100, 101, 102 | A personal query, pipeline, preset, template or kit is copied into the tenant ("Use here"), linked `derived_from` the original; the tenant's runs then use the copy only. |
 
@@ -156,6 +157,45 @@ tickets build all of it, in the phases of the design's "Build order".
 | 108 | [The pipeline plugin takes its names from `toft.dispatch.named`](2026-12-14-toft-rebuild/108-the-pipeline-plugin-takes-its-names-from-dispatch.md) | 83 | How a saved thing is found by its name, at both levels, is written once, for queries and pipelines; so is the number a new revision takes. |
 | 109 | [A fetch of a table by name says that its files are gone](2026-12-14-toft-rebuild/109-a-fetch-by-table-name-says-which-file-is-missing.md) | 87 | `dataset.fetch_all` and its two siblings answer `TABLE_UNREADABLE` for a table whose data file was removed, not "a bug in toft". |
 | 110 | [A kill while a job starts leaves nothing behind](2026-12-14-toft-rebuild/110-a-kill-while-a-job-starts-leaves-nothing-behind.md) | 104 | No worker stays suspended on the machine, and no temp scope stays taken, when main is killed in the moment it starts one. |
+
+## From the screen review
+
+The review of 2026-12-25 gave 67 points, and the owner took them all. The decisions are in the design, "One set of keys"
+and "What the screen review settled". The other points are criteria of 48, 58 to 61, 63, 65 and 66.
+
+| # | Ticket | Blocked by | What it delivers |
+|---|---|---|---|
+| 112 | [Mockups: what the screen review adds](2026-12-14-toft-rebuild/112-mockups-what-the-screen-review-adds.md) **(owner)** | none | Approved mockups for the Scratch page, the sheet of keys, the narrow menu, the trash, the capture window, New pipeline, Start here and the dark look. |
+| 113 | [One set of keys, and F1 shows them](2026-12-14-toft-rebuild/113-one-set-of-keys-and-f1-shows-them.md) | 48, 50, 63, 97, 98, 112 | The design's table of keys on every screen, held by a test; F1 or ? lists the keys of the page. |
+| 114 | [Walk every list by keyboard](2026-12-14-toft-rebuild/114-walk-every-list-by-keyboard.md) | 113 | Down from the filter into the rows, arrows, Enter, Ctrl+Enter, Alt+Enter and back to the same row, on every list. |
+| 115 | [Go to a screen by keyboard, and open the thing itself](2026-12-14-toft-rebuild/115-go-to-a-screen-by-keyboard-and-open-the-thing-itself.md) | 113 | G and a letter, screens first in Ctrl+K, and queries, presets and scopes opened on their own page. |
+| 116 | [Ctrl+K looks into SQL, tasks and columns, and does things](2026-12-14-toft-rebuild/116-ctrl-k-looks-into-sql-tasks-and-columns-and-does-things.md) | 115, 117 | Ctrl+K finds SQL, descriptions and columns, and starts New task, New note and the acts of this page. |
+| 117 | [One rule for finding words, with or without marks](2026-12-14-toft-rebuild/117-one-rule-for-finding-words-with-or-without-marks.md) | 63, 98 | Vietnamese typed without marks finds the text with them, in every search and filter; indexes rebuilt once. |
+| 118 | [Undo for an hour, and a job that ended says so](2026-12-14-toft-rebuild/118-undo-for-an-hour-and-a-job-that-ended-says-so.md) | none | Undo for the last ten changes within the hour, and notices when a job ended or failed, on any page. |
+| 119 | [Nothing typed is lost: tasks, Ctrl+S and the console's address](2026-12-14-toft-rebuild/119-nothing-typed-is-lost-tasks-ctrl-s-and-the-consoles-address.md) | 48 | Drafts for a task's text, Ctrl+S that leaves the cursor, and one address for the console at every start. |
+| 120 | [Queries keep what was typed](2026-12-14-toft-rebuild/120-queries-keep-what-was-typed.md) | none | SQL drafts on the server, and the profile and values of a query remembered. |
+| 121 | [The SQL box: its keys, and the line that is wrong](2026-12-14-toft-rebuild/121-the-sql-box-its-keys-and-the-line-that-is-wrong.md) | none | Comment, indent, brackets, run the statement at the cursor; errors with line and word, marked in the box. |
+| 122 | [Rows: pick, copy, save, find and sort](2026-12-14-toft-rebuild/122-rows-pick-copy-save-find-and-sort.md) | none | Pick and copy cells for Excel, save all rows, find and sort in what came. |
+| 123 | [The Scratch page](2026-12-14-toft-rebuild/123-the-scratch-page.md) | 112, 120, 121 | SQL that runs without being saved, one page a level, reading only. |
+| 124 | [SQL over lake tables in the console](2026-12-14-toft-rebuild/124-sql-over-lake-tables-in-the-console.md) | 123 | Lake tables as a choice on the Scratch page, Query it on a table, and the rows of an older version. |
+| 125 | [Names as you type: SQL words, lake tables, the last columns](2026-12-14-toft-rebuild/125-names-as-you-type-sql-words-lake-tables-the-last-columns.md) | 124 | Ctrl+Space offers SQL words, lake tables, their columns and the last result's. |
+| 126 | [Names as you type: the tables and columns of a profile](2026-12-14-toft-rebuild/126-names-as-you-type-the-tables-and-columns-of-a-profile.md) | 125 | Table and column names of a profile, loaded on request, kept in the tenant. |
+| 127 | [Runs: change one value, find an error, search a log](2026-12-14-toft-rebuild/127-runs-change-one-value-find-an-error-search-a-log.md) | none | Change and run again, runs found by their error, a find field in logs, and hints that point at the page. |
+| 128 | [Dates as words: @today, @yesterday, @month](2026-12-14-toft-rebuild/128-dates-as-words-today-yesterday-month.md) | 88, 108 | Date words in variables, presets and typed dates; a re-run keeps the day it had. |
+| 129 | [What reads a table, and which pipelines are behind](2026-12-14-toft-rebuild/129-what-reads-a-table-and-which-pipelines-are-behind.md) | 108 | Pipelines that read a table are named there, and one whose inputs are newer says so. |
+| 130 | [Doctor warns of old backups, and the trash can be looked into](2026-12-14-toft-rebuild/130-doctor-warns-of-old-backups-and-the-trash-can-be-looked-into.md) | 112 | Warnings for old backups and for backups on the same disk; the trash as a list with Restore. |
+| 131 | [Colours by name, one form for times, dots for runs only](2026-12-14-toft-rebuild/131-colours-by-name-one-form-for-times-dots-for-runs-only.md) | 48, 50, 63, 97, 98 | Named colours held by a test, one form for times, and dots that mean the state of a run. |
+| 132 | [The dark look](2026-12-14-toft-rebuild/132-the-dark-look.md) | 112, 131 | A dark look that follows the computer, with a switch, JupyterLab included. |
+| 133 | [A narrow window: the menu as a drawer, heads that stay](2026-12-14-toft-rebuild/133-a-narrow-window-the-menu-as-a-drawer-heads-that-stay.md) | 112 | The menu as a drawer under 1,000 px, and table heads and filters that stay in sight. |
+| 134 | [Tenants told apart at a glance](2026-12-14-toft-rebuild/134-tenants-told-apart-at-a-glance.md) | none | A colour and a lasting number for each tenant; archived ones under More. |
+| 135 | [Screens open as they were left](2026-12-14-toft-rebuild/135-screens-open-as-they-were-left.md) | 114 | Filters, sort and view remembered by screen and level, and Alt+1 to 9 back to the level's last page. |
+| 136 | [Tasks: words at a line's end, and many at once](2026-12-14-toft-rebuild/136-tasks-words-at-a-lines-end-and-many-at-once.md) | none | A day, a priority and tags read from a line's end, and one change for many tasks. |
+| 137 | [Linking in documents](2026-12-14-toft-rebuild/137-linking-in-documents.md) | 58 | `[[` suggestions, backlinks with their sentence, unlinked mentions, previews, broken links and the local graph. |
+| 138 | [Finding in documents and moving around](2026-12-14-toft-rebuild/138-finding-in-documents-and-moving-around.md) | 58, 113, 117 | Hits open at the words, Ctrl+F in the text, pins, saved views, the month of the log, nested tags and bulk acts. |
+| 139 | [What a document can do: fill-ins, tasks, a runbook's Run](2026-12-14-toft-rebuild/139-what-a-document-can-do-fill-ins-tasks-a-runbooks-run.md) | 58 | Fill-ins, missing sections, a task from a line, printing, and a preset that runs from a runbook. |
+| 140 | [Capture from any program](2026-12-14-toft-rebuild/140-capture-from-any-program.md) | 59, 112 | A small capture window on a key of the owner's choice, without the console. |
+| 141 | [New pipeline, from a form to a notebook](2026-12-14-toft-rebuild/141-new-pipeline-from-a-form-to-a-notebook.md) | 48, 88, 112 | A form that writes the notebook of a new pipeline and opens it. |
+| 142 | [Start here, on an empty level](2026-12-14-toft-rebuild/142-start-here-on-an-empty-level.md) | 60, 112 | A card on an empty level's Today that leads through profile, lake, personal's things and the first backup. |
 
 ## Finish
 

@@ -1,0 +1,31 @@
+# 115: Go to a screen by keyboard, and open the thing itself
+
+**What to build:** G and a letter goes to a screen; Ctrl+K puts a screen first when its name is
+typed, and opens a query, a preset or a scope on its own page.
+
+**Blocked by:** 113 One set of keys, and F1 shows them
+
+**Status:** ready-for-agent
+
+**Design:** "One set of keys", "What the screen review settled", "Screens"
+
+**Port from:** Nothing: new in toft. From the screen review of 2026-12-25, points 19, 20.
+
+## Acceptance criteria
+
+- [ ] A screen whose name, number or other word (sql, password, log) starts with what is typed
+      comes first in Ctrl+K, so "que" and Enter opens Queries.
+- [ ] G and a letter opens a screen outside a field, and the menu shows the letters; a G that no
+      letter follows does nothing.
+- [ ] Ctrl+K, a link in a document, and "what it touched" on a run open a query, a preset, a
+      scope, a project and a runtime on the screen that is theirs; a test holds that every type
+      with a screen opens there.
+- [ ] A name that Ctrl+K finds in personal from a tenant opens where it can be read.
+- [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria
+      ticked).
+
+## Comments
+
+- 2026-12-25: `SearchPalette.vue` adds operations before screens; `goto.ts` matches the bare
+  label; `address.ts` `PAGES` lacks query, preset and scope; `RunPage.vue` links touched
+  artifacts to the generic page.

@@ -30,10 +30,11 @@ BREAKS = {
 }
 
 
-def damage(sql: str, tenant: str = "t") -> None:
+def damage(sql: str, tenant: str = "t", before: str = "") -> None:
     path = TenantContext.at(toft_home(), tenant).catalog_path("query")
     con = sqlite3.connect(path, autocommit=True)
     try:
+        con.execute(before)
         con.execute(sql)
     finally:
         con.close()
@@ -261,3 +262,16 @@ def test_a_number_is_never_given_again_when_its_latest_revision_was_lost(s, two)
     (lost,) = folder().glob("*/2.sql")
     lost.unlink()
     assert save(s, "orders", "SELECT 'another'")["rev"] == 3
+
+
+def test_a_save_mends_a_query_whose_latest_a_hand_put_below_1(s):
+    save(s)
+    off = "PRAGMA ignore_check_constraints = ON"
+    damage("DELETE FROM revisions")
+    damage("UPDATE queries SET latest = -4", before=off)
+    (lost,) = folder().glob("*/1.sql")
+    lost.unlink()
+    given = {"name": "orders", "sql": "SELECT 2", "engine": "sqlite"}
+    assert ok(s.dispatch("query.save", dry_run=True, **given))["rev"] == 1
+    assert ok(s.dispatch("query.save", **given))["rev"] == 1
+    assert ok(s.dispatch("query.show", name="orders"))["rev"] == 1

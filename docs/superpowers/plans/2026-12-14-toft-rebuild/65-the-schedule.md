@@ -36,6 +36,10 @@ plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "S
       `TENANT_ARCHIVED`.
 - [ ] Every schedule operation takes `--json`, missing params are asked for in a terminal,
       every expected error has a hint, and loading the screen records no run.
+- [ ] An entry has Join, in the week, in the editor and on Today, when its text holds a web
+      address: it opens the first one, shown whole, `http` and `https` only. Notes makes that
+      day's meeting notes, titled, dated and linked to the entry, or opens them when they are
+      there.
 - [ ] Matches the approved mockup (ticket 56).
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
 
@@ -74,3 +78,5 @@ plugins at a glance", "Non-goals" (not in v1), "Personal, tenant and global", "S
   - **A change that stops between the two catalogs**: `toft_docs.making` and `toft_work.halfway`
     (`begun`). Only `work` knows what a killed call was about to do, so its repair takes it back or
     ends it; `docs` finishes what it finds.
+- 2026-12-25, from the screen review: point 54 is a criterion now. What an `.ics` import brings
+  is somebody else's text: an address in it is shown before it is opened.
