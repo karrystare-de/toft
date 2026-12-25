@@ -9,9 +9,10 @@ import contextlib
 import duckdb
 import pytest
 
+from toft.core import sql_text
 from toft.core.errors import ErrorCategory, Place
 
-from .conftest import as_json, error, ok
+from .conftest import as_json, error, ok, orders, write
 from .test_sql import with_lakes
 
 SALES = "FROM sales.orders"
@@ -201,6 +202,30 @@ def test_a_close_column_is_offered(lakes):
     assert "Did you mean `name`?" in e.hint
     e = refused(lakes, f"SELECT zzz {SALES}", "NO_SUCH_COLUMN")
     assert "Did you mean" not in e.hint
+
+
+def test_the_columns_offered_are_those_of_the_tables_the_query_names(lakes):
+    e = refused(lakes, f"SELECT nme {SALES}", "NO_SUCH_COLUMN")
+    assert "Did you mean" not in e.hint  # `name` is crm.customer's, and the query reads none of it
+    e = refused(lakes, 'SELECT nme FROM crm."Customer"', "NO_SUCH_COLUMN")
+    assert "Did you mean `name`?" in e.hint
+
+
+def test_a_refused_query_is_split_as_often_however_many_tables_the_lakes_have(lakes, monkeypatch):
+    split, tokens = [], sql_text._tokens
+
+    def counted(sql, platform):
+        split.append(platform)
+        return tokens(sql, platform)
+
+    monkeypatch.setattr(sql_text, "_tokens", counted)
+    refused(lakes, f"SELECT regin {SALES}", "NO_SUCH_COLUMN")
+    few = len(split)
+    for n in range(4):
+        ok(write(lakes, f"sales.t{n}", orders(1)))
+    split.clear()
+    refused(lakes, f"SELECT regin {SALES}", "NO_SUCH_COLUMN")
+    assert len(split) == few
 
 
 def test_the_place_is_kept_with_the_run(lakes):

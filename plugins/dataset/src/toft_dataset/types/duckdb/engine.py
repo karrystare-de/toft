@@ -27,7 +27,7 @@ from toft.core.packages import needs
 from toft.core.rules import Connection
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import ident, single_select, sql_error, words_of
-from toft.core.sql_text import DUCKDB, wheres_of
+from toft.core.sql_text import DUCKDB, names_in
 from toft_dataset.refs import Located, TableRef, VisibleLake, scan
 from toft_dataset.rulesets import rule_cannot_run
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed
@@ -424,13 +424,14 @@ class Query:
         """What is wrong with the query (`refused.wrong_sql`), when it is its text."""
         if not isinstance(exc, db.CatalogException | db.BinderException):
             return sql_error(exc, self.sql)
-        named = [
+        named = names_in(self.sql, DUCKDB)
+        columns = [
             field.name
             for read in self._made.values()
-            if wheres_of(self.sql, DUCKDB, read.found.ref.table)
+            if read.found.ref.table.casefold() in named
             for field in read.table.schema().fields
         ]
-        return refused.wrong_sql(con, exc, self.sql, views, named)
+        return refused.wrong_sql(con, exc, self.sql, views, columns)
 
     def _unread(self, exc: BaseException) -> HandlerError | None:
         """What is wrong with the table whose files `exc` says could not be read; None when it
