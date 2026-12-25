@@ -4,7 +4,12 @@ browser's numbers lose a digit past 2**53, and its dates know no nanosecond.
 A null is None, which is no text, so the page can show it apart from an empty one. A text is cut to
 what a grid shows (`{"cut": ..., "size": characters}`), shorter in a wide batch, and its whole is
 given beside (`Page.whole`) for the server to keep until it is asked for. A number, a moment and a
-yes or no are never cut."""
+yes or no are never cut.
+
+The page sorts by these texts and copies them for Excel, and reads them with patterns of its own
+(console/src/gridsort.ts and gridcopy.ts): who writes one here in another way changes those.
+`console/tests/cells.json` has a column of every type as this module says it, for both sides'
+tests (test_rows.py writes it)."""
 
 from __future__ import annotations
 
@@ -94,6 +99,10 @@ def _texts(column: pa.ChunkedArray) -> Iterator[str | None]:
     elif is_.is_timestamp(t):
         unit, zone = t.unit, _zone(t.tz)
         column, said = column.cast(pa.int64()), lambda n: _moment(n, unit, zone)
+    elif is_.is_date(t):
+        a_day = 1 if is_.is_date32(t) else _DAY_S * 1000
+        column = column.cast(pa.int32() if is_.is_date32(t) else pa.int64())
+        said = lambda n: _day(n // a_day)  # noqa: E731
     elif is_.is_time(t):
         unit = t.unit
         column = column.cast(pa.int32() if is_.is_time32(t) else pa.int64())
@@ -144,6 +153,13 @@ def _moment(n: int, unit: str, zone: Any) -> str:
     clock = _clock(at.hour * 3600 + at.minute * 60 + at.second, part, unit)
     offset = "" if zone is None else at.strftime("%:z")
     return f"{day} {clock}{offset}"
+
+
+def _day(n: int) -> str:
+    try:
+        return (_EPOCH + timedelta(days=n)).date().isoformat()
+    except OverflowError:
+        return f"{n} days from 1970-01-01"
 
 
 def _clock(seconds: int, part: int, unit: str) -> str:

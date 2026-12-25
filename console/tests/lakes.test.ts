@@ -1003,6 +1003,37 @@ describe('the rows', () => {
     expect(page.of('/cursors/C/end', 'POST').map(({ body }) => body)).toEqual([{ why: 'left' }])
     expect(notice.value?.text).toBe('You left sales.orders: its cursor was closed.')
   })
+  it('all go to a file with the form of dataset.download, and one refused for its level says what to do', async () => {
+    const start = `POST ${AT}/commands/dataset.download/start`
+    let ended: object = said.not_saved
+    const page = await show(ORDERS, { ...served, [`${AT}/commands/dataset.download`]: said.save_form, [start]: { problems: [], asks: [], started: 'S' }, [`${AT}/started/S`]: () => ended }, '?tab=rows')
+    await page.press('Ctrl+Enter')
+    await later(100)
+    await page.press('Alt+S')
+    const box = page.the('dialog', 'Save all rows of sales.orders')
+    expect(box.textContent).toContain('The table is read anew: the file gets every row, not only the 3 rows that came')
+    expect(box.querySelector('pre')).toBeNull()
+    await page.fill('to_scope', 'reports')
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    const params = { table: 'sales.orders', to_scope: 'reports', to_name: 'orders_{date}.parquet', format: 'parquet' }
+    expect(page.of('/dataset.download/start', 'POST').map(({ body }) => (body as { params: object }).params)).toEqual([params])
+    expect(notice.value).toMatchObject({ failed: true, text: 'dataset.download failed: the data is confidential; scope \'reports\' holds data up to internal' })
+    ended = said.all_saved
+    await page.press('Alt+S')
+    await later(1000)
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    expect(notice.value?.text).toBe('Saved 4 rows as orders.csv in reports.')
+  })
+  it('of a table of personal’s go to a file in Personal alone', async () => {
+    const page = await show(BUDGET, { ...served, [`POST ${pathOf(BUDGET.table)}/rows`]: begun }, '?tab=rows')
+    await page.press('Ctrl+Enter')
+    await later(100)
+    expect(textOf(page.button('Save all rows…'))).toContain('Personal’s table goes to a file of Personal’s: open it there')
+    await page.press('Alt+S')
+    expect(page.all('dialog')).toEqual([])
+  })
   it('that could not be read say why', async () => {
     const page = await show(ORDERS, { [ROWS]: refused(409, 'TABLE_LOG_BROKEN', 'its newest entry is empty', 'Restore it.') }, '?tab=rows')
     await page.press('Ctrl+Enter')
