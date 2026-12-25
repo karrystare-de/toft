@@ -143,6 +143,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "storage.show": {"scope": "raw", "size": True},
     "storage.since_made": "a child of docs.start_project and docs.undo",
     "storage.trash_list": {},
+    "storage.trash_place": {"trash_id": "{trashed}"},
+    "storage.trash_rule": {},
     "tenant.list": {},
     "tenant.made_from": {"id": "{artifact}"},
     "tenant.personal_things": {"typed": "personal:"},
@@ -273,13 +275,15 @@ def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator
             "things": [made_task, made.artifacts[0], f"run:{made.run_id}"],
         }
         s.dispatch("work.initiative_link", **inside).raise_for_error()
+        s.dispatch("storage.create", scope="old", kind="folder").raise_for_error()
+        trashed = s.dispatch("storage.trash", scope="old").raise_for_error().report["trash_id"]
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()
         hours_later()
         job = start_job(s)
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
         ids |= {"query": query, "design": made_design}
         ids["initiative"] = billing
-        ids |= {"library_file": added.artifacts[0], "file": str(paper)}
+        ids |= {"library_file": added.artifacts[0], "file": str(paper), "trashed": trashed}
         yield ids | {"run": made.run_id, "job": job.run_id, "session": str(s.token)}
 
 

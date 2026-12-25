@@ -18,8 +18,11 @@ import contextlib
 import dataclasses
 import difflib
 import json
+import math
 import os
 import re
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -45,6 +48,7 @@ from toft.storage.scopes import (
     free_places,
     make_folders,
     move_error,
+    named_folder,
     refuse_non_owner,
     refuse_out_of_shape,
     refuse_placement,
@@ -184,7 +188,7 @@ def _move_back(data: os.PathLike[str], src: os.PathLike[str], exc: BaseException
 
 TRASH_ID = re.compile(r"^[0-9A-Za-z]{26}$")  # an id is a name, never a path
 DELETING = ".deleting"  # a slot gc is emptying: never restored
-LIST_ALL = "toft storage gc --dry-run --older-than 0s"  # lists everything in the trash
+LIST_ALL = "toft storage trash"  # with no scope, it lists what is there
 
 
 def restore(
@@ -221,14 +225,7 @@ def _item(cat: StorageCatalog, tenant: TenantContext, trash_id: str) -> TrashRow
     found = cat.trash_item(trash_id.upper()) if TRASH_ID.fullmatch(trash_id) else None
     if found is None:
         ids = [r.id for r in cat.trash_items()]
-        near = difflib.get_close_matches(trash_id.upper(), ids, n=1)
-        raise HandlerError(
-            ErrorCategory.NOT_FOUND,
-            "TRASH_NOT_FOUND",
-            "no such item in the trash",
-            (f"Did you mean `{near[0]}`? " if near else "")
-            + f"See what the trash holds: {LIST_ALL} (gc may have emptied it)",
-        )
+        raise not_in_trash(difflib.get_close_matches(trash_id.upper(), ids, n=1))
     holder = temp_folders.folder(tenant, TRASH)
     if holder is not None and (holder / f"{found.id}{DELETING}").lexists():
         raise HandlerError(
@@ -238,6 +235,16 @@ def _item(cat: StorageCatalog, tenant: TenantContext, trash_id: str) -> TrashRow
             f"It can't be restored any more; see what the trash holds: {LIST_ALL}",
         )
     return found
+
+
+def not_in_trash(near: list[str] | None = None) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "TRASH_NOT_FOUND",
+        "no such item in the trash",
+        (f"Did you mean `{near[0]}`? " if near else "")
+        + f"See what the trash holds: {LIST_ALL} (gc may have emptied it)",
+    )
 
 
 def _slot(tenant: TenantContext, item: TrashRow) -> tuple[ScopedPath, ScopedPath]:
@@ -290,12 +297,51 @@ def _no_data(trash_id: str) -> HandlerError:
     )
 
 
-def _conflict(trash_id: str, what: str, free: list[str]) -> HandlerError:
+@dataclass(frozen=True)
+class Standing:
+    """What has the place of a trashed entry now: the scope of its name, by when it was made, or
+    the file, folder or link there, by when it last changed. Only a file says its size: a folder's
+    takes as long as it has files."""
+
+    kind: TrashKind
+    at: str
+    bytes: int | None = None
+
+    @property
+    def size(self) -> str | None:
+        return None if self.bytes is None else human_size(self.bytes)
+
+    def report(self) -> dict[str, Any]:
+        return {"kind": str(self.kind), "bytes": self.bytes, "size": self.size, "at": self.at}
+
+    def __str__(self) -> str:
+        """`a file of 96.0 KiB, changed 2026-11-03 16:20`, in local time."""
+        size = f" of {self.size}" if self.size is not None else ""
+        done = "made" if self.kind == TrashKind.SCOPE else "changed"
+        when = datetime.fromisoformat(self.at).astimezone()
+        return f"a {self.kind}{size}, {done} {when:%Y-%m-%d %H:%M}"
+
+
+def _standing(path: os.PathLike[str] | str) -> Standing:
+    kind, found = _kind(path), os.lstat(path)  # type: ignore[arg-type]
+    at = datetime.fromtimestamp(found.st_mtime, UTC).isoformat(timespec="seconds")
+    return Standing(kind, at, found.st_size if kind == TrashKind.FILE else None)
+
+
+def _scope_standing(cat: StorageCatalog, files: Path, name: str) -> Standing:
+    """What `taken` found at scope `name`'s place."""
+    row = cat.scope(name)
+    if row is not None:
+        return Standing(TrashKind.SCOPE, row.created_at)
+    return _standing(named_folder(files, name))
+
+
+def _conflict(trash_id: str, what: str, there: Standing, free: list[str]) -> HandlerError:
     fix = f"toft storage restore {trash_id} --as {free[0]}" if free else "--as NAME"
     return HandlerError(
         ErrorCategory.CONFLICT,
         "RESTORE_CONFLICT",
-        f"{what} is taken again",
+        f"{what} is taken again, by {there}",
         f"Restore it under a free name: {fix}; or move what is there away first.",
     )
 
@@ -331,7 +377,8 @@ def _restore_scope(
         )
     if taken(cat, files, new):
         free = free_places(cat, files, new, who, kind=old.kind)
-        raise _conflict(item.id, f"scope {new!r}", [f.rpartition("/")[2] for f in free])
+        there = _scope_standing(cat, files, new)
+        raise _conflict(item.id, f"scope {new!r}", there, [f.rpartition("/")[2] for f in free])
     note = None
     alias = old.alias
     if alias is not None and cat.alias_user(alias) is not None:
@@ -407,7 +454,8 @@ def _restore_path(
         raise _no_data(item.id)
     refuse_file_on_the_way(path)
     if path.lexists():
-        raise _conflict(item.id, f"{item.scope}:{rel}", free_beside(path, 1))
+        there = _standing(path.os_path_itself())
+        raise _conflict(item.id, f"{item.scope}:{rel}", there, free_beside(path, 1))
     with cat.transaction():  # a move refused keeps the item in the trash
         cat.untrashed(item.id)
         try:
@@ -421,32 +469,96 @@ def _restore_path(
 
 
 def _gone(cat: StorageCatalog, item: TrashRow, code: str, what: str) -> HandlerError:
-    in_trash = any(r.kind == TrashKind.SCOPE and r.scope == item.scope for r in cat.trash_items())
+    first = _its_scope(cat, item)
     return HandlerError(
         ErrorCategory.NOT_FOUND,
         code,
         f"the {what} {item.scope} it came from is gone",
-        f"Restore the {what} first (it is in the trash: {LIST_ALL}), then this item."
-        if in_trash
+        f"It is in the trash too. Restore the {what} first: toft storage restore {first}; then "
+        f"this: toft {'dataset' if item.lake_table else 'storage'} restore {item.id}"
+        if first is not None
         else f"Create the {what} again (toft storage create {item.scope}), then restore this.",
     )
+
+
+def _its_scope(cat: StorageCatalog, item: TrashRow) -> str | None:
+    """The trash id of the scope that `item` came from, when that is in the trash too: the very
+    scope, by its id, or else the last one of its name."""
+    scopes = [r for r in cat.trash_items() if r.kind == TrashKind.SCOPE and r.id != item.id]
+    very = [r.id for r in scopes if _scope_id(r) == _scope_id(item)]
+    named = [r.id for r in scopes if r.scope == item.scope]
+    return next(iter([*very, *reversed(named)]), None)
+
+
+def place(
+    cat: StorageCatalog, tenant: TenantContext, trash_id: str, who: Requester
+) -> dict[str, Any]:
+    """What `restore` of trash entry `trash_id` would find where it was, and what helps: what has
+    its name now, a free last name, and the trash id of its scope when that has to come back
+    first. A look only: `restore` tests all of it again."""
+    item = _item(cat, tenant, trash_id)
+    taken_by: Standing | None = None
+    free: list[str] = []
+    first: str | None = None
+    row = cat.scope(item.scope)
+    if item.kind == TrashKind.SCOPE:
+        files, kind = tenant.files_root, ScopeRow(**json.loads(item.snapshot or "{}")).kind
+        if taken(cat, files, item.scope):
+            taken_by = _scope_standing(cat, files, item.scope)
+            places = free_places(cat, files, item.scope, who, kind=kind)
+            free = [name.rpartition("/")[2] for name in places]
+    elif row is None:
+        first = _its_scope(cat, item)
+    else:
+        path = scoped(tenant, row, item.relative_path or "", writable=False)
+        if path.lexists():
+            taken_by = _standing(path.os_path_itself())
+            free = [] if item.lake_table else free_beside(path, 1)  # a table keeps its name
+    return {
+        "trash_id": item.id,
+        "scope": item.scope,
+        "path": item.relative_path,
+        "kind": str(item.kind),
+        "taken": None if taken_by is None else taken_by.report(),
+        "free": free[0] if free else None,
+        "scope_trash_id": first,
+    }
 
 
 # -- gc ------------------------------------------------------------------------------------
 
 
+def _kept_for(row: TrashRow, keeps: timedelta, moment: datetime) -> timedelta:
+    """How long `row` is still kept at `moment` by a trash that keeps things for `keeps`: gc takes
+    it once that is nothing, and `trash_list` counts its days."""
+    return datetime.fromisoformat(row.deleted_at) + keeps - moment.replace(microsecond=0)
+
+
 def gc(
-    cat: StorageCatalog, tenant: TenantContext, older_than: timedelta, given: str, dry_run: bool
+    cat: StorageCatalog,
+    tenant: TenantContext,
+    older_than: timedelta,
+    given: str,
+    dry_run: bool,
+    only: Collection[str] | None = None,
 ) -> tuple[dict[str, Any], list[Issue]]:
     """Empty what went to the trash `older_than` ago or before (`given` as the caller said
-    it); with `dry_run`, only list it with its sizes. Each slot is renamed `<id>.deleting`,
+    it), and with `only` nothing but the entries with these ids, whatever came in since they were
+    listed; with `dry_run`, only list it with its sizes. Each slot is renamed `<id>.deleting`,
     its row dropped, then its files removed through the guarded delete; a slot another
     program holds a file in stays, with a warning, and what stays of an emptied one goes
     with the next gc."""
     moment = datetime.now(UTC)
-    cutoff = (moment - older_than).isoformat(timespec="seconds")
-    items = [_listed(r, moment) for r in cat.trash_items(cutoff)]
+    rows = cat.trash_items()
+    wanted = {r.id for r in rows} if only is None else {i.upper() for i in only}
+    items = [
+        _listed(r, moment)
+        for r in rows
+        if r.id in wanted and _kept_for(r, older_than, moment) <= timedelta()
+    ]
     report: dict[str, Any] = {"older_than": given}
+    if only is not None:  # restored or emptied since, or not old enough
+        report["skipped"] = len(wanted) - len(items)
     if dry_run:
         total = sum(i["bytes"] for i in items)
         return {**report, "items": items, "total_bytes": total, "size": human_size(total),
@@ -454,8 +566,9 @@ def gc(
     issues: list[Issue] = []
     holder = temp_folders.folder(tenant, TRASH)
     if holder is not None:
+        others = {r.id for r in rows} - wanted
         for name in sorted(os.listdir(holder.os_path_to_read())):  # an earlier gc stopped
-            if name.endswith(DELETING):
+            if name.endswith(DELETING) and name.removesuffix(DELETING) not in others:
                 _remove(holder, name, issues)
     emptied: list[dict[str, Any]] = []
     for item in items:
@@ -470,10 +583,13 @@ def gc(
                     raise
                 issues.append(Issue("TRASH_NOT_EMPTIED", busy.message, busy.hint, busy.category))
                 continue
-        cat.untrashed(item["trash_id"])
+        with cat.transaction():
+            ours = cat.trash_item(item["trash_id"]) is not None
+            cat.untrashed(item["trash_id"])
         if holder is not None:
             _remove(holder, doomed, issues)
-        emptied.append(item)
+        if ours:  # else a restore took it out just before: only its empty slot was left
+            emptied.append(item)
     total = sum(i["bytes"] for i in emptied)
     return {**report, "emptied": emptied, "total_bytes": total, "size": human_size(total),
             "dry_run": False}, issues  # fmt: skip
@@ -496,15 +612,33 @@ def _remove(holder: ScopedPath, name: str, issues: list[Issue]) -> None:
         )
 
 
-def trash_list(cat: StorageCatalog) -> list[dict[str, Any]]:
-    """Every trash item, oldest first, as gc lists one, whether it is a dropped lake table
-    (only the dataset module restores one), and the id of the scope it is, or was in: a name
-    can be used again."""
+def trash_list(cat: StorageCatalog, keeps: timedelta) -> list[dict[str, Any]]:
+    """Every trash item, oldest first, as gc lists one; whether it is a dropped lake table; the
+    id of the scope it is, or was in, as a name can be used again; the days until a gc of what is
+    older than `keeps` takes it, a day that has begun among them, none once it would; and the
+    module whose `restore` brings it back for the user."""
     moment = datetime.now(UTC)
-    return [
-        {**_listed(r, moment), "lake_table": bool(r.lake_table), "scope_id": _scope_id(r)}
-        for r in cat.trash_items()
-    ]
+    items = []
+    for r in cat.trash_items():
+        was = json.loads(r.snapshot or "{}")  # its scope's row, as it was
+        items.append(
+            {
+                **_listed(r, moment),
+                "lake_table": bool(r.lake_table),
+                "scope_id": was.get("id"),
+                "days_left": max(0, math.ceil(_kept_for(r, keeps, moment) / timedelta(days=1))),
+                "restored_by": _restored_by(r, was),
+            }
+        )
+    return items
+
+
+def _restored_by(row: TrashRow, was: Mapping[str, Any]) -> str | None:
+    """`dataset` for a table of a lake, `storage` for the user's own and for a whole lake; None
+    for what is a module's, or a runtime's, and only that module brings back."""
+    if row.lake_table:
+        return LAKE_OWNER
+    return None if was.get("owner") is not None and was.get("kind") != "lake" else "storage"
 
 
 def holds_scope(cat: StorageCatalog, scope_id: str) -> bool:

@@ -152,7 +152,7 @@ def test_a_folder_in_the_place_of_a_scope_is_a_conflict_too(d, files, work):
 def test_an_unknown_id_is_trash_not_found_with_the_closest(d, work):
     tid = trash(d, path="raw/a.csv")
     e = err(restore(d, tid[:-1] + ("0" if tid[-1] != "0" else "1")), "TRASH_NOT_FOUND")
-    assert f"Did you mean `{tid}`?" in e.hint and "--dry-run" in e.hint
+    assert f"Did you mean `{tid}`?" in e.hint and "toft storage trash" in e.hint
     for bad in ("../x", "x" * 300, ""):
         err(restore(d, bad), "TRASH_NOT_FOUND")
 
@@ -161,7 +161,7 @@ def test_a_path_whose_scope_is_gone_says_to_restore_the_scope_first(d, work):
     tid = trash(d, path="raw/a.csv")
     trash(d)
     e = err(restore(d, tid), "SCOPE_NOT_FOUND")
-    assert "Restore the scope first" in e.hint
+    assert "Restore the scope first" in e.hint  # by its id: test_trash_look.py
 
 
 def test_a_lake_table_comes_back_only_for_dataset_and_only_into_its_lake(d, files):
