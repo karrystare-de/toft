@@ -879,6 +879,8 @@ class _TableRows:
         read = delta.open_whole(found)
         batches = delta.read_batches(read, context.config.fetch_size)
         self._read = {"table": found.ref.name, "version": read.version}
+        with contextlib.suppress(HandlerError):  # the rows are read all the same
+            self._read["version_id"] = delta.version_id(read)
         yield from batches
 
     def report(self) -> dict[str, Any]:

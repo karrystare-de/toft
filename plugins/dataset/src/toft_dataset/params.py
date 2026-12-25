@@ -66,6 +66,13 @@ class FactsParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class NewestParams(Params):
+    tables: list[str] = field(
+        metadata={"help": "Lake tables, each as alias.table, or alias.table@3 for version 3."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class RowsParams(Params):
     """What the fetch verbs read: one lake table, at its latest version or at `@N`, or one
     SELECT over every active lake's tables. Exactly one of the two, refused otherwise as the

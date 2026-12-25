@@ -26,6 +26,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.fetch_one` | main | S0 | Fetch the first row as a one-row table, then close the source. |
 | `dataset.history` | main | S0 | List a lake table's versions, newest first: when, the operation, rows written, the run. |
 | `dataset.inspect_tables` | runtime | S0 | Open each table of a lake with deltalake, for dataset.doctor --deep. |
+| `dataset.newest` | main | S0 | Tell which version each of many lake tables is at, and since when. |
 | `dataset.read_rules` | main | S0 | Read a TOML rules file in a scope and validate its rules, for `dataset.check` to plan. |
 | `dataset.reconcile` | runtime | S0 | Reconcile two lake tables, or two versions of one, and report what differs. |
 | `dataset.register` | main | S1 | Register a lake table that is there with no artifact, for the operation that wrote it. |

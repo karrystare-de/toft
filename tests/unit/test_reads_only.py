@@ -58,6 +58,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "backup.list": {},
     "dataset.facts": {"tables": ["sales.orders", "sales.gone"]},
     "dataset.history": {"table": "sales.orders"},
+    "dataset.newest": {"tables": ["sales.orders", "sales.orders@0", "sales.gone"]},
     "dataset.show": {"table": "sales.orders"},
     "dataset.tables": {},
     "db.connector_schema": {"platform": "oracle"},

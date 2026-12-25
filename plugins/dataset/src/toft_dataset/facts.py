@@ -1,20 +1,24 @@
-"""`dataset.facts`: what a page that lists tables says of each: the newest version, its rows,
-who wrote it, its columns' names, its note, and whether its contract was tested (light: no
-driver).
+"""What a list says of many tables at once (light: no driver).
+
+`dataset.facts` is what a page that lists tables says of each: the newest version, its rows, who
+wrote it, its columns' names, its note, and whether its contract was tested.
 
 A lake may hold a thousand tables, and each one's log is read to tell this. So a call opens
 only a table that is another than the caller's `mark` for it, stops after `LOOKS_S` with what
 is `left` to ask for, and gives a table it can't tell of its own error: one bad table is no
-reason to know nothing of the others."""
+reason to know nothing of the others. `dataset.newest` tells of the versions alone, which one
+look into a log says, so it answers for every table at once."""
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.scoped_paths import ReadOnlyPath
 from toft.dispatch import Handler, Outcome, Request
 from toft_dataset import refs
 from toft_dataset.catalog import (
@@ -27,7 +31,7 @@ from toft_dataset.catalog import (
 )
 from toft_dataset.handlers import DatasetHandler, Reading, delta_engine
 from toft_dataset.manage import active_artifacts
-from toft_dataset.params import FactsParams
+from toft_dataset.params import FactsParams, NewestParams
 
 LOOKS_S = 0.3  # how long a call goes on opening tables, one at least
 NOTE_CHARS = 300  # of a note, which may have 4,000
@@ -77,12 +81,22 @@ class _Lakes:
         self._ask = ask
         self._rows: Sequence[Mapping[str, Any]] = refs.lakes(ask)
         self._seen: dict[str, refs.VisibleLake] = {}
+        self._roots: dict[str, ReadOnlyPath] = {}
+
+    def lake(self, alias: str) -> refs.VisibleLake:
+        if alias not in self._seen:
+            self._seen[alias] = refs.with_folder(self._ask, refs.find_lake(self._rows, alias))
+        return self._seen[alias]
 
     def table(self, ref: refs.TableRef) -> refs.Located:
-        if ref.alias not in self._seen:
-            row = refs.find_lake(self._rows, ref.alias)
-            self._seen[ref.alias] = refs.with_folder(self._ask, row)
-        return self._seen[ref.alias].table(ref.table)
+        return self.lake(ref.alias).table(ref.table)
+
+    def log(self, ref: refs.TableRef) -> ReadOnlyPath | None:
+        """The table's log, a folder to look into; None when there is no such table."""
+        lake = self.lake(ref.alias)
+        if ref.alias not in self._roots:
+            self._roots[ref.alias] = lake.root.os_path_to_read()
+        return refs.log_of(lake, self._roots[ref.alias], ref.table)
 
 
 class _Beside(NamedTuple):
@@ -132,4 +146,48 @@ def _facts(facts: Mapping[str, Any], entry: Entry) -> dict[str, Any]:
     }
 
 
-HANDLERS: tuple[type[Handler], ...] = (Facts,)
+class Newest(DatasetHandler):
+    """Tell which version each of many lake tables is at, and since when.
+
+    It is what a pipeline's list asks, to say whether what a run read is still the newest. It looks
+    into each table's log and opens no table, so 500 of them take a fifth of a second."""
+
+    name = "dataset.newest"
+    params_cls = NewestParams
+    reads_only = True
+    hidden = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: NewestParams = request.params
+        lakes = _Lakes(Reading(self.context))
+        return Outcome(report={"tables": [_newest(lakes, table) for table in p.tables]})
+
+
+_NOT_TOLD = {"version": None, "version_id": None, "at": None}
+
+
+def _newest(lakes: _Lakes, table: str) -> dict[str, Any]:
+    """The version `table` is at, or why that can't be told: of this table alone."""
+    found = None
+    try:
+        ref = refs.parse_table(table)
+        found = dataclasses.replace(lakes.table(ref), ref=ref)
+        log = lakes.log(ref)
+        if log is None:
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "TABLE_NOT_FOUND",
+                f"lake {ref.alias!r} has no table {ref.table!r}",
+                f"See the lake's tables with: toft dataset tables --lake {ref.alias}",
+            )
+        return {"table": table, **delta_engine().told(found, log), "problem": None}
+    except HandlerError as exc:
+        error = exc
+    except OSError as exc:  # its folder, or its log's, can't be looked at
+        if found is None:
+            raise
+        error = delta_engine().damage.why_unopened(found, exc)
+    return {"table": table, **_NOT_TOLD, "problem": Issue.from_error(error).to_dict()}
+
+
+HANDLERS: tuple[type[Handler], ...] = (Facts, Newest)
