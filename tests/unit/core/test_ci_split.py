@@ -130,6 +130,15 @@ def test_files_of_the_same_time_are_dealt_by_name():
     assert deal({"b": 1.0, "a": 1.0, "c": 1.0}, 2) == {"a": 1, "b": 2, "c": 1}
 
 
+def test_part_1_is_dealt_less_for_the_checks_that_it_runs_too():
+    """`checks` is their share of all the tests' time."""
+    seconds = {name: 5.0 for name in "abcd"}
+    assert deal(seconds, 2) == {"a": 1, "b": 2, "c": 1, "d": 2}
+    assert deal(seconds, 2, checks=0.1) == {"a": 2, "b": 1, "c": 2, "d": 1}
+    assert deal(seconds, 2, checks=0.3) == {"a": 2, "b": 2, "c": 1, "d": 2}
+    assert deal(seconds, 1, checks=0.3) == dict.fromkeys("abcd", 1)
+
+
 def test_a_file_longer_than_a_parts_share_is_spread_over_every_part():
     """No part could take less than such a file: its tests are dealt one by one instead, and
     each part starts the other files with its share of them."""
@@ -218,7 +227,7 @@ def test_new_files_are_dealt_by_their_size_in_a_run(pytester):
     durations.write_text(json.dumps({"test_old.py": 30.0}), encoding="utf-8")
     parts = [_collected(pytester, "--part", f"{i}/2") for i in (1, 2)]
     files = [sorted({test.split("::")[0] for test in part}) for part in parts]
-    assert files == [["test_old.py"], [f"{f}.py" for f in new]]
+    assert files == [[f"{f}.py" for f in new], ["test_old.py"]]
 
 
 def test_a_long_files_tests_are_shared_by_the_parts_exactly_once(pytester):
@@ -238,6 +247,12 @@ def test_a_long_files_tests_are_shared_by_the_parts_exactly_once(pytester):
         }
 
 
+def test_the_longest_file_and_the_checks_are_in_two_parts(pytester):
+    """Part 1 has the checks, and was the longest part again and again."""
+    _suite(pytester)
+    assert "test_f0.py::test_a" in _collected(pytester, "--part", "2/2")
+
+
 def test_a_part_keeps_whole_files(pytester):
     _suite(pytester)
     part = _collected(pytester, "--part", "2/3")
@@ -250,7 +265,7 @@ def test_a_part_does_not_import_another_parts_files(pytester):
     pytester.makepyfile(test_boom="raise RuntimeError('imported')\n")
     sizes = {f.name: f.stat().st_size for f in pytester.path.glob("test_*.py")}
     stored = root_conftest.read_durations(pytester.path)
-    boom = deal(with_new(stored, sizes), 3)["test_boom.py"]
+    boom = deal(with_new(stored, sizes), 3, root_conftest.CHECKS)["test_boom.py"]
     for index in {1, 2, 3} - {boom}:
         assert len(_collected(pytester, "--part", f"{index}/3")) > 0  # no collection error
     result = _run(pytester, "--collect-only", "-q", "--part", f"{boom}/3")
