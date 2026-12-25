@@ -1,19 +1,23 @@
 // Screen 21, Queries: the library, a query with its text and revisions, and the rows it gives.
 import { EditorView } from '@codemirror/view'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { COLOURED_MAX } from '../src/editor/sql'
 import { ROW } from '../src/grid'
 import { start } from '../src/levels'
 import { hide, notice } from '../src/notices'
-import { forgetDrafts } from '../src/screens/queries/drafts'
+import { failing } from '../src/poll'
+import { forgetGiven } from '../src/screens/queries/given'
+import { forgetKeepers } from '../src/screens/queries/keeper'
 import { KEPT } from '../src/screens/queries/rows'
-import type { Cell, Told } from '../src/screens/queries/shapes'
+import type { Cell, Told, Typed } from '../src/screens/queries/shapes'
 import { beside } from '../src/tabs'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
 
 afterEach(() => {
+  forgetKeepers()
+  forgetGiven()
   close()
-  forgetDrafts()
 })
 const { queries: said } = REAL
 const AT = '/api/levels/acme'
@@ -21,6 +25,24 @@ const ONE = `${AT}/query/orders`
 const LIBRARY = {
   [`${AT}/queries`]: ({ query }: Asked) => (query.text ? said.searched : said.library), [`${AT}/queries/last`]: said.last,
 }
+const ID = said.query.orders.query.id
+/** The server's draft of orders, or of `of`: `typed` is what it has, and each text it is sent takes
+ * that one's place. */
+function drafting(typed: Typed = said.typed.none.typed, of = ID) {
+  const drafts = { typed, answers: {} as Answers }
+  const put = ({ body }: Asked) => {
+    const { sql = null, ...more } = body as Partial<Typed>
+    const is = sql === said.query.orders.query.sql ? null : sql
+    drafts.typed = { ...drafts.typed, ...more, of, sql: is, edit: drafts.typed.edit + 1, typed_at: is === null ? null : '2026-12-22T15:00:00Z' }
+    return { of, kept: true, draft: is !== null, edit: drafts.typed.edit, typed_at: drafts.typed.typed_at }
+  }
+  drafts.answers = {
+    [`POST ${AT}/queries/${of}/draft`]: put, [`POST ${AT}/queries/${of}/left`]: put,
+    [`${AT}/queries/${of}/typed`]: () => ({ typed: drafts.typed }), [`POST ${AT}/queries/${of}/remember`]: ({ body }) => ({ of, run: body }),
+  }
+  return drafts
+}
+const SENT = { base: expect.any(Number), writer: expect.any(String), number: expect.any(Number) }
 const query = ({ query: { rev } }: Asked) => (rev === '1' ? said.earlier : said.query.orders)
 const sql = said.query.orders.query.sql ?? ''
 const binds = { [`POST ${AT}/queries/binds`]: ({ body }: Asked) => ({ binds: [...new Set(((body as { sql: string }).sql.match(/:\w+/g) ?? []).map((name) => name.slice(1)))] }) }
@@ -32,12 +54,12 @@ const field = (page: ShownPage, name: string) => {
 }
 
 /** The editor of SQL that the page shows, once it is there. */
-async function editorOf(page: ShownPage): Promise<EditorView> {
-  const found = () => EditorView.findFromDOM(page.all('.sql').at(-1)?.shadowRoot?.querySelector('.cm-content') as HTMLElement)
+async function editorOf(page: ShownPage, which = '.sql'): Promise<EditorView> {
+  const found = () => EditorView.findFromDOM(page.all(which).at(-1)?.shadowRoot?.querySelector('.cm-content') as HTMLElement)
   await vi.waitFor(async () => { await settled(); if (!found()) throw new Error(`no editor: ${page.text}`) }, { timeout: 5000 })
   return found() as EditorView
 }
-const sqlIn = async (page: ShownPage) => (await editorOf(page)).state.doc.toString()
+const sqlIn = async (page: ShownPage, which?: string) => (await editorOf(page, which)).state.doc.toString()
 const nameOf = async (page: ShownPage) => (await editorOf(page)).contentDOM.getAttribute('aria-label')
 const isFixed = async (page: ShownPage) => (await editorOf(page)).state.readOnly
 // happy-dom tells of a selection while it is being set; a browser does it afterwards, and the editor
@@ -112,8 +134,29 @@ it('a tag narrows the list, and a search that finds none says so', async () => {
   await page.type('Search queries', 'nothing')
   expect(page.text).toContain('No query tagged sales has “nothing” in its name, its tags or its SQL.')
 })
+it('a draft that this page threw away is not said of its query by a list from before', async () => {
+  const drafts = drafting()
+  const line = said.typed.library.drafts.find(({ of }) => of === ID)
+  const page = await edit({ ...drafts.answers, [`${AT}/queries`]: { ...said.library, drafts: [line] } })
+  await write(page, 'SELECT 1')
+  await later(2000)
+  await page.press('Alt+X')
+  await page.click(page.the('.crumbs a', 'Queries'))
+  expect(page.the('table.queries', '').textContent).toContain('orders')
+  expect(page.text).not.toContain('edited, not saved')
+})
+it('what is typed and not saved is said of its query, also of one that is not listed any more', async () => {
+  const line = said.typed.library.drafts.find(({ of }) => of === ID)
+  const page = await open('/l/acme/queries', { ...LIBRARY, [`${AT}/queries`]: { ...said.library, drafts: [line, { ...line, of: 'OLD', name: 'returns', status: 'archived' }] } })
+  const [orders, other] = page.all('table.queries tbody tr').map((row) => row.textContent)
+  expect(orders).toContain('edited, not saved')
+  expect(other).not.toContain('edited, not saved')
+  expect(page.text).toContain('Typed, and not saved, for queries that are not listed any more: returns (archived).')
+  expect(page.link('returns').getAttribute('href')).toBe('/l/acme/artifacts/OLD')
+  expect(page.text).not.toContain('What you typed for a new query')
+})
 it('an empty level says how to make a query', async () => {
-  const page = await open('/l/acme/queries', { [`${AT}/queries`]: { queries: [], found: 0, own: 0, personal: 0, tags: [] } })
+  const page = await open('/l/acme/queries', { [`${AT}/queries`]: { queries: [], found: 0, own: 0, personal: 0, tags: [], drafts: [] } })
   expect(page.text).toContain('No queries in acme yet')
   expect(page.text).toContain('toft --tenant acme query save NAME --file FILE --engine oracle')
 })
@@ -128,6 +171,7 @@ it('Global counts each level’s queries and names none', async () => {
 
 // -- a new query --------------------------------------------------------------------------------
 
+const NONE_NEW: Typed = { ...said.typed.none.typed, of: 'new', name: null, status: null, engine: null }
 it('a new query is saved as rev 1, and its page opens', async () => {
   const page = await open('/l/acme/queries', { ...LIBRARY, [`POST ${AT}/query/days/save`]: { ...said.saved, name: 'days', rev: 1 }, [`${AT}/query/days`]: said.query.other })
   await page.press('Alt+N')
@@ -136,13 +180,13 @@ it('a new query is saved as rev 1, and its page opens', async () => {
   await page.fill('Engine', 'sqlite')
   await write(page, 'SELECT 1')
   await page.press('Ctrl+S')
-  expect(page.of('/query/days/save', 'POST').map(({ body }) => body)).toEqual([{ sql: 'SELECT 1', engine: 'sqlite', after: 0 }])
+  expect(page.of('/query/days/save', 'POST').map(({ body }) => body)).toEqual([{ sql: 'SELECT 1', engine: 'sqlite', after: 0, draft: 'new', ...SENT }])
   expect(page.text).toContain('Saved days as rev 1')
   expect(page.text).not.toContain("can't be undone") // it can be archived
   expect(window.location.pathname).toBe('/l/acme/queries/days')
 })
 it('what was typed for a new query is there again after it was closed, or refused', async () => {
-  const page = await open('/l/acme/queries', { ...LIBRARY, [`POST ${AT}/query/days/save`]: refused(409, 'QUERY_EXISTS', 'there is a query `days`', 'Pick another name.') })
+  const page = await open('/l/acme/queries', { ...LIBRARY, ...drafting(NONE_NEW, 'new').answers, [`POST ${AT}/query/days/save`]: refused(409, 'QUERY_EXISTS', 'there is a query `days`', 'Pick another name.') })
   await page.press('Alt+N')
   await page.fill('Name', 'days')
   await write(page, 'SELECT 1')
@@ -155,10 +199,88 @@ it('what was typed for a new query is there again after it was closed, or refuse
   expect(field(page, 'Name').value).toBe('days')
 })
 
+const NEWS = `${AT}/queries/new`
+it('what is typed for a new query is kept as its draft, with its name and its engine, and a reload has it', async () => {
+  const drafts = drafting(NONE_NEW, 'new')
+  const page = await open('/l/acme/queries', { ...LIBRARY, ...drafts.answers })
+  await page.press('Alt+N')
+  await page.fill('Name', 'days')
+  await page.fill('Engine', 'postgres')
+  await write(page, 'SELECT 1')
+  expect(page.the('dialog', 'New query').textContent).toContain('It is being kept…')
+  expect(page.of('/new/draft', 'POST')).toEqual([])
+  await later(2000)
+  expect(page.of('/new/draft', 'POST').map(({ body }) => body)).toEqual([{ sql: 'SELECT 1', name: 'days', engine: 'postgres', description: '', ...SENT }])
+  expect(page.the('dialog', 'New query').textContent).toContain('Kept as its draft')
+  forgetKeepers()
+  close()
+  const again = await open('/l/acme/queries', { ...LIBRARY, [`${AT}/queries`]: { ...said.library, drafts: [said.typed.new.typed] }, ...drafts.answers })
+  expect(again.text).toContain('What you typed for a new query, days, is not saved yet: New query has it.')
+  await again.press('Alt+N')
+  expect(await sqlIn(again)).toBe('SELECT 1')
+  expect([field(again, 'Name').value, field(again, 'Engine').value]).toEqual(['days', 'postgres'])
+  await later(5000)
+  expect(again.of('/new/draft', 'POST')).toEqual([])
+})
+it('a new query’s draft goes with its first save, and Undo has both back', async () => {
+  const drafts = drafting(said.typed.new.typed, 'new')
+  const page = await open('/l/acme/queries', { ...LIBRARY, ...drafts.answers, [`POST ${AT}/query/days/save`]: () => {
+    drafts.typed = { ...NONE_NEW, edit: drafts.typed.edit + 1 }
+    return { ...said.saved, id: 'Q', rev: 1, latest: 1 }
+  }, [`${AT}/query/days`]: said.query.orders, [`POST ${AT}/artifacts/Q/status`]: {} })
+  await page.press('Alt+N')
+  await page.press('Ctrl+S')
+  expect(page.of('/query/days/save', 'POST')[0]?.body).toMatchObject({ sql: 'SELECT 1', draft: 'new', base: 1 })
+  await page.press('Alt+Z')
+  expect(page.of('/artifacts/Q/status', 'POST').map(({ body }) => body)).toEqual([{ status: 'archived' }])
+  expect(window.location.pathname).toBe('/l/acme/queries')
+  expect(drafts.typed).toMatchObject({ sql: 'SELECT 1', name: 'days', engine: 'oracle' })
+  expect(page.text).toContain('What you typed for a new query, days, is not saved yet')
+})
+it('what was typed for a new query is thrown away on request, and Undo has it back', async () => {
+  const drafts = drafting(said.typed.new.typed, 'new')
+  const page = await open('/l/acme/queries', { ...LIBRARY, ...drafts.answers })
+  await page.press('Alt+N')
+  await page.press('Alt+X')
+  expect(page.of('/new/draft', 'POST').map(({ body }) => body)).toEqual([{ discard: true, ...SENT }])
+  expect(page.all('dialog')).toEqual([])
+  expect(page.text).not.toContain('is not saved yet')
+  await page.press('Alt+Z')
+  await page.press('Alt+N')
+  expect(await sqlIn(page)).toBe('SELECT 1')
+  expect(drafts.typed.sql).toBe('SELECT 1')
+})
+it.each(['by its key', 'by a press'])('two new queries that are typed at once are both there, one is chosen, and Undo has mine again %s with the form open', async (how) => {
+  const drafts = drafting(NONE_NEW, 'new')
+  const page = await open('/l/acme/queries', { ...LIBRARY, ...drafts.answers })
+  await page.press('Alt+N')
+  await page.fill('Name', 'mine')
+  await page.fill('Engine', 'postgres')
+  await page.fill('What it answers, in a few words', 'What I ask')
+  const draftIt = page.answers[`POST ${NEWS}/draft`]
+  drafts.typed = said.typed.new.typed
+  const stale = refused(409, said.typed.stale.error.code, said.typed.stale.error.message, said.typed.stale.error.hint ?? '')
+  page.answers[`POST ${NEWS}/draft`] = stale
+  await write(page, 'SELECT mine')
+  await later(2000)
+  expect(page.the('[role=alert]', 'A new query was typed on elsewhere too').textContent).toContain('of days')
+  await page.press('Alt+G')
+  expect(await sqlIn(page)).toBe('SELECT 1')
+  expect(field(page, 'Name').value).toBe('days')
+  page.answers[`POST ${NEWS}/draft`] = draftIt as object
+  expect(page.the('dialog', 'New query').textContent).toContain('The other text of a new query goes on, in place of yours')
+  if (how === 'by its key') await page.press('Alt+Z')
+  else await page.click(page.button('Undo'))
+  const mine = { sql: 'SELECT mine', name: 'mine', engine: 'postgres', description: 'What I ask' }
+  expect(await sqlIn(page)).toBe(mine.sql)
+  expect(['Name', 'Engine', 'What it answers, in a few words'].map((of) => field(page, of).value)).toEqual([mine.name, mine.engine, mine.description])
+  expect(drafts.typed).toMatchObject(mine)
+})
+
 // -- its text -----------------------------------------------------------------------------------
 
 const edit = async (more: Answers = {}, at = '/l/acme/queries/orders') => {
-  const page = await open(at, { ...LIBRARY, [ONE]: query, ...binds, ...more })
+  const page = await open(at, { ...LIBRARY, [ONE]: query, ...binds, ...drafting().answers, ...more })
   return page
 }
 
@@ -175,7 +297,7 @@ it('an edit is saved as a new revision, made from the one it began with', async 
   await write(page, `${sql}LIMIT 5`)
   expect(page.text).toContain('edited, not saved')
   await page.press('Ctrl+S')
-  expect(page.of('/save', 'POST').map(({ body }) => body)).toEqual([{ sql: `${sql}LIMIT 5`, engine: 'sqlite', after: 2 }])
+  expect(page.of('/save', 'POST').map(({ body }) => body)).toEqual([{ sql: `${sql}LIMIT 5`, engine: 'sqlite', after: 2, of: ID, ...SENT }])
   expect(page.text).toContain('Saved orders as rev 3')
   expect(page.text).toContain('Rev 2 is kept')
   expect(page.text).not.toContain('edited, not saved')
@@ -208,7 +330,7 @@ it('the line ends of the saved text stay as they were', async () => {
 it('an edit changes only what was typed: every other line ends as it did', async () => {
   const was = 'SELECT 1\r\nFROM a\nWHERE b = 1\r\n'
   const orders = { ...said.query.orders, query: { ...said.query.orders.query, sql: was } }
-  const page = await open('/l/acme/queries/orders', { [ONE]: orders, ...binds })
+  const page = await open('/l/acme/queries/orders', { [ONE]: orders, ...binds, ...drafting().answers })
   ;(await editorOf(page)).dispatch({ changes: { from: 7, to: 8, insert: '2' }, userEvent: 'input.type' })
   await settled()
   await page.press('Ctrl+S')
@@ -264,22 +386,285 @@ it('a save that the server refuses keeps the edit, and says why', async () => {
   expect(page.the('[role=alert]', 'QUERY_CHANGED').textContent).toContain('nothing was saved')
   expect(await sqlIn(page)).toBe('SELECT 1')
 })
-it('an edit is there when its reader comes back, in no storage and no address, and a reload asks first', async () => {
+const asks = () => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented }
+it('an edit is there when its reader comes back, and is in no storage and no address', async () => {
   const page = await edit()
-  const asks = () => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented }
-  expect(asks()).toBe(false)
   await write(page, "SELECT 'typed-here'")
-  expect(asks()).toBe(true)
   await page.click(page.the('.crumbs a', 'Queries'))
+  expect(page.of('/draft', 'POST')).toHaveLength(1) // at once: nobody types there any more
   expect(page.text).toContain('edited, not saved')
   await page.click(page.link('orders'))
   expect(await sqlIn(page)).toBe("SELECT 'typed-here'")
   expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, window.history.state, window.location.href, document.title])).not.toContain('typed-here')
-  await page.press('Alt+X')
-  expect(await sqlIn(page)).toBe(sql)
+})
+it('an edit is kept as the query’s draft two seconds after the last letter, and is told as kept only then', async () => {
+  const drafts = drafting()
+  let answer: (said: unknown) => void = () => undefined
+  const page = await edit({ ...drafts.answers, [`POST ${AT}/queries/${ID}/draft`]: () => new Promise((done) => { answer = done }) })
+  const line = () => page.the('section[aria-label=SQL]', '').textContent
+  await write(page, 'SELECT 1')
+  expect(line()).toContain('Edited from rev 2, not saved. It is being kept…')
+  await later(2000)
+  expect(page.of('/draft', 'POST').map(({ body }) => body)).toEqual([{ sql: 'SELECT 1', after: 2, rev: 2, ...SENT }])
+  expect(line()).toContain('It is being kept…')
+  answer(said.typed.drafted)
+  await settled()
+  expect(line()).toContain('Edited from rev 2, not saved. Kept as its draft')
+  expect(page.text).toContain('edited, not saved')
+  expect(page.text).not.toContain('only')
   expect(asks()).toBe(false)
+  await later(30_000)
+  expect(page.of('/draft', 'POST')).toHaveLength(1)
+})
+it('a page that is opened anew has the text back, marked as not saved, with when it was typed', async () => {
+  const drafts = drafting(said.typed.some.typed)
+  const page = await edit({ ...drafts.answers, [ONE]: said.typed.query })
+  expect(await sqlIn(page)).toBe(said.typed.some.typed.sql)
+  expect(page.the('h1', '').parentElement?.textContent).toContain('edited, not saved')
+  expect(page.the('section[aria-label=SQL] [title^="2026-12-22"]', '').textContent).toMatch(/^\d\d:00:00$/)
+  expect([field(page, 'Showing').value, asks()]).toEqual(['edited', false])
+  await write(page, 'SELECT 1')
+  await later(2000)
+  expect(page.of('/draft', 'POST')[0]?.body).toMatchObject({ sql: 'SELECT 1', after: 2, rev: 2, base: 1 })
+  await page.press('Alt+X')
+  expect([await sqlIn(page), drafts.typed.sql]).toEqual([sql, null])
   await page.press('Alt+Z')
-  expect(await sqlIn(page)).toBe("SELECT 'typed-here'")
+  expect([await sqlIn(page), drafts.typed.sql]).toEqual(['SELECT 1', 'SELECT 1'])
+})
+it('a text with a credential is not kept, and the page says so and has it still', async () => {
+  const { code, message, hint } = said.typed.secret.error
+  const drafts = drafting()
+  const page = await edit({ ...drafts.answers, [`POST ${AT}/queries/${ID}/draft`]: refused(400, code, message, hint ?? '') })
+  await write(page, "SELECT 'password=x'")
+  await later(2000)
+  const said_ = page.the('.unkept', '').textContent
+  for (const part of ['it was not kept', 'Take it out', 'on this page only', 'once you change it']) expect(said_).toContain(part)
+  expect(page.text).toContain('Not kept')
+  expect(page.text).not.toContain('Kept as its draft')
+  await later(60_000)
+  expect(page.of('/draft', 'POST')).toHaveLength(1)
+  expect([await sqlIn(page), asks()]).toEqual(["SELECT 'password=x'", true])
+  Object.assign(page.answers, drafts.answers)
+  await write(page, 'SELECT :password')
+  await later(2000)
+  expect(page.all('.unkept')).toEqual([])
+  expect(page.text).toContain('Kept as its draft')
+})
+it('a text is kept without the line that a password stands on, and the page says which one', async () => {
+  const drafts = drafting()
+  const { partly } = said.typed
+  const page = await edit({ ...drafts.answers, [`POST ${AT}/queries/${ID}/draft`]: () => partly })
+  await write(page, `${sql}LIMIT 5\n-- postgres://scott:x@db7`)
+  await later(2000)
+  const box = page.the('.unkept', '').textContent
+  for (const part of [partly.warnings[0]?.message, 'Take it out', 'The rest is kept', 'on this page only']) expect(box).toContain(part)
+  expect(page.text).toContain('Not all of it is kept')
+  expect(page.text).not.toContain('Kept as its draft')
+  expect(await sqlIn(page)).toContain('postgres://scott:x@db7')
+  expect(asks()).toBe(true)
+  Object.assign(page.answers, drafts.answers)
+  await write(page, `${sql}LIMIT 5`)
+  await later(2000)
+  expect([page.all('.unkept'), page.text.includes('Kept as its draft')]).toEqual([[], true])
+})
+it('one that no answer comes for is on the page only, says so everywhere, and is sent again', async () => {
+  const drafts = drafting()
+  const page = await edit({ ...drafts.answers, [`POST ${AT}/queries/${ID}/draft`]: refused(503, 'LEVEL_BUSY', 'the level is busy', 'Wait.') })
+  await write(page, 'SELECT 1')
+  await later(2000)
+  expect(page.the('.unkept', '').textContent).toContain('by itself until it is kept')
+  expect(asks()).toBe(true)
+  await page.click(page.the('.crumbs a', 'Queries'))
+  expect(page.the('.not-answered', '').textContent).toContain('what you typed for orders is not kept: the level is busy')
+  Object.assign(page.answers, drafts.answers)
+  await later(20_000)
+  expect([failing.size, drafts.typed.sql, asks()]).toEqual([0, 'SELECT 1', false])
+})
+it('two tabs that edit one query both keep their text, and one says which goes on', async () => {
+  const drafts = drafting()
+  const page = await edit({ ...drafts.answers, [ONE]: () => ({ ...said.query.orders, typed: drafts.typed }) })
+  const theirs = said.typed.some.typed
+  const take = drafts.answers[`POST ${AT}/queries/${ID}/draft`] as (asked: Asked) => object
+  const stale = said.typed.stale.error
+  page.answers[`POST ${AT}/queries/${ID}/draft`] = (asked: Asked) =>
+    ((asked.body as { base: number }).base === drafts.typed.edit ? take(asked) : refused(409, stale.code, stale.message, stale.hint ?? ''))
+  await write(page, 'SELECT mine')
+  drafts.typed = theirs
+  await later(2000)
+  const box = page.the('.unkept', '')
+  expect(box.textContent).toContain('This query was typed on elsewhere too')
+  expect([await sqlIn(page), await sqlIn(page, '.unkept .sql'), drafts.typed.sql]).toEqual(['SELECT mine', theirs.sql, theirs.sql])
+  expect(page.the('section[aria-label=SQL]', '').textContent).toContain('Not kept')
+  expect(asks()).toBe(true)
+  await page.press('Alt+Y')
+  expect([await sqlIn(page), drafts.typed.sql, page.all('.unkept').length]).toEqual(['SELECT mine', 'SELECT mine', 0])
+  expect(document.activeElement).not.toBe(document.body)
+  await page.press('Alt+Z')
+  expect([await sqlIn(page), drafts.typed.sql]).toEqual([theirs.sql, theirs.sql])
+
+  await write(page, 'SELECT mine again')
+  drafts.typed = { ...theirs, sql: 'SELECT theirs', edit: 9 }
+  await later(2000)
+  await page.press('Alt+G')
+  expect([await sqlIn(page), drafts.typed.sql]).toEqual(['SELECT theirs', 'SELECT theirs'])
+  await page.press('Alt+Z')
+  expect([await sqlIn(page), drafts.typed.sql]).toEqual(['SELECT mine again', 'SELECT mine again'])
+})
+it('what another tab typed on shows here once nothing waits, and is said, with Undo', async () => {
+  const drafts = drafting()
+  const page = await edit({ ...drafts.answers, [ONE]: () => ({ ...said.query.orders, typed: drafts.typed }) })
+  await write(page, 'SELECT mine')
+  await later(2000)
+  drafts.typed = { ...drafts.typed, sql: 'SELECT theirs', edit: 7 }
+  await later(10_000)
+  expect(await sqlIn(page)).toBe('SELECT theirs')
+  expect(notice.value?.text).toBe('orders was typed on elsewhere, and that text shows now')
+  await page.press('Alt+Z')
+  expect([await sqlIn(page), drafts.typed.sql]).toEqual(['SELECT mine', 'SELECT mine'])
+  drafts.typed = { ...said.typed.none.typed, edit: 20 }
+  await later(10_000)
+  expect(await sqlIn(page)).toBe(sql)
+  expect(notice.value?.text).toBe('The edit of orders was saved or thrown away elsewhere')
+  await page.press('Alt+Z')
+  expect(await sqlIn(page)).toBe('SELECT mine')
+})
+
+/** orders is open, and becomes another query (`replace`) that was saved under its name. */
+async function replaced(status = 'archived', name = 'orders') {
+  const [old, theirs] = [drafting(), drafting({ ...said.typed.none.typed, of: 'OTHER' }, 'OTHER')]
+  const other = { ...said.query.orders, query: { ...said.query.orders.query, id: 'OTHER', rev: 1, latest: 1, sql: "SELECT 'theirs'" } }
+  let isTheirs = false
+  const page = await edit({ ...old.answers, ...theirs.answers,
+    [ONE]: () => (isTheirs ? { ...other, typed: theirs.typed } : { ...said.query.orders, typed: old.typed }),
+    [`POST ${ONE}/save`]: ({ body }: Asked) => ((body as { of: string }).of === (isTheirs ? 'OTHER' : ID) ? said.saved : refused(409, 'QUERY_REPLACED', 'the name `orders` is another query’s by now', 'Save it under another name.')),
+  })
+  const replace = () => { isTheirs = true; old.typed = { ...old.typed, status, name } }
+  const box = () => page.the('.unkept', 'orders is another query now')
+  return { page, old, theirs, replace, box }
+}
+it.each(['a save', 'the page’s own look'])('a text typed for a query whose name another one has now goes into none, and is kept beside it: found by %s', async (how) => {
+  const { page, old, theirs, replace, box } = await replaced()
+  await write(page, 'SELECT mine')
+  if (how !== 'a save') await later(2000)
+  replace()
+  if (how === 'a save') await page.press('Ctrl+S')
+  else await later(10_000)
+  expect(page.of('/save', 'POST').map(({ body }) => (body as { of: string }).of)).toEqual(how === 'a save' ? [ID] : [])
+  expect(box().textContent).toContain('was renamed or archived')
+  expect([await sqlIn(page, '.unkept .sql'), await sqlIn(page, 'section[aria-label=SQL] .sql')]).toEqual(['SELECT mine', "SELECT 'theirs'"])
+  expect(page.text).not.toContain('edited, not saved')
+  await later(2000)
+  expect([old.typed.sql, theirs.typed.sql]).toEqual(['SELECT mine', null])
+  expect(box().textContent).toContain('Kept as its draft')
+  // an edit of the one that shows is a draft of that one
+  const editor = await editorOf(page, 'section[aria-label=SQL] .sql')
+  editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: 'SELECT new' }, userEvent: 'input.type' })
+  await later(2000)
+  expect([old.typed.sql, theirs.typed.sql]).toEqual(['SELECT mine', 'SELECT new'])
+})
+it('it is saved under a new name with its draft, and Undo has it back', async () => {
+  const { page, old, replace } = await replaced()
+  await write(page, 'SELECT mine')
+  await later(2000)
+  replace()
+  await later(10_000)
+  await page.press('Alt+B')
+  page.answers[`POST ${AT}/query/days/save`] = refused(409, 'QUERY_EXISTS', 'there is a query `days` here already', 'Pick another name.')
+  await page.fill('Its name', 'days')
+  await page.press('Enter')
+  expect(page.the('dialog', '').textContent).toContain('there is a query `days` here already')
+  page.answers[`POST ${AT}/query/mine/save`] = () => { old.typed = { ...said.typed.none.typed, edit: old.typed.edit + 1 }; return { ...said.saved, id: 'MINE', rev: 1, latest: 1 } }
+  page.answers[`${AT}/query/mine`] = { ...said.query.orders, query: { ...said.query.orders.query, id: 'MINE', name: 'mine' } }
+  page.answers[`POST ${AT}/artifacts/MINE/status`] = {}
+  await later(400) // two quick presses are one
+  await page.fill('Its name', 'mine')
+  await page.press('Enter')
+  expect(page.of('/query/mine/save', 'POST').map(({ body }) => body)).toEqual([{ sql: 'SELECT mine', engine: 'sqlite', after: 0, draft: ID, ...SENT }])
+  expect([window.location.pathname, page.all('dialog'), notice.value?.text]).toEqual(['/l/acme/queries/mine', [], 'Saved mine as rev 1'])
+  await page.press('Alt+Z')
+  expect(page.of('/artifacts/MINE/status', 'POST').map(({ body }) => body)).toEqual([{ status: 'archived' }])
+  expect([old.typed.sql, window.location.pathname]).toEqual(['SELECT mine', '/l/acme/queries'])
+})
+it('a press that takes the text of another query from the page gives the focus to the one that shows', async () => {
+  const { page, replace } = await replaced()
+  await write(page, 'SELECT mine')
+  await later(2000)
+  replace()
+  await later(10_000)
+  page.button('Discard it').focus()
+  await page.click(page.button('Discard it'))
+  expect([page.all('.unkept'), document.activeElement?.closest('section')?.getAttribute('aria-label')]).toEqual([[], 'SQL'])
+})
+it('it is discarded on request, with Undo, and one that has another name now is gone on with there', async () => {
+  const { page, old, replace, box } = await replaced('active', 'orders.old')
+  await write(page, 'SELECT mine')
+  await later(2000)
+  replace()
+  await later(10_000)
+  expect(box().textContent).toContain('is called orders.old')
+  expect(page.link('Go on with it in orders.old').getAttribute('href')).toBe('/l/acme/queries/orders.old')
+  await page.press('Alt+W')
+  expect([page.all('.unkept'), old.typed.sql]).toEqual([[], null])
+  await page.press('Alt+Z')
+  expect([await sqlIn(page, '.unkept .sql'), old.typed.sql]).toEqual(['SELECT mine', 'SELECT mine'])
+})
+it('a query that another one takes the name of says so when nothing was typed too', async () => {
+  const { page, replace } = await replaced()
+  replace()
+  await later(10_000)
+  expect([notice.value?.text, page.all('.unkept')]).toEqual(['orders is another query now', []])
+})
+it.each(['Send it now', 'Discard the edit'])('%s goes from the page once it is done, and the focus goes to the text', async (name) => {
+  const drafts = drafting()
+  const busy = { [`POST ${AT}/queries/${ID}/draft`]: refused(503, 'LEVEL_BUSY', 'the level is busy', 'Wait.') }
+  const page = await edit({ ...drafts.answers, ...(name === 'Send it now' ? busy : {}) })
+  await write(page, 'SELECT 1')
+  await later(2000)
+  Object.assign(page.answers, drafts.answers)
+  page.button(name).focus()
+  await page.click(page.button(name))
+  expect([page.all('.unkept'), document.activeElement?.closest('section')?.getAttribute('aria-label')]).toEqual([[], 'SQL'])
+  expect(document.activeElement?.closest('.sql')).toBeTruthy()
+})
+it('a save drops the draft, and Undo has the revision before it and the edit back', async () => {
+  const drafts = drafting()
+  let latest = 2
+  const page = await edit({ ...drafts.answers,
+    [ONE]: ({ query: { rev } }: Asked) => (rev || latest === 2 ? { ...said.query.orders, typed: drafts.typed } : { ...said.query.orders, query: { ...said.query.orders.query, rev: 3, latest: 3, sql: 'SELECT 1' }, typed: drafts.typed }),
+    [`POST ${ONE}/save`]: ({ body }: Asked) => {
+      latest = (body as { sql: string }).sql === 'SELECT 1' ? 3 : 2
+      drafts.typed = { ...said.typed.none.typed, edit: drafts.typed.edit + 1 }
+      return { ...said.saved, rev: latest, latest, new: latest === 3 }
+    } })
+  await write(page, 'SELECT 1')
+  await later(2000)
+  await page.press('Ctrl+S')
+  expect(notice.value?.text).toBe('Saved orders as rev 3. Rev 2 is kept, and what used it still has it.')
+  expect(page.of('/save', 'POST')[0]?.body).toMatchObject({ after: 2, base: 1, number: 2, writer: (page.of('/draft', 'POST')[0]?.body as { writer: string }).writer })
+  expect(page.text).not.toContain('edited, not saved')
+  await page.press('Alt+Z')
+  expect(page.of('/save', 'POST')[1]?.body).toEqual({ sql, engine: 'sqlite', after: 3, of: ID })
+  expect([await sqlIn(page), drafts.typed.sql]).toEqual(['SELECT 1', 'SELECT 1'])
+  expect(page.text).toContain('Edited from rev 2, not saved')
+  await later(10_000)
+  expect(page.text).toContain('edited, not saved')
+  expect(page.all('.changed-since')).toEqual([])
+})
+it('Undo of a save never goes over an edit that began since', async () => {
+  const page = await edit({ [`POST ${ONE}/save`]: { ...said.saved, rev: 3, latest: 3 } })
+  await write(page, 'SELECT 1')
+  await page.press('Ctrl+S')
+  await write(page, 'SELECT 2')
+  await expect(notice.value?.undo?.()).rejects.toMatchObject({ code: 'EDITED_SINCE' })
+  expect(page.of('/save', 'POST')).toHaveLength(1)
+})
+it('a discard that is refused leaves the edit, and says why', async () => {
+  const page = await edit({ [`POST ${AT}/queries/${ID}/draft`]: ({ body }: Asked) => ('discard' in (body as object) ? refused(503, 'LEVEL_BUSY', 'the level is busy', 'Wait.') : said.typed.drafted) })
+  await write(page, 'SELECT 1')
+  await later(2000)
+  await page.press('Alt+X')
+  expect(notice.value).toMatchObject({ failed: true, text: 'the level is busy' })
+  expect(await sqlIn(page)).toBe('SELECT 1')
 })
 it('an edit typed back to what is saved is no edit', async () => {
   const page = await edit()
@@ -287,16 +672,26 @@ it('an edit typed back to what is saved is no edit', async () => {
   await write(page, sql)
   expect(page.text).not.toContain('edited, not saved')
 })
+it('an earlier revision’s text is an edit though it is typed back at once, before the latest is there', async () => {
+  let isSlow = false
+  const page = await edit({ [ONE]: (asked: Asked) => (isSlow && asked.query.rev !== '1' ? new Promise(() => {}) : query(asked)) }, '/l/acme/queries/orders?rev=1')
+  isSlow = true
+  const earlier = said.earlier.query.sql ?? ''
+  await write(page, `${earlier} `)
+  await write(page, earlier)
+  expect(await sqlIn(page)).toBe(earlier)
+  expect(page.text).toContain('edited, not saved')
+})
 it('an earlier revision is read, made the latest again, or edited', async () => {
   const page = await edit({ [`POST ${ONE}/save`]: { ...said.saved, rev: 1, latest: 1, new: false } }, '/l/acme/queries/orders?rev=1')
   expect(await sqlIn(page)).toBe(said.earlier.query.sql)
   expect(page.text).toContain('Not the latest text.')
   await page.press('Ctrl+S')
-  expect(page.of('/save', 'POST')[0]?.body).toEqual({ sql: said.earlier.query.sql, engine: 'sqlite', after: 2 })
+  expect(page.of('/save', 'POST')[0]?.body).toEqual({ sql: said.earlier.query.sql, engine: 'sqlite', after: 2, of: ID })
   expect(window.location.search).toBe('')
   expect(notice.value?.text).toBe('Rev 1 of orders is the latest now')
   await page.press('Alt+Z') // the one that was the latest is again, from the text that the server has of it
-  expect(page.of('/save', 'POST')[1]?.body).toEqual({ sql, engine: 'sqlite', after: 1 })
+  expect(page.of('/save', 'POST')[1]?.body).toEqual({ sql, engine: 'sqlite', after: 1, of: ID })
 })
 it('an edit that says what an earlier revision has makes that one the latest', async () => {
   const page = await edit({ [`POST ${ONE}/save`]: { ...said.saved, rev: 1, latest: 1, new: false } })
@@ -345,6 +740,7 @@ it('a query that is gone leaves its edited text to be copied', async () => {
   expect(page.text).toContain('This query is not here any more')
   const copied = vi.fn(async () => undefined)
   vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copied } })
+  expect(page.text).toContain('What you typed is kept with it')
   await page.click(page.button('Copy the edited text'))
   expect(copied).toHaveBeenCalledWith('SELECT 1')
 })
@@ -365,6 +761,41 @@ it('nothing of an archived tenant’s query can be changed, and it can be run', 
   expect(await isFixed(page)).toBe(true)
   expect(page.button('Rename…').getAttribute('aria-disabled')).toBe('true')
   expect(cells(page)).toHaveLength(3)
+})
+it('an archived tenant’s query has its draft to read, and nothing of it is changed or sent', async () => {
+  const page = await edit({ '/api/start': ARCHIVED, [ONE]: said.typed.query })
+  expect([await sqlIn(page), await isFixed(page)]).toEqual([said.typed.some.typed.sql, true])
+  expect(page.text).toContain('edited, not saved')
+  expect(page.button('Discard the edit').getAttribute('aria-disabled')).toBe('true')
+  await page.fill('Rows at a time', '200')
+  await later(30_000)
+  expect(page.asked.filter(({ method, path }) => method === 'POST' && !path.endsWith('/binds'))).toEqual([])
+})
+it('an edit that its tenant’s archive kept out goes once the tenant is back', async () => {
+  const drafts = drafting()
+  const page = await edit({ ...drafts.answers, [`POST ${AT}/queries/${ID}/draft`]: refused(409, 'TENANT_ARCHIVED', 'tenant ‘acme’ is archived', 'toft tenant unarchive acme') })
+  await write(page, 'SELECT 1')
+  start.value = ARCHIVED
+  await later(2000)
+  expect(page.the('.unkept', '').textContent).toContain('archived')
+  Object.assign(page.answers, drafts.answers)
+  start.value = START
+  await settled()
+  expect([drafts.typed.sql, page.all('.unkept').length]).toEqual(['SELECT 1', 0])
+})
+it('of two texts none is picked while their tenant is archived', async () => {
+  const drafts = drafting()
+  const stale = said.typed.stale.error
+  const page = await edit({ ...drafts.answers, [`POST ${AT}/queries/${ID}/draft`]: refused(409, stale.code, stale.message, stale.hint ?? '') })
+  await write(page, 'SELECT mine')
+  drafts.typed = said.typed.some.typed
+  await later(2000)
+  const asked = page.of('/draft', 'POST').length
+  start.value = ARCHIVED
+  await settled()
+  expect(['Go on with mine', 'Go on with the other'].map((name) => page.button(name).getAttribute('aria-disabled'))).toEqual(['true', 'true'])
+  await page.press('Alt+Y')
+  expect([page.of('/draft', 'POST').length, page.all('.unkept').length]).toEqual([asked, 1])
 })
 it('an archived tenant with no runtime for a query says so on Run, before it is pressed', async () => {
   const refusal = { code: 'TENANT_ARCHIVED', message: 'there is no runtime for it yet, and tenant ‘acme’ is archived', hint: 'toft tenant unarchive acme' }
@@ -473,6 +904,81 @@ it('a run takes a profile, a value for each bind and a size, and shows the first
   expect(page.text).toContain('The first 3 rows')
   expect(page.text).toContain('There are more. The cursor stays open while you are on this page')
 })
+const REMEMBER = `/queries/${ID}/remember`
+it('the profile, the rows at a time and how each value is typed are kept with the query, and no value is', async () => {
+  const page = await edit()
+  await page.fill('What :region is', 'number')
+  await page.fill(':region', '4711')
+  await page.fill('Rows at a time', '50')
+  await page.fill('Profile', 'app-prod')
+  await settled()
+  expect(page.of(REMEMBER, 'POST').map(({ body }) => body)).toEqual([
+    { profile: null, size: 200, kinds: { region: 'number' } }, { profile: null, size: 50, kinds: { region: 'number' } },
+    { profile: 'app-prod', size: 50, kinds: { region: 'number' } },
+  ])
+  await page.fill('What :region is', 'null') // a value itself
+  await settled()
+  expect(page.of(REMEMBER, 'POST')).toHaveLength(3)
+  expect(JSON.stringify([page.asked, { ...localStorage }, { ...sessionStorage }, window.location.href])).not.toContain('4711')
+})
+it('a page that is opened anew runs with what the query was run with last', async () => {
+  const page = await edit({ [ONE]: said.typed.query })
+  expect([field(page, 'Profile').value, field(page, 'Rows at a time').value]).toEqual(['app-prod', '50'])
+  await write(page, 'SELECT :region, :day')
+  await later(400)
+  expect([field(page, 'What :region is').value, field(page, 'What :day is').value, field(page, ':day').type]).toEqual(['text', 'date', 'date'])
+  expect(page.of(REMEMBER, 'POST')).toEqual([])
+})
+it('how a value is typed is kept while its bind is not in the text for a moment', async () => {
+  const page = await edit({ [ONE]: said.typed.query }) // the saved text has no :day, which a run had as a date
+  await page.fill('Rows at a time', '500')
+  await settled()
+  expect(page.of(REMEMBER, 'POST').at(-1)?.body).toEqual({ profile: 'app-prod', size: 500, kinds: { region: 'text', day: 'date' } })
+})
+it('the profile a query was run with is said when it is there no more, and no other takes its place', async () => {
+  const gone = { ...said.typed.query, profiles: said.query.orders.profiles.slice(0, 1) }
+  const page = await edit({ ...served(said.rows.opened).answers, [ONE]: gone })
+  expect(page.the('section[aria-label="Run it"]', '').textContent).toContain('It ran with app-prod last, which is not offered here any more')
+  expect(field(page, 'Profile').value).toBe('')
+  await page.fill(':region', 'EU')
+  await page.press('Ctrl+Enter')
+  expect(page.of('/rows', 'POST')).toEqual([])
+  await page.fill('Profile', 'app')
+  await page.press('Ctrl+Enter')
+  expect(page.of('/rows', 'POST')[0]?.body).toMatchObject({ profile: 'app' })
+  expect(page.of(REMEMBER, 'POST').at(-1)?.body).toMatchObject({ profile: 'app' })
+})
+it('what a run was given is kept, also when nothing was changed for it', async () => {
+  const { page } = await runs()
+  expect(page.of(REMEMBER, 'POST').map(({ body }) => body)).toEqual([{ profile: 'app', size: 200, kinds: { region: 'text' } }])
+  await page.press('Ctrl+Enter')
+  expect(page.of(REMEMBER, 'POST')).toHaveLength(1)
+})
+it('the values are there when their reader comes back to the query, and in no other level or query', async () => {
+  const page = await edit({ [`${AT}/query/other`]: { ...said.query.orders, query: { ...said.query.orders.query, name: 'other', id: 'OTHER' } } })
+  await page.fill(':region', 'EU')
+  await page.click(page.the('.crumbs a', 'Queries'))
+  await page.click(page.link('orders'))
+  expect(field(page, ':region').value).toBe('EU')
+  await page.click(page.the('.crumbs a', 'Queries'))
+  await page.click(page.link('other'))
+  expect(field(page, ':region').value).toBe('')
+})
+it('a date offers today and yesterday, on the reader’s own calendar', async () => {
+  const page = await edit()
+  await page.fill('What :region is', 'date')
+  await page.click(page.button('Yesterday'))
+  expect(field(page, ':region').value).toBe('2026-12-21')
+  await page.click(page.button('Today'))
+  expect(field(page, ':region').value).toBe('2026-12-22')
+  await page.fill('What :region is', 'text')
+  expect(page.all('button').map(({ textContent }) => textContent).join()).not.toContain('Today')
+})
+it('what a run is given that can’t be kept is said, and the run goes on', async () => {
+  const { page } = await runs(said.rows.opened, { [`POST ${AT}${REMEMBER}`]: refused(503, 'LEVEL_BUSY', 'the level is busy', 'Wait.') })
+  expect(page.the('section[aria-label="Run it"]', '').textContent).toContain('This is not kept with the query: the level is busy')
+  expect(cells(page)).toHaveLength(3)
+})
 it('a null, an empty text and a cut text each show as what they are', async () => {
   const rows: Cell[][] = [[null, ''], ['null', 'two\nlines'], ['١٢', { cut: 'long', size: 9000 }]]
   const columns = [{ name: 'a', type: 'large_string', kind: 'text' }, { name: 'b', type: 'large_string', kind: 'text' }]
@@ -540,10 +1046,12 @@ it('a closed tab lets the cursor go, in a request that outlives the page', async
 })
 it('a page that goes says so before the browser may end it, but not while the browser asks to stay', async () => {
   const goes = () => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented }
-  const { page } = await runs()
+  const { page } = await runs(said.rows.opened, { [`POST ${AT}/queries/${ID}/draft`]: refused(503, 'LEVEL_BUSY', 'the level is busy', 'Wait.') })
   const ends = () => page.of('/end', 'POST').map(({ body }) => body)
   await write(page, 'SELECT 1')
+  await later(2000)
   expect([goes(), ends()]).toEqual([true, []]) // it may stay, with its rows
+  Object.assign(page.answers, drafting().answers)
   await page.press('Alt+X')
   expect([goes(), ends()]).toEqual([false, [{ why: 'left' }]])
   window.dispatchEvent(new Event('pagehide'))
@@ -916,10 +1424,82 @@ it('a text that is typed in at the moment of the press does not run: its binds a
   answer({ binds: [] })
   await settled()
   expect(page.of('/rows', 'POST')).toEqual([])
+  expect(page.the('.error', 'TEXT_CHANGED').textContent).toContain('nothing ran')
   page.answers[`POST ${AT}/queries/binds`] = { binds: [] }
   await page.press('Ctrl+Enter')
   await settled()
   expect(page.of('/rows', 'POST').map(({ body }) => (body as { sql: string }).sql)).toEqual(['SELECT 3'])
+})
+/** Press Save and Run at once, right after typing on in an edit, with an answer of each that waits to
+ * be let go. */
+async function saveAndRun() {
+  const let_ = { save: () => {}, binds: () => {} }
+  const { query } = said.query.orders
+  const page = await edit({ ...served(said.rows.opened).answers, [`POST ${ONE}/save`]: () => new Promise((done) => {
+    let_.save = () => {
+      page.answers[ONE] = { ...said.query.orders, query: { ...query, sql: 'SELECT 3', rev: 3, latest: 3, binds: [] }, typed: { ...said.typed.none.typed, edit: 9 } }
+      done({ ...said.saved, rev: 3, latest: 3, binds: [] })
+    }
+  }) })
+  await write(page, 'SELECT 2')
+  await later(400) // its binds are known
+  page.answers[`POST ${AT}/queries/binds`] = () => new Promise((done) => { let_.binds = () => { done({ binds: [] }) } })
+  await write(page, 'SELECT 3')
+  await page.press('Ctrl+S')
+  await page.press('Ctrl+Enter')
+  return { page, let_ }
+}
+const ranAs = (page: ShownPage) => page.of('/rows', 'POST').map(({ body }) => { const { sql, rev } = body as { sql?: string; rev?: number }; return sql ?? rev })
+it('a text that is saved while its run asks for the binds runs, as the revision it became', async () => {
+  const { page, let_ } = await saveAndRun()
+  expect(ranAs(page)).toEqual([])
+  let_.save()
+  await settled()
+  expect(page.text).toContain('Saved orders as rev 3')
+  let_.binds()
+  await settled()
+  expect(ranAs(page)).toEqual([3])
+  expect(page.all('.error')).toEqual([])
+  await later(200)
+  expect(page.text).toContain('from app, rev 3')
+})
+it('one that is saved after that runs as what was typed', async () => {
+  const { page, let_ } = await saveAndRun()
+  let_.binds()
+  await settled()
+  let_.save()
+  await settled()
+  expect(ranAs(page)).toEqual(['SELECT 3'])
+})
+it('a run whose text is another one by then says that nothing ran, and keeps the Undo of the save', async () => {
+  const { page, let_ } = await saveAndRun()
+  let_.save()
+  await settled()
+  await write(page, 'SELECT 4')
+  let_.binds()
+  await settled()
+  expect(ranAs(page)).toEqual([])
+  expect(page.the('.error', 'TEXT_CHANGED').textContent).toContain('Run it again')
+  expect(page.button('Undo')).toBeTruthy()
+  page.answers[`POST ${AT}/queries/binds`] = { binds: [] }
+  await page.press('Ctrl+Enter')
+  await settled()
+  expect([ranAs(page), page.all('.error')]).toEqual([['SELECT 4'], []])
+})
+it('and so does one whose edit is thrown away by then', async () => {
+  const page = await edit(served(said.rows.opened).answers)
+  await write(page, 'SELECT 2')
+  await later(400)
+  let answer: (said: object) => void = () => undefined
+  page.answers[`POST ${AT}/queries/binds`] = () => new Promise((done) => { answer = done })
+  await write(page, 'SELECT 3')
+  await page.press('Ctrl+Enter')
+  await page.press('Alt+X')
+  await settled()
+  answer({ binds: [] })
+  await settled()
+  expect(ranAs(page)).toEqual([])
+  expect(page.the('.error', 'TEXT_CHANGED')).toBeTruthy()
 })
 it('a text whose binds can’t be read says so, and does not run', async () => {
   const page = await edit({ ...served(said.rows.opened).answers, [`POST ${AT}/queries/binds`]: refused(400, 'SQL_UNREADABLE', 'a quote is never closed', 'Close it.') })
@@ -1024,6 +1604,95 @@ it.each([
   await later(3000)
   expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain(said)
   expect(editor.contentDOM.querySelector('.sql-wrong')?.textContent).toBe(word)
+})
+const NO_REGIN = told('ended', { how: 'failed', error: { code: 'NO_SUCH_COLUMN', message: 'line 1: regin: there is no such column', hint: '', at: { line: 1, column: 12, length: 5 } } })
+const wrongIn = async (page: ShownPage) => (await editorOf(page)).contentDOM.querySelector('.sql-wrong')?.textContent
+describe.each(['shows by itself', 'is chosen'])('a text of another tab that %s while a statement of the one before runs', (how) => {
+  it.each([
+    ['another one', 'SELECT 8;\nSELECT 9', 'line 3: regin: ', undefined, 'SELECT 8'],
+    ['the same with lines over it', `-- theirs\n${SEVERAL}`, 'line 4: regin: ', 'regin', 'SELECT id, regin\nFROM orders WHERE region = :region'],
+  ])('is what runs next, and has the mark on its own words only: %s', async (_name, theirs, says, word, next) => {
+    const drafts = drafting()
+    let now = told('opening')
+    const page = await edit({ ...served(said.rows.opened).answers, [CURSOR]: () => now, ...drafts.answers, [ONE]: () => ({ ...said.query.orders, typed: drafts.typed }) })
+    const take = drafts.answers[`POST ${AT}/queries/${ID}/draft`] as (asked: Asked) => object
+    const stale = said.typed.stale.error
+    page.answers[`POST ${AT}/queries/${ID}/draft`] = (asked: Asked) =>
+      ((asked.body as { base: number }).base === drafts.typed.edit ? take(asked) : refused(409, stale.code, stale.message, stale.hint ?? ''))
+    await write(page, SEVERAL)
+    const editor = await editorOf(page)
+    editor.dispatch({ selection: { anchor: 11, head: 27 } })
+    const typedThere = () => { drafts.typed = { ...drafts.typed, sql: theirs, edit: 7, typed_at: '2026-12-22T15:00:00Z' } }
+    if (how === 'is chosen') typedThere()
+    await later(2000)
+    await page.press('Ctrl+Enter')
+    expect(ranAs(page)).toEqual(['SELECT id, regin'])
+    if (how === 'is chosen') await page.press('Alt+G')
+    else { typedThere(); await later(10_000) }
+    expect(await sqlIn(page)).toBe(theirs)
+    now = NO_REGIN
+    await later(3000)
+    expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain(says)
+    expect(await wrongIn(page)).toBe(word)
+    editor.dispatch({ selection: { anchor: word ? editor.state.doc.toString().indexOf('regin') : 0 } })
+    await later(400)
+    if (word) await page.fill(':region', 'EU')
+    now = said.rows.opened
+    await page.press('Ctrl+Enter')
+    await later(200)
+    expect(ranAs(page).slice(1)).toEqual([next])
+    expect(await wrongIn(page)).toBeUndefined()
+  })
+})
+it('what was refused of a query whose name another one has now marks nothing in that one, which runs as it is saved', async () => {
+  const { page, replace } = await replaced()
+  let now = told('opening')
+  Object.assign(page.answers, served(said.rows.opened).answers, { [CURSOR]: () => now })
+  await write(page, 'SELECT id, regin')
+  await page.press('Ctrl+Enter')
+  await settled()
+  replace()
+  await later(10_000)
+  now = NO_REGIN
+  await later(3000)
+  expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain('line 1: regin: ')
+  expect(page.all('.sql').map((box) => box.shadowRoot?.querySelector('.sql-wrong'))).toEqual([null, null])
+  expect(page.button('Run')).toBeTruthy()
+  page.answers[ONE] = { ...said.query.orders, query: { ...said.query.orders.query, id: 'OTHER', rev: 1, latest: 1, sql: "SELECT 'theirs'", binds: [] } }
+  await later(10_000)
+  await page.press('Ctrl+Enter')
+  await settled()
+  expect(ranAs(page)).toEqual(['SELECT id, regin', 1])
+})
+it('an earlier revision that shows while an edit waits runs as that revision', async () => {
+  const typed: Typed = { ...said.typed.some.typed, of: ID, sql: 'SELECT mine' }
+  const answer = (asked: Asked) => ({ ...query(asked), typed })
+  const page = await edit({ ...served(said.rows.opened).answers, ...drafting(typed).answers, [ONE]: answer }, '/l/acme/queries/orders?rev=1')
+  await editorOf(page)
+  await later(400)
+  for (const name of said.earlier.query.binds ?? []) await page.fill(`:${name}`, 'EU')
+  expect(page.button('Run rev 1')).toBeTruthy()
+  await page.press('Ctrl+Enter')
+  await later(200)
+  expect(ranAs(page)).toEqual([1])
+})
+it('a very long text is what the button and the binds are of, as it is typed and when another tab’s takes its place', async () => {
+  const drafts = drafting()
+  const page = await edit({ ...served(said.rows.opened).answers, ...drafts.answers, [ONE]: () => ({ ...said.query.orders, typed: drafts.typed }) })
+  const long = `-- ${'x'.repeat(COLOURED_MAX)}\n`
+  await write(page, `${long}SELECT 1`)
+  expect(page.button('Run the edit')).toBeTruthy()
+  await write(page, `${long}SELECT 1;\nSELECT 2`)
+  await later(2000)
+  expect(page.button('Run statement 1')).toBeTruthy()
+  drafts.typed = { ...drafts.typed, sql: `${long}SELECT 'x`, edit: 7 }
+  page.answers[`POST ${AT}/queries/binds`] = refused(400, 'SQL_UNREADABLE', 'a quote is never closed', 'Close it.')
+  await later(10_000)
+  expect(page.button('Run the edit')).toBeTruthy()
+  await page.press('Ctrl+Enter')
+  await settled()
+  expect(ranAs(page)).toEqual([])
+  expect(page.the('.problem', 'a quote is never closed')).toBeTruthy()
 })
 // "the last" is what the box has marked: an answer for a statement before it is told, and marks nothing
 const LATE = { how: 'failed', error: { code: 'NO_SUCH_COLUMN', message: 'line 2: region: there is no such column', hint: '', at: { line: 2, column: 19, length: 6 } } } as const

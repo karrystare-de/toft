@@ -84,8 +84,8 @@ def test_names_complete_with_last_and_personal_s_after_the_tenant_s(cli, orders)
     for op in ("show", "save", "rename", "diff", "fetch-one", "fetch-many", "fetch-all"):
         assert complete(cli, "query", op, "") == names, op
     assert complete(cli, "query", "") == [
-        "diff", "doctor", "fetch_all", "fetch_many", "fetch_one", "list", "rename", "save",
-        "search", "show",
+        "diff", "doctor", "draft", "drafts", "fetch_all", "fetch_many", "fetch_one", "list",
+        "rename", "save", "search", "show", "typed",
     ]  # fmt: skip
     assert complete(cli, "query", "save", "x", "SELECT 1", "--engine", "") == [
         "oracle",
@@ -143,3 +143,16 @@ def test_a_fetch_takes_its_binds_as_flags_and_pages_in_a_terminal(cli, orders, l
 def test_text_is_no_command(cli, orders):
     code, out, err = cli("query", "text", "orders")
     assert code != 0 and "SELECT" not in out
+
+
+def test_a_draft_is_listed_read_and_thrown_away(cli, orders):
+    made = report(cli, "query", "show", "orders")["id"]
+    half = "SELECT id FROM orders WHERE region = 'x"
+    assert report(cli, "query", "draft", made, half)["edit"] == 1
+    code, out, err = cli("query", "drafts")
+    assert code == 0 and made in out and half not in out, err
+    assert half in cli("query", "typed", made)[1]
+    code, out, err = cli("query", "draft", made, "--discard")  # which one it means
+    assert code != 0 and f"toft query typed {made}" in out + err and "--base 1" in out + err
+    assert report(cli, "query", "draft", made, "--discard", "--base", "1")["draft"] is False
+    assert report(cli, "query", "drafts")["drafts"] == []

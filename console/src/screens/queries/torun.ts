@@ -1,7 +1,7 @@
 // What a run of a box of SQL sends: the words that are picked, the statement at the cursor, or all
 // of the text when it is one statement. And where in the box the word is that it was refused for:
 // the server counts the lines of what it was sent.
-import { computed, type ComputedRef, shallowRef } from 'vue'
+import { computed, type ComputedRef, shallowRef, triggerRef } from 'vue'
 import type { Issue } from '../../api'
 import type { At, Chosen, Part } from '../../editor/box'
 
@@ -35,8 +35,13 @@ export function movedBy(issue: Issue, lines: number): Issue {
 /** `text` is what `box` holds, and `whole` what runs when that is one statement and the box is not
  * there to say it: undefined for a text that is saved, and runs as the revision it is. */
 export function useToRun(box: () => Box | null | undefined, text: () => string, whole: () => string | undefined) {
-  /** What the box says it is; the page gives it (`@chooses`). */
   const chosen = shallowRef<Chosen | null>(null)
+  /** Take what the box says it is (`@chooses`): it is asked again each time, also when it says
+   * nothing, as of a very long text. */
+  function hears(now: Chosen | null): void {
+    chosen.value = now
+    triggerRef(chosen)
+  }
   const partNow = (): Part | null => {
     const now = box()?.part()
     return now && !now.whole ? now : null
@@ -82,5 +87,5 @@ export function useToRun(box: () => Box | null | undefined, text: () => string, 
       },
     }
   }
-  return { chosen, part, sql, sqlNow, refusal, take }
+  return { hears, part, sql, sqlNow, refusal, take }
 }

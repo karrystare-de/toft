@@ -3,7 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { notice } from '../src/notices'
 import { failing } from '../src/poll'
-import { findKeeper, type Keeper, keepers, keepText, leaveAll } from '../src/screens/documents/keeper'
+import { findKeeper, type Keeper, keepers, keepText } from '../src/screens/documents/keeper'
+import { leaveAll } from '../src/sending'
 import { type Piece, pieceOf, sumOf } from '../src/screens/documents/piece'
 import type { Document } from '../src/screens/documents/shapes'
 

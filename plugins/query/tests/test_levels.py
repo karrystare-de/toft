@@ -96,17 +96,60 @@ def test_one_tenant_never_sees_another_s_queries(s):
 
 def test_an_archived_tenant_reads_its_queries_and_changes_none(s):
     with inline_session("old", modules=MODULES) as old:
-        save(old)
+        made = save(old)
+        ok(old.dispatch("query.draft", of=made["id"], sql="SELECT 1"))
     tenant_command("tenant.archive", name="old")
     with inline_session("old", modules=MODULES) as old:
         res = old.dispatch("query.save", name="orders", sql="SELECT 2", engine="sqlite")
         refused(res, "TENANT_ARCHIVED")
         refused(old.dispatch("query.rename", name="orders", to="x"), "TENANT_ARCHIVED")
+        for op, params in (
+            ("query.draft", {"of": made["id"], "sql": "SELECT 2"}),
+            ("query.draft", {"of": "new", "sql": "SELECT 2"}),
+            ("query.draft", {"of": made["id"], "discard": True, "base": 1}),
+            ("query.remember", {"of": made["id"], "size": 50}),
+        ):
+            refused(old.dispatch(op, **params), "TENANT_ARCHIVED")
+        assert ok(old.dispatch("query.typed", of=made["id"]))["sql"] == "SELECT 1"
         assert names(old.dispatch("query.list")) == ["orders"]
         assert ok(old.dispatch("query.show", name="orders"))["sql"] == ORDERS
 
 
+def test_a_draft_stays_at_its_own_level(s, personal):
+    made = save(personal)
+    ok(personal.dispatch("query.draft", of=made["id"], sql="SELECT 1"))
+    ok(personal.dispatch("query.draft", of="new", sql="SELECT 2"))
+    assert ok(s.dispatch("query.drafts"))["drafts"] == []
+    assert ok(s.dispatch("query.typed", of="new"))["sql"] is None
+    ref = f"personal:{made['id']}"
+    ok(s.dispatch("query.draft", of="new", sql="SELECT 'mine'"))
+    refused(s.dispatch("query.typed", of="personal:new"), "QUERY_NOT_FOUND")  # not the tenant's
+    e = refused(s.dispatch("query.typed", of=ref), "QUERY_NOT_FOUND")
+    assert "toft --tenant personal query drafts" in e.hint
+    for op, params in (
+        ("query.draft", {"sql": "SELECT 3", "base": 1}),
+        ("query.draft", {"discard": True, "base": 1}),
+        ("query.remember", {"size": 50}),
+    ):
+        refused(s.dispatch(op, of=ref, **params), "PERSONAL_READ_ONLY")
+        refused(s.personal.dispatch(op, of=made["id"], **params), "PERSONAL_READ_ONLY")
+    assert ok(personal.dispatch("query.typed", of=ref))["sql"] == "SELECT 1"
+
+
+def test_personal_names_its_new_query_with_the_prefix_too(personal):
+    new = {"sql": "SELECT 1", "name": "orders", "engine": "oracle", "description": "All"}
+    ok(personal.dispatch("query.draft", of="personal:new", **new))
+    (one,) = ok(personal.dispatch("query.drafts"))["drafts"]
+    assert (one["of"], one["name"], one["engine"]) == ("new", "orders", "oracle")
+    told = refused(
+        personal.dispatch("query.draft", of="personal:new", sql="", rev=1), "INVALID_PARAMS"
+    )
+    assert "only a query that is there has `rev`" in told.message
+
+
 def test_a_read_makes_nothing(s):
+    assert ok(s.dispatch("query.drafts"))["drafts"] == []
+    assert ok(s.dispatch("query.typed", of="new"))["edit"] == 0
     assert names(s.dispatch("query.list")) == []
     assert names(s.dispatch("query.search", text="x")) == []
     refused(s.dispatch("query.show", name="orders"), "QUERY_NOT_FOUND")

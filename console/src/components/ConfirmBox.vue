@@ -5,6 +5,7 @@
 // question that comes after another one has a key of its own (`actKeys`): Enter twice answers one.
 import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { openedBy, useOwnKeys } from '../keys'
+import { closeBox, openOver } from '../modal'
 import KeyButton from './KeyButton.vue'
 
 const props = withDefaults(
@@ -21,14 +22,14 @@ const box = useTemplateRef('box')
 const inBox = () => !!box.value?.contains(document.activeElement)
 const before = openedBy() // it gets the focus back
 onMounted(() => {
-  if (props.over) box.value?.showModal()
+  if (props.over) openOver(box.value)
   else box.value?.show()
   box.value?.focus()
 })
 onBeforeUnmount(() => {
   clearTimeout(reading)
   const elsewhere = !inBox() && document.activeElement !== document.body
-  box.value?.close()
+  closeBox(box.value)
   if (!elsewhere && before?.isConnected) before.focus()
 })
 </script>

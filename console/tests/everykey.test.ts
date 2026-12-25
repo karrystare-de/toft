@@ -196,6 +196,8 @@ const addresses = [
   ...FILES.slice(1).map(({ id }) => ({ path: 'library/:id', address: `/l/acme/library/${encodeURIComponent(id)}`, typed: undefined, answers: ofLibrary })),
   ...['runs', 'revisions'].map((tab) => ({ path: 'pipelines/:name', address: `/l/acme/pipelines/nightly?tab=${tab}`, typed: undefined, answers: PIPELINES })),
   ...['dwh', REAL.vault.archived.profile.id].map((one) => ({ path: 'vault/:profile', address: `/l/acme/vault/${one}`, typed: undefined, answers: ofVault })),
+  // with an edit that is not saved
+  { path: 'queries/:name', address: '/l/acme/queries/orders', typed: undefined, answers: { '/api/levels/acme/query/orders': REAL.queries.typed.query } },
   { path: GLOBAL.path, address: '/global', typed: undefined, answers: {} },
 ]
 

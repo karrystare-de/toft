@@ -238,6 +238,7 @@ CALLED_FOR_A_CHANGE = {"dataset.register"}
 # What says of no artifact that it changed it.
 NAMES_NOTHING = (
     "db.*", "docs.draft", "files.*", "httpapi.*", "lookups.*", "mail.*", "pipeline.prepare",
+    "query.draft", "query.remember",
     "storage.add",
     "storage.approve_secrets", "storage.build", "storage.clear_begun", "storage.command",
     "storage.context", "storage.copy_in",

@@ -18,15 +18,19 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 | `query.compare` | main | S0 | Compare a text that is not saved with a revision of a query: what the edit changes. |
 | `query.diff` | main | S0 | Compare two revisions of a query: what changed in its SQL from revision A to B. |
 | `query.doctor` | main | S0 | List what is out of step in the level's queries, each with its fix; --repair fixes it. |
+| `query.draft` | main | S1 | Keep what was typed for a query, or for the new one, as its one draft, or throw it away. |
+| `query.drafts` | main | S0 | List what was typed and is not saved: a draft of a query, archived ones too, or of new. |
 | `query.fetch_all` | main | S0 | Run a saved query and get every row, up to max_rows, or write them all to a lake table. |
 | `query.fetch_many` | main | S0 | Run a saved query and read its rows in batches, with a cursor to step and close. |
 | `query.fetch_one` | main | S0 | Run a saved query and get its first row, as a one-row table. |
 | `query.list` | main | S0 | List the queries by name: the tenant's, then, from a tenant, personal's (personal:NAME). |
+| `query.remember` | main | S1 | Keep what a query's runs were given, for its page to have it again: all of it, each time. |
 | `query.rename` | main | S1 | Give a query another name; its revisions, tags and links stay with it. |
 | `query.save` | main | S1 | Keep SQL under a name: a new query, or a new revision of one when the text changed. |
 | `query.search` | main | S0 | Search the queries' names, descriptions, tags and latest SQL for words, the best first. |
 | `query.show` | main | S0 | Show a query: its SQL, its binds, its engine, and its revisions, the newest first. |
 | `query.text` | main | S0 | The SQL of a query's revision, for an operation or a job's plan that asks for it. |
+| `query.typed` | main | S0 | Show the draft of a query, or of new: its text, and the revision it was made from. |
 
 ## Features
 
@@ -93,10 +97,40 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   `QUERY_CHANGED` when another one is the latest by now: nothing is kept, and `diff` shows what
   changed. `--after 0` saves only a new query (`QUERY_EXISTS`). Without it a save makes its text the
   latest whatever came before, and the one before stays a revision. The console always says it.
+  `--of ID` says which query the text is for: when that one was renamed or archived, and another has
+  its name now, the save is `QUERY_REPLACED` and goes into neither.
 
   ```sh
   toft query save orders --file orders.sql --engine postgres --after 3
   ```
+- **What was typed and is not saved.** The console keeps SQL as it is typed, as the query's one
+  **draft**, and one more for the new query. It is no revision: `show`, `search`, a fetch, a pipeline
+  and promote never see it. Saving it or throwing it away drops it, and no draft makes a run.
+
+  ```sh
+  toft query drafts                 # each with its query's id; new is the query that is not there yet
+  toft query typed new              # its text and its `edit` (a query's: toft query typed ID)
+  toft query draft new --discard --base 1    # throw it away: the text that is edit 1, and no later one
+  ```
+
+  - **Two who type in one query.** A text that was not made from the draft there is now is refused,
+    `DRAFT_STALE`, and changes nothing. The console then shows both, and you pick one. Its save says
+    which draft it was, so that one of another page stays. `--draft ID` saves the draft of one query
+    as another (a query that was archived, say), and drops it there.
+  - **A credential** is not kept, as in no revision (`SECRET_IN_TEXT`): a save and a draft ask the
+    same of the SQL, the name and the description. A save refuses the whole text. A draft leaves out
+    the lines that the credential stands on, or the whole name or description, and keeps the rest:
+    `left_out` says which, and a warning too. What was kept of such a line before, as a password that
+    is typed slowly, goes with it. When nothing is left, or the rest holds one too, the text is refused,
+    and the draft of before goes, unless the credential was pasted whole.
+  - **It is a row of the catalog,** in the clear, so a backup has it. Bringing a backup back brings
+    its drafts back. An archived tenant takes none (`TENANT_ARCHIVED`), and personal's can be read
+    from a tenant but not changed there.
+  - **A query that was archived or deleted** keeps its draft: the doctor notes it (`DRAFT_LEFT`), and
+    how to read it and throw it away.
+- **What a query was run with last**: the console's page also keeps the profile, the rows at a time
+  and whether each value is a text, a number, a date or true or false. It makes no revision and no
+  run, and no value is in it.
 - **What changed last.** `toft query list --wide` (`search` too) adds how many lines the latest
   revision added to the one saved before it and removed from it (`added`, `removed`), and the first
   of them (`changed`). `show` says it of each revision. One that was saved before toft counted has

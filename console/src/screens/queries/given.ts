@@ -1,0 +1,74 @@
+// What the runs of a query are given: a profile, how many rows come at a time, and a value for each
+// bind. All but the values are kept with the query (`query.remember`), for the next page of it. A
+// value, and that it is null or an empty text, is in this page's memory only, by level and query:
+// there when its reader comes back, and gone with a reload.
+import { reactive } from 'vue'
+import { type Failure, failureOf, inLevel, post } from '../../api'
+import { useInTurn } from '../../changes'
+import { type BindKind, KINDS, type Typed } from './binds'
+import type { Remembered } from './shapes'
+
+export const SIZES = [50, 200, 500] // rows at a time
+
+export interface Given {
+  /** Empty while none was picked. */
+  profile: string
+  size: number
+  values: Record<string, Typed>
+  /** Why the last change of it is not kept with the query. */
+  failure: Failure | null
+}
+interface One { given: Given; kinds: Record<string, string>; said: string; inTurn: ReturnType<typeof useInTurn> }
+
+const all = new Map<string, One>()
+/** Whether it says how a value is typed, and not what the value is. */
+const isKind = (kind: string | undefined): kind is BindKind =>
+  kind !== 'null' && kind !== 'empty' && KINDS.some(([one]) => one === kind)
+const wordsOf = ({ profile, size, kinds }: Remembered) => JSON.stringify([profile, size, Object.entries(kinds).sort()])
+
+function find(level: string, id: string, run: Remembered | null): One {
+  const key = `${level} ${id}`
+  const found = all.get(key) ?? {
+    given: reactive<Given>({
+      profile: run?.profile ?? '', size: SIZES.find((size) => size === run?.size) ?? 200, values: {}, failure: null,
+    }),
+    kinds: { ...run?.kinds }, said: run ? wordsOf(run) : '', inTurn: useInTurn(),
+  }
+  all.set(key, found)
+  return found
+}
+/** What the query's runs were given last: by this page, else as `run` has it. */
+export const givenOf = (level: string, id: string, run: Remembered | null): Given => find(level, id, run).given
+/** Have a field for each bind, typed as it was last. */
+export function fieldsFor(level: string, id: string, names: string[]): void {
+  const { given, kinds } = find(level, id, null)
+  for (const name of names) {
+    const kind = isKind(kinds[name]) ? kinds[name] : 'text'
+    given.values[name] ??= { kind, value: kind === 'yes_no' ? 'true' : '' }
+  }
+}
+
+/** Keep with the query what its runs are given now, but for the values; `binds` are those that its
+ * text names now. A date stays one while its bind is out of the text, or not read yet. */
+export async function remember(level: string, id: string, binds: string[]): Promise<void> {
+  const one = find(level, id, null)
+  const { given, kinds } = one
+  for (const name of binds) if (isKind(given.values[name]?.kind)) kinds[name] = given.values[name].kind
+  const now: Remembered = {
+    profile: given.profile || null, size: given.size,
+    kinds: Object.fromEntries(Object.entries(kinds).filter(([name, kind]) => binds.includes(name) || kind !== 'text')),
+  }
+  await one.inTurn(async () => { // so an older one never comes after a newer one
+    if (one.said === wordsOf(now)) return
+    try {
+      await post(inLevel(level, 'queries', id, 'remember'), now)
+      one.said = wordsOf(now)
+      given.failure = null
+    } catch (error) {
+      given.failure = failureOf(error)
+    }
+  })
+}
+
+/** For a test: a page that starts anew has none. */
+export const forgetGiven = (): void => { all.clear() }

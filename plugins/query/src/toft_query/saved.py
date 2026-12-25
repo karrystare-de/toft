@@ -30,9 +30,10 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
 from toft.dispatch.named import NamedArtifact, NamedArtifacts, ranges
 from toft_query.catalog import QueryCatalog, QueryRow, RevisionRow, digest
-from toft_query.credentials import holds_credential
+from toft_query.credentials import with_credentials
+from toft_query.drafts import NEW
 from toft_query.files import SqlFiles
-from toft_query.saving import Looked, Saved, Saving, refusal
+from toft_query.saving import Looked, Saved, Saving, TypedAs, refusal
 
 ARTIFACT_TYPE = "query"
 SCOPE = "query"  # the module's own: ModuleSpec.scope
@@ -84,22 +85,31 @@ class SavedQueries:
         description: str | None,
         most: int,
         after: int | None = None,
+        typed_as: TypedAs | None = None,
     ) -> tuple[LevelName, Saved]:
         """Keep `sql` as a revision of the query `name`, the latest from now on: a new one
         unless the query has kept that very text before. The first of a name makes the query
         and its artifact, for `engine`, which every later text of it is for too. An earlier
         revision whose file is damaged gets it back, and the latest one stays. `after`: the
         revision the text was made from (0: none, a new query): QUERY_CHANGED, or QUERY_EXISTS,
-        when another one is the latest by now."""
+        when another one is the latest by now. The draft it was `typed_as` goes with the save;
+        QUERY_REPLACED when it was typed for another query than the one that has the name now."""
         named = self.name(name)
         refuse_change(named.personal, "query.save")
-        text = kept_text(sql, engine, most)
+        text = kept_text(sql, engine, most, description)
         files = self.files(personal=False, write=True)
         assert files is not None  # a path to write makes the scope
+        typed_as = typed_as or TypedAs()
         with QueryCatalog.for_tenant(self.tenant) as catalog:
+            if typed_as.draft not in (None, NEW) and catalog.entry(typed_as.draft) is None:
+                raise self.named.not_found(
+                    "`draft` is no query of this level",
+                    f"Pass the `of` of toft query drafts, or the `id` of {LIST}.",
+                )
             saving = Saving(
                 self.named, catalog, files,
                 name=named, engine=engine, text=text, description=description, after=after,
+                typed_as=typed_as,
             )  # fmt: skip
             saved = saving.run()
             lost = unlisted(files, saved.id, catalog.revisions(saved.id, EVERY), most)
@@ -113,12 +123,13 @@ class SavedQueries:
         description: str | None,
         most: int,
         after: int | None = None,
+        of: str | None = None,
     ) -> tuple[LevelName, Looked]:
         """What `save` would do, or its refusal: nothing is kept, and no name is registered."""
         named = self.name(name)
         refuse_change(named.personal, "query.save")
-        text = kept_text(sql, engine, most)
-        if after:
+        text = kept_text(sql, engine, most, description)
+        if after or of:
             self.named.found(named)
         found = self.named.look(named, description)
         query, kept, rev = None, None, 1
@@ -128,7 +139,7 @@ class SavedQueries:
                 query = catalog.entry(found.id)
                 kept = catalog.holding(found.id, digest(text))
                 rev = kept.rev if kept is not None else catalog.next_rev(found.id)
-            if why := refusal(found, query, kept, engine=engine, after=after):
+            if why := refusal(found, query, kept, engine=engine, after=after, of=of):
                 raise why
         return named, Looked(
             id=found.id if found is not None else None,
@@ -280,11 +291,12 @@ def latest_gone(found: NamedArtifact, query: QueryRow, others: list[int]) -> Han
     )
 
 
-def kept_text(sql: str, engine: str, most: int) -> bytes:
+def kept_text(sql: str, engine: str, most: int, description: str | None = None) -> bytes:
     """`sql` as a revision keeps it, in UTF-8, once nothing refuses it: its size, a blank text
-    or one that is no Unicode, a credential in it, binds that can't be read."""
+    or one that is no Unicode, a credential in it or in what is said of it, binds that can't be
+    read."""
     text = _utf8(sql, most)
-    _refuse_credential(sql, engine)
+    _refuse_credential(sql, engine, description)
     bind_names(sql, engine)
     return text
 
@@ -292,15 +304,22 @@ def kept_text(sql: str, engine: str, most: int) -> bytes:
 def _utf8(sql: str, most: int) -> bytes:
     """The text's bytes; QUERY_TOO_LARGE for more than `most`, INVALID_PARAMS for a text that
     is blank or no valid Unicode."""
-    try:
-        text = sql.encode("utf-8")
-    except UnicodeEncodeError:
-        raise _no_text("is not valid Unicode (it has a lone surrogate)", "Fix its text.") from None
+    text = as_bytes(sql)
     if len(text) > most:
         raise too_large(len(text), most)
     if not sql.strip():
         raise _no_text("is blank", "Pass the SQL to keep: one SELECT.")
     return text
+
+
+def as_bytes(text: str, name: str = "sql") -> bytes:
+    """A text that was given as `name`, in UTF-8; INVALID_PARAMS when it is no valid Unicode."""
+    try:
+        return text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise _no_text(
+            "is not valid Unicode (it has a lone surrogate)", "Fix its text.", name
+        ) from None
 
 
 def too_large(size: int, most: int) -> HandlerError:
@@ -354,17 +373,18 @@ def sql_in(file: OutsidePath, most: int) -> str:
     return sql
 
 
-def _no_text(what: str, hint: str) -> HandlerError:
-    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", f"`sql` {what}", hint)
+def _no_text(what: str, hint: str, name: str = "sql") -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", f"`{name}` {what}", hint)
 
 
-def _refuse_credential(sql: str, engine: str) -> None:
+def _refuse_credential(sql: str, engine: str, description: str | None) -> None:
     """SECRET_IN_TEXT: a saved query is kept in the clear, listed and shown."""
-    if holds_credential(sql, engine):
+    if found := with_credentials(sql, engine, [("description", description)]):
+        what = "SQL" if found[0] == "sql" else found[0]
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "SECRET_IN_TEXT",
-            "the query's SQL holds what looks like a password or a token; it was not saved",
+            f"the query's {what} holds what looks like a password or a token; it was not saved",
             "Take it out: a query runs with a profile, whose secret stays in the vault, and a "
             "value it needs is a bind.",
         )

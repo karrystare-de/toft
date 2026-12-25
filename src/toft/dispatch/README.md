@@ -31,6 +31,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `jsonvalues.py` | JSON values as Arrow arrays, each unchanged or refused (`Unfit`): pyarrow alone reads 10.75 into a column of whole numbers as 10. |
 | `planner.py` | The `Planner` and its `Plan`: what main works out before a runtime call runs, and the `Ticket` it builds. |
 | `connectors.py` | `platform_owner`: which plugin owns a profile's platform; `connector_schema_handler(module)`, the `<module>.connector_schema` operation every module with `connector_configs` lists, which tests a platform's connector values for the vault and gives what a form asks for on it (`ConnectorConfig.profile_form`); and the register checks that such a module lists it (`CONNECTOR_SCHEMA_MISSING`) and that every `ConnectorConfig` field has a default (`CONNECTOR_FIELD_WITHOUT_DEFAULT`). |
+| `writing.py` | The rule for a text that is sent as it is typed (a document's draft, a query's): `Writing`, the params that say what it was made from and which of its writer's texts it is, `is_late`, `follows` and `goes_over`, which tell an older one from the one to keep, and one whose writer has not seen the current text ("Text that is kept as it is typed"). |
 | `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime (sets sorted, paths as text, an outside path as the text it was given, configs as their fields); the rest is refused with the contracts' own `refuse_not_json`. `fields_from_json` gives them back in the shapes a params or config class declares. |
 | `grants.py` | `CallRules`, what a Dispatcher asks of the place it runs in: `IN_MAIN` in main, or `Grants`, what one ticket allows inside a runtime (a child, an answer, a deferred write), each deferred grant once. |
 | `_ticketrun.py` | `TicketRun` (private: the worker's and `toft.testing`'s only): one ticket run as a runtime runs it, its main-side operations replaced by stand-ins (`StandIn`) but those marked `child_in_runtime`; `BufferedRunStore` keeps the runtime's child runs for main. |
@@ -1315,6 +1316,25 @@ are JSON: `--csv '{"delimiter": ";"}'`. The `json` block is `--json-opts`, becau
 is the global flag; any other param named like a global flag (`json`, `tenant`,
 `environment`, `help`, `version`) is refused when its module registers
 (`PARAM_NAME_RESERVED`).
+
+## Text that is kept as it is typed
+
+A document's draft and a query's go by one rule, `toft.dispatch.writing`. A third kind of text, as a
+task's *(ticket 119)*, needs no copy of it:
+
+- Its params inherit `Writing` (`base`, `writer`, `number`), and its row has an `edit`, a `writer` and a
+  `number`. In one transaction it reads the row, drops the text when `is_late`, refuses it with
+  `DRAFT_STALE` unless it `goes_over` the one there is, or the two are the same, and else writes the
+  text, one `edit` higher, with who sent it.
+- What is saved or thrown away empties the row and does not delete it, so `edit` only goes up and a
+  late text is known. A save from a terminal names no writer, and the row keeps its last one.
+- In the page, `keepTyped` in `console/src/screens/queries/keeper.ts` sends the text, waits, tries again
+  and shows both of two. It is private to the queries. Only three things in it are theirs: the address
+  (`queries/ID/…`), `read`, which makes the text of the server's answer, and `without`, which leaves out
+  the lines of SQL that hold a credential. The next one to need it moves it to `console/src/`, beside
+  `sending.ts`, with these three as arguments. `KeptLine.vue` and `KeptBox.vue` go with it; the box shows
+  the other text in the SQL editor, which becomes a slot. The keeper of documents
+  (`screens/documents/keeper.ts`) stays by itself: it also keeps versions and a second text aside.
 
 ## Tests
 

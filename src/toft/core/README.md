@@ -345,6 +345,7 @@ What keeps text for good refuses a credential in it instead. There are two rules
   that is no word, or a private key. For text that may be SQL, an expression or a sentence:
   `where token = :t`, `Basic plan` and `raw/orders@2026.csv` are none. Neither is a table's
   cell or an address's code: `redact` hides those, and this rule lets them be.
+  `unmistakable_credentials(text)` says where each one stands, for what keeps the rest.
 
 ```python
 from toft.core.redact import holds_credential, holds_unmistakable_credential
