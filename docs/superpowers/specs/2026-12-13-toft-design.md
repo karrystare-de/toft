@@ -7622,7 +7622,9 @@ can, otherwise in their own runtime.
 - **Nothing in a backup's files is trusted.** The folder may be a synced one or another
   machine's, and anyone may have written in it. So each name in a manifest is held to the rule of
   what it names, a scope's by `validate_scope_name`, which every other module asks: one that is a
-  path is `BACKUP_DAMAGED`, before anything is touched. No link in a backup is followed. Where a
+  path is `BACKUP_DAMAGED`, before anything is touched. A file of it that another program holds is
+  `BACKUP_IN_USE` and never damaged: who reads that gives a good backup up. No link in a backup is
+  followed. Where a
   backup lies, not what it says, tells whether it is a level that a restore replaced. A restore
   deletes nothing by a name it was given: of the level it removes only the empty folder that its
   own copy left for the package store.
@@ -7767,7 +7769,9 @@ whatever ends it.
   file that changed since, as any other does. Before the swap the level would be closed for as
   long as that takes. When it could not be done (`BACKUP_UNCHECKED`), its first restore does it,
   and says that nothing tells what changed until then. A damaged catalog, a link or a file with
-  other names that its restore will not bring back is named then too, as for any backup.
+  other names that its restore will not bring back is named then too, as for any backup. One that
+  another program holds just then is there, so it is never named as lacking, which would be for
+  good: nothing is written, and its next restore reads it through.
 - **Secrets.** `vault.restore_secrets`, for the backup module only, takes the export's bytes
   as its value, and those of the level as it was. With `dry_run` it only opens them (`EXPORT_NOT_DECRYPTED` for another
   passphrase). It puts a secret back under its id when an active profile has that id and

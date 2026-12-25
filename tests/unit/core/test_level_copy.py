@@ -1220,6 +1220,23 @@ def test_a_catalog_changed_in_the_backup_is_refused(backed_up, tmp_path, change)
     assert refused.value.code == "BACKUP_DAMAGED" and "MARKER" not in str(refused.value)
 
 
+@pytest.mark.skipif(not WINDOWS, reason="Windows' sharing modes")
+def test_a_catalog_someone_holds_as_it_comes_back_is_not_called_damaged(
+    backed_up, tmp_path, monkeypatch
+):
+    """A virus scanner opens each new file, and so the copy that SQLite is to test."""
+    held, verify = copy_catalog(tmp_path / "old", "notes", backed_up), level_copy.verify_catalog
+
+    def verify_catalog(path: Path) -> int:
+        with held_by_another(path, READ, 0):
+            return verify(path)
+
+    monkeypatch.setattr(level_copy, "verify_catalog", verify_catalog)
+    with pytest.raises(HandlerError) as refused:
+        level_copy.put_catalog_back(backed_up, held, tmp_path / "stage")
+    assert refused.value.code == "BACKUP_IN_USE" and "notes.sqlite" in refused.value.message
+
+
 def rows(path: Path) -> list[str]:
     with Trash(path) as trash:
         return [r["id"] for r in trash.query("SELECT id FROM trash ORDER BY id")]

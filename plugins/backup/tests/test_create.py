@@ -25,6 +25,7 @@ from .conftest import (
     SECRET,
     back_up,
     failed,
+    held_by_another,
     level,
     ok,
     place,
@@ -226,14 +227,8 @@ def test_a_damaged_catalog_stops_the_backup(filled):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="POSIX locks no file for its readers")
 def test_a_catalog_another_program_holds_stops_the_backup_and_is_not_called_damaged(filled):
-    import _winapi
-
-    path = level() / "catalogs/lookups.sqlite"
-    handle = _winapi.CreateFile(str(path), 0x80000000, 0, 0, 3, 0, 0)  # shares nothing
-    try:
+    with held_by_another(level() / "catalogs/lookups.sqlite"):
         result = filled.dispatch("backup.create", passphrase=PASSPHRASE)
-    finally:
-        _winapi.CloseHandle(handle)
     error = failed(result, "CATALOG_UNAVAILABLE")
     assert "lookups.sqlite" in error.message and "another program holds it open" in error.message
     assert list(place().iterdir()) == []
