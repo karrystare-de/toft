@@ -96,7 +96,7 @@ describe('every button', () => {
       if (!acts.length || acts.some((act) => ['confirm', 'doIt', 'yes', 'cancel'].includes(act))) return []
       return words.flatMap((said) => {
         const rule = wordsKey(said)
-        return rule && !acts.some((act) => ACTS[act] === rule) && !acts.includes('removePackage') ? [`${one.file}: “${said}” is ${acts.join(' or ')}, not ${rule}`] : []
+        return rule && !acts.some((act) => ACTS[act] === rule) ? [`${one.file}: “${said}” is ${acts.join(' or ')}, not ${rule}`] : []
       })
     })
     expect(wrong).toEqual([])

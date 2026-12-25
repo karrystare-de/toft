@@ -30,6 +30,12 @@ export function written(...tags: string[]): Written[] {
   return found
 }
 
+/** The acts that a component registers in its script, with no button that shows them. */
+export function registered(): { file: string; act: string }[] {
+  return Object.entries(SOURCES).flatMap(([file, source]) => [...source.matchAll(/\buse(Filter)?Key\(\s*(?:\(\) => ([^,]*(?:'[^']*'[^,]*)*),)?/g)]
+    .flatMap(([, filter, code = '']) => (filter ? ['filter'] : literalsOf(code))).map((act) => ({ file: file.slice('../src/'.length), act })))
+}
+
 /** The texts in the expressions of `code`, and what stands beside them: `{on ? 'Archive' : 'Restore'}`
  * says either. An act is written so too. */
 export function literalsOf(code: string): string[] {
@@ -41,11 +47,11 @@ export function literalsOf(code: string): string[] {
 /** The table's keys, and what a button says that has one: nothing else is behind that key, and what says
  * so has no other. */
 export const KEY_OF_WORDS: [keys: string, words: RegExp][] = [
-  ['Delete', /^(Archive\b|Delete\b|Move to( the)? trash|Remove\b|Trash\b|Clear it$)/],
+  ['Delete', /^(Archive\b|Delete\b|Move to( the)? trash|Remove\b(?! a package)|Trash\b|Clear it$)/],
   ['F2', /^Rename\b/],
   ['Alt+X', /^(Clear( filters)?$|All modules$|Show all\b|Show them all$|Show every task$)/],
   ['Alt+M', /^(More\b(?=.)|Older (versions|runs)|Next .*rows|Show( \{.*)? more\b|older revision|rows|more$)/],
-  ['Alt+R', /^(Run\b|Re-run\b|Doctor$)/],
+  ['Alt+R', /^(Run\b(?! a uv command)|Re-run\b|Doctor$)/],
   ['Ctrl+S', /^Save( version| as rev.*)?$/],
 ]
 /** The key that a button with these words has, when the table has one for them. */

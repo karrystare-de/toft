@@ -1,0 +1,165 @@
+// What each key does at one press, on every page of the console and in what opens there. The keys are
+// the pages' own registrations, so none is missed: a button that a page has only after something was
+// done gets a line in `FURTHER` (states.ts), or the last test here says that nobody saw it.
+import { afterEach, expect, it, vi } from 'vitest'
+import { getCurrentInstance } from 'vue'
+import { type Act, ACTS, HARMS } from '../src/acts'
+import type * as Keys from '../src/keys'
+import { onTop } from '../src/modal'
+import { addresses } from './addresses'
+import { formOf, REAL } from './answers'
+import { literalsOf, registered, wordsKey, written } from './buttons'
+import { type Answers, later, open, settled, type ShownPage, undoneBy } from './page'
+import { FURTHER, leave, type State } from './states'
+
+interface Registered { file: string; act: Act; can: () => boolean; button?: () => Element | null | undefined }
+const { live, seen } = vi.hoisted(() => ({ live: new Set<Registered>(), seen: new Set<string>() }))
+vi.mock('../src/keys', async (original) => {
+  const real = await original<typeof Keys>()
+  type Me = { type: { __file?: string }; vnode: { ctx?: Me } }
+  /** What `file` registers while it is there. A button is of the page whose template has it. */
+  const watched: typeof Keys.useKey = (act, run, told) => {
+    const me = getCurrentInstance() as unknown as Me
+    const of = /(KeyButton|ChoiceRow|CheckRow)\.vue$/.test(me.type.__file ?? '') ? me.vnode.ctx : me
+    const file = (of?.type.__file ?? '').replace(/^.*\/src\//, '')
+    let now: Registered | undefined
+    const forget = () => { if (now) live.delete(now) }
+    real.useKey(() => {
+      forget()
+      const named = act()
+      now = named && { file, act: named, can: told.enabled ?? (() => true), button: told.button }
+      if (now) live.add(now)
+      if (named) seen.add(`${file} ${named}`)
+      return named
+    }, run, told)
+    onBeforeUnmount(forget)
+  }
+  const { onBeforeUnmount } = await import('vue')
+  return { ...real, useKey: watched, useFilterKey: (box: () => HTMLInputElement | null | undefined, when = () => true) =>
+    watched(() => (when() ? 'filter' : undefined), () => box()?.focus(), { does: () => 'To the filter' }) } satisfies typeof Keys
+})
+
+const STATES: State[] = [...addresses.map((one) => ({ ...one, name: one.address, go: () => undefined })), ...FURTHER]
+/** Those that start or write something at one press, with no question and no Undo: why each may. */
+const AT_ONCE: Partial<Record<Act, string>> = {
+  run: 'Alt+R only runs, and its button says what',
+  dryRun: 'it changes nothing', check: 'it reads', summarize: 'it reads', countAgain: 'it reads', compare: 'it reads', lint: 'it reads', test: 'it reads', markVersion: 'it reads',
+  build: 'it makes a file of what is there, and can be cancelled', add: 'a new one is made beside what there is', leaveThem: '“Look again” brings them back',
+  startLab: 'it writes nothing, and “Stop” ends it',
+  openInCode: 'it opens a window', copyCall: 'it writes the clipboard', copySecret: 'it writes the clipboard, for half a minute',
+}
+/** What the server says where no state has a word on it: it takes each change, and can take it back. */
+const SAYS: [asked: RegExp, answer: Answers[string]][] = [
+  [/^POST .*\/start$/, { problems: [], asks: [], started: 'Z', warnings: [] }],
+  [/^\/api\/.*\/started\/(Z|undefined)?$/, () => ({ ended: true, run_id: 'RZ', status: 'success', report: { cleared: true }, errors: [], warnings: [], ...undoneBy() })],
+  [/^\/api\/levels\/acme\/commands\/[\w.]+$/, formOf('storage.trash')],
+  [/^POST .*\/commands\/[\w.]+\/command$/, REAL.command],
+  [/^POST .*\/queries\/.*\/draft$/, REAL.queries.typed.drafted],
+  [/^POST .*\/daily\/carry$/, () => ({ ...REAL.daily.carried, ...undoneBy() })],
+  [/^POST .*\/tasks\/status$/, () => ({ ...REAL.tasks.done, ...undoneBy() })],
+  [/^POST .*\/vault\/.*\/copy$/, REAL.vault.copied],
+  [/^POST .*\/(?!undo$|seen$|draft$|binds$)[^/]+$/, () => undoneBy()],
+]
+/** What was sent and taken, but for what only looks or keeps what is typed. */
+const taken: string[] = []
+const LOOKS = /\/(visit|seen|draft|aside|binds|look|plan|facts|remember|left|command|scan|next|end)$/
+
+afterEach(() => { live.clear(); leave() })
+// happy-dom tells of a selection while it is being set, and an editor refuses that; a browser does afterwards
+window.addEventListener('selectionchange', (event) => event.stopImmediatePropagation(), true)
+
+/** The page in this state, once a second change need not wait for the first. */
+async function there(state: State): Promise<ShownPage> {
+  live.clear()
+  leave()
+  const page = await open(state.address, typeof state.answers === 'function' ? state.answers() : state.answers, state.typed)
+  const { answers } = page
+  Object.defineProperty(page, 'answers', { value: new Proxy(answers, { get: (_, name: string) => answers[name] ?? SAYS.find(([asked]) => asked.test(name))?.[1] }) })
+  const { fetch } = globalThis
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
+    const answer = await fetch(path, init)
+    if (init.method === 'POST' && answer.ok && !LOOKS.test(path)) taken.push(path)
+    return answer
+  })
+  await vi.dynamicImportSettled()
+  await settled()
+  await state.go(page)
+  await later(500)
+  expect(page.threw(), state.name).toBeNull()
+  return page
+}
+/** The buttons that can be reached: those of the box on top, when one is open. */
+const buttonsOf = (page: ShownPage) => page.all<HTMLButtonElement>('button').filter((one) => !one.closest('header, nav') && (!onTop.value || onTop.value.contains(one)))
+const saysOf = (button: Element) => {
+  const words = button.cloneNode(true) as Element
+  for (const other of words.querySelectorAll('.keys, .tip, .count')) other.remove()
+  return button.getAttribute('aria-label') ?? (words.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
+const asked = (page: ShownPage) => page.all('[role=alertdialog], dialog').length
+const undos = (page: ShownPage) => page.all('.notice').filter((one) => one.textContent?.includes('Undo')).map((one) => one.textContent).join()
+/** What came of a press: a question, a form or an Undo; or else what the server took all the same. */
+async function pressed(page: ShownPage, press: () => Promise<void>): Promise<'asks' | 'undo' | 'nothing' | 'at once'> {
+  const [open, had] = [asked(page), undos(page)]
+  taken.length = 0
+  await press()
+  await later(500)
+  if (asked(page) > open) return 'asks'
+  if (undos(page) && undos(page) !== had) return 'undo'
+  return taken.length ? 'at once' : 'nothing'
+}
+const isHarm = (act: Act) => HARMS.some((one) => one === act)
+/** A question's own yes and no, and a form's: the button says what it does, whatever that is. */
+const ANSWERS: readonly Act[] = ['confirm', 'doIt', 'yes', 'cancel', 'open']
+const been = new Set<State>()
+const came = new Map<string, Set<string>>()
+
+it.each(STATES)('$name: a key that ends or replaces something asks, or leaves an Undo', { timeout: 30_000 }, async (state) => {
+  let page = await there(state)
+  /** Each of those here, and the button that brings it. */
+  const harms = new Map<string, string | null>()
+  const wrong: string[] = []
+  const look = (by: string | null) => {
+    for (const { file, act, can, button } of live) {
+      const one = button?.()
+      if (!one || onTop.value && !onTop.value.contains(one)) continue
+      const [says, key] = [saysOf(one), ACTS[act]]
+      const rule = wordsKey(says)
+      if (!ANSWERS.includes(act) && (rule ?? key) !== key) wrong.push(`“${says}” is on ${key}, not on ${rule}`)
+      if (isHarm(act) && can() && !harms.has(`${file} ${act}`)) harms.set(`${file} ${act}`, by)
+    }
+  }
+  look(null)
+  const at = location.pathname + location.search
+  for (const says of new Set(buttonsOf(page).map(saysOf))) {
+    const button = buttonsOf(page).find((one) => saysOf(one) === says)
+    if (!button) continue // it went with one before it
+    const act = [...live].find((one) => one.button?.() === button)?.act
+    const how = await pressed(page, () => page.click(button))
+    expect(page.threw(), says).toBeNull()
+    if (act && how === 'at once' && !ANSWERS.includes(act) && !AT_ONCE[act]) wrong.push(`“${says}” (${act}) sends at once: ${taken.join()}`)
+    look(says)
+    if (location.pathname + location.search !== at) page = await there(state)
+    else if (onTop.value || page.all('.menu').length) await page.press('Escape')
+  }
+  for (const [one, by] of harms) {
+    page = await there(state)
+    const opener = buttonsOf(page).find((button) => saysOf(button) === by)
+    if (opener) await page.click(opener)
+    const how = await pressed(page, () => page.press(ACTS[one.split(' ')[1] as Act], document.body))
+    expect(how, `${one}, after “${by}”`).not.toBe('at once')
+    came.set(one, (came.get(one) ?? new Set()).add(how))
+  }
+  expect([...new Set(wrong)]).toEqual([])
+  been.add(state)
+})
+
+it('each button and each key of the sources was there, and each that ends something was pressed', () => {
+  expect(been.size, 'the tests above, each of which opens a page').toBe(STATES.length)
+  const wants = new Set([...written('KeyButton', 'ChoiceRow', 'CheckRow').flatMap(({ file, act }) => literalsOf(act).map((one) => ({ file, act: one }))), ...registered()]
+    .filter(({ act }) => act in ACTS).map(({ file, act }) => `${file} ${act}`))
+  expect(wants.size).toBeGreaterThan(300)
+  expect([...wants].filter((one) => !seen.has(one))).toEqual([])
+  expect(Object.keys(ACTS).filter((act) => ![...seen].some((one) => one.endsWith(` ${act}`)))).toEqual([])
+  const did = (one: string) => came.get(one)?.has('asks') || came.get(one)?.has('undo')
+  expect([...wants].filter((one) => isHarm(one.split(' ')[1] as Act) && !did(one))).toEqual([])
+})

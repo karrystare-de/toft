@@ -119,7 +119,7 @@ async function leave(): Promise<void> {
   <CarryBox v-if="offer && (!offer.answered || again)" ref="carryBox" :offer="offer" :from="from" :stopped="stopped" @carry="carry" @leave="leave" />
   <p v-else-if="offer" class="row small muted">
     <span>{{ many(offer.lines.length + offer.more, 'unticked line') }} of the log of {{ from }} {{ offer.lines.length + offer.more === 1 ? 'was' : 'were' }} left there.</span>
-    <KeyButton ref="showButton" act="carry" small @press="again = true">Look again</KeyButton>
+    <KeyButton ref="showButton" act="lookAgain" small @press="again = true">Look again</KeyButton>
   </p>
   <template v-if="keeper">
     <ApartBox v-if="keeper.state.apart" :keeper="keeper" :apart="keeper.state.apart" :to-text="() => editorBox?.focus()" />

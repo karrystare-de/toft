@@ -68,7 +68,7 @@ export const ALONE = {
   markVersion: 'Alt+W', project: 'Alt+Y', template: 'Alt+K', title: 'Alt+N',
   questionsAsTasks: 'Alt+O', bringOwn: 'Alt+P', besideIt: 'Alt+B',
   // the daily log
-  today: 'Alt+O', carry: 'Alt+C', leaveThem: 'Alt+L',
+  today: 'Alt+O', carry: 'Alt+C', leaveThem: 'Alt+L', lookAgain: 'Alt+L', // one takes the other back
   // the graph
   intoGraph: 'Alt+G', steps: 'Alt+S', unlinked: 'Alt+W', neighbours: 'Alt+N',
   zoomOut: 'Alt+O', zoomIn: 'Alt+P', fit: 'Alt+F',
