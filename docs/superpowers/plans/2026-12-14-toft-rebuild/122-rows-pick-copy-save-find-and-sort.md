@@ -23,8 +23,8 @@ sorted.
       filled in; the values are asked for where they are not kept.
 - [ ] Ctrl+F in the grid finds in the rows that came: how many, next, previous, "in the 400 rows
       that came"; `@name` goes to a column.
-- [ ] A press on a column's head sorts the rows that came, and says so; another puts back the
-      order they came in.
+- [ ] A press on a column's head sorts the rows that came, and says so: smallest first, then
+      largest first, then back to the order they came in.
 - [ ] It works by keyboard alone, and at 5,000 rows of 100 columns each act takes under a tenth
       of a second.
 - [ ] The same on the Queries screen and on a lake table's rows; copying records no run and no

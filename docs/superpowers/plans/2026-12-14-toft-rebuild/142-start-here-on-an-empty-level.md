@@ -17,6 +17,8 @@ tenant and global"
 - [ ] Today of an empty level has a card "Start here": a profile, a lake, what to bring along
       from personal, the first backup; each line opens its form and is ticked by what is there,
       not by a click.
+- [ ] "New tenant" opens Today of the new tenant with this card, and "Three things to do first"
+      on the tenant's page is gone.
 - [ ] It goes when all is done or when it is dismissed, and can be shown again from the Tenants
       screen.
 - [ ] The page a console without a tenant opens on has a "New tenant" button instead of a
@@ -30,3 +32,6 @@ tenant and global"
 
 - 2026-12-25: `OpeningPage.vue` tells to type `toft tenant create`, though screen 32 has the
   form. Ticket 98 copies personal's things one by one.
+- 2026-12-25, from the approved mockup (ticket 112, board `StartHere`): the card shows in tenants
+  only, not in Personal. A line that is there shows what is there and opens its screen. "What you bring
+  from Personal" can't tick itself when nothing is wanted: Dismiss ends the card then.

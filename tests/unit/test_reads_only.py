@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from collections.abc import Iterator
-from contextlib import closing
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -20,9 +20,12 @@ from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 from toft.modules import MODULES
 from toft.session import Session, TenantCommands
+from toft.sessions.catalog import JobRecord
 from toft.storage import MODULE as STORAGE
 from toft.testing import add_profile
 from toft.vault import portable
+
+from .conftest import job_starter, watched
 
 # each operation that sets `reads_only`, with params that make it read what the level has:
 # {artifact} is one of its artifacts, {document} a document, {design} one that is a design, {task}
@@ -135,13 +138,53 @@ CASES: dict[str, dict[str, Any] | str] = {
 MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 
 
-@pytest.fixture
-def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
+@contextmanager
+def filled_level(folder: Path) -> Iterator[dict[str, str]]:
     """Tenant acme with artifacts, runs, a saved query, a preset, a document with two versions
     and a draft, today's daily log, a design with a baseline and a ticked line, a library file, a
     task that repeats and has a subtask, an initiative, a backup, a job that runs and an open
-    session; the ids that CASES name."""
-    monkeypatch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
+    session; the ids that CASES name. All of it is in `folder`, TOFT_HOME too (`use_level_in`)."""
+    with pytest.MonkeyPatch.context() as mp, watched() as watch:
+        use_level_in(folder, mp)
+        mp.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
+        with _filled(folder, job_starter(folder, watch)) as ids:
+            yield ids
+
+
+def use_level_in(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TOFT_HOME", str(folder / "toft_home"))
+    monkeypatch.setenv("TOFT_BACKUP_DIR", str(folder / "toft_backups"))
+
+
+@pytest.fixture(scope="module")
+def read_level(tmp_path_factory) -> Iterator[tuple[Path, dict[str, str]]]:
+    """The level that `test_it_changes_nothing` reads, made once (it takes a second or two) as
+    each case holds that it is as it was: so the next one finds it as it was made. After the last,
+    all of it still is."""
+    folder = tmp_path_factory.mktemp("read")
+    with filled_level(folder) as ids:
+        made = contents()
+        yield folder, ids
+        assert contents() == made
+
+
+@pytest.fixture
+def level(read_level, monkeypatch) -> dict[str, str]:
+    folder, ids = read_level
+    use_level_in(folder, monkeypatch)
+    return ids
+
+
+@pytest.fixture(scope="module")
+def other_level(tmp_path_factory) -> Iterator[Path]:
+    """One more, for the tests that open a session, which changes it."""
+    folder = tmp_path_factory.mktemp("other")
+    with filled_level(folder):
+        yield folder
+
+
+@contextmanager
+def _filled(folder: Path, start_job: Callable[[Session], JobRecord]) -> Iterator[dict[str, str]]:
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="acme").raise_for_error()
         words = {"name": "acme", "words": ["Contoso"]}
@@ -156,7 +199,7 @@ def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
         s.dispatch("dataset.annotate", **noted).raise_for_error()
         saved = {"name": "orders", "sql": "SELECT * FROM raw", "engine": "sqlite"}
         s.dispatch("query.save", **saved).raise_for_error()
-        add_profile(s, "app", "sqlite", settings={"path": str(tmp_path / "app.db")})
+        add_profile(s, "app", "sqlite", settings={"path": str(folder / "app.db")})
         for table in ("raw.a", "raw.b"):
             read = {"op": "lake", "args": {"table": table}}
             pipeline = {"schema_version": 1, "name": "daily", "steps": [read]}
@@ -173,8 +216,9 @@ def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
         made_design = s.dispatch("docs.new", **design).raise_for_error().artifacts[0]
         s.dispatch("docs.design_tick", doc=made_design, line=1).raise_for_error()
         s.dispatch("docs.design_baseline", doc=made_design).raise_for_error()
-        (tmp_path / "paper.txt").write_text("four", "utf-8")
-        added = s.dispatch("docs.library_add", file=str(tmp_path / "paper.txt")).raise_for_error()
+        paper = folder / "paper.txt"
+        paper.write_text("four", "utf-8")
+        added = s.dispatch("docs.library_add", file=str(paper)).raise_for_error()
         s.dispatch("docs.new", title="By it", text="![[paper.txt]]").raise_for_error()
         task = {"title": "Load raw", "due": "2027-01-04", "repeat": "weekly"}
         made_task = s.dispatch("work.create", **task).raise_for_error().artifacts[0]
@@ -191,7 +235,7 @@ def level(start_job, tmp_path, monkeypatch) -> Iterator[dict[str, str]]:
         ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
         ids["design"] = made_design
         ids["initiative"] = billing
-        ids |= {"library_file": added.artifacts[0], "file": str(tmp_path / "paper.txt")}
+        ids |= {"library_file": added.artifacts[0], "file": str(paper)}
         yield ids | {"run": made.run_id, "job": job.run_id}
 
 
@@ -278,8 +322,11 @@ def test_a_look_at_a_runtime_changes_nothing():
         ("storage.test", {"scope": "raw"}),
     ],
 )
-def test_an_s0_operation_that_may_change_something_is_refused(level, operation, params):
+def test_an_s0_operation_that_may_change_something_is_refused(
+    other_level, monkeypatch, operation, params
+):
     """Their tier says only how much they may break; each ends, repairs or starts something."""
+    use_level_in(other_level, monkeypatch)
     with Session("acme") as s:
         before = len(s.read("runs.list", all=True, limit=1000).report["runs"])
         (error,) = s.read(operation, **params).errors
