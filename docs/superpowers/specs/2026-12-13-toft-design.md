@@ -6608,8 +6608,11 @@ recorded run.
     on is one call. The count is asked for after the failure alone, so it costs a good run nothing.
     *Rejected:* the first of two equal keys, said in the docs: refusing them costs under 0.1 s for a
     million rows, as one pattern looks for all that is rare. `NaN`, `Infinity` and `[1,]` are no
-    JSON, as in the steps. *Measured:* on a million rows of 200 characters a `json_get` takes 0.6 s,
-    and took 0.2 s; when each row has a long number, 2 to 4 s.
+    JSON, as in the steps. The value is taken first, in DuckDB's `TRY`, and the rest is asked only of
+    the rows that may need it: each JSON function holds what it read of some 2,000 rows, so the first
+    form, with `json_valid` before all, took twice the memory. *Measured:* on a million rows of 200
+    characters a `json_get` takes 0.25 s, and took 0.06 s; when each row has a long number, 0.6 to
+    1.6 s. Rows of 40 kB need the memory they did.
   - **Toft's own SQL raises them** with DuckDB's `error('...')`, and `Compiled.raises` lists
     what it may raise, so `sql_error` keeps those words and no others: a query a person wrote can
     raise any text, a row's value too.

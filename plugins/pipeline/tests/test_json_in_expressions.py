@@ -6,6 +6,7 @@ What is right is what Python's own `json` reads, with each number as the text it
 from __future__ import annotations
 
 import json
+import os
 import random
 import time
 from datetime import UTC, datetime
@@ -17,7 +18,9 @@ import pytest
 
 from toft.core.errors import HandlerError
 from toft.core.rules import evaluate, load_rules
+from toft_pipeline.configs import PipelineConfig
 
+from .conftest import real_session
 from .running import run_over
 from .stepping import SECRET, both_refuse, refusal, same
 from .test_in_a_list import seen, step
@@ -242,6 +245,7 @@ def test_a_text_that_is_worked_out_first_is_told_without_a_name(lakes):
 TWICE = [
     ('{"a": 1, "a": 2}', "$.a"),
     ('{"a": 1, "b": 0, "a": 1}', "$.a"),
+    ('{\n  "a": null,\n  "a": 2\n}', "$.a"),
     ('{"a": {"b": 1}, "a": {"c": 2}}', "$.a.c"),
     ('{"o": {"a": 1, "a": 2}}', "$.o.a"),
     ('{"o": [0, {"a": 1, "a": 2}]}', "$.o[1].a"),
@@ -252,6 +256,7 @@ TWICE = [
     ('{"a": 1, "a": 2}', "a"),
     # where toft can't tell which keys are on the way, none may be there twice
     ('{"o": {"a": 1, "a": 2}}', "/o/a"),
+    ('{"a": null, "a": 2}', "/a"),
     ('{"o": [{"a": 1, "a": 2}]}', "$.o[*].a"),
     ('{"a": 1, "a": 2}', "$.*"),
 ]
@@ -269,6 +274,8 @@ def test_two_equal_keys_on_the_path_are_refused(lakes):
 def test_two_equal_keys_that_the_path_does_not_go_through_are_none_of_its_business(lakes):
     text = '{"a": {"b": 1}, "x": 1, "x": 2, "y": {"a": 1, "a": 2, "b": 0, "b": 3}}'
     assert taken(lakes, bodies(text), "json_get(body, '$.a.b')") == ["1"]
+    text = '{"o": {"o": 1, "o": 2, "a": 3}, "a": 4, "a": 5}'  # another object's key is no matter
+    assert taken(lakes, bodies(text), "json_get(body, '$.o.a')") == ["3"]
     text = '{"a": "\\"a\\": \\"a\\"", "b": ["a", {"a": "a"}]}'
     assert taken(lakes, bodies(text), "json_get(body, '$.a')") == ['"a": "a"']
 
@@ -296,6 +303,8 @@ GUARDED = "case(json_valid(body), json_get(body, '$.a'))"
 def test_the_guarded_side_is_worked_out_for_no_broken_row(lakes, some_broken):
     """In every place an expression stands, and twice, as DuckDB works out once what it finds
     twice."""
+    threads = lakes.pipeline.raw(some_broken, sql="SELECT current_setting('threads') AS n FROM {0}")
+    assert threads["n"][0].as_py() == min(PipelineConfig().threads, os.cpu_count() or 1)
     want = [None if n % 7 == 0 else str(n) for n in range(ROWS)]
     again = {name: GUARDED for name in ("x", "y")} | {"z": f"length({GUARDED})"}
     got = lakes.pipeline.map(some_broken, columns=again)
@@ -313,6 +322,14 @@ def test_the_guarded_side_is_worked_out_for_no_broken_row(lakes, some_broken):
         lakes.pipeline.map(some_broken, columns={"x": "json_get(body, '$.a')"})
     broken = f"({(ROWS + 6) // 7:,} of {ROWS:,} rows)"
     assert e.value.code == "JSON_INVALID" and e.value.message.endswith(broken)
+
+
+def test_a_step_before_leaves_the_broken_rows_out(lakes, some_broken):
+    """A step's rows are all there before the next one reads them, so DuckDB makes no one filter of
+    two."""
+    whole = ("filter", {"expr": "json_valid(body)"})
+    ran = run_over(lakes, some_broken, whole, ("filter", {"expr": "json_get(body, '$.a') != '1'"}))
+    assert ran["id"].to_pylist() == [n for n in range(ROWS) if n % 7 and n != 1]
 
 
 # -- rules ------------------------------------------------------------------------------------
@@ -368,6 +385,13 @@ def test_a_path_may_come_from_a_column_or_give_a_list(lakes):
     assert {expr: got[name] for name, expr in columns.items()} == want
     bad = refusal(lambda: lakes.pipeline.map(table, columns={"x": "json_get(body, '$[')"}))
     assert bad.code == "SQL_ERROR" and "JSON path error" in bad.message
+    wrong = pa.table({"body": ['{"a": 1}'], "p": ["$["]})  # only seen as the row is read
+    assert refusal(lambda: lakes.pipeline.map(wrong, columns={"x": "json_get(body, p)"})).code
+
+
+def test_a_path_may_come_out_of_json(lakes):
+    table = pa.table({"body": [f'{{"a": {LONG}}}'], "at": ['{"p": "$.a"}']})
+    assert taken(lakes, table, "json_get(body, json_get(at, '$.p'))") == [LONG]
 
 
 def test_a_long_list_takes_no_longer_than_its_length_asks_for(lakes):
@@ -377,6 +401,27 @@ def test_a_long_list_takes_no_longer_than_its_length_asks_for(lakes):
     (got,) = lakes.pipeline.map(table, columns={"x": "json_get(body, '$.a[*].k')"})["x"].to_pylist()
     assert got == ["1.5"] * 100_000
     assert time.perf_counter() - start < 10  # minutes, when each item asks for the whole text
+
+
+def test_wide_texts_take_no_more_memory_than_duckdb_s_own_function(lakes):
+    """DuckDB holds what a JSON function read of some 2,000 rows, for each function that reads."""
+    lines = ", ".join(['{"sku": "tea", "qty": 2, "price": 3.50}'] * 500)
+    table = bodies(*[f'{{"total": {n}.5, "lines": [{lines}]}}' for n in range(2_048)])
+    lakes.close()
+    with real_session(pipeline=PipelineConfig(memory_bytes=300 * 2**20, threads=1)) as small:
+        got = small.pipeline.map(table, columns={"x": "json_get(body, '$.total')"})
+        assert got["x"].to_pylist() == [f"{n}.5" for n in range(2_048)]
+
+
+def test_a_path_with_many_long_keys_is_read_as_fast(lakes):
+    keys = [f"{n:03}{'k' * 197}" for n in range(40)]
+    text = "".join(f'{{"{key}": ' for key in keys) + LONG + "}" * len(keys)
+    start = time.perf_counter()
+    assert (
+        taken(lakes, bodies(*[text] * 1_000), f"json_get(body, '$.{'.'.join(keys)}')")
+        == [LONG] * 1_000
+    )
+    assert time.perf_counter() - start < 10  # half a minute, when one pattern looks for them all
 
 
 def test_a_path_may_be_a_variable(lakes):
@@ -389,6 +434,9 @@ def test_columns_called_as_the_names_in_the_sql_are_not_taken_for_them(lakes):
     table = pa.table({"_held": [f'{{"k": 1, "l": {LONG}}}'], "k": ["k"], "_held_one": ["k"]})
     assert taken(lakes, table, "json_get(_held, '$.l')") == [LONG]
     assert taken(lakes, table, "json_get(trim(_held), '$.k')") == ["1"]
+    for name in ("_held_one_value", "_HELD_ONE_MARK", "_held_one_key"):
+        table = pa.table({name: [f'{{"k": {LONG}, "l": "\\u0061"}}', '{"l": 1}']})
+        assert taken(lakes, table, f"json_get({name}, '$.k')") == [LONG, None], name
 
 
 def test_calls_in_calls_do_not_double_the_work(lakes):

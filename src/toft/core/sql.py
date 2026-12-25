@@ -1138,6 +1138,9 @@ _MAY_BE_LONG = rf"{_BEFORE_A_VALUE}(?:{_LONG})"
 _VALUE_LONG = rf"({_BEFORE_A_VALUE})({_LONG})"
 _TEXT_OR_LONG = rf'({_TEXT_BEGINS}")|({_LONG})'
 _LONG_IN_A_TEXT = rf"{_OUT_OF_TEXTS}{_TEXT_BEGINS}[:,\[]\s*(?:{_LONG})"
+# how a DOUBLE begins as DuckDB writes it, and a list or an object, which may have one in it
+_MAY_BE_ROUNDED = r"^(?:-?[0-9]+[.eE]|[\[{])"
+_LONGEST_PATTERN = 2_000  # signs: with some 10,000 a pattern takes a hundred times as long
 # a key that stands in a text of JSON as it is, or with a `\u` in it
 _PLAIN_KEY = re.compile(r'[^"\\/\x00-\x1f]{1,200}')
 _PATH_PART = re.compile(
@@ -1172,18 +1175,18 @@ def keys_of_path(path: str) -> list[tuple[str, str]] | None:
 
 def json_key_twice(text: str, keys: Sequence[tuple[str, str]] | None, item: str) -> str:
     """The SQL of whether an object in the JSON `text` has one of `keys` (`keys_of_path`) twice, or,
-    when they are not known, any key: true, or else false or null. `item` is a name that the
-    parameter of a lambda may have."""
+    when they are not known, any key: true, or else false or null. `item` is what the names begin
+    with that the parameters of a lambda may have."""
     if keys is None:
         objects = f"list_concat([json_keys({text})], json_keys({text}, '$..*'))"
-        test = f"len({item}) <> len(list_distinct({item}))"
-        return f"len(list_filter({objects}, lambda {item}: {test})) > 0"
-    tests = (
-        f"len(list_filter(json_keys({text}, {literal(place)}), "
-        f"lambda {item}: {item} = {literal(key)})) > 1"
-        for place, key in keys
-    )
-    return " OR ".join(tests) or "false"
+        two = f"len({item}) <> len(list_distinct({item}))"
+        return f"len(list_filter({objects}, lambda {item}: {two})) > 0"
+    if not keys:
+        return "false"
+    places, names = (", ".join(map(literal, some)) for some in zip(*keys, strict=True))
+    same = f"list_filter({item}, lambda {item}_key: {item}_key = [{names}][{item}_n])"
+    objects = f"json_keys({text}, [{places}])"  # in one go: each call reads the text again
+    return f"len(list_filter({objects}, lambda {item}, {item}_n: len({same}) > 1)) > 0"
 
 
 def json_value(
@@ -1199,40 +1202,52 @@ def json_value(
     """The SQL of the value at `path`, SQL too, in the JSON `text`, as a text with every digit; a
     list of them when `many`, as for a path with a `*`. `broken` is the SQL of the error for a text
     that is no JSON (`json_is_valid`), and `twice` of that for a key that is there twice
-    (`json_key_twice`)."""
-    plain = f"json_extract_string({text}, {path})"
-    looked = (
-        f"WHEN {_matches(text, _MAY_BE_LAX)} AND {_matches(text, _LAX)} THEN {broken} "
-        f"WHEN {json_key_twice(text, keys, item)} THEN {twice} "
-        f"WHEN {_rounded(text, path, many)} THEN {_exact(text, path, item, many)}"
-    )
+    (`json_key_twice`). `item` is as there.
+
+    Each JSON function reads the text again, and holds what it read of some 2,000 rows. So the value
+    is taken first, once, and what else there is to ask is asked only of the rows that may need it:
+    for most that is nothing."""
+    plain, value = f"json_extract_string({text}, {path})", f"{item}_value"
+    lax, two = _matches(text, _LAX), json_key_twice(text, keys, item)
+    exact = f"WHEN {_rounded(text, value, many)} THEN {_exact(text, path, item, many)}"
+    looked = f"WHEN {lax} THEN {broken} WHEN {two} THEN {twice} {exact}"
     if keys is not None and all(_PLAIN_KEY.fullmatch(key) for _, key in keys):
         # an object with a key twice has it twice in its text, or one of the two with a \u in it
         names = dict.fromkeys(re.escape(key) for _, key in keys)
-        two = [rf'"{name}"(?s:.*)"{name}"' for name in names] + [r"\\u"] * bool(names)
-        odd = _matches(text, "|".join((_MAY_BE_LAX, _MAY_BE_LONG, *two)))
-        looked = f"WHEN {odd} THEN (CASE {looked} ELSE {plain} END)"
-    return f"(CASE WHEN NOT json_valid({text}) THEN {broken} {looked} ELSE {plain} END)"
+        pairs = "|".join([rf'"{name}"(?s:.*)"{name}"' for name in names] + [r"\\u"] * bool(names))
+        if len(pairs) <= _LONGEST_PATTERN:
+            two = f"{_matches(text, pairs)} AND {two}" if pairs else two
+            odd = _matches(text, "|".join(filter(None, (_MAY_BE_LAX, _MAY_BE_LONG, pairs))))
+            looked = (
+                f"WHEN {odd} THEN (CASE WHEN {lax} THEN {broken} WHEN {two} THEN {twice} {exact} "
+                f"ELSE {value} END)"
+            )
+    # TRY gives null for a text that is no JSON, but for a wrong path too. One that is worked out
+    # for each row can still be wrong here, and DuckDB says so when it is asked again.
+    value_or_error = value if keys is not None else f"coalesce({value}, {plain})"
+    return (
+        f"list_transform([TRY({plain})], lambda {value}: CASE "
+        f"WHEN {value} IS NULL AND NOT json_valid({text}) THEN {broken} {looked} "
+        f"ELSE {value_or_error} END)[1]"
+    )
 
 
 def json_value_of_ours(text: str, path: str, item: str, *, many: bool) -> str:
     """`json_value` of a `text` that DuckDB wrote itself (`to_json`), in which only the digits of a
     number can be lost as it is read again."""
-    exact = _exact(text, path, item, many)
-    plain = f"json_extract_string({text}, {path})"
-    return f"(CASE WHEN {_rounded(text, path, many)} THEN {exact} ELSE {plain} END)"
+    plain, value = f"json_extract_string({text}, {path})", f"{item}_value"
+    exact = f"WHEN {_rounded(text, value, many)} THEN {_exact(text, path, item, many)}"
+    return f"list_transform([{plain}], lambda {value}: CASE {exact} ELSE {value} END)[1]"
 
 
 def _matches(text: str, pattern: str) -> str:
     return f"regexp_matches({text}, {literal(pattern)})"
 
 
-def _rounded(text: str, path: str, many: bool) -> str:
-    """Whether DuckDB may round a number at `path` in the JSON `text`."""
+def _rounded(text: str, value: str, many: bool) -> str:
+    """Whether DuckDB may have rounded a number in `value`, which it took out of the JSON `text`."""
     long = _matches(text, _MAY_BE_LONG)
-    if many:
-        return long
-    return f"{long} AND json_type({text}, {path}) IN ('DOUBLE', 'OBJECT', 'ARRAY')"
+    return long if many else f"{_matches(value, _MAY_BE_ROUNDED)} AND {long}"
 
 
 def _exact(text: str, path: str, item: str, many: bool) -> str:

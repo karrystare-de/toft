@@ -1059,7 +1059,7 @@ class _Compiler:
         # what a calculation holds is under a name no column has: DuckDB would read the column's
         self.held = "_held"
         lower = {column.lower() for column in columns}
-        while self.held in lower:
+        while any(name.startswith(self.held) for name in lower):
             self.held += "_"
 
     def error(self, raised: RaisedError) -> str:
@@ -1288,7 +1288,7 @@ class _Compiler:
         if ours:
             text = self.hold(f"CAST(to_json({given.sql}) AS VARCHAR)", held)
         else:
-            text = _as_varchar(self.once(node, given, held))
+            text = self.once(node, given, held).sql
         if valid:
             return self.holding(held, json_is_valid(text))
         path, written = args[1], _text(call.args[1])
@@ -1312,7 +1312,7 @@ class _Compiler:
         self, given: Value, keys: Sequence[tuple[str, str]] | None, item: str
     ) -> tuple[RaisedError, RaisedError]:
         """The errors of `json_get` for a text that is no JSON, and for one with a key twice."""
-        text, of = _as_varchar(given), given.name or "x"
+        text, of = given.sql, given.name or "x"
         where = f"in `{given.name}`" if given.name else "it was given"
         valid = json_is_valid(text)
         two = f"CASE WHEN {valid} THEN {json_key_twice(text, keys, item)} END"
@@ -1472,11 +1472,6 @@ class _Calculation:
 def _finite_sql(value: str) -> str:
     """Whether `value` is no infinity and no NaN: true for a type that has none, such as a date."""
     return f"coalesce(isfinite(TRY_CAST({value} AS DOUBLE)), true)"
-
-
-def _as_varchar(value: Value) -> str:
-    """The SQL of a text, which DuckDB may call JSON, as one."""
-    return value.sql if value.type == "VARCHAR" else f"CAST({value.sql} AS VARCHAR)"
 
 
 _A_TEXT = "a text"

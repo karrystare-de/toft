@@ -921,9 +921,10 @@ null. A list or an object comes as JSON.
   is written as DuckDB writes it: `1.50` is `1.5`, and `1e3` is `1000.0`.
 - **A text that is no JSON ends the step or the rule** with `JSON_INVALID`, and the error says how many
   rows have one. To go on, say what such a row is to be: `case(json_valid(body), json_get(body, '$.no'))`
-  is null for it. The condition `not json_valid(body)` finds these rows. DuckDB works out the
-  `json_get` for no row that the `case` keeps from it. `json_valid(body) and json_get(body, '$.no')
-  == 'A-1'` is not safe, as DuckDB may work out both sides of an `and` for each row: write
+  is null for it. Or leave these rows out in a `filter` step before it, with `json_valid(body)`;
+  `not json_valid(body)` finds them. DuckDB works out the `json_get` for no row that the `case` keeps
+  from it. An `and` is not safe, as DuckDB may work out both of its sides for each row: in place of
+  `json_valid(body) and json_get(body, '$.no') == 'A-1'`, write
   `case(json_valid(body), json_get(body, '$.no') == 'A-1')`.
 - **JSON is what the standard has.** `NaN`, `Infinity`, a comma after the last value, a byte order mark
   and an empty text are no JSON, though DuckDB takes the first three. `json_valid` of a null is null.
@@ -933,7 +934,8 @@ null. A list or an object comes as JSON.
   nothing of it. Where the first is the right one, say so in SQL, where `json_extract_string` takes it.
 - **A path** goes from the whole text, `$`, down: `$.a.b`, `$.lines[0].sku`, `$."order lines"` for a key
   with a blank or a sign in it. One with a `*`, `$.lines[*].sku`, gives a list of texts.
-- **What it costs:** some 0.4 s more for a million rows of 200 characters, for each `json_get`.
+- **What it costs:** some 0.2 s more for a million rows of 200 characters, for each `json_get`, and
+  1.6 s when each row has a number of 16 signs or more, or the path a `*`.
 
 `parse_json(x)` is DuckDB's own: a number with a point is a DOUBLE in it, and a text that is no JSON
 fails without its cause. So take a value out of the text itself, not out of what `parse_json` gives.
