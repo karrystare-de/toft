@@ -175,9 +175,11 @@ as open until they expire, or until **Finish now**.
   personal's in a tenant, on its artifact's page, and on its card in Tools: a tenant reads what
   personal has, and runs and changes only its own. It opens a box that looks first: the name the copy
   gets here (a free one when that is taken), what the thing names that the tenant doesn't have, with
-  the way to get each, and the copies there are. **Copy it** (`Enter`) makes the copy and opens it;
+  the way to get each, which revision of personal's the copy does not keep to, and the copies there
+  are. **Copy it** (`Enter`) makes the copy and opens it;
   **Undo** archives it. The copy's page says what it was made of and at which revision, and **see the
-  change** shows what became of that one since. The copy stays as it is. See
+  change** shows what became of that one since, or the line says why that can't be read now. The copy
+  stays as it is. See
   [tenants](../tenants/README.md#use-here-take-a-copy-of-what-personal-has).
 - **Knowledge home** (screen 9) lists the level's documents, and personal's beside them, read-only
   in a tenant. Filter by kind, stage, level, status, tag or part of the title, and sort by either

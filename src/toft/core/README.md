@@ -192,6 +192,8 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `bound` | With `unrecorded`, a mapping of values under names the caller chose (a pipeline's variables): each value is also taken out of every other text run history keeps, as a `binds` value is. |
 | `names_only` | A mapping: run history keeps its names, sorted, never its values, and `<redacted>` for a key no name looks like (a profile's settings and connector values, where a person may type a secret by mistake). |
 | `complete` | What the shell completes for it: `profile`, `scope`, `file` (a file of the scope given before it, by its path in the scope, or in the `dir` given before it), `scope_path` (the same for any path, a folder at a time), `dir_entry` (the name of a file or folder right in `dir`) or `operation`. |
+| `revision_of` | It gives a revision of what the named field holds (`rev`, of `name`), or another mark only one level has (its id). A copy in another level goes without it, as the number means another text there (`toft.dispatch.given_names`). |
+| `lookups` | A text in it may read a lookup, as `{{lookup:NAME}}` (what an API is asked): a copy in another level names its own. |
 | `internal` | Only a child call may set it. A top-level caller gets `INVALID_PARAMS`. |
 | `positional` | The CLI takes it without its flag. |
 | `flag` | What the CLI calls its flag when that is not the field's name: `vars`, given one at a time, is `--var K=V`. |
@@ -220,7 +222,7 @@ print(parse(WriteParams, raw, caller="storage").classification)  # internal
 
 `describe(cls)` gives each public field (internal ones are hidden) as a `FieldInfo`: its
 `name`, `type`, `required`, `default`, `help`, `choices` (a `Literal`'s values), `secret`,
-`complete`, `ask`, `confirm`, `positional`, `params_of`, `rest`, `ask_after`, `mends` and
+`complete`, `revision_of`, `lookups`, `ask`, `confirm`, `positional`, `params_of`, `rest`, `ask_after`, `mends` and
 `asks_first`, for the CLI, the facade, completion and the console's forms to build on.
 `problems_in(cls, raw, from_cli=False)` lists what `parse` would refuse, a `Problem` each (its
 `field`, `kind`, `message` and `fix`), so a form shows each where it is. `message` and `fix` are

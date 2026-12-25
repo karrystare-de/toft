@@ -62,5 +62,9 @@ writing the tickets"
     row opens the page that has it.
   - What a pipeline or a preset names becomes the tenant's own by the same name; the dry run, the box
     and the call say what the tenant lacks. A document's `[[links]]` stay links to personal's.
+  - What a pipeline names, the pipeline plugin says (`pipeline.named`), and what an operation's params
+    name, their fields say. So a new op or operation is known without a word in `toft/tenants`.
+  - No copy keeps to a revision of personal's. The dry run, the box and the call say which one the
+    original kept to, that the copy runs the tenant's newest, and how to keep to one of its own.
   - `Alt`+`U` is the button's. On personal's document in a tenant, "show more" in a panel is
     `Alt`+`N`.

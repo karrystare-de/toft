@@ -212,6 +212,11 @@ def test_a_name_is_found_wherever_it_stands_in_a_pipeline(s, personal):
         {"op": "filter", "inputs": ["s1"], "args": {"expr": "qty > lookup('personal:rate')"}},
         {"op": "add", "inputs": ["s3"], "args": {"columns": {"x": "qty * lookup('rate')"}}},
         cut,
+        {
+            "op": "group_by",
+            "inputs": ["s4"],
+            "args": {"keys": ["qty"], "agg": {"n": "sum(case(x > lookup('personal:day'), 1, 0))"}},
+        },
     )
     source = {"op": "lake", "args": {"table": "raw.orders"}}
     document = {"schema_version": 1, "name": "daily", "runtime": "etl", "steps": [source, *more]}
@@ -226,9 +231,10 @@ def test_a_name_is_found_wherever_it_stands_in_a_pipeline(s, personal):
             ("lake_table", "raw.customers"): (False, None),
             ("lookup", "rate"): (False, "toft lookups copy personal:rate"),
             ("lookup", "cap"): (True, None),
+            ("lookup", "day"): (False, None),
         }
         said = done.warnings[0].message
-        assert "the runtime etl, the lake table raw.customers, the lookup rate" in said
+        assert "the runtime etl, the lake table raw.customers, the lookup rate, the lookup" in said
     kept = ok(s.dispatch("pipeline.load", name="daily")).report["document"]
     assert "personal:" not in json.dumps(kept)
     assert [step["args"] for step in kept["steps"][1:4]] == [
@@ -237,6 +243,7 @@ def test_a_name_is_found_wherever_it_stands_in_a_pipeline(s, personal):
         {"columns": {"x": "qty * lookup('rate')"}},
     ]
     assert kept["runtime"] == "etl"
+    assert kept["steps"][5]["args"]["agg"] == {"n": "sum(case(x > lookup('day'), 1, 0))"}
 
 
 def names_of(done: ExecutionResult) -> list[dict[str, Any]]:

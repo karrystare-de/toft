@@ -298,22 +298,31 @@ and `--json` prints the result contract. In a notebook it is `s.tenant.use_here(
 - **Its link says what it was made of:** `derived_from personal:ID`, with the revision (`toft
   artifacts related ID`). The two are apart from then on. Change, rename, archive or delete the
   original, and the copy and its results stay as they are; the copy's page in the console says that
-  the original changed, and shows the change. Nothing takes that over: take another copy, or
+  the original changed, and shows the change, or why it can't tell. Nothing takes that over: take another copy, or
   write it in yours.
 - **What it names is the tenant's from then on.** `personal:` goes from the names that a pipeline or
-  a preset has, so a step that read `personal:rates` reads the tenant's `rates`. Nothing of that is
-  copied along. A dry run and the call both say what the tenant doesn't have (`COPY_NAMES_MISSING`),
+  a preset has, wherever one stands (a lookup in an expression too), so a step that read
+  `personal:rates` reads the tenant's `rates`. Nothing of that is copied along. A dry run and the call both say what the tenant doesn't have (`COPY_NAMES_MISSING`),
   with the command that gets each: a query first, say, or a profile. A `[[link]]` in a document
   still means personal's, and so does a file it shows: `[[Columns]]` is `[[personal:Columns]]` in the
   copy. The links that personal has of the original stay there, and the report's `notes` say so.
+- **A revision of personal's means nothing in the tenant,** so no copy keeps to one: a preset's
+  `rev=1`, a table's `raw.orders@2` and the revision a pipeline's query had all stay behind, and the
+  copy runs the tenant's newest. The dry run and the call name each one (`COPY_NOT_PINNED`, `pins` in
+  the report) with how to keep to one of the tenant's own. They say nothing where the copy runs the
+  same text: the original kept to personal's newest, or the tenant's own was copied from that very
+  revision. What an operation can't do without (`a` and `b` of `query.diff`) the copy asks for.
 - **A name the tenant has** gives no copy (`USE_NAME_TAKEN`): a terminal asks for another, and the
   hint has a free one (`orders-2`). Only the same type counts: a query and a pipeline may share a
-  name, as everywhere. When personal has two things of one name, say which with `--type`.
+  name, as everywhere. When personal has two things of one name, say which with `--type`. When the
+  one that is there has no link that says what it was made of, the hint adds what to do if it is a
+  copy that was cut short.
 - **A second copy** is a thing of its own; the report's `earlier` and the warning `USED_BEFORE` say
   which there are, also one that was renamed or archived.
 - **What is not copied this way:** a lookup has its own copy (`toft lookups copy personal:NAME`), a
   kit of the toolkit is the same in every tenant, so its presets are what you copy, and a project
-  goes the other way alone (promote). What a tenant may read where it is (a lake table) needs none.
+  goes the other way alone (promote). A lake table's rows are copied in a notebook, with `s =
+  toft.init()`: `s.dataset.write("raw.orders", value=s.personal.dataset.fetch_all(table="raw.orders"))`.
 - **An archived tenant takes nothing** (`TENANT_ARCHIVED`); its dry run is refused too. From
   personal there is nothing to take (`USE_IN_TENANT`), as personal reads no tenant.
 - Only you take a copy, in a terminal, a notebook or the console: a job or another module is

@@ -17,6 +17,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | `pipeline.diff` | main | S0 | Compare two revisions of a pipeline: what changed in its document from A to B. |
 | `pipeline.list` | main | S0 | List the pipelines by name, each with its latest revision and its last run. |
 | `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, with why it can't run if so. |
+| `pipeline.named` | main | S0 | Say what a pipeline's document names outside itself, and give it as a level calls its own |
 | `pipeline.names_profile` | main | S0 | Tell the pipelines whose latest revision connects with a vault profile. |
 | `pipeline.overview` | main | S0 | Tell of each pipeline what a page that lists them shows. |
 | `pipeline.prepare` | main | S1 | Make the runtime a run of a pipeline needs, or bring it up to date, and run nothing. |
@@ -836,7 +837,9 @@ artifact of type `pipeline`, with no folder and no file.
 - **Levels.** From a tenant, `personal:NAME` is one of personal's, to list, load, show and
   compare; saving or renaming it is `PERSONAL_READ_ONLY`. A tenant runs only its own pipelines,
   so running or dry running one of personal's is `PERSONAL_NOT_COPIED`: take a copy first, `toft use
-  personal:NAME`, and run that (see the tenants README, "Use here"). So is any name in a pipeline that is personal's
+  personal:NAME`, and run that (see the tenants README, "Use here"). The copy names the tenant's own
+  things, wherever a name stands: a table, a query, a profile, the runtime, a lookup in an
+  expression. It keeps to no version of a table, and to the query as the tenant has it. So is any name in a pipeline that is personal's
   (`personal:NAME`: a profile, a query, a lookup, a scope, a lake), each with how to take a copy of
   it. A tenant reads personal's catalog read-only, so an
   older one is left out of a listing with a `CATALOG_OUTDATED` warning.
@@ -1104,6 +1107,10 @@ function are made from what it holds. A module that builds steps adds each with
 whose `price * qty` is an expression like any other) and how many inputs it takes. A name taken
 already is `OP_EXISTS`; a kind that is no `OpKind`, or such an arg the op doesn't have, is
 `INVALID_OP`.
+An arg that names something outside the pipeline says so in its field's metadata, as an operation's
+param does: `complete`, the type (`lake_table`), `revision_of` for one that gives a revision of it,
+and `lookups` for a text that may read `{{lookup:NAME}}`. `pipeline.named` and the page of a pipeline
+go by it, and a test asks it of every op's every arg.
 `sql="query"` names the arg that holds a source's SQL, whose sha256 `show` gives, and
 `binds="binds"` the one that holds its binds, to which a run may give values. `columns` gives an op's output columns from its args, for the steps after it.
 An op's name can be none a pipeline has for itself (`save`, `run`, `document`, ...), and no arg is
