@@ -5,7 +5,7 @@ and a log can be searched.
 
 **Blocked by:** None (can start at once)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Runs (module `runs`)", "What the screen review settled"
 
