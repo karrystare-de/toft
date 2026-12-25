@@ -26,10 +26,13 @@ class ErrorCategory(StrEnum):
 
 @dataclass(frozen=True)
 class Place:
-    """Where in the text that a call was given (its SQL) an error is, in letters, both from 1."""
+    """Where in the text that a call was given (its SQL) an error is: the line and the column of
+    the words it is about, both from 1, and how many letters those are, line ends too. Where the
+    text is over too early they are its last word."""
 
     line: int
     column: int
+    length: int
 
 
 class HandlerError(Exception):

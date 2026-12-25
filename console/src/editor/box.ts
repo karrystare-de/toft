@@ -5,10 +5,11 @@ import {
   EditorSelection, EditorState, type Extension, Prec, RangeSet, RangeValue, StateEffect, StateField, type StateCommand, type Text,
 } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, GutterMarker, gutterLineClass, keymap } from '@codemirror/view'
+import type { Issue } from '../api'
 import { textOf } from './exact'
 import { COLOURED_MAX, read } from './sql'
 import { type Statement, statementAt, statementsOf } from './statements'
-import { type Token, tokensOf } from './tokens'
+import { tokensOf } from './tokens'
 
 // -- its keys ---------------------------------------------------------------------------------
 
@@ -176,9 +177,8 @@ function runsIn(state: EditorState): { chosen: Chosen | null; lines: number[] } 
 
 // -- the word that is wrong -------------------------------------------------------------------
 
-/** Where a word is wrong, as the server says it of what it was sent: both from 1, a column in
- * characters. */
-export interface At { line: number; column: number }
+/** Where a word is wrong, as the server says it of what it was sent. */
+export type At = NonNullable<Issue['at']>
 interface Sent {
   from: number
   to: number
@@ -225,39 +225,33 @@ const wrong = StateField.define<DecorationSet>({
   ],
 })
 
-/** The words to mark for letter `at` of `sql`: the name there with what a dot joins to it, or the one
- * sign; and at the end, where nothing stands, what is last. */
-function wordsAt(sql: string, engine: string, at: number): { from: number; to: number } | null {
-  const own = tokensOf(sql, engine).filter(({ kind }) => kind !== 'comment')
-  let i = own.findIndex(({ to }) => to > at)
-  if (i < 0) i = own.length - 1
-  const first = own[i]
-  if (!first) return null
-  const isName = (token: Token | undefined) => token?.kind === 'word' || token?.kind === 'name'
-  let last = first
-  while (isName(last) && sql.slice(own[i + 1]?.from, own[i + 1]?.to) === '.' && isName(own[i + 2])) last = own[i += 2] as Token
-  return { from: first.from, to: last.to }
+/** How far the first `count` characters of `text` go: a character may be two units of it. */
+function unitsOf(text: string, count: number): number {
+  let at = 0
+  for (let left = count; left > 0 && at < text.length; left -= 1) at += (text.codePointAt(at) ?? 0) > 0xFFFF ? 2 : 1
+  return at
 }
 /** Remember what is sent, to find a word of it by its line and column later. */
 export function send(view: EditorView, from: number, to: number): void {
   view.dispatch({ effects: [sending.of({ from, to }), wrongs.of(null)] })
 }
-/** Mark the word at `at` of what was sent, and put the cursor behind it, picking nothing, unless its
- * reader went elsewhere. The line it is on in the box; null when what was sent was changed since. */
-export function markWrong(view: EditorView, { line, column }: At): number | null {
+/** Mark the words at `at` of what was sent, and put the cursor behind them, picking nothing, unless
+ * its reader went elsewhere. Which words those are is the server's to say. The line they begin on in
+ * the box; null when what was sent was changed since. */
+export function markWrong(view: EditorView, { line, column, length }: At): number | null {
   const { state } = view
   const was = state.field(sent)
   if (!was) return null
   const { doc } = state
   const no = doc.lineAt(was.from).number + line - 1
   if (no > doc.lines) return null
-  const its = doc.line(no)
-  const start = line === 1 ? was.from : its.from
-  const before = [...doc.sliceString(start, its.to)].slice(0, column - 1).join('')
-  const word = wordsAt(doc.sliceString(was.from, was.to), state.field(read).engine, start + before.length - was.from)
-  if (!word) return null
-  const [from, to] = [was.from + word.from, was.from + word.to]
-  view.dispatch({ effects: wrongs.of({ from, to }), ...(was.moved ? {} : { selection: { anchor: to }, scrollIntoView: true }) })
+  const start = line === 1 ? was.from : doc.line(no).from
+  const from = start + unitsOf(doc.sliceString(start, doc.line(no).to), column - 1)
+  const words = textOf(state, from, Math.max(from, was.to)) // with each line's end, as it was sent
+  const to = from + words.slice(0, unitsOf(words, length)).replace(/\r\n?/g, '\n').length
+  view.dispatch({
+    effects: wrongs.of(to > from ? { from, to } : null), ...(was.moved ? {} : { selection: { anchor: to }, scrollIntoView: true }),
+  })
   return no
 }
 

@@ -76,13 +76,18 @@ def _says_where(session, profile: str, bind: str) -> None:
     writes one."""
     before = f"SELECT id, 'Hà Nội \U0001f600' AS n,\r\n\t{bind} AS b,\r\n\t"
     for sql, code, said, at in (
-        (f"{before}regin\r\nFROM {TABLE}", "NO_SUCH_COLUMN", "line 3: regin: ", Place(3, 2)),
-        (f"{before}id AS i\r\nFROM toft_none", "NO_SUCH_TABLE", "line 4: toft_none: ", Place(4, 6)),
+        (f"{before}regin\r\nFROM {TABLE}", "NO_SUCH_COLUMN", "line 3: regin: ", Place(3, 2, 5)),
+        (
+            f"{before}id AS i\r\nFROM toft_none",
+            "NO_SUCH_TABLE",
+            "line 4: toft_none: ",
+            Place(4, 6, 9),
+        ),
         (
             f"{before}id AS i\r\nFROM {TABLE} WHERE )",
             "BRACKET_MISSING",
             "line 4: `)`: ",
-            Place(4, 27),
+            Place(4, 27, 1),
         ),
     ):
         res = session.dispatch("db.fetch_all", profile=profile, sql=sql, binds={"least": 3})

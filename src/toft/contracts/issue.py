@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, fields
 from typing import Any
 
 from toft.contracts.schema import enum_of, field_of
@@ -41,7 +41,7 @@ class Issue:
         if self.category is not None:
             out["category"] = self.category.value
         if self.at is not None:
-            out["at"] = {"line": self.at.line, "column": self.at.column}
+            out["at"] = asdict(self.at)
         return out
 
     @classmethod
@@ -55,5 +55,5 @@ class Issue:
             category=enum_of(data, "category", ErrorCategory, where, optional=True),
             at=None
             if at is None
-            else Place(field_of(at, "line", int, where), field_of(at, "column", int, where)),
+            else Place(*(field_of(at, f.name, int, where) for f in fields(Place))),
         )

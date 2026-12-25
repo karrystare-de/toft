@@ -27,8 +27,9 @@ export interface Sent {
 export function movedBy(issue: Issue, lines: number): Issue {
   const { code, message, hint, at } = issue
   if (!at || !lines) return issue
-  const line = at.line + lines
-  return { code, message: message.replace(/^line \d+(?=[:,])/, `line ${line}`), hint, at: { ...at, line } }
+  // the line it says may be another one than its place's: that of the end of a text of several lines
+  const said = message.replace(/^line (\d+)(?=[:,])/, (_, line: string) => `line ${Number(line) + lines}`)
+  return { code, message: said, hint, at: { ...at, line: at.line + lines } }
 }
 
 /** `text` is what `box` holds, and `whole` what runs when that is one statement and the box is not

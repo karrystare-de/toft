@@ -3,6 +3,7 @@
 import nodes from 'node:console' // the one that happy-dom writes to
 import { createApp, nextTick, type App as VueApp } from 'vue'
 import { vi } from 'vitest'
+import type { Issue } from '../src/api'
 import App from '../src/App.vue'
 import { broken, opened } from '../src/opened'
 import { hide } from '../src/notices'
@@ -29,7 +30,7 @@ type Answer = object | ((asked: Asked) => unknown)
 /** Answers by `METHOD /path` or `/path` (a GET). */
 export type Answers = Record<string, Answer>
 
-export const refused = (status: number, code: string, message: string, hint: string, at?: { line: number; column: number }) =>
+export const refused = (status: number, code: string, message: string, hint: string, at?: Issue['at']) =>
   new Response(JSON.stringify({ error: { code, message, hint, ...(at ? { at } : {}) } }), { status })
 
 const level = (name: string, more = {}) => ({

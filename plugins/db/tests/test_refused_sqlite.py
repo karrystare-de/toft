@@ -9,7 +9,6 @@ import sqlite3
 
 import pytest
 
-from toft.core.errors import Place
 from toft.core.sql_text import NO_COLUMN
 from toft_db.types.sqlite.refused import _read, refused_sql
 
@@ -253,7 +252,7 @@ def test_the_word_that_can_not_be_read_on_from(conn, sql, message):
 )
 def test_a_name_with_a_blank_in_it_has_its_place(conn, sql, code, place):
     e = refusal(conn, sql)[1]
-    assert e.code == code and e.at == Place(*place)
+    assert e.code == code and (e.at.line, e.at.column) == place
     assert e.message.startswith(f"line {place[0]}: there is no such ")  # quoted: never said
 
 

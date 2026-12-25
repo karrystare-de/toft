@@ -4543,7 +4543,8 @@
           "hint": "A fetch or a download runs one query, read-only: SELECT ... or WITH ... SELECT ..., with no PL/SQL, no sequence's NEXTVAL, and nothing that changes, sets or calls anything. Change data with the database's own tools.",
           "at": {
             "line": 1,
-            "column": 1
+            "column": 1,
+            "length": 6
           }
         },
         "run_id": "01K00000000000000000000059",

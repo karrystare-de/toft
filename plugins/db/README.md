@@ -103,8 +103,8 @@ Plugin `toft-db` (import `toft_db`), module `db`.
     writes: whatever the login may do, a query may make it do.
 - **A statement that is wrong says where.** `line 14: REGIN: there is no such column
   (ORA-00904)`: the line and the word of your own text, a sentence in plain words, and the
-  database's code. The error also has the place as numbers (`at`: `line` and `column`), which the
-  console marks. A string, a number and a name in double quotes are marked and not said, as each
+  database's code. The error also has the place as numbers (`at`: `line`, `column` and `length`),
+  which the console marks. A string, a number and a name in double quotes are marked and not said, as each
   may be a value. The codes with a sentence:
 
   | Code | What it says | Oracle, PostgreSQL |

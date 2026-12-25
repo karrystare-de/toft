@@ -230,33 +230,38 @@ def at(sql: str) -> tuple[str, int]:
 @pytest.mark.parametrize(
     ("sql", "place", "said"),
     [
-        ("SELECT ^regin FROM t", Place(1, 8), "line 1: regin: "),
-        ("SELECT id\nFROM t\nWHERE ^regin = 1", Place(3, 7), "line 3: regin: "),
-        ("SELECT id\r\nFROM t\r\nWHERE ^regin = 1", Place(3, 7), "line 3: regin: "),
-        ("SELECT id\rFROM ^t", Place(2, 6), "line 2: t: "),
-        ("SELECT id,\n\t\t^regin\tFROM t", Place(2, 3), "line 2: regin: "),  # a tab is a letter
+        ("SELECT ^regin FROM t", Place(1, 8, 5), "line 1: regin: "),
+        ("SELECT id\nFROM t\nWHERE ^regin = 1", Place(3, 7, 5), "line 3: regin: "),
+        ("SELECT id\r\nFROM t\r\nWHERE ^regin = 1", Place(3, 7, 5), "line 3: regin: "),
+        ("SELECT id\rFROM ^t", Place(2, 6, 1), "line 2: t: "),
+        ("SELECT id,\n\t\t^regin\tFROM t", Place(2, 3, 5), "line 2: regin: "),  # a tab is a letter
         (
             "SELECT 'Hà Nội', '\U0001f600',\n 'Đà Nẵng', ^regin FROM t",
-            Place(2, 13),
+            Place(2, 13, 5),
             "line 2: regin: ",
         ),
-        ("SELECT ^o.regin FROM t o", Place(1, 8), "line 1: o.regin: "),
-        ("SELECT ^o . regin FROM t o", Place(1, 8), "line 1: o . regin: "),
-        ("SELECT ^tên_khách FROM t", Place(1, 8), "line 1: tên_khách: "),
-        ("SELECT id^  FORM t", Place(1, 12), "line 1: FORM: "),  # the blank before it
-        ("SELECT id, ^, x FROM t", Place(1, 12), "line 1: `,`: "),
-        ("SELECT id FROM t ^)", Place(1, 18), "line 1: `)`: "),
+        ("SELECT ^o.regin FROM t o", Place(1, 8, 7), "line 1: o.regin: "),
+        ("SELECT ^o . regin FROM t o", Place(1, 8, 9), "line 1: o . regin: "),
+        ("SELECT ^tên_khách FROM t", Place(1, 8, 9), "line 1: tên_khách: "),
+        ("SELECT id^  FORM t", Place(1, 12, 4), "line 1: FORM: "),  # the blank before it
+        ("SELECT id, ^, x FROM t", Place(1, 12, 1), "line 1: `,`: "),
+        ("SELECT id FROM t ^)", Place(1, 18, 1), "line 1: `)`: "),
         # what may be a value is marked, and not said
-        ("SELECT id FROM t WHERE x = ^'Marker'", Place(1, 28), "line 1: "),
-        ("SELECT id FROM t WHERE x = ^70123", Place(1, 28), "line 1: "),
-        ('SELECT id FROM t WHERE x = ^"Marker"', Place(1, 28), "line 1: "),
-        ('SELECT ^o."Marker" FROM t o', Place(1, 8), "line 1: "),
-        ("SELECT ^'Marker FROM t", Place(1, 8), "line 1: "),  # it never ends
-        # nothing stands there: the text is over
-        ("SELECT id\nFROM t WHERE^", Place(2, 13), "line 2, at the end: "),
-        ("SELECT id\nFROM t WHERE ^ \n\n", Place(2, 13), "line 2, at the end: "),
-        ("SELECT id\nFROM t WHERE ^ -- why\n", Place(2, 13), "line 2, at the end: "),
-        ("^", Place(1, 1), "line 1, at the end: "),
+        ("SELECT id FROM t WHERE x = ^'Marker'", Place(1, 28, 8), "line 1: "),
+        ("SELECT id FROM t WHERE x = ^70123 + 1", Place(1, 28, 5), "line 1: "),
+        ("SELECT id FROM t WHERE x = ^7.5e-3+1", Place(1, 28, 6), "line 1: "),
+        ("SELECT id FROM t WHERE x = ^.5x, 1", Place(1, 28, 3), "line 1: "),
+        ("SELECT id FROM t WHERE x = ^0xE+1", Place(1, 28, 3), "line 1: "),
+        ('SELECT id FROM t WHERE x = ^"Marker"', Place(1, 28, 8), "line 1: "),
+        ('SELECT ^o."Marker" FROM t o', Place(1, 8, 10), "line 1: "),
+        ("SELECT ^'Marker FROM t", Place(1, 8, 14), "line 1: "),  # it never ends
+        # nothing stands there, as the text is over: the last word is marked
+        ("SELECT id\nFROM t WHERE^", Place(2, 8, 5), "line 2, at the end: "),
+        ("SELECT id\nFROM t WHERE ^ \n\n", Place(2, 8, 5), "line 2, at the end: "),
+        ("SELECT id\nFROM t WHERE ^ -- why\n", Place(2, 8, 5), "line 2, at the end: "),
+        ("SELECT id FROM t,\n o.id ^", Place(2, 2, 4), "line 2, at the end: "),
+        ("SELECT id FROM t WHERE x = 'a\nb'^", Place(1, 28, 5), "line 2, at the end: "),
+        ("^", Place(1, 1, 0), "line 1, at the end: "),
     ],
 )
 def test_a_refusal_says_the_line_and_the_word(sql, place, said):
@@ -268,19 +273,20 @@ def test_a_refusal_says_the_line_and_the_word(sql, place, said):
 
 
 @pytest.mark.parametrize(
-    ("platform", "sql", "word"),
+    ("platform", "sql", "word", "length"),
     [
-        (ORACLE, "SELECT ^:region FROM t", ":region"),
-        (SQLITE, "SELECT ^@region FROM t", "@region"),
-        (POSTGRES, "SELECT ^%(region)s FROM t", "%(region)s"),
-        (POSTGRES, "SELECT 7 ^% 2 FROM t", "`%`"),
-        (DUCKDB, "SELECT ^$region FROM t", ""),
+        (ORACLE, "SELECT ^:region FROM t", ":region", 7),
+        (SQLITE, "SELECT ^@region FROM t", "@region", 7),
+        (POSTGRES, "SELECT ^%(region)s FROM t", "%(region)s", 10),
+        (POSTGRES, "SELECT 7 ^% 2 FROM t", "`%`", 1),
+        (DUCKDB, "SELECT ^$region FROM t", "", 1),
     ],
 )
-def test_a_refusal_says_the_bind(platform, sql, word):
+def test_a_refusal_says_the_bind_and_its_place_is_all_of_it(platform, sql, word, length):
     text, place = at(sql)
-    said = refused_sql(text, platform, NOT_READ, place).message
-    assert said.startswith(f"line 1: {word}: " if word else "line 1: ")
+    e = refused_sql(text, platform, NOT_READ, place)
+    assert e.message.startswith(f"line 1: {word}: " if word else "line 1: ")
+    assert e.at == Place(1, place + 1, length)
 
 
 def test_a_refusal_that_no_place_is_known_of_says_none():

@@ -608,14 +608,31 @@ def _where(sql: str, platform: str, at: int) -> tuple[str, Place]:
     tokens = _tokens(sql, platform)
     i = next((i for i, token in enumerate(tokens) if token.end > at), None)
     if i is None:
-        place = _place(sql, tokens[-1].end if tokens else 0)
-        return f"line {place.line}, at the end: ", place
-    start = tokens[i].start
-    place, name = _place(sql, start), name_at(sql, platform, start)
-    word = _bind_at(sql, platform, start) or (_sayable(sql, name) if name else "")
-    if not word and tokens[i].kind == "other" and tokens[i].text in _SIGNS:
-        word = f"`{tokens[i].text}`"
+        start, end = _last_word(sql, platform, tokens)
+        return f"line {_place(sql, end, end).line}, at the end: ", _place(sql, start, end)
+    token = tokens[i]
+    name = name_at(sql, platform, token.start)
+    word = _bind_at(sql, platform, token.start) or (_sayable(sql, name) if name else "")
+    end = name.end if name else token.start + len(word) if word else _end_of(sql, token)
+    if not word and token.kind == "other" and token.text in _SIGNS and end == token.end:
+        word = f"`{token.text}`"
+    place = _place(sql, token.start, end)
     return f"line {place.line}: {f'{word}: ' if word else ''}", place
+
+
+def _last_word(sql: str, platform: str, tokens: list[SqlToken]) -> tuple[int, int]:
+    """Where the last word or sign of `sql` stands, all of a name with dots; (0, 0) for none."""
+    if not tokens:
+        return 0, 0
+    names = names_of(sql, platform)
+    end = tokens[-1].end
+    return (names[-1].start if names and names[-1].end == end else tokens[-1].start), end
+
+
+def _end_of(sql: str, token: SqlToken) -> int:
+    """Just past `token`, and past the number that starts with it."""
+    number = _NUMBER.match(sql, token.start) if token.kind == "other" else None
+    return number.end() if number else token.end
 
 
 def _tokens(sql: str, platform: str) -> list[SqlToken]:
@@ -667,11 +684,12 @@ def _sayable(sql: str, name: SqlName) -> str:
 
 
 _LINE_END = re.compile(r"\r\n?|\n")
+_NUMBER = re.compile(r"0[xX]\w+|\.?\d(?:[eE][+-](?=\d)|[\w.])*")
 
 
-def _place(sql: str, at: int) -> Place:
-    lines = [end.end() for end in _LINE_END.finditer(sql, 0, at)]
-    return Place(len(lines) + 1, at - (lines[-1] if lines else 0) + 1)
+def _place(sql: str, start: int, end: int) -> Place:
+    lines = [line.end() for line in _LINE_END.finditer(sql, 0, start)]
+    return Place(len(lines) + 1, start - (lines[-1] if lines else 0) + 1, end - start)
 
 
 def _unended(sql: str, platform: str) -> UnendedSql | None:

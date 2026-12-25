@@ -5,8 +5,9 @@ export interface Issue {
   code: string
   message: string
   hint?: string | null
-  /** Where in the text it was given, such as SQL, it is wrong: both from 1, a column in characters. */
-  at?: { line: number; column: number } | null
+  /** Where in the text it was given, such as SQL, the words are that it is about: both from 1, and
+   * the column and how many they are in characters, line ends too. */
+  at?: { line: number; column: number; length: number } | null
 }
 export type Query = Record<string, string | number | boolean | null | undefined>
 

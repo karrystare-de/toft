@@ -5695,8 +5695,10 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
     calls functions all the time: `upper`, `coalesce`, `to_char`).
 - **A refused statement says the line and the word** *(ticket 121)*: `line 14: REGIN: there is no
   such column (ORA-00904)`, as `NO_SUCH_COLUMN`. The error has the place as numbers too
-  (`HandlerError.at`, `Issue.at`: `line` and `column`, in letters from 1, of the SQL as it was
-  sent), which run history keeps and a page marks. The driver's message is kept nowhere.
+  (`HandlerError.at`, `Issue.at`: `line` and `column`, from 1, and `length`, in letters of the SQL
+  as it was sent), which run history keeps. A page marks exactly those letters: which words an error
+  is about is read in one place, the server. Where the SQL ends too early they are its last word. The
+  driver's message is kept nowhere.
   - **The place** is the driver's own. Oracle's offset (`_Error.offset`) counts bytes of UTF-8 from
     0, as `DBMS_SQL.LAST_ERROR_POSITION` says of itself; where no word starts at that byte it is
     read as letters, for a database that keeps another character set. 0 is no place: thin mode then

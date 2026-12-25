@@ -223,39 +223,45 @@ it('a very long text has no bar, and its statement is found when it runs', () =>
   expect(editor.part()).toMatchObject({ sql: 'SELECT 2', whole: false })
 })
 
-/** Run what the cursor chooses, and hear that the word at `line` and `column` of it is wrong. */
-function refused(line: number, column: number): number | null {
+/** Run what the cursor chooses, and hear that `length` letters at `line` and `column` of it are wrong. */
+function refused(line: number, column: number, length: number): number | null {
   editor.sends(editor.part())
-  return editor.wrong({ line, column })
+  return editor.wrong({ line, column, length })
 }
 const marked = (view: EditorView) => [...view.contentDOM.querySelectorAll('.sql-wrong')].map((one) => one.textContent).join('')
 it('the wrong word is marked in the box, and the cursor stands behind it', () => {
   const view = opened("SELECT 1;\n-- Hà Nội\n|SELECT 'Hà \u{1f600}',\tregin\nFROM t;")
-  expect(refused(1, 16)).toBe(3) // its column counts characters, as the server does
+  expect(refused(1, 16, 5)).toBe(3) // its column counts characters, as the server does
   expect([marked(view), now(view)]).toEqual(['regin', "SELECT 1;\n-- Hà Nội\nSELECT 'Hà \u{1f600}',\tregin|\nFROM t;"])
   expect([...view.dom.querySelectorAll('.cm-lineNumbers .is-wrong')].map((one) => one.textContent)).toEqual(['3'])
-  expect(refused(2, 1)).toBe(4)
+  expect(refused(2, 1, 4)).toBe(4)
   expect(marked(view)).toBe('FROM')
 })
 it.each([
-  ['|SELECT o.regin FROM o', 1, 8, 'o.regin'],
-  ['|SELECT o."Regin nào" FROM o', 1, 8, 'o."Regin nào"'],
-  ['|SELECT a, FROM o', 1, 11, 'FROM'],
-  ['|SELECT id) FROM o', 1, 10, ')'],
-  ["|SELECT '\u{1f600}\u{1f600}\u{1f600}\u{1f600}',a,regin FROM o", 1, 17, 'regin'], // each is one character
-  ['SELECT 1;\n|SELECT a FROM\n -- why', 1, 14, 'FROM'], // nothing stands there: the last word
-  ["|SELECT 'it", 1, 8, "'it"],
-  ['a, |b, regin|, c', 1, 4, 'regin'], // of the picked words, on the line where they begin
-  ['a,\n |b,\n  regin|, c', 2, 3, 'regin'],
-])('in %j line %i, column %i is %s', (text, line, column, word) => {
+  ['|SELECT o.regin FROM o', 1, 8, 7, 'o.regin'],
+  ['|SELECT %(day)s FROM o', 1, 8, 7, '%(day)s'],
+  ['|SELECT o."Regin nào" FROM o', 1, 8, 13, 'o."Regin nào"'],
+  ['|SELECT id) FROM o', 1, 10, 1, ')'],
+  ["|SELECT '\u{1f600}\u{1f600}\u{1f600}\u{1f600}',a,regin FROM o", 1, 17, 5, 'regin'], // each is one character
+  ["|SELECT \u{1f600}\u{1f600}x, a", 1, 8, 3, '\u{1f600}\u{1f600}x'],
+  ["SELECT 1;\r\n|SELECT o\r\n.\r\nregin, 1\r\nFROM o", 1, 8, 11, 'o.regin'], // on three lines
+  ["SELECT 1;\r\n|SELECT 'it", 1, 8, 99, "'it"], // no more than was sent
+  ['a, |b, regin|, c', 1, 4, 5, 'regin'], // of the picked words, on the line where they begin
+  ['a,\n |b,\n  regin|, c', 2, 3, 5, 'regin'],
+])('in %j line %i, column %i, %i letters are %s', (text, line, column, length, word) => {
   const view = opened(text)
-  expect(refused(line, column)).not.toBeNull()
+  expect(refused(line, column, length)).not.toBeNull()
   expect(marked(view)).toBe(word)
   expect(view.state.selection.main.empty).toBe(true) // the next run would send the word alone
 })
+it('a place that holds nothing marks nothing, and has its line', () => {
+  const view = opened('\n|')
+  expect(refused(1, 1, 0)).toBe(1)
+  expect(marked(view)).toBe('')
+})
 it('the mark goes with the text around it, and goes away when it is touched', () => {
   const view = opened('SELECT 1;\n|SELECT regin FROM t')
-  refused(1, 8)
+  refused(1, 8, 5)
   view.dispatch({ changes: { from: 0, insert: '-- one\n' } })
   expect(marked(view)).toBe('regin')
   view.dispatch({ changes: { from: 29, insert: 'o' } })
@@ -264,7 +270,7 @@ it('the mark goes with the text around it, and goes away when it is touched', ()
 })
 it('the next run takes the mark away', () => {
   const view = opened('SELECT regin FROM t|')
-  refused(1, 8)
+  refused(1, 8, 5)
   editor.sends(editor.part())
   expect(marked(view)).toBe('')
 })
@@ -272,13 +278,13 @@ it('what was typed since is not marked, and a cursor that went elsewhere stays t
   const view = opened('SELECT 1;\n|SELECT regin FROM t')
   editor.sends(editor.part())
   view.dispatch({ changes: { from: 0, insert: '-- one\n' }, selection: { anchor: 3 } })
-  expect(editor.wrong({ line: 1, column: 8 })).toBe(3)
+  expect(editor.wrong({ line: 1, column: 8, length: 5 })).toBe(3)
   expect([marked(view), view.state.selection.main.head]).toEqual(['regin', 3])
 })
 it('nothing is marked in words that were changed since they were sent, or where there are none', () => {
   const view = opened('SELECT regin FROM t|')
   editor.sends(editor.part())
-  expect(editor.wrong({ line: 9, column: 1 })).toBeNull()
+  expect(editor.wrong({ line: 9, column: 1, length: 1 })).toBeNull()
   view.dispatch({ changes: { from: 0, to: 6, insert: 'select' } })
-  expect([editor.wrong({ line: 1, column: 8 }), marked(view)]).toEqual([null, ''])
+  expect([editor.wrong({ line: 1, column: 8, length: 5 }), marked(view)]).toEqual([null, ''])
 })

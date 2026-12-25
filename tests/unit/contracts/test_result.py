@@ -258,11 +258,11 @@ def test_a_failed_result_without_errors_or_category_still_raises_a_handler_error
 
 def test_the_error_raised_keeps_the_place_it_is_about():
     issue = Issue(
-        "NO_SUCH_COLUMN", "no such column", None, ErrorCategory.INVALID_INPUT, Place(3, 8)
+        "NO_SUCH_COLUMN", "no such column", None, ErrorCategory.INVALID_INPUT, Place(3, 8, 5)
     )
     with pytest.raises(HandlerError) as e:
         ExecutionResult.failed(RUN_ID, "db.fetch_all", issue).raise_for_error()
-    assert e.value.at == Place(3, 8)
+    assert e.value.at == Place(3, 8, 5)
 
 
 def test_failed_builds_a_result_failed_with_one_issue_and_nothing_else():

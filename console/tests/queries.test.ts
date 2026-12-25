@@ -937,14 +937,14 @@ it('the words that are picked run alone, and two statements of them do not', asy
   expect(page.the('.error', 'ONE_STATEMENT').textContent).toContain('the picked text holds 2 statements, and one runs at a time')
 })
 it('words that are picked to be copied raise no error, until they are run', async () => {
-  const { page } = await several({ [`POST ${AT}/queries/binds`]: () => refused(400, 'SQL_UNREADABLE', 'line 1: the SQL holds a quote that never ends', 'Close it.', { line: 1, column: 1 }) }, 11, 27)
+  const { page } = await several({ [`POST ${AT}/queries/binds`]: () => refused(400, 'SQL_UNREADABLE', 'line 1: the SQL holds a quote that never ends', 'Close it.', { line: 1, column: 1, length: 2 }) }, 11, 27)
   expect(page.text).not.toContain('never ends')
   await page.press('Ctrl+Enter')
   expect(page.text).toContain('line 3: the SQL holds a quote that never ends')
   expect(page.of('/rows', 'POST')).toEqual([])
 })
 it('a refused statement says its line in the box, marks the word, and leaves the cursor behind it', async () => {
-  const error = { code: 'NO_SUCH_COLUMN', message: 'line 1: regin: there is no such column (ORA-00904)', hint: 'See its columns.', at: { line: 1, column: 12 } }
+  const error = { code: 'NO_SUCH_COLUMN', message: 'line 1: regin: there is no such column (ORA-00904)', hint: 'See its columns.', at: { line: 1, column: 12, length: 5 } }
   let now = told('ended', { how: 'failed', error })
   const { page, editor } = await several({ [CURSOR]: () => now }, 40)
   await page.fill(':region', 'EU')
@@ -969,13 +969,13 @@ it.each([
   await page.press('Ctrl+Enter')
   await settled()
   editor.dispatch({ changes: { from, insert } })
-  now = told('ended', { how: 'failed', error: { code: 'NO_SUCH_COLUMN', message: 'line 1: regin: there is no such column', hint: '', at: { line: 1, column: 12 } } })
+  now = told('ended', { how: 'failed', error: { code: 'NO_SUCH_COLUMN', message: 'line 1: regin: there is no such column', hint: '', at: { line: 1, column: 12, length: 5 } } })
   await later(3000)
   expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain(said)
   expect(editor.contentDOM.querySelector('.sql-wrong')?.textContent).toBe(word)
 })
 // "the last" is what the box has marked: an answer for a statement before it is told, and marks nothing
-const LATE = { how: 'failed', error: { code: 'NO_SUCH_COLUMN', message: 'line 2: region: there is no such column', hint: '', at: { line: 2, column: 19 } } } as const
+const LATE = { how: 'failed', error: { code: 'NO_SUCH_COLUMN', message: 'line 2: region: there is no such column', hint: '', at: { line: 2, column: 19, length: 6 } } } as const
 it('a refusal that comes while another statement is on its way marks nothing in that one', async () => {
   let now = told('opening')
   const { page, editor } = await several({ [CURSOR]: () => now })
@@ -1027,13 +1027,13 @@ it('nor while the question about production stands open for that one', async () 
   expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain('line 4: region: ')
   expect(editor.contentDOM.querySelector('.sql-wrong')).toBeNull()
   // what was asked about is the last still: its own refusal is marked
-  page.answers[`POST ${ONE}/rows`] = refused(400, 'READ_ONLY_SQL', 'line 1: 1: no', '', { line: 1, column: 8 })
+  page.answers[`POST ${ONE}/rows`] = refused(400, 'READ_ONLY_SQL', 'line 1: 1: no', '', { line: 1, column: 8, length: 1 })
   await page.press('Enter')
   await settled()
   expect(editor.contentDOM.querySelector('.sql-wrong')?.textContent).toBe('1')
 })
 it('a refusal before a cursor opens is placed too, and one of all the text keeps its line', async () => {
-  const page = await edit({ ...served(said.rows.opened).answers, [`POST ${ONE}/rows`]: refused(400, 'READ_ONLY_SQL', 'line 2: the SQL reads a sequence', 'Leave it out.', { line: 2, column: 2 }) })
+  const page = await edit({ ...served(said.rows.opened).answers, [`POST ${ONE}/rows`]: refused(400, 'READ_ONLY_SQL', 'line 2: the SQL reads a sequence', 'Leave it out.', { line: 2, column: 2, length: 9 }) })
   await write(page, 'SELECT\n s.nextval')
   await page.press('Ctrl+Enter')
   await settled()

@@ -227,12 +227,12 @@ def test_the_levels_that_cannot_be_read_are_an_error_with_its_fix(start):
 
 def test_a_page_is_told_where_in_its_text_an_error_is(start):
     wrong = Issue(
-        "NO_SUCH_COLUMN", "line 3: no", category=ErrorCategory.INVALID_INPUT, at=Place(3, 8)
+        "NO_SUCH_COLUMN", "line 3: no", category=ErrorCategory.INVALID_INPUT, at=Place(3, 8, 5)
     )
     up = start(tenants=ExecutionResult.failed("R", "tenant.list", wrong))
     assert up.browser.get("/api/start").error == {
         "code": "NO_SUCH_COLUMN", "message": "line 3: no", "hint": None,
-        "at": {"line": 3, "column": 8},
+        "at": {"line": 3, "column": 8, "length": 5},
     }  # fmt: skip
 
 

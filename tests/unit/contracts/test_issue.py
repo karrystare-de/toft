@@ -46,13 +46,13 @@ def test_an_issue_is_made_from_a_handler_error():
 
 def test_an_error_about_a_text_says_where_in_it():
     error = HandlerError(
-        ErrorCategory.INVALID_INPUT, "NO_SUCH_COLUMN", "no such column", at=Place(14, 3)
+        ErrorCategory.INVALID_INPUT, "NO_SUCH_COLUMN", "no such column", at=Place(14, 3, 5)
     )
 
     issue = Issue.from_error(error)
 
-    assert issue.at == Place(14, 3)
-    assert issue.to_dict()["at"] == {"line": 14, "column": 3}
+    assert issue.at == Place(14, 3, 5)
+    assert issue.to_dict()["at"] == {"line": 14, "column": 3, "length": 5}
     assert Issue.from_dict(issue.to_dict()) == issue
 
 
@@ -82,6 +82,7 @@ def test_the_reader_ignores_a_field_it_does_not_know():
         ),
         ({"code": "X", "message": "m", "at": "SECRET-MARKER"}, "`at` has the wrong type"),
         ({"code": "X", "message": "m", "at": {"line": 1}}, "missing `column`"),
+        ({"code": "X", "message": "m", "at": {"line": 1, "column": 2}}, "missing `length`"),
         ({"code": "X", "message": "m", "at": {"line": "1", "column": 2}}, "`line` has the wrong"),
     ],
 )

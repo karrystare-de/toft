@@ -45,10 +45,10 @@ def test_oracle_says_the_line_and_the_word(s, erp, oracle):
         s.dispatch("db.fetch_all", profile=erp, sql=sql, binds={"region": "EU"}), "NO_SUCH_COLUMN"
     )
     assert e.message == "line 4: REGIN: there is no such column (ORA-00904)"
-    assert e.at == Place(4, 6) and "toft db show" in e.hint
+    assert e.at == Place(4, 6, 5) and "toft db show" in e.hint
     (run,) = ok(s.dispatch("runs.list", operation="db.fetch_all")).report["runs"]
     (kept,) = ok(s.dispatch("runs.show", run_id=run["run_id"])).report["result"]["errors"]
-    assert kept["message"] == e.message and kept["at"] == {"line": 4, "column": 6}
+    assert kept["message"] == e.message and kept["at"] == {"line": 4, "column": 6, "length": 5}
 
 
 def test_postgres_says_the_line_and_the_word_as_they_were_typed(s, shop, postgres):
@@ -61,7 +61,7 @@ def test_postgres_says_the_line_and_the_word_as_they_were_typed(s, shop, postgre
     binds = {"region": "EU", "since": "2026-01-01"}
     e = failed(s.dispatch("db.fetch_all", profile=shop, sql=sql, binds=binds), "NO_SUCH_COLUMN")
     assert e.message == "line 3: regin: there is no such column (SQLSTATE 42703)"
-    assert e.at == Place(3, sql.splitlines()[2].index("regin") + 1)
+    assert e.at == Place(3, sql.splitlines()[2].index("regin") + 1, 5)
 
 
 @pytest.mark.parametrize("platform", ["oracle", "postgres", "sqlite"])
@@ -72,7 +72,7 @@ def test_the_place_is_right_after_tabs_and_letters_of_more_than_a_byte(
     postgres.fail[VIETNAMESE] = PgError(SAID, "42703", word="regin")
     profile = {"oracle": erp, "postgres": shop, "sqlite": local}[platform]
     e = failed(s.dispatch("db.fetch_all", profile=profile, sql=VIETNAMESE), "NO_SUCH_COLUMN")
-    assert e.message.startswith("line 3: regin: ") and e.at == Place(3, 3)
+    assert e.message.startswith("line 3: regin: ") and e.at == Place(3, 3, 5)
 
 
 @pytest.mark.parametrize(
@@ -143,7 +143,7 @@ def test_postgres_s_commonest_codes_in_plain_words(s, shop, postgres, state, wor
         ("SELECT id,\n abs() FROM orders", "ARGUMENTS_DO_NOT_FIT", "line 2: abs: ", (2, 2)),
         ("SELECT id FORM\norders", "SQL_NOT_READ", "line 2: orders: the SQL", (2, 1)),
         ("SELECT id, id id id\nFROM orders", "SQL_NOT_READ", "line 1: id: the SQL", (1, 18)),
-        ("SELECT id FROM orders\nWHERE", "SQL_NOT_READ", "line 2, at the end: the SQL", (2, 6)),
+        ("SELECT id FROM orders\nWHERE", "SQL_NOT_READ", "line 2, at the end: the SQL", (2, 1)),
         ("SELECT count(id\nFROM orders", "BRACKET_MISSING", "line 2: FROM: a closing", (2, 1)),
         ("SELECT id\nFROM orders)", "BRACKET_MISSING", "line 2: `)`: an opening", (2, 12)),
         ("SELECT id\nFROM orders WHERE note = :a #", "SQL_NOT_READ", "line 2: `#`: ", (2, 29)),
@@ -155,7 +155,7 @@ def test_sqlite_says_the_line_and_the_word_though_python_gives_no_place(
 ):
     binds = {"a": "x"} if ":a" in sql else {}
     e = failed(s.dispatch("db.fetch_all", profile=local, sql=sql, binds=binds), code)
-    assert e.message.startswith(said) and e.at == Place(*place) and e.hint
+    assert e.message.startswith(said) and (e.at.line, e.at.column) == place and e.hint
 
 
 @pytest.mark.parametrize(
@@ -189,7 +189,7 @@ def test_sqlite_says_the_line_and_the_word_though_python_gives_no_place(
 )  # fmt: skip
 def test_of_several_places_sqlite_s_own_is_marked(s, local, sql, code, said, place):
     e = failed(s.dispatch("db.fetch_all", profile=local, sql=sql), code)
-    assert e.message.startswith(said) and e.at == Place(*place)
+    assert e.message.startswith(said) and (e.at.line, e.at.column) == place
 
 
 def test_a_name_without_letters_to_tell_its_places_by_is_said_without_a_line(s, local):
@@ -206,7 +206,7 @@ def test_a_name_that_is_right_in_a_subquery_is_marked_where_it_is_wrong(s, local
         "WHERE note = 1"
     )
     e = failed(s.dispatch("db.fetch_all", profile=local, sql=sql), "NO_SUCH_COLUMN")
-    assert e.message.startswith("line 3: note: ") and e.at == Place(3, 7)
+    assert e.message.startswith("line 3: note: ") and e.at == Place(3, 7, 4)
 
 
 def test_an_error_inside_a_view_is_none_of_this_text(s, local, app_db):
@@ -233,7 +233,7 @@ def test_what_a_text_quotes_is_marked_and_never_said(s, erp, shop, oracle, postg
     for profile, code in ((erp, "ORA-00904"), (shop, "SQLSTATE 42703")):
         e = failed(s.dispatch("db.fetch_all", profile=profile, sql=sql), "NO_SUCH_COLUMN")
         assert e.message == f"line 1: there is no such column ({code})"
-        assert e.at == Place(1, 38) and "Marker7" not in e.hint and "single quotes" in e.hint
+        assert e.at == Place(1, 38, 9) and "Marker7" not in e.hint and "single quotes" in e.hint
 
 
 @pytest.mark.parametrize(
@@ -267,7 +267,7 @@ def test_an_oracle_offset_in_letters_is_read_too(s, erp, oracle):
     offset = sql.index("regin")
     oracle.fail[sql] = OracleDatabaseError(OracleFault(f"ORA-00904: {SAID}", offset))
     e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "NO_SUCH_COLUMN")
-    assert e.at == Place(1, offset + 1) and e.message.startswith("line 1: regin: ")
+    assert e.at == Place(1, offset + 1, 5) and e.message.startswith("line 1: regin: ")
 
 
 @pytest.mark.parametrize(
@@ -284,7 +284,8 @@ def test_an_oracle_offset_in_letters_is_read_too(s, erp, oracle):
 def test_what_main_refuses_says_the_line_too(s, erp, oracle, sql, message, place):
     """And never the word: what stands where a query should start may be a value."""
     e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "READ_ONLY_SQL")
-    assert e.message.startswith(message) and e.at == Place(*place) and "Marker7" not in e.message
+    assert (e.at.line, e.at.column) == place
+    assert e.message.startswith(message) and "Marker7" not in e.message
     assert not oracle.connections
 
 

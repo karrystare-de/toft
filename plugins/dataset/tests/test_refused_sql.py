@@ -65,15 +65,15 @@ def test_a_query_says_the_line_and_the_word(lakes, query, code, said, place):
     if said is None:  # DuckDB gives no place
         assert e.at is None and e.message.startswith("the SQL was refused: ")
     else:
-        assert e.message.startswith(f"line {said}") and e.at == Place(*place), e
+        assert e.message.startswith(f"line {said}") and (e.at.line, e.at.column) == place, e
 
 
 def test_the_place_is_right_after_tabs_and_letters_of_more_than_a_byte(lakes):
     before = "SELECT id, 'Hà Nội, tiếng Việt \U0001f600' AS n,\r\n\t'Đà Nẵng' AS đà,\u00a0\r\n\t\t"
     e = refused(lakes, f"{before}regin\r\n{SALES}", "NO_SUCH_COLUMN")
-    assert e.message.startswith("line 3: regin: ") and e.at == Place(3, 3)
+    assert e.message.startswith("line 3: regin: ") and e.at == Place(3, 3, 5)
     e = refused(lakes, f"{before}id x FORM\r\n\t{SALES} o", "SQL_NOT_READ")
-    assert e.message.startswith("line 3: FORM: ") and e.at == Place(3, 8)
+    assert e.message.startswith("line 3: FORM: ") and e.at == Place(3, 8, 4)
 
 
 @pytest.mark.parametrize(
@@ -111,7 +111,7 @@ def test_a_name_that_stands_at_several_places_is_marked_at_the_wrong_one(
 ):
     """The first of them would be another one: the place is DuckDB's own."""
     e = refused(lakes, query, code)
-    assert e.message.startswith(said) and e.at == Place(*place), e
+    assert e.message.startswith(said) and (e.at.line, e.at.column) == place, e
 
 
 @pytest.mark.parametrize(
@@ -193,7 +193,7 @@ def test_a_column_that_is_right_elsewhere_is_marked_where_it_is_wrong(lakes):
         "FROM (SELECT count(note) AS n FROM sales.orders) x\nWHERE note = '1'"
     )
     e = refused(lakes, query, "NO_SUCH_COLUMN")
-    assert e.message.startswith("line 3: note: ") and e.at == Place(3, 7)
+    assert e.message.startswith("line 3: note: ") and e.at == Place(3, 7, 4)
 
 
 def test_a_close_column_is_offered(lakes):
@@ -256,19 +256,20 @@ def test_ctrl_c_while_the_wrong_word_is_looked_for_leaves_nothing_open(lakes, mo
 def test_what_follows_the_last_semicolon_is_no_statement(lakes, end):
     assert ok(lakes.dispatch("dataset.fetch_all", sql=f"SELECT id {SALES}{end}")).value.num_rows
     e = refused(lakes, f"SELECT id,\n regin {SALES}{end}", "NO_SUCH_COLUMN")
-    assert e.at == Place(2, 2)
+    assert e.at == Place(2, 2, 5)
 
 
 def test_the_place_is_kept_with_the_run(lakes):
     res = lakes.dispatch("dataset.fetch_all", sql=f"SELECT id,\n regin {SALES}")
     kept = ok(lakes.dispatch("runs.show", run_id=res.run_id)).report["result"]["errors"][0]
-    assert kept["at"] == {"line": 2, "column": 2} and kept["message"] == error(res).message
+    assert kept["at"] == {"line": 2, "column": 2, "length": 5}
+    assert kept["message"] == error(res).message
 
 
 def test_what_a_query_quotes_is_marked_and_never_said(lakes):
     res = lakes.dispatch("dataset.fetch_all", sql=f'SELECT id {SALES} WHERE note = "Marker7"')
     e = error(res)
-    assert e.message == "line 1: there is no such column" and e.at == Place(1, 42)
+    assert e.message == "line 1: there is no such column" and e.at == Place(1, 42, 9)
     assert "Marker7" not in as_json(res)
 
 
@@ -280,4 +281,4 @@ def test_what_toft_has_no_sentence_for_names_its_kind_alone(lakes):
 
 def test_a_name_that_is_wrong_at_several_places_is_marked_at_the_first(lakes):
     e = refused(lakes, f"SELECT id, id AS x {SALES} WHERE nope = 1 AND nope = 2", "NO_SUCH_COLUMN")
-    assert e.at == Place(1, 44)
+    assert e.at == Place(1, 44, 4)
