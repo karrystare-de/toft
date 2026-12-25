@@ -233,6 +233,7 @@ _RANDOM_MIN = 10  # so many characters of a token in no word make it a real one
 # the same, for a text of any kind (`_is_jumble`): what joins its words, and those in a longer one
 _JOINED = re.compile(r"[-._~+/=:,]")
 _IN_WORDS = re.compile(r"[A-Z]?[a-z]{3,12}(?![a-z])")
+_DIGITS = re.compile(r"\d+")
 # an address, a path, a mail's address, a piece of code (`os.environ["X"]`) and a pattern (`[a-z]+`)
 _NO_JUMBLE = re.compile(
     r"[A-Za-z][\w+.-]*://.*|[A-Za-z]:[\\/].*|[\w.+-]+@[\w-]+\.[\w.-]+"
@@ -915,8 +916,12 @@ def _is_jumble(value: str) -> bool:
     `OAuth2Client`), no address, no path and no code."""
     if _NO_JUMBLE.fullmatch(value):
         return False
-    odd = (part for part in _JOINED.split(value) if not _WORDS.fullmatch(part))
-    return sum(len(_IN_WORDS.sub("", part)) for part in odd) >= _RANDOM_MIN
+    odd = 0
+    for part in _JOINED.split(value):
+        if not _WORDS.fullmatch(part):
+            few = len(_DIGITS.findall(part)) <= 2  # `k3abcd9xyz7` has letters between, no words
+            odd += len(_IN_WORDS.sub("", part) if few else part)
+    return odd >= _RANDOM_MIN
 
 
 def is_no_word(value: str) -> bool:

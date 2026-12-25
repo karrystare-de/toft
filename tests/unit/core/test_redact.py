@@ -197,6 +197,21 @@ def test_the_cell_beside_a_secrets_name_that_is_none_is_kept(row):
     assert redact(row) == row
 
 
+@pytest.mark.parametrize(
+    ("letters", "k"),
+    [
+        (string.ascii_letters + string.digits + "-_", 32),
+        (string.ascii_lowercase + string.digits, 24),  # its runs of letters are no words
+        ("0123456789abcdef", 32),
+    ],
+)
+def test_few_random_tokens_beside_a_name_are_missed(letters, k):
+    rng = random.Random(2)
+    made = ["".join(rng.choices(letters, k=k)) for _ in range(1_000)]
+    for before in ("| token | ", "/back?code="):
+        assert sum(REDACTED not in redact(f"{before}{one} |") for one in made) < 60
+
+
 def test_few_random_passwords_in_a_row_of_a_table_are_missed():
     """The scrubber leans to keeping there, but not much: of 2,000 made with a password maker's
     marks it kept 700."""
