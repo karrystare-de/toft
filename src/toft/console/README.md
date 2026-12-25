@@ -157,8 +157,8 @@ as open until they expire, or until **Finish now**.
   is refused; **Replace it** gives it the new call, and toft keeps no copy of the old one. A preset's
   page is its
   operation's form, filled in; a run of it is a run like any other. Of a call that was a dry run the
-  form says so, with `dry_run` as a field to take away for a real one. One of personal's is copied into
-  the tenant first (**Use here**). To take one away, archive it on its artifact's page (**Undo** does
+  form says so, with `dry_run` as a field to take away for a real one. One of personal's runs once a
+  copy of it is taken (**Use here**). To take one away, archive it on its artifact's page (**Undo** does
   it right after
   a save). See [runs](../runs/README.md).
 - **Open sessions** is `toft sessions list`. **Finish now** is `toft sessions finish`: it ends
@@ -179,6 +179,16 @@ as open until they expire, or until **Finish now**.
   text never reaches the page. What you change is kept while you look at other pages, and in this tab
   alone: a reload asks first, and then it is gone. Personal and Global say which tenant to start in. See
   [tenants](../tenants/README.md#promote-take-what-you-wrote-to-personal).
+- **Use here** (`Alt`+`U`) stands on the page of each query, pipeline, preset, document and design of
+  personal's in a tenant, on its artifact's page, and on its card in Tools: a tenant reads what
+  personal has, and runs and changes only its own. It opens a box that looks first: the name the copy
+  gets here (a free one when that is taken), what the thing names that the tenant doesn't have, with
+  the way to get each, which revision of personal's the copy does not keep to, and the copies there
+  are. **Copy it** (`Enter`) makes the copy and opens it;
+  **Undo** archives it. The copy's page says what it was made of and at which revision, and **see the
+  change** shows what became of that one since, or the line says why that can't be read now. The copy
+  stays as it is. See
+  [tenants](../tenants/README.md#use-here-take-a-copy-of-what-personal-has).
 - **Knowledge home** (screen 9) lists the level's documents, and personal's beside them, read-only
   in a tenant. Filter by kind, stage, level, status, tag or part of the title, and sort by either
   heading; **New document** (`Alt`+`N`) makes one from its kind's template and opens it. **In the
@@ -742,6 +752,8 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET /api/levels/LEVEL/promote`, `…/promote/count` | `tenant.promote_kinds`, and `artifacts.find` and `artifacts.counts` of those: what the owner wrote; `tenant.settings` for how many words the scan has |
 | `GET …/promote/before` | `runs.list`, `runs.show` and `artifacts.named`: the last 20 copies that were made |
 | `POST …/promote/scan`, `…/promote/copy` | `tenant.promote`, started beside the page: a dry run with the copies' texts; confirmed |
+| `POST …/use/look`, `…/use` | `tenant.use_here` of something of personal's (`of`: `personal:ID`), under the name `to`: a dry run; the copy. A name that is taken is refused with a free one |
+| `GET …/made-from/ID` | `tenant.made_from`: what of personal's an artifact was copied from, and whether that changed since |
 | `GET …/promote/calls/ID`, `POST …/promote/calls/ID/left` | How that call goes, and what it found or made: its answer once; the page goes before it came |
 | `GET /api/levels/LEVEL/runs` | `runs.list`, 50 runs; `before=RUN_ID` for older ones |
 | `GET …/runs/counts` | `runs.counts` |
@@ -763,7 +775,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/runs/RUN_ID` (its `asks_for`), `…/command` | `runs.kept`: the call as a command |
 | `GET …/presets`, `…/presets/NAME` | `runs.presets`, `runs.preset_show` |
 | `GET …/tools` | `toolkit.list`: every operation and kit, with its tier, whether it asks first, and why it has no form |
-| `POST …/presets` | `runs.preset_save`, of a run (`run_id`), of another preset (`of`) or of a form (`operation`, `params`): then `problems` when one is wrong, and nothing is saved. `replace` takes a name that is there |
+| `POST …/presets` | `runs.preset_save`, of a run (`run_id`) or of a form (`operation`, `params`): then `problems` when one is wrong, and nothing is saved. `replace` takes a name that is there |
 | `GET …/presets/NAME/run`, `POST` the same | `runs.kept` for the form; `runs.preset_run`, for the preset as the form showed it (`saved_at`) |
 | `GET …/commands`, `…/commands/OPERATION` | none: the operations a page may run, and one's form |
 | `GET …/commands/OPERATION/names` | what the command line completes a field with |

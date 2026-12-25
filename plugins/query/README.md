@@ -146,8 +146,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   it needs, without running anything.
 - **Levels.** From a tenant, `personal:NAME` is one of personal's: `list`, `search`, `show` and
   `diff` read it, and saving or renaming it is `PERSONAL_READ_ONLY`. Running it is
-  `PERSONAL_NOT_COPIED`, by hand and from a job: take a copy first, `toft query show
-  personal:NAME` for its SQL and engine, then `toft query save NAME --file FILE --engine ENGINE`.
+  `PERSONAL_NOT_COPIED`, by hand and from a job: take a copy first, `toft use personal:NAME`, and
+  run that (see the tenants README, "Use here").
   In a personal session the prefix names its own. An older personal catalog is left out of `list` and `search` with
   a `CATALOG_OUTDATED` warning; `toft --tenant personal query list` brings it up to date.
 - **What is on disk.** Each revision is a file, `<id>/<rev>.sql` in the module's own scope

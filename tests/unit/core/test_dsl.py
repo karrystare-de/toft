@@ -23,6 +23,7 @@ from toft.core.dsl import (
     lookup_parameter,
     outer_call,
     parse,
+    rename_lookups,
     to_sql,
     variable_sql,
 )
@@ -765,6 +766,40 @@ def test_a_lookup_is_named_by_a_text_literal(expr):
     with pytest.raises(ExpressionError) as exc:
         parse(expr, lookups=True)
     assert "lookup('vat_rate')" in (exc.value.hint or "")
+
+
+def shorter(name: str) -> str:
+    return name.removeprefix("personal:")
+
+
+@pytest.mark.parametrize(
+    ("expr", "made"),
+    [
+        ("AMT > lookup('personal:rate')", "AMT > lookup('rate')"),
+        ('lookup( "personal:it\'s" )  *  AMT', 'lookup( "it\'s" )  *  AMT'),
+        ("AMT > (lookup(('personal:' 'rate'))) and :since < DAY", None),
+        ("trim('é') == lookup('personal:été') or :a == lookup('personal:b')", None),
+        ("AMT > lookup('\\x70ersonal:rate')", "AMT > lookup('rate')"),
+        ("case(AMT > 1,\r\n  lookup('personal:a'),\n  lookup('personal:b'))", None),
+        ("  AMT > lookup('rate')  ", "  AMT > lookup('rate')  "),
+        ("trim('lookup(personal:rate)')", "trim('lookup(personal:rate)')"),
+    ],
+)
+def test_a_lookup_is_called_something_else_where_an_expression_names_it(expr, made):
+    """The rest of the text stays as it was written, a text that only looks like one too."""
+    given = rename_lookups(expr, shorter)
+    if made is None:
+        made = expr.replace("\r\n", "\n").replace("('personal:' 'rate')", "('rate')")
+        made = made.replace("personal:", "")
+    assert given == made
+    before, after = (parse(text, lookups=True) for text in (expr, given))
+    assert after.lookups == tuple(map(shorter, before.lookups))
+    assert after.variables == before.variables
+
+
+def test_an_expression_that_can_not_be_read_keeps_its_lookups_names():
+    with pytest.raises(ExpressionError):
+        rename_lookups("AMT > lookup('personal:rate'", shorter)
 
 
 def test_a_lookup_is_refused_where_none_can_be_read():
