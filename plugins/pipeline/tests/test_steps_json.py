@@ -14,7 +14,6 @@ import pytest
 from .running import Numbers, run
 from .stepping import SECRET, all_refuse, both_refuse, same
 
-
 pytestmark = pytest.mark.filterwarnings("ignore:TEXT_NOT_READ")  # `told` reads them
 
 
