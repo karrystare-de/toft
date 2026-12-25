@@ -68,7 +68,7 @@ class FakeLab:
     def last(self) -> dict[str, Any]:
         return self.asked[-1]
 
-    def answer(self, handler: RequestHandler) -> None:
+    async def answer(self, handler: RequestHandler) -> None:
         path, request = handler.request.path, handler.request
         handler.set_header("Set-Cookie", "username-127-0-0-1=me; HttpOnly")
         handler.set_header("Content-Security-Policy", "frame-ancestors 'self'; report-uri /r")
@@ -99,7 +99,8 @@ class FakeLab:
                 handler.set_header("Content-Length", "100")
             if path != "/files/none":  # it ends while it answers, or before
                 handler.write("x" * 10)
-                handler.flush()
+                await handler.flush()
+                await asyncio.sleep(0.2)  # so that the browser has that half
             handler.request.connection.stream.close()
         elif path == "/moved":
             handler.redirect(f"http://127.0.0.1:{self.port}/lab?token={self.token}")
@@ -140,8 +141,8 @@ def lab_running(**fields: Any) -> Iterator[FakeLab]:
                 self.set_status(403)
                 self.finish("Forbidden")
 
-        def get(self) -> None:
-            lab.answer(self)
+        async def get(self) -> None:
+            await lab.answer(self)
 
         head = post = put = patch = delete = get
 
