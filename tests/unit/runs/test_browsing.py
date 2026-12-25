@@ -15,11 +15,11 @@ from typing import Any
 import pytest
 
 from toft.cli import main
-from toft.contracts import ExecutionResult, Status
+from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext
 from toft.dispatch import Opener, RunStart
-from toft.runs.catalog import RunCatalog, RunHistory, RunsConfig
+from toft.runs.catalog import RunCatalog, RunHistory, RunsConfig, end_session, utc_now
 from toft.session import Session
 
 from .conftest import MARKER, err, ok, rows, runs
@@ -31,10 +31,11 @@ def record(
     *,
     status: Status | None = Status.SUCCESS,
     runtime: str | None = None,
+    errors: tuple[Issue, ...] = (),
     **start: Any,
 ) -> str:
     """A run in acme's history as the Dispatcher records it, ended with `status` (None: it is
-    still running, in this process); `runtime`: where an executor ran it."""
+    still running, in this process) and `errors`; `runtime`: where an executor ran it."""
     run_id = new_id()
     defaults: dict[str, Any] = {
         "module": operation.split(".")[0],
@@ -57,6 +58,7 @@ def record(
                 operation=operation,
                 status=status,
                 report=report,
+                errors=errors,
                 executor_keys=tuple(report),
             )
         )
@@ -143,6 +145,58 @@ def test_wide_names_the_operation_a_child_run_is_part_of(home, reader):
     listed = {r["run_id"]: r for r in ok(reader.read("runs.list", wide=True, all=True))["runs"]}
     assert (listed[child]["parent"], listed[child]["parent_operation"]) == (top, "etl.load")
     assert listed[top]["parent_operation"] is None
+
+
+SNAPSHOT = Issue(
+    "ORACLE_ERROR",
+    "ORA-01555: snapshot too old: rollback segment number 3 is too small. Ask the DBA.",
+    "Run it again.",
+)
+
+
+def failed(home: Path, error: Issue = SNAPSHOT, **more: Any) -> str:
+    return record(home, status=Status.FAILED, errors=(error,), **more)
+
+
+def test_wide_says_the_code_of_a_failed_run_and_the_first_sentence_of_its_error(home, reader):
+    failed(home)
+    record(home)
+    fine, bad = ok(reader.read("runs.list", wide=True))["runs"]
+    assert (bad["error_code"], bad["error"]) == (
+        "ORACLE_ERROR",
+        "ORA-01555: snapshot too old: rollback segment number 3 is too small.",
+    )
+    assert (fine["error_code"], fine["error"]) == (None, None)
+    assert "error" not in runs(reader)[0]  # the CLI's table stays short
+
+
+@pytest.mark.parametrize(
+    ("message", "says"),
+    [
+        ("no profile `dwh_prod`", "no profile `dwh_prod`"),
+        ("cannot read raw/orders.csv, e.g. its 1.5 GB\nat line 3", "cannot read raw/orders.csv, "
+         "e.g. its 1.5 GB"),
+        ("\n  2 rules failed! Look below.", "2 rules failed!"),
+        ("x" * 500, "x" * 199 + "…"),
+        ("", None),
+    ],
+)  # fmt: skip
+def test_the_first_sentence_of_an_error_is_one_line_and_not_too_long(home, reader, message, says):
+    failed(home, Issue("BAD", message))
+    assert ok(reader.read("runs.list", wide=True))["runs"][0]["error"] == says
+
+
+def test_a_run_that_was_partly_done_or_interrupted_says_its_error_too(home, reader):
+    token = new_id()
+    partly = record(home, status=Status.PARTIAL, errors=(Issue("COPY_FAILED", "1 of 3 failed"),))
+    record(home, status=None, session_id=token)
+    with RunCatalog.for_tenant(TenantContext.at(home, "acme")) as cat:
+        end_session(cat, token, utc_now())
+    said = {r["run_id"]: r for r in ok(reader.read("runs.list", wide=True))["runs"]}
+    assert said.pop(partly)["error"] == "1 of 3 failed"
+    assert [(r["status"], r["error_code"]) for r in said.values()] == [
+        ("interrupted", "INTERRUPTED")
+    ]
 
 
 # -- the screen's filters -----------------------------------------------------------------------
@@ -242,6 +296,71 @@ def test_find_reads_text_history_keeps_escaped(home, reader):
     assert ids(reader, find='größe "42" \\ x') == [named]
 
 
+def test_find_reads_the_code_and_the_first_sentence_of_an_error(home, reader):
+    one = failed(home, params={"table": "sales.orders"})
+    other = failed(home, Issue("PROFILE_NOT_FOUND", "no profile `dwh`"))
+    record(home)
+    for text in ("ORA-01555", "oracle_error", "old SNAPSHOT", "orders ora-01555 etl.load"):
+        assert ids(reader, find=text) == [one], text
+        assert counts(reader, find=text)["total"] == {None: 1}, text
+    assert ids(reader, find="not_found dwh") == [other]
+    # what no row says finds none: the rest of the message, the hint
+    assert ids(reader, find="DBA") == ids(reader, find="again") == []
+
+
+def test_find_takes_words_apart_and_each_may_be_in_another_place(home, reader):
+    both = record(home, params={"scope": "raw/orders.csv", "note": "the Größe of March"})
+    record(home, params={"scope": "raw/orders.csv", "note": "April"})
+    for text in ("march orders", "größe ORDERS", "grosze", "Grö raw", "etl csv march"):
+        assert ids(reader, find=text) == ([] if text == "grosze" else [both]), text
+    assert ids(reader, find="note march") == []  # a param's name is none of its text
+
+
+@pytest.mark.parametrize(
+    ("kept", "text", "others"),
+    [
+        ("orders_2026|x", "s_2026|", "orders-2026|x"),
+        ("100%", "0%", "100"),
+        ("[a-z]*", "[a-z]*", "abc"),
+        ('say "yes"', '"yes"', "yes"),
+        ("raw\\orders", "w\\orders", "raworders"),
+        ("한국어 자료", "자료", "한국어"),
+        ("x" * 2000 + "y", "x" * 1500 + "y", "x" * 2000),
+    ],
+)
+def test_find_takes_every_letter_as_itself(home, reader, kept, text, others):
+    one = record(home, params={"name": kept})
+    record(home, params={"name": others})
+    assert ids(reader, find=text) == [one]
+    said = failed(home, Issue("BAD", kept), params={"n": others})
+    assert said in ids(reader, find=text) or len(kept) > 200  # a row says no more of an error
+
+
+def test_find_takes_the_start_of_an_id_among_other_words(home, reader):
+    one = failed(home)
+    failed(home, operation="db.fetch_all")
+    assert ids(reader, find=f"{one.lower()} snapshot") == [one]
+    assert ids(reader, find=f"{one.lower()[3:]} snapshot") == []
+
+
+def test_no_secret_is_found_or_shown_by_an_error(s):
+    s.dispatch("probe.fail", token=MARKER)
+    (run,) = runs(s, wide=True)
+    assert run["error_code"] == "PROBE_BAD" and MARKER not in json.dumps(run)
+    assert "<redacted>" in run["error"]
+    for piece in (MARKER, MARKER[:6], MARKER[6:12], "secret"):
+        assert runs(s, find=piece) == [], piece
+
+
+@pytest.mark.parametrize("kept", ["", "{", '{"a": NaN, "b": "nan orders"}', "[1, 2]"])
+def test_a_history_that_was_kept_badly_breaks_no_find(home, reader, kept):
+    run = record(home, status=Status.FAILED)
+    with RunCatalog.for_tenant(TenantContext.at(home, "acme")) as cat:
+        cat.execute("UPDATE runs SET params_json = ?, result_json = ?", (kept, kept))
+    assert ids(reader, find="orders") == ([run] if "orders" in kept else [])
+    assert ids(reader, find="etl") == [run]
+
+
 def test_the_filters_are_in_the_cli_with_their_help(home, mixed, capsys):
     argv = ["--tenant", "acme", "runs", "list", "--wide", "--runtime", "spark"]
     assert main(argv) == 0
@@ -302,13 +421,15 @@ def test_counts_of_no_history_are_none_and_it_makes_no_catalog(home, reader):
 # -- a long history ----------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("find", [None, "no-such text"])
 @pytest.mark.parametrize("read", ["runs.list", "runs.counts"])
-def test_a_long_history_is_read_quickly(home, reader, read):
-    """100,000 runs: a page and its counts come within a poll (the console's is 2 s)."""
+def test_a_long_history_is_read_quickly(home, reader, read, find):
+    """100,000 runs: a page and its counts come within a poll (the console's is 2 s), and within
+    twice as long when each run is looked through for a text."""
     long_history(home)
     filters = {"wide": True} if read == "runs.list" else {}
-    best = min(_timed(reader, read, **filters) for _ in range(3))
-    assert best < 1.0, f"{read} took {best:.2f} s"
+    best = min(_timed(reader, read, find=find, **filters) for _ in range(3))
+    assert best < (1.0 if find is None else 2.0), f"{read} took {best:.2f} s"
 
 
 def test_the_runs_of_one_operation_are_found_without_reading_the_others(home, reader):

@@ -7,6 +7,7 @@ import { get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
@@ -126,7 +127,7 @@ const making = ref(false)
               <td>
                 <RouterLink class="mono strong" :to="pageIn(level, 'projects', line.scope)">{{ visible(line.scope) }}</RouterLink>
                 <div v-if="line.purpose" class="muted small clamped">{{ visible(line.purpose) }}</div>
-                <div v-if="line.problem" class="small project-bad">{{ visible(line.problem.message) }}</div>
+                <div v-if="line.problem" class="small project-bad"><SaidWords :text="line.problem.message" /></div>
                 <div v-else-if="line.missing?.length" class="small project-behind">lacks {{ visible(line.missing.join(', ')) }}</div>
               </td>
               <td>{{ line.kind ? visible(line.kind) : '–' }}</td>

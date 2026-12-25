@@ -168,8 +168,10 @@ time to close them: they show as open until they expire, or until **Finish now**
   would rebuild first, then waits a minute at most for the runs in it (`RUNTIME_BUSY`: nothing was
   changed). No change of a runtime can be cancelled: ended halfway, it would be broken. **Remove…** asks twice; the default runtime can only be reset.
 - **Runs and jobs** (screen 28) lists a level's runs, live and past, 50 at a time. Filter by
-  status, where a run ran, module, environment, what started it and when; or type part of an
-  operation, of what it was about, or of a run id. Text with `=` is a param that run history
+  status, where a run ran, module, environment, what started it and when; or type words, in any
+  order: of an operation, of what it was about, of its error, or the start of a run id. A run that
+  failed says the code and the first sentence of its error in its row, and is found by both:
+  `ora-01555 orders`. Text with `=` is a param that run history
   keeps, as `toft runs list --where` takes it: `table=sales.orders`. Back, forward and a reload
   keep the filters; back and forward keep the older runs you loaded and your place in them too.
 - **A run's page** has its params (sanitized before they were kept), its result or why it failed

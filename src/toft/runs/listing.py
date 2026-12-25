@@ -16,6 +16,7 @@ from typing import Any
 from toft.core.ages import parse_moment, stamp
 from toft.core.params import Params
 from toft.core.personal import personal_part
+from toft.core.search import wanted_words
 from toft.dispatch import Level, OpenedBy
 from toft.runs.catalog import (
     LIVE,
@@ -27,6 +28,7 @@ from toft.runs.catalog import (
     process_runs,
     status_of,
 )
+from toft.runs.finding import condition, first_error
 from toft.runs.reading import (
     MAIN,
     Read,
@@ -83,8 +85,8 @@ class RunFilters(Params):
     find: str | None = field(
         default=None,
         metadata={
-            "help": "Text in the operation or a param (any case), or the first part of the "
-            "run's id or of an artifact's it touched."
+            "help": "Words in the operation, a param, or an error's code or first sentence (any "
+            "case and order), or the first part of the run's id or of an artifact's it touched."
         },
     )
     artifact: str | None = field(
@@ -127,7 +129,7 @@ class ListParams(RunFilters):
         default=False,
         metadata={
             "help": "More columns: what it was about, its module, where it ran, its "
-            "environment, what opened its session."
+            "environment, what opened its session, and its error."
         },
     )
     limit: int = limit_field(50)
@@ -142,14 +144,6 @@ WHERE_SQL = (
     " WHEN 'true' THEN lower(?) = 'true'"
     " WHEN 'false' THEN lower(?) = 'false'"
     " ELSE CAST(json_extract(result_json, ?) AS TEXT) = ? END"
-)
-# The text is looked for in the params' own values, never in their names (`dry_run` would find
-# every run that has one). The JSON as it is stored is looked through first, since reading it
-# for every run of a long history is slow; NaN makes it JSON SQLite does not read.
-FIND_SQL = (
-    "(instr(lower(operation), ?) OR substr(id, 1, ?) = ? OR instr(upper(artifacts_json), ?)"
-    " OR (instr(lower(params_json), ?) AND json_valid(params_json) AND EXISTS ("
-    "SELECT 1 FROM json_tree(params_json) j WHERE j.type = 'text' AND instr(lower(j.value), ?))))"
 )
 
 
@@ -191,16 +185,8 @@ def scope(p: RunFilters) -> list[Clause]:
         found.append(Clause(WHERE_SQL, (path, value, value, path, value)))
     if p.artifact is not None:
         found.append(Clause("instr(artifacts_json, ?)", (_artifact(p.artifact),)))
-    if text := (p.find or "").strip():
-        # as json.dumps wrote the params: a quote and a letter beyond ASCII are escaped
-        stored = json.dumps(text)[1:-1].lower()
-        upper = text.upper()
-        found.append(
-            Clause(
-                FIND_SQL,
-                (text.lower(), len(text), upper, f'"{upper}', stored, text.lower()),
-            )
-        )
+    if words := wanted_words(p.find or ""):
+        found.append(Clause(*condition(words)))
     return found
 
 
@@ -326,6 +312,8 @@ def _run_id(text: str) -> str:
 def wide(row: RunRow, in_runtime: frozenset[str], handing: str | None = None) -> Report:
     """What a wide list adds to a run's line (`in_runtime`: the operations of a runtime;
     `handing`: the params of the run that handed it over, which say what it is about)."""
+    failed = row.result_json and row.status != "success"  # one that did well has none to read
+    error = first_error(json.loads(row.result_json)) if failed else None
     return {
         "about": about(json.loads(handing or row.params_json)),
         "module": row.module,
@@ -334,6 +322,8 @@ def wide(row: RunRow, in_runtime: frozenset[str], handing: str | None = None) ->
         "opened_by": row.opened_by,
         "notebook": row.notebook,
         "started_at": row.started_at,
+        "error_code": error.code if error else None,
+        "error": error.text if error else None,
     }
 
 

@@ -6,6 +6,7 @@ import { useRouter } from 'vue-router'
 import DataGrid from '../../components/DataGrid.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
@@ -82,7 +83,7 @@ const openRun = () => router.push(pageIn(props.level, 'runs', props.now.runId ??
       <KeyButton v-if="now.runId" act="openRun" @press="openRun">Open the run</KeyButton>
       <KeyButton v-if="now.state === 'opening'" act="stopReading" @press="emit('end')">Cancel</KeyButton>
     </div>
-    <p v-if="now.unreached" class="problem" role="alert">{{ visible(now.unreached.message) }}: it is asked again. {{ visible(now.unreached.hint ?? '') }}</p>
+    <p v-if="now.unreached" class="problem" role="alert"><SaidWords :text="now.unreached.message" />: it is asked again. <SaidWords :text="now.unreached.hint ?? ''" /></p>
     <ErrorBox v-if="now.error" :issue="now.error" />
     <p v-if="slow && !isTable" class="muted small">The first run in a level also makes its runtime, which may take a minute.</p>
     <p v-if="!now.at && now.state === 'ended' && !now.error" class="muted">It read nothing. {{ redo }} to start over.</p>

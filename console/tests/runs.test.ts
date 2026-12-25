@@ -33,6 +33,24 @@ describe('the list of runs', () => {
     expect(child).toContain('in etl.run')
     expect(page.link('dataset.load').getAttribute('href')).toBe('/l/acme/runs/C')
   })
+  it('says the code and the first sentence of what went wrong, words in backticks as code', async () => {
+    const page = await open('/l/acme/runs', {
+      [RUNS]: {
+        runs: [
+          row('C', { status: 'failed', error_code: 'PROFILE_NOT_FOUND', error: 'no profile `dwh_prod` in <b>acme</b>\u001b[31m' }),
+          row('B', { status: 'failed', error_code: 'INTERNAL' }),
+          row('A'),
+        ],
+        more: false,
+      },
+      [COUNTS]: counts(3),
+    })
+    const [failed, bare, fine] = page.all('tbody tr').map((r) => r.querySelector<HTMLElement>('.run-error'))
+    expect(failed?.textContent?.trim()).toBe('PROFILE_NOT_FOUND no profile `dwh_prod` in <b>acme</b>^[[31m')
+    expect(failed?.querySelector('code.said')?.textContent).toBe('`dwh_prod`') // the backticks for a copy
+    expect(bare?.textContent?.trim()).toBe('INTERNAL')
+    expect(fine).toBeNull()
+  })
   it('says what to do when there are none', async () => {
     const page = await open('/l/acme/runs')
     expect(page.text).toContain('No runs in acme yet')
@@ -78,8 +96,9 @@ describe('filters', () => {
     const again = await open(`/l/acme/runs${address}`, { [COUNTS]: COUNTED })
     expect(again.of('/acme/runs').at(-1)?.query).toMatchObject({ status: 'failed', module: 'etl', all: 'true' })
   })
-  it('takes text for an operation, an artifact or a run id, and the keys history keeps', async () => {
+  it('takes text for an operation, an error, an artifact or a run id, and the keys history keeps', async () => {
     const page = await open('/l/acme/runs')
+    expect((page.the('input', 'Filter runs') as HTMLInputElement).placeholder).toBe('Filter by operation, error, artifact or run id')
     await page.type('Filter runs', 'sales.orders')
     expect(page.of('/acme/runs').at(-1)?.query).toEqual({ find: 'sales.orders' })
     await page.type('Filter runs', 'table=sales.orders')

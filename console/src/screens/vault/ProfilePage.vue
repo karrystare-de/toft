@@ -8,6 +8,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { followLost } from '../../focus'
 import { labelOf, notActive, pageIn } from '../../levels'
@@ -122,7 +123,7 @@ followLost(() => [one.value, form.value], start) // the button that had it may b
       <RouterLink :to="pageIn(level(), 'vault')">Vault</RouterLink><span>›</span><span class="mono">{{ visible(one?.name ?? profile) }}</span>
     </div>
     <EmptyState v-if="gone" :title="`${levelName} has no profile “${visible(profile)}”`">
-      <span>It was archived, or the address has another name. {{ visible(gone.hint ?? '') }}</span>
+      <span>It was archived, or the address has another name. <SaidWords :text="gone.hint ?? ''" /></span>
       <RouterLink class="button" :to="pageIn(level(), 'vault')">See the profiles of {{ levelName }}</RouterLink>
     </EmptyState>
     <ErrorBox v-else-if="failure" :issue="failure" />

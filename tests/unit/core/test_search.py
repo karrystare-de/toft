@@ -18,8 +18,10 @@ from toft.core.search import (
     bounded_snippet,
     check_limit,
     fts_query,
+    has_words,
     phrase,
     snippet_of,
+    wanted_words,
     without_accents,
 )
 
@@ -159,6 +161,25 @@ def test_a_read_only_catalog_checks_its_index_without_writing(tmp_path):
 )  # fmt: skip
 def test_a_text_without_accents_is_what_the_search_index_reads(text, folded):
     assert without_accents(text) == folded
+
+
+@pytest.mark.parametrize(
+    "typed, text",
+    [("snapshot ora-01555", "ORA-01555: snapshot too old"),  # in any order, in any case
+     ("DONG", "Đông đảo"), ("đà", "da nang"), ("nang", "na\u0306\u0303ng"), ("lo.or", "lo.order"),
+     ("%  _", "100% a_b"), ("  ", "a text without a word that is looked for holds them all"),
+     ("한국", "한국어"), ("größe", "GRÖSSE Größe")],
+)  # fmt: skip
+def test_a_text_has_the_words_that_were_typed(typed, text):
+    assert has_words(text, wanted_words(typed))
+
+
+@pytest.mark.parametrize(
+    "typed, text",
+    [("ora 01556", "ORA-01555"), ("two words", "two only"), ("strasse", "straße"), ("a", "")],
+)
+def test_a_text_that_misses_one_of_the_words_has_not_got_them(typed, text):
+    assert not has_words(text, wanted_words(typed))
 
 
 # -- snippet_of --------------------------------------------------------------------------------

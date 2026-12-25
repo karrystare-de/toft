@@ -1,9 +1,10 @@
 """Search over a catalog: the words a person typed (`search_words`), the FTS5 query they make
 (`fts_query`), the mark around each matched word of a snippet (`HIGHLIGHT`), a snippet cut to
 a few words around its matches (`bounded_snippet`; `snippet_of` for a long text), the limit a
-search or a list takes (`check_limit`), and a catalog's search index, which a doctor checks and
-makes again (`SearchIndex`, `IndexedCatalog`). The artifacts module and the lookups and query
-plugins search with these.
+search or a list takes (`check_limit`), whether a text outside an index has the words that were
+typed (`has_words`), and a catalog's search index, which a doctor checks and makes again
+(`SearchIndex`, `IndexedCatalog`). The artifacts and runs modules and the lookups and query plugins
+search with these.
 
 `fts_query` is ported from debox dc3289409f21, `debox.state.sqlite.fts_query`."""
 
@@ -115,6 +116,43 @@ def snippet_of(text: str, words: Iterable[str], *, starts: bool = False) -> str 
         at = stop
     parts.append(text[at : at + 2 * AROUND_CHARS])
     return _bounded([_one_line(part) for part in parts])
+
+
+def wanted_words(typed: str) -> tuple[str, ...]:
+    """The words of what a person typed to find, as `has_words` looks for them; none for none."""
+    return tuple(dict.fromkeys(_as_found(typed).split()))
+
+
+def missing_words(text: str, words: Iterable[str]) -> list[str]:
+    """Those of `words` (`wanted_words`) that `text` does not hold, at any place in it."""
+    found = _as_found(text)
+    return [word for word in words if word not in found]
+
+
+def has_words(text: str, words: Iterable[str]) -> bool:
+    """Whether `text` holds each of `words` (`wanted_words`), in any order."""
+    return not missing_words(text, words)
+
+
+def _as_found(text: str) -> str:
+    """`text` as `has_words` compares it: in any case, with no accents, and `đ` as `d`: just as the
+    console's page does (`folded` in `gridfind.ts`), which marks what was found. The one place to
+    change when a text and what is typed are to be compared in another way."""
+    low = text.lower()
+    return low if low.isascii() else _BEYOND_ASCII.sub(lambda m: m[0].translate(_AS_FOUND), low)
+
+
+class _AsFound(dict[int, str]):
+    """A character's code -> the character without its accents; '' for an accent by itself."""
+
+    def __missing__(self, code: int) -> str:
+        parts = unicodedata.normalize("NFD", chr(code))
+        self[code] = plain = "".join(c for c in parts if unicodedata.category(c)[0] != "M")
+        return plain
+
+
+_AS_FOUND = _AsFound({ord("đ"): "d"})
+_BEYOND_ASCII = re.compile(r"[^\x00-\x7f]+")
 
 
 def without_accents(text: str) -> str:

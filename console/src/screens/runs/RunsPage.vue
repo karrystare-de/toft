@@ -8,6 +8,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
@@ -104,8 +105,8 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
             <ShapeIcon shape="search" />
             <input
               ref="textBox" v-model="text" type="search" aria-label="Filter runs" maxlength="500" autocomplete="one-time-code" form="nowhere"
-              placeholder="Filter by operation, artifact or run id"
-              title="Or by a param that run history keeps: table=sales.orders"
+              placeholder="Filter by operation, error, artifact or run id"
+              title="Words in any order. Or a param that run history keeps: table=sales.orders"
             >
             <KeyHint act="filter" />
           </label>
@@ -135,6 +136,9 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
                   <div v-if="run.about || run.parent" class="muted under">
                     {{ visible(run.about ?? '') }}
                     <template v-if="run.parent"> in {{ visible(run.parent_operation ?? 'another run') }}</template>
+                  </div>
+                  <div v-if="run.error_code" class="under run-error">
+                    <span class="code" :class="{ warned: run.status !== 'failed' }">{{ visible(run.error_code) }}</span> <SaidWords :text="run.error ?? ''" />
                   </div>
                 </td>
                 <td :title="wholeMoment(run.started_at)">{{ startedAt(run.started_at) }}</td>

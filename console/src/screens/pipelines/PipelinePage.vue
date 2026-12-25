@@ -8,6 +8,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import { useFilters } from '../../filters'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { tell } from '../../notices'
@@ -209,7 +210,7 @@ const openRun = () => run.value && router.push(pageIn(runsIn.value, 'runs', run.
       <RouterLink :to="pageIn(level, 'pipelines')">Pipelines</RouterLink><span>›</span><span class="mono">{{ visible(name) }}</span>
     </div>
     <EmptyState v-if="gone" title="This pipeline is not here any more">
-      <span>It was renamed, archived or superseded, or it is of another level. {{ visible(gone.hint ?? '') }}</span>
+      <span>It was renamed, archived or superseded, or it is of another level. <SaidWords :text="gone.hint ?? ''" /></span>
       <span class="row">
         <RouterLink class="button" :to="pageIn(level, 'pipelines')">See the pipelines of {{ levelName }}</RouterLink>
         <RouterLink v-if="page" class="button" :to="pageIn(level, 'artifacts', page.id)">Its artifact page</RouterLink>

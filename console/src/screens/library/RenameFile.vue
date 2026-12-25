@@ -3,6 +3,7 @@
 // refused here, with one that is free.
 import { computed, onMounted, ref, useId, useTemplateRef } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
+import SaidWords from '../../components/SaidWords.vue'
 import { useOwnKeys } from '../../keys'
 import { visible } from '../../text'
 import type { Taken } from './acts'
@@ -32,7 +33,7 @@ function take(free: string): void {
       <KeyButton act="cancel" @press="emit('cancel')">Cancel</KeyButton>
     </div>
     <div v-if="taken" :id="`${id}-why`" class="error small" role="alert">
-      <span>{{ visible(taken.failure.message) }}</span>
+      <span><SaidWords :text="taken.failure.message" /></span>
       <div class="fix">
         <b>How to fix:</b> {{ taken.free ? 'give it another title.' : visible(taken.failure.hint ?? 'give it another title.') }}
         <KeyButton v-if="taken.free" alike small @press="take(taken.free)">Use “{{ visible(taken.free) }}”</KeyButton>
