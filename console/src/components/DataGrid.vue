@@ -120,7 +120,7 @@ function moved(event: KeyboardEvent): void {
   } else if (event.key === 'Enter' && !event.ctrlKey) {
     event.preventDefault()
     void open()
-  } else if (event.ctrlKey && event.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) {
+  } else if (event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === 'c' && !window.getSelection()?.toString()) {
     event.preventDefault()
     void copy()
   }

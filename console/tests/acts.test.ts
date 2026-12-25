@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import lab from '../public/lab.js?raw'
 import { type Act, ACTS, ALONE, HANDED, HARMS, LEVELS, MENU, SHARED, SHELL, TABLE } from '../src/acts'
 import { shownKeys } from '../src/keys'
-import { BROWSERS, KEY_OF_WORDS, literalsOf, wordsKey, written } from './buttons'
+import { BROWSERS, hearing, KEY_OF_WORDS, literalsOf, registered, wordsKey, written } from './buttons'
 
 // not `?raw`: once this file is in vitest's cache, a change of the design alone has Vite refuse it, outside console/
 const design = readFileSync(join(__dirname, '../../docs/superpowers/specs/2026-12-13-toft-design.md'), 'utf-8')
@@ -85,8 +85,7 @@ describe('every button', () => {
   it('has the key that its words have everywhere', () => {
     expect(all.length).toBeGreaterThan(300)
     const wrong = all.flatMap((one) => {
-      if (one.alike && !one.act) return []
-      const acts = literalsOf(one.act).filter((act): act is Act => act in ACTS)
+      const { acts } = one
       const words = literalsOf(one.words)
       // the yes of a form or a question says what it does, and is on Enter or Ctrl+Enter
       if (!acts.length || acts.some((act) => ['confirm', 'doIt', 'yes', 'cancel'].includes(act))) return []
@@ -100,7 +99,7 @@ describe('every button', () => {
   it('of the table’s acts says so, so no other act is behind that key', () => {
     for (const [keys, rule] of KEY_OF_WORDS) {
       const acts = Object.keys(TABLE).filter((act) => ACTS[act as Act] === keys)
-      const theirs = all.filter((one) => literalsOf(one.act).some((act) => acts.includes(act)))
+      const theirs = all.filter((one) => one.acts.some((act) => acts.includes(act)))
       expect(theirs.length, keys).toBeGreaterThan(0)
       for (const one of theirs) expect(literalsOf(one.words).some((said) => rule.test(said)), `${one.file}: “${one.words}” is on ${keys}`).toBe(true)
     }
@@ -108,7 +107,7 @@ describe('every button', () => {
   it('that says the same has the same key', () => {
     const keysOf = new Map<string, Set<string>>()
     for (const one of all) {
-      const acts = literalsOf(one.act).filter((act): act is Act => act in ACTS)
+      const { acts } = one
       const [act] = acts
       if (acts.length !== 1 || !act || ['confirm', 'doIt', 'yes', 'cancel'].includes(act)) continue
       for (const said of literalsOf(one.words).filter((text) => /^[A-Z]/.test(text))) keysOf.set(said, (keysOf.get(said) ?? new Set()).add(ACTS[act]))
@@ -117,10 +116,34 @@ describe('every button', () => {
   })
   it('that ends, deletes, discards or replaces something is marked so', () => {
     const HARM = /^(Archive|Delete|Remove|Move to (the )?trash|Trash|Clear it|Stop$|Reset|Discard|Restore|Bring (it )?back|Unarchive|Make rev|Go on with (mine|the other)|Save mine|Uninstall|Empty|Prune|Take it back|Approve|Change |Move to |Make it: )/
-    const wrong = all.filter((one) => {
-      const acts = literalsOf(one.act).filter((act) => act in ACTS)
-      return acts.length && literalsOf(one.words).some((said) => HARM.test(said)) && !acts.some((act) => ['yes', ...HARMS].includes(act))
-    })
-    expect(wrong.map(({ act, file, words }) => `${file}: “${words}” is ${act}`)).toEqual([])
+    const wrong = all.filter(({ acts, words }) => acts.length && literalsOf(words).some((said) => HARM.test(said)) && !acts.some((act) => ['yes', ...HARMS].includes(act)))
+    expect(wrong.map(({ acts, file, words }) => `${file}: “${words}” is ${acts.join(' or ')}`)).toEqual([])
   })
+  it('that does the same as another in its file has the same key', () => {
+    const plain = (code = '') => code.replace(/^\(\) => /, '').replace(/\(\)$/, '').trim()
+    const does = new Map<string, string[][]>()
+    const add = (file: string, run: string, acts: readonly Act[]) => { if (acts.length && run) does.set(`${file}: ${run}`, [...does.get(`${file}: ${run}`) ?? [], acts.map((act) => ACTS[act])]) }
+    for (const { file, acts, props } of all) add(file, plain(/^@press="([^]*)"$/.exec(props.find((prop) => prop.startsWith('@press=')) ?? '')?.[1]), acts)
+    for (const { file, acts, run } of registered()) add(file, plain(run), acts)
+    expect(does.size).toBeGreaterThan(200)
+    const twice = [...does].filter(([, some]) => some.some((keys, at) => some.slice(at + 1).some((other) => ![...keys, ...other].includes('Escape') && !keys.some((key) => other.includes(key)))))
+    expect(twice.map(([run, some]) => [run, ...once(some.flat())])).toEqual([
+      ['components/NoticeBar.vue: undo', 'Ctrl+Z', 'Alt+Z'], // the owner's table has two for it, and for F1
+      ['screens/initiatives/InitiativePage.vue: archive', 'Alt+W', 'Delete'], // the one brings it back
+      ['shell/KeysHelp.vue: toggle', 'F1', '?'],
+    ])
+  })
+})
+
+/** Who hears a key besides `useKey`, and what holds it to the set. */
+const HEARS: Record<string, string> = {
+  'keys.ts': 'the one listener',
+  'public/lab.js': 'JupyterLab’s page hands over what HANDED names: tests/lab.test.ts', 'screens/notebooks/frames.ts': 'and this presses it here',
+  'editor/editor.ts': 'a text: tests/inside.test.ts reads its keymaps', 'editor/box.ts': 'a text', 'editor/links.ts': 'a text',
+  'components/DataGrid.vue': 'a part (`usePartKeys`): tests/inside.test.ts presses every key in it', 'graph/GraphPicture.vue': 'a part', 'screens/pipelines/StepDiagram.vue': 'a part', 'screens/tasks/TaskBoard.vue': 'a part',
+}
+it('a key is heard by the one listener, by a part of a page that says its keys, and by a field its Enter, Esc and arrows', () => {
+  const found = hearing()
+  expect([...found].filter(([file]) => !HEARS[file])).toEqual([])
+  expect(Object.keys(HEARS).filter((file) => !found.has(file))).toEqual([])
 })

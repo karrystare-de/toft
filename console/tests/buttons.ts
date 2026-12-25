@@ -1,8 +1,42 @@
-// Every button of the console as its template writes it: which act it names, and its words.
-import { NodeTypes, parse, type TemplateChildNode } from '@vue/compiler-dom'
+// Every button of the console as its template writes it: which act it names, and its words; and each
+// other place in the sources that hears a key.
+import { type ElementNode, NodeTypes, parse, type TemplateChildNode } from '@vue/compiler-dom'
+import { type Act, ACTS, LEVELS, MENU } from '../src/acts'
 
 const SOURCES = import.meta.glob('../src/**/*.vue', { eager: true, import: 'default', query: '?raw' }) as Record<string, string>
-export interface Written { file: string; tag: string; act: string; alike: boolean; words: string; props: string[] }
+export interface Written {
+  file: string; tag: string
+  /** The acts it can have, whatever its page is like then. */
+  acts: Act[]
+  alike: boolean; words: string; props: string[]
+}
+/** Those whose act is a name in their page's own list: the acts of that list. Their page's test finds one
+ * that is there and does not stand here. */
+const BY_NAME: Record<string, readonly Act[]> = {
+  'screens/artifacts/ArtifactsPage.vue: act': ['type', 'kind', 'stage', 'level', 'status'],
+  'screens/documents/DocumentPage.vue: one.act': ['checklist', 'backlinks', 'versions', 'links', 'graphPanel'],
+  'screens/projects/MoreMenu.vue: entry.act': Object.keys(MENU) as (keyof typeof MENU)[],
+  'screens/runs/RunsPage.vue: act': ['status', 'runsIn', 'module', 'environment', 'startedFrom'],
+  'screens/search/SearchPage.vue: facet.act': ['type', 'kind', 'level', 'stage'],
+  'screens/storage/ScopesPage.vue: act': ['kind', 'status', 'classification'],
+  'shell/TopBar.vue: LEVELS[at]': LEVELS,
+  'components/ConfirmBox.vue: by': ['confirm', 'yes'],
+  // who has one of these names its act, and is read there
+  'components/KeyButton.vue: props.act': [], 'components/ChoiceRow.vue: props.act': [], 'components/CheckRow.vue: props.act': [],
+}
+/** The acts of an expression, `now ? 'pin' : 'remove'`: all that can come of it. One that can't be read
+ * here is refused, or no test would know of it before a page shows it. */
+function actsIn(file: string, code: string): Act[] {
+  // `v-bind="keyless ? { alike: true as const } : { act: 'mark' as const }"` is with its key, or without
+  const said = code.replace(/^\(\) => /, '').replace(/^\((.*)\)$/, '$1').replace(/\{ act: (\S+)(?: as const)? \}/, '$1').replace(/\{ alike: true(?: as const)? \}/, 'undefined').trim()
+  const [, one = said, other = 'undefined'] = /^.+? \? (\S+) : (\S+)$/.exec(said) ?? []
+  return [one, other].flatMap((name) => {
+    const [, act = ''] = /^'(\w+)'$/.exec(name) ?? []
+    const listed = name === 'undefined' ? [] : BY_NAME[`${file}: ${name}`] ?? (act in ACTS ? [act as Act] : null)
+    if (!listed) throw new Error(`${file}: which act is “${name}”? Write it out there, or name its acts in BY_NAME (tests/buttons.ts)`)
+    return listed
+  })
+}
 /** The words of a template: what stands there, and each text of an expression. */
 const wordsOf = (nodes: TemplateChildNode[]): string => nodes.map((node) => {
   if (node.type === NodeTypes.TEXT) return node.content
@@ -10,31 +44,27 @@ const wordsOf = (nodes: TemplateChildNode[]): string => nodes.map((node) => {
   return node.type === NodeTypes.ELEMENT ? wordsOf(node.children) : ''
 }).join('').replace(/\s+/g, ' ').trim()
 
-export function written(...tags: string[]): Written[] {
-  const found: Written[] = []
+function elements(): { file: string; node: ElementNode }[] {
+  const found: { file: string; node: ElementNode }[] = []
   const walk = (file: string, nodes: TemplateChildNode[]) => {
     for (const node of nodes) {
       if (node.type !== NodeTypes.ELEMENT) continue
-      if (tags.includes(node.tag)) {
-        const props = node.props.map((prop) => (prop.type === NodeTypes.ATTRIBUTE ? `${prop.name}=${prop.value?.content ?? ''}` : prop.loc.source))
-        const say = (name: string) => props.find((prop) => prop.startsWith(`${name}=`))?.slice(name.length + 1)
-        found.push({
-          file: file.slice('../src/'.length), tag: node.tag, act: say('act') ?? say(':act') ?? say('v-bind') ?? '', alike: say('alike') !== undefined, props,
-          words: wordsOf(node.children) || (say('label') ?? say(':label') ?? say('name') ?? say(':name') ?? ''),
-        })
-      }
+      found.push({ file, node })
       walk(file, node.children)
     }
   }
-  for (const [file, source] of Object.entries(SOURCES)) walk(file, parse(source).children)
+  for (const [file, source] of Object.entries(SOURCES)) walk(file.slice('../src/'.length), parse(source).children)
   return found
 }
-
-/** The acts that a component registers in its script, with no button that shows them. */
-export function registered(): { file: string; act: string }[] {
-  return Object.entries(SOURCES).flatMap(([file, source]) => [...source.matchAll(/\buse(Filter)?Key\(\s*(?:\(\) => ([^,]*(?:'[^']*'[^,]*)*),)?/g)]
-    .flatMap(([, filter, code = '']) => (filter ? ['filter'] : literalsOf(code))).map((act) => ({ file: file.slice('../src/'.length), act })))
-}
+export const written = (...tags: string[]): Written[] => elements().filter(({ node }) => tags.includes(node.tag)).map(({ file, node }) => {
+  const props = node.props.map((prop) => (prop.type === NodeTypes.ATTRIBUTE ? `${prop.name}=${prop.value?.content ?? ''}` : prop.loc.source))
+  const say = (name: string) => props.find((prop) => prop.startsWith(`${name}=`))?.slice(name.length + 1).replace(/^"([^]*)"$/, '$1')
+  const [plain, computed] = [say('act'), say(':act') ?? say('v-bind')]
+  return {
+    file, tag: node.tag, acts: plain ? actsIn(file, `'${plain}'`) : computed ? actsIn(file, computed) : [], alike: say('alike') !== undefined, props,
+    words: wordsOf(node.children) || (say('label') ?? say(':label') ?? say('name') ?? say(':name') ?? ''),
+  }
+})
 
 /** The texts in the expressions of `code`, and what stands beside them: `{on ? 'Archive' : 'Restore'}`
  * says either. An act is written so too. */
@@ -71,3 +101,32 @@ export const BROWSERS = [
   'F3', 'F5', 'F7', 'F11', 'F12', 'Ctrl+R', 'Ctrl+Shift+R', 'Ctrl+Shift+I', 'Ctrl+Shift+J', 'Ctrl+Shift+C', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+A', 'Ctrl+P', 'Ctrl+J', 'Ctrl+H',
   'Ctrl+L', 'Ctrl+D', 'Ctrl+O', 'Ctrl+U', 'Ctrl+G', 'Ctrl+0', 'Alt+F4', 'Alt+Tab', 'Alt+Space', 'Alt+Home', 'Alt+I',
 ]
+
+// -- where a key is heard --------------------------------------------------------------------------
+
+const ALL = { ...SOURCES, ...import.meta.glob(['../src/**/*.ts', '../public/*.js'], { eager: true, import: 'default', query: '?raw' }) } as Record<string, string>
+/** The acts that a component registers in its script, with no button that shows them. */
+export const registered = (): { file: string; acts: Act[]; run: string }[] => Object.entries(ALL).filter(([path]) => path !== '../src/keys.ts').flatMap(([path, source]) => {
+  const file = path.slice('../src/'.length)
+  return [...source.matchAll(/\buse(?:(Filter)Key|Key\((?:\s*(\(\) => [^,]+),\s*([\w.]+|\(\) => [^,{]+)?)?)/g)]
+    .map(([, filter, code = '', run = '']) => ({ file, acts: filter ? ['filter'] : actsIn(file, code.trim()), run }))
+})
+
+/** A key of one line of text, on the field itself: Enter, Esc and the arrows, with no Ctrl or Alt. */
+const OF_A_FIELD = /^@keydown(\.(enter|esc|up|down|shift|exact|prevent|stop))+="/
+/** Each file that hears a key by itself, beside the fields of its template: what it says of that. */
+export function hearing(): Map<string, string[]> {
+  const fields = new Map<string, string[]>()
+  for (const { file, node } of elements()) {
+    if (!/^(input|textarea)$/.test(node.tag)) continue
+    for (const { loc } of node.props) if (OF_A_FIELD.test(loc.source)) fields.set(file, [...fields.get(file) ?? [], loc.source])
+  }
+  return new Map(Object.entries(ALL).map(([path, source]): [string, string[]] => {
+    const file = path.replace(/^\.\.\/(src\/)?/, '')
+    const bare = (fields.get(file) ?? []).reduce((text, one) => text.replace(one, ''), source).replace(/\/\*[^]*?\*\/|\/\/ .*|<!--[^]*?-->/g, '')
+    return [file, [...new Set(bare.match(/access-?key|\bon-?key\w*|\w*key(down|up|press|map)\b/gi) ?? [])]]
+  }).filter(([, found]) => found.length))
+}
+/** The names of the parts that take keys themselves (`usePartKeys`). */
+export const partsWritten = (): string[] => Object.entries(ALL).filter(([path]) => path !== '../src/keys.ts')
+  .flatMap(([path, source]) => [...source.matchAll(/\busePartKeys\((?:\{\s*name: '([^']+)')?/g)].map(([, name]) => name ?? `${path}: a part whose name can’t be read`))

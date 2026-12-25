@@ -7,7 +7,7 @@ import type * as Keys from '../src/keys'
 import { focusedNow, keysNow } from '../src/keys'
 import { onTop } from '../src/modal'
 import { addresses } from './addresses'
-import { BROWSERS, saysOf } from './buttons'
+import { BROWSERS, partsWritten, saysOf } from './buttons'
 import { later, open, settled, type ShownPage } from './page'
 import { FURTHER, into, leave, PARTS, type State } from './states'
 import { instead, live, parts } from './watched'
@@ -100,6 +100,18 @@ function sent(keys: string): KeyboardEventInit {
   } as KeyboardEventInit
 }
 const HOT = /^(Shift\+)?(Ctrl|Alt)\+|^F\d+$/
+/** What a part takes that is an act's key or the browser's: each is the same thing there. */
+const SAME: Record<string, string> = {
+  'In the rows Ctrl+C': 'it copies, the whole value', 'In the SQL Ctrl+Z': 'Undo, of what was typed', 'In the text Ctrl+Z': 'Undo, of what was typed',
+  'In the text Ctrl+Enter': 'it opens a link, as on a row', 'In the SQL Ctrl+D': 'the browser’s bookmark is no use in a text', 'In the text Ctrl+D': 'as in the SQL',
+  'On the board Tab': 'a card that is picked up stays with who holds it',
+}
+/** What a text does with these is what the browser does, there: all of it, and the next one found. */
+const OWN = ['Ctrl+A', 'Ctrl+G', 'F3']
+it('no part of a page takes a key of an act, or of the browser, for something else', () => {
+  expect(partsWritten().length).toBeGreaterThan(5)
+  expect([...new Set(partsWritten())].sort()).toEqual([...new Set([...PARTS.map(([name]) => name), 'In JupyterLab'])].sort()) // that one: tests/lab.test.ts
+})
 const KEYS = [...new Set<string>(Object.values(ACTS))].filter((keys) => HOT.test(keys))
 it.each(PARTS)('%s the page’s keys that the sheet says do their act, and it takes no other of them (%s)', async (name, state, box) => {
   const found = STATES.find((one) => one.name === state || 'path' in one && one.path === state) as State
@@ -109,11 +121,11 @@ it.each(PARTS)('%s the page’s keys that the sheet says do their act, and it ta
   const inside = groups.find((one) => one.name === name)?.lines.flatMap(({ keys }) => keys.split(' | ')) ?? []
   const said = groups.filter((one) => one.name !== name).flatMap(({ lines }) => lines.flatMap(({ keys, joined }) => (joined ? ['Alt+1'] : keys.split(' | ')))).filter((keys) => HOT.test(keys))
   expect(inside.length * said.length, 'keys of it, and of the page').toBeGreaterThan(0)
-  const wrong: string[] = []
-  for (const keys of KEYS.filter((one) => !inside.includes(one))) {
+  const wrong = inside.filter((keys) => HOT.test(keys) && [...KEYS, ...BROWSERS].includes(keys) && !SAME[`${name} ${keys}`]).map((keys) => `${keys} is something else elsewhere`)
+  for (const keys of [...KEYS, ...BROWSERS].filter((one) => !inside.includes(one))) {
     const { acts, taken } = pressing(sent(keys))
     if (said.includes(keys) && !(acts.length === 1 && ACTS[acts[0] as Act] === keys)) wrong.push(`${keys} does ${acts.join() || 'nothing'}`)
-    else if (taken && !acts.length) wrong.push(`${keys} is taken, and does nothing of the page`)
+    else if (taken && !acts.length && !OWN.includes(keys) && !SAME[`${name} ${keys}`]) wrong.push(`${keys} is taken, and does nothing of the page`)
   }
   expect(wrong).toEqual([])
 })
@@ -135,8 +147,7 @@ it.each(PARTS.filter(([, , box]) => /^\.(sql|editor)$/.test(box)))('%s CodeMirro
   const all = view?.state.facet(keymap).flat() ?? []
   const itsOn = (mac: boolean) => [...new Set(all.flatMap((one) => keysOfOne(one, mac)))].filter((keys) => HOT.test(keys) && !lines.includes(keys))
   expect(all.length).toBeGreaterThan(20)
-  // all of it, as in any field; and what the browser's own search does with them, in the text
-  expect(itsOn(false).filter((keys) => [...KEYS, ...BROWSERS].includes(keys)).sort()).toEqual(['Ctrl+A', 'Ctrl+G', 'F3'])
+  expect(itsOn(false).filter((keys) => [...KEYS, ...BROWSERS].includes(keys)).sort()).toEqual(OWN)
   // a word back or on, as in every text on a Mac
   expect(itsOn(true).filter((keys) => KEYS.includes(keys)).sort()).toEqual(['Alt+ArrowLeft', 'Alt+ArrowRight'])
 })

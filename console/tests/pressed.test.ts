@@ -4,52 +4,42 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { getCurrentInstance } from 'vue'
 import { type Act, ACTS, HARMS } from '../src/acts'
 import type * as Keys from '../src/keys'
 import { shownKeys } from '../src/keys'
 import { onTop } from '../src/modal'
 import { addresses } from './addresses'
 import { formOf, REAL } from './answers'
-import { literalsOf, registered, saysOf, wordsKey, written } from './buttons'
+import { registered, saysOf, wordsKey, written } from './buttons'
 import { type Answers, later, open, settled, type ShownPage, undoneBy } from './page'
 import { FURTHER, leave, type State } from './states'
+import { live, seen } from './watched'
 
-interface Registered { file: string; act: Act; can: () => boolean; button?: () => Element | null | undefined }
-const { live, seen } = vi.hoisted(() => ({ live: new Set<Registered>(), seen: new Set<string>() }))
-vi.mock('../src/keys', async (original) => {
-  const real = await original<typeof Keys>()
-  type Me = { type: { __file?: string }; vnode: { ctx?: Me } }
-  /** What `file` registers while it is there. A button is of the page whose template has it. */
-  const watched: typeof Keys.useKey = (act, run, told) => {
-    const me = getCurrentInstance() as unknown as Me
-    const of = /(KeyButton|ChoiceRow|CheckRow)\.vue$/.test(me.type.__file ?? '') ? me.vnode.ctx : me
-    const file = (of?.type.__file ?? '').replace(/^.*\/src\//, '')
-    let now: Registered | undefined
-    const forget = () => { if (now) live.delete(now) }
-    real.useKey(() => {
-      forget()
-      const named = act()
-      now = named && { file, act: named, can: told.enabled ?? (() => true), button: told.button }
-      if (now) live.add(now)
-      if (named) seen.add(`${file} ${named}`)
-      return named
-    }, run, told)
-    onBeforeUnmount(forget)
-  }
-  const { onBeforeUnmount } = await import('vue')
-  return { ...real, useKey: watched, useFilterKey: (box: () => HTMLInputElement | null | undefined, when = () => true) =>
-    watched(() => (when() ? 'filter' : undefined), () => box()?.focus(), { does: () => 'To the filter' }) } satisfies typeof Keys
-})
+vi.mock('../src/keys', async (original) => (await import('./watched')).watching(await original<typeof Keys>()))
 
 const STATES: State[] = [...addresses.map((one) => ({ ...one, name: one.address, go: () => undefined })), ...FURTHER]
-/** Those that start or write something at one press, with no question and no Undo: why each may. */
-const AT_ONCE: Partial<Record<Act, string>> = {
-  run: 'Alt+R only runs, and its button says what',
-  dryRun: 'it changes nothing', check: 'it reads', summarize: 'it reads', countAgain: 'it reads', compare: 'it reads', lint: 'it reads', test: 'it reads', markVersion: 'it reads',
-  build: 'it makes a file of what is there, and can be cancelled', add: 'a new one is made beside what there is', leaveThem: '“Look again” brings them back',
-  startLab: 'it writes nothing, and “Stop” ends it',
-  openInCode: 'it opens a window', copyCall: 'it writes the clipboard', copySecret: 'it writes the clipboard, for half a minute',
+/** Those that start or write something at one press, with no question and no Undo: why each may. By
+ * its file, as the same act elsewhere may do more. */
+const AT_ONCE: Record<string, string> = {
+  'screens/daily/CarryBox.vue leaveThem': '“Look again” brings them back',
+  'screens/documents/UnkeptBox.vue add': 'a new one is made beside what there is',
+  'screens/lakes/ColumnsTab.vue summarize': 'it reads',
+  'screens/lakes/ContractTab.vue check': 'it reads',
+  'screens/lakes/TablePage.vue check': 'it reads',
+  'screens/notebooks/NotebooksPage.vue openInCode': 'it opens a window',
+  'screens/notebooks/NotebooksPage.vue startLab': 'it writes nothing, and “Stop” ends it',
+  'screens/pipelines/PipelinesPage.vue add': 'it starts JupyterLab, where one is made',
+  'screens/projects/ActionsCard.vue lint': 'it reads',
+  'screens/projects/ActionsCard.vue run': 'Alt+R only runs, and its button says what',
+  'screens/projects/ProjectPage.vue openInCode': 'it opens a window',
+  'screens/runtimes/RuntimePage.vue run': 'it reads',
+  'screens/runtimes/RuntimesPage.vue run': 'it reads',
+  'screens/storage/DoctorPage.vue run': 'it reads',
+  'screens/search/RunForm.vue dryRun': 'it changes nothing',
+  'screens/tasks/TaskTable.vue dryRun': 'it changes nothing',
+  'screens/storage/SizesNote.vue countAgain': 'it reads',
+  'screens/vault/ProfilePage.vue check': 'it reads',
+  'screens/vault/SecretCard.vue copySecret': 'it writes the clipboard, for half a minute',
 }
 /** What the server says where no state has a word on it: it takes each change, and can take it back. */
 const SAYS: [asked: RegExp, answer: Answers[string]][] = [
@@ -110,6 +100,8 @@ const been = new Set<State>()
 const came = new Map<string, Set<string>>()
 /** Each button that was drawn: its key, and what it says. */
 const drawn = new Set<string>()
+/** What a button says, or a key with no button: the keys that say so. */
+const keysOf = new Map<string, Set<string>>()
 
 it.each(STATES)('$name: a key that ends or replaces something asks, or leaves an Undo', { timeout: 30_000 }, async (state) => {
   let page = await there(state)
@@ -117,10 +109,12 @@ it.each(STATES)('$name: a key that ends or replaces something asks, or leaves an
   const harms = new Map<string, string | null>()
   const wrong: string[] = []
   const look = (by: string | null) => {
-    for (const { file, act, can, button } of live) {
+    for (const { file, act, can, button, does } of live) {
       const one = button?.()
+      const [says, key] = [one ? saysOf(one) : does?.() ?? '', ACTS[act]]
+      // what a notice offers is on the notice's key, whatever it is
+      if (![...ANSWERS, 'undoToo', 'keysToo', 'noticeAct'].includes(act) && says) keysOf.set(says, (keysOf.get(says) ?? new Set()).add(key))
       if (!one || onTop.value && !onTop.value.contains(one)) continue
-      const [says, key] = [saysOf(one), ACTS[act]]
       const rule = wordsKey(says)
       drawn.add(`${shownKeys(key).join('+')} ${says}`)
       if (!ANSWERS.includes(act) && (rule ?? key) !== key) wrong.push(`“${says}” is on ${key}, not on ${rule}`)
@@ -132,10 +126,10 @@ it.each(STATES)('$name: a key that ends or replaces something asks, or leaves an
   for (const says of new Set(buttonsOf(page).map(saysOf))) {
     const button = buttonsOf(page).find((one) => saysOf(one) === says)
     if (!button) continue // it went with one before it
-    const act = [...live].find((one) => one.button?.() === button)?.act
+    const { act, file } = [...live].find((one) => one.button?.() === button) ?? {}
     const how = await pressed(page, () => page.click(button))
     expect(page.threw(), says).toBeNull()
-    if (act && how === 'at once' && !ANSWERS.includes(act) && !AT_ONCE[act]) wrong.push(`“${says}” (${act}) sends at once: ${taken.join()}`)
+    if (act && how === 'at once' && !ANSWERS.includes(act) && !AT_ONCE[`${file} ${act}`]) wrong.push(`“${says}” (${file} ${act}) sends at once: ${taken.join()}`)
     look(says)
     if (location.pathname + location.search !== at) page = await there(state)
     else if (onTop.value || page.all('.menu').length) await page.press('Escape')
@@ -152,12 +146,16 @@ it.each(STATES)('$name: a key that ends or replaces something asks, or leaves an
   been.add(state)
 })
 
+it('what says the same has the same key on every page', () => {
+  expect(been.size, 'the tests above').toBe(STATES.length)
+  expect([...keysOf].filter(([, keys]) => keys.size > 1).map(([says, keys]) => [says, ...keys])).toEqual([])
+})
 it('each button and each key of the sources was there, and each that ends something was pressed', () => {
   expect(been.size, 'the tests above, each of which opens a page').toBe(STATES.length)
-  const wants = new Set([...written('KeyButton', 'ChoiceRow', 'CheckRow').flatMap(({ file, act }) => literalsOf(act).map((one) => ({ file, act: one }))), ...registered()]
-    .filter(({ act }) => act in ACTS).map(({ file, act }) => `${file} ${act}`))
+  const wants = new Set([...written('KeyButton', 'ChoiceRow', 'CheckRow'), ...registered()].flatMap(({ file, acts }) => acts.map((act) => `${file} ${act}`)))
   expect(wants.size).toBeGreaterThan(300)
   expect([...wants].filter((one) => !seen.has(one))).toEqual([])
+  expect([...seen].filter((one) => !wants.has(one)), 'on a page, and not read in its source').toEqual([])
   expect(Object.keys(ACTS).filter((act) => ![...seen].some((one) => one.endsWith(` ${act}`)))).toEqual([])
   const did = (one: string) => came.get(one)?.has('asks') || came.get(one)?.has('undo')
   expect([...wants].filter((one) => isHarm(one.split(' ')[1] as Act) && !did(one))).toEqual([])
