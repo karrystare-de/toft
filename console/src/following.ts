@@ -5,7 +5,7 @@
 // since many have ended by then, and once it ended. That page says how it ended, in any tab, and
 // else a notice does (`tellEnds`), until one of them was seen.
 import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
-import { get, type Issue, post } from './api'
+import { get, type Issue, post, sayLast } from './api'
 import { endOf } from './ends'
 import { labelOf } from './levels'
 import { hide, notice, showEnds } from './notices'
@@ -183,6 +183,11 @@ function settle(): void {
   count()
   plan(GAP)
 }
+// the page that comes next would say it again
+window.addEventListener('pagehide', () => {
+  const ids = [...toSee].filter((id) => seen.has(id))
+  if (ids.length) sayLast('/api/calls/seen', { ids })
+})
 
 // -- what the tab says --------------------------------------------------------------------------
 

@@ -166,6 +166,7 @@ describe('a call that ended', () => {
     await look(true)
     now.calls = [call('1', { status: 'success' })]
     await later(120_000)
+    window.dispatchEvent(new Event('pagehide'))
     expect(seen).toEqual([])
     await look(false)
     expect(said(page)).toContain('dataset.write ended well.')
@@ -229,6 +230,15 @@ describe('a call that this page started', () => {
     page.answers[`${LEVEL}/started/1`] = WELL
     await later(3000)
     expect(page.the('[aria-label=Result]', '').textContent).not.toContain('usually')
+  })
+  it('is not said again by the page that comes when its form is loaded anew at once', async () => {
+    const { now, seen, page } = await begun()
+    now.calls = [its({ status: 'success' })]
+    page.answers[`${LEVEL}/started/1`] = WELL
+    while (!page.the('[aria-label=Result]', '').textContent?.includes('succeeded')) await later(50)
+    expect(seen).toEqual([]) // its turn to tell the console comes within a second
+    window.dispatchEvent(new Event('pagehide'))
+    expect(page.of('/api/calls/seen', 'POST').map(({ body }) => body)).toEqual([{ ids: ['1'] }])
   })
   it('is told by a notice once its form was left', async () => {
     const { now, page } = await begun()
