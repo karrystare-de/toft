@@ -5,7 +5,9 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
-from typing import IO, ClassVar
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import IO, Any, ClassVar
 
 import pytest
 
@@ -135,13 +137,51 @@ class GetAll(Handler):
         return done.outcome({"profile": "crm"}, LEVEL)
 
 
+@dataclass(frozen=True, kw_only=True)
+class GetNamedParams(DownloadInto):
+    named: tuple[str, ...] = field(default=(), metadata={"help": "The files, known to the plan."})
+    found: tuple[str, ...] = field(default=(), metadata={"help": "Those only the job learns of."})
+    binds: Mapping[str, Any] = field(default_factory=dict, metadata={"help": "Its values."})
+    staged_as: str | None = field(default=None, metadata={"help": "Where the job stages them."})
+
+
+class GetNamed(Handler):
+    """A source that is asked for files by name and given values, as a database is. What it holds
+    in each is the file's own name, so a test sees whose rows a file got. It brings the last one
+    first."""
+
+    name = "box.download_named"
+    module = "box"
+    params_cls = GetNamedParams
+    safety_tier = "S1"
+    runs_in = "runtime"
+
+    @classmethod
+    def plan(cls, params: GetNamedParams, planner: Planner) -> None:
+        planner.download_targets(params, classification=LEVEL, sources=params.named)
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: GetNamedParams = request.params
+        delivery = Delivery(self.context, request, classification=LEVEL)
+        for name in reversed((*p.named, *p.found)):
+            staged = delivery.staging()
+            if p.staged_as is not None:
+                staged = files.staging_file(request, p.staged_as)
+            with staged.open("wb") as sink:
+                sink.write(name.encode())
+            delivery.put(staged, name)
+        return Outcome()
+
+
 @pytest.fixture
 def s(monkeypatch) -> Iterator[Session]:
     monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
     monkeypatch.setattr(Get, "got", 0)
     monkeypatch.setattr(GetAll, "got", [])
     monkeypatch.setattr(GetAll, "rooms", [])
-    with inline_session(modules=(ModuleSpec("box", ModuleConfig, (Get, GetAll)),)) as session:
+    with inline_session(
+        modules=(ModuleSpec("box", ModuleConfig, (Get, GetAll, GetNamed)),)
+    ) as session:
         session.dispatch("storage.create", scope="pub", classification="internal").raise_for_error()
         yield session
 
@@ -392,3 +432,95 @@ def test_what_can_t_be_listed_fails_beside_the_files_that_come(s):
     assert res.status is Status.FAILED and codes(res) == ["DENIED", "BAD"]
     res = get_all(s, lost=("DENIED",))
     assert res.status is Status.FAILED and codes(res) == ["DENIED"]
+
+
+# -- a value of the call in a file's name ----------------------------------------------------------
+
+
+def get_named(s, *named: str, **params):
+    return s.dispatch("box.download_named", to_scope="pub", named=named, **params)
+
+
+def in_scope() -> dict[str, str]:
+    """Every file in the scope, by its path there, and what is in it."""
+    top = toft_home() / "tenants" / "t" / "files" / "pub"
+    return {p.relative_to(top).as_posix(): p.read_text() for p in top.rglob("*") if p.is_file()}
+
+
+def test_two_names_alike_but_for_a_value_each_keep_their_own_rows(s):
+    """`a-1.csv` and `a-2.csv` are one text once `1` and `2` are taken out of them, and so are the
+    names they are staged under."""
+    names = ("a-1.csv", "a-2.csv", "a-3.csv")
+    res = ok(get_named(s, *names, to_dir="in-1", binds={"x": 1, "y": 2, "z": 3}))
+    assert in_scope() == {f"in-1/{name}": name for name in names}
+    assert [f["to_name"] for f in res.report["files"]] == ["a-3.csv", "a-2.csv", "a-1.csv"]
+
+
+def test_a_name_only_the_job_knows_may_stand_beside_a_value(s):
+    """In its folder's name, which the plan knew, and in where the job staged it."""
+    values = {"day": "2026-12-26", "n": 1, "word": "part", "tenant": "tenants"}
+    ok(get_named(s, found=("b.csv",), to_dir="in/2026-12-26", binds=values))
+    assert in_scope() == {"in/2026-12-26/b.csv": "b.csv"}
+
+
+@pytest.mark.parametrize(
+    ("found", "to_dir", "value", "shown"),
+    [
+        ("b-pw123.csv", "", "pw123", "b-<redacted>.csv"),
+        ("b-1.csv", "in-1", 1, "in-1/b-<redacted>.csv"),
+        # it begins in the folder's name and ends in the file's
+        ("pw123.csv", "in", "in/pw123", "<redacted>.csv"),
+    ],
+)
+def test_a_value_in_a_name_only_the_job_knows_keeps_the_file_out(s, found, to_dir, value, shown):
+    res = get_named(s, "a.csv", found=(found,), to_dir=to_dir, binds={"x": value})
+    (error,) = res.errors
+    assert error.code == "VALUE_IN_FILE_NAME" and f"`{shown}`" in error.message
+    assert "--to-name" in error.hint and "plan()" not in error.hint
+    assert [w.code for w in res.warnings] == ["EFFECTS_SKIPPED"] and in_scope() == {}
+    assert found not in repr((res.errors, res.warnings, dict(res.report)))
+
+
+def test_a_value_in_the_name_a_job_staged_a_file_under_keeps_it_out(s):
+    """That name is the job's own word too. It goes into no history, and the person is told that
+    the plugin has to mend it: another `to_name` changes nothing."""
+    (error,) = get_named(s, "a.csv", staged_as="b-pw123.part", binds={"x": "pw123"}).errors
+    assert error.code == "VALUE_IN_FILE_NAME" and "`a.csv`" in error.message
+    assert "--to-name" not in error.hint and "Delivery.staging()" in error.hint
+    assert in_scope() == {}
+
+
+def test_a_name_in_a_folder_of_the_job_s_own_like_toft_s_is_not_toft_s(s):
+    """Only `Delivery` puts a file in `downloads`: `download-7.part` beside it is a source's."""
+    (error,) = get_named(s, "a.csv", staged_as="download-7.part", binds={"x": 7}).errors
+    assert error.code == "VALUE_IN_FILE_NAME" and in_scope() == {}
+
+
+def writes_of(s, run_id: str) -> list[dict]:
+    """The runs of `storage.write_file` under `run_id`, as history has them."""
+
+    def shown(run: str) -> dict:
+        return dict(ok(s.dispatch("runs.show", run_id=run)).report)
+
+    children = [c for c in shown(run_id)["children"] if c["operation"] == "storage.write_file"]
+    return [shown(c["run_id"]) for c in children]
+
+
+@pytest.mark.parametrize("to_dir", ["", "in/{date}"])
+def test_history_does_not_say_which_value_stands_in_a_file_s_name(s, to_dir):
+    """`orders_<redacted>.csv` beside a `to_name` of `orders_{date}.csv` would: the value is the
+    day. So would `download-<redacted>.part`."""
+    today = datetime.now()
+    days = {"a": f"{today:%Y-%m-%d}", "b": f"{today + timedelta(days=1):%Y-%m-%d}", "n": 1}
+    res = ok(get_named(s, "x", to_dir=to_dir, to_name="orders_{date}.csv", binds=days))
+    (written,) = in_scope()
+    assert res.report["files"][0]["to_name"] in written and "redacted" not in written
+    (write,) = writes_of(s, res.run_id)
+    assert (write["params"]["path"], write["params"]["staged"]) == ("<redacted>", "<redacted>")
+
+
+def test_history_shows_a_file_s_name_no_value_stands_in(s):
+    res = ok(get_named(s, "orders.csv", binds={"x": "elsewhere"}))
+    (write,) = writes_of(s, res.run_id)
+    assert write["params"]["path"] == "orders.csv"
+    assert Path(write["params"]["staged"]).parts[-2:] == ("downloads", "download-1.part")

@@ -24,9 +24,11 @@ Answers can hold secrets: no `repr` here shows params or reports.
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -35,6 +37,8 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.paths import is_within, resolved, same_name_key, same_path
 from toft.core.scoped_paths import OutsidePlacement, relative_parts
+from toft.dispatch.downloads import is_staged
+from toft.dispatch.files import path_in_folder
 from toft.dispatch.handler import Handler, Planned
 from toft.dispatch.planner import FOLDER_WRITE, Plan, call_of
 from toft.dispatch.scrubbing import is_scrubbed
@@ -323,8 +327,9 @@ class Grants:
     def as_planned(self, effect: Effect) -> Call:
         """The call `effect` asks for, with each param that is what main planned of its grant, but
         scrubbed, as it was planned: a runtime scrubs all it sends, and a table `sales.a` holds the
-        letters of a value `sales`. Any other param stays as it was sent, for `use` to match: the
-        file of a folder grant is the job's own word, and what the plan never said is refused."""
+        letters of a value `sales`. Any other param stays as it was sent, for `use` to match: what
+        the plan never said is refused, and of a folder grant's file the runtime left main's own
+        words as they are (`own_words`)."""
         call, place = effect.call, effect.grant
         if place is None or not 0 <= place < len(self.deferred):
             return call
@@ -338,6 +343,45 @@ class Grants:
             if name not in own and name in call.params and is_scrubbed(call.params[name], value)
         }
         return Call(call.module, call.operation, {**call.params, **planned})
+
+    def own_words(self, effect: Effect) -> dict[str, str]:
+        """With what the `path` and `staged` of a folder grant's write begin that is main's own
+        word, not the job's: the whole path of a file the plan named (`DeferredGrant.files`),
+        letter for letter, or the folder it granted; the call's temp folder, and in it the name
+        `downloads.Delivery` gives a file. Main wrote them in the ticket, so a runtime sends them
+        back as they are: two names of a call may differ in a value alone (`a-1.csv`, `a-2.csv`),
+        and are one text without it."""
+        place, params = effect.grant, effect.call.params
+        if place is None or not 0 <= place < len(self.deferred):
+            return {}
+        grant = self.deferred[place]
+        if grant.path_under is None:
+            return {}
+        own = {}
+        if isinstance(path := params.get("path"), str):
+            folder = path_in_folder(grant.path_under, "")
+            own["path"] = path if path in self._files[place] else _begins(path, folder)
+        if isinstance(staged := params.get("staged"), str):
+            top = next((top for top in self._temps if staged.startswith(top)), "")
+            own["staged"] = staged if top and is_staged(staged[len(top) :]) else top
+        return own
+
+    @cached_property
+    def _files(self) -> tuple[frozenset[str], ...]:
+        """The files each deferred grant names: a call may write thousands."""
+        return tuple(frozenset(grant.files) for grant in self.deferred)
+
+    @cached_property
+    def _temps(self) -> tuple[str, ...]:
+        """How a path in the call's temp folder begins, as the system writes it (`Delivery` sends
+        that) and as the ticket does."""
+        if not self.temp:
+            return ()
+        try:
+            folders = (resolved(self.temp), Path(self.temp))
+        except (OSError, ValueError):  # it is gone, or no path can say it
+            folders = (Path(self.temp),)
+        return tuple(str(folder) + os.sep for folder in folders)
 
     def _free(self, call: Call) -> _Slot:
         slots = self._slots(call)
@@ -410,6 +454,11 @@ class Grants:
         except (OSError, ValueError):  # a name no file can have (a NUL byte, a loop)
             return False
         return is_within(staged, root) and not same_path(staged, root)
+
+
+def _begins(text: str, own: str) -> str:
+    """`own` when `text` begins with it, else nothing."""
+    return own if text.startswith(own) else ""
 
 
 def _fixed(planned: Call) -> dict[str, Any]:

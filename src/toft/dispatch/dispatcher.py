@@ -977,13 +977,26 @@ class Dispatcher:
         """Redact `value` from the log and history of the call `context` acts in: what
         `HandlerContext.mark_secret` calls, for a secret a handler resolved. A context this
         Dispatcher did not give is NOT_A_HANDLER_CONTEXT."""
+        for capture in self._captures_of(context):
+            capture.add_secrets((value,))
+
+    def mark_names(self, context: HandlerContext, names: Collection[str]) -> None:
+        """Redact each of `names` whole from the log and history of the call `context` acts in when
+        a secret of that call stands in it: the rest of `orders_<redacted>.csv` says, beside a
+        `to_name` of `orders_{date}.csv`, which value the call was given. Give them all at once:
+        the call's scrubber is made again for what is new."""
+        for capture in self._captures_of(context):
+            scrub = capture.scrubber.scrub
+            capture.add_secrets([name for name in names if scrub(name) != name])
+
+    def _captures_of(self, context: HandlerContext) -> list[Capture]:
+        """The capture of the call `context` acts in. On a thread of its own, nothing says for sure
+        which that is, and a secret must stay in none: every one of its module's."""
         if not self._gave(context):
             raise _not_a_handler_context(context.module)
         frame = self._frame.get()
-        # nothing says for sure which call a thread is of, and the secret must stay in none
-        for call in self._calls_of(context.module) if frame is None else (frame,):
-            if call.capture is not None and value:
-                call.capture.add_secrets((value,))
+        calls = self._calls_of(context.module) if frame is None else (frame,)
+        return [call.capture for call in calls if call.capture is not None]
 
     def waits_for(
         self, context: HandlerContext, stop: Callable[[], None], keeps: str | None = None

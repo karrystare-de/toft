@@ -26,3 +26,19 @@ def test_the_next_session_moves_the_file_a_killed_kernel_s_download_left(s, loca
     assert [(f["to_name"], f["action"]) for f in done["files"]] == [("orders.csv", "written")]
     assert written.read_bytes() == b'"id"\n1\n'
     assert list(toft_home().rglob("temp/scopes/*")) == []
+
+
+def test_a_value_in_where_the_job_staged_its_file_stops_no_later_session(s, local, app_db):
+    """`1` stands in `download-1.part` and `scopes` in the temp folder's path. Neither is in the
+    file's own name, so the job outlives main."""
+    ok(s.dispatch("storage.create", scope="exports", classification="internal"))
+    with sqlite3.connect(app_db) as conn:
+        conn.execute("INSERT INTO orders (id, amount) VALUES (1, 1.5)")
+    conn.close()
+    run_id = killed_mid_job(
+        s, "db.download", profile=local, sql="SELECT id FROM orders WHERE id = :n AND :w <> ''",
+        binds={"n": 1, "w": "scopes"}, format="csv", to_scope="exports", to_name="orders.csv",
+    )  # fmt: skip
+    (done,) = finish_left_jobs(s)
+    assert (done["run_id"], done["status"]) == (run_id, "success")
+    assert (toft_home() / "tenants/t/files/exports/orders.csv").read_bytes() == b'"id"\n1\n'

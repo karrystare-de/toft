@@ -6,12 +6,14 @@ follows the planned `if_exists`."""
 from __future__ import annotations
 
 import contextlib
+import dataclasses
+import os
 import sys
 import threading
 
 import pytest
 
-from toft.contracts import Answer, Call, DeferredGrant
+from toft.contracts import Answer, Call, DeferredGrant, Effect
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.grants import Grants
 from toft.dispatch.handler import Handler
@@ -280,6 +282,59 @@ def test_a_folder_grant_takes_only_a_file_staged_in_the_calls_temp(make_ticket, 
         with pytest.raises(HandlerError) as e:
             grants.match(Call("dl", WRITE, write("out/a.csv", staged=source)))
         assert e.value.code == "NOT_GRANTED", source
+
+
+KNOWN = dataclasses.replace(folder_grant(), files=("out/a-1.csv", "out/in/a-2.csv"))
+WHOLE_SCOPE = DeferredGrant(Call("dl", WRITE, write("")), path_under="", files=("a-1.csv",))
+OF_OLD = folder_grant()  # what a toft without `files` planned, or left in a job's record
+
+
+@pytest.mark.parametrize(
+    ("path", "grant", "own"),
+    [
+        ("out/a-1.csv", KNOWN, "out/a-1.csv"),
+        ("out/in/a-2.csv", KNOWN, "out/in/a-2.csv"),
+        ("out/a-2.csv", KNOWN, "out/"),  # in another folder than the plan's
+        ("out/A-1.csv", KNOWN, "out/"),  # one file on Windows, and not the plan's letters
+        ("out/a-1.csv.gz", KNOWN, "out/"),
+        ("out/b.csv", OF_OLD, "out/"),
+        ("outer/a-1.csv", KNOWN, ""),
+        ("OUT/a-1.csv", KNOWN, ""),
+        ("a-1.csv", KNOWN, ""),
+        ("a-1.csv", WHOLE_SCOPE, "a-1.csv"),
+        ("b/a-1.csv", WHOLE_SCOPE, ""),
+    ],
+)
+def test_main_s_own_words_in_a_file_s_path_are_those_its_plan_wrote(make_ticket, path, grant, own):
+    grants = Grants.from_ticket(make_ticket("dl.get", deferred=(grant,)))
+    assert grants.own_words(Effect(Call("dl", WRITE, write(path)), grant=0)) == {"path": own}
+
+
+def test_main_s_own_words_in_where_a_file_is_staged(make_ticket, tmp_path):
+    temp = tmp_path / "temp"
+    (temp / "downloads").mkdir(parents=True)
+    grants = Grants.from_ticket(make_ticket("dl.get", temp=temp, deferred=(KNOWN,)))
+    top, own = f"{temp.resolve()}{os.sep}", os.path.join("downloads", "download-12.part")
+    for staged, words in {
+        f"{top}{own}": f"{top}{own}",
+        f"{top}b.csv": top,
+        f"{top}download-1.part": top,
+        f"{top}{own}.csv": top,
+        f"{top}{os.path.join('downloads', 'download-01.part')}": top,
+        f"{top}{os.path.join('x', own)}": top,
+        f"{tmp_path.resolve()}{os.sep}temp-2{os.sep}{own}": "",  # another folder
+        own: "",
+    }.items():
+        effect = Effect(Call("dl", WRITE, write("out/x", staged=staged)), grant=0)
+        assert grants.own_words(effect)["staged"] == words, staged
+
+
+def test_an_effect_under_no_folder_grant_has_no_words_of_main_s(make_ticket):
+    exact = DeferredGrant(Call("dl", WRITE, write("out/a-1.csv")), files=("out/a-1.csv",))
+    grants = Grants.from_ticket(make_ticket("dl.get", deferred=(exact, KNOWN)))
+    for place in (0, 2, -1, None):
+        effect = Effect(Call("dl", WRITE, write("out/a-1.csv")), grant=place)
+        assert grants.own_words(effect) == {}, place
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="how Windows says where a file is")

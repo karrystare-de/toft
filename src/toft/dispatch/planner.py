@@ -690,6 +690,7 @@ class Planner:
         *,
         allocate: Sequence[str] = (),
         path_under: str | None = None,
+        known_files: Sequence[str] = (),
         **params: Any,
     ) -> Mapping[str, str]:
         """The job may ask main to run the main-side write `operation` once it finishes: one
@@ -698,7 +699,9 @@ class Planner:
         (it leaves them out). Returns those ids, in a dry run too, where nothing is granted.
         `path_under` grants a folder instead of one path, for `storage.write_file` only: a
         relative folder (`orders/2026`, or "" for the scope itself) whose names Windows takes
-        as they are."""
+        as they are. `known_files` are the paths in the scope of the files under it that the plan
+        knows already: a value of the call may stand in such a name (`orders_2026-12-26.csv`),
+        and in no other."""
         ids = self._allocate(operation, allocate, params)
         cls, parsed = self._parse(_Verb.DEFER, operation, {**params, **ids})
         self._refuse_change(operation)
@@ -713,7 +716,8 @@ class Planner:
             )
         if path_under is not None:
             files.check_folder(path_under, "path_under")
-        grant = DeferredGrant(call_of(self._context.module, operation, parsed), path_under, ids)
+        call = call_of(self._context.module, operation, parsed)
+        grant = DeferredGrant(call, path_under, ids, tuple(known_files))
         if self.explain and not self.call_dry_run:  # what the call would be granted
             self._state.would_defer.append(grant)
         elif not self.dry_run:
@@ -872,7 +876,8 @@ class Planner:
         `sources`: the source names of the files, when the plan knows them (`files.target_name`
         names each): two written to one file (`a.csv` and `d/a.csv`; `a.csv` and `A.CSV`
         where names fold case) are INVALID_PARAMS, and under `if_exists="fail"` the ones
-        already there are FILE_EXISTS, listed together, before anything runs.
+        already there are FILE_EXISTS, listed together, before anything runs. The grant names
+        them (`known_files`), so give the plan every name it can know.
 
         `level_from`: what sets the files' level (`profile erp`). With it, a level the scope
         does not take is CLASSIFICATION_BLOCKED now, its hint naming it, so nothing is read
@@ -902,14 +907,16 @@ class Planner:
         self.ask("storage.path", scope=params.to_scope, relative=to_dir)
         names = [files.target_name(params, source, **when) for source in sources]
         downloads.refuse_shared_names(names)
+        paths = [files.path_in_folder(to_dir, name) for name in names]
         if params.if_exists == "fail":
-            self._refuse_existing(params.to_scope, [files.path_in_folder(to_dir, n) for n in names])
+            self._refuse_existing(params.to_scope, paths)
         if level_from is not None:
             _refuse_level(params, classification, held.get("classification"), level_from)
         if not params.dry_run:  # the planner's own dry run grants nothing either
             self.defer(
                 FOLDER_WRITE,
                 path_under=to_dir,
+                known_files=paths,
                 scope=params.to_scope,
                 path=to_dir,
                 if_exists=params.if_exists,

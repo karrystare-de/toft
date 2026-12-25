@@ -9,6 +9,7 @@ import hashlib
 import io
 import re
 import sqlite3
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
 
@@ -460,6 +461,52 @@ def test_the_staged_file_is_gone_once_the_call_ends(s, erp, oracle, out):
     oracle.queries[ORDERS] = ora_orders(3)
     ok(download(s, profile=erp, sql=ORDERS, to_scope=out, to_name="o.parquet"))
     assert list(toft_home().rglob("download-*")) == []  # staged, then moved or dropped
+
+
+# -- a value of the call in the file's name --------------------------------------------------------
+
+
+def the_file(res) -> tuple[str, list[str]]:
+    """The one file `res` wrote, by its path in the scope, and the lines in it."""
+    (row,) = ok(res).report["files"]
+    path = "/".join(filter(None, (row["to_dir"], row["to_name"])))
+    assert [p.relative_to(exports()).as_posix() for p in exports().rglob("*.*")] == [path]
+    return path, (exports() / path).read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize(
+    ("value", "to_dir", "to_name"),
+    [
+        (1, "", "plain.csv"),  # `1` and `part` stand in the name the file is staged under
+        ("part", "", "plain.csv"),
+        ("scopes", "", "plain.csv"),  # and this in the path of the call's temp folder
+        (7, "", "orders-7.csv"),
+        ("orders", "", "orders-7.csv"),
+        ("orders-7.csv", "", "orders-7.csv"),
+        ("2026", "in/2026", "plain.csv"),
+        ("in/2026", "in/2026", "orders.csv"),
+    ],
+)
+def test_a_bound_value_in_the_file_s_name_or_folder_stops_nothing(
+    s, local, out, value, to_dir, to_name
+):
+    res = download(s, profile=local, sql="SELECT :a AS a", binds={"a": value}, format="csv",
+                   to_scope=out, to_dir=to_dir, to_name=to_name)  # fmt: skip
+    path = f"{to_dir}/{to_name}" if to_dir else to_name
+    said = str(value) if isinstance(value, int) else f'"{value}"'
+    assert the_file(res) == (path, ['"a"', said])
+
+
+@pytest.mark.parametrize("target", [{"to_name": "o_{date}.csv"},
+                                    {"to_dir": "{date}", "to_name": "o.csv"}])  # fmt: skip
+def test_the_rows_of_a_day_go_into_that_day_s_file(s, local, out, target):
+    today = datetime.now().date()
+    days = {"day": today.isoformat(), "next": (today + timedelta(1)).isoformat()}  # at midnight
+    res = download(s, profile=local, sql="SELECT :day AS day, :next AS next", binds=days,
+                   format="csv", to_scope=out, **target)  # fmt: skip
+    path, _ = the_file(res)
+    assert path in [str(PurePosixPath(target.get("to_dir", ""), target["to_name"])).format(date=day)
+                    for day in days.values()]  # fmt: skip
 
 
 # -- fetch_all(to=) --------------------------------------------------------------------------

@@ -27,15 +27,16 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from toft.contracts import Effect, ExecutionResult, Issue, RuntimeResult, Status, Ticket
+from toft.contracts import Call, Effect, ExecutionResult, Issue, RuntimeResult, Status, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import texts_of
+from toft.core.redact import REDACTED
 from toft.dispatch.dispatcher import failed_result
 from toft.dispatch.files import download_report
 from toft.dispatch.grants import Grants
 from toft.dispatch.handler import HandlerContext, Outcome
 from toft.dispatch.planner import FOLDER_WRITE
-from toft.dispatch.scrubbing import lost_keys
+from toft.dispatch.scrubbing import holds_mark, lost_keys
 from toft.dispatch.wire import fields_from_json
 
 MOST_NAMED = 10  # how many of the files not written an error names
@@ -83,6 +84,7 @@ def apply_result(
     artifacts = list(ran.artifacts)
     grants = Grants.from_ticket(ticket)
     effects = [_planned(context, grants, effect) for effect in result.effects]
+    context.dispatcher.mark_names(context, _file_names(effects))
     status = ran.status
     for place, effect in enumerate(effects):
         before = progress.applied.get(place) if progress else None
@@ -142,6 +144,40 @@ def _planned(context: HandlerContext, grants: Grants, effect: Effect) -> Effect:
     return replace(effect, call=call)
 
 
+def _file_names(effects: Sequence[Effect]) -> list[str]:
+    """Where each file is written and where it is staged, in which the runtime left main's own
+    words (`Grants.own_words`), whatever value stands in them."""
+    writes = [e.call.params for e in effects if e.call.operation == FOLDER_WRITE]
+    texts = [params.get(name) for params in writes for name in ("path", "staged")]
+    return [text for text in texts if isinstance(text, str)]
+
+
+def _refuse_scrubbed_file(call: Call) -> None:
+    """VALUE_IN_FILE_NAME for a file whose name only the job knew and a secret of the call stood
+    in: the runtime took it out, and by what is left main can't tell the file from another."""
+    if call.operation != FOLDER_WRITE:
+        return
+    path, staged = str(call.params.get("path")), str(call.params.get("staged"))
+    if holds_mark(path):
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "VALUE_IN_FILE_NAME",
+            f"the file `{path}` was read and is not kept: a value the call was given, or a secret "
+            f"it used, stands in the name its source gave it ({REDACTED} is in its place here)",
+            "Name the file yourself, in a call that brings it alone: --to-name orders.csv "
+            "(to_name='orders.csv').",
+        )
+    if holds_mark(staged):
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "VALUE_IN_FILE_NAME",
+            f"the file `{path}` was read and is not kept: a value the call was given, or a secret "
+            "it used, stands in the name it had before it was moved into its scope",
+            "Run the call again. If it repeats, the plugin names that file after what it reads: "
+            "report it, as `Delivery.staging()` gives it a name that holds nothing of that.",
+        )
+
+
 def _given_up(effects: Sequence[Effect]) -> HandlerError:
     """EFFECTS_GIVEN_UP for the effects no session applied, naming the files they move."""
     named = [f"{e.call.params.get('scope')}:{name}" for e in effects for name in _moves(e)]
@@ -175,6 +211,7 @@ def _apply(
     when a session that is gone applied it."""
     call = effect.call
     try:
+        _refuse_scrubbed_file(call)
         grant = grants.use(call)
         if before is not None:
             return before

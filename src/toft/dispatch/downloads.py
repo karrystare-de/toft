@@ -51,6 +51,11 @@ WRITE_FILE = "storage.write_file"
 # the call's temp scope in a plan that has none (explain): never a scope's name
 NO_CALL_SCOPE = "(the call's temp scope)"
 _FROM_SOURCE = re.compile(r"\{(?:name|stem|ext)\}")
+# Where `Delivery` stages a call's files in its temp scope: `downloads/download-1.part`. Main takes
+# such a name for toft's own (`Grants.own_words`), and none a source gives is: a file staged under
+# one (`files.staging_file`) stands in the temp scope itself.
+STAGING = "downloads"
+_STAGED = re.compile(rf"{STAGING}[\\/]download-[1-9]\d{{0,8}}\.part")
 SHOWN_FILES = 20  # how many names a refusal lists before "N more", and a call's failures
 SHOWN_ROWS = 1_000  # how many of the files `skip` kept a report shows: they count to no limit
 
@@ -73,6 +78,11 @@ def fixed_name(params: files.DownloadTarget) -> bool:
     there can then be refused while planning (`download_targets(sources=...)`), though the
     source's name is known only in the job."""
     return params.to_name is not None and _FROM_SOURCE.search(params.to_name) is None
+
+
+def is_staged(place: str) -> bool:
+    """Whether `place`, a path in a call's temp scope, is one `Delivery.staging` gives a file."""
+    return _STAGED.fullmatch(place) is not None
 
 
 def shown(name: str) -> str:
@@ -332,7 +342,8 @@ class Delivery:
         name that owes nothing to the source's."""
         self._staged += 1
         if not self._shortcut:
-            return files.staging_file(self.request, f"download-{self._staged}.part")
+            name = f"download-{self._staged}.part"
+            return files.staging_file(self.request, name, folder=STAGING)
         if self._staged > 1:
             raise self._many(())
         return files.staging_file(self.request, str(self.request.params.to_name))

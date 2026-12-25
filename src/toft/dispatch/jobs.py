@@ -42,7 +42,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import IO, Any, Self
 
-from toft.contracts import Call, DeferredGrant, ExecutionResult, RuntimeResult, Ticket
+from toft.contracts import DeferredGrant, ExecutionResult, RuntimeResult, Ticket
 from toft.contracts.schema import refuse_other_version
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params, parse, secret_values
@@ -260,7 +260,7 @@ def job_grants(
     """The grant record's grants for `ticket`, whose call has `params` (`handler_for`: the
     Dispatcher's, which names each deferred write's handler; `at_end`: `Ending.params`)."""
     scrubber = Scrubber(_secrets(ticket, params))
-    tied = any(_holds_secret(handler_for, g.call, scrubber) for g in ticket.deferred)
+    tied = any(_holds_secret(handler_for, g, scrubber) for g in ticket.deferred)
     told = None if at_end is None else to_json(at_end, "what a job's end is told with")
     if told is not None and _says_a_secret(told, scrubber):
         told = {}  # it is told of the run and its status alone, as an interrupted one is
@@ -329,12 +329,15 @@ def finish_job(
 
 
 def _holds_secret(
-    handler_for: Callable[[str], type[Handler]], call: Call, scrubber: Scrubber
+    handler_for: Callable[[str], type[Handler]], grant: DeferredGrant, scrubber: Scrubber
 ) -> bool:
-    """Whether a deferred write's params hold a secret: a value the call met as one, or a
-    field its operation keeps secret, not left empty. One whose params can't be read counts
-    as one too."""
+    """Whether a deferred write's params, or the name of a file it writes, hold a secret: a value
+    the call met as one, or a field its operation keeps secret, not left empty. One whose params
+    can't be read counts as one too."""
+    call = grant.call
     if _says_a_secret(call.to_dict(), scrubber):
+        return True
+    if any(scrubber.scrub(file) != file for file in grant.files):
         return True
     try:
         cls = handler_for(call.operation)
