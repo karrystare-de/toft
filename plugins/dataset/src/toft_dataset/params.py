@@ -5,13 +5,15 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.rules import BOUND_KEYS
+from toft.dispatch.downloads import DownloadInto
 from toft.dispatch.fetch import LAKE_TABLE, WriteMode
+from toft.dispatch.files import CsvOptions, ParquetOptions
 
 _TABLE = "A lake table: alias.table (e.g. sales.orders)"
 # how check and contract take their rules, the same fields in both
@@ -135,7 +137,31 @@ def _command(params: RowsParams) -> str:
     """The CLI verb whose params these are, for a hint: toft.dispatch.fetch names each verb's
     params after the verb (FetchOneParams: fetch-one)."""
     verb = re.sub(r"(?<!^)(?=[A-Z])", "-", type(params).__name__.removesuffix("Params")).lower()
-    return verb if verb.startswith("fetch-") else "fetch-all"
+    return verb if verb.startswith("fetch-") or verb == "download" else "fetch-all"
+
+
+@dataclass(frozen=True, kw_only=True)
+class DownloadParams(RowsParams, DownloadInto):
+    """`dataset.download`'s: what the fetch verbs read, and the file its rows go to."""
+
+    to_name: str = field(  # type: ignore[assignment]  # required: rows have no name of their own
+        metadata={
+            "help": "The file's name, e.g. orders_{date}.parquet; may use {date}, {time} and "
+            "{run_id}."
+        }
+    )
+    format: Literal["parquet", "csv"] = field(
+        default="parquet",
+        metadata={"help": "parquet or csv; to_name's ending must agree."},
+    )
+    csv: CsvOptions | dict[str, Any] = field(
+        default_factory=dict,
+        metadata={"help": 'CSV options, as JSON, e.g. {"delimiter": ";", "encoding": "cp1252"}.'},
+    )
+    parquet: ParquetOptions | dict[str, Any] = field(
+        default_factory=dict,
+        metadata={"help": 'Parquet options, as JSON, e.g. {"compression": "snappy"}.'},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

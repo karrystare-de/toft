@@ -1,5 +1,6 @@
 // What the server says of pipelines, as `screens/pipelines.py` answers it.
 import type { Issue } from '../../api'
+import type { GridCell } from '../../components/DataGrid.vue'
 
 export interface Wrote { step: string; table: string; version: number; rows: number }
 /** How the last real run of a pipeline went, from its own run index. */
@@ -128,7 +129,8 @@ export interface Run {
 }
 export interface Runs { runs: Run[]; more: boolean }
 
-export interface Rows { columns: string[]; rows: (string | null)[][] }
+/** Some rows of a report: a cell that is cut is all there is of it. */
+export interface Rows { columns: string[]; rows: GridCell[][] }
 export interface Verdict {
   step: string
   place: number

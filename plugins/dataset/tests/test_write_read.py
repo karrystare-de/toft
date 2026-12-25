@@ -70,8 +70,10 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
         "dataset.facts",
         "dataset.contracts",
         "dataset.newest",
+        "dataset.download",
     }
-    # main reads and writes lake tables, a cursor included, and keeps their contracts
+    # main reads and writes lake tables, a cursor and a file of one included, and keeps their
+    # contracts
     assert {n for n, o in ops.items() if o.runs_in == "runtime"} == {
         "dataset.stats",
         "dataset.check",
@@ -81,7 +83,7 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
     assert [n for n, o in ops.items() if not o.help.endswith(".")] == []
     tiers = {n: o.safety_tier for n, o in ops.items() if o.safety_tier != "S0"}
     changes = ("write", "register", "drop", "restore", "annotate", "contract")
-    assert tiers == {f"dataset.{op}": "S1" for op in changes}
+    assert tiers == {f"dataset.{op}": "S1" for op in (*changes, "download")}
     # a job runs the lake write and reads itself, as granted children; a rules file is read
     # in main (dataset.read_rules), never in a runtime
     handler = d.handler_for

@@ -786,7 +786,8 @@ command groups, `completion` or `doctor` (`MODULE_NAME_RESERVED`).
     `dataset.write` read lake tables into Arrow, query them with one SELECT and write Arrow
     back, in main, where a write also checks its table's contract with DuckDB *(ticket 34,
     2026-12-22: a contract is checked wherever the write runs)*. Dataset opens no table
-    for anything else there but `show` and `history`. The same operations also run inside a runtime as a job's
+    for anything else there but `show`, `history` and `download`, whose rows go to a file
+    *(ticket 122)*. The same operations also run inside a runtime as a job's
     step (an Oracle read whose rows a dataset write puts into a lake): linking a source to
     a lake always needs a runtime. *(Call on how: the handlers are `runs_in="main"`, and a
     runtime with the `dataset` feature runs them as planned children.)* This changes what
@@ -3312,7 +3313,7 @@ to select which package to install")*.
 | Plugin | Features (dependencies) | Runs in a runtime | Runs in main | Catalog, scope | Artifact types |
 |---|---|---|---|---|---|
 | db | `db` (pyarrow), `db[oracle]` (oracledb), `db[postgres]` (psycopg), `db[sqlite]` (none) | probe, list, show, fetch_*, download | connector_schema | none | none |
-| dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_* and write (ADR 0004), show, history, tables, facts, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
+| dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_*, write (ADR 0004) and download *(ticket 122)*, show, history, tables, facts, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
 | files | `files` (pyarrow), `files[excel]` (openpyxl), `files[xml]` (defusedxml) | fetch_* | show, write (Parquet, CSV, JSON, XML, Excel), pack, unpack | none | none |
 | query | `query` (none): a job whose plan asks `query.text` gets it | none | save, show, list, search, diff, rename, text, compare and binds (hidden: of a text that is not saved), draft, drafts, typed, remember (hidden), fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
 | httpapi | `httpapi` (pyarrow) | probe, fetch_*, download | connector_schema | none | none |
@@ -3340,14 +3341,15 @@ plugins, so main's package stays small and every module has the same shape.
 | **External → Arrow** | `<module>.fetch_one`, `fetch_many`, `fetch_all` | a source: a profile plus a query, an endpoint or a remote file | Arrow in memory, in the caller. The main notebook processes it however it likes. |
 | **External → file** | `<module>.download` | a source, and where to write: a storage scope, a folder, a file name | files in that scope |
 | **Internal file → Arrow** | `files.fetch_*`, `dataset.fetch_*` | a file in a storage scope, or a lake table | Arrow in memory |
+| **Lake table → internal file** *(ticket 122)* | `dataset.download` | a lake table, or a query over the lakes | one Parquet or CSV file in a scope, as strict as the lake, written in main |
 | **Outside file → internal file** | `storage.copy_in` | a path outside toft (a local folder, a network share) and where to put it | the file in a scope (see "Files from outside toft") |
 | **Outside file → Arrow** | `files.fetch_*(outside=...)`, a shortcut | a path outside toft | Arrow in memory. The file is copied into the call's temp scope first. |
 | **Internal file → internal file** | `files.unpack` / `files.pack` natively; a kit for special handling | a file in a scope, and where to write | files in a scope |
 | **Arrow → internal** *(call)* | `files.write` (a file), `dataset.write` (a lake table) | a table, and where to write | a file or a lake table |
 
 - **The rule.** An operation that reads data and returns it as Arrow is a `fetch_*`. An
-  operation that brings files in from a source is a `download`. Nothing else uses those
-  names.
+  operation that brings files in from a source is a `download`, and so is the one that writes a lake
+  table's rows as a file *(call, ticket 122)*. Nothing else uses those names.
 - **Reports are not data *(call)*.** Listings and descriptions (`list`, `show`, `probe`,
   `history`) return small reports (`Rows`, `Item`), as `runs.list` does, even though
   `to_arrow()` works on them. So do `dataset.check`, `reconcile` and
@@ -4073,7 +4075,8 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
 
 - **Lake reads and writes *(owner, ADR 0004)*.** `fetch_*` and `write` run in main when
   called from main: a notebook reads a lake table into Arrow and saves Arrow back without a
-  worker start. deltalake is installed in main for this, and only dataset imports it. In a
+  worker start, and `download` writes one to a file *(ticket 122)*. deltalake is installed in main
+  for this, and only dataset imports it. In a
   runtime they are a job's step (see "In a runtime"). This changes what was built. `show`
   and `history` run in main the same way, so opening the Lakes screen starts no job *(owner)*:
   its summary and its check, which read a whole table, are the jobs it has *(ticket 69)*.
@@ -8280,6 +8283,11 @@ criteria of the tickets that were still open.
   column names, and "Save all rows" opens the download's form, filled in. Where Excel would round a
   number (more than 15 digits), the notice says so. Find and sort work on the rows that came, and
   say that. A third press on a column's head brings back the order they came in *(owner, ticket 112)*.
+  *(call, ticket 122)* The clipboard gets the cells as a table (HTML) that says of each what it is, and
+  as text with tabs beside it: in a text alone Excel computes `=1+1` and rounds. A column that has a
+  number of more than 15 digits arrives as text. One copy takes 30,000 cells at most; more is a file.
+  "Save all rows" is a call of its own (`db.download`, or `dataset.download` for a lake table) with the
+  text, profile and values of the run whose rows show. The page holds those with the rows, in memory only.
 - **Names as you type,** in two steps: first SQL words, lake tables and the last result's columns;
   then the table and column names of a profile. Those are loaded only when the owner asks, are kept in
   the tenant with their date, and never leave it but in its backups. The later phase's Sources take

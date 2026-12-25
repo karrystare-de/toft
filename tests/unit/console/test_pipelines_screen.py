@@ -225,9 +225,11 @@ def test_older_runs_of_personals_are_said_to_be_there_though_history_tells_none(
     assert len(three["runs"]) == 3 and three["more"] is False
 
 
-def test_a_very_long_value_in_a_row_is_cut_to_what_a_grid_shows():
-    ((cell, null),) = rows_shown([{"note": "x" * 5000, "gone": None}])["rows"]
-    assert len(cell) == CELL_MAX < 5000 and cell.endswith("…") and null is None
+def test_a_very_long_value_in_a_row_is_cut_and_says_so_as_a_grids_cell_does():
+    row = {"note": "x" * 5000, "gone": None, "just": "y" * CELL_MAX}
+    ((cell, null, just),) = rows_shown([row])["rows"]
+    assert cell == {"cut": "x" * CELL_MAX, "size": 5000}
+    assert null is None and just == "y" * CELL_MAX
 
 
 def test_what_a_rule_says_of_its_rows_is_cut_as_a_cell_is():
@@ -449,6 +451,23 @@ def test_a_dry_run_shows_the_first_rows_and_history_keeps_none(page):
     (kept,) = page.get(f"{ACME}pipelines/pipeline/strict/runs").json()["runs"]
     assert (kept["dry_run"], kept["steps"], kept["status"]) == (True, None, "failed")
     assert listed(page)["strict"]["last"] is None  # a dry run is no run of it
+
+
+def test_what_a_dry_run_cut_of_a_value_is_known_as_cut(page):
+    """The plugin cuts a value of a first row by itself, before the page's own cut, and the text
+    that is left is no whole one."""
+    texts = {"1": "a" * 200, "2": "b" * 201, "3": "c" * 5000, "4": "d" * 199 + "…"}
+    with session("acme") as s:
+        table = pa.table({"id": pa.array([*texts]), "note": pa.array([*texts.values()])})
+        ok(s.dispatch("dataset.write", table, table="sales.long"))
+        read = ("lake", {"table": "sales.long"})
+        write = ("write", {"table": "sales.long_kept"})
+        ok(s.dispatch("pipeline.save", document=document("long", read, write)))
+    _, told = run(page, "long", dry_run=True)
+    cells = dict(told["samples"]["s1"]["rows"])
+    assert cells["1"] == texts["1"] and cells["4"] == texts["4"]
+    assert cells["2"] == {"cut": "b" * 200, "size": None}  # nobody says how long it is
+    assert cells["3"] == {"cut": "c" * 200, "size": None}
 
 
 def test_a_dry_run_that_leaves_no_row_still_says_the_columns(page):

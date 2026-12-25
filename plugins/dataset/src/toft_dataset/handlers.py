@@ -936,8 +936,8 @@ class _QueryRows:
         return (*skipped, *(() if self._spill is None else self._spill.left))
 
 
-def _source_of(params: RowsParams) -> _TableRows | _QueryRows:
-    """The one source a call reads, chosen once."""
+def source_of(params: RowsParams) -> _TableRows | _QueryRows:
+    """The one source a call reads, a table or a query, chosen once."""
     if params.sql is not None:
         return _QueryRows(params.sql)
     if params.table is not None:
@@ -968,13 +968,13 @@ class Rows(FetchHandler):
 
     @classmethod
     def plan(cls, params: RowsParams, planner: Planner) -> None:
-        _source_of(params).plan(Planning(planner))
+        source_of(params).plan(Planning(planner))
         super().plan(params, planner)
 
     def batches(self, params: RowsParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
         """The call's source, chosen as the call opens it (before any row is read, so its
         report and level are never an earlier call's), and its rows."""
-        self._source = _source_of(params)
+        self._source = source_of(params)
         return self._source.batches(context, self.request)
 
     def source_report(self) -> Mapping[str, Any]:
@@ -996,11 +996,11 @@ class Rows(FetchHandler):
     def planned_classification(cls, params: RowsParams, ask: Ask) -> Classification:
         """The lake's level, or the strictest active lake's for a query, from the calls
         plan() makes anyway."""
-        return _source_of(params).planned_level(ask)
+        return source_of(params).planned_level(ask)
 
     @classmethod
     def classification_origin(cls, params: RowsParams, ask: Ask) -> str | None:
-        return _source_of(params).origin(ask)
+        return source_of(params).origin(ask)
 
 
 HANDLERS: tuple[type[Handler], ...] = (Write, RegisterTable, Show, History, *Rows.verbs())
