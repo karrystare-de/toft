@@ -193,7 +193,7 @@ interface Real {
     typed: {
       [asked in 'none' | 'some' | 'new']: { typed: Typed } & Warned
     } & {
-      [sent in 'drafted' | 'drafted_new' | 'late' | 'same']: Drafted_ & Warned
+      [sent in 'drafted' | 'drafted_new' | 'late' | 'same' | 'partly']: Drafted_ & Warned
     } & {
       [refused in 'stale' | 'secret']: { error: Issue }
     } & {

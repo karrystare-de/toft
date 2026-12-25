@@ -55,9 +55,15 @@ class Server {
     const text = body.discard || body.sql === this.saved ? null : { sql: body.sql ?? '', after: body.after ?? 0, rev: body.rev ?? 0 }
     if (isLate) return { kept: false, draft: !!this.text, edit: this.edit, typed_at: null }
     if (this.text && !follows && body.base !== this.edit && text?.sql !== this.text.sql) return this.#refuse('DRAFT_STALE')
-    if (text?.sql.includes('password')) return this.#refuse('SECRET_IN_TEXT')
-    this.put(text, body)
-    return { of: 'Q', kept: true, draft: !!text, edit: this.edit, typed_at: text && '2026-12-22T15:00:00Z' } satisfies Drafted
+    const secret = (text?.sql ?? '').split('\n').flatMap((line, i) => (line.includes('password') ? [i + 1] : []))
+    if (text) text.sql = text.sql.split('\n').filter((_, i) => !secret.includes(i + 1)).join('\n')
+    if (secret.length && !text?.sql) return this.#refuse('SECRET_IN_TEXT')
+    const kept = text?.sql === this.saved ? null : text
+    this.put(kept, body)
+    return {
+      of: 'Q', kept: true, draft: !!kept, edit: this.edit, typed_at: kept && '2026-12-22T15:00:00Z', left_out: secret.length ? { lines: secret, texts: [] } : null,
+      warnings: secret.length ? [{ code: 'SECRET_IN_TEXT', message: `line ${secret.join()} holds a password`, hint: 'Take it out.' }] : [],
+    } satisfies Drafted & { warnings: unknown }
   }
   of = (path: string) => this.asked.filter((one) => one.path === path)
 }
@@ -172,6 +178,59 @@ describe('one that fails', () => {
     type(keeper, 'a')
     await later(2000)
     expect([keeper.state.phase, keeper.state.failure, server.text?.sql]).toEqual(['kept', null, 'a'])
+  })
+  it('is kept but for the line that holds a password, and is not told as kept', async () => {
+    const keeper = begin()
+    type(keeper, 'a\npassword\nb')
+    await later(2000)
+    expect(server.text?.sql).toBe('a\nb')
+    expect([keeper.state.phase, keeper.state.isPartly, keeper.state.stuck, sqlOf(keeper)]).toEqual(['failing', true, true, 'a\npassword\nb'])
+    expect([keeper.state.failure?.message, keeper.state.keptAt]).toEqual(['line 2 holds a password', '2026-12-22T15:00:00Z'])
+    await later(120_000)
+    expect(server.asked).toHaveLength(1)
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    await later(0) // while the browser asks, it is tried once more
+    expect(server.asked).toHaveLength(2)
+    // what the server has is this page's own text, and no other one that came from elsewhere
+    keeper.seen(server.typed())
+    server.lost = true
+    type(keeper, 'a\npassword\nbc')
+    await later(2000)
+    expect([server.text?.sql, keeper.state.isPartly, keeper.state.failure?.code]).toEqual(['a\nbc', false, 'CONSOLE_STOPPED'])
+    server.lost = false
+    type(keeper, 'a\nbc')
+    await later(2000)
+    expect([server.text?.sql, keeper.state.phase, keeper.state.isPartly, keeper.state.failure]).toEqual(['a\nbc', 'kept', false, null])
+  })
+  it('the rest is what a text typed elsewhere is told apart from, and what a discard throws away', async () => {
+    const keeper = begin()
+    type(keeper, 'a\npassword')
+    await later(2000)
+    server.writer = 'restored' // the draft is the same, and not known as this page's any more
+    server.edit += 1
+    type(keeper, 'a\nb')
+    await later(2000)
+    expect([server.text?.sql, keeper.state.phase]).toEqual(['a\nb', 'kept'])
+    type(keeper, 'a\nb\npassword')
+    await later(2000)
+    await keeper.discard()
+    expect([server.text, sqlOf(keeper), keeper.state.isPartly]).toEqual([null, undefined, false])
+  })
+  it('one that is what is saved but for the line with the password leaves no draft', async () => {
+    const keeper = begin()
+    type(keeper, 'one\npassword')
+    await later(2000)
+    expect([server.text, keeper.state.phase, keeper.state.keptAt]).toEqual([null, 'failing', null])
+  })
+  it('a page that was left says of which query some of the text is not kept', async () => {
+    const keeper = begin()
+    type(keeper, 'a\npassword')
+    keeper.leave()
+    await later(0)
+    expect([...failing.values()].map(({ failure }) => failure.message)).toEqual(['not all you typed for orders is kept: line 2 holds a password'])
+    keeper.shows('orders')
   })
   it('is sent again after a refusal that has nothing to do with the text', async () => {
     const keeper = begin()

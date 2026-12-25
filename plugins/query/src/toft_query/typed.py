@@ -48,7 +48,8 @@ class Draft(Change):
 
     It is made to be called every few seconds: it takes the id alone, adds nothing to run
     history, and changes one row. query save keeps the text as a revision and drops the draft. A
-    text that comes after a later one of its writer's is not kept, and the report says so."""
+    text that comes after a later one of its writer's is not kept, and the report says so. Nor is a
+    line that holds a password (`left_out`): the rest is kept without it."""
 
     name = "query.draft"
     params_cls = DraftParams
@@ -66,15 +67,19 @@ class Draft(Change):
                     after = p.after or query.latest
                     typed = Typed(sql=typed.sql, after=after, rev=p.rev or after)
             done = keep(catalog, of, typed, p, engine)
-        report = {
+        report: Report = {
             "of": of,
             "kept": done.kept,
             "draft": done.row.typed is not None,
             "edit": done.row.edit,
             "typed_at": done.row.typed_at,
+            "left_out": None,
         }
-        lost = done.late and not done.kept
-        return Outcome(report=report, warnings=(late(of, done.row),) if lost else ())
+        warnings = [late(of, done.row)] if done.late and not done.kept else []
+        if (out := done.left_out) is not None:
+            report["left_out"] = {"lines": list(out.lines), "texts": list(out.texts)}
+            warnings.append(out.issue)
+        return Outcome(report=report, warnings=tuple(warnings))
 
     def typed(self, p: DraftParams) -> Typed | None:
         """What was typed, once it is something a catalog can hold; None to throw the draft away."""

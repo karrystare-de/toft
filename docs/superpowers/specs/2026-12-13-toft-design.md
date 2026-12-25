@@ -5784,9 +5784,12 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   - A page saves by the query's name, and says which query it is of (`of`, its id). When another one has
     the name by now, the save is `QUERY_REPLACED`: the text stays the draft of the query it was typed
     for, and can be saved as a new one, which drops that draft (`draft`).
-  - A text with a credential is refused as a save refuses it, and one that is in a string that is not
-    ended yet too. The draft of before then goes as well, unless the credential came whole in what
-    is new: it may hold the first letters of it. The catalog overwrites what it deletes.
+  - No credential is kept, by the same test as a save's, and one in a string that is not ended yet is
+    one too. The draft is the text without the lines that the credential stands on (`left_out`, and a
+    warning that names them), so one that is typed slowly costs its line and no more, and what was kept
+    of it before goes with the line. When the rest does not pass, or nothing is left, the text is
+    refused. The draft of before then goes as well, unless the credential came whole in what is new: it
+    may hold the first letters of it. The catalog overwrites what it deletes.
   - *(Call.)* The place is the catalog and no file beside the revisions: one row changes in place, in one
     transaction with the save, a backup has it, and an archived tenant refuses it as any change. After
     a restore the drafts are the backup's, and no text of a page from before follows them.
@@ -7815,8 +7818,8 @@ A review of all screens gave 67 points, and the owner took them all. They are ti
 criteria of the tickets that were still open.
 
 - **Nothing typed is lost.** What documents do holds everywhere: a task's text and edited SQL are
-  drafts on the server two seconds after the last letter, until they are saved or thrown away. A SQL
-  text that holds a credential is not kept, and the page says so.
+  drafts on the server two seconds after the last letter, until they are saved or thrown away. The
+  lines of a SQL text that hold a credential are not kept, and the page says which.
 - **Undo reaches back** over the last ten changes of this console, for the hour that toft can undo them.
 - **One rule for finding words,** in every index, filter and highlight: no marks, `đ` as `d`, any
   case, words in any order. What has the marks as they were typed comes first.

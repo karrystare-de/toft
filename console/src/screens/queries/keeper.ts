@@ -10,10 +10,10 @@
 //
 // No storage of the browser, no address and no tab's name holds a word of it.
 import { shallowReactive } from 'vue'
-import { Failure, failureOf, get, inLevel, type Issue, post } from '../../api'
+import { Failure, failureOf, get, inLevel, type Issue, post, warningsIn } from '../../api'
 import { failing } from '../../poll'
 import { atClose, bytesOf, type Closing, inTime, isNotRun, pauseAfter } from '../../sending'
-import { type Drafted, ENGINES, type Typed } from './shapes'
+import { type Drafted, ENGINES, type LeftOut, type Typed } from './shapes'
 
 const PAUSE = 2000 // ms after the last letter
 const LONGEST = 15_000 // while the typing goes on
@@ -61,6 +61,8 @@ export interface State<T> {
   failure: Failure | null
   /** Whether it is sent again only once it is another text: this one would be refused again. */
   stuck: boolean
+  /** Whether the draft has the rest of it, without what holds a password. */
+  isPartly: boolean
   /** When the draft last took a text, from here or elsewhere; null when it has none. */
   keptAt: string | null
   /** The text that was typed elsewhere, and when. */
@@ -100,9 +102,18 @@ const wordsOf = (text: object) => JSON.stringify({ ...text, after: 0, rev: 0 }) 
 /** Whether the two say the same, whatever revision they were made from. */
 const isSame = (a: object | null, b: object | null) => a === b || (!!a && !!b && wordsOf(a) === wordsOf(b))
 
+/** The draft has the text, but for what this says of it. */
+class KeptPartly extends Failure {}
+
+/** What the draft has of `text`, when it does not have `out`. */
+function without<T extends { sql: string }>(text: T, { lines, texts }: LeftOut): T {
+  const sql = text.sql.split('\n').filter((_, i) => !lines.includes(i + 1)).join('\n')
+  return { ...text, sql, ...Object.fromEntries(texts.map((name) => [name, ''])) }
+}
+
 function keepTyped<T extends { sql: string }>(level: string, of: string, read: (typed: Typed) => T | null): Keeper<T> {
   const writer = crypto.randomUUID()
-  const state = shallowReactive<State<T>>({ text: null, phase: 'kept', failure: null, stuck: false, keptAt: null, other: null })
+  const state = shallowReactive<State<T>>({ text: null, phase: 'kept', failure: null, stuck: false, isPartly: false, keptAt: null, other: null })
   let last: T | null = null // what was typed last, also when that is what is saved
   let known: { text: T | null; edit: number } = { text: null, edit: 0 } // the draft, when the server last said so
   let unsure = false // whether something was sent since, with no word on whether it came
@@ -138,7 +149,9 @@ function keepTyped<T extends { sql: string }>(level: string, of: string, read: (
       try {
         const said = await asked((signal) => post<Drafted>(at('draft'), body, { signal }), sending ??= new AbortController())
         if (said.kept) {
-          knows(said.draft ? its : null, said.edit, said.typed_at)
+          const { left_out: out } = said
+          knows(said.draft ? (out ? without(its, out) : its) : null, said.edit, said.typed_at)
+          if (out) throw new KeptPartly(warningsIn(said)[0] ?? NOT_KEPT)
           return
         }
       } catch (error) {
@@ -177,7 +190,7 @@ function keepTyped<T extends { sql: string }>(level: string, of: string, read: (
   function settles(no: number) {
     keptNo = no
     tries = 0
-    Object.assign(state, { phase: 'kept', failure: null, stuck: false, other: null })
+    Object.assign(state, { phase: 'kept', failure: null, stuck: false, isPartly: false, other: null })
   }
   /** The text here is `text` from now on, and nothing of it waits. */
   function becomes(text: T | null) {
@@ -218,7 +231,7 @@ function keepTyped<T extends { sql: string }>(level: string, of: string, read: (
       if (state.other) Object.assign(state, { phase: 'apart', failure: null, stuck: false })
       else if (mine.signal.reason === AHEAD) state.phase = 'typing'
       else {
-        Object.assign(state, { phase: 'failing', failure, stuck: SAME_AGAIN.has(failure.code) })
+        Object.assign(state, { phase: 'failing', failure, stuck: SAME_AGAIN.has(failure.code), isPartly: failure instanceof KeptPartly })
         tries += 1
       }
       throw failure
@@ -240,7 +253,8 @@ function keepTyped<T extends { sql: string }>(level: string, of: string, read: (
     }
     atClose(me, isChanged() || !!state.other)
     const why = state.other ? ELSEWHERE : state.failure
-    if (!pages && why) failing.set(me, { failure: new Failure({ ...why, code: why.code, message: `what you typed for ${name} is not kept: ${why.message}`, hint: why.hint }), now: me.again })
+    const what = state.isPartly && !state.other ? `not all you typed for ${name} is kept` : `what you typed for ${name} is not kept`
+    if (!pages && why) failing.set(me, { failure: new Failure({ code: why.code, message: `${what}: ${why.message}`, hint: why.hint }), now: me.again })
   }
 
   const me: Keeper<T> = {

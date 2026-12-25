@@ -737,6 +737,7 @@ def typed_in(browser: Browser, at: str, query: str, saved: str) -> dict[str, Any
     none = typed(query)
     more = {"after": 2, "rev": 2}
     drafted = draft(query, sql=saved + "LIMIT 5\n", base=0, number=1, **more)
+    login = f"postgres://scott:{PLANTED}@db7/sales"
     kinds = {"profile": "app-prod", "size": 50, "kinds": {"region": "text", "day": "date"}}
     said = {
         "none": none,
@@ -750,7 +751,8 @@ def typed_in(browser: Browser, at: str, query: str, saved: str) -> dict[str, Any
         "query": browser.get(f"{at}/query/orders").json(),
         "library": browser.get(f"{at}/queries").json(),
         "secret": draft(query, sql=f"SELECT 'password={PLANTED}'", number=2, **more),
-        "same": draft(query, sql=saved, number=3, **more),
+        "partly": draft(query, sql=saved + f"LIMIT 5\n-- {login}\n", number=3, **more),
+        "same": draft(query, sql=saved, number=4, **more),
     }
     return said
 

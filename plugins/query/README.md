@@ -118,8 +118,11 @@ Plugin `toft-query` (import `toft_query`), module `query`.
     which draft it was, so that one of another page stays. `--draft ID` saves the draft of one query
     as another (a query that was archived, say), and drops it there.
   - **A credential** is not kept, as in no revision (`SECRET_IN_TEXT`): a save and a draft ask the
-    same of the SQL, the name and the description. The draft from before goes
-    too, as it may hold the beginning of it; it stays when the credential was pasted whole.
+    same of the SQL, the name and the description. A save refuses the whole text. A draft leaves out
+    the lines that the credential stands on, or the whole name or description, and keeps the rest:
+    `left_out` says which, and a warning too. What was kept of such a line before, as a password that
+    is typed slowly, goes with it. When nothing is left, or the rest holds one too, the text is refused,
+    and the draft of before goes, unless the credential was pasted whole.
   - **It is a row of the catalog,** in the clear, so a backup has it. Bringing a backup back brings
     its drafts back. An archived tenant takes none (`TENANT_ARCHIVED`), and personal's can be read
     from a tenant but not changed there.

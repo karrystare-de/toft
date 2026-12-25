@@ -435,6 +435,23 @@ it('a text with a credential is not kept, and the page says so and has it still'
   expect(page.all('.unkept')).toEqual([])
   expect(page.text).toContain('Kept as its draft')
 })
+it('a text is kept without the line that a password stands on, and the page says which one', async () => {
+  const drafts = drafting()
+  const { partly } = said.typed
+  const page = await edit({ ...drafts.answers, [`POST ${AT}/queries/${ID}/draft`]: () => partly })
+  await write(page, `${sql}LIMIT 5\n-- postgres://scott:x@db7`)
+  await later(2000)
+  const box = page.the('.unkept', '').textContent
+  for (const part of [partly.warnings[0]?.message, 'Take it out', 'The rest is kept', 'on this page only']) expect(box).toContain(part)
+  expect(page.text).toContain('Not all of it is kept')
+  expect(page.text).not.toContain('Kept as its draft')
+  expect(await sqlIn(page)).toContain('postgres://scott:x@db7')
+  expect(asks()).toBe(true)
+  Object.assign(page.answers, drafts.answers)
+  await write(page, `${sql}LIMIT 5`)
+  await later(2000)
+  expect([page.all('.unkept'), page.text.includes('Kept as its draft')]).toEqual([[], true])
+})
 it('one that no answer comes for is on the page only, says so everywhere, and is sent again', async () => {
   const drafts = drafting()
   const page = await edit({ ...drafts.answers, [`POST ${AT}/queries/${ID}/draft`]: refused(503, 'LEVEL_BUSY', 'the level is busy', 'Wait.') })

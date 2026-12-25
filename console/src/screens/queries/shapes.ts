@@ -82,7 +82,11 @@ export interface Drafted {
   draft: boolean
   edit: number
   typed_at: string | null
+  /** What of it is not kept, as it holds a password or a token (a warning says so): lines of the SQL,
+   * from 1, and the names of texts beside it. The rest is kept. */
+  left_out: LeftOut | null
 }
+export interface LeftOut { lines: number[]; texts: string[] }
 export interface Revision extends Change {
   rev: number
   saved_at: string

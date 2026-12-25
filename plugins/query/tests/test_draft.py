@@ -5,6 +5,8 @@ and a save or a discard drops it."""
 from __future__ import annotations
 
 import json
+import time
+from collections.abc import Sequence
 from contextlib import nullcontext
 from typing import Any, get_args, get_type_hints
 
@@ -19,6 +21,7 @@ from toft.testing import act_before
 from toft_query import drafts as typing
 from toft_query import saving
 from toft_query.catalog import QueryCatalog
+from toft_query.credentials import credential_lines
 from toft_query.params import DraftParams
 
 from .conftest import ORDERS, names, ok, refused, save
@@ -360,7 +363,7 @@ def held(text: str = SECRET) -> list[str]:
 @pytest.mark.parametrize(
     "sql",
     [
-        f"-- sqlplus scott/{SECRET}@db7\nSELECT 1",
+        f"SELECT 1 -- sqlplus scott/{SECRET}@db7",
         f"SELECT 'password={SECRET}'",
         f"SELECT 'password={SECRET}",  # the string is not ended yet
         f"SELECT 1 /* postgres://scott:{SECRET}@db7/sales",
@@ -388,6 +391,15 @@ def test_the_sql_is_read_as_the_query_s_own_engine_reads_it(s):
     refused(s.dispatch("query.draft", of="new", sql=sql, engine="postgres"), "SECRET_IN_TEXT")
 
 
+def but_for(result, lines: Sequence[int] = (), texts: Sequence[str] = ()) -> dict[str, Any]:
+    """The report of a text that was kept without what holds a credential, which is said."""
+    assert result.ok, result.errors
+    assert [w.code for w in result.warnings] == ["SECRET_IN_TEXT"]
+    assert result.report["left_out"] == {"lines": list(lines), "texts": list(texts)}
+    assert SECRET not in str(result)
+    return dict(result.report)
+
+
 PROSE = [
     f"login of the db: password={SECRET}",
     f"pwd: {SECRET}",
@@ -409,18 +421,22 @@ def test_no_text_of_a_draft_holds_a_credential(s, orders, field, text):
     given = {"of": "new", "sql": "SELECT 1", "writer": "a", "number": 1}
     given[field] = f"SELECT 'password={SECRET}'" if field == "sql" else text
     result = s.dispatch("query.draft", **given)
-    assert not result.ok and SECRET not in str(result.errors)
-    if field in ("sql", "name", "description"):
-        refused(result, "SECRET_IN_TEXT")
-    assert drafts(s) == [] and held() == []
+    assert SECRET not in str(result) and held() == []
+    if field in ("name", "description"):
+        but_for(result, texts=[field])
+        assert typed(s, "new")[field] is None
+    else:
+        assert not result.ok and drafts(s) == []
 
 
 @pytest.mark.parametrize("text", PROSE)
-def test_a_save_and_a_draft_refuse_the_same_description(s, text):
+def test_a_draft_leaves_out_the_description_that_a_save_refuses(s, text):
     more = {"sql": "SELECT 1", "engine": "sqlite", "description": text}
     refused(s.dispatch("query.save", name="orders", **more), "SECRET_IN_TEXT")
-    refused(s.dispatch("query.draft", of="new", **more), "SECRET_IN_TEXT")
-    ok(s.dispatch("query.draft", of="new", sql="", description="password: see the vault"))
+    sent = {"of": "new", "writer": "a", "number": 1}
+    but_for(s.dispatch("query.draft", **sent, **more), texts=["description"])
+    more |= {"sql": "", "description": "password: see the vault"}
+    assert keep(s, "new", writer="a", number=2, **more)["left_out"] is None
 
 
 @pytest.mark.parametrize("text", PROSE)
@@ -431,10 +447,125 @@ def test_no_name_that_is_remembered_holds_a_credential(s, orders, text):
     assert typed(s, orders)["run"] is None and held() == []
 
 
+GOOD = [f"-- line {n}" for n in range(1, 41)]
+
+
+def test_a_credential_that_is_typed_slowly_costs_its_own_line_alone(s, orders):
+    """What is kept in a pause is the half of a password, which nothing gives away yet."""
+    text = "\n".join([*GOOD, "SELECT 1"])
+    keep(s, orders, text, writer="a", number=1)
+    half = "\n".join([*GOOD[:20], f"-- postgres://bob:{SECRET[:6]}", *GOOD[20:], "SELECT 1"])
+    keep(s, orders, half, writer="a", number=2)
+    assert held(SECRET[:6]) != []
+    whole = half.replace(SECRET[:6], f"{SECRET}@db.corp/sales")
+    result = s.dispatch("query.draft", of=orders, sql=whole, writer="a", number=3)
+    said = but_for(result, lines=[21])
+    assert (said["kept"], said["draft"]) == (True, True)
+    assert "line 21 holds what looks like a password" in result.warnings[0].message
+    assert typed(s, orders)["sql"] == text and held(SECRET[:6]) == []
+    # it stays so while the line is there, and is whole again without it
+    more = f"{whole} AS one"
+    for _ in range(2):  # and once more, as a closing page sends what may have come already
+        but_for(s.dispatch("query.draft", of=orders, sql=more, writer="a", number=4), lines=[21])
+    assert typed(s, orders)["sql"] == f"{text} AS one"
+    assert keep(s, orders, text, writer="a", number=5)["left_out"] is None
+
+
+KEY = ["-----BEGIN PRIVATE KEY-----", "MIIEvgIBADANBg", SECRET, "-----END PRIVATE KEY-----"]
+
+
+@pytest.mark.parametrize(
+    ("secret", "lines"),
+    [
+        ([f"ALTER USER scott IDENTIFIED BY {SECRET.replace('-', '_')};"], [1]),
+        (["ALTER USER scott IDENTIFIED", "BY", f'"{SECRET}"', ";"], [3]),
+        (["ALTER USER scott PASSWORD", f"'{SECRET}'"], [2]),
+        ([f"SELECT 'password={SECRET}'", f"-- sqlplus scott/{SECRET}@db7"], [1, 2]),
+        # its quote is not closed yet: what is typed below it is read as part of it
+        ([f'ALTER USER scott IDENTIFIED BY "{SECRET}', "FROM b"], [1]),
+        (['ALTER USER scott IDENTIFIED BY "', SECRET, "FROM b"], [1, 2]),
+        ([f"SELECT 'a, password={SECRET}", "b'"], [1]),
+        # without the first line the second one's would be in no string any more
+        ([f"SELECT 'a, password={SECRET}", f"b', 'password={SECRET}'"], [1, 2]),
+        (KEY, [1, 2, 3, 4]),
+        # a comment's marks are no part of a key: its lines go to its end, or to the text's
+        ([f"-- {line}" for line in KEY], [1, 2, 3, 4]),
+    ],
+)
+def test_every_line_that_a_credential_stands_on_is_left_out(s, orders, secret, lines):
+    text = ["SELECT a", "FROM b", *secret, "ORDER BY c"]
+    at = [n + 2 for n in lines]
+    result = s.dispatch("query.draft", of=orders, sql="\n".join(text), writer="a", number=1)
+    but_for(result, lines=at)
+    kept = [line for n, line in enumerate(text, 1) if n not in at]
+    assert typed(s, orders)["sql"] == "\n".join(kept) and held() == []
+
+
+@pytest.mark.parametrize("line", ["-- -----BEGIN " + "PRIVATE KEY-----", "'password=halibut-8y',"])
+def test_a_long_text_of_nothing_but_credentials_is_read_in_a_moment(line):
+    text = f"{line}\n" * (400_000 // len(line))
+    started = time.perf_counter()
+    assert len(credential_lines(text, "postgres")) >= text.count("\n")
+    assert time.perf_counter() - started < 5
+
+
+def test_a_key_with_no_end_yet_leaves_out_all_that_follows(s, orders):
+    text = "\n".join(["SELECT 1", *(f"-- {line}" for line in KEY[:3]), "-- and more"])
+    result = s.dispatch("query.draft", of=orders, sql=text)
+    but_for(result, lines=[2, 3, 4, 5])
+    assert typed(s, orders)["sql"] == "SELECT 1" and held() == []
+
+
+def test_what_is_said_beside_the_sql_is_left_out_whole(s):
+    new = {"of": "new", "sql": "SELECT 1", "writer": "a"}
+    told = {"name": "orders", "description": f"the db: password={SECRET}"}
+    result = s.dispatch("query.draft", **new, **told, number=1)
+    but_for(result, texts=["description"])
+    assert "the description holds" in result.warnings[0].message
+    one = typed(s, "new")
+    assert (one["sql"], one["name"], one["description"]) == ("SELECT 1", "orders", None)
+    sql = f"SELECT 1\n-- postgres://scott:{SECRET}@db7"
+    result = s.dispatch("query.draft", **{**new, "sql": sql}, **told, number=2)
+    but_for(result, lines=[2], texts=["description"])
+    assert "line 2 and the description hold" in result.warnings[0].message and held() == []
+
+
+def test_the_name_of_a_new_query_stays_when_its_sql_is_one_such_line(s):
+    new = {"of": "new", "name": "orders", "writer": "a"}
+    keep(s, sql=f"SELECT 'postgres://scott:{SECRET}", number=1, **new)
+    whole = f"SELECT 'postgres://scott:{SECRET}@db7'"
+    but_for(s.dispatch("query.draft", sql=whole, number=2, **new), lines=[1])
+    one = typed(s, "new")
+    assert (one["sql"], one["name"]) == ("", "orders") and held() == []
+    # it came whole into a line that was kept: that line has more than a name alone
+    keep(s, sql="SELECT 'the db', 1", number=3, **new)
+    pasted = f"SELECT 'the db postgres://scott:{SECRET}@db7', 1"
+    refused(s.dispatch("query.draft", sql=pasted, number=4, **new), "SECRET_IN_TEXT")
+    assert typed(s, "new")["sql"] == "SELECT 'the db', 1" and held() == []
+
+
+def test_a_text_that_is_what_is_saved_but_for_its_credential_is_no_draft(s, orders):
+    sql = f"-- postgres://scott:{SECRET}@db7\n{ORDERS}"
+    result = s.dispatch("query.draft", of=orders, sql=sql)
+    assert but_for(result, lines=[1])["draft"] is False
+
+
+def test_one_whose_rest_holds_a_credential_too_is_dropped_whole(s, orders):
+    """Its second line is in the comment that the first one opens, and a string without it."""
+    text = f"/* postgres://scott:{SECRET}@db7/sales\n'scott/{SECRET}@db7' */ SELECT 1"
+    assert credential_lines(text, "sqlite") == [1]
+    keep(s, orders, text.replace("@db7/sales", ""), writer="a", number=1)
+    e = refused(
+        s.dispatch("query.draft", of=orders, sql=text, writer="a", number=2), "SECRET_IN_TEXT"
+    )
+    assert "thrown away" in e.message and drafts(s) == [] and held() == []
+
+
 def test_a_draft_with_the_beginning_of_the_credential_goes_with_it(s, orders):
+    """Nothing is left of a text of that line alone."""
     begun = f"-- postgres://scott:{SECRET}"
     keep(s, orders, begun, writer="a", number=1)  # nothing says yet that it is a password
-    whole = f"{begun}@db7/sales\nSELECT 1"
+    whole = f"{begun}@db7/sales\n"
     e = refused(
         s.dispatch("query.draft", of=orders, sql=whole, writer="a", number=2), "SECRET_IN_TEXT"
     )
@@ -451,9 +582,7 @@ def test_the_beginning_goes_from_the_log_as_well_while_another_has_the_catalog_o
         keep(s, orders, begun, writer="a", number=1)
         assert held() != []  # so that this looks where it is
         whole = f"{begun}@db7/sales\nSELECT 1"
-        refused(
-            s.dispatch("query.draft", of=orders, sql=whole, writer="a", number=2), "SECRET_IN_TEXT"
-        )
+        but_for(s.dispatch("query.draft", of=orders, sql=whole, writer="a", number=2), lines=[1])
         assert held() == []
 
 
@@ -489,9 +618,27 @@ def test_a_long_draft_that_is_gone_is_in_no_file(s, orders, how):
     assert held("halibut_") == []
 
 
-def test_a_draft_that_had_none_of_it_stays(s, orders):
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (f"SELECT '{SECRET}@db7/sales'", f"SELECT 'postgres://scott:{SECRET}@db7/sales'"),
+        (f"SELECT 'postgres://scott:{SECRET}'", f"SELECT 'postgres://scott:{SECRET}@db7/sales'"),
+    ],
+)
+def test_a_line_that_had_the_password_already_goes_whichever_end_came_last(
+    s, orders, before, after
+):
+    keep(s, orders, before, writer="a", number=1)
+    e = refused(
+        s.dispatch("query.draft", of=orders, sql=after, writer="a", number=2), "SECRET_IN_TEXT"
+    )
+    assert "thrown away" in e.message and drafts(s) == [] and held() == []
+
+
+def test_a_line_that_it_was_pasted_into_whole_stays_as_it_was_kept(s, orders):
+    """There is no other line: without this one nothing would be left of the text."""
     keep(s, orders, writer="a", number=1)
-    pasted = EDIT.replace("SELECT", f"-- postgres://scott:{SECRET}@db7/sales\nSELECT")
+    pasted = EDIT.replace(" FROM", f", 'postgres://scott:{SECRET}@db7/sales' FROM")
     e = refused(
         s.dispatch("query.draft", of=orders, sql=pasted, writer="a", number=2), "SECRET_IN_TEXT"
     )

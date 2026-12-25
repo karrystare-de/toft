@@ -4622,6 +4622,7 @@
         "draft": true,
         "edit": 1,
         "typed_at": "2026-12-22T14:00:00.000+00:00",
+        "left_out": null,
         "warnings": []
       },
       "late": {
@@ -4630,6 +4631,7 @@
         "draft": true,
         "edit": 1,
         "typed_at": "2026-12-22T14:00:00.000+00:00",
+        "left_out": null,
         "warnings": [
           {
             "code": "TEXT_NOT_KEPT",
@@ -4687,6 +4689,7 @@
         "draft": true,
         "edit": 1,
         "typed_at": "2026-12-22T14:00:00.000+00:00",
+        "left_out": null,
         "warnings": []
       },
       "new": {
@@ -4871,12 +4874,33 @@
           "hint": "Take it out: a query runs with a profile, whose secret stays in the vault, and a value it needs is a bind."
         }
       },
+      "partly": {
+        "of": "01K00000000000000000000055",
+        "kept": true,
+        "draft": true,
+        "edit": 1,
+        "typed_at": "2026-12-22T14:00:00.000+00:00",
+        "left_out": {
+          "lines": [
+            6
+          ],
+          "texts": []
+        },
+        "warnings": [
+          {
+            "code": "SECRET_IN_TEXT",
+            "message": "line 6 holds what looks like a password or a token: the draft is kept without it",
+            "hint": "Take it out: a query runs with a profile, whose secret stays in the vault, and a value it needs is a bind."
+          }
+        ]
+      },
       "same": {
         "of": "01K00000000000000000000055",
         "kept": true,
         "draft": false,
         "edit": 2,
         "typed_at": null,
+        "left_out": null,
         "warnings": []
       }
     }

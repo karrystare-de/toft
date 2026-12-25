@@ -341,8 +341,8 @@ as open until they expire, or until **Finish now**.
     its name), nothing you typed goes into that one. The page says so and shows your text above it:
     go on with it under the query's new name, save it as a new query (`Alt`+`B`) or discard it
     (`Alt`+`W`).
-  - **A password or a token in the text** is not kept: the page says so, and has the text only until you
-    reload it. Use a profile and a bind instead.
+  - **A line with a password or a token** is not kept: the page says which one, and has it only until
+    you reload. The rest of the text is kept. Use a profile and a bind instead.
   - **When it can't be kept** (the console was stopped, the tenant is archived), the page says why and
     tries again by itself, or at once with `Alt`+`K`. The browser asks before it closes such a page. A
     console that was started again has another address, which the old page can't reach: copy the text
