@@ -46,7 +46,7 @@ from toft.core.personal import (
 from toft.core.search import check_limit
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
-from toft.dispatch.named import NamedArtifact, NamedArtifacts, not_copied, ranges
+from toft.dispatch.named import NamedArtifact, NamedArtifacts, ranges
 from toft_pipeline import report
 from toft_pipeline._common import WHERE, is_name, refused
 from toft_pipeline.catalog import (
@@ -360,7 +360,7 @@ class SavedPipelines:
         tenant's runs use only its own, so changing personal's changes none of them."""
         named = self._name(name)
         if named.personal:
-            raise not_copied(named, "pipeline")
+            raise self.named.not_copied(named)
 
     def load(self, name: str, rev: int | None = None) -> LoadedPipeline:
         """The pipeline's latest revision, or revision `rev`. A stored text that is not the one

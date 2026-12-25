@@ -76,6 +76,12 @@ def test_a_taken_name_fails_with_a_command_that_works(run, personal):
     assert used(run, "personal:greet", "--to", "greet-2")["name"] == "greet-2"
 
 
+def test_the_last_one_is_the_tenant_s_and_none_of_personal_s(run, personal):
+    personal("greet")
+    code, _, err = run("--tenant", "acme", "use", "@last")
+    assert code != 0 and "@last names no personal thing" in err
+
+
 def test_a_terminal_asks_for_another_name(run, personal, tty, monkeypatch):
     personal("greet")
     personal("greet", level="acme")

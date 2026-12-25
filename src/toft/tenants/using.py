@@ -37,6 +37,7 @@ from toft.dispatch import HandlerContext, NameSource
 from toft.dispatch.asking import operation_named
 from toft.dispatch.fetch import LAKE_TABLE
 from toft.dispatch.given_names import GivenName
+from toft.dispatch.handler import without_child_run
 from toft.tenants.making import made, refusal
 from toft.tenants.picked import Line, bare_word_for
 from toft.tenants.written import KINDS, Call, Kind, NotACopy, Thing, counted, linked_note
@@ -45,6 +46,11 @@ USED = tuple(type_ for type_ in KINDS if type_ != "project")
 WHAT_IS_USED = (
     "Use here copies a query, a pipeline, a preset or a document of personal's. See them: toft "
     "artifacts find --level personal"
+)
+# a table's rows, for one here: a tenant's runs and jobs use only its own lakes
+_TABLE_COPY = (
+    "Take a copy of the table into a lake here, in a notebook with s = toft.init(): "
+    "s.dataset.write('LAKE.TABLE', value=s.personal.dataset.fetch_all(table='{table}'))."
 )
 FROM = "derived_from"  # the link of a copy to its original
 _NAME_MAX = 100  # characters in the name of what is no document
@@ -148,6 +154,7 @@ class Using:
             asked = f"copy-{new_id().lower()}" if taken else name
             problem = self._problem(kind.calls(thing, asked, texts_of(thing))[0])
             report |= {"dry_run": True, "taken": taken, "free": free, "problem": problem}
+            report["ambiguous"] = self._ambiguous(thing.name)
             if clash is not None:
                 self.warnings.append(Issue(clash.code, clash.message, clash.hint))
             if problem is not None:
@@ -218,7 +225,7 @@ class Using:
                 f"Take that: --type {types[0]}.",
             )
         for line in lines:
-            return _not_copied(line["type"])
+            return _not_copied(line["type"], own_part(line["name"]))
         if self._listed("lookup", f"{PREFIX}{named}"):
             return _not_copied("lookup")
         if self._listed("kit", named):
@@ -282,21 +289,36 @@ class Using:
         key = same_name_key(name)
         own = any(one.status == "active" and same_name_key(one.name) == key for one in earlier)
         whose = ", the copy of this one that was made before" if own else ""
+        there = self._called(kind.type, name)
+        left = ""
+        if there is not None and not self._made_of(there["id"]):
+            left = (
+                f". Is it a copy that was cut short? It has no link then: archive it (toft "
+                f"artifacts set_status {there['id']} archived) and use this one again"
+            )
         return HandlerError(
             ErrorCategory.CONFLICT,
             "USE_NAME_TAKEN",
             f"{self.tenant} has a {kind.type} of that name already{whose}",
             f"Give the copy another name: {self._command(thing.type, thing.name)} "
-            f"--to {word(free) if free else 'NAME'}",
+            f"--to {word(free) if free else 'NAME'}{left}",
         )
+
+    def _made_of(self, id_: str) -> bool:
+        """Whether a link of the tenant's `id_` says what it was made of."""
+        links = self.context.read("artifacts.related", id=id_, direction="out").report["links"]
+        return any(one["type"] == FROM for one in links)
 
     def _command(self, type_: str, name: str) -> str:
         """The command that uses personal's `name` here."""
         ref = f"{PREFIX}{name}"
-        found = self._artifacts(name=ref, exact=True, status="active")
-        types = {one["type"] for one in found if one["type"] in USED}
-        say = f" --type {type_}" if len(types) > 1 else ""
+        say = f" --type {type_}" if self._ambiguous(name) else ""
         return f"toft use {ref if word(name) == name else quoted(ref)}{say}"
+
+    def _ambiguous(self, name: str) -> bool:
+        """Whether personal has several things of this name, so that a type goes with it."""
+        found = self._artifacts(name=f"{PREFIX}{name}", exact=True, status="active")
+        return len({one["type"] for one in found if one["type"] in USED}) > 1
 
     # -- what the copy names -------------------------------------------------------------------
 
@@ -493,17 +515,22 @@ class Using:
 def original_of(context: HandlerContext, id_: str) -> dict[str, Any] | None:
     """What the tenant's artifact `id_` was copied from, or None when it is no copy: the original's
     name now and its status, the revision that was copied, its newest one, and whether they differ
-    (`changed`). An original that is put away or gone has no newest one that is asked for."""
-    links = context.read("artifacts.related", id=id_, direction="out").report["links"]
+    (`changed`). An original that is put away or gone has no newest one that is asked for. `why`:
+    what of that can't be read now, and what to do; the copy is as it was."""
+    related = context.read("artifacts.related", id=id_, direction="out")
+    links = related.report["links"]
     link = next((one for one in links if one["type"] == FROM and one["revision"]), None)
     if link is None or personal_part(link["id"]) is None or link["end_type"] not in (*USED, "-"):
         return None
     gone = link["end_type"] == "-"
-    newest = None
-    if link["status"] == "active":
-        # a thing that can't be read now is not said to have changed
-        with contextlib.suppress(HandlerError):
+    newest, why = None, None
+    if gone:  # or in an artifacts catalog that can't be read: the read says so
+        why = next((_sentence(one) for one in related.warnings if one.code == OUTDATED), None)
+    elif link["status"] == "active":
+        try:
             newest = KINDS[link["end_type"]].newest(context, link)
+        except HandlerError as exc:  # it is not said to have changed, or not to
+            why = _sentence(exc)
     return {
         "id": link["id"],
         "type": None if gone else link["end_type"],
@@ -512,21 +539,29 @@ def original_of(context: HandlerContext, id_: str) -> dict[str, Any] | None:
         "revision": link["revision"],
         "newest": newest,
         "changed": newest not in (None, link["revision"]),
+        "why": why,
     }
+
+
+def _sentence(why: Issue | HandlerError) -> str:
+    said = f"{why.message[:1].upper()}{why.message[1:]}."
+    return f"{said} {without_child_run(why.hint)}" if why.hint else said
 
 
 def texts_of(thing: Thing) -> Mapping[str, str]:
     return {part: one.text for part, one in thing.parts.items()}
 
 
-def _not_copied(type_: str) -> HandlerError:
-    """Why something of personal's of another type is not copied, and what to do."""
+def _not_copied(type_: str, name: str = "") -> HandlerError:
+    """Why something of personal's of another type is not copied, and what to do. `name`: a lake's
+    or a table's, for the call that copies a table."""
     how = {
         "lookup": "A lookup has its own copy: toft lookups copy personal:NAME.",
         "kit": "A kit is the toolkit's, and the same in every tenant: toft toolkit list.",
         "profile": "Add one here: toft vault add NAME --platform PLATFORM.",
-        "lake_table": "A tenant reads it where it is, by the same name.",
-    }.get(type_, "What is in personal is read from a tenant by the same name.")
+        "lake": _TABLE_COPY.format(table=f"{name}.TABLE"),
+        "lake_table": _TABLE_COPY.format(table=name),
+    }.get(type_, "It stays there, and a tenant reads it where it is, as personal:NAME.")
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "USE_NOT_COPIED",

@@ -22,6 +22,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.tenant import toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft.dispatch.handler import without_child_run
 from toft.session import Session
 from toft.storage import projects
 from toft.testing import act_before, add_profile, failed, inline_session, ok, tenant_command
@@ -508,6 +509,18 @@ def test_a_name_that_is_taken_is_asked_for_with_a_free_one(s, personal, make, na
     assert len(names(s)) == len(before) + 1
 
 
+def test_a_copy_that_was_cut_short_is_told_of_where_its_name_is_taken(s, personal, monkeypatch):
+    """toft stopped after the copy was made and before its link: nothing says what it is."""
+    query(personal, "orders")
+    left = query(s, "orders")  # as the killed call left it
+    hint = failed(use(s, "personal:orders"), "USE_NAME_TAKEN").hint
+    assert f"toft artifacts set_status {left} archived" in hint and "cut short" in hint
+    ok(s.dispatch("artifacts.set_status", id=left, status="archived"))
+    made = used(s, "personal:orders")["id"]
+    hint = failed(use(s, "personal:orders"), "USE_NAME_TAKEN").hint
+    assert made not in hint and "cut short" not in hint  # its link says what it is
+
+
 def test_a_name_of_another_type_or_of_what_is_archived_is_free(s, personal):
     query(personal, "orders")
     preset(s, "orders")
@@ -587,12 +600,17 @@ def test_what_names_nothing_that_is_copied_is_refused_with_what_to_do(s, persona
         ("orders", "USE_NOT_PERSONAL", "toft use personal:NAME"),
         ("personal:", "USE_NOT_PERSONAL", "toft use personal:NAME"),
         ("personal:ordres", "USE_NOT_FOUND", "Did you mean `personal:orders`?"),
-        ("personal:mine", "USE_NOT_COPIED", "from a tenant by the same name"),
+        ("personal:mine", "USE_NOT_COPIED", "reads it where it is, as personal:NAME"),
         ("personal:home", "USE_NOT_COPIED", "toft vault add NAME"),
         ("personal:rate", "USE_NOT_COPIED", "toft lookups copy personal:NAME"),
     ):
         error = failed(use(s, name), code)
         assert says in error.hint, name
+    made_table(personal, "raw.orders")
+    for name, table in (("personal:raw.orders", "raw.orders"), ("personal:raw", "raw.TABLE")):
+        hint = failed(use(s, name), "USE_NOT_COPIED").hint
+        take = f"value=s.personal.dataset.fetch_all(table='{table}'))"
+        assert "s.dataset.write('LAKE.TABLE', " + take in hint
     secret = "Vq9" + "-tern-" + "Lx27"
     error = failed(use(s, f"personal:{secret}"), "USE_NOT_FOUND")
     assert secret not in f"{error.message} {error.hint}"
@@ -610,6 +628,43 @@ def test_a_name_of_several_types_asks_which(s, personal):
     assert used(s, "personal:orders", type="preset")["type"] == "preset"
     error = failed(use(s, "personal:orders", type="pipeline"), "USE_NOT_FOUND")
     assert error.message == "personal has no pipeline of that name, but a preset and a query"
+
+
+@pytest.mark.parametrize(
+    ("operation", "type_"),
+    [("query.fetch_all", "query"), ("pipeline.run", "pipeline"), ("runs.preset_run", "preset")],
+)
+def test_the_refusal_to_run_personal_s_gives_a_command_that_takes_that_one(
+    s, personal, operation, type_
+):
+    """Its hint has the type when the name alone is several things' in personal, and not else."""
+    make = {"query": query, "pipeline": pipeline, "preset": preset}
+    more = {"profile": "shop"} if type_ == "query" else {}
+    make[type_](personal, "daily")
+    typed = "toft use personal:daily"
+    calls = [(s, "personal:daily"), (s.personal, "daily")]
+    if type_ == "pipeline":
+        del calls[1]  # a run writes, so personal's own session refuses it first
+
+    def told(level: Any, name: str) -> str:
+        """The command that the hint gives."""
+        hint = failed(level.dispatch(operation, name=name, **more), "PERSONAL_NOT_COPIED").hint
+        return without_child_run(hint).partition("and the copy runs: ")[2]
+
+    assert {told(*one) for one in calls} == {typed}
+    others = [one for one in make if one != type_]
+    gone = make[others[0]](personal, "daily")
+    assert {told(*one) for one in calls} == {f"{typed} --type {type_}"}
+    assert used(s, "personal:daily", type=type_)["type"] == type_
+    ok(personal.dispatch("artifacts.set_status", id=gone, status="archived"))
+    assert told(*calls[0]) == typed
+
+
+def test_a_look_says_whether_the_name_alone_is_enough(s, personal):
+    theirs = query(personal, "daily")
+    assert used(s, "personal:daily", dry_run=True)["ambiguous"] is False
+    preset(personal, "daily")
+    assert used(s, f"personal:{theirs}", dry_run=True)["ambiguous"] is True
 
 
 def test_its_id_names_it_too(s, personal):
@@ -762,7 +817,7 @@ def test_a_copy_says_what_it_was_made_of_and_when_that_changed(s, personal, make
     assert before == {
         "id": f"personal:{theirs}", "type": made["type"], "name": f"personal:{name}",
         "status": "active", "revision": made["revision"], "newest": made["revision"],
-        "changed": False,
+        "changed": False, "why": None,
     }  # fmt: skip
     if make is query:
         query(personal, name, **again)
@@ -799,6 +854,47 @@ def test_a_deleted_original_is_gone(s, personal):
         con.execute("DELETE FROM artifacts")
     said = origin(s, made["id"])
     assert (said["name"], said["status"], said["changed"]) == (None, "missing", False)
+
+
+def test_an_original_that_can_not_be_read_is_not_said_to_be_gone(s, personal):
+    """Personal's artifacts catalog is an older toft's: a tenant only reads, and it can't."""
+    theirs = query(personal, "orders")
+    made = used(s, "personal:orders")
+    older(catalog("personal", "artifacts"))
+    said = origin(s, made["id"])
+    assert (said["id"], said["name"], said["status"]) == (f"personal:{theirs}", None, "unread")
+    assert (said["newest"], said["changed"]) == (None, False)
+    assert "personal's artifacts catalog is older than this toft" in said["why"]
+    assert "toft --tenant personal " in said["why"]
+
+
+def test_an_original_whose_newest_can_not_be_read_says_why(s, personal):
+    """The page of the copy opens all the same, and does not say that nothing changed."""
+    query(personal, "orders")
+    made = used(s, "personal:orders")
+    older(catalog("personal", "query"))
+    said = origin(s, made["id"])
+    assert (said["name"], said["status"]) == ("personal:orders", "active")
+    assert (said["newest"], said["changed"]) == (None, False)
+    assert said["why"].startswith("Personal's query catalog is older than this toft")
+    assert "child run" not in said["why"]
+
+
+@pytest.mark.parametrize("module", ["artifacts", "query"])
+def test_nothing_is_copied_from_a_personal_that_can_not_be_read(s, personal, module):
+    """And it is no "nothing of that name"."""
+    query(personal, "orders")
+    older(catalog("personal", module))
+    error = failed(use(s, "personal:orders"), "CATALOG_OUTDATED")
+    assert "toft --tenant personal " in error.hint
+    assert ok(s.dispatch("artifacts.find", type="query", level="tenant")).report["artifacts"] == []
+
+
+def older(path: Path) -> None:
+    """Make a catalog one that an older toft wrote."""
+    with closing(sqlite3.connect(path)) as con, con:
+        version = con.execute("PRAGMA user_version").fetchone()[0]
+        con.execute(f"PRAGMA user_version = {version - 1}")
 
 
 def test_what_is_no_copy_was_made_of_nothing(s, personal):

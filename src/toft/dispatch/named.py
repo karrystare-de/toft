@@ -8,9 +8,9 @@ none is refused with the plugin's own code, saying what became of an archived on
 closest name. `next_rev` gives the number a new revision takes, and `ranges` says revision numbers
 in a few words.
 
-**Copy to use.** A tenant reads personal's and runs none of them: `not_copied` is the refusal of
-all that keep something by name, with the command that takes a copy (`toft use`), and `to_run`
-says whether a read by another module is for a run.
+**Copy to use.** A tenant reads personal's and runs none of them: `NamedArtifacts.not_copied` is the
+refusal of all that keep something by name, with the command that takes a copy (`toft use`), and
+`to_run` says whether a read by another module is for a run.
 
 **A save is two steps, and never goes back.** `for_save` gives the artifact, registered when
 there is none of its name, and then the plugin keeps the revision under its id, in its own
@@ -96,18 +96,6 @@ def to_run(caller: str | None) -> bool:
     return caller not in (None, GATEWAY_MODULE)
 
 
-def not_copied(name: LevelName, what: str) -> HandlerError:
-    """PERSONAL_NOT_COPIED: a run or a job's plan in a tenant asked for personal's `name`, a
-    `what` (query)."""
-    shown = LevelName(name.name, personal=True).shown
-    return HandlerError(
-        ErrorCategory.PERMISSION,
-        "PERSONAL_NOT_COPIED",
-        f"`{shown}` is personal's {what}, and a tenant's runs and jobs use only the tenant's own",
-        f"Use here takes a copy into this tenant, and the copy runs: toft use {shown}",
-    )
-
-
 type Found = tuple[list[NamedArtifact], tuple[Issue, ...]]
 
 
@@ -155,6 +143,21 @@ class NamedArtifacts:
         if found is None:
             raise self._inactive(called[0]) if called else self._unknown(name)
         return found
+
+    def not_copied(self, name: LevelName) -> HandlerError:
+        """PERSONAL_NOT_COPIED: a run or a job's plan in a tenant asked for personal's `name`. The
+        command that takes a copy says the type when personal has another thing of that name."""
+        shown = LevelName(name.name, personal=True).shown
+        found = self.context.read("artifacts.find", check=False, name=name.shown, exact=True)
+        several = found.ok and len(found.report["artifacts"]) > 1
+        return HandlerError(
+            ErrorCategory.PERMISSION,
+            "PERSONAL_NOT_COPIED",
+            f"`{shown}` is personal's {self.type}, and a tenant's runs and jobs use only the "
+            "tenant's own",
+            "Use here takes a copy into this tenant, and the copy runs: toft use "
+            f"{shown}{f' --type {self.type}' if several else ''}",
+        )
 
     def not_found(self, message: str, hint: str) -> HandlerError:
         return HandlerError(ErrorCategory.NOT_FOUND, self.code, message, hint)

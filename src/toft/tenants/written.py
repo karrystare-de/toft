@@ -93,9 +93,9 @@ type Names = Collection[tuple[str, str]]  # of the copies: each one's type, and 
 
 @dataclass(frozen=True, kw_only=True)
 class Call:
-    """One of personal's operations for a copy. The first of a copy's makes it, and its report has
-    the copy's `id`; each other one is about it, and takes that id as its param `about`. `by_hand`:
-    what to type after `toft` when it failed, with the copy's `{id}`."""
+    """An operation of the level that takes a copy, for that copy. The first of a copy's makes it,
+    and its report has the copy's `id`; each other one is about it, and takes that id as its param
+    `about`. `by_hand`: what to type after `toft` when it failed, with the copy's `{id}`."""
 
     operation: str
     params: Mapping[str, Any]

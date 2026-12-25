@@ -53,7 +53,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, HandlerContext, OperationInfo, Outcome, Request
 from toft.dispatch.asking import operation_named
 from toft.dispatch.given_names import named_by
-from toft.dispatch.named import NamedArtifact, NamedArtifacts, not_copied
+from toft.dispatch.named import NamedArtifact, NamedArtifacts
 from toft.dispatch.profiles import NamesProfile, Naming, Unread
 from toft.runs.again import (
     KEPT,
@@ -461,7 +461,7 @@ def runnable(context: HandlerContext, text: str, saved_at: str | None = None) ->
     at = presets.at(name)
     tenant = presets.tenant
     if name.personal or (not from_tenant(tenant) and tenant.read_only):
-        raise not_copied(name, "preset")
+        raise presets.named.not_copied(name)
     if saved_at is not None and at.row is not None and at.row.saved_at != saved_at:
         raise HandlerError(
             ErrorCategory.CONFLICT,
