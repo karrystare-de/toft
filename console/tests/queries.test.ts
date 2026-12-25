@@ -960,6 +960,20 @@ it('a refused statement says its line in the box, marks the word, and leaves the
   expect(editor.contentDOM.querySelector('.sql-wrong')).toBeNull()
   expect(page.all('.error')).toEqual([])
 })
+it.each([
+  ['lines over it move it', 0, '-- one\n', 'line 4: regin: ', 'regin'],
+  ['a change of it leaves the line it had, and no mark', 13, 'x', 'line 3: regin: ', undefined],
+])('a text that is typed in while its statement runs: %s', async (_name, from, insert, said, word) => {
+  let now = told('opening')
+  const { page, editor } = await several({ [CURSOR]: () => now }, 11, 27)
+  await page.press('Ctrl+Enter')
+  await settled()
+  editor.dispatch({ changes: { from, insert } })
+  now = told('ended', { how: 'failed', error: { code: 'NO_SUCH_COLUMN', message: 'line 1: regin: there is no such column', hint: '', at: { line: 1, column: 12 } } })
+  await later(3000)
+  expect(page.the('.error', 'NO_SUCH_COLUMN').textContent).toContain(said)
+  expect(editor.contentDOM.querySelector('.sql-wrong')?.textContent).toBe(word)
+})
 it('a refusal before a cursor opens is placed too, and one of all the text keeps its line', async () => {
   const page = await edit({ ...served(said.rows.opened).answers, [`POST ${ONE}/rows`]: refused(400, 'READ_ONLY_SQL', 'line 2: the SQL reads a sequence', 'Leave it out.', { line: 2, column: 2 }) })
   await write(page, 'SELECT\n s.nextval')

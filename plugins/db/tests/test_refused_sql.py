@@ -154,6 +154,12 @@ def test_sqlite_says_the_line_and_the_word_though_python_gives_no_place(
     assert e.message.startswith(said) and e.at == Place(*place) and e.hint
 
 
+def test_a_sum_that_may_stand_in_one_of_two_places_says_no_line(s, local):
+    sql = "SELECT sum(id) FROM orders\nWHERE sum(id) > 1"
+    e = failed(s.dispatch("db.fetch_all", profile=local, sql=sql), "AGGREGATE_MISPLACED")
+    assert e.message.startswith("the SQL was refused: a sum, ") and e.at is None
+
+
 def test_a_name_that_is_right_in_a_subquery_is_marked_where_it_is_wrong(s, local):
     sql = (
         "SELECT x.n, (SELECT max(note) FROM orders)\n"

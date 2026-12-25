@@ -133,7 +133,7 @@ export interface Part extends Chosen {
 export function partOf(state: EditorState): Part {
   const { doc } = state
   const now = chosenIn(state)
-  if (now && (now.of > 1 || now.many > 1 || (now.picked && !isAll(state, now)))) return { ...now, sql: textOf(state, now.from, now.to), whole: false }
+  if (now && (now.of > 1 || (now.picked && !isAll(state, now)))) return { ...now, sql: textOf(state, now.from, now.to), whole: false }
   return { from: 0, to: doc.length, picked: false, no: 1, of: 1, many: 1, lines: [1, doc.lines], sql: textOf(state), whole: true }
 }
 /** Whether nothing but comments and a `;` is left beside it. */

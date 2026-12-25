@@ -223,6 +223,7 @@ it.each([
   ['|SELECT o."Regin nào" FROM o', 1, 8, 'o."Regin nào"'],
   ['|SELECT a, FROM o', 1, 11, 'FROM'],
   ['|SELECT id) FROM o', 1, 10, ')'],
+  ["|SELECT '\u{1f600}\u{1f600}\u{1f600}\u{1f600}',a,regin FROM o", 1, 17, 'regin'], // each is one character
   ['SELECT 1;\n|SELECT a FROM\n -- why', 1, 14, 'FROM'], // nothing stands there: the last word
   ["|SELECT 'it", 1, 8, "'it"],
   ['a, |b, regin|, c', 1, 4, 'regin'], // of the picked words, on the line where they begin

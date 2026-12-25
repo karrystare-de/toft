@@ -18,7 +18,7 @@ export function movedBy(issue: Issue, lines: number): Issue {
   const { code, message, hint, at } = issue
   if (!at || !lines) return issue
   const line = at.line + lines
-  return { code, message: message.replace(`line ${at.line}`, `line ${line}`), hint, at: { ...at, line } }
+  return { code, message: message.replace(/^line \d+(?=[:,])/, `line ${line}`), hint, at: { ...at, line } }
 }
 
 /** `text` is what `box` holds, and `whole` what runs when that is one statement: undefined for a text

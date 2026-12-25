@@ -27,6 +27,7 @@ from toft.core.sql_text import (
     certain_binds,
     column_at,
     letters_in,
+    psycopg_at,
     refused_sql,
     sql_tokens,
     wheres_of,
@@ -322,6 +323,19 @@ def test_the_letters_that_so_many_bytes_hold():
     assert letters_in(sql, 9) == 9 and letters_in(sql, 11) == 10 and sql[9] == "à"
     for no_place in (-1, len(sql.encode()) + 1, 10):  # inside the à
         assert letters_in(sql, no_place) is None
+
+
+def test_the_letter_that_psycopg_sent_as_another():
+    sql = "SELECT %(a)s, 1 %% 2, %(bc)s, %(a)s, regin"
+    sent = "SELECT $1, 1 % 2, $2, $1, regin"
+    for word in ("1 %", "2, $", "regin"):
+        there = {"1 %": "1 %%", "2, $": "2, %("}.get(word, word)
+        assert psycopg_at(sql, sent.index(word)) == sql.index(there)
+    assert psycopg_at(sql, sent.index("$2")) == sql.index("%(bc)s")
+    assert psycopg_at(sql, sent.rindex("$1")) == sql.rindex("%(a)s")
+    assert psycopg_at(sql, len(sent) + 9) == len(sql)
+    many, sent = "SELECT " + "%(a)s, " * 10 + "%(b)s, regin", "SELECT " + "$1, " * 10 + "$2, regin"
+    assert psycopg_at(many, sent.index("regin")) == many.index("regin")
 
 
 @pytest.mark.parametrize(
