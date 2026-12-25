@@ -36,14 +36,15 @@ _IN_COMMENT = re.compile(
 
 
 def holds_credential(sql: str, engine: str) -> bool:
-    """Whether `sql`, as `engine` reads it, holds a password or a token. A text whose parts
-    can't be told apart (`UnendedSql`) is refused by its binds' reader, and never kept."""
+    """Whether `sql`, as `engine` reads it, holds a password or a token. A string or a comment that
+    is not ended yet (`UnendedSql`), in a text that is still typed, is read to the text's end."""
     if holds_unmistakable_credential(sql):
         return True
     before = last = ""  # the two words before a part, when nothing else is between them
+    end = 0  # of the last part
     try:
         for token in sql_tokens(sql, engine):
-            part = sql[token.start : token.end]
+            part, end = sql[token.start : token.end], token.end
             if token.kind == "comment":
                 if _IN_COMMENT.search(part):
                     return True
@@ -54,5 +55,11 @@ def holds_credential(sql: str, engine: str) -> bool:
                 return True
             before, last = last, token.text if token.kind == "word" else ""
     except UnendedSql:
-        return False
+        rest = sql[end:].lstrip()  # it begins with what opens the string or the comment
+        if rest.startswith("/*"):
+            return bool(_IN_COMMENT.search(rest))
+        is_name = rest[0] in '"`['
+        if (last == "PASSWORD" and not is_name) or (before, last) == ("IDENTIFIED", "BY"):
+            return rest.strip("'\"") != ""
+        return bool(_IN_STRING.search(rest))
     return False

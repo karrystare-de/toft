@@ -354,6 +354,19 @@ def test_the_latest_version_is_copied_never_a_draft_or_an_older_one(s, personal)
     assert ok(personal.dispatch("docs.show", doc="Order rules")).report["text"] == "two\n"
 
 
+def test_a_query_is_copied_without_its_draft_and_what_its_runs_were_given(s, personal):
+    id_ = query(s, "orders", "SELECT 1")
+    ok(s.dispatch("query.draft", of=id_, sql="SELECT 1 -- half", after=1))
+    ok(s.dispatch("query.draft", of="new", sql="SELECT 2"))
+    ok(s.dispatch("query.remember", of=id_, profile="sales", size=50))
+    ok(promote(s, "query:orders", confirm=True))
+    shown = ok(personal.dispatch("query.show", name="orders")).report
+    assert (shown["sql"], shown["count"]) == ("SELECT 1", 1)
+    assert ok(personal.dispatch("query.drafts")).report["drafts"] == []
+    typed = ok(personal.dispatch("query.typed", of=shown["id"])).report
+    assert (typed["sql"], typed["run"]) == (None, None)
+
+
 # -- a dry run, and what keeps it one -----------------------------------------------------------
 
 

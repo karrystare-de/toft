@@ -1,0 +1,393 @@
+"""A query's draft: what was typed and not saved yet. It is one row, kept in place and never
+recorded; a late text changes nothing, one made from another text than the one there is refused,
+and a save or a discard drops it."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from toft.core.tenant import toft_home
+from toft.runs.catalog import RunCatalog
+
+from .conftest import ORDERS, names, ok, refused, save
+
+EDIT = "SELECT id, amount, region FROM orders WHERE region = :region"
+
+
+def keep(s, of: str, sql: str | None = EDIT, **more: Any) -> dict[str, Any]:
+    return ok(s.dispatch("query.draft", of=of, sql=sql, **more))
+
+
+def typed(s, of: str) -> dict[str, Any]:
+    return ok(s.dispatch("query.typed", of=of))
+
+
+def drafts(s) -> list[dict[str, Any]]:
+    return ok(s.dispatch("query.drafts"))["drafts"]
+
+
+def late(result) -> dict[str, Any]:
+    """The report of a text that came late: it was not kept, and the call says so."""
+    assert result.ok, result.errors
+    assert [w.code for w in result.warnings] == ["TEXT_NOT_KEPT"]
+    assert result.report["kept"] is False
+    return dict(result.report)
+
+
+def runs(s) -> list[str]:
+    with RunCatalog.for_tenant(s.context) as cat:
+        return [row["operation"] for row in cat.query("SELECT operation FROM runs")]
+
+
+@pytest.fixture
+def orders(s) -> str:
+    """The id of a query with one revision, ORDERS."""
+    return save(s)["id"]
+
+
+# -- what is kept ----------------------------------------------------------------------------------
+
+
+def test_a_draft_is_kept_beside_the_revisions_and_leaves_no_run(s, orders):
+    before = runs(s)
+    kept = keep(s, orders, after=1)
+    assert (kept["of"], kept["kept"], kept["draft"], kept["edit"]) == (orders, True, True, 1)
+    assert runs(s) == before
+    one = typed(s, orders)
+    assert (one["sql"], one["after"], one["rev"], one["edit"]) == (EDIT, 1, 1, 1)
+    assert (one["name"], one["engine"], one["typed_at"]) == ("orders", "sqlite", kept["typed_at"])
+    # what reads the query reads its revision
+    shown = ok(s.dispatch("query.show", name="orders"))
+    assert (shown["sql"], shown["rev"], shown["count"]) == (ORDERS, 1, 1)
+    assert names(s.dispatch("query.search", text="region")) == ["orders"]
+    ok(s.dispatch("query.draft", of=orders, sql=f"{EDIT} -- halibut", base=1))
+    assert names(s.dispatch("query.search", text="halibut")) == []
+
+
+def test_the_drafts_of_a_level_are_listed_without_their_text(s, orders):
+    assert drafts(s) == []
+    keep(s, orders)
+    keep(s, "new", "SELECT 1", name="Next one", engine="postgres", description="What it says")
+    new, old = sorted(drafts(s), key=lambda row: row["of"] != "new")
+    assert (old["of"], old["name"], old["status"], old["engine"]) == (
+        orders, "orders", "active", "sqlite")  # fmt: skip
+    assert (old["after"], old["bytes"]) == (1, len(EDIT))
+    assert (new["of"], new["name"], new["status"], new["engine"], new["after"]) == (
+        "new", "Next one", None, "postgres", None)  # fmt: skip
+    assert "sql" not in old and EDIT not in json.dumps([old, new])
+    one = typed(s, "new")
+    assert (one["name"], one["description"], one["sql"]) == ("Next one", "What it says", "SELECT 1")
+
+
+@pytest.mark.parametrize(
+    "half", ["SELECT 'x", 'SELECT "x', "SELECT 1 /* and", "SELECT :", "SELEC", "", "  \n"]
+)
+def test_half_typed_sql_is_kept_as_it_is(s, orders, half):
+    assert keep(s, orders, half)["draft"] is True
+    assert typed(s, orders)["sql"] == half
+    keep(s, "new", half, name="n")
+    assert typed(s, "new")["sql"] == half
+
+
+def test_a_text_typed_back_to_what_is_saved_is_no_draft(s, orders):
+    keep(s, orders)
+    back = keep(s, orders, ORDERS, base=1)
+    assert (back["kept"], back["draft"], back["edit"]) == (True, False, 2)
+    assert drafts(s) == [] and typed(s, orders)["sql"] is None
+    # an earlier revision's text is an edit of the latest one
+    save(s, sql="SELECT 2")
+    assert keep(s, orders, ORDERS, after=2, rev=1)["draft"] is True
+    assert (typed(s, orders)["after"], typed(s, orders)["rev"]) == (2, 1)
+
+
+def test_a_form_with_nothing_in_it_is_no_draft_of_the_new_query(s):
+    assert keep(s, "new", " ", name="", description="", engine="oracle")["draft"] is False
+    assert keep(s, "new", "", name="orders", engine="oracle")["draft"] is True
+    assert keep(s, "new", "", name=" ", engine="oracle", base=1)["draft"] is False
+    assert drafts(s) == []
+
+
+def test_a_text_no_catalog_can_keep_is_refused_and_the_draft_stays(s, orders):
+    keep(s, orders)
+    refused(s.dispatch("query.draft", of=orders, sql="x" * 1_000_001, base=1), "QUERY_TOO_LARGE")
+    refused(s.dispatch("query.draft", of=orders, sql="\ud800", base=1), "INVALID_PARAMS")
+    refused(s.dispatch("query.draft", of="new", sql="", name="\ud800"), "INVALID_PARAMS")
+    refused(s.dispatch("query.draft", of="new", sql="", name="x" * 10_001), "INVALID_PARAMS")
+    assert typed(s, orders)["sql"] == EDIT
+
+
+def test_what_it_is_of_is_an_id_or_new(s, orders):
+    keep(s, orders)
+    for of in ("orders", "01JF3ZK8Q2N4V6W8Y0A2C4E6G8", "scott/tiger@db"):
+        for op, more in (("query.draft", {"sql": EDIT}), ("query.typed", {})):
+            e = refused(s.dispatch(op, of=of, **more), "QUERY_NOT_FOUND")
+            assert of not in e.message + (e.hint or "")
+    refused(s.dispatch("query.draft", of=orders), "INVALID_PARAMS")  # neither a text nor a discard
+    refused(s.dispatch("query.draft", of=orders, sql="x", discard=True), "INVALID_PARAMS")
+    refused(s.dispatch("query.draft", of=orders, sql="x", name="y"), "INVALID_PARAMS")
+    refused(s.dispatch("query.draft", of="new", sql="x", after=1), "INVALID_PARAMS")
+    refused(s.dispatch("query.draft", of=orders, sql="x", after=0), "INVALID_PARAMS")
+
+
+# -- whose text it is ------------------------------------------------------------------------------
+
+
+def test_a_page_s_next_text_takes_its_own_older_one_s_place(s, orders):
+    keep(s, orders, "one", writer="a", number=1)
+    keep(s, orders, "one two", writer="a", number=2)  # it had no answer to the first yet
+    assert late(s.dispatch("query.draft", of=orders, sql="one", writer="a", number=1))["edit"] == 2
+    assert typed(s, orders)["sql"] == "one two"
+
+
+def test_two_pages_never_overwrite_each_other_unseen(s, orders):
+    keep(s, orders, "of a", writer="a", number=1)
+    said = refused(
+        s.dispatch("query.draft", of=orders, sql="of b", base=0, writer="b", number=1),
+        "DRAFT_STALE",
+    )
+    assert "of a" not in said.message and f"toft query typed {orders}" in said.hint
+    refused(s.dispatch("query.draft", of=orders, sql="of nobody"), "DRAFT_STALE")
+    refused(s.dispatch("query.draft", of=orders, discard=True, base=0), "DRAFT_STALE")
+    assert typed(s, orders)["sql"] == "of a"
+    # b has seen it, and goes over it: then a's next text is the one that is refused
+    keep(s, orders, "of b", base=1, writer="b", number=2)
+    refused(
+        s.dispatch("query.draft", of=orders, sql="of a, more", base=1, writer="a", number=2),
+        "DRAFT_STALE",
+    )
+    assert typed(s, orders)["sql"] == "of b"
+
+
+def test_the_same_text_from_two_pages_is_no_conflict(s, orders):
+    keep(s, orders, "one", writer="a", number=1)
+    assert keep(s, orders, "one", writer="b", number=1)["edit"] == 1
+    keep(s, orders, "one two", writer="a", number=2)
+
+
+def test_a_discard_drops_it_and_no_late_text_brings_it_back(s, orders):
+    keep(s, orders, writer="a", number=1)
+    gone = keep(s, orders, None, discard=True, writer="a", number=3)
+    assert (gone["kept"], gone["draft"], gone["edit"]) == (True, False, 2)
+    late(s.dispatch("query.draft", of=orders, sql="late", writer="a", number=2))
+    assert drafts(s) == []
+    # its Undo sends the text again, and so may another page: nothing is there to go over
+    keep(s, orders, EDIT, base=2, writer="a", number=4)
+    keep(s, orders, None, discard=True, base=3)
+    assert keep(s, orders, "of b", base=1, writer="b", number=1)["edit"] == 5
+
+
+def test_a_discard_before_its_draft_came_makes_that_one_late(s, orders):
+    assert keep(s, orders, None, discard=True, writer="a", number=2)["edit"] == 0
+    late(s.dispatch("query.draft", of=orders, sql=EDIT, writer="a", number=1))
+    assert drafts(s) == []
+
+
+# -- a save drops it -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "told",
+    [{"writer": "a", "number": 2}, {"base": 1}, {"base": 1, "writer": "b", "number": 1}],
+    ids=["its writer", "made from it", "another page, made from it"],
+)
+def test_a_save_drops_the_draft_its_text_was_typed_in(s, orders, told):
+    keep(s, orders, writer="a", number=1)
+    save(s, sql=f"{EDIT} ORDER BY id", after=1, **told)
+    assert drafts(s) == [] and typed(s, orders)["edit"] == 2
+
+
+def test_a_save_of_the_very_text_drops_it_whoever_saves(s, orders):
+    keep(s, orders, writer="a", number=1)
+    save(s, sql=EDIT)
+    assert drafts(s) == []
+
+
+def test_a_save_of_another_text_leaves_the_draft_and_what_it_was_made_from(s, orders):
+    keep(s, orders, after=1, writer="a", number=1)
+    save(s, sql="SELECT 2")
+    save(s, sql="SELECT 3", base=0, writer="b", number=1)
+    one = typed(s, orders)
+    assert (one["sql"], one["after"]) == (EDIT, 1)
+    assert ok(s.dispatch("query.show", name="orders"))["latest"] == 3
+
+
+def test_what_was_typed_while_it_was_saved_stays(s, orders):
+    keep(s, orders, "typed after the save was asked for", writer="a", number=3)
+    save(s, sql=EDIT, after=1, writer="a", number=2)
+    assert typed(s, orders)["sql"] == "typed after the save was asked for"
+
+
+def test_no_text_sent_before_the_save_comes_back_after_it(s, orders):
+    save(s, sql=EDIT, after=1, writer="a", number=2)
+    late(s.dispatch("query.draft", of=orders, sql="half of it", writer="a", number=1))
+    assert drafts(s) == []
+
+
+def test_the_first_save_drops_the_new_query_s_draft_and_no_other_does(s, orders):
+    keep(s, "new", EDIT, name="returns", engine="sqlite", writer="a", number=1)
+    keep(s, orders)
+    save(s, "other", "SELECT 7")
+    assert {row["of"] for row in drafts(s)} == {"new", orders}
+    save(s, "returns", EDIT, after=0, draft="new", writer="a", number=2)
+    assert {row["of"] for row in drafts(s)} == {orders}
+    assert typed(s, ok(s.dispatch("query.show", name="returns"))["id"])["sql"] is None
+
+
+@pytest.mark.parametrize(
+    ("sql", "more", "code"),
+    [
+        ("SELECT 5", {"after": 1}, "QUERY_CHANGED"),
+        ("SELECT 'x", {}, "SQL_UNREADABLE"),
+        ("SELECT 5", {"engine": "oracle"}, "ENGINE_MISMATCH"),
+        ("SELECT 5", {"dry_run": True}, None),
+    ],
+)
+def test_a_save_that_keeps_nothing_leaves_the_draft(s, orders, sql, more, code):
+    save(s, sql="SELECT 2")
+    keep(s, orders, writer="a", number=1)
+    params = {"engine": "sqlite", "writer": "a", "number": 2, **more}
+    result = s.dispatch("query.save", name="orders", sql=sql, **params)
+    if code is None:
+        ok(result)
+    else:
+        refused(result, code)
+    assert typed(s, orders)["sql"] == EDIT
+
+
+# -- a credential ----------------------------------------------------------------------------------
+
+SECRET = "tr0ub4dor-9f"
+
+
+def held() -> list[str]:
+    """The files under TOFT_HOME that hold the secret, SQLite's logs too. A lock's file is empty,
+    and Windows lets nobody read one that is held."""
+    files = (p for p in sorted(toft_home().rglob("*")) if p.is_file())
+    found = [p for p in files if p.suffix != ".lock"]
+    return [str(p) for p in found if SECRET.encode() in p.read_bytes()]
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        f"-- sqlplus scott/{SECRET}@db7\nSELECT 1",
+        f"SELECT 'password={SECRET}'",
+        f"SELECT 'password={SECRET}",  # the string is not ended yet
+        f"SELECT 1 /* postgres://scott:{SECRET}@db7/sales",
+        f"SELECT 1 /* sqlplus scott/{SECRET}@db7",
+        f"ALTER USER scott IDENTIFIED BY {SECRET.replace('-', '_')}",
+        f'ALTER USER scott IDENTIFIED BY "{SECRET}',
+        f"ALTER USER scott PASSWORD '{SECRET}",
+    ],
+)
+@pytest.mark.parametrize("engine", ["oracle", "postgres", "sqlite"])
+def test_a_text_with_a_credential_is_not_kept_nor_told(s, caplog, capfd, sql, engine):
+    of = save(s, engine=engine, sql="SELECT 1 AS one FROM t")["id"]
+    for target, more in ((of, {}), ("new", {"engine": engine})):
+        e = refused(s.dispatch("query.draft", of=target, sql=sql, **more), "SECRET_IN_TEXT")
+        assert "not kept" in e.message and SECRET not in e.message + (e.hint or "")
+    assert drafts(s) == [] and held() == []
+    out, err = capfd.readouterr()
+    assert SECRET not in out + err + caplog.text
+
+
+@pytest.mark.parametrize("field", ["name", "description"])
+def test_nor_one_in_what_is_typed_beside_the_sql(s, field):
+    told = {field: f"postgres://scott:{SECRET}@db7/sales"}
+    refused(s.dispatch("query.draft", of="new", sql="SELECT 1", **told), "SECRET_IN_TEXT")
+    assert drafts(s) == [] and held() == []
+
+
+def test_a_draft_with_the_beginning_of_the_credential_goes_with_it(s, orders):
+    begun = f"-- postgres://scott:{SECRET}"
+    keep(s, orders, begun, writer="a", number=1)  # nothing says yet that it is a password
+    whole = f"{begun}@db7/sales\nSELECT 1"
+    e = refused(
+        s.dispatch("query.draft", of=orders, sql=whole, writer="a", number=2), "SECRET_IN_TEXT"
+    )
+    assert "thrown away" in e.message
+    assert drafts(s) == [] and held() == []
+    late(s.dispatch("query.draft", of=orders, sql=begun, writer="a", number=1))
+    keep(s, orders, writer="a", number=3)
+
+
+def test_a_draft_that_had_none_of_it_stays(s, orders):
+    keep(s, orders, writer="a", number=1)
+    pasted = EDIT.replace("SELECT", f"-- postgres://scott:{SECRET}@db7/sales\nSELECT")
+    e = refused(
+        s.dispatch("query.draft", of=orders, sql=pasted, writer="a", number=2), "SECRET_IN_TEXT"
+    )
+    assert "thrown away" not in e.message
+    assert typed(s, orders)["sql"] == EDIT and held() == []
+
+
+def test_another_page_s_draft_stays_whatever_this_one_holds(s, orders):
+    keep(s, orders, writer="a", number=1)
+    text = f"-- postgres://scott:{SECRET}@db7/sales"
+    refused(
+        s.dispatch("query.draft", of=orders, sql=text, base=0, writer="b", number=1), "DRAFT_STALE"
+    )
+    assert typed(s, orders)["sql"] == EDIT
+
+
+# -- what becomes of the query ---------------------------------------------------------------------
+
+
+def status(s, id_: str, to: str) -> None:
+    ok(s.dispatch("artifacts.set_status", id=id_, status=to))
+
+
+def test_a_rename_and_an_archived_query_keep_the_draft(s, orders):
+    keep(s, orders, writer="a", number=1)
+    ok(s.dispatch("query.rename", name="orders", to="orders.old"))
+    assert typed(s, orders)["name"] == "orders.old"
+    status(s, orders, "archived")
+    assert [(row["name"], row["status"]) for row in drafts(s)] == [("orders.old", "archived")]
+    keep(s, orders, f"{EDIT} -- more", writer="a", number=2)  # its page is still open
+    save(s, "orders.old", "SELECT 9")  # another query has the name now
+    assert typed(s, orders)["sql"] == f"{EDIT} -- more"
+
+
+def test_a_name_can_be_drafted_for_the_new_query_that_is_taken(s, orders):
+    keep(s, "new", "SELECT 1", name="orders", engine="sqlite")
+    assert typed(s, "new")["name"] == "orders"
+
+
+# -- what its runs were last given -----------------------------------------------------------------
+
+
+def test_what_a_run_is_given_is_kept_with_the_query_and_makes_no_revision(s, orders):
+    assert typed(s, orders)["run"] is None
+    before = runs(s)
+    given = {"profile": "sales_ro", "size": 500, "kinds": {"region": "text", "day": "date"}}
+    assert ok(s.dispatch("query.remember", of=orders, **given)) == {"of": orders, "run": given}
+    assert runs(s) == before
+    ok(s.dispatch("query.rename", name="orders", to="orders.2"))
+    save(s, "orders.2", "SELECT 2")
+    one = typed(s, orders)
+    assert (one["run"], one["sql"], one["edit"]) == (given, None, 0)
+    shown = ok(s.dispatch("query.show", name="orders.2"))
+    assert shown["count"] == 2
+    ok(s.dispatch("query.remember", of=orders, size=50))  # all of it, each time
+    assert typed(s, orders)["run"] == {"profile": None, "size": 50, "kinds": {}}
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {"of": "new", "size": 50},
+        {"size": 0},
+        {"profile": "no name\n"},
+        {"kinds": {"day": "null"}},  # that is a value
+        {"kinds": {"day": SECRET}},
+        {"kinds": {"d" * 201: "text"}},
+        {"kinds": {f"d{n}": "text" for n in range(1001)}},
+    ],
+)
+def test_nothing_else_is_remembered(s, orders, given):
+    result = s.dispatch("query.remember", **{"of": orders, **given})
+    assert not result.ok and SECRET not in str(result.errors)
+    assert typed(s, orders)["run"] is None

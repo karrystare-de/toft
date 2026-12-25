@@ -32,7 +32,7 @@ from toft.dispatch.named import NamedArtifact, NamedArtifacts, ranges
 from toft_query.catalog import QueryCatalog, QueryRow, RevisionRow, digest
 from toft_query.credentials import holds_credential
 from toft_query.files import SqlFiles
-from toft_query.saving import Looked, Saved, Saving, refusal
+from toft_query.saving import Looked, Saved, Saving, TypedAs, refusal
 
 ARTIFACT_TYPE = "query"
 SCOPE = "query"  # the module's own: ModuleSpec.scope
@@ -84,13 +84,14 @@ class SavedQueries:
         description: str | None,
         most: int,
         after: int | None = None,
+        typed_as: TypedAs | None = None,
     ) -> tuple[LevelName, Saved]:
         """Keep `sql` as a revision of the query `name`, the latest from now on: a new one
         unless the query has kept that very text before. The first of a name makes the query
         and its artifact, for `engine`, which every later text of it is for too. An earlier
         revision whose file is damaged gets it back, and the latest one stays. `after`: the
         revision the text was made from (0: none, a new query): QUERY_CHANGED, or QUERY_EXISTS,
-        when another one is the latest by now."""
+        when another one is the latest by now. The draft it was `typed_as` goes with the save."""
         named = self.name(name)
         refuse_change(named.personal, "query.save")
         text = kept_text(sql, engine, most)
@@ -100,6 +101,7 @@ class SavedQueries:
             saving = Saving(
                 self.named, catalog, files,
                 name=named, engine=engine, text=text, description=description, after=after,
+                typed_as=typed_as or TypedAs(),
             )  # fmt: skip
             saved = saving.run()
             lost = unlisted(files, saved.id, catalog.revisions(saved.id, EVERY), most)
@@ -290,15 +292,22 @@ def kept_text(sql: str, engine: str, most: int) -> bytes:
 def _utf8(sql: str, most: int) -> bytes:
     """The text's bytes; QUERY_TOO_LARGE for more than `most`, INVALID_PARAMS for a text that
     is blank or no valid Unicode."""
-    try:
-        text = sql.encode("utf-8")
-    except UnicodeEncodeError:
-        raise _no_text("is not valid Unicode (it has a lone surrogate)", "Fix its text.") from None
+    text = as_bytes(sql)
     if len(text) > most:
         raise too_large(len(text), most)
     if not sql.strip():
         raise _no_text("is blank", "Pass the SQL to keep: one SELECT.")
     return text
+
+
+def as_bytes(text: str, name: str = "sql") -> bytes:
+    """A text that was given as `name`, in UTF-8; INVALID_PARAMS when it is no valid Unicode."""
+    try:
+        return text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise _no_text(
+            "is not valid Unicode (it has a lone surrogate)", "Fix its text.", name
+        ) from None
 
 
 def too_large(size: int, most: int) -> HandlerError:
@@ -352,8 +361,8 @@ def sql_in(file: OutsidePath, most: int) -> str:
     return sql
 
 
-def _no_text(what: str, hint: str) -> HandlerError:
-    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", f"`sql` {what}", hint)
+def _no_text(what: str, hint: str, name: str = "sql") -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", f"`{name}` {what}", hint)
 
 
 def _refuse_credential(sql: str, engine: str) -> None:

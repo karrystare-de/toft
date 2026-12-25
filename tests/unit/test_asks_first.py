@@ -79,6 +79,8 @@ NEEDS_NO_QUESTION = {
     "pipeline.run": "it does what its owner wrote and saved, a dry run shows it first, and every "
     "version of a lake table is kept",
     "pipeline.save": "every revision is kept",
+    "query.draft": "it replaces or drops the draft its caller has seen, as a page does every few "
+    "seconds, and no revision",
     "query.rename": PUT_BACK,
     "query.save": "every revision is kept",
     "runtimes.create": MAKES,

@@ -107,10 +107,11 @@ class NamedArtifacts:
     def from_tenant(self) -> bool:
         return from_tenant(cast(TenantContext, self.context.tenant))
 
-    def every(self, *, personal: bool) -> Found:
-        """Every active one of the call's level, or of personal read from a tenant, with a
-        warning when personal's artifacts catalog is outdated, which leaves them out."""
-        return self._find(name=PREFIX if personal else None, status="active")
+    def every(self, *, personal: bool, status: str = "active") -> Found:
+        """Every one of the call's level, or of personal read from a tenant, that has the `status`
+        (`all`: any), with a warning when personal's artifacts catalog is outdated, which leaves
+        them out."""
+        return self._find(name=PREFIX if personal else None, status=status)
 
     def _called(self, name: LevelName) -> list[NamedArtifact]:
         """Those called `name`, whatever their status, the newest change first;

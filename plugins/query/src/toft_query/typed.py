@@ -1,0 +1,213 @@
+"""The operations of what was typed and is not saved: a query's draft, kept as it is typed
+(`toft_query.drafts`), and read again after a reload, a crash or a restart."""
+
+from __future__ import annotations
+
+import dataclasses
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.personal import PERSONAL, from_tenant, personal_part, refuse_change
+from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch.named import NamedArtifact
+from toft_query.catalog import DraftRow, Given, QueryCatalog, QueryRow, Typed
+from toft_query.configs import QueriesConfig
+from toft_query.drafts import NEW, SAID_MAX, keep, late
+from toft_query.handlers import QueryHandler, Report
+from toft_query.params import DraftParams, DraftsParams, RememberParams, TypedParams
+from toft_query.saved import LIST, NOT_FOUND, as_bytes, too_large
+
+# a draft as `query.drafts` lists it: its columns and their types
+LINE = {
+    "of": str,
+    "name": str,
+    "status": str,
+    "engine": str,
+    "after": int,
+    "bytes": int,
+    "typed_at": str,
+}
+OF_A_QUERY, OF_THE_NEW = ("after", "rev"), ("name", "engine", "description")
+
+
+class Change(QueryHandler):
+    """Base of what changes a row of a query, by its id, and leaves no run."""
+
+    safety_tier = "S1"
+    recorded = False
+
+    def changed(self, of: str) -> str:
+        """What `of` names at its own level; PERSONAL_READ_ONLY for one of personal's in a
+        tenant."""
+        personal = personal_part(of)
+        refuse_change(personal is not None and from_tenant(self.saved.tenant), self.name)
+        return of if personal is None else personal
+
+
+class Draft(Change):
+    """Keep what was typed for a query, or for the new one, as its one draft, or throw it away.
+
+    It is made to be called every few seconds: it takes the id alone, adds nothing to run
+    history, and changes one row. query save keeps the text as a revision and drops the draft. A
+    text that comes after a later one of its writer's is not kept, and the report says so."""
+
+    name = "query.draft"
+    params_cls = DraftParams
+
+    def on_handle(self, request: Request[DraftParams]) -> Outcome:
+        p = request.params
+        of = self.changed(p.of)
+        typed = self.typed(p)
+        with QueryCatalog.for_tenant(self.saved.tenant) as catalog:
+            query = of_query(catalog, of)
+            engine = p.engine
+            if query is not None:
+                engine = query.engine
+                if typed is not None:
+                    after = p.after or query.latest
+                    typed = Typed(sql=typed.sql, after=after, rev=p.rev or after)
+            done = keep(catalog, of, typed, p, engine)
+        report = {
+            "of": of,
+            "kept": done.kept,
+            "draft": done.row.typed is not None,
+            "edit": done.row.edit,
+            "typed_at": done.row.typed_at,
+        }
+        return Outcome(report=report, warnings=(late(of, done.row),) if done.late else ())
+
+    def typed(self, p: DraftParams) -> Typed | None:
+        """What was typed, once it is something a catalog can hold; None to throw the draft away."""
+        config = self.context.config
+        assert isinstance(config, QueriesConfig)  # the spec's config_cls
+        others = OF_A_QUERY if p.of == NEW else OF_THE_NEW
+        if odd := [name for name in others if getattr(p, name) is not None]:
+            which = "a query that is there" if p.of == NEW else "the new query"
+            raise invalid(f"only {which} has `{odd[0]}`", "Leave it out.")
+        if p.sql is None:
+            return None
+        if (size := len(as_bytes(p.sql))) > config.max_text_bytes:
+            raise too_large(size, config.max_text_bytes)
+        for name in ("name", "description"):
+            if len(as_bytes(getattr(p, name) or "", name)) > SAID_MAX:
+                raise invalid(f"`{name}` is over {SAID_MAX:,} bytes", "Shorten it.")
+        return Typed(sql=p.sql, name=p.name, engine=p.engine, description=p.description)
+
+
+class Remember(Change):
+    """Keep what a query's runs were given, for its page to have it again: all of it, each time.
+
+    The profile, the rows at a time and how each value was typed are the query's, and no revision
+    of it. A value is in none of them."""
+
+    name = "query.remember"
+    params_cls = RememberParams
+    hidden = True
+
+    def on_handle(self, request: Request[RememberParams]) -> Outcome:
+        p = request.params
+        of = self.changed(p.of)
+        given = Given(profile=p.profile, size=p.size, kinds=p.kinds)
+        with QueryCatalog.for_tenant(self.saved.tenant) as catalog:
+            if of_query(catalog, of) is None:
+                raise not_found("a query that is not there yet has no run")
+            catalog.remember(of, given)
+        return Outcome(report={"of": of, "run": dataclasses.asdict(given)})
+
+
+class Drafts(QueryHandler):
+    """List what was typed and is not saved: a draft of a query, archived ones too, or of new."""
+
+    name = "query.drafts"
+    params_cls = DraftsParams
+    reads_only = True
+    tables = {"drafts": LINE}
+    history_keys = ()
+
+    def on_handle(self, request: Request[DraftsParams]) -> Outcome:
+        saved = self.saved
+        catalog = saved.catalog(personal=False)
+        rows: list[Report] = []
+        if catalog is not None:
+            with catalog:
+                drafts = [(row, catalog.entry(row.of)) for row in catalog.drafts()]
+            named = self.artifacts() if drafts else {}
+            rows = [line(row, query, named.get(row.of)) for row, query in drafts]
+        return Outcome(report={"drafts": rows}, metrics={"drafts": len(rows)})
+
+    def artifacts(self) -> dict[str, NamedArtifact]:
+        """The level's queries by id, whatever their status."""
+        return {one.id: one for one in self.saved.named.every(personal=False, status="all")[0]}
+
+
+class TypedText(Drafts):
+    """Show the draft of a query, or of new: its text, and the revision it was made from.
+
+    With it comes what the query's runs were last given in the console (`run`)."""
+
+    name = "query.typed"
+    params_cls = TypedParams
+    tables = {}
+    history_keys = ("of", "edit")
+
+    def on_handle(self, request: Request[TypedParams]) -> Outcome:
+        saved = self.saved
+        personal = personal_part(request.params.of)
+        if personal is not None and from_tenant(saved.tenant):
+            raise not_found("a draft is read at its own level, and this one is personal's")
+        of = request.params.of if personal is None else personal
+        catalog = saved.catalog(personal=False)
+        row, query, run = DraftRow(of=of), None, None
+        if catalog is not None:
+            with catalog:
+                query, row = of_query(catalog, of), catalog.draft(of)
+                run = catalog.remembered(of)
+        elif of != NEW:
+            raise not_found()
+        about = line(row, query, self.artifacts().get(of) if query is not None else None)
+        typed = row.typed
+        said = {key: getattr(typed, key, None) for key in ("rev", "description", "sql")}
+        given = None if run is None else dataclasses.asdict(run)
+        return Outcome(report={**about, **said, "edit": row.edit, "run": given})
+
+
+def line(row: DraftRow, query: QueryRow | None, artifact: NamedArtifact | None) -> Report:
+    """A draft as a list gives it: with the query's own name and engine, or those typed for the
+    new one."""
+    typed = row.typed
+    name, engine = (None, None) if typed is None else (typed.name, typed.engine)
+    return {
+        "of": row.of,
+        "name": artifact.name.name if artifact is not None else name,
+        "status": artifact.status if artifact is not None else None,
+        "engine": query.engine if query is not None else engine,
+        "after": None if typed is None else typed.after,
+        "bytes": None if typed is None else len(typed.sql.encode("utf-8")),
+        "typed_at": row.typed_at,
+    }
+
+
+def of_query(catalog: QueryCatalog, of: str) -> QueryRow | None:
+    """The query `of` names by its id, whatever its status; None for the new one."""
+    if of == NEW:
+        return None
+    query = catalog.entry(of)
+    if query is None:
+        raise not_found()
+    return query
+
+
+def not_found(message: str = "no query of this level has that id") -> HandlerError:
+    drafts = f"toft query drafts, or toft --tenant {PERSONAL} query drafts"
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        NOT_FOUND,
+        message,
+        f"Pass the `id` of {LIST}, or new. The drafts there are: {drafts}.",
+    )
+
+
+def invalid(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
+
+
+HANDLERS: tuple[type[Handler], ...] = (Draft, Drafts, TypedText, Remember)

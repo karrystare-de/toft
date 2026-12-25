@@ -70,6 +70,23 @@ def test_a_sound_level_and_one_with_no_query_have_no_finding(s):
     assert ok(s.dispatch("query.doctor", repair=True))["repaired"] == []
 
 
+def test_a_draft_no_page_shows_is_noted_and_never_thrown_away(two):
+    made = ok(two.dispatch("query.show", name="orders"))["id"]
+    ok(two.dispatch("query.draft", of=made, sql="SELECT 1"))
+    ok(two.dispatch("query.draft", of="new", sql="SELECT 1"))
+    assert "notes" not in ok(two.dispatch("query.doctor"))
+    ok(two.dispatch("artifacts.set_status", id=made, status="archived"))
+    for repair in (False, True):  # nothing is out of step
+        (note,) = ok(two.dispatch("query.doctor", repair=repair))["notes"]
+        assert note["code"] == "DRAFT_LEFT"
+    assert "`orders`" in note["message"] and "archived" in note["message"]
+    for command in (f"query typed {made}", f"set_status {made} active", "--discard --base 1"):
+        assert command in note["hint"]
+    assert ok(two.dispatch("query.typed", of=made))["sql"] == "SELECT 1"
+    ok(two.dispatch("query.draft", of=made, discard=True, base=1))
+    assert "notes" not in ok(two.dispatch("query.doctor"))
+
+
 @pytest.mark.parametrize("how", BREAKS)
 def test_a_broken_search_index_stops_no_save_and_repair_makes_it_again(two, how):
     damage(BREAKS[how])

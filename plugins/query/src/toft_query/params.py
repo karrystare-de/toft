@@ -8,13 +8,17 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.names import validate_row_name
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
 from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
+from toft.dispatch.writing import NUMBER_MAX, Writing
 
 QUERY = "query"  # the `complete` type of a query's name: `query.list` lists them
 SHOWN_REVISIONS = 20
 Engine = Literal["oracle", "postgres", "sqlite"]  # the platforms db runs SQL on
+Kind = Literal["text", "number", "date", "yes_no"]  # an empty text and null are values themselves
+KINDS_MAX, BIND_MAX = 1000, 200
 NAME_HELP = (
     "The query's name: lower-case letters, digits, `_`, `.` and `-` (`orders.by-region`). "
     "From a tenant, personal:NAME is one of personal's, to read."
@@ -26,8 +30,12 @@ def _name(help: str = NAME_HELP) -> Any:
     return field(metadata={"help": help, "positional": True, "complete": QUERY})
 
 
+def _invalid(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
+
+
 @dataclass(frozen=True, kw_only=True)
-class SaveParams(Params):
+class SaveParams(Writing):
     name: str = _name()
     sql: str | None = field(
         default=None,
@@ -64,27 +72,127 @@ class SaveParams(Params):
             "is the latest by now. 0: only as a new query (default: save it in any case)."
         },
     )
+    draft: Literal["new"] | None = field(
+        default=None,
+        metadata={
+            "help": "The draft the text was typed as, which the save drops: new is the new "
+            "query's (default: the query's own)."
+        },
+    )
     dry_run: bool = field(
         default=False, metadata={"help": "Only say whether it would be saved, and as what."}
     )
 
     def __post_init__(self) -> None:
+        super().__post_init__()
         if (self.sql is None) == (self.file is None):
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_PARAMS",
+            raise _invalid(
                 "give the SQL (`sql`) or the file it is in (`file`)"
                 + (", not both" if self.sql is not None else ""),
                 "A file is read as it is, in UTF-8: toft query save NAME --file FILE --engine "
                 "ENGINE",
             )
         if self.after is not None and self.after < 0:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_PARAMS",
+            raise _invalid(
                 "`after` is below 0",
                 "Give the number of the revision the text was made from, or 0 for a new query.",
             )
+
+
+def _of() -> Any:
+    return field(
+        metadata={
+            "help": "The query's id, as show and drafts give it, or new: a query that is not "
+            "there yet.",
+            "positional": True,
+            "unrecorded": True,  # an id is checked by nothing yet: it may be anything
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class DraftParams(Writing):
+    of: str = _of()
+    sql: str | None = field(
+        default=None,
+        metadata={
+            "help": "The SQL as it was typed, half a statement too.",
+            "positional": True,
+            "unrecorded": True,
+        },
+    )
+    discard: bool = field(
+        default=False, metadata={"help": "Throw the draft away, instead of a text."}
+    )
+    after: int | None = field(
+        default=None,
+        metadata={
+            "help": "The query's latest revision when the text was begun (default: the one now)."
+        },
+    )
+    rev: int | None = field(
+        default=None,
+        metadata={"help": "The revision whose text it began as (default: the same)."},
+    )
+    name: str | None = field(
+        default=None,
+        metadata={"help": "Of the new query: the name typed for it.", "unrecorded": True},
+    )
+    engine: Engine | None = field(
+        default=None, metadata={"help": "Of the new query: the platform it is written for."}
+    )
+    description: str | None = field(
+        default=None, metadata={"help": "Of the new query: what it is for.", "unrecorded": True}
+    )
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if (self.sql is None) != self.discard:
+            raise _invalid(
+                "give the text that was typed (`sql`), or say `discard`"
+                + (", not both" if self.discard else ""),
+                "Keep a text: toft query draft ID SQL. Throw the draft away: toft query draft ID "
+                "--discard --base N.",
+            )
+        for name in ("after", "rev"):
+            if (number := getattr(self, name)) is not None and not 0 < number <= NUMBER_MAX:
+                raise _invalid(f"`{name}` is no revision", "Revisions are numbered from 1.")
+
+
+@dataclass(frozen=True, kw_only=True)
+class RememberParams(Params):
+    of: str = _of()
+    profile: str | None = field(default=None, metadata={"help": "The profile it was run with."})
+    size: int | None = field(default=None, metadata={"help": "How many rows at a time."})
+    kinds: Mapping[str, Kind] = field(
+        default_factory=dict,
+        metadata={
+            "help": "How the value of each bind was typed (text, number, date or yes_no), by the "
+            "bind's name; never the value.",
+            "unrecorded": True,
+        },
+    )
+
+    def __post_init__(self) -> None:
+        if self.profile is not None:
+            validate_row_name(self.profile, "the profile's name")
+        if self.size is not None and not 0 < self.size <= NUMBER_MAX:
+            raise _invalid("`size` is no number of rows", "Pass 1 or more.")
+        if len(self.kinds) > KINDS_MAX or any(len(name) > BIND_MAX for name in self.kinds):
+            raise _invalid(
+                f"`kinds` has over {KINDS_MAX:,} binds, or a name over {BIND_MAX} characters",
+                "Pass those the query's SQL names.",
+            )
+
+
+@dataclass(frozen=True, kw_only=True)
+class DraftsParams(Params):
+    pass
+
+
+@dataclass(frozen=True, kw_only=True)
+class TypedParams(Params):
+    of: str = _of()
 
 
 @dataclass(frozen=True, kw_only=True)

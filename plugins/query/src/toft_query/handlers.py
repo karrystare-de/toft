@@ -45,7 +45,7 @@ from toft_query.params import (
     TextParams,
 )
 from toft_query.saved import NOT_LISTED, SAVE_AGAIN, QueryAt, SavedQueries, sql_in
-from toft_query.saving import Saved
+from toft_query.saving import Saved, TypedAs
 
 type Report = dict[str, Any]
 
@@ -85,7 +85,8 @@ class Save(QueryHandler):
             name, looked = self.saved.look(p.name, sql, p.engine, p.description, most, p.after)
             about = {"name": name.name, "engine": p.engine, "binds": binds, "dry_run": True}
             return Outcome(report=about | dataclasses.asdict(looked))
-        name, saved = self.saved.save(p.name, sql, p.engine, p.description, most, p.after)
+        typed_as = TypedAs(draft=p.draft, sent=p)
+        name, saved = self.saved.save(p.name, sql, p.engine, p.description, most, p.after, typed_as)
         report = {
             "name": name.name,
             "id": saved.id,

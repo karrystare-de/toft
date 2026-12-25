@@ -25,6 +25,7 @@ from toft.core.diff import text_diff
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import LevelName
 from toft.dispatch.named import NamedArtifact, NamedArtifacts
+from toft.dispatch.writing import Writing
 from toft_query.catalog import (
     NO_CHANGE,
     Change,
@@ -34,6 +35,7 @@ from toft_query.catalog import (
     digest,
     may_be_the_index,
 )
+from toft_query.drafts import saved_as
 from toft_query.files import SqlFiles
 
 CHANGED_MAX = 120  # characters of the first changed line, as a list shows it
@@ -70,9 +72,19 @@ class Looked:
     bytes: int
 
 
+@dataclass(frozen=True, kw_only=True)
+class TypedAs:
+    """Which text a page saves (`toft_query.drafts`): of which draft, None for the query's own, and
+    where it comes from."""
+
+    draft: str | None = None
+    sent: Writing = Writing()
+
+
 class Saving:
     """A save of `text` as the query `name`, and what it has made so far. `after`: the revision
-    the text was made from, 0 for a new query; None: whichever is the latest."""
+    the text was made from, 0 for a new query; None: whichever is the latest. `typed_as`: the
+    draft it takes the place of."""
 
     def __init__(
         self,
@@ -85,10 +97,11 @@ class Saving:
         text: bytes,
         description: str | None,
         after: int | None = None,
+        typed_as: TypedAs,
     ) -> None:
         self.named, self.catalog, self.files = named, catalog, files
         self.name, self.engine, self.text, self.description = name, engine, text, description
-        self.after = after
+        self.after, self.typed_as = after, typed_as
         self.sha256 = digest(text)
         self._wrote: tuple[str, int] | None = None  # the file: a query's id and a number
         self._restored = False  # a damaged file is put back, by whichever attempt
@@ -122,7 +135,12 @@ class Saving:
             query = self.catalog.entry(artifact.id)
             kept = self.catalog.holding(artifact.id, self.sha256)
             why = refusal(artifact, query, kept, engine=self.engine, after=self.after)
-            return why or self._revision(artifact.id, query, indexed)
+            if why:
+                return why
+            kept_as = self._revision(artifact.id, query, indexed)
+            draft = self.typed_as.draft or artifact.id
+            saved_as(self.catalog, draft, self.text.decode("utf-8"), self.typed_as.sent)
+            return kept_as
 
     def _revision(self, query_id: str, query: QueryRow | None, indexed: bool) -> Saved:
         kept = self.catalog.holding(query_id, self.sha256)
