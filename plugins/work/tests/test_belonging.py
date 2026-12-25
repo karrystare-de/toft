@@ -243,7 +243,8 @@ def test_personal_s_things_belong_to_a_tenant_s_by_the_tenant_s_own_link(s, pers
     # what a tenant links to one of personal's is not personal's
     own = new(s, "Own")
     values = "('01ARZ3NDEKTSV4RRFFQ69G5FAV', ?, 'part_of', ?, '2026', 'owner')"
-    rows(f"INSERT INTO links VALUES {values}", own, f"personal:{mine}", module="artifacts")
+    into = "links (id, source_id, type, target, created_at, written_by)"
+    rows(f"INSERT INTO {into} VALUES {values}", own, f"personal:{mine}", module="artifacts")
     assert [t["id"] for t in initiative(s, f"personal:{mine}")["tasks"]] == [f"personal:{book}"]
     run = rows("SELECT max(id) FROM runs", level="personal", module="runs")[0][0]
     link(personal, mine, f"run:{run}")

@@ -75,6 +75,16 @@ def test_a_link_goes_and_a_dropped_one_comes_back_as_it_was(s, a):
     assert state(s, a)["links"] == before  # its id, its writer and its time too
 
 
+def test_an_unlinked_copy_gets_the_revision_it_was_made_of_back(s, a):
+    """Without it a copy (Use here) is a link of the owner's, and its page forgets the original."""
+    given = {"source": a, "type": "derived_from", "target": reg(s, "b"), "revision": "3"}
+    link = ok(as_(s, "maker", "artifacts.link", **given))["link_id"]
+    dropped = s.dispatch("artifacts.unlink", link_id=link)
+    ok(s.dispatch("artifacts.undo", run_id=dropped.run_id))
+    (back,) = state(s, a)["links"]
+    assert (back["link_id"], back["revision"]) == (link, "3")
+
+
 def test_a_supersedes_link_puts_back_what_was_superseded_before(s, a):
     b, c = reg(s, "b"), reg(s, "c")
     ok(s.dispatch("artifacts.link", source=b, type="supersedes", target=a))

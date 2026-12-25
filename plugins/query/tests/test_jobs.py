@@ -92,4 +92,4 @@ def test_a_tenant_s_plan_never_asks_for_one_of_personal_s_queries(s, operation):
         save(personal)
     res = s.dispatch("reader.read", name="personal:orders", operation=operation)
     e = refused(res, "PERSONAL_NOT_COPIED")
-    assert "toft query save orders" in e.hint
+    assert "toft use personal:orders" in e.hint

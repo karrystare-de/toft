@@ -88,6 +88,54 @@ def test_the_designs_page_lists_them(s, design, mine):
     ]  # fmt: skip
 
 
+MORE = "more of what is linked is the owner's own"
+
+
+@pytest.fixture
+def used(s, personal) -> tuple[str, str]:
+    """A design of personal's by its id here, and the copy that Use here made of it."""
+    text = "## Context\n\nThe reload takes long.\n"
+    original = f"personal:{new(personal, NOTE, kind='design', text=text)}"
+    return original, ok(s.dispatch("tenant.use_here", name=original))["id"]
+
+
+def offered(s: Session, design: str, name: str) -> list[bool]:
+    """Whether something of personal's is offered with a project of `design`: by the box, a dry run,
+    the call, its warning and the package's index, each of which says the same as the others."""
+    box = ok(s.dispatch("docs.design_show", doc=design))["personal"]
+    dry, done = begin(s, design, name=name, dry_run=True), begin(s, design, name=name)
+    again = s.dispatch("storage.context", scope=name)
+    left = [one.report["personal_left_out"] for one in (dry, done, again)]
+    warned = [LEFT in [w.code for w in one.warnings] for one in (dry, done, again)]
+    assert done.ok and again.ok
+    return [bool(box), *map(bool, left), *warned, MORE in folder(s, name)]
+
+
+def test_the_original_of_a_design_used_here_is_offered_nowhere(s, used):
+    """The tenant has its text already: the copy that the project is started from."""
+    assert offered(s, used[1], "extract") == [False] * 8
+    assert "the reload takes long" in folder(s, "extract")
+    e = refused(begin(s, used[1], name="other", bring=[NOTE]), "PERSONAL_NOT_LINKED")
+    assert "None is linked to it." in e.hint
+
+
+def test_the_original_is_offered_when_the_owner_linked_it_too(s, used):
+    original, copy = used
+    ok(s.dispatch("artifacts.link", source=copy, type="references", target=original))
+    assert offered(s, copy, "extract") == [True] * 8
+    assert titles(ok(s.dispatch("docs.design_show", doc=copy))["personal"]) == [NOTE]
+
+
+def test_what_a_design_was_started_from_is_offered(s, personal):
+    """`docs.new` writes a `derived_from` link too, to the research a design is about: none of that
+    is in the tenant yet."""
+    note = f"personal:{new(personal, NOTE, text='Xylophone words of a document')}"
+    design = new(s, "Extract", kind="design", text="## Context\n", derived_from=note)
+    assert offered(s, design, "extract") == [True] * 8 and "xylophone" not in folder(s, "extract")
+    assert titles(begin(s, design, name="other", bring=[NOTE]).report["personal"]) == [NOTE]
+    assert "xylophone words" in folder(s, "other")
+
+
 def test_at_personal_itself_it_is_all_its_own(personal):
     own = new(personal, "Mine", kind="design", text="## Context\n")
     note = new(personal, NOTE, text="Xylophone words\n")

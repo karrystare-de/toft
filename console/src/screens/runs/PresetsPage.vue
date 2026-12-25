@@ -36,7 +36,7 @@ const isPersonals = (one: PresetLine) => one.name.startsWith('personal:')
           <tr v-for="one in presets" :key="one.id">
             <td>
               <RouterLink class="mono strong" :to="pageIn(level, 'presets', one.name)">{{ visible(one.name) }}</RouterLink>
-              <div v-if="isPersonals(one)" class="muted under">read-only here: copy it to run it</div>
+              <div v-if="isPersonals(one)" class="muted under">read-only here: open it for Use here</div>
             </td>
             <td>
               <span v-if="one.operation" class="mono">{{ visible(one.operation) }}</span><span v-else class="muted">not saved whole</span>

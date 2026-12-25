@@ -496,6 +496,23 @@ def _lookup_name(node: ast.Call) -> str:
     return name
 
 
+def rename_lookups(expr: str, renamed: Callable[[str], str]) -> str:
+    """`expr` with each lookup it reads called what `renamed` gives for its name, and all the rest
+    as it was written. One that `parse` refuses is refused."""
+    tree = parse(expr, lookups=True, stored=True).tree
+    named = [(_lookup_name(node), node.args[0]) for node in ast.walk(tree) if _is_lookup(node)]
+    text = _source(expr).encode("utf-8")  # `ast` counts a line, and in it a UTF-8 column
+    lines = [0, *(n for n, byte in enumerate(text, 1) if byte == ord("\n"))]
+    changed = [
+        (lines[at.lineno - 1] + at.col_offset, lines[at.end_lineno - 1] + at.end_col_offset, new)
+        for name, at in named
+        if (new := renamed(name)) != name and at.end_lineno and at.end_col_offset
+    ]
+    for start, end, new in sorted(changed, reverse=True):
+        text = text[:start] + repr(new).encode("utf-8") + text[end:]
+    return text.decode("utf-8") if changed else expr
+
+
 # -- reading ----------------------------------------------------------------------------------
 
 _OPS = {

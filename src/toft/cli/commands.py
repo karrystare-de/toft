@@ -1,7 +1,8 @@
 """toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`,
-`toft console`): one table, which the parser, shell completion and the unknown-flag hint read.
-Their names are `toft.dispatch.CLI_COMMANDS`, which no module may take (MODULE_NAME_RESERVED),
-so a plugin never hides one."""
+`toft console`): one table, which the parser, shell completion and the unknown-flag hint read. And
+the short words for an operation that is typed often (`toft use`, `SHORT`). All of their names are
+`toft.dispatch.CLI_COMMANDS`, which no module may take (MODULE_NAME_RESERVED), so a plugin never
+hides one."""
 
 from __future__ import annotations
 
@@ -75,8 +76,16 @@ TOP_COMMANDS = (
     ),
 )
 _BY_NAME = {c.name: c for c in TOP_COMMANDS}
+# a word after `toft` that stands for one operation, with its params, its help and its Tab
+SHORT = {"use": "tenant.use_here"}
 
 
 def top_command(name: str | None) -> TopCommand | None:
     """The command of toft's own named `name`; None for a command group or no command."""
     return _BY_NAME.get(name) if name else None
+
+
+def short_for(name: str | None, ops: Sequence[OperationInfo]) -> OperationInfo | None:
+    """The operation that `name` is the short word for."""
+    operation = SHORT.get(name) if name else None
+    return next((o for o in ops if o.name == operation), None)
