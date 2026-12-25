@@ -239,15 +239,17 @@ def real_path(path: str | os.PathLike[str]) -> str:
       up again: one that went is found where it was asked for, as any missing one is. One that
       never comes to rest gives the last answer, for the caller to refuse.
     - The answer is spelled plain (`C:\\x`, `\\\\host\\share\\x`), but in the long form where the
-      plain one would not lead to it: longer than this process may use, or a name Windows
-      changes (`x `)."""
+      plain one would not lead to it: a name Windows changes (`x `), or longer than this
+      process may use. A path that was given too long stays plain, so its use is refused
+      (PATH_TOO_LONG): in the long form toft would make files few programs can open."""
     if not _WINDOWS:
         return os.path.realpath(path)
-    asked = os.fspath(path)
+    asked, too_long = os.fspath(path), False
     if asked.startswith("\\\\?\\"):
         asked = os.path.normpath(asked)
     else:
         asked = os.path.abspath(asked)  # as Windows reads it: without a last dot or space
+        too_long = len(asked) >= MAX_PATH
         if not asked.startswith("\\\\.\\"):  # a device has no long form
             asked = _long(asked)
     for _ in range(_LOOKS):
@@ -255,8 +257,8 @@ def real_path(path: str | os.PathLike[str]) -> str:
         if same_path(found, asked) or same_path(found, _led(asked, found)):
             break
     plain = plain_spelling(found)
-    leads = os.path.abspath(plain) == plain and (len(plain) < MAX_PATH or _takes_long_paths())
-    return plain if leads else found
+    usable = len(plain) < MAX_PATH or too_long or _takes_long_paths()
+    return plain if usable and os.path.abspath(plain) == plain else found
 
 
 def _led(asked: str, found: str) -> str:

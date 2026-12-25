@@ -217,15 +217,28 @@ def test_a_path_past_260_characters_leads_to_its_file(folder, link, monkeypatch,
     deep = folder / "in" / "/".join(["a" * 60] * 5)
     long_form(deep).mkdir(parents=True)
     (long_form(deep) / "a.txt").write_bytes(b"deep")
-    found = real_path(deep / "a.txt")
-    assert len(str(deep)) > 300 and same_path(found, deep / "a.txt")
-    assert found.startswith("\\\\?\\") is not setting
-    assert is_within(found, folder / "in") and is_within(found, real_path(deep))
-    assert Path(real_path(long_form(deep / "a.txt"))) == Path(found)
+    link(folder / "short", deep, "junction")
+    for given in (folder / "short/a.txt", long_form(deep / "a.txt")):
+        found = real_path(given)
+        assert len(str(deep)) > 300 and same_path(found, deep / "a.txt")
+        assert found.startswith("\\\\?\\") is not setting
+        assert is_within(found, folder / "in") and is_within(found, real_path(deep))
     assert (long_form(deep) / "a.txt").read_bytes() == b"deep"
     # a link that far down is followed, whatever the setting
     link(long_form(deep) / "door", folder / "out", "junction")
     assert real_path(deep / "door/x") == str(folder / "out/x")
+
+
+@windows
+@pytest.mark.parametrize("setting", [True, False], ids=["long paths on", "long paths off"])
+def test_a_path_given_too_long_is_not_made_usable(folder, monkeypatch, setting):
+    """Its use is refused while long paths are off (PATH_TOO_LONG): in the long form toft would
+    make a file that few other programs can open."""
+    monkeypatch.setattr(paths, "_takes_long_paths", lambda: setting)
+    deep = folder / "in" / "/".join(["a" * 60] * 5)
+    assert real_path(deep / "a.txt") == str(deep / "a.txt")
+    long_form(deep).mkdir(parents=True)
+    assert real_path(deep / "a.txt") == str(deep / "a.txt")
 
 
 def test_within_is_told_by_names_not_by_letters(folder):
