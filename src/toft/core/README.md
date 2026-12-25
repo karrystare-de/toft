@@ -45,7 +45,7 @@ tenant a call runs in:
 | `interrupts.py` | What Ctrl-C (and SIGTERM) waits for: a function that `finishes` reaches its end first, from the moment it is called, but what it calls that is `interruptible` stops at once; one that is `unbroken` reaches its end with all it calls (a few rows that say what was done). A call that was stopped says on the exception what it had committed (`say_committed`, read with `committed`). While that cleans up, further presses wait, for 10 s at most (`CLEAN_UP_S`). The Dispatcher records a run with them, so none is left `running`. The main thread waits for another one with an `UnbrokenEvent`, in short steps, and starts one with `start_thread`: a Ctrl-C raised in Python's own `threading` can leave a lock taken for good, and then both threads hang. One that comes while Python runs code whose exceptions it drops (a `__del__`, a weakref's callback, one of the garbage collector's) is raised again right after, so it is not lost, and no `Exception ignored in` is printed for it. While a call runs, `sys.unraisablehook` is toft's for that, and the hook that was there is told of all else. Three limits: Python drops such a press as ever outside any call of toft's; in a `close()` that it calls for a file object nobody holds any more, also in a call; and in a call that put a hook of its own in place of toft's, while that hook runs or when it does not tell the one it found. Press again then. |
 | `sql.py` | What every DuckDB caller shares: `single_select` (one SELECT only, `READ_ONLY_SQL` else), `sql_error` (a DuckDB failure as `SQL_ERROR`: its words only when they are about the SQL, with `...` for the query's own texts and values, else its type), and `sandboxed`, which opens a connection through the driver's `connect` and locks it in with `sandbox_statements` (no file but its spill files, those in the folders allowed and the files named, no extension, no attached database; given no temp folder it spills nowhere; DuckDB draws no progress bar, which on Windows could end up in another file). The connection it gives is a `Stoppable`: Ctrl-C stops its queries within a second, as nothing of DuckDB's runs on the main thread; closed, its thread has ended too. |
 | `sql_text.py` | A caller's own SQL as text: `sql_tokens` splits it as Oracle, PostgreSQL, SQLite or DuckDB does (`ORACLE`, `POSTGRES`, `SQLITE`, `DUCKDB`: words, quoted names, strings, comments), and `bind_names` gives the binds it declares outside strings, comments and quoted names (`:region`, or `%(region)s` on PostgreSQL). `refused_sql` is what a database's refusal of a text is told as: the line and the word, and one of its sentences in plain words (`Fault`: `NO_COLUMN`, `NO_TABLE`, ...), never the driver's message; `placed` puts the line and the word before any other error. A place is a letter from 0: `letters_in` reads one a driver gives in bytes, `psycopg_at` one in what psycopg sent, and `names_of` and `is_name` find the name that is wrong when the driver gives no place. `without_end` is a statement without its `;` and the comments behind it. `SQL_UNREADABLE` for a quote or a comment that never ends, a bind with no plain name (`?`, `:1`, `%s`), and on PostgreSQL a `%` that is no bind in a text with binds (`has_stray_percent`, which db's own binds are held to too). `match_binds` holds a call's binds against the ones its SQL declares (`BIND_MISMATCH`), and `refuse_other_platform` a saved query's platform against its profile's (`ENGINE_MISMATCH`). |
-| `arrow.py` | An Arrow type rewritten part by part: `retyped` (each plain type in a list, map, struct or dictionary), `holds`, `inner_types`, `structs`, `is_list` and `is_list_view`. What a lake makes of a type, and what a pipeline step's file does, is said with it. `no_file_holds` names the first column of a type that no Parquet file has. |
+| `arrow.py` | An Arrow type rewritten part by part: `retyped` (each plain type in a list, map, struct or dictionary), `holds`, `inner_types`, `structs`, `is_list` and `is_list_view`. What a lake makes of a type, and what a pipeline step's file does, is said with it. `no_file_holds` names the first column of a type that no Parquet file has. `parquet_reader` gives the rows of an open Parquet file in batches of up to so many rows, and of some 16 MiB where they are wide, each let go of before the next is read. |
 | `dsl.py` | The expression language of a pipeline step and of an `expect` rule (`amount >= 0 and status in ('open', 'paid')`), compiled to DuckDB SQL: `parse` (the syntax only: an `Expression`, with the `variables` and the `lookups` it names, and the conditions in it that name nothing: `constant_conditions`) and `to_sql`, of a text or of what `parse` gave (`Compiled`: the SQL and the variables it binds, by `VariableKind`), columns and variables matched to the caller's, calls to `FUNCTIONS` (a `Function` each: its arguments, its literal one, its SQL); a bad one is `ExpressionError` (`EXPRESSION_INVALID`). `AGGREGATES` and `WINDOW_FUNCTIONS` name what takes many rows, which no expression may call; `outer_call` reads one, `sum(price * qty)`, as its name and its arguments, for the pipeline's steps that have them. `variable_sql` is the SQL of one variable, for a text that is SQL already. See "Expressions". |
 | `rules.py` | Quality rules (`RuleType`, `RuleLevel`): `parse_rules_toml` reads a file of `[[rules]]` tables (a TOML error names the file and the line), `load_rules` validates them (`INVALID_RULES`, naming the rule), `constant_rules` tells the `expect` rules that are the same for each row, as a condition in them names no column, `compile_rule` turns one into SQL over a view (a lake table's or a pipeline step's alike), `evaluate` runs them on a DuckDB connection into `Verdict`s (a rule that cannot run is a `RuleNotRun`, which names it by its place), `failed_rules`, `warned_rules` and `rule_places` pick the ones that failed and name them in a message with none of their own text, and `json_safe` makes sample rows JSON. It imports no driver. |
 
@@ -944,13 +944,46 @@ keeps such a rule.
 | Types and dates | `cast(x, 'decimal(12,2)')` (varchar, integer, bigint, double, boolean, date, timestamp or decimal(p,s), in any case, with `p` from 1 to 38 and `s` from 0 to `p`), `parse_date(x, '%Y%m%d')` (a date), `parse_timestamp(x, '%Y-%m-%d %H:%M')`, `strftime(x, '%Y-%m')` (a date as text), `date_trunc('month', x)`, `date_add(x, n, 'day')` (a timestamp), `date_diff('day', start, end)`, `extract('year', x)`. A format is a text literal; a unit is one of `year`, `quarter`, `month`, `week`, `day`, `hour`, `minute`, `second`, and `extract` also takes `dayofweek` (Sunday is 0), `dayofyear` and `epoch` |
 | Conditions | `case(when, then, ...)` and `case(when, then, ..., otherwise)` (`case(amount > 100, 'big', amount > 0, 'small', 'none')`), `coalesce(a, ...)` (one or more), `nullif(a, b)`, `between(x, low, high)` (both ends kept), `is_null(x)`, and `in` |
 | Hashing | `md5(x)`, `sha256(x)` (hex text) |
-| JSON | `json_get(x, '$.a.b')` (the value as text), `to_json(x)`, `parse_json(x)` (text read as JSON) |
+| JSON | `json_get(x, '$.a.b')` (the value as text, see "JSON in a text" below), `json_valid(x)` (whether a text is JSON), `to_json(x)`, `parse_json(x)` (text read as JSON) |
 | Lists | `list_contains(l, value)`, `list_distinct(l)` (in no set order), `len(l)` (and `slice`) |
 
 A call becomes its DuckDB function (`split` is `string_split`, `json_get` is
 `json_extract_string`, `slice` is `array_slice`) and gives what DuckDB gives: `date_add` on
-a date gives a timestamp, for one. Only where DuckDB would round a number to the type of another is
-the SQL toft's own:
+a date gives a timestamp, for one. The SQL is toft's own only where DuckDB would round a number to the
+type of another, and where it takes a value out of JSON.
+
+### JSON in a text
+
+`json_get(body, '$.customer.id')` is the value at that path, as a text: null when there is none, or a
+null. A list or an object comes as JSON.
+
+- **A value has every digit that it has in the text.** DuckDB reads a number with a point as a
+  DOUBLE: `19.990000000000000000001` became `19.99`. A number of less than 16 signs loses nothing and
+  is written as DuckDB writes it: `1.50` is `1.5`, and `1e3` is `1000.0`.
+- **A text that is no JSON ends the step or the rule** with `JSON_INVALID`, and the error says how many
+  rows have one. To go on, say what such a row is to be: `case(json_valid(body), json_get(body, '$.no'))`
+  is null for it. Or leave these rows out in a `filter` step before it, with `json_valid(body)`;
+  `not json_valid(body)` finds them. DuckDB works out the `json_get` for no row that the `case` keeps
+  from it. An `and` is not safe, as DuckDB may work out both of its sides for each row: in place of
+  `json_valid(body) and json_get(body, '$.no') == 'A-1'`, write
+  `case(json_valid(body), json_get(body, '$.no') == 'A-1')`.
+- **JSON is what the standard has.** `NaN`, `Infinity`, a comma after the last value, a byte order mark
+  and an empty text are no JSON, though DuckDB takes the first three. `json_valid` of a null is null.
+- **A key that an object has twice** ends the step or the rule too, with `JSON_KEY_TWICE`: one reader
+  takes the first of the two, another the last. Only the keys on the path count, but with a `*` in the
+  path, or a path that is no text literal, no object in the text may have one twice. `json_valid` says
+  nothing of it. Where the first is the right one, say so in SQL, where `json_extract_string` takes it.
+- **To go on in a pipeline, and still hear of such rows,** take the values with the step `json_flatten`
+  (`keys=["no", "customer.id"]`): a row it can't read has nulls, and a warning says how many there are.
+- **A path** goes from the whole text, `$`, down: `$.a.b`, `$.lines[0].sku`, `$."order lines"` for a key
+  with a blank or a sign in it. One with a `*`, `$.lines[*].sku`, gives a list of texts.
+- **What it costs:** some 0.2 s more for a million rows of 200 characters, for each `json_get`, and
+  1.6 s when each row has a number of 16 signs or more, or the path a `*`. DuckDB holds some 2,000
+  rows for each function that reads JSON, so a `case` with `json_valid` takes the memory of two.
+  With texts of 100 kB, leave the broken ones out in a `filter` step before.
+
+`parse_json(x)` is DuckDB's own: a number with a point is a DOUBLE in it, and a text that is no JSON
+fails without its cause. So take a value out of the text itself, not out of what `parse_json` gives.
 
 ### Numbers of two types
 

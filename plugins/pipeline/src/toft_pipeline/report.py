@@ -80,8 +80,16 @@ BIND = "bind"  # the kind of one of a source's binds, beside the variables'
 CHECK_FAILED = "CHECK_FAILED"
 CHECK_WARNING = "CHECK_WARNING"
 TEXT_NOT_READ = "TEXT_NOT_READ"
+TEXT_READ_IN_PART = "TEXT_READ_IN_PART"
 # what comes from a rule and rows
-_FROM_ROWS = ("CONTRACT_FAILED", "CONTRACT_WARNING", CHECK_FAILED, CHECK_WARNING, TEXT_NOT_READ)
+_FROM_ROWS = (
+    "CONTRACT_FAILED",
+    "CONTRACT_WARNING",
+    CHECK_FAILED,
+    CHECK_WARNING,
+    TEXT_NOT_READ,
+    TEXT_READ_IN_PART,
+)
 _NOTHING = "Nothing was written."  # how dataset's hints begin, of the one write they know
 
 
@@ -267,9 +275,14 @@ def unread_verdicts(unread: Sequence[Unread]) -> list[dict[str, Any]]:
 
 
 def not_read(unread: Sequence[Unread]) -> list[Issue]:
-    """TEXT_NOT_READ for each kind of text that a step could not read in some row."""
+    """TEXT_NOT_READ for each kind of text that a step could not read in some row, and
+    TEXT_READ_IN_PART for what it says of a text that it read."""
     return [
-        Issue(TEXT_NOT_READ, f"{one.rows:,} row{'s' * (one.rows != 1)} {one.why}", one.hint)
+        Issue(
+            TEXT_READ_IN_PART if one.in_part else TEXT_NOT_READ,
+            f"{one.rows:,} row{'s' * (one.rows != 1)} {one.why}",
+            one.hint,
+        )
         for one in unread
         if one.rows
     ]

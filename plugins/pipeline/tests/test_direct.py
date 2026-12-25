@@ -124,6 +124,14 @@ PLAIN = {
 }
 
 
+def of_every_type() -> pa.Table:
+    """A table with a column of each type of `PLAIN`, the shorter ones ended with nulls."""
+    rows = max(map(len, PLAIN.values()))
+    ends = {kind: pa.nulls(rows - len(held), held.type) for kind, held in PLAIN.items()}
+    columns = {k: pa.chunked_array([held, ends[k]], held.type) for k, held in PLAIN.items()}
+    return pa.table({"n": range(rows), **columns})
+
+
 @pytest.mark.parametrize("kind", PLAIN)
 def test_a_column_of_any_type_comes_out_as_a_run_gives_it(lakes, kind):
     table = pa.table({"n": range(len(PLAIN[kind])), "c": PLAIN[kind]})
