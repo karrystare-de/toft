@@ -1112,6 +1112,49 @@ def test_a_catalog_someone_holds_for_a_moment_is_settled_and_not_called_damaged(
         assert con.execute("SELECT x FROM t").fetchall() == [(7,)]
 
 
+@pytest.mark.skipif(not WINDOWS, reason="Windows' sharing modes")
+@pytest.mark.parametrize(
+    ("act", "part", "share"),
+    [
+        ("copied", "", 0), ("copied", "-wal", SHARE_READ), ("settled", "", 0),
+        ("settled", "", SHARE_READ), ("settled", "-wal", SHARE_READ),
+    ],
+)  # fmt: skip
+def test_a_catalog_another_program_holds_is_not_called_damaged(
+    tmp_path, monkeypatch, act, part, share
+):
+    """Who is told so moves it aside, and it was sound."""
+    monkeypatch.setattr("toft.core.paths.DENIED_S", 0.05)
+    folder, copy = tmp_path / "catalogs", tmp_path / "copy"
+    copy.mkdir()
+    left_in_its_wal_file(folder / "notes.sqlite")
+    with (
+        held_by_another(folder / f"notes.sqlite{part}", READ, share),
+        pytest.raises(HandlerError) as refused,
+    ):
+        if act == "copied":
+            copy_catalog(folder, "notes", copy)
+        else:
+            level_copy.settle_catalog(folder, "notes")
+    assert refused.value.code == "CATALOG_UNAVAILABLE" and refused.value.__context__ is None
+    assert "another program holds it open" in refused.value.message
+    assert "aside" not in refused.value.hint
+    copy_catalog(folder, "notes", copy)  # once it is let go of: nothing of it is lost
+    with contextlib.closing(sqlite3.connect(copy / "notes.sqlite")) as con:
+        assert con.execute("SELECT x FROM t").fetchall() == [(7,)]
+
+
+@pytest.mark.skipif(WINDOWS or os.geteuid() == 0, reason="the modes of a file, for no root")
+def test_a_catalog_its_owner_may_not_read_is_not_called_damaged(tmp_path):
+    path = tmp_path / "catalogs/notes.sqlite"
+    with Notes(path):
+        pass
+    path.chmod(0)
+    with pytest.raises(HandlerError) as refused, one_moment(path.parent):
+        pass
+    assert refused.value.code == "CATALOG_UNAVAILABLE" and str(path) in refused.value.hint
+
+
 # -- catalogs: back ------------------------------------------------------------------------------
 
 

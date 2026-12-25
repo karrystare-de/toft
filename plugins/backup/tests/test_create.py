@@ -224,6 +224,22 @@ def test_a_damaged_catalog_stops_the_backup(filled):
     assert list(place().iterdir()) == []
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="POSIX locks no file for its readers")
+def test_a_catalog_another_program_holds_stops_the_backup_and_is_not_called_damaged(filled):
+    import _winapi
+
+    path = level() / "catalogs/lookups.sqlite"
+    handle = _winapi.CreateFile(str(path), 0x80000000, 0, 0, 3, 0, 0)  # shares nothing
+    try:
+        result = filled.dispatch("backup.create", passphrase=PASSPHRASE)
+    finally:
+        _winapi.CloseHandle(handle)
+    error = failed(result, "CATALOG_UNAVAILABLE")
+    assert "lookups.sqlite" in error.message and "another program holds it open" in error.message
+    assert list(place().iterdir()) == []
+    back_up(filled)
+
+
 @pytest.mark.parametrize("when", ["before", "half way"])
 def test_a_full_disk_leaves_nothing_of_the_backup(filled, monkeypatch, when):
     if when == "before":
