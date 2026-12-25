@@ -3,6 +3,7 @@ end: `holder.py`'s own code, whose board here is a file of the test's."""
 
 from __future__ import annotations
 
+import dataclasses
 import subprocess
 import sys
 import time
@@ -12,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from toft.core.errors import HandlerError
+from toft.core.programs import Started
 from toft.vault import clipboard as clipboards
 from toft.vault.clipboard import CopyState
 from toft.vault.types.clipboard import holder, system
@@ -47,6 +49,10 @@ class Board:
             f.write(text)
         if HOW == "slow":
             holder.time.sleep(2)
+        if HOW == "dies after":
+            os._exit(9)
+        if HOW == "unsure":
+            raise holder.Refused("unsure")
 
     def read(self):
         with open(BOARD, encoding="utf-8", newline="") as f:
@@ -58,12 +64,17 @@ class Board:
         return self.read() == self.text
 
     def clear(self):
+        if HOW == "stuck":
+            raise holder.Refused("busy")
         if self.read() != self.text:
             return False
         with open(BOARD, "w") as f:
             pass
         return True
 
+holder.CLEAR_TRIES = 2
+if HOW == "dies early":
+    holder.read_text = lambda stdin: os._exit(1)
 sys.exit(holder.main(sys.argv[1:], Board()))
 """
 
@@ -92,9 +103,10 @@ def machine(tmp_path: Path, monkeypatch) -> Iterator[Machine]:
     machine = Machine(tmp_path)
     real = system.start_script
 
-    def start(script: str, *args: str) -> subprocess.Popen[bytes]:
-        machine.started.append(real(script, *args))
-        return machine.started[-1]
+    def start(script: str, *args: str) -> Started:
+        started = real(script, *args)
+        machine.started.append(started.process)
+        return started
 
     monkeypatch.setattr(system, "start_script", start)
     yield machine
@@ -128,11 +140,27 @@ def test_nobody_says_cleared_of_one_that_was_killed(machine: Machine):
     assert ended(machine.clipboard("killed").hold(lambda: TEXT, 30.0)) is CopyState.UNKNOWN
 
 
+def test_nor_of_one_that_could_not_take_it_off(machine: Machine):
+    held = machine.clipboard("stuck").hold(lambda: TEXT, 0.1)
+    assert ended(held) is CopyState.UNKNOWN
+    assert held.process.returncode == holder.LEFT
+    assert machine.text() == TEXT
+
+
+@pytest.mark.parametrize("ends", [True, False])
+def test_one_that_ends_with_its_terminal_is_told(machine: Machine, monkeypatch, ends: bool):
+    real = system.start_script
+    monkeypatch.setattr(
+        system, "start_script", lambda *a: dataclasses.replace(real(*a), ends_with_main=ends)
+    )
+    assert machine.clipboard().hold(lambda: TEXT, 0.1).ends_with_main is ends
+
+
 def test_the_secret_is_in_no_argument_and_no_variable(machine: Machine, monkeypatch):
     given: list[object] = []
     real = system.start_script
 
-    def start(*args: str) -> subprocess.Popen[bytes]:
+    def start(*args: str) -> Started:
         given.extend(args)
         return real(*args)
 
@@ -175,7 +203,6 @@ def test_a_program_that_does_not_start(monkeypatch):
     [
         ("busy", "CLIPBOARD_BUSY"),
         ("failed", "CLIPBOARD_FAILED"),
-        ("dies later", "CLIPBOARD_FAILED"),
     ],
 )
 def test_a_clipboard_that_does_not_take_it(machine: Machine, how: str, code: str):
@@ -186,13 +213,37 @@ def test_a_clipboard_that_does_not_take_it(machine: Machine, how: str, code: str
     machine.started[0].wait(timeout=20)
 
 
+def test_one_that_ended_before_it_had_the_text_copied_nothing(machine: Machine):
+    def read() -> str:
+        machine.started[0].wait(timeout=20)
+        return TEXT
+
+    with pytest.raises(HandlerError) as refused:
+        machine.clipboard("dies early").hold(read, 30.0)
+    assert refused.value.code == "CLIPBOARD_FAILED" and "nothing of it" in str(refused.value)
+    assert machine.text() == "what was there"
+
+
+@pytest.mark.parametrize(
+    ("how", "there"), [("dies after", True), ("dies later", False), ("unsure", True)]
+)
+def test_nobody_says_that_it_is_not_there_when_nobody_knows(
+    machine: Machine, how: str, there: bool
+):
+    """It had the text, and ended before it said what became of it, or could not tell."""
+    held = machine.clipboard(how).hold(lambda: TEXT, 30.0)
+    assert not held.sure and held.left_s() == 0
+    held.process.wait(timeout=20)
+    if how != "unsure":  # that one took it off
+        assert held.state() is CopyState.UNKNOWN
+        assert (machine.text() == TEXT) is there
+
+
 def test_one_that_answers_late_still_takes_it_off(machine: Machine):
     """toft can't tell whether it is there: it says so, and leaves the program to its work."""
-    with pytest.raises(HandlerError) as refused:
-        machine.clipboard("slow", answer_s=1.0).hold(lambda: TEXT, 0.1)
-    assert refused.value.code == "CLIPBOARD_FAILED"
-    assert "can't tell" in str(refused.value)
-    machine.started[0].wait(timeout=20)
+    held = machine.clipboard("slow", answer_s=1.0).hold(lambda: TEXT, 0.1)
+    assert not held.sure and held.state() is CopyState.UNKNOWN
+    assert ended(held) is CopyState.CLEARED
     assert machine.text() == ""
 
 
@@ -230,3 +281,14 @@ def test_no_test_reaches_the_owners_clipboard(tmp_path: Path):
     with pytest.raises(pytest.fail.Exception, match="real clipboard"):
         SystemClipboard(str(script)).hold(never, 30.0)
     assert Path(SystemClipboard().script).parts[-2:] == script.parts[-2:]
+
+
+@pytest.mark.parametrize(
+    "reach",
+    [holder.WindowsBoard, lambda: holder.MacBoard().open(), lambda: holder.LinuxBoard().open()],
+    ids=["windows", "macos", "linux"],
+)
+def test_no_test_reaches_it_from_its_own_process_either(reach):
+    """Each part of the holder that has no stand-in given is this machine's own."""
+    with pytest.raises(pytest.fail.Exception, match="real clipboard"):
+        reach()

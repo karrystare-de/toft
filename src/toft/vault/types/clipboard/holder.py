@@ -11,7 +11,8 @@ secret in its memory. It writes no file, and says one word a line on stdout:
 2. It reads the text on stdin: its length in bytes, a line of its own, then the text. Less than
    that is no text: whoever started it gave up, and it ends, having touched nothing.
 3. `copied`; or `busy` (another program holds the clipboard) or `failed`, and it ends, with
-   nothing of the text left there.
+   nothing of the text left there; or `unsure`: it can't tell whether the text is there, and
+   goes on trying to take it off.
 
 It then waits, and its exit code says how that went: `CLEARED`, `CHANGED` or `LEFT`. If it is
 killed first, Linux takes the text off with it, and Windows and macOS keep it until something
@@ -32,12 +33,13 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
-from typing import IO, Any, ClassVar, Protocol
+from typing import IO, Any, Protocol
 
 CLEARED, CHANGED, LEFT = 0, 3, 4  # it took the text off; something else is there; it could not
 NOTHING_COPIED = 5
 
-READY, UNUSABLE, COPIED, BUSY, FAILED = "ready", "unusable", "copied", "busy", "failed"
+READY, UNUSABLE, COPIED, BUSY = "ready", "unusable", "copied", "busy"
+FAILED, UNSURE = "failed", "unsure"  # nothing of the text is there; nobody can tell
 CLEAR_TRIES = 40  # how often it tries to take the text off while another program is in the way
 
 
@@ -59,7 +61,8 @@ class Board(Protocol):
         ...
 
     def put(self, text: str) -> None:
-        """Put the text there, marked; Refused when that can't be done, with none of it there."""
+        """Put the text there, marked; Refused when that can't be done, with none of it there,
+        but for Refused(UNSURE): then it may be."""
         ...
 
     def ours(self) -> bool:
@@ -297,15 +300,22 @@ class MacBoard:
     """macOS' pasteboard, through `osascript`, which every Mac has. The script goes in on its
     stdin, the text in it, so no other program sees either. `prepareForNewContentsWithOptions(1)`
     (NSPasteboardContentsCurrentHostOnly) keeps the text off the owner's other devices, and the
-    types of nspasteboard.org ask clipboard managers to keep none of it."""
+    types of nspasteboard.org ask clipboard managers to keep none of it.
+
+    Whether the text is still there is told by the pasteboard's change count, which `PUT` gives.
+    One that was ended before it said so may have put the text there: a type that has a random
+    number of this copy's in its name goes in before the text, so where it is not, the text is not
+    either. It is looked for by its name: nothing of what is on the pasteboard is read."""
 
     step_s = 5.0  # each look starts a program
     PUT = """
 ObjC.import('AppKit');
 const text = %s;
+const mark = %s;
 const board = $.NSPasteboard.generalPasteboard;
 board.prepareForNewContentsWithOptions(1);
-const kept = board.setStringForType('', 'org.nspasteboard.ConcealedType')
+const kept = board.setStringForType('', mark)
+  && board.setStringForType('', 'org.nspasteboard.ConcealedType')
   && board.setStringForType('', 'org.nspasteboard.TransientType')
   && board.setStringForType(text, 'public.utf8-plain-text');
 if (!kept) board.clearContents;
@@ -317,10 +327,13 @@ ObjC.import('AppKit');
 """
     CLEAR = """
 ObjC.import('AppKit');
+const [count, before, mark] = %s;
 const board = $.NSPasteboard.generalPasteboard;
-const ours = String(board.changeCount) === %s;
+const now = String(board.changeCount);
+const ours = count ? now === count
+  : ObjC.unwrap(board.availableTypeFromArray($([mark]))) === mark;
 if (ours) board.clearContents;
-ours ? 'cleared' : 'changed';
+ours ? 'cleared' : now === before ? 'untouched' : 'changed';
 """
 
     def __init__(
@@ -330,29 +343,40 @@ ours ? 'cleared' : 'changed';
     ) -> None:
         self.run = run or osascript
         self.sleep = sleep
-        self.count = ""
+        self.count = ""  # of what is on it, with this text; "" while that is not known
+        self.before = ""  # as it was opened
+        self.mark = f"{OURS}.{os.urandom(16).hex()}"
 
     def open(self) -> None:
-        if self._count() is None:
+        count = self._count()
+        if count is None:
             raise Refused(UNUSABLE)
+        self.before = count
 
     def put(self, text: str) -> None:
-        said, _, count = (self.run(self.PUT % json.dumps(text)) or "").partition(" ")
-        if said != "copied" or not count.isdigit():
-            raise Refused(FAILED)
-        self.count = count
+        script = self.PUT % (json.dumps(text), json.dumps(self.mark))
+        said, _, count = (self.run(script) or "").partition(" ")
+        if said == "copied" and count.isdigit():
+            self.count = count
+            return
+        if said != "failed" and self._take_off() not in ("cleared", "untouched"):
+            raise Refused(UNSURE)
+        raise Refused(FAILED)
 
     def ours(self) -> bool:
         return self._count() in (None, self.count)  # None: not told, so `clear` finds out
 
     def clear(self) -> bool:
-        said = self.run(self.CLEAR % json.dumps(self.count))
-        if said not in ("cleared", "changed"):
+        said = self._take_off()
+        if said not in ("cleared", "untouched", "changed"):
             raise Refused(BUSY)
         return said == "cleared"
 
     def wait(self, seconds: float) -> None:
         self.sleep(seconds)
+
+    def _take_off(self) -> str | None:
+        return self.run(self.CLEAR % json.dumps([self.count, self.before, self.mark]))
 
     def _count(self) -> str | None:
         """How often the pasteboard has changed: a number of its own for what is on it."""
@@ -482,6 +506,10 @@ def hold(board: Board, seconds: float, clock: Clock) -> int:
         if not board.ours():
             return CHANGED
         board.wait(min(board.step_s, left))
+    return take_off(board)
+
+
+def take_off(board: Board) -> int:
     for _ in range(CLEAR_TRIES):
         with contextlib.suppress(Refused):
             return CLEARED if board.clear() else CHANGED
@@ -501,8 +529,6 @@ def read_text(stream: IO[bytes]) -> str | None:
 class Holder:
     """One text, from its coming in on `stdin` to its being taken off."""
 
-    WORDS: ClassVar = (READY, UNUSABLE, COPIED, BUSY, FAILED)
-
     def __init__(self, board: Board, stdin: IO[bytes], stdout: IO[bytes], clock: Clock) -> None:
         self.board, self.stdin, self.stdout, self.clock = board, stdin, stdout, clock
 
@@ -516,7 +542,7 @@ class Holder:
             self.board.put(text)
         except Refused as exc:
             self.say(exc.word)
-            return NOTHING_COPIED
+            return take_off(self.board) if exc.word == UNSURE else NOTHING_COPIED
         del text
         self.say(COPIED)
         return hold(self.board, seconds, self.clock)

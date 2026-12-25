@@ -718,7 +718,18 @@ class CopySecret(ProfileHandler):
             "note": f"it is on the clipboard for {CLEAR_AFTER_S} seconds, and shown nowhere: "
             "paste it now. toft then takes it off, unless you copy something else first",
         }
-        return Outcome(report=report)
+        warnings = (_ends_with_main(),) if copy.held.ends_with_main else ()
+        return Outcome(report=report, warnings=warnings)
+
+
+def _ends_with_main() -> Issue:
+    return Issue(
+        "COPY_ENDS_WITH_MAIN",
+        "what takes the secret off the clipboard ends if the terminal that toft runs in does: that "
+        "is in a Windows job object (a launcher's, an IDE's) that lets no process break away",
+        f"Keep that terminal open for the next {CLEAR_AFTER_S} seconds. If it closes sooner, copy "
+        "something else: nothing takes the secret off then.",
+    )
 
 
 class Copied(VaultHandler):

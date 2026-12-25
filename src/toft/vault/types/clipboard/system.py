@@ -16,7 +16,9 @@ from toft.core.programs import start_script
 from toft.vault.clipboard import CopyState
 from toft.vault.types.clipboard import holder
 
-ANSWER_S = 15.0  # how long the holder may take to say a word
+# How long the holder may take to say a word: macOS' gets ten seconds to put the text there, and as
+# many to take it off again when that did not answer.
+ANSWER_S = 25.0
 _ENDS = {holder.CLEARED: CopyState.CLEARED, holder.CHANGED: CopyState.CHANGED}
 _NEEDS = {
     "win32": "Run it in a session of your own on this computer: a service, and ssh, have no "
@@ -40,38 +42,53 @@ class SystemClipboard:
 
     def hold(self, read: Callable[[], str], seconds: float) -> HeldByProgram:
         try:
-            process = start_script(self.script, str(seconds))
+            started = start_script(self.script, str(seconds))
         except OSError as exc:
             raise _unavailable(type(exc).__name__) from None
+        process = started.process
         assert process.stdin is not None and process.stdout is not None
         try:
             if _word(process.stdout, self.answer_s) != holder.READY:
                 process.kill()  # it holds nothing: one that says nothing must not stay
                 raise _unavailable(None)
             text = read().encode()
-            with contextlib.suppress(OSError):  # it ended meanwhile: it says no word either
+            word: str | None = holder.FAILED
+            with contextlib.suppress(OSError):  # it ended before it had the whole text
                 process.stdin.write(b"%d\n%b" % (len(text), text))
                 process.stdin.flush()
+                word = _word(process.stdout, self.answer_s)
             del text
-            _refuse_unless_copied(_word(process.stdout, self.answer_s))
+            _refuse_when_not_copied(word)
         finally:
             with contextlib.suppress(OSError):  # closed without a whole text: it touches nothing
                 process.stdin.close()
-        return HeldByProgram(process, time.monotonic() + seconds)
+        # It had the text: one that says anything else, or nothing (it ended, or it is slow), may
+        # have put it there. It still takes it off, as soon as it can, if it runs.
+        sure = word == holder.COPIED
+        return HeldByProgram(process, time.monotonic() + seconds, sure, started.ends_with_main)
 
 
 class HeldByProgram:
-    """A text that a holder keeps on the clipboard."""
+    """A text that a holder keeps on the clipboard, or may keep there (not `sure`)."""
 
-    def __init__(self, process: subprocess.Popen[bytes], until: float) -> None:
+    def __init__(
+        self,
+        process: subprocess.Popen[bytes],
+        until: float,
+        sure: bool = True,
+        ends_with_main: bool = False,
+    ) -> None:
         self.process, self.until = process, until
+        self.sure, self.ends_with_main = sure, ends_with_main
 
     def state(self) -> CopyState:
         code = self.process.poll()
+        if not self.sure and code != holder.CLEARED:
+            return CopyState.UNKNOWN
         return CopyState.ON if code is None else _ENDS.get(code, CopyState.UNKNOWN)
 
     def left_s(self) -> float:
-        return max(0.0, self.until - time.monotonic())
+        return max(0.0, self.until - time.monotonic()) if self.sure else 0.0
 
 
 def _word(stream: IO[bytes], within_s: float) -> str | None:
@@ -97,9 +114,8 @@ def _unavailable(why: str | None) -> HandlerError:
     )
 
 
-def _refuse_unless_copied(word: str | None) -> None:
-    if word == holder.COPIED:
-        return
+def _refuse_when_not_copied(word: str | None) -> None:
+    """The holder's refusal, when it says that nothing of the text is there."""
     if word == holder.BUSY:
         raise HandlerError(
             ErrorCategory.RESOURCE,
@@ -108,17 +124,11 @@ def _refuse_unless_copied(word: str | None) -> None:
             "Try again. If it stays so, close the program that watches the clipboard (a clipboard "
             "manager, a remote desktop).",
         )
-    if word is None:  # it may still put it there, and then takes it off in time as always
+    if word == holder.FAILED:
         raise HandlerError(
             ErrorCategory.RESOURCE,
             "CLIPBOARD_FAILED",
-            "the clipboard did not answer, so toft can't tell whether the secret is on it",
-            "Copy something else, so that it is not, then try again.",
+            "the clipboard did not take the secret: nothing of it is there",
+            "Try again. If it stays so, give the secret where it is asked for from the program "
+            "that keeps it, or set a new one: toft vault edit NAME --secret -",
         )
-    raise HandlerError(
-        ErrorCategory.RESOURCE,
-        "CLIPBOARD_FAILED",
-        "the clipboard did not take the secret: nothing of it is there",
-        "Try again. If it stays so, give the secret where it is asked for from the program that "
-        "keeps it, or set a new one: toft vault edit NAME --secret -",
-    )

@@ -197,6 +197,33 @@ def test_no_usable_clipboard_never_reads_the_secret():
         failed(s.dispatch("vault.copy", profile="erp"), "CLIPBOARD_UNAVAILABLE")
 
 
+def test_nobody_can_tell_whether_it_is_there(s: Session, board: MemoryClipboard):
+    """What was asked never answered: that is said, and never that nothing is there."""
+    board.sure = False
+    result = s.dispatch("vault.copy", profile="erp")
+    e = failed(result, "CLIPBOARD_UNSURE")
+    assert "can't tell" in e.message and "Copy something else" in (e.hint or "")
+    no_leak(result, s)
+    run = s.read("runs.show", run_id=result.run_id).report["result"]
+    assert run["errors"][0]["code"] == "CLIPBOARD_UNSURE"
+    told = copied(s)
+    assert (told["profile"], told["state"], told["left_s"]) == ("erp", "unknown", 0)
+
+
+def test_it_warns_when_what_takes_it_off_ends_with_the_terminal(s: Session, board: MemoryClipboard):
+    assert not s.dispatch("vault.copy", profile="erp").warnings
+    board.ends_with_main = True
+    result = s.dispatch("vault.copy", profile="erp")
+    ok(result)
+    (warning,) = result.warnings
+    assert (
+        warning.code == "COPY_ENDS_WITH_MAIN"
+        and "the terminal that toft runs in" in warning.message
+    )
+    assert "copy something else" in (warning.hint or "")
+    assert board.text == SECRET
+
+
 # -- the command line -------------------------------------------------------------------------
 
 
@@ -216,6 +243,12 @@ def test_the_command_without_a_clipboard_prints_the_refusal_alone(cli: Any, monk
     assert err.count("CLIPBOARD_UNAVAILABLE") == 1
     assert "Run it in a terminal of your desktop." in err
     assert SECRET not in err
+
+
+def test_the_command_says_when_the_terminal_must_stay(cli: Any, board: MemoryClipboard):
+    board.ends_with_main = True
+    code, out, err = cli("vault", "copy", "erp")
+    assert code == 0 and "COPY_ENDS_WITH_MAIN" in err and SECRET not in out + err
 
 
 @pytest.fixture

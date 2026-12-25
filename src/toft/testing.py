@@ -213,7 +213,12 @@ class MemorySecrets:
 class MemoryClipboard:
     """The vault's `Clipboard` in memory, for a test to look at: its `text`, whether it is
     `kept_from_histories`, and a clock that stands still until `pass_time(seconds)`. Someone
-    else copies with `someone_copies(text)`. Share one between sessions, as a machine does."""
+    else copies with `someone_copies(text)`. Not `sure`: it takes a text, and can't tell. With
+    `ends_with_main`, what takes it off ends with the terminal. Share one between sessions, as a
+    machine does."""
+
+    sure = True
+    ends_with_main = False
 
     def __init__(self) -> None:
         self.text: str | None = None
@@ -226,7 +231,8 @@ class MemoryClipboard:
 
     def hold(self, read: Callable[[], str], seconds: float) -> _MemoryHeld:
         text = read()
-        self._put(text, _MemoryHeld(self, self.now + seconds))
+        until = self.now + seconds
+        self._put(text, _MemoryHeld(self, until, self.sure, self.ends_with_main))
         self.kept_from_histories = True
         assert self._on is not None
         return self._on
@@ -252,10 +258,12 @@ class _MemoryHeld:
 
     board: MemoryClipboard
     until: float
+    sure: bool
+    ends_with_main: bool
     ended: str | None = None
 
     def state(self) -> str:
-        return self.ended or "on"
+        return self.ended or ("on" if self.sure else "unknown")
 
     def left_s(self) -> float:
         return max(0.0, self.until - self.board.now)

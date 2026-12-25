@@ -136,10 +136,13 @@ NO_CLIPBOARD = (
 
 
 def _is_clipboard(args: object) -> bool:
-    """Whether `args` runs the program that puts a secret on this machine's clipboard."""
+    """Whether `args` runs the program that puts a secret on this machine's clipboard, or the one
+    of macOS that it asks."""
     given = args if isinstance(args, list | tuple) else [args]
-    paths = (Path(a) for a in given if isinstance(a, str | os.PathLike))
-    return any(p.parts[-2:] == ("clipboard", "holder.py") for p in paths)
+    paths = [Path(a) for a in given if isinstance(a, str | os.PathLike)]
+    return any(p.parts[-2:] == ("clipboard", "holder.py") for p in paths) or any(
+        p.name == "osascript" for p in paths[:1]
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -147,10 +150,12 @@ def _no_vs_code_nor_clipboard(monkeypatch) -> None:
     """No test starts the owner's real VS Code: the real `toft.core.jupyter.launch`, or any
     process whose program is a `code` command, fails the test. A test that monkeypatches
     `jupyter.launch` with its own fake replaces this one. Nor does one reach the owner's
-    clipboard: the program that holds a secret on it is never started."""
+    clipboard: the program that holds a secret on it is never started, and none of its parts
+    (`WindowsBoard()`, ...) works in a test's own process without a stand-in for the system."""
     import subprocess
 
     from toft.core import jupyter
+    from toft.vault.types.clipboard import holder
 
     def launch(argv: list[str], *, cwd: Path, env: Mapping[str, str] | None = None) -> int:
         pytest.fail(NO_VS_CODE.format(what=f"toft.core.jupyter.launch({argv!r})"))
@@ -163,6 +168,22 @@ def _no_vs_code_nor_clipboard(monkeypatch) -> None:
                 pytest.fail(NO_CLIPBOARD)
             super().__init__(args, *rest, **kwargs)
 
+    user32, fill, connect, open_window = (
+        holder.Win32, holder.WindowsBoard.__init__, holder.tk_window, holder.LinuxBoard.open,
+    )  # fmt: skip
+
+    def windows(self: Any, win: Any = None, *rest: Any, **kwargs: Any) -> None:
+        if win is None and holder.Win32 is user32:
+            pytest.fail(NO_CLIPBOARD)
+        fill(self, win, *rest, **kwargs)
+
+    def linux(self: Any) -> None:
+        if self.connect is connect:
+            pytest.fail(NO_CLIPBOARD)
+        open_window(self)
+
+    monkeypatch.setattr(holder.WindowsBoard, "__init__", windows)
+    monkeypatch.setattr(holder.LinuxBoard, "open", linux)
     monkeypatch.setattr(jupyter, "launch", launch)
     monkeypatch.setattr(subprocess, "Popen", Popen)
 

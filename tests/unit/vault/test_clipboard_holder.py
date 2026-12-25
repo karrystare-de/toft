@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import re
+import subprocess
 import sys
 from collections.abc import Callable
 from typing import Any
@@ -22,6 +23,7 @@ from toft.vault.types.clipboard.holder import (
     LEFT,
     NOTHING_COPIED,
     OURS,
+    UNSURE,
     WINDOWS_MARKS,
     Holder,
     LinuxBoard,
@@ -211,6 +213,20 @@ def test_a_refusal_is_one_word(what: str, word: str, said: list[str]):
     assert run(board, clock) == (NOTHING_COPIED, said)
 
 
+def test_one_that_can_not_tell_says_so_and_goes_on_trying_to_take_it_off():
+    clock = Clock()
+    board = Fake(clock)
+
+    def put(text: str) -> None:
+        board.text = text
+        raise Refused(UNSURE)
+
+    board.put = put  # type: ignore[method-assign]
+    board.refuses["clear"] = ["busy"] * 3
+    assert run(board, clock) == (CLEARED, ["ready", "unsure"])
+    assert board.text is None
+
+
 # -- Windows ----------------------------------------------------------------------------------
 
 
@@ -228,6 +244,7 @@ class FakeWin:
         self.screen = True
         self.busy = 0  # how many times another program has it open
         self.refused: int | None = None  # a format Windows does not take
+        self.empties = True
         self.log: list[str] = []
 
     def has_screen(self) -> bool:
@@ -257,6 +274,8 @@ class FakeWin:
 
     def empty(self) -> bool:
         assert self.opened is not None
+        if not self.empties:
+            return False
         self.on, self.order = {}, []
         self.owner = self.opened if isinstance(self.opened, int) else None
         return True
@@ -385,6 +404,19 @@ def test_windows_without_a_screen_is_no_place_to_copy_to(win: FakeWin):
     assert run(on_windows(win, clock), clock) == (NOTHING_COPIED, ["unusable"])
 
 
+def test_windows_that_does_not_empty_it_is_asked_again(win: FakeWin):
+    clock = Clock()
+    board = on_windows(win, clock)
+    board.put(TEXT)
+    win.empties = False
+    with pytest.raises(Refused, match="busy"):
+        board.clear()
+    assert win.opened is None
+    assert hold(board, 30, clock) == LEFT  # never that it was taken off
+    win.empties = True
+    assert board.clear() is True
+
+
 def test_windows_never_gets_half_a_text(win: FakeWin):
     win.someone_copies("mine")
     with pytest.raises(Refused, match="failed"):
@@ -402,7 +434,8 @@ class RecordingUser32:
     def __getattr__(self, name: str) -> Any:
         def call(*args: Any) -> Any:
             self.calls.append((name, *args))
-            return self.answers.get(name, 1)
+            answer = self.answers.get(name, 1)
+            return answer(*args) if callable(answer) else answer
 
         setattr(self, name, call)  # one function a name, which takes argtypes and restype
         return call
@@ -447,6 +480,76 @@ def test_windows_has_every_call_by_its_name():
     holder.Win32()
 
 
+@pytest.fixture
+def user32() -> RecordingUser32:
+    if sys.platform != "win32":
+        pytest.skip("Windows' calls")
+    return RecordingUser32()
+
+
+@pytest.mark.parametrize(
+    ("answers", "flags", "screen"),
+    [(1, 0x0001, True), (1, 0x0000, False), (1, 0x0002, False), (0, 0x0001, False)],
+)
+def test_windows_tells_a_station_with_a_screen(
+    user32: RecordingUser32, answers: int, flags: int, screen: bool
+):
+    """WSF_VISIBLE of the third of USEROBJECTFLAGS, and only when Windows filled it in."""
+
+    def tell(station: int, what: int, into: Any, size: int, needed: Any) -> int:
+        assert (station, what, size) == (77, 1, 12)
+        into[2] = flags
+        return answers
+
+    user32.answers |= {"GetProcessWindowStation": 77, "GetUserObjectInformationW": tell}
+    assert holder.Win32(user32).has_screen() is screen
+
+
+@pytest.mark.parametrize(
+    ("call", "name", "given"),
+    [
+        (lambda win: win.open(7), "OpenClipboard", (7,)),
+        (lambda win: win.empty(), "EmptyClipboard", ()),
+        (lambda win: win.has(13), "IsClipboardFormatAvailable", (13,)),
+    ],
+)
+def test_windows_no_is_no(user32: RecordingUser32, call: Any, name: str, given: tuple[int, ...]):
+    win = holder.Win32(user32)
+    assert call(win) is True
+    user32.answers[name] = 0
+    assert call(win) is False
+    assert user32.calls == [(name, *given)] * 2
+
+
+def test_windows_makes_a_window_that_nobody_sees_and_no_other_program_hears(
+    user32: RecordingUser32,
+):
+    win = holder.Win32(user32)
+    user32.answers["CreateWindowExW"] = 4711
+    assert win.window() == 4711
+    name, _, of_class, *_, parent, _, _, _ = user32.calls[-1]
+    assert (name, of_class, parent) == ("CreateWindowExW", "STATIC", -3)  # HWND_MESSAGE
+    win.destroy(4711)
+    assert user32.calls[-1] == ("DestroyWindow", 4711)
+
+
+def test_windows_handles_are_as_wide_as_a_pointer(user32: RecordingUser32):
+    """ctypes takes an int for 32 bits unless it is told: half a handle is another's, or none."""
+    import ctypes
+    from ctypes import wintypes
+
+    holder.Win32(user32)
+    wide = ctypes.sizeof(ctypes.c_void_p)
+    for name in (
+        "CreateWindowExW", "GetClipboardData", "SetClipboardData", "GetProcessWindowStation",
+    ):  # fmt: skip
+        assert ctypes.sizeof(getattr(user32, name).restype) == wide, name
+    takes = {"OpenClipboard": 0, "DestroyWindow": 0, "SetClipboardData": 1, "CreateWindowExW": 8}
+    for name, at in takes.items():
+        assert ctypes.sizeof(getattr(user32, name).argtypes[at]) == wide, name
+    assert user32.RegisterClipboardFormatW.argtypes == [wintypes.LPCWSTR]
+
+
 # -- macOS ------------------------------------------------------------------------------------
 
 
@@ -456,33 +559,58 @@ class FakePasteboard:
 
     def __init__(self) -> None:
         self.count = 41
-        self.types: dict[str, str] = {}
+        self.types: dict[str, str] = {"public.utf8-plain-text": "what was there"}
         self.here_only = False
         self.refused: str | None = None
         self.works = True
+        self.late: int | None = None  # what puts a text is ended after so many of its steps
+        self.after: Callable[[], None] = lambda: None  # what happens once it was
 
     def run(self, script: str) -> str | None:
         if not self.works:
             return None
         assert "ObjC.import('AppKit');" in script
         if "prepareForNewContentsWithOptions(1)" in script:
-            self.count += 1
-            self.types, self.here_only = {}, True
-            text = json.loads(re.search(r"^const text = (.*);$", script, re.M)[1])  # type: ignore[index]
-            for value, kind in re.findall(r"setStringForType\((.*?), '(.*?)'\)", script):
-                if kind == self.refused:
-                    self.types = {}
-                    return "failed"
-                self.types[kind] = text if value == "text" else ""
-            return f"copied {self.count}"
-        if "=== " in script:
-            ours = json.loads(re.search(r"=== (\".*?\");", script)[1])  # type: ignore[index]
-            if ours != str(self.count):
-                return "changed"
-            self.count += 1
-            self.types = {}
-            return "cleared"
+            said = self._put(script)
+            if self.late is not None:
+                self.after()
+                return None
+            return said
+        if "clearContents" in script:
+            return self._clear(script)
         return f"count {self.count}"
+
+    def _put(self, script: str) -> str | None:
+        given = {
+            name: json.loads(value)
+            for name, value in re.findall(r"^const (text|mark) = (.*);$", script, re.M)
+        }
+        sets = re.findall(r"setStringForType\((.*?), (.*?)\)", script)
+        steps = [None, *((given.get(v, ""), given.get(k, k.strip("'"))) for v, k in sets)]
+        for step in steps[: self.late]:
+            if step is None:
+                self.count += 1
+                self.types, self.here_only = {}, True
+            elif step[1] == self.refused:
+                if "if (!kept) board.clearContents;" in script:
+                    self._empty()
+                return "failed"
+            else:
+                self.types[step[1]] = step[0]
+        return f"copied {self.count}"
+
+    def _clear(self, script: str) -> str:
+        found = re.search(r"^const \[count, before, mark\] = (.*);$", script, re.M)
+        count, before, mark = json.loads(found[1])  # type: ignore[index]
+        now = str(self.count)
+        if now == count if count else mark in self.types:
+            self._empty()
+            return "cleared"
+        return "untouched" if now == before else "changed"
+
+    def _empty(self) -> None:
+        self.count += 1
+        self.types = {}
 
     def someone_copies(self, text: str) -> None:
         self.count += 1
@@ -491,8 +619,10 @@ class FakePasteboard:
 
 def test_macos_keeps_it_on_this_mac_and_marks_it_a_secret():
     pasteboard, clock = FakePasteboard(), Clock()
-    MacBoard(pasteboard.run, clock.sleep).put(TEXT)
+    board = MacBoard(pasteboard.run, clock.sleep)
+    board.put(TEXT)
     assert pasteboard.types == {
+        board.mark: "",
         "org.nspasteboard.ConcealedType": "",
         "org.nspasteboard.TransientType": "",
         "public.utf8-plain-text": TEXT,
@@ -527,6 +657,81 @@ def test_macos_has_nothing_when_one_part_is_refused():
     pasteboard, clock = FakePasteboard(), Clock()
     pasteboard.refused = "org.nspasteboard.TransientType"
     assert run(MacBoard(pasteboard.run, clock.sleep), clock)[1] == ["ready", "failed"]
+    assert pasteboard.types == {}
+
+
+STEPS = 5  # of what puts a text there: its own beginning, the three marks and the text
+
+
+@pytest.mark.parametrize("late", range(STEPS + 1))
+def test_macos_that_was_ended_as_it_put_the_text_there_has_it_taken_off(late: int):
+    """`osascript` gets ten seconds. It may have done all of it, or some, and nobody was told."""
+    pasteboard, clock = FakePasteboard(), Clock()
+    pasteboard.late = late
+    said = run(MacBoard(pasteboard.run, clock.sleep), clock)
+    assert TEXT not in pasteboard.types.values()
+    if late == 1:  # emptied for the text, and no mark of toft's there yet: whose it is, who knows
+        assert said == (CHANGED, ["ready", "unsure"])
+    else:
+        assert said == (NOTHING_COPIED, ["ready", "failed"])
+    untouched = {"public.utf8-plain-text": "what was there"}
+    assert pasteboard.types == (untouched if late == 0 else {})
+
+
+def test_macos_that_can_not_be_asked_whether_it_is_there_does_not_say_that_it_is_not():
+    pasteboard, clock = FakePasteboard(), Clock()
+    pasteboard.late = STEPS
+
+    def breaks() -> None:
+        pasteboard.works = False
+
+    pasteboard.after = breaks
+    board = MacBoard(pasteboard.run, clock.sleep)
+    real, slept = clock.sleep, [0]
+
+    def sleep(seconds: float) -> None:
+        real(seconds)
+        slept[0] += 1
+        pasteboard.works = slept[0] >= 3
+
+    board.sleep = sleep
+    assert run(board, clock) == (CLEARED, ["ready", "unsure"])  # it went on trying
+    assert pasteboard.types == {}
+
+
+def test_macos_leaves_what_somebody_copied_as_it_was_ended():
+    pasteboard, clock = FakePasteboard(), Clock()
+    pasteboard.late = STEPS
+    pasteboard.after = lambda: pasteboard.someone_copies("mine")
+    assert run(MacBoard(pasteboard.run, clock.sleep), clock) == (CHANGED, ["ready", "unsure"])
+    assert pasteboard.types == {"public.utf8-plain-text": "mine"}
+
+
+def test_macos_gets_the_script_over_stdin_alone(monkeypatch):
+    """Any program can read the arguments of another."""
+    ran: list[tuple[list[str], dict[str, Any]]] = []
+    done = subprocess.CompletedProcess([], 0, stdout=b"copied 42\n")
+
+    def runs(argv: list[str], **options: Any) -> Any:
+        ran.append((argv, options))
+        return done
+
+    monkeypatch.setattr(holder.subprocess, "run", runs)
+    board = MacBoard()
+    board.put(TEXT)
+    assert board.count == "42"
+    ((argv, options),) = ran
+    assert argv == ["/usr/bin/osascript", "-l", "JavaScript", "-"]
+    assert json.dumps(TEXT).encode() in options["input"]
+    assert "env" not in options and options["stderr"] is subprocess.DEVNULL
+    done.returncode = 1
+    assert holder.osascript("x") is None
+
+    def late(argv: list[str], **options: Any) -> Any:
+        raise subprocess.TimeoutExpired(argv, options["timeout"])
+
+    monkeypatch.setattr(holder.subprocess, "run", late)
+    assert holder.osascript("x") is None
 
 
 def test_a_text_can_say_nothing_to_macos_script():

@@ -15,6 +15,7 @@ from enum import StrEnum
 from typing import Protocol, runtime_checkable
 from weakref import WeakKeyDictionary
 
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 
 CLEAR_AFTER_S = 30
@@ -26,11 +27,15 @@ class CopyState(StrEnum):
     ON = "on"  # it is on the clipboard
     CLEARED = "cleared"  # toft took it off
     CHANGED = "changed"  # something else was copied since, which toft left alone
-    UNKNOWN = "unknown"  # what was to take it off was ended, or could not
+    UNKNOWN = "unknown"  # what was to take it off was ended, or could not, or never said it is on
 
 
 class Held(Protocol):
-    """One text on the clipboard."""
+    """One text on the clipboard. Not `sure`: nobody can tell whether it is there, or ever was.
+    `ends_with_main`: what takes it off ends with the terminal that toft runs in."""
+
+    sure: bool
+    ends_with_main: bool
 
     def state(self) -> CopyState: ...
 
@@ -60,7 +65,8 @@ class Clipboard(Protocol):
         meanwhile. That goes on when this process ends.
 
         `read` is called once the clipboard is known to work: a secret that can go nowhere is
-        never read. CLIPBOARD_UNAVAILABLE, CLIPBOARD_BUSY or CLIPBOARD_FAILED when it can't."""
+        never read. CLIPBOARD_UNAVAILABLE, CLIPBOARD_BUSY or CLIPBOARD_FAILED when it can't: then
+        nothing of the text is there. One that can't tell gives a `Held` that is not `sure`."""
         ...
 
 
@@ -70,10 +76,19 @@ _LATEST: WeakKeyDictionary[Clipboard, Copy] = WeakKeyDictionary()
 def copy(
     clipboard: Clipboard, read: Callable[[], str], *, tenant: str, profile: str, field: str
 ) -> Copy:
-    """Put the secret that `read()` gives on `clipboard`, and see that it is taken off again."""
+    """Put the secret that `read()` gives on `clipboard`, and see that it is taken off again.
+    CLIPBOARD_UNSURE when nobody can tell whether it is there; that is told as the latest too."""
     held = clipboard.hold(read, CLEAR_AFTER_S)
     made = Copy(id=new_id(), tenant=tenant, profile=profile, field=field, held=held)
     _LATEST[clipboard] = made
+    if not held.sure:
+        raise HandlerError(
+            ErrorCategory.RESOURCE,
+            "CLIPBOARD_UNSURE",
+            f"toft can't tell whether the secret of {profile} is on the clipboard: what puts it "
+            "there gave no word of it",
+            "Copy something else now, so that it is not. Then try again.",
+        )
     return made
 
 
