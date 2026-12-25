@@ -139,7 +139,8 @@ address for good, stop the console and delete `console.json`.
   an initiative's goal and days, an artifact's description or a table's note: as a draft, two seconds
   after a letter. `Esc`, another page, a reload and a stopped console keep it, and nothing of it is
   saved. The page says what is typed there and which button has it. **Discard** throws it away, with
-  **Undo**; a save drops it, and the save's **Undo** brings it back.
+  **Undo**; a save drops it, and the save's **Undo** brings it back. You may close the tab as soon as
+  you pressed `Ctrl`+`Enter`: the console ends the save, and no draft of it stays.
   - *A day that toft can't read* is said at its field, and the rest of the form stays as it was typed.
   - *Somebody else changed the text meanwhile:* the form says what it is now, and saves over it only
     when you press **Save mine over it** (`Alt`+`Y`), or **Go on with mine** for a goal.
@@ -1033,7 +1034,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
 | `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
-| `GET …/drafts/SAVE:OF/typed` | `artifacts.typed`: what is typed and not saved for the operation SAVE (`work.update`) on the artifact or table OF; without `:OF`, for what SAVE would make |
+| `GET …/drafts/SAVE:OF/typed` | `artifacts.typed`: what is typed and not saved for the operation SAVE (`work.update`) on the artifact or table OF; without `:OF`, for what SAVE would make. `is_saved`: the run that was to save it did, so there is none |
 | `POST …/drafts/SAVE:OF/draft`, `…/drafts/SAVE:OF/left` | `artifacts.draft`: the `texts` by param, and what they said before (`was`), or without them a discard; what a closing page had. No run |
 | `GET …/changes` | `runs.ended`: what the console changed in the last hour, the newest first. Whether each can still be undone (`undoable`): `undoable` of each module that has an `undo`, `tenant.settings`, `storage.trash_list` with `runs.latest`, and what the console remembers; `runs.named` and `artifacts.named` for what each was |
 | `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`, `docs.undo`), `tenant.undo_settings` for promote words, `storage.restore` for what went to the trash, and else the calls that its row in `BACKS` names. `with`: other runs that go back with it, or none of them does |
@@ -1050,7 +1051,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/commands`, `…/commands/OPERATION` | none: the operations a page may run, and one's form |
 | `GET …/commands/OPERATION/names` | what the command line completes a field with |
 | `POST …/commands/OPERATION/command` | `runs.kept`: the call a form holds as a command, or its `problems`. No run |
-| `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed |
+| `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed. `draft`: which draft it saves (`of`, `base`, `writer`, `number`, `texts`, `was`), which is dropped once the call ended well; the routes that save one text (a task's `update`, an artifact's `describe`, a table's `note`) take it too |
 | `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), whether it waits for a program (`can_cancel`), what a job says it did so far (`report`), and its answer |
 | `POST …/started/ID/left` | nobody will ask for that answer: the browser's page goes while the call runs |
 | `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal |

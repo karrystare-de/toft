@@ -10,10 +10,12 @@ import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import ValueTable from '../../components/ValueTable.vue'
+import type { Saving } from '../../drafts'
 import { focusFrom } from '../../focus'
 import { atOnce, saw, turn, useClaim } from '../../following'
 import { notActive } from '../../levels'
 import { usePoll } from '../../poll'
+import { isNotRun } from '../../sending'
 import { saidOf, visible } from '../../text'
 import { useKept } from '../../visits'
 import { heard, watched, watchOver } from '../storage/backups'
@@ -61,9 +63,8 @@ const props = defineProps<{
   sends?: (typed: Record<string, unknown>) => Record<string, unknown>
   wrongIn?: (typed: Record<string, unknown>) => Problem[]
 }>()
-/** `went`: history has the run of a call, or the call ended. `isAsTyped`: nothing was typed since it was
- * asked for. */
-const emit = defineEmits<{ started: [id: string, isAsTyped: boolean]; cancel: []; went: [] }>()
+/** `went`: history has the run of a call, or the call ended. `save`: the draft that the call saves. */
+const emit = defineEmits<{ started: [id: string, save: Saving | null]; cancel: []; went: [] }>()
 /** What else may be done with what is typed: `typed` gives it, with nothing that is hidden or not
  * kept, and `show` says on its field what is wrong with it. */
 type Filled = { typed: () => Record<string, unknown>; show: (found: Problem[]) => Promise<void> }
@@ -190,10 +191,12 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
   asks.value = null
   starting.value = true
   refused.value = null
-  const [of, typed] = [JSON.stringify(what), kept.value]
+  const of = JSON.stringify(what)
   if (of !== asking.of) asking = { of, once: crypto.randomUUID() }
+  const save = props.keeps?.saves?.() ?? null
   try {
-    const begun = await postForm<Begun>(operation.value, inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed, saved_at: made.value?.saved_at ?? undefined })
+    const begun = await postForm<Begun>(operation.value, inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed, saved_at: made.value?.saved_at ?? undefined, draft: save?.draft })
+    if (save && !begun.started) void save.over(false)
     if (begun.asks.length && props.undone && !confirmed) return await begin(what, begun.asks)
     await show(begun.problems)
     const still = JSON.stringify({ ...params(), ...(what[DRY_RUN] ? { [DRY_RUN]: true } : {}) }) === of // it may have been changed meanwhile
@@ -203,7 +206,7 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
     if (begun.started) {
       asking = { of: '', once: '' }
       forgetSecrets()
-      if (props.inBox) return emit('started', begun.started, kept.value === typed)
+      if (props.inBox) return emit('started', begun.started, save)
       started.value = null
       call.value = begun.started
       awaited.add(inLevel(props.level, 'started', begun.started))
@@ -215,6 +218,7 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
     }
   } catch (error) {
     refused.value = failureOf(error)
+    void save?.over(isNotRun(refused.value) ? null : false) // it may have been started: then only the answer is lost
   } finally {
     starting.value = false
   }

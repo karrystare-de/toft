@@ -31,7 +31,10 @@ KEPT = {"kept": True, "draft": True, "edit": 2, "typed_at": None, "left_out": No
 )
 def test_a_place_is_an_operation_and_what_it_is_of(start, place, asked):
     up = start({"artifacts.typed": {"texts": None}, "artifacts.draft": KEPT})
-    assert up.browser.get(f"{ACME}{place}/typed").json()["typed"] == {"texts": None}
+    assert up.browser.get(f"{ACME}{place}/typed").json()["typed"] == {
+        "texts": None,
+        "is_saved": False,
+    }
     for route in ("draft", "left"):
         assert up.browser.post(f"{ACME}{place}/{route}", TEXTS).status == 200
     assert up.browser.post(f"{ACME}{place}/draft", {"writer": "w", "number": 5}).status == 200
@@ -129,6 +132,14 @@ def test_a_text_that_was_typed_since_or_elsewhere_stays(browser):
     assert texts(browser) == {"title": "The next"}
 
 
+def test_the_same_text_that_was_sent_again_is_saved_too(browser):
+    # the page heard no answer to its start, and kept the text on: then the call ended
+    browser.post(f"{NEW}/draft", {"texts": {"title": "Call"}, "writer": "page", "number": 9})
+    assert make(browser, "Call", {})["status"] == "success"
+    typed = browser.get(f"{NEW}/typed").json()["typed"]
+    assert (typed["texts"], typed["number"], typed["is_saved"]) == (None, 10, False)
+
+
 def test_a_call_that_fails_leaves_its_text_as_the_draft_also_one_that_was_not_kept_yet(browser):
     said = make(
         browser, "Call the bank", {"texts": {"title": "Call", "due": "fryday"}}, due="fryday"
@@ -146,7 +157,8 @@ def test_a_console_that_ends_before_it_drops_the_draft_knows_from_history_that_i
 
     monkeypatch.setattr(drafts.Saves, "saved", lambda self, session: None)  # it ended just there
     assert make(browser, "Call the bank", {})["status"] == "success"
-    assert texts(browser) is None
+    typed = browser.get(f"{NEW}/typed").json()["typed"]
+    assert (typed["texts"], typed["number"], typed["is_saved"]) == (None, 7, True)
     make(browser, "Under nothing", {"number": 20}, parent="01JF3ZK8Q2N4V6W8Y0A2C4E6G8")
     assert texts(browser) == {"title": "Under nothing"}  # that run failed
     assert browser.post(f"{NEW}/draft", {"texts": {"title": "x"}, "writer": "page", "number": 30})

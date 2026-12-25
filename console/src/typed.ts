@@ -36,7 +36,11 @@ const ELSEWHERE: Issue = {
 }
 
 /** What the server says the draft is. */
-export interface Now { edit: number; typed_at: string | null }
+export interface Now {
+  edit: number; typed_at: string | null
+  /** Who wrote it last, and in which order; and whether it is no draft as the run that saves it did. */
+  writer?: string | null; number?: number | null; is_saved?: boolean
+}
 /** What it says of a text that was sent, or thrown away. */
 export interface Told<Out> extends Now { kept: boolean; draft: boolean; left_out: Out | null }
 /** A place where a text is typed. */
@@ -60,6 +64,17 @@ export interface Place<T, Its extends Now, Out> {
 
 /** Which text a save has, as the server's drafts know it. */
 export interface Writing { base: number; writer: string; number: number }
+
+/** A save of what is typed, which the console ends: it drops the draft itself once that is saved, as
+ * the page may be closed by then. */
+export interface Save<T> {
+  /** Which draft that is, to go with the save; and what it says. */
+  draft: Writing
+  text: T
+  /** It ended: whether it was saved, or null when nobody said so, which the console is asked for until
+   * it says. What was typed since stays. Whether it was saved. */
+  over: (isWell: boolean | null) => Promise<boolean>
+}
 
 export interface State<T> {
   /** What is typed and not saved; null when nothing is. */
@@ -88,6 +103,9 @@ export interface Keeper<T, Its = never> extends Closing {
   /** Do the save `work` in the draft's turn, telling it which text it saves. `then` hears at once
    * that it was saved, and what was typed since, and says which draft that is. */
   saving: <Done>(work: (writing: Writing) => Promise<Done>, then: (done: Done, since: T | null) => T | null) => Promise<Done>
+  /** What is typed is about to be saved, by a call that says so to the console: nothing more of that
+   * text is sent until it is over. Null when nothing is typed. */
+  saves: () => Save<T> | null
   /** Throw it away: what it was. A text of elsewhere that is newer stays, and shows. */
   discard: () => Promise<T | null>
   /** For an Undo: refuse when it is not `now` any more, as it was edited again since. */
@@ -125,6 +143,9 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
   let typedNo = 0
   let sentNo = 0
   let keptNo = 0
+  /** The text that a save has, and the number it has from a closing page: lower than the save's, so it
+   * brings nothing back that is saved. `ask`: nobody said how the save ended, and this wants to know. */
+  let held: { no: number; left: number; ask?: (isWell: boolean) => void } | null = null
   let toldNo = -1 // of the text the closing page sent, until this sends again
   let changedAt = 0 // when the first letter came that is not sent yet
   let typedAt = 0
@@ -138,6 +159,7 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
 
   const at = (what: string) => inLevel(level, ...path, what)
   const isChanged = () => typedNo !== keptNo
+  const isHeld = () => held?.no === typedNo
   const nextNumber = (base = known.edit): Writing => ({ base, writer, number: (number += 1) })
 
   function asked<Answer>(ask: (signal: AbortSignal) => Promise<Answer>, stop = new AbortController()): Promise<Answer> {
@@ -199,6 +221,23 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
     settles(typedNo)
   }
 
+  /** What is typed goes with a save from now on: which draft that is. */
+  function hold(): Writing {
+    held = { no: typedNo, left: (number += 1) }
+    return nextNumber()
+  }
+  /** What a save had is saved, and the console dropped its draft. */
+  function isGone(no: number, its: T): void {
+    if (typedNo !== no) {
+      if (isSame(state.text, its)) void me.discard().catch(() => {}) // typed again, or typed back
+      return
+    }
+    const { text, at: keptAt } = state.other ?? { text: null, at: null }
+    knows(text, state.other ? otherEdit : known.edit, keptAt)
+    becomes(text)
+    if (!turns) rest()
+  }
+
   /** Do `work` after what is being done, so no older text can come after a newer one. */
   function inTurn<Done>(work: () => Promise<Done>): Promise<Done> {
     clearTimeout(timer)
@@ -218,12 +257,20 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
   }
   const send = () => inTurn(async () => {
     if (state.other) throw new Failure(ELSEWHERE)
-    if (!isChanged() || !last) return
-    const [its, no] = [last, (sentNo = typedNo)]
+    if (!held?.ask && (!isChanged() || !last || isHeld())) return
     toldNo = -1
     if (state.phase !== 'failing') state.phase = 'sending'
     const mine = (sending = new AbortController())
     try {
+      const { ask, left = 0 } = held ?? {}
+      if (ask) {
+        const now = await draftNow()
+        const isWell = !read(now) && now.writer === writer && (!!now.is_saved || (now.number ?? 0) > left + 1)
+        held = null
+        ask(isWell)
+        if (isWell || !isChanged()) return
+      }
+      const [its, no] = [last as T, (sentNo = typedNo)]
       await take(its)
       settles(no)
     } catch (error) {
@@ -246,11 +293,11 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
     clearTimeout(timer)
     failing.delete(me)
     if (state.other) state.phase = 'apart'
-    else if (!isChanged()) Object.assign(state, { phase: 'kept', failure: null, stuck: false })
+    else if (!isChanged() && !held?.ask) Object.assign(state, { phase: 'kept', failure: null, stuck: false })
     else {
       if (state.phase !== 'failing') state.phase = 'typing'
-      const due = Math.min(typedAt + PAUSE, changedAt + longest) - Date.now()
-      if (!state.stuck) timer = window.setTimeout(() => void send().catch(() => {}), Math.max(tries ? pauseAfter(tries) : pages ? due : 0, 0))
+      const due = held?.ask ? 0 : Math.min(typedAt + PAUSE, changedAt + longest) - Date.now()
+      if (!state.stuck && (held?.ask || !isHeld())) timer = window.setTimeout(() => void send().catch(() => {}), Math.max(tries ? pauseAfter(tries) : pages ? due : 0, 0))
     }
     atClose(me, isChanged() || !!state.other)
     const why = state.other ? ELSEWHERE : state.failure
@@ -275,7 +322,7 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
       else atClose(me, true)
     },
     seen(now) {
-      if (!isIts(now) || turns) return undefined
+      if (!isIts(now) || turns || held) return undefined
       const theirs = read(now)
       if (state.other) {
         if (now.edit <= otherEdit) return undefined
@@ -297,13 +344,42 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
       const no = typedNo // now: what is typed while it waits for its turn is not what it saves
       return ahead(async () => {
         toldNo = -1
-        const done = await work(nextNumber())
+        const done = await work(hold()).finally(() => { held = null })
         knows(null, known.edit, null) // the save dropped it
         last = then(done, typedNo === no ? null : last)
         state.text = last
         settles(last ? no : typedNo)
         return done
       })
+    },
+    saves() {
+      const [its, no] = [state.text, typedNo]
+      if (!its) return null
+      const draft = hold()
+      number += 1 // the console's, as it drops the draft
+      unsure = true
+      sending?.abort(AHEAD)
+      if (!turns) rest()
+      return {
+        draft,
+        text: its,
+        async over(isWell) {
+          if (isWell === null && held?.no === no) {
+            return new Promise<boolean>((said) => {
+              const ask = (known: boolean) => {
+                if (known) isGone(no, its)
+                said(known)
+              }
+              held = { no, left: draft.number - 1, ask }
+              void send().catch(() => {})
+            })
+          }
+          if (held?.no === no) held = null
+          if (isWell) isGone(no, its)
+          else if (isChanged()) void send().catch(() => {})
+          return !!isWell
+        },
+      }
     },
     discard() {
       const [had, no] = [state.text, typedNo]
@@ -371,6 +447,7 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
       if (!turns) rest()
     },
     drop() {
+      held = null
       state.other = null
       settles(typedNo)
       rest()
@@ -385,7 +462,7 @@ export function keepTyped<T extends object, Its extends Now, Out>({ level, path,
     closing(room) {
       if (!isChanged() && !state.other) return { body: null, safe: true }
       if (state.other || state.stuck || !last) return { body: null, safe: false }
-      const body = { ...last, base: known.edit, writer, number: number + 1 }
+      const body = { ...last, base: known.edit, writer, number: held && isHeld() ? held.left : number + 1 }
       return bytesOf(body) <= room ? { body, safe: state.phase !== 'failing' } : { body: null, safe: false }
     },
     closed() {

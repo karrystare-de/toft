@@ -13,7 +13,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeptLine from '../../components/KeptLine.vue'
 import KeyButton from '../../components/KeyButton.vue'
-import { type Draft, savedUndo, settle, type Typing } from '../../drafts'
+import { type Draft, savedUndo, type Saving, type Typing } from '../../drafts'
 import { focusIfLost } from '../../focus'
 import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
@@ -97,6 +97,10 @@ const keeping: Left | undefined = props.draft ? {
     mine = null
     props.draft?.keeper?.typed({ texts: {}, was: {} }, true)
   },
+  saves() {
+    const save = props.draft?.saves() ?? null
+    return save && { ...save, over: (isWell) => (isWell === null ? unsure(save) : save.over(isWell)) }
+  },
 } : props.keeps
 watch(() => props.draft?.text ?? null, async (now) => {
   if (!props.draft || now === mine) return
@@ -120,11 +124,19 @@ const wrong = computed(() => (refused.value ?? []).flatMap(({ field, message, hi
 const isShown = (name: string | null): name is string => !!form.value?.fields.some((field) => field.name === name) && !(name && name in (props.sent ?? {}))
 const besides = computed(() => (refused.value ?? []).filter(({ field }) => !isShown(field)))
 
+/** Nobody said how the call of `save` ended. When it was made after all, there is no form to go on with. */
+async function unsure(save: Saving): Promise<boolean> {
+  const { operation, then } = props
+  if (!await save.over(null)) return false
+  if (!left) emit('done')
+  tell(`${operation} ended well after all.`)
+  await then?.()
+  return true
+}
 const ended = ({ ended: over }: Started) => over
-async function started(id: string, isAsTyped: boolean): Promise<void> {
+async function started(id: string, save: Saving | null): Promise<void> {
   const { level, operation, then, said, see, stays } = props // the box is gone when it ends
   const keeper = props.draft?.keeper ?? null
-  const typed = isAsTyped ? keeper?.state.text ?? null : null
   emit('begun')
   if (stays) {
     going.value = true
@@ -141,12 +153,13 @@ async function started(id: string, isAsTyped: boolean): Promise<void> {
     if (stays && !left && why) refused.value = now.errors?.length ? now.errors : [{ ...why, message: why.message, field: null }]
     if (!refused.value?.length) {
       if (stays) emit('done')
-      const isWell = !why && !!keeper && !!typed
-      if (isWell && keeper.state.text === typed) settle(keeper) // else something was typed since
-      say(now, { level, operation, then, said, undo: isWell ? savedUndo(keeper, typed, now, () => then?.()) : undefined })
+      if (!why) void save?.over(true)
+      say(now, { level, operation, then, said, undo: !why && save && keeper ? savedUndo(keeper, save.text, now, () => then?.()) : undefined })
     }
+    if (why) void save?.over(false)
   } catch (error) {
     tellFailure(failureOf(error))
+    void save?.over(null)
   }
   going.value = false
   see?.(null)

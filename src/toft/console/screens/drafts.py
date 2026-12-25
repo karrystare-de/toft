@@ -38,9 +38,10 @@ def typed(asked: Asked) -> Report:
     """The draft there is; and what its page says of a text that was left as another one closed."""
     asked.warnings += asked.leaving.told(asked.level, asked.path["id"], "this form")
     now = asked.read("artifacts.typed", from_cli=False, **_place(asked))
-    if now["texts"] is not None and _is_saved(asked, now.get("run_id")):
-        now |= {"texts": None, "was": None, "typed_at": None}
-    return {"typed": now}
+    run_id = now.pop("run_id", None)
+    is_saved = now["texts"] is not None and _is_saved(asked, run_id)
+    gone = {"texts": None, "was": None, "typed_at": None} if is_saved else {}
+    return {"typed": {**now, **gone, "is_saved": is_saved}}
 
 
 def _is_saved(asked: Asked, run_id: str | None) -> bool:
@@ -78,8 +79,14 @@ class Saves:
         self._draft(session, **self.writing, **self.text, run_id=run_id)
 
     def saved(self, session: LevelSession) -> None:
-        """It is saved, so it is no draft. One that was typed since stays, whoever typed it."""
-        self._draft(session, **self.writing | {"number": self.writing["number"] + 1})
+        """It is saved, so it is no draft. One that was typed since stays, whoever typed it; but the
+        same text is the one that is saved, also when its page sent it once more."""
+        number = self.writing["number"]
+        now = session.dispatch("artifacts.typed", from_cli=False, **self.place).report
+        mine = {key: now.get(key) for key in ("writer", "texts")}
+        if mine == {"writer": self.writing["writer"], "texts": self.text.get("texts")}:
+            number = max(number, now["number"] or 0)
+        self._draft(session, **self.writing | {"number": number + 1})
 
     def _draft(self, session: LevelSession, **given: Any) -> None:
         # what it says is nobody's: another text may be the draft by now, which stays then

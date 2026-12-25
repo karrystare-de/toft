@@ -7,7 +7,7 @@ import { get, inLevel } from './api'
 import { attempt, changed, heard } from './notices'
 import { usePoll } from './poll'
 import { visible } from './text'
-import { type Keeper as KeeperOf, keepTyped, type Now } from './typed'
+import { type Keeper as KeeperOf, keepTyped, type Now, type Save, type Writing } from './typed'
 import { inPage, takenBack, type Told, type Undo } from './undos'
 
 const LONGEST = 2000 // ms
@@ -57,6 +57,8 @@ export const savedUndo = (keeper: Keeper, typed: Typing, saved: Told, then: () =
   return await keeper.reopen(typed) ? undefined : 'What was typed since is still the draft, so the text that was saved is not back as one.'
 })
 
+/** A save of what is typed, and the draft that it is of, for the console. */
+export type Saving = Omit<Save<Typing>, 'draft'> & { draft: Writing & Typing & { of: string } }
 export type Draft = ReturnType<typeof useDraft>
 /** The draft of the place that a component shows, for as long as it shows it; null when nothing is
  * typed there, such as one of personal's in a tenant. */
@@ -109,8 +111,14 @@ export function useDraft(place: () => Place | null) {
     }
     return true
   }
+  /** What is typed is about to be saved by a request, which takes `draft` with it: the console drops
+   * that once it is saved, whether this page is there still or not. */
+  function saves(): Saving | null {
+    const [now, save] = [place(), keeper.value?.saves()]
+    return now && save ? { ...save, draft: { of: now.of ?? '', ...save.draft, ...save.text } } : null
+  }
   return proxyRefs({
-    keeper, text, discard, called,
+    keeper, text, discard, called, saves,
     /** Whether the server said what it has; or it can't, and what this page knows is all there is. */
     isKnown: computed(() => isKnown.value || !!failure.value || !place()),
   })

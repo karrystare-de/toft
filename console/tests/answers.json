@@ -7239,7 +7239,7 @@
         "typed_at": null,
         "writer": null,
         "number": null,
-        "run_id": null
+        "is_saved": false
       },
       "warnings": []
     },
@@ -7264,7 +7264,7 @@
         "typed_at": "2026-12-22T14:00:00.000+00:00",
         "writer": "a",
         "number": 2,
-        "run_id": null
+        "is_saved": false
       },
       "warnings": []
     },
@@ -7340,7 +7340,7 @@
         "typed_at": null,
         "writer": "a",
         "number": 5,
-        "run_id": null
+        "is_saved": false
       },
       "warnings": []
     }

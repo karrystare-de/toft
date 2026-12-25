@@ -261,6 +261,7 @@ export class ShownPage {
     if (answer === undefined) answer = takenBack(asked)
     if (answer === undefined) answer = refused(404, 'NOT_FOUND', `no answer for ${name}`, 'Add it.')
     const said = await (typeof answer === 'function' ? answer(asked) : answer)
+    this.drafts.after(asked, said)
     signal?.throwIfAborted()
     return said instanceof Response ? said.clone() : new Response(JSON.stringify(said))
   }

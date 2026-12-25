@@ -1332,6 +1332,8 @@ typed for the params of any operation, by its name and by what it changes, and `
   text, one `edit` higher, with who sent it.
 - What is saved or thrown away empties the row and does not delete it, so `edit` only goes up and a
   late text is known. A save from a terminal names no writer, and the row keeps its last one.
+- A save that the console ends drops the draft itself, as its page may be closed by then: `saves()` of
+  the keeper gives what goes with it, and keeps a number below it for what the closing page sends.
 - In the page, `keepTyped` (`console/src/typed.ts`) sends the text, waits, tries again and has both of
   two. Its place says what is the text's own: the address, `read`, which makes the text of the server's
   answer, `without`, which leaves out what holds a credential, and the longest it waits. `KeptLine.vue`

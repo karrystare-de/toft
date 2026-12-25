@@ -29,7 +29,7 @@ function kept() {
 }
 const show = ({ answers }: ReturnType<typeof kept>, drafts?: DraftServer) => open(`/l/acme/tasks/${task.id}`, answers, {}, drafts)
 const field = (page: ShownPage) => page.the('textarea', 'Description') as HTMLTextAreaElement
-const saves = (page: ShownPage) => page.of('/update', 'POST').map(({ body }) => body)
+const saves = (page: ShownPage) => page.of('/update', 'POST').map(({ body }) => ({ ...body as object, draft: undefined }))
 const line = (page: ShownPage) => page.all('.draft-line').map((one) => one.textContent).join()
 /** Type a text in the form, opened at `Edit`. */
 async function write(page: ShownPage, text: string): Promise<void> {
@@ -129,6 +129,31 @@ describe('a save of it', () => {
     expect(its.now.description).toBe('Ask Ana.')
     expect(page.drafts.row(PLACE)).toMatchObject({ texts: { description: 'Ask Ana twice' }, was: { description: 'Ask Ana.' } })
     expect(line(page)).toContain('“Ask Ana twice”')
+  })
+  it('says which draft it is of, so the console drops that also when the page is closed by then', async () => {
+    const page = await show(kept())
+    await write(page, 'Ask Ana twice')
+    await page.press('Ctrl+Enter')
+    expect(page.of('/update', 'POST')[0]?.body).toMatchObject({
+      draft: { of: task.id, base: 0, number: 2, texts: { description: 'Ask Ana twice' }, was: { description: 'Ask Ana.' } },
+    })
+    await later(20_000)
+    expect(page.drafts.asked).toEqual([]) // the page has no word to add
+    expect(page.drafts.row(PLACE)).toMatchObject({ texts: null, number: 3 })
+  })
+  it('whose answer was lost is asked for, and the form closes when it was saved', async () => {
+    const its = kept()
+    const saved = its.answers[`POST ${AT}/update`] as (asked: Asked) => object
+    const page = await show(its)
+    page.answers[`POST ${AT}/update`] = (asked: Asked) => {
+      page.drafts.after(asked, saved(asked)) // it is saved, and nobody hears of it
+      return refused(503, 'CONSOLE_STOPPING', 'the console is stopping', 'Start it again.')
+    }
+    await write(page, 'Ask Ana twice')
+    await page.press('Ctrl+Enter')
+    await later(100)
+    expect([page.all('textarea'), line(page), page.all('.error')]).toEqual([[], '', []])
+    expect(notice.value?.text).toBe('The description was saved after all.')
   })
   it('that is refused says why at the form, which keeps the text', async () => {
     const its = kept()

@@ -402,7 +402,9 @@ later goes on from it.
   knows as `base`, its `writer` and a `number`, as for a document's draft.
 - **It is no run,** and no search, log or report but its own has a word of it. A line that looks like a
   password is not kept (`SECRET_IN_TEXT`, a warning), and the answer says which.
-- **It goes** when it is saved or thrown away, or with its artifact. An archived one keeps it. While a
+- **It goes** when it is saved or thrown away, or with its artifact. Whoever saves it drops it, with the
+  `number` after the text's. `run_id` says with a text which run is about to save it: when nobody was
+  left to drop it, that run's page in history says whether it is saved. An archived artifact keeps it. While a
   thing has a draft, the undo that would take the thing away is refused.
 - **A save says what it goes over.** `describe` takes `was`, the description it was read as: when
   that is another one by now it is `DESCRIPTION_CHANGED`, and nothing changes. `work.update`,

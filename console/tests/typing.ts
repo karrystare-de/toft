@@ -1,10 +1,13 @@
-// A server that keeps drafts of forms, by the rules of src/toft/artifacts/drafts.py: for the tests
+// A server that keeps drafts of forms, by the rules of src/toft/artifacts/drafts.py, and of
+// src/toft/console/screens/drafts.py for those that a save is of: for the tests
 // of what keeps them, and of the pages that show them.
 import type { NowTyped, Texts } from '../src/drafts'
 
 interface Body { texts?: Texts; was?: Texts; base?: number; writer?: string; number?: number }
 interface Row { texts: Texts | null; was: Texts | null; edit: number; writer?: string; number: number }
 const TAKES = ['texts', 'was', 'base', 'writer', 'number']
+/** The operation of a page's own route that saves a text. */
+const SAVES: Record<string, string> = { update: 'work.update', describe: 'artifacts.describe', note: 'dataset.annotate' }
 const AT = '2026-12-22T15:00:00.000+00:00'
 
 export class DraftServer {
@@ -18,12 +21,36 @@ export class DraftServer {
   /** Another page's text, whatever there is. */
   other(texts: Texts | null, at = 'work.update:T', was: Texts = {}) { this.put(at, texts, { was, writer: 'other', number: 1 }) }
   put(at: string, texts: Texts | null, { was, writer, number = 0 }: Body) {
-    this.rows.set(at, { texts, was: texts && (was ?? {}), edit: this.row(at).edit + 1, writer, number })
+    const { texts: before, edit } = this.row(at)
+    this.rows.set(at, { texts, was: texts && (was ?? {}), edit: edit + Number(!(before && texts) || JSON.stringify(before) !== JSON.stringify(texts)), writer, number })
   }
   typed(at: string): NowTyped {
-    const { texts, was, edit } = this.row(at)
+    const { texts, was, edit, writer = null, number } = this.row(at)
     const [save = '', of = ''] = at.split(/:(.*)/s)
-    return { save, of, texts, was, edit, typed_at: texts && AT }
+    return { save, of, texts, was, edit, typed_at: texts && AT, writer, number, is_saved: false }
+  }
+  /** A save that says which draft it is of ended well: that draft goes, but for one typed since. */
+  saved(save: string, { of = '', base, writer, number = 0 }: Body & { of?: string }) {
+    const at = of ? `${save}:${of}` : save
+    const row = this.row(at)
+    if (row.writer === writer ? number >= row.number : !row.texts || base === row.edit) this.put(at, null, { writer, number: number + 1 })
+  }
+  #calls = new Map<string, () => void>()
+  /** What becomes of the draft that a save is of (`draft`), as `path` answered `said`. */
+  after({ path, body }: { path: string; body?: unknown }, said: unknown): void {
+    const { draft } = (body ?? {}) as { draft?: Body & { of?: string } }
+    const { started, ended, status = '' } = (said ?? {}) as { started?: string; ended?: boolean; status?: string }
+    const [, called, id] = /\/(?:commands\/([^/]+)\/start|started\/([^/]+))$/.exec(path) ?? []
+    if (draft && !called && !(said instanceof Response)) this.saved(SAVES[path.split('/').at(-1) ?? ''] ?? '', draft)
+    if (draft && called && started) {
+      const at = draft.of ? `${called}:${draft.of}` : called
+      const [row, isMine] = [this.row(at), draft.writer === this.row(at).writer]
+      if (isMine ? (draft.number ?? 0) > row.number : !row.texts || draft.base === row.edit) this.put(at, draft.texts ?? null, draft)
+      this.#calls.set(started, () => { this.saved(called, draft) })
+    }
+    if (!id || !ended || !['success', 'partial'].includes(status)) return
+    this.#calls.get(id)?.()
+    this.#calls.delete(id)
   }
   /** What it answers at `/drafts/…`; undefined for any other address. */
   answer(path: string, body: Body, keepalive = false): Response | undefined {

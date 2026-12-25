@@ -8,6 +8,7 @@ import { useOneAtATime } from '../changes'
 import { type Place, savedUndo, settle, useDraft } from '../drafts'
 import { useOwnKeys } from '../keys'
 import { changed, tell, tellFailure } from '../notices'
+import { isNotRun } from '../sending'
 import { visible } from '../text'
 import type { Told } from '../undos'
 import DraftLine from './DraftLine.vue'
@@ -82,26 +83,33 @@ const save = (over: string) => alone(async () => {
   const { keeper, text: sent } = draft
   refused.value = null
   if (!keeper || !place) return
-  if (!sent || text.value.trim() === over.trim()) {
+  const saves = sent && text.value.trim() !== over.trim() ? draft.saves() : null
+  if (!sent || !saves) {
     if (sent) settle(keeper)
     open.value = false
     return tell(`Nothing changed: the ${its.value} says so already.`)
   }
   saving.value = true
   try {
-    const saved = await post<Saved>(inLevel(place.level, ...at), { [param]: text.value, was: over })
+    const saved = await post<Saved>(inLevel(place.level, ...at), { [param]: text.value, was: over, draft: saves.draft })
+    void saves.over(true)
     changed(said(saved), savedUndo(keeper, sent, saved, () => then()))
     await then(saved)
     const { text: since } = keeper.state
-    if (since === sent) {
-      settle(keeper)
-      open.value = false
-    } else if (since && since.was[param] === sent.was[param]) { // typed while it was saved: an edit of what is saved now
+    if (!since) open.value = false
+    else if (since.was[param] === sent.was[param]) { // typed while it was saved: an edit of what is saved now
       const now = String(sent.texts[param]).trim()
       keeper.typed({ ...since, was: { [param]: props.now.trim() === now ? props.now : now } })
     }
   } catch (error) {
     const why = failureOf(error)
+    void saves.over(isNotRun(why) ? null : false).then(async (isWell) => { // the answer alone was lost
+      if (!isWell) return
+      refused.value = null
+      open.value = false
+      tell(`The ${its.value} was saved after all.`)
+      await then()
+    })
     if (left) tellFailure({ ...why, message: `${visible(place.name).replace(/^./, (first) => first.toUpperCase())} was not saved: ${why.message}` })
     else refused.value = why
     await then()

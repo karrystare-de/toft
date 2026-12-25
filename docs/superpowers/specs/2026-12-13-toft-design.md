@@ -8423,7 +8423,12 @@ criteria of the tickets that were still open.
   the last. Such a text is short and is sent whole, so whoever types without a pause has at most two
   seconds on the page alone. SQL waits for a pause, 15 seconds at most, as it may be long.
 - **When it goes:** saved, thrown away, or typed back to what is saved; each of the first two has Undo,
-  by the list of ticket 118. `Esc`, closing the form and leaving the page keep it. It goes with its
+  by the list of ticket 118. `Esc`, closing the form and leaving the page keep it. **The console drops
+  what a save had, not the page:** a tab that was closed right after `Ctrl`+`Enter` left the draft of a
+  task that was made, and the task was then made twice. So the save says which draft it is of; the
+  console keeps that text with the run that is about to save it, and drops it once that ended well. A
+  text that was typed since stays. A console that ends before it could drop it finds in history how the
+  run ended. It goes with its
   thing, and stays while that is archived: the page shows it, to go on with once the thing is active
   again. The undo that would take away a thing that was just made is refused while something is typed
   for it.

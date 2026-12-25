@@ -405,7 +405,7 @@ describe('a save', () => {
     const seen: unknown[] = []
     expect(await keeper.saving(saved(server, 'a'), (rev, since) => { seen.push(rev, since); return null })).toBe(2)
     const [draft, save] = server.asked
-    expect(save?.body).toEqual({ sql: 'a', base: 0, writer: draft?.body.writer, number: 2 })
+    expect(save?.body).toEqual({ sql: 'a', base: 0, writer: draft?.body.writer, number: 3 })
     expect(seen).toEqual([2, null])
     expect([sqlOf(keeper), keeper.state.phase, keeper.state.failure]).toEqual([undefined, 'kept', null])
     await later(60_000)
@@ -438,6 +438,19 @@ describe('a save', () => {
       expect(sqlOf(keeper)).toBe('a')
       return done
     }, () => null)
+  })
+  it('whose page closes while it is under way leaves no draft of what it saved', async () => {
+    const keeper = begin()
+    type(keeper, 'a')
+    void keeper.saving(async (writing) => {
+      server.put(null, writing)
+      await new Promise(() => {}) // the page is closed by then
+    }, () => null)
+    await later(0)
+    leaveAll(new Event('beforeunload', { cancelable: true }))
+    await later(0)
+    expect(server.asked.at(-1)).toMatchObject({ path: 'left', keepalive: true, body: { sql: 'a' } })
+    expect(server.text).toBeNull()
   })
   it('what was typed while it was under way is an edit of what was saved', async () => {
     const keeper = begin()

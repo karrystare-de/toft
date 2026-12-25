@@ -5,7 +5,7 @@ import { notice } from '../src/notices'
 import type { Whole } from '../src/screens/initiatives/initiatives'
 import type { Form } from '../src/screens/search/form'
 import { initiativeOf, REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, open, type ShownPage, undoneBy } from './page'
+import { type Answers, type Asked, close, focused, later, open, refused, type ShownPage, undoneBy } from './page'
 import type { DraftServer } from './typing'
 
 afterEach(close)
@@ -91,6 +91,43 @@ describe('a new task', () => {
     await later(100)
     expect(page.drafts.texts(NAME)).toEqual({ title: 'Call the bank' })
     expect(drawn(page)).toContain('“Call the bank”')
+  })
+  it('says to the console which draft its call saves: nothing is left when the page closes at once', async () => {
+    const page = await show(made())
+    await type(page, 'Call the bank', '')
+    await page.press('Ctrl+Enter')
+    const [{ body }] = page.of('/start', 'POST') as [Asked]
+    expect((body as { draft: object }).draft).toMatchObject({ of: '', base: 0, number: 2, texts: { title: 'Call the bank' }, was: { title: '' } })
+    await later(20_000)
+    expect(page.drafts.asked).toEqual([])
+    expect(page.drafts.row(NAME)).toMatchObject({ texts: null, number: 3 })
+  })
+  it('that nobody says the end of is asked for: it is no draft when it was made', async () => {
+    let is = 'gone'
+    const page = await open('/l/acme/tasks', {
+      ...answers(), [`${AT}/started/S`]: () => (is === 'gone' ? refused(404, 'STARTED_NOT_FOUND', 'the console was started again', 'Look at Runs and jobs.') : {}),
+    })
+    page.drafts.fail = 'LEVEL_BUSY'
+    await type(page, 'Call the bank', '')
+    await page.press('Ctrl+Enter')
+    await later(500)
+    expect(page.all('dialog')).toHaveLength(1)
+    page.drafts.fail = null
+    page.drafts.saved(NAME, (page.of('/start', 'POST')[0]?.body as { draft: object }).draft)
+    is = ''
+    await later(2500)
+    expect([page.all('dialog'), page.all('.draft-line'), page.drafts.texts(NAME)]).toEqual([[], [], null])
+    expect(notice.value?.text).toBe('work.create ended well after all.')
+  })
+  it('that nobody says the end of stays a draft when it was not made', async () => {
+    const page = await open('/l/acme/tasks', {
+      ...answers(), [`${AT}/started/S`]: refused(404, 'STARTED_NOT_FOUND', 'the console was started again', 'Look at Runs and jobs.'),
+    })
+    await type(page, 'Call the bank', '')
+    await page.press('Ctrl+Enter')
+    await later(2500)
+    expect(value(page, 'title')).toBe('Call the bank')
+    expect(page.drafts.texts(NAME)).toEqual({ title: 'Call the bank' })
   })
   it.each(['in the form', 'on the page'])('is thrown away at Discard, %s, and Undo has it again', async (where) => {
     const page = await show()
