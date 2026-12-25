@@ -459,22 +459,27 @@ say which group a row is in; without it all rows are one.
 - **Without `keys` the columns are the keys in the rows, so another day may have others.** A step
   that names one that no row has is refused, and so is the append of a table with other columns than
   the lake's (`SCHEMA_MISMATCH`). A dry run finds only the keys of the rows it reads.
-- **Those columns are named after what is in the rows,** and a column's name goes to run history and to
-  the lake. Don't use it on an object whose keys are people's names or addresses.
-  Over 1,000 keys, or one of over 1,000 characters, are `JSON_TOO_WIDE`: name those you need, or make
-  rows of them with the `sql` step in the hint.
-- **Every value is a text,** whatever the rows of that day hold: `cast` the
-  columns that are numbers or days. A text has no quotes, a list or an object is JSON, and true is
-  `true`. A number keeps each of its digits: one of 16 signs or more is as it was written, a shorter
-  one as DuckDB writes it (`1.50` is `1.5`). A null in the JSON is null.
+- **Those columns are named after what is in the rows,** and a column's name goes to run history and
+  to the lake. Without `keys`, don't use it on an object whose keys are people's names or addresses.
+  Over 1,000 keys, or one of over 1,000 characters, are `JSON_TOO_WIDE`: name those you need, or
+  make rows of them with the `sql` step in the hint.
+- **Every value is a text,** whatever the rows of that day hold: `cast` the columns that are numbers
+  or days. A text has no quotes, a list or an object is JSON, and true is `true`. A number keeps
+  each of its digits: one of 16 signs or more is as it was written, a shorter one as DuckDB writes
+  it (`1.50` is `1.5`). A null in the JSON is null.
 - **A row that can't be read goes on, with null,** and the step says how many there are: a
   `TEXT_NOT_READ` warning, and a finding of level `warn` in the run's `steps`. A direct function
-  gives a Python warning. The rules are the step's own: `valid_json`, that the text is JSON
-  as the standard has it, without `NaN`, `Infinity`, a comma after the last or a byte order mark;
+  gives a Python warning. The rules are the step's own: `valid_json`, that the text is JSON as the
+  standard has it, without `NaN`, `Infinity`, a comma after the last or a byte order mark;
   `json_object` or `json_list`, that it is an object, or that there is a list at `path`; and
-  `json_unique_keys`, that no object it looks into has a key twice, as nothing says which of the
-  two counts. When no row has anything at `path`, it says so of all of them. The keys of a row that
-  is not read make no columns, and refuse nothing. To fail the run instead, put a `check` step after it, on a column that has to have a value.
+  `json_unique_keys`, that no object it looks into has a key twice, as nothing says which of the two
+  counts. When no row has anything at `path`, it says so of all of them. The keys of a row that is
+  not read make no columns, and refuse nothing. To fail the run instead, put a `check` step after
+  it, on a column that has to have a value.
+- **No text, broken text, a null and nothing at the path are all null afterwards.** `json_flatten`
+  leaves `column` as it is, so its text still tells them apart. `json_explode` puts the elements
+  there, so copy the text first: `add(columns={"sent": "body"})`. The example below the list names
+  each.
 - **`path` goes from the whole text, `$`, down to one list:** `$.data.items`, `$.pages[0].items`, or
   `$` alone. A key with another character than letters, digits, `_` and `-` is in quotes:
   `$."order lines"`. For the lists in each element of a list, use the step twice.
@@ -484,6 +489,17 @@ say which group a row is in; without it all rows are one.
 - **A list or a struct is no text.** Write it as JSON first: `add(columns={"tags": "to_json(tags)"})`.
 - **The place of an element** in its list is not kept, but the order is: a `window` step numbers the
   lines, as in the example, by a column that says which row they come from.
+
+```pycon
+>>> day = pa.table({"body": [None, "{broken", '{"no": 1}', '{"lines": null}', '{"lines": []}']})
+>>> day = pl.json_explode(pl.add(day, columns={"sent": "body"}), "body", "$.lines")
+>>> why = """
+...     SELECT CASE WHEN sent IS NULL THEN 'no text' WHEN NOT json_valid(sent) THEN 'broken'
+...     ELSE coalesce(json_type(sent, '$.lines'), 'missing') END AS why FROM input
+... """
+>>> pl.sql(day, why)["why"].to_pylist()
+['no text', 'broken', 'missing', 'NULL', 'ARRAY']
+```
 
 *Your own SQL.*
 
