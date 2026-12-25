@@ -172,7 +172,8 @@ secret.
 - **It is taken off after 30 seconds**, unless you copied something else meanwhile, which is
   left alone. Copying a second time starts a new 30 seconds.
 - **It is marked** to stay out of what keeps or sends a clipboard, before the text itself is there.
-  What another program then does with a clipboard that it may read is its own.
+  What another program then does with a clipboard that it may read is its own: an open Remote
+  Desktop that shares the clipboard, say, may hand it to the other computer.
 
 | System | How it is marked | How toft reaches the clipboard |
 |---|---|---|
