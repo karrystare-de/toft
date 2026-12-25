@@ -40,6 +40,11 @@ def word_for(type_: str) -> str:
     return _DATA.get(type_, type_.replace("_", " "))
 
 
+def bare_word_for(type_: str) -> str:
+    """The word alone, where a name stands after it: `the profile erp`."""
+    return word_for(type_).partition(",")[0]
+
+
 type Line = Mapping[str, Any]  # of `artifacts.find`
 
 

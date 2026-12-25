@@ -43,6 +43,7 @@ from toft.core.personal import (
     COPIED,
     PREFIX,
     from_tenant,
+    is_original,
     linked_personal,
     not_copied,
     own_part,
@@ -394,7 +395,8 @@ def replaced(path: ScopedPath, text: str) -> None:
 @dataclass(frozen=True)
 class Links:
     """The lines of `artifacts.linked`: those of the project, and of the designs it implements
-    those that lead to something of personal's, by the design."""
+    those that lead to something of personal's, by the design. None leads from a copy to its
+    original (`is_original`)."""
 
     own: Sequence[dict[str, Any]]
     of_designs: Mapping[str, Sequence[dict[str, Any]]] = field(default_factory=dict)
@@ -416,6 +418,8 @@ def linked_to(context: HandlerContext, row: ScopeRow, in_tenant: bool) -> Links:
         return Links(own)
     of_designs: dict[str, list[dict[str, Any]]] = {}
     for line in context.dispatch("artifacts.linked", ids=list(designs)).report["links"]:
+        if is_original(line):
+            continue
         if personal_part(line["id"]) is not None and line["end_type"] in (*COPIED, UNKNOWN):
             of_designs.setdefault(designs[line["of"]], []).append(line)
     return Links(own, of_designs)

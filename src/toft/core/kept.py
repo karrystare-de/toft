@@ -44,6 +44,8 @@ _BOUND = re.compile(r"<\d+ values?>")
 _EMPTY: tuple[Any, ...] = ("", [], {})
 # what a record holds of a param that was given nothing
 _SAID_NOTHING: tuple[Any, ...] = (None, [], {}, "<0 not recorded>")
+# a mark for the place of a value, which says to give one each time: what a counted one looks like
+GIVE_EACH_TIME = "<1 not recorded>"
 # a yes/no field that says the person confirmed the call: it was for that call alone
 CONFIRM = "confirm"
 
@@ -162,7 +164,7 @@ def given_again(cls: type[Params]) -> dict[str, Any]:
         if f.metadata.get("secret") or f.name in BIND_FIELDS:
             out[f.name] = REDACTED
         elif f.metadata.get("unrecorded"):
-            out[f.name] = "<1 not recorded>"
+            out[f.name] = GIVE_EACH_TIME
         elif f.metadata.get("names_only"):
             out[f.name] = [REDACTED]
     return out

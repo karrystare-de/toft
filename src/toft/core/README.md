@@ -9,7 +9,7 @@ tenant a call runs in:
 |---|---|
 | `errors.py` | `HandlerError`, `ErrorCategory`, `Place` (the line and the letter of a call's own text that an error is about), `add_hint` (what an undo left behind, in the error's hint), `did_you_mean` and `with_names`. |
 | `params.py` | `Params`, `parse`, `parse_part` (a call that is kept and not made yet: some required fields may lack), `describe`, `sanitize`, `secret_values`, `global_flag_clashes`, what a method made from them shows (`parameters`, `help_lines`), and how the CLI reads words (`cli_value`, `cli_mismatch`, `list_type`, `pairs_type`). |
-| `kept.py` | What run history kept of a call's params, read back to make the call again: `read_back` (the params, and each one that was `Dropped`, with `Why`), `marks` (those that hold the mark history puts in a value's place), `given_again` (the required ones history never keeps whole), `other_types` and `as_text` (those that hold a value JSON has no type for, kept as its text), `left_out` (the values of a call that history leaves out). |
+| `kept.py` | What run history kept of a call's params, read back to make the call again: `read_back` (the params, and each one that was `Dropped`, with `Why`), `marks` (those that hold the mark history puts in a value's place), `given_again` (the required ones history never keeps whole), `GIVE_EACH_TIME` (such a mark, for a value that a kept call is to be given each time), `other_types` and `as_text` (those that hold a value JSON has no type for, kept as its text), `left_out` (the values of a call that history leaves out). |
 | `redact.py` | `redact`, `Scrubber` and `is_secret_name`: text with every secret, bound value and connection string taken out (`Scrubber.holds` says whether text holds one of its values); `holds_credential`: whether text holds what `redact` hides, for what refuses it; `holds_unmistakable_credential`: whether it holds a credential beyond doubt, for text that may be SQL or a sentence. |
 | `descriptions.py` | What a person says a thing is for: `description` (the text an artifact keeps, or its refusal: over 2,000 characters, or `SECRET_IN_TEXT`), so that a module refuses a bad one before it makes anything; `looks_secret` and `refuse_secret`, the rule for any text an artifact keeps; and `shows`, whether every character of a name or a word can be seen. |
 | `titles.py` | What the owner calls a document or a task: `checked_title` (one line of 1-200 characters that show, in NFC, that no `personal:` or `@` starts), `closest` (which title may be meant, for a hint) and `of_title` (what artifacts refused of a name, said of a title). |
@@ -192,6 +192,8 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `bound` | With `unrecorded`, a mapping of values under names the caller chose (a pipeline's variables): each value is also taken out of every other text run history keeps, as a `binds` value is. |
 | `names_only` | A mapping: run history keeps its names, sorted, never its values, and `<redacted>` for a key no name looks like (a profile's settings and connector values, where a person may type a secret by mistake). |
 | `complete` | What the shell completes for it: `profile`, `scope`, `file` (a file of the scope given before it, by its path in the scope, or in the `dir` given before it), `scope_path` (the same for any path, a folder at a time), `dir_entry` (the name of a file or folder right in `dir`) or `operation`. |
+| `revision_of` | It gives a revision of what the named field holds (`rev`, of `name`), or another mark only one level has (its id). A copy in another level goes without it, as the number means another text there (`toft.dispatch.given_names`). |
+| `lookups` | A text in it may read a lookup, as `{{lookup:NAME}}` (what an API is asked): a copy in another level names its own. |
 | `internal` | Only a child call may set it. A top-level caller gets `INVALID_PARAMS`. |
 | `positional` | The CLI takes it without its flag. |
 | `flag` | What the CLI calls its flag when that is not the field's name: `vars`, given one at a time, is `--var K=V`. |
@@ -220,7 +222,7 @@ print(parse(WriteParams, raw, caller="storage").classification)  # internal
 
 `describe(cls)` gives each public field (internal ones are hidden) as a `FieldInfo`: its
 `name`, `type`, `required`, `default`, `help`, `choices` (a `Literal`'s values), `secret`,
-`complete`, `ask`, `confirm`, `positional`, `params_of`, `rest`, `ask_after`, `mends` and
+`complete`, `revision_of`, `lookups`, `ask`, `confirm`, `positional`, `params_of`, `rest`, `ask_after`, `mends` and
 `asks_first`, for the CLI, the facade, completion and the console's forms to build on.
 `problems_in(cls, raw, from_cli=False)` lists what `parse` would refuse, a `Problem` each (its
 `field`, `kind`, `message` and `fix`), so a form shows each where it is. `message` and `fix` are
@@ -1009,7 +1011,8 @@ In a pipeline's step, `lookup('vat_rate')` is the value kept under that name in 
 (`toft lookups get vat_rate`): one text, number or yes/no.
 
 - **The name is a text literal.** `lookup(:which)` and `lookup(code)` are refused, so an
-  expression says before it runs which lookups it reads (`Expression.lookups`).
+  expression says before it runs which lookups it reads (`Expression.lookups`), and
+  `rename_lookups` gives the text with another name in each one's place.
 - **Its value is bound, never written into the SQL:** as the parameter `lookup_parameter(name)`,
   beside the variables (`Compiled.lookups`).
 - **Only a caller that reads lookups takes one,** and says so (`lookups=True`). A

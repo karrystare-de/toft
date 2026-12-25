@@ -149,7 +149,11 @@ class Show(DocsRead):
 class BaselineParams(DocParams):
     to_version: int | None = field(
         default=None,
-        metadata={"help": "The version agreed on (default: the last one).", "positional": True},
+        metadata={
+            "help": "The version agreed on (default: the last one).",
+            "positional": True,
+            "revision_of": "doc",
+        },
     )
     clear: bool = field(default=False, metadata={"help": "Take the mark off: no baseline."})
 
