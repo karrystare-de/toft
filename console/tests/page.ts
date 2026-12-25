@@ -67,7 +67,7 @@ const NOTHING: Record<string, object> = {
   '/initiatives/names': { initiatives: [] },
   '/initiatives/counts': { active: 0, paused: 0, done: 0, dropped: 0, archived: 0 },
   '/search': { artifacts: [], more: false },
-  '/queries': { queries: [], found: 0, own: 0, personal: 0, tags: [] },
+  '/queries': { queries: [], found: 0, own: 0, personal: 0, tags: [], drafts: [] },
   '/designs': { designs: [], found: 0, open: 0, counts: [], projects: [] },
   '/designs/counts': { found: 0, open: 0, counts: [] },
   '/designs/templates': { templates: [] },
