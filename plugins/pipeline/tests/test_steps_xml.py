@@ -19,7 +19,7 @@ from toft_pipeline.xml_paths import read_path
 from .stepping import SECRET, all_refuse, both_refuse, same, shown
 from .test_direct import of_every_type
 
-pytestmark = pytest.mark.filterwarnings("ignore:TEXT_NOT_READ")
+pytestmark = pytest.mark.filterwarnings("ignore:TEXT_NOT_READ", "ignore:TEXT_READ_IN_PART")
 
 ORDER = """<?xml version="1.0" encoding="UTF-8"?>
 <order no="A-1" xml:lang="vi">
@@ -56,13 +56,13 @@ def told(s: Any, op: str, table: pa.Table, **args: Any) -> list[str]:
     with warnings.catch_warnings(record=True) as kept:
         warnings.simplefilter("always")
         getattr(s.pipeline, op)(table, **args)
-    said = [str(one.message) for one in kept]
-    assert all(
-        one.startswith(f"TEXT_NOT_READ: pipeline.{op}: ") and "(hint: " in one for one in said
-    )
-    return [
-        one.removeprefix(f"TEXT_NOT_READ: pipeline.{op}: ").split(" (hint: ")[0] for one in said
-    ]
+    words = []
+    for one in kept:
+        code, said = str(one.message).split(f": pipeline.{op}: ")
+        read = "more than one" in said or "none has anything" in said
+        assert code == ("TEXT_READ_IN_PART" if read else "TEXT_NOT_READ") and "(hint: " in said
+        words.append(said.split(" (hint: ")[0])
+    return words
 
 
 # -- the paths ----------------------------------------------------------------------------------

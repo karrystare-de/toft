@@ -170,12 +170,15 @@ class Unread:
     """The rows whose text a step could not read as what it takes, so it made null of it and went
     on. `rule` says what the text would have to be, as a rule's type does (`valid_json`), and
     `rows` how many are not. `why` follows their count in the warning, `3 rows ...`. No part of a
-    text is in it."""
+    text is in it.
+
+    `in_part`: the text was read, and holds nothing of what is looked for, or more than is taken."""
 
     rule: str
     rows: int
     why: str
     hint: str
+    in_part: bool = False
 
 
 # An SQL step's SELECT, from its args, its inputs and each variable's kind. A variable's value

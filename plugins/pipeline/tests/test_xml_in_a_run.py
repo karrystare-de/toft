@@ -27,7 +27,7 @@ from .stepping import SECRET, refusal
 from .test_runner_failures import nothing_left
 from .test_steps_xml import LAUGHS, ORDER, docs, nested
 
-pytestmark = pytest.mark.filterwarnings("ignore:TEXT_NOT_READ")
+pytestmark = pytest.mark.filterwarnings("ignore:TEXT_NOT_READ", "ignore:TEXT_READ_IN_PART")
 
 BODIES = ("lake", {"table": "sales.bodies"})
 TOTAL = ("xml_get", {"column": "body", "path": "/order/total", "out": "total"})
@@ -118,6 +118,20 @@ def test_a_dry_run_says_what_it_saw_of_the_first_rows(lakes):
     assert "500 rows with text that is no XML" in told
     assert "(seen with only the first 1,000 rows" in told
     assert [row["total"] for row in res.report["samples"]["s2"]] == ["1", None, "1", None, "1"]
+
+
+def test_a_text_that_was_read_is_said_under_another_code(lakes):
+    """So who waits for documents that are broken is not told of those that have two of a kind."""
+    put(lakes, *(["<order><total>1</total><total>2</total></order>", "<other/>"] * 600))
+    for path, words in (
+        ("/order/total", "500 rows with more than one at `path`"),
+        ("/order/sum", "1,000 rows with XML, and none has anything at `path`"),
+    ):
+        step = (TOTAL[0], TOTAL[1] | {"path": path})
+        res = run(lakes, BODIES, step, ("look", {}), dry_run=True).raise_for_error()
+        (told,) = (w for w in res.warnings if w.code.startswith("TEXT_"))
+        assert told.code == "TEXT_READ_IN_PART" and words in told.message
+        assert "(seen with only the first 1,000 rows" in told.message
 
 
 def test_the_rows_a_warning_tells_of_are_found_as_it_says(lakes):

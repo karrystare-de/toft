@@ -106,6 +106,7 @@ def _nothing(found: Found, null: str) -> Unread:
         f"with XML, and none has anything at `path`: {null}",
         "Look at the path: it begins with the root element, /order/total, or is //total. A name is "
         "found in its own case, and without its namespace.",
+        in_part=True,
     )
 
 
@@ -159,7 +160,9 @@ def _get(args: XmlGetArgs, rows: Input, held: pa.RecordBatchReader) -> Reshaped:
             "xml_one_value",
             found.several,
             "with more than one at `path`: the first is taken",
-            "A longer path may name the one you mean. `xml_explode` makes a row of each.",
+            "A longer path may name the one you mean, and one that ends with [1] says that it is "
+            "the first. `xml_explode` makes a row of each.",
+            in_part=True,
         )
         return (*_unreadable(found, reader.LIMITS, null), _nothing(found, null), several)
 
@@ -240,8 +243,9 @@ def _explode(args: XmlExplodeArgs, rows: Input, held: pa.RecordBatchReader) -> R
             "xml_one_value",
             found.several,
             "with more than one for a field in one element: the first is taken",
-            "A longer path in `fields` may name the one you mean. A longer `path` makes a row of "
-            "each.",
+            "A longer path in `fields` may name the one you mean, and one that ends with [1] says "
+            "that it is the first. A longer `path` makes a row of each.",
+            in_part=True,
         )
         never = [args.places[name] for n, name in enumerate(values) if n in found.never]
         return (
@@ -264,6 +268,7 @@ def _never(places: list[str], rows: int) -> Unread:
         "null",
         "A field's path begins in the element: sku, price/@currency; .//sku is at any depth in it. "
         "A name is found in its own case, and without its namespace.",
+        in_part=True,
     )
 
 
