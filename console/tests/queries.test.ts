@@ -130,6 +130,17 @@ it('a tag narrows the list, and a search that finds none says so', async () => {
   await page.type('Search queries', 'nothing')
   expect(page.text).toContain('No query tagged sales has “nothing” in its name, its tags or its SQL.')
 })
+it('a draft that this page threw away is not said of its query by a list from before', async () => {
+  const drafts = drafting()
+  const line = said.typed.library.drafts.find(({ of }) => of === ID)
+  const page = await edit({ ...drafts.answers, [`${AT}/queries`]: { ...said.library, drafts: [line] } })
+  await write(page, 'SELECT 1')
+  await later(2000)
+  await page.press('Alt+X')
+  await page.click(page.the('.crumbs a', 'Queries'))
+  expect(page.the('table.queries', '').textContent).toContain('orders')
+  expect(page.text).not.toContain('edited, not saved')
+})
 it('what is typed and not saved is said of its query, also of one that is not listed any more', async () => {
   const line = said.typed.library.drafts.find(({ of }) => of === ID)
   const page = await open('/l/acme/queries', { ...LIBRARY, [`${AT}/queries`]: { ...said.library, drafts: [line, { ...line, of: 'OLD', name: 'returns', status: 'archived' }] } })
@@ -657,6 +668,16 @@ it('an edit typed back to what is saved is no edit', async () => {
   await write(page, sql)
   expect(page.text).not.toContain('edited, not saved')
 })
+it('an earlier revision’s text is an edit though it is typed back at once, before the latest is there', async () => {
+  let isSlow = false
+  const page = await edit({ [ONE]: (asked: Asked) => (isSlow && asked.query.rev !== '1' ? new Promise(() => {}) : query(asked)) }, '/l/acme/queries/orders?rev=1')
+  isSlow = true
+  const earlier = said.earlier.query.sql ?? ''
+  await write(page, `${earlier} `)
+  await write(page, earlier)
+  expect(await sqlIn(page)).toBe(earlier)
+  expect(page.text).toContain('edited, not saved')
+})
 it('an earlier revision is read, made the latest again, or edited', async () => {
   const page = await edit({ [`POST ${ONE}/save`]: { ...said.saved, rev: 1, latest: 1, new: false } }, '/l/acme/queries/orders?rev=1')
   expect(await sqlIn(page)).toBe(said.earlier.query.sql)
@@ -756,6 +777,20 @@ it('an edit that its tenant’s archive kept out goes once the tenant is back', 
   start.value = START
   await settled()
   expect([drafts.typed.sql, page.all('.unkept').length]).toEqual(['SELECT 1', 0])
+})
+it('of two texts none is picked while their tenant is archived', async () => {
+  const drafts = drafting()
+  const stale = said.typed.stale.error
+  const page = await edit({ ...drafts.answers, [`POST ${AT}/queries/${ID}/draft`]: refused(409, stale.code, stale.message, stale.hint ?? '') })
+  await write(page, 'SELECT mine')
+  drafts.typed = said.typed.some.typed
+  await later(2000)
+  const asked = page.of('/draft', 'POST').length
+  start.value = ARCHIVED
+  await settled()
+  expect(['Go on with mine', 'Go on with the other'].map((name) => page.button(name).getAttribute('aria-disabled'))).toEqual(['true', 'true'])
+  await page.press('Alt+Y')
+  expect([page.of('/draft', 'POST').length, page.all('.unkept').length]).toEqual([asked, 1])
 })
 it('an archived tenant with no runtime for a query says so on Run, before it is pressed', async () => {
   const refusal = { code: 'TENANT_ARCHIVED', message: 'there is no runtime for it yet, and tenant ‘acme’ is archived', hint: 'toft tenant unarchive acme' }

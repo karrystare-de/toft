@@ -1331,7 +1331,7 @@ task's *(ticket 119)*, needs no copy of it:
   the lines of SQL that hold a credential. The next one to need it moves it to `console/src/`, beside
   `sending.ts`, with these three as arguments. `KeptLine.vue` and `KeptBox.vue` go with it; the box shows
   the other text in the SQL editor, which becomes a slot. The keeper of documents
-  (`screens/documents/keeper.ts`) stays by itself: it merges what others changed.
+  (`screens/documents/keeper.ts`) stays by itself: it also keeps versions and a second text aside.
 
 ## Tests
 

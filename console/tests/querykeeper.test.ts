@@ -302,6 +302,28 @@ describe('two that type at once', () => {
     await later(2000)
     expect([keeper.state.other, keeper.state.phase, server.text?.sql]).toEqual([null, 'kept', 'mine'])
   })
+  it('an older text of the other, that a slow answer brings, takes no newer one’s place', async () => {
+    const keeper = await two()
+    const slow = server.typed()
+    server.put({ sql: 'theirs, and more', after: 1, rev: 1 }, { writer: 'other', number: 2 })
+    keeper.seen(server.typed())
+    keeper.seen(slow)
+    expect(keeper.state.other?.text.sql).toBe('theirs, and more')
+  })
+  it('nothing is asked once the other says what mine does', async () => {
+    const keeper = await two()
+    server.put({ sql: 'mine', after: 1, rev: 1 }, { writer: 'other', number: 2 })
+    keeper.seen(server.typed())
+    expect(keeper.state.other).toBeNull()
+    await later(2000)
+    expect([keeper.state.phase, sqlOf(keeper), server.text?.sql]).toEqual(['kept', 'mine', 'mine'])
+  })
+  it('mine is told at once to be made from the other, so it is sent a single time', async () => {
+    const keeper = await two()
+    const before = server.asked.length
+    await keeper.takeMine()
+    expect(server.asked.slice(before).map(({ path, body }) => [path, body.base])).toEqual([['draft', 1]])
+  })
   it('one that is chosen as the other goes on is asked about again', async () => {
     const keeper = await two()
     server.put({ sql: 'theirs, and more', after: 1, rev: 1 }, { writer: 'other', number: 2 })
@@ -372,6 +394,34 @@ describe('a save', () => {
     expect([sqlOf(keeper), keeper.state.phase, keeper.state.failure]).toEqual([undefined, 'kept', null])
     await later(60_000)
     expect(server.asked).toHaveLength(2)
+  })
+  it('a draft that it stops is told as no failure, and a poll meanwhile takes no text away', async () => {
+    const keeper = begin()
+    type(keeper, 'a')
+    await later(2000)
+    server.before = () => new Promise(() => {})
+    type(keeper, 'ab')
+    await later(2000)
+    server.before = null
+    await keeper.saving(async (writing) => {
+      expect([keeper.state.phase, keeper.state.failure]).toEqual(['typing', null])
+      const done = await saved(server, 'ab')(writing) // the server has it, and its answer is on the way
+      expect(keeper.seen(server.typed())).toBeUndefined()
+      expect(sqlOf(keeper)).toBe('ab')
+      return done
+    }, () => null)
+    expect([sqlOf(keeper), keeper.state.phase]).toEqual([undefined, 'kept'])
+  })
+  it('a poll while a kept text is saved takes it from no page', async () => {
+    const keeper = begin()
+    type(keeper, 'a')
+    await later(2000)
+    await keeper.saving(async (writing) => {
+      const done = await saved(server, 'a')(writing)
+      expect(keeper.seen(server.typed())).toBeUndefined()
+      expect(sqlOf(keeper)).toBe('a')
+      return done
+    }, () => null)
   })
   it('what was typed while it was under way is an edit of what was saved', async () => {
     const keeper = begin()
@@ -519,6 +569,24 @@ describe('a page that goes', () => {
     expect([keeper.state.phase, goes(), server.of('left')]).toEqual(['apart', true, []])
     await keeper.takeOther()
     expect(goes()).toBe(false)
+  })
+  it('one that stays open after all throws away what it sent as well', async () => {
+    const keeper = begin()
+    type(keeper, 'a')
+    expect(goes()).toBe(false)
+    await later(0)
+    expect(server.text?.sql).toBe('a') // nobody told this page that it came
+    await keeper.discard()
+    expect([server.text, sqlOf(keeper)]).toEqual([null, undefined])
+  })
+  it('sends no more than outlives a page, all texts together, and has the browser ask about the rest', () => {
+    begin()
+    type(editOf('acme', 'Q'), 'x'.repeat(40_000))
+    const other = newOf('acme')
+    other.shows('a new query')
+    other.typed({ sql: 'y'.repeat(40_000), name: '', engine: 'sqlite', description: '' })
+    expect(goes()).toBe(true)
+    expect(server.asked.filter(({ keepalive }) => keepalive).map(({ body }) => body.sql?.[0])).toEqual(['x'])
   })
   it('sends it at once when it is hidden, or its reader goes elsewhere', async () => {
     const keeper = begin()
