@@ -6655,7 +6655,8 @@ step's args, the functions and an example.
     Nothing is lost: what is always true can be left out, and a switch is a variable.
   - *What stays:* a constant as a value; a condition with a variable or a lookup, which may differ
     in the next run, and whose text may name the column it picks
-    (`case(:by == 'region', region, country)`); and a text beside a column, `status == "amount"`, which may be a value.
+    (`case(:by == 'region', region, country)`); and a text beside a column, `status == "amount"`,
+    which may be a value.
   - *A pipeline saved before* with such a condition opens with a warning, and is refused as it runs.
   - *Rejected:* refusing it in `parse`. That knows no columns, so its hint could not name the one that
     was meant, and `dataset.check` and contracts read their rules by it: a stored rule means what it

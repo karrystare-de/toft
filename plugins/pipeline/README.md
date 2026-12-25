@@ -1183,7 +1183,7 @@ steps = [
 - **What toft can't tell:** in `status == "amount"` and `:by == "amount"` the text may be a column's
   name or a value, so both are taken as they are written, and it is a text.
 - **A pipeline that an older toft saved with such a condition** still opens, with a warning, and is
-  refused when it runs: its filter kept every row or none.
+  refused when it runs: the condition was true for every row, or for none.
 
 **The feature.** `pipeline` installs pyarrow, duckdb and defusedxml (for the XML steps),
 each by its own name, at the bounds the dataset and files plugins give them.
