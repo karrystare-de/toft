@@ -2,7 +2,7 @@
 // with a notice. What takes one back is another operation of `docs` (`docs.restore` after
 // `docs.delete`).
 import { type Failure, inLevel, post } from '../../api'
-import { useInTurn, useOneAtATime } from '../../changes'
+import { butFor, useInTurn, useOneAtATime } from '../../changes'
 import { attempt, changed, tell } from '../../notices'
 
 /** An operation of `docs` on one of them, by the end of its address, and what it is given. */
@@ -21,6 +21,8 @@ interface How {
   rewrites?: boolean
   /** Shows why it was not done, in place of a notice. */
   refused?: (failure: Failure) => void
+  /** Warnings that were shown before it was asked for. */
+  known?: readonly string[]
 }
 type Within = <T>(make: () => Promise<T>) => Promise<T>
 
@@ -31,7 +33,7 @@ export function useDocumentChanges(level: () => string, then: () => Promise<unkn
   const queued = useInTurn()
   /** Do one of `id`, after the one that is being made; `said` tells what was done, from its answer.
    * True when it was done. */
-  function inTurn<T>(id: string, [what, given]: Step, said: (answer: T) => Told, { first, rewrites, refused }: How = {}): Promise<boolean> {
+  function inTurn<T>(id: string, [what, given]: Step, said: (answer: T) => Told, { first, rewrites, refused, known = [] }: How = {}): Promise<boolean> {
     const there = level() // where it was made, wherever the reader is by the time of an undo
     const one = ([path, body]: Step) => post<T>(inLevel(there, of, id, path), body)
     const within: Within = rewrites ? rewriting : (make) => make()
@@ -39,7 +41,7 @@ export function useDocumentChanges(level: () => string, then: () => Promise<unkn
       let answer: T | undefined
       const done = await attempt(async () => {
         await first?.()
-        return (answer = await one([what, given]))
+        return butFor(known, answer = await one([what, given]))
       }, refused)
       if (done) {
         const { text, back, same } = said(answer as T)

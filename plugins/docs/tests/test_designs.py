@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from toft.contracts import Status
 from toft.testing import inline_session, tenant_command
 from toft_docs.design_templates import DESIGNS
 from toft_docs.templates import TEMPLATES
@@ -524,7 +525,8 @@ def many(s, personal) -> dict[str, str]:
     ):
         id_ = ok(session.dispatch("docs.new", title=title, template=template))["id"]
         if stage != "captured":
-            ok(session.dispatch("docs.set_fields", doc=id_, fields={"stage": stage}))
+            moved = session.dispatch("docs.set_fields", doc=id_, fields={"stage": stage})
+            assert moved.status is Status.SUCCESS  # it warns of its checklist: test_questions.py
         made[title] = id_
     new(s, "A note")
     new(s, "An idea", kind="idea")

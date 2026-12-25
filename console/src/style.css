@@ -141,6 +141,7 @@ main { flex: 1; }
 .with-aside { display: flex; align-items: flex-start; gap: 20px; }
 aside { flex: none; width: 184px; display: flex; flex-direction: column; gap: 14px; }
 .choices-name { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #5a5c62; }
+.choices-note { margin: 0; padding: 0 8px 4px; }
 .choice { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: 5px; font-size: 12.5px; cursor: pointer; }
 .choice input { position: absolute; opacity: 0; pointer-events: none; }
 .choice-label { min-width: 0; overflow-wrap: anywhere; }
@@ -416,7 +417,7 @@ table.tasks { min-width: 700px; table-layout: fixed; }
 .page.promote { padding-bottom: 0; min-height: calc(100vh - var(--header, 53px)); }
 .pick-bar { position: sticky; bottom: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: auto -24px 0; padding: 10px 24px; border-top: 1px solid var(--line); background: var(--white); }
 .pick-bar .button .tip, .verdict .button .tip { left: auto; right: 0; }
-.pick-bar .button .tip { top: auto; bottom: calc(100% + 6px); }
+.pick-bar .button .tip, .form-box .ends .tip { top: auto; bottom: calc(100% + 6px); }
 .verdict { flex-flow: row wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; }
 .verdict > .grow { flex-basis: 320px; }
 .verdict.is-clean { border-color: #bfe0cb; background: #f4fbf6; }
@@ -864,6 +865,7 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .confirm.over b { font-size: 15px; }
 .confirm.over .fix b { font-size: inherit; }
 .confirm ul { margin: 0; padding-left: 18px; color: var(--ink-2); }
+.confirm .still-open { flex-basis: 100%; }
 .confirm::backdrop { background: rgb(20 21 24 / .32); }
 .form-box { position: fixed; top: 60px; width: 640px; max-width: calc(100% - 32px); max-height: calc(100vh - 90px); margin: 0 auto; padding: 18px; overflow: auto; border: 0; border-radius: 12px; background: var(--white); color: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / .25); }
 .form-box[open] { display: flex; flex-direction: column; gap: 10px; }

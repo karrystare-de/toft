@@ -232,6 +232,17 @@ def test_only_the_files_given_are_committed(d, files, root) -> None:
     assert committed(files / "copies/of-it") == sorted(given)
 
 
+def test_a_copy_says_how_to_fill_its_context_package_when_git_ignores_it(d, files, root) -> None:
+    """Its AGENTS.md, a copy too, sends agents there; the source's own is no file of git."""
+    ok(d.dispatch("storage.create", scope="copies/fx", kind="project", value=GIVEN))
+    assert not (files / "copies/fx/.toft").exists()
+    given = {**GIVEN, ".gitignore": ".toft/\n"}
+    ok(d.dispatch("storage.create", scope="copies/of-it", kind="project", value=given))
+    said = (files / "copies/of-it/.toft/docs/README.md").read_text("utf-8")
+    assert "toft storage context copies/of-it" in said
+    assert committed(files / "copies/of-it") == sorted(given)
+
+
 def committed(root: Path) -> list[str]:
     return sorted(name for name in git(root, "ls-files", "-z").split("\0") if name)
 
