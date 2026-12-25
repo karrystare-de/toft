@@ -56,9 +56,9 @@ describe('the list', () => {
   })
   it('says when a submodule was not looked into, rather than that it is clean', async () => {
     const unseen = { code: 'GIT_NOT_ASKED', message: 'libs/shared runs a command of its own', hint: 'Look with git.' }
-    const git = said.git.projects.map((one, at) => ({ ...one, changed: at, unseen: at ? unseen : null }))
+    const git = said.git.projects.map((one, at) => ({ ...one, changed: at === 1 ? 1 : 0, unseen: at ? unseen : null }))
     const page = await open('/l/acme/projects', { ...LIST, [`${AT}/projects/git`]: { projects: git } })
-    expect(rowsOf(page).map((row) => row.match(/main · .*?(?= 3\.12| not run|$)/)?.[0])).toEqual(['main · clean', 'main · 1 changed · a submodule not looked into', 'main · 2 changed · a submodule not looked into'])
+    expect(rowsOf(page).map((row) => row.match(/main · .*?(?= 3\.12| not run|$)/)?.[0])).toEqual(['main · clean', 'main · 1 changed · a submodule not looked into', 'main · a submodule not looked into'])
     expect(page.all('table [title]').find((one) => one.textContent?.includes('not looked into'))?.getAttribute('title')).toContain('libs/shared runs a command')
   })
   it('is asked for less often once an answer was slow, and git again once a project is new', async () => {
@@ -625,8 +625,10 @@ describe('what says first what it would do', () => {
     expect(textOf(page.all('dialog')[0])).toContain('when that can’t be made, without a network say, the old one stays')
     expect(calls.started.map(({ params }) => params)).toEqual([{ scope: 'scn-extract', dry_run: true }])
     expect(linesOf(page)).toEqual([]) // a dry run is no call to follow
+    void page.press('Enter') // twice, before the page has drawn that it is being started
     await page.press('Enter')
     expect(calls.of('storage.project_reset')).toMatchObject({ params: { scope: 'scn-extract' }, confirmed: ['Its caches and its .venv are deleted.'] })
+    expect(calls.started.filter(({ params }) => !params.dry_run)).toHaveLength(1)
     expect(linesOf(page)).toEqual(['running: Reset'])
     calls.end('storage.project_reset', { report: { removed: ['.ruff_cache', '.venv'] } })
     await later(800)
