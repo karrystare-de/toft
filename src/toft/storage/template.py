@@ -165,8 +165,8 @@ def context_head(scope: str) -> str:
     """The first line of each file of a context package: toft writes over a file that has it, and
     leaves any other alone."""
     return (
-        f"{CONTEXT_MARK} An edit here is lost: change it in toft, then refresh the copies: "
-        f"toft storage context {scope} -->"
+        f"{CONTEXT_MARK} An edit here is lost: change it in toft, then refresh the copies with "
+        f"`toft storage context {scope}`. -->"
     )
 
 
