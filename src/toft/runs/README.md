@@ -209,6 +209,13 @@ false the kept log takes the file's place, and its positions are its own: read i
 again. A secret longer than 8 KB that begins before a part is not seen from inside it (its
 worker scrubbed it whole).
 
+**Finding in it.** `runs.log_find`, for modules and the console, gives the next line that has each
+word of `text`, in any order, any case and with or without accents: `at` and `end` in bytes, its
+number (`line`) and how many `lines` there are. `after=` a hit's `end` goes on from it, `before=`
+its `at` goes back. It looks through the log as a reader is shown it, so what was redacted is not
+found. One answer takes about half a second at most: with `found` null and `done` false, ask again
+from `reached`. In a terminal, `toft runs log RUN_ID` can be searched as any text can.
+
 - **Redacted, then capped.** Before anything is cut, a log has each secret of the call
   replaced (`toft.core.redact`): the values of its secret fields and bind values, and of
   what an operation marked secret (`vault.secret` marks what it resolves), as typed,

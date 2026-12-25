@@ -61,6 +61,14 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
     assert up.session("acme").calls == calls
 
 
+def test_words_are_looked_for_in_a_log_with_recording_off_and_are_in_no_address(start):
+    up = start({"runs.log_find": {"found": None}})
+    said = up.browser.post(f"{ACME}runs/{RUN}/log/find", {"text": "row 2", "after": 10})
+    assert said.status == 200 and said.json()["found"] is None
+    assert up.calls == [("read", "runs.log_find", {"run_id": RUN, "text": "row 2", "after": 10})]
+    assert up.browser.get(f"{ACME}runs/{RUN}/log/find?text=row").status == 405
+
+
 @pytest.mark.parametrize(
     ("target", "call"),
     [
@@ -240,6 +248,12 @@ def test_a_job_another_session_started_is_cancelled(acme, real, start_job):
     assert (shown["status"], shown["job"], shown["runs_in"]) == ("running", True, "etl")
     log = real.get(f"{ACME}runs/{run_id}/log").json()
     assert log["live"] is True and log["log"] == "loading\n"
+    runs = len(run_ids(acme))
+    found = real.post(f"{ACME}runs/{run_id}/log/find", {"text": "LOAD"}).json()["found"]
+    assert found == {"at": 0, "end": 8, "line": 1, "lines": 1}
+    refused = real.post(f"{ACME}runs/{run_id}/log/find", {"text": "  "})
+    assert refused.status == 400 and "INVALID_PARAMS" in refused.text
+    assert len(run_ids(acme)) == runs
     done = real.post(f"{ACME}runs/{run_id}/cancel")
     assert done.status == 200, done.text
     assert real.get(f"{ACME}runs/{run_id}").json()["status"] == "cancelled"

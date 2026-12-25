@@ -977,6 +977,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/runs/counts` | `runs.counts` |
 | `GET …/runs/RUN_ID` | `runs.show`, `artifacts.named`; whether it can be undone (`undo`), by what `…/changes` asks |
 | `GET …/runs/RUN_ID/log` | `runs.log`, its end; `after=` or `before=` a byte |
+| `POST …/runs/RUN_ID/log/find` | `runs.log_find` of the words in `text`; `after` or `before` a byte. A POST, so that they are in no address; it records no run |
 | `POST …/runs/RUN_ID/cancel` | `runs.cancel` |
 | `GET …/sessions` | `sessions.list` |
 | `POST …/sessions/TOKEN/finish` | `sessions.finish` |

@@ -1739,6 +1739,15 @@ after it.
   Logs older than `RunsConfig.keep_log_days` (30 *(owner)*) are pruned; the run record stays.
   A running job's log is read as it is written. `runs.log` gives a log whole or a part at a
   time, so a long one is followed and read back quickly *(ticket 46)*.
+  - **Finding in a log *(ticket 127, call)*.** `runs.log_find` gives the next line that has each
+    word, in any order, any case and with or without accents, or the one before. It looks through
+    the whole log, by bytes, and what it looks through is what a reader is shown: scrubbed with
+    8 KB before and after each part, so that a secret is not found by its letters nor by a piece of
+    it. An answer takes about half a second at most and says how far it got, so that who asks can
+    stop, and 200 MB take under a second when a word is rare. A line longer than 32 KB is looked
+    through in stretches, so that a hit in a line of 10 MB is shown where it is. A last line that
+    is still being written is looked through once it is whole. The words are in no address, no run,
+    no error and no answer.
   - **The piece of a secret *(call)*** that a text shows beside its `...` is hidden too. pytest
     shortens a failure's line to the terminal's width, and showed up to 42 of a secret's 43
     characters. Hiding them costs a look at each `...`, only in a call that was given a secret. At
@@ -1799,7 +1808,8 @@ after it.
   `runs.preset_save`, `runs.preset_run`, `runs.presets` and `runs.preset_show`; and for modules,
   hidden, `runs.touching` (the last runs that changed one of each group of artifacts) and
   `runs.named` (what some runs were) *(ticket 64)*, and `runs.ended` (those that ended well since a
-  moment, for what an undo would go back past) *(ticket 118)*. `runs.show` says of a run that goes on how long it
+  moment, for what an undo would go back past) *(ticket 118)* and `runs.log_find` (the next line of
+  a log that has some words) *(ticket 127)*. `runs.show` says of a run that goes on how long it
   usually takes: the middle of the last ten of its operation about the same thing, from the third on,
   and nothing when more than a third of them took under half or over twice that *(call, ticket 118)*.
   `runs.list --where KEY=VALUE` filters on a key run history keeps, compared as text; `true` or
