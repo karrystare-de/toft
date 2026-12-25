@@ -5,7 +5,7 @@ go to the wrong employer.
 
 **Blocked by:** None (can start at once)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What the screen review settled", "Personal, tenant and global", "The global view"
 
