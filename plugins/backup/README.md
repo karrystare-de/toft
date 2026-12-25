@@ -58,7 +58,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   its secrets: whoever can read the folder reads the level's data. A backup on the same disk
   as toft does not outlive that disk: name a folder on another one. Doctor says so when it is
   (`BACKUP_SAME_DISK`).
-- **What is in it.** `backup.json` (what it holds), `catalogs/`, `files/`, `files.jsonl` (each
+- **What is in it.** `backup.json` (what it holds, and the tenant's number and colour), `catalogs/`, `files/`, `files.jsonl` (each
   file with its SHA-256), `settings.json` (the tenant's settings) and `secrets.tftvault`, an
   export like `toft vault export` writes.
   Left out is what is made again or thrown away: runtimes (each `runtime.toml` is kept, and the
@@ -107,11 +107,16 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   restore brings the list back as it was. When that takes words off today's list, it says how
   many (`PROMOTE_WORDS_TAKEN_OFF`; a dry run does too), as promote looks for those no more, and
   gives the command that puts today's list back for an hour (`toft tenant undo-settings`).
+- **The tenant's number and colour** are in its backups too, and come back with it. The restore and
+  its dry run say what changes (`NUMBER_CHANGED`: another key opens the tenant in the console from
+  then on; `COLOUR_CHANGED`). When another tenant has one of them by now, or this toft doesn't know
+  the colour, the tenant keeps its own (`NUMBER_KEPT`, `COLOUR_KEPT`). An older toft restores such a
+  backup as any other, and leaves both alone.
 - **What a restore leaves alone:** the storage trash (a dropped table's note and contract too), temp
   scopes and open sessions are today's. No change made before a restore can be undone after it: not a
   task's, an artifact's or a link's. Restore the level as it was instead. Runs that ran when the
   backup was made show as `interrupted`, the `backup create` that made it too. The rest of the
-  tenant list (names, which are archived) is no part of a level: `toft tenant create NAME` first,
+  tenant list (display names, which are archived) is no part of a level: `toft tenant create NAME` first,
   for a tenant that is gone. An archived tenant's backups can be listed, and nothing else: back
   a tenant up before you archive it.
 - **The keyring is one for every `TOFT_HOME` on a computer.** So a restore into another home, or over

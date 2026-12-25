@@ -83,6 +83,15 @@ class Did:
         return [name for name in {**was, **left} if was.get(name) != left.get(name)]
 
 
+def _changed(fact: str, left: Thing, now: Thing) -> str:
+    return f"its {SAID.get(fact, fact)} was changed since"
+
+
+SAID = {"restore_by": "place in the trash", "latest": "latest revision", "saved_at": "call",
+        "params": "call", "bytes": "copy", "files": "copy",
+        "archived_at": "status", "held": "content"}  # fmt: skip
+
+
 @dataclass(frozen=True)
 class Back:
     """How one operation is taken back. `find`: reads the thing. `calls`: what takes it back; None
@@ -91,8 +100,8 @@ class Back:
     makes that name of the report.
     `only`: the param without which it is not taken back, so nothing is read for it. `whole`: only
     while nothing at all of it changed, as the thing goes then: else while what the call changed
-    is as it left it. `waits`: the call may take long, so a page does not wait for it in one
-    request."""
+    is as it left it. `since`: what to say of a fact that is not as the call left it. `waits`: the
+    call may take long, so a page does not wait for it in one request."""
 
     find: Callable[[Read, str], Thing]
     calls: Callable[[Did], Sequence[Call] | None]
@@ -100,6 +109,7 @@ class Back:
     says: str | Callable[[Mapping[str, Any]], str] | None = None
     only: str | None = None
     whole: bool = False
+    since: Callable[[str, Thing, Thing], str] = _changed
     waits: bool = False
 
     def named(self, params: Mapping[str, Any]) -> str | None:
@@ -201,6 +211,33 @@ def _tenant(read: Read, at: str) -> Thing:
     return Thing(at, {"id": f"{now['name']} {now['created_at']}", **facts})
 
 
+HAVE = "who has "  # before a colour: the names of the tenants that have it
+
+
+def _colours(read: Read, at: str) -> Thing:
+    """A tenant by who has each colour, as a change of one swaps it with another tenant's: it is
+    as it was left while both colours are with the tenants that had them then."""
+    listed = read("tenant.list")["tenants"]
+    mine = next((tenant for tenant in listed if tenant["name"] == at), None)
+    if mine is None:
+        raise _gone("the tenant")
+    facts: dict[str, Any] = {"id": f"{at} {mine['created_at']}"}
+    for tenant in listed:
+        if tenant["colour"]:
+            facts.setdefault(f"{HAVE}{tenant['colour']}", []).append(tenant["name"])
+    return Thing(at, facts, {"colour": mine["colour"]})
+
+
+def _colours_since(fact: str, left: Thing, now: Thing) -> str:
+    """Whose colour it is that changed: the tenant's own, or one of those that have `fact`."""
+    if now.more["colour"] != left.more["colour"]:
+        return "its colour was changed since"
+    colour, had = fact.removeprefix(HAVE), left.facts.get(fact, ())
+    if any(name not in had for name in now.facts.get(fact, ())):
+        return f"another tenant got {colour} since"
+    return f"a tenant that had {colour} got another colour since"
+
+
 def _backup(read: Read, at: str) -> Thing:
     for backup in read("backup.list")["backups"]:
         if backup["name"] == at:
@@ -229,6 +266,34 @@ def _stored(read: Read, at: str) -> Thing:
             f"it holds more than {most} files and folders, too many to look through"
         )
     return Thing(at, {"id": f"{now['scope_id']} {path} {now['kind']}", "held": now["held"]})
+
+
+def _stored_since(fact: str, left: Thing, now: Thing) -> str:
+    was, now_is = left.facts.get(fact), now.facts.get(fact)
+    if isinstance(was, Mapping) and isinstance(now_is, Mapping):
+        return _what_is_new(was, now_is)
+    return _changed(fact, left, now)
+
+
+NAMED = 3  # paths that a refusal names of each kind
+
+
+def _what_is_new(was: Mapping[str, Any], now: Mapping[str, Any]) -> str:
+    """How what a place holds differs from what it held: `new in it: a.csv, b.csv; changed in it:
+    c.csv`. A place that is one file holds itself."""
+    if "" in was:
+        return f"its {SAID['held']} was changed since"
+    kinds = {
+        "new in it": [path for path in now if path not in was],
+        "changed in it": [path for path in now if path in was and was[path] != now[path]],
+        "gone from it": [path for path in was if path not in now],
+    }
+    return "; ".join(f"{said}: {_first(paths)}" for said, paths in kinds.items() if paths)
+
+
+def _first(paths: list[str]) -> str:
+    shown = ", ".join(sorted(paths)[:NAMED])
+    return shown if len(paths) <= NAMED else f"{shown} and {len(paths) - NAMED} more"
 
 
 def _table(read: Read, at: str) -> Thing:
@@ -407,6 +472,15 @@ def _undropped(did: Did) -> list[Call]:
     return [("dataset.restore", {"trash_id": did.report["trash_id"]})]
 
 
+def _colour_back(did: Did) -> list[Call]:
+    """The colour it had, from the very tenant that got it: another may have had it all along."""
+    was, left = did.before(), did.after()
+    fact = f"{HAVE}{was.more['colour']}"
+    got = [name for name in left.facts.get(fact, ()) if name not in was.facts[fact]]
+    given = {"name": left.at, "colour": was.more["colour"], "swap_with": next(iter(got), None)}
+    return [("tenant.set_colour", given)]
+
+
 def _name_back(did: Did) -> list[Call]:
     return [("query.rename", {"name": did.after().at, "to": did.before().at})]
 
@@ -438,10 +512,11 @@ BACKS: dict[str, Back] = {
     "dataset.contract": Back(_contract, _contract_back, "table", waits=True),
     "dataset.drop": Back(_table, _undropped, "table"),
     "dataset.restore": Back(_table, _by("dataset.drop", "table"), says="table", whole=True),
-    "storage.restore": Back(_stored, _to_trash, says=_stored_at, whole=True),
+    "storage.restore": Back(_stored, _to_trash, says=_stored_at, whole=True, since=_stored_since),
     "runs.preset_save": Back(_preset, _preset_back, "name", "name"),
     "tenant.archive": Back(_tenant, _by("tenant.unarchive", "name"), "name"),
     "tenant.unarchive": Back(_tenant, _by("tenant.archive", "name"), "name"),
+    "tenant.set_colour": Back(_colours, _colour_back, "name", since=_colours_since),
     "tenant.use_here": Back(_copy, _put_away, says="id", whole=True),
     "backup.create": Back(
         _backup, _by("backup.delete", "name"), says="name", whole=True, waits=True
@@ -571,7 +646,7 @@ class Backs:
         now = _found(back.find, read, did.left.at if did.left else did.before().at)
         if isinstance(now, HandlerError):
             raise now
-        refuse_changed(did, now, whole=back.whole)
+        refuse_changed(did, now, back)
         if back.whole and _is_shown_since(did, now, read):
             raise changed_since("a document shows it now")
         calls = self._calls(kept)
@@ -599,41 +674,17 @@ class Backs:
                     one.did = replace(its, left=now)
 
 
-def refuse_changed(did: Did, now: Thing | None, *, whole: bool) -> None:
+def refuse_changed(did: Did, now: Thing | None, back: Back) -> None:
     """CHANGED_SINCE once the thing is another one, or something later changed what the call
     left: anything of it, when it goes (`whole`)."""
     left, found = _facts(did.left), _facts(now)
     if left.get("id") != found.get("id") or bool(left) != bool(found):
         raise changed_since("another one has its name now, or it is gone" if left else
                             "there is one of its name again")  # fmt: skip
-    names = {**left, **found} if whole else ["status", *did.changed]
+    names = {**left, **found} if back.whole else ["status", *did.changed]
     for name in names:
-        was, now_is = left.get(name), found.get(name)
-        if was != now_is:
-            if isinstance(was, Mapping) and isinstance(now_is, Mapping) and name == "held":
-                raise changed_since(_what_is_new(was, now_is))
-            raise changed_since(f"its {SAID.get(name, name)} was changed since")
-
-
-NAMED = 3  # paths that a refusal names of each kind
-
-
-def _what_is_new(was: Mapping[str, Any], now: Mapping[str, Any]) -> str:
-    """How what a place holds differs from what it held: `new in it: a.csv, b.csv; changed in it:
-    c.csv`. A place that is one file holds itself."""
-    if "" in was:
-        return f"its {SAID['held']} was changed since"
-    kinds = {
-        "new in it": [path for path in now if path not in was],
-        "changed in it": [path for path in now if path in was and was[path] != now[path]],
-        "gone from it": [path for path in was if path not in now],
-    }
-    return "; ".join(f"{said}: {_first(paths)}" for said, paths in kinds.items() if paths)
-
-
-def _first(paths: list[str]) -> str:
-    shown = ", ".join(sorted(paths)[:NAMED])
-    return shown if len(paths) <= NAMED else f"{shown} and {len(paths) - NAMED} more"
+        if now is not None and left.get(name) != found.get(name):
+            raise changed_since(back.since(name, did.after(), now))
 
 
 def _is_shown_since(did: Did, now: Thing | None, read: Read) -> bool:
@@ -660,11 +711,6 @@ def _is_typed_in(now: Thing | None, read: Read) -> bool:
     if now is None or "draft" not in now.more:
         return False
     return read("query.typed", of=now.more["draft"])["sql"] is not None
-
-
-SAID = {"restore_by": "place in the trash", "latest": "latest revision", "saved_at": "call",
-        "params": "call", "bytes": "copy", "files": "copy",
-        "archived_at": "status", "held": "content"}  # fmt: skip
 
 
 def changed_since(why: str) -> HandlerError:

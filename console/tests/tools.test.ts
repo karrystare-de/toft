@@ -5,7 +5,7 @@ import type { Started } from '../src/screens/search/form'
 import { ABOUT, grouped, groupOf } from '../src/screens/tools/groups'
 import { matching, type Tool } from '../src/screens/tools/tools'
 import { formOf, REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, open, refused, row, settled, undoneBy } from './page'
+import { type Answers, type Asked, close, focused, later, level, open, refused, row, settled, undoneBy } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -93,7 +93,7 @@ describe('the list', () => {
     expect(page.all('.tool-groups a[href$="/storage.trash"]')).toHaveLength(1)
   })
   it('says that an archived level can only be read', async () => {
-    const page = await list({ '/api/start': { ...REAL.start, levels: [{ name: 'acme', display_name: null, status: 'archived', current: true }] } })
+    const page = await list({ '/api/start': { ...REAL.start, levels: [level('acme', 2, 'blue', { status: 'archived', current: true })] } })
     expect(page.text).toContain('acme is archived')
     expect(page.button('Use here').getAttribute('aria-disabled')).toBe('true')
   })
@@ -785,7 +785,7 @@ describe('a form', () => {
     expect(line()).toBe('toft storage create SCOPE')
   })
   it('of an archived level is not saved', async () => {
-    const page = await show('storage.create', { '/api/start': { ...REAL.start, levels: [{ name: 'acme', display_name: null, status: 'archived', current: true }] } })
+    const page = await show('storage.create', { '/api/start': { ...REAL.start, levels: [level('acme', 2, 'blue', { status: 'archived', current: true })] } })
     await page.press('Alt+P')
     expect(page.button('Save as preset').textContent).toContain('acme is archived')
     expect(page.of('/command', 'POST')).toEqual([])

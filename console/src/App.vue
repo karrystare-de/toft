@@ -7,8 +7,9 @@ import TypedCommand from './components/TypedCommand.vue'
 import { guardDrops } from './drops'
 import { followFocus } from './focus'
 import { goingOn, useFollowing } from './following'
-import { firstLevel, labelOf, loadStart, pageIn, start } from './levels'
+import { firstLevel, labelOf, levelNamed, loadStart, pageIn, start } from './levels'
 import { type Place, placeOf } from './looking'
+import { useOtherTabs } from './othertabs'
 import { usePoll } from './poll'
 import { FIRST } from './screens'
 import { labs } from './screens/notebooks/frames'
@@ -26,6 +27,7 @@ import TopBar from './shell/TopBar.vue'
 import { beside, current, forgetTabs, nameTab, openTab } from './tabs'
 import { visible } from './text'
 import { title } from './title'
+import { showIcon } from './tones'
 import { present } from './visits'
 
 const route = useRoute()
@@ -47,11 +49,12 @@ const known = computed(
 )
 
 // tenants come and go while the console runs
-usePoll({
+const levels = usePoll({
   ask: loadStart,
   got: (answer) => { start.value = answer },
   every: () => 30_000,
 })
+useOtherTabs(levels.now)
 
 useFollowing(() => level.value, (of, ...path) => router.push(pageIn(of, ...path)))
 const shownName = () => title.value ?? (route.meta.title as string | undefined)
@@ -61,6 +64,7 @@ watchEffect(() => {
   document.title = [goingOn(level.value), of, level.value && labelOf(level.value), 'toft']
     .filter((part) => typeof part === 'string').map((part) => visible(part)).join(' · ')
 })
+watchEffect(() => showIcon(inGlobal.value ? null : levelNamed(level.value ?? '')))
 onUnmounted(forgetTabs)
 onUnmounted(followFocus(router, () => main.value, () => present.value))
 

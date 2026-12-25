@@ -314,6 +314,7 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
     task = post(f"{tasks}/create", late)["id"]
     post(f"{tasks}/create", {"title": "Write the letter", "parent": task})
     archived = post("/api/tenants/gamma/archive")
+    coloured = post("/api/tenants/gamma/colour", {"colour": "brown"})  # which another one has
     return {
         "tenants": get("/api/tenants"),
         "settings": {
@@ -328,6 +329,7 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
         "tenant_made": made,
         "tenant_refused": refused,
         "tenant_archived": archived,
+        "tenant_coloured": coloured,
         "archived_tasks": {"found": get(tasks), "page": get(f"{tasks}/{task}")},
         "tenant_command": get("/api/tenants/command?name=gamma"),
     }

@@ -43,10 +43,19 @@ time to close them: they show as open until they expire, or until **Finish now**
   level (`/l/acme/runs`), and everything a page asks is asked of that level's session. A personal
   artifact seen from a tenant says `personal, read-only`. Global shows counts, never a tenant's
   runs.
-- **Ctrl+K**, on every page, opens any artifact or screen by part of its name, any document by the
-  words of its text, and any operation. What a name matches comes first; of the eight it shows, at
-  least four are for texts that match, each with the words around them. When one of the two searches
-  fails, the other's matches show, and a line says which part is missing and how to mend it.
+  - *Which one you are in* shows in its colour: on the square with its number, on its name, on the line
+    under the header, and on the browser tab's icon, which is the tenant's first letter. The name
+    stands beside the colour everywhere. A square is a level; a round dot says how a run is.
+  - *Its number is its key*: `Alt`+`1` is personal, `Alt`+`2` the first tenant, `Alt`+`0` Global. A
+    tenant keeps its number for good, so a tenant that comes or is archived moves no key. From 10 on
+    there is none, and Ctrl+K finds the level by part of its name.
+  - *Archived tenants* stand under **More**, with the day they were archived. Their keys and Ctrl+K
+    open them too, and the one you are in stands in the row.
+- **Ctrl+K**, on every page, opens any artifact, screen or other level by part of its name, any
+  document by the words of its text, and any operation. What a name matches comes first; of the
+  eight it shows, at least four are for texts that match, each with the words around them. When one
+  of the two searches fails, the other's matches show, and a line says which part is missing and how
+  to mend it.
   Before you type it has the level's pinned views and artifacts and those opened last. The arrows
   move, `Enter` opens, `Ctrl`+`Enter` opens in a tab, `Alt`+`Enter` beside the page, `Esc` closes.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
@@ -206,10 +215,15 @@ time to close them: they show as open until they expire, or until **Finish now**
 - **Tenants and settings** (screen 32) has every tenant, active and archived, and personal. Make one,
   archive one that is finished, or bring it back: each is a run in that tenant's own history, and
   **Undo** takes back an archive. It asks before it archives, and says how many runs still go and how
-  many jobs have ended and wait to be collected: they wait until the tenant is back. A tenant's page
-  has its **promote word list**, in the tenant's own level only: any other level has how many words
-  there are. When another page or a terminal changed the list while you typed, nothing is
-  saved until you say whether to bring that into yours. Global shows the same and changes nothing.
+  many jobs have ended and wait to be collected: they wait until the tenant is back. A new tenant gets
+  the lowest free number and the first free colour, which its form says beforehand. **Colour** gives a
+  tenant another one, archived or not: the arrows and `Enter` pick it. One that another tenant has is
+  swapped with it in one step, and **Undo** swaps them back, unless either colour
+  changed hands again since. The
+  tabs that are open follow at once; a change made in a terminal reaches them within half a minute.
+  A tenant's page has its **promote word list**, in the tenant's own level only: any other level has
+  how many words there are. When another page or a terminal changed the list while you typed, nothing
+  is saved until you say whether to bring that into yours. Global shows the same and changes nothing.
 - **Promote** (screen 31) takes what you wrote in a tenant to personal, as copies. Tick documents,
   queries, pipelines, presets and projects, and **Scan them** (`Alt`+`S`): that is a dry run, and each
   thing shows what gives the tenant away, beside its text. Put something else in its place, edit the
@@ -637,7 +651,7 @@ time to close them: they show as open until they expire, or until **Finish now**
     tasks, initiatives and designs, a project started from a design, a daily log's carried lines, promote
     words, and what went to the trash.
     The others (a document's title or place, a query's name or text, a saved view, a note, a contract, a preset,
-    a tenant that was archived, a backup) it names, and says that they can't be undone.
+    a tenant that was archived or got another colour, a backup) it names, and says that they can't be undone.
 - **What you started tells how it ended,** on whichever page you are by then, in any level, and after a
   reload. A notice says so, with the way to its run. One that failed stays until you hide it (`Alt`+`H`);
   several that end at once are one notice with how many. In another level it says that it failed, and
@@ -655,8 +669,8 @@ time to close them: they show as open until they expire, or until **Finish now**
   - The ones to know: `F2` renames, `Del` moves to the trash, archives or deletes, `Alt`+`R` runs,
     `Ctrl`+`Enter` does what the form is for, `Ctrl`+`S` keeps a version or a revision, `Alt`+`Q` goes to
     the filter, `Alt`+`X` clears the filters, `Alt`+`M` shows more, `Alt`+`N` makes a new one, `Alt`+`E`
-    edits and `Alt`+`U` is **More**. `Alt`+`1`…`9` picks a level, `Alt`+`0` Global, and `Alt`+`←` and
-    `Alt`+`→` go back and forward.
+    edits and `Alt`+`U` is **More**. `Alt`+`1`…`9` picks a level by its number, `Alt`+`0` Global, and
+    `Alt`+`←` and `Alt`+`→` go back and forward.
   - `Del` asks first or leaves an **Undo**. It takes what the page is about, and only while nothing or that
     thing's own title and buttons have the focus: in a list, a card, a panel or a text it does nothing, so
     it never takes the whole for a part. F1 says there that it waits. The yes to a question is
@@ -957,10 +971,11 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 
 | Request | Operation |
 | --- | --- |
-| `GET /api/start` | `tenant.list`: the levels, and the one to open at |
-| `GET /api/tenants` | `tenant.list`: every tenant and personal, with how many promote words each has |
+| `GET /api/start` | `tenant.list`: the levels with their numbers and colours, and the one to open at |
+| `GET /api/tenants` | `tenant.list`: every tenant and personal, with how many promote words each has; and the number and colour that the `next` one gets, by the rule that `tenant.create` has |
 | `POST /api/tenants`, `GET /api/tenants/command` | `tenant.create`; none: the same as a command |
 | `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
+| `POST /api/tenants/NAME/colour` | `tenant.set_colour`: the colour it had (`was`), and the tenant that has it now (`swapped_with`) |
 | `GET /api/levels/LEVEL/goes-on` | `runs.counts`, `sessions.waiting_jobs`: what archiving it leaves to go on |
 | `GET /api/levels/LEVEL/settings` | `tenant.settings`, of that level alone: the only answer with the promote word list |
 | `POST …/settings/words` | `tenant.set_promote_words`, for the list as the page showed it (`base`). It names the words it took away |
@@ -985,7 +1000,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
 | `GET …/changes` | `runs.ended`: what the console changed in the last hour, the newest first. Whether each can still be undone (`undoable`): `undoable` of each module that has an `undo`, `tenant.settings`, `storage.trash_list` with `runs.latest`, and what the console remembers; `runs.named` and `artifacts.named` for what each was |
 | `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`, `docs.undo`), `tenant.undo_settings` for promote words, `storage.restore` for what went to the trash, and else the calls that its row in `BACKS` names. `with`: other runs that go back with it, or none of them does |
-| `POST /api/tenants/changes/RUN_ID/undo` | the same for a tenant that was archived or brought back |
+| `POST /api/tenants/changes/RUN_ID/undo` | the same for a tenant that was archived, brought back or given another colour |
 | `GET /api/calls`, `POST /api/calls/seen` | none: the calls that the pages started, in every level, that run or that ended and no page has shown (`ids`: those that one has shown now). Of an error it says the code alone: the page may be of another level |
 | `GET …/graph` | `artifacts.graph` with its counts: at most 500 artifacts and the newest 4,000 links between them (`more_links` says that they have more); with `id`, its neighbours to a `depth` |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` |
