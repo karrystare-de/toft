@@ -1650,6 +1650,23 @@ after it.
   sanitized params, the result contract, and `artifacts` (the ids the operation touched).
 - The Dispatcher writes through the `RunStore` protocol that `runs` implements, injected when
   the session is built.
+- **A run's start is written by itself, and its history is opened once** *(call)*. The start can't
+  wait for the end: a killed call must be seen as left behind, and a restore and an archive read
+  the `running` rows of other processes. No lock may be held while the work runs. But to open and
+  close the catalog for each of the two took half of a short call. Options, with the time of a
+  short call and of one that makes ten (on a Linux runner; before: 4.2 and 35 ms):
+  - A: the call's thread keeps the connection open from its start to its end, for the calls it makes
+    there too, with no transaction between two writes. 3.1 and 12 ms.
+  - B: the session keeps one. It saves the last opening too (1.3 ms), but an idle notebook then has
+    the file open for days, and so has each thread of the console: SQLite's connections belong to
+    their threads, so a restore could not close those before it moves the folder.
+  - C: a read is written at its end only. No quicker than A, and a read that is killed, or runs for
+    an hour, is seen by nobody, a restore included.
+  - D: the start's connection closes without folding SQLite's own log into the file. About half of
+    what A saves on one call, and each call it makes still opens the file twice.
+
+  **A.** A restore closes what its thread keeps open before it renames the folders
+  (`toft.core.catalog.close_kept`), so its own run ends in the history it put there.
 - **Params are sanitized** before storing: secret fields and every bind value are dropped,
   and an `unrecorded` field (a batch's names) is kept as how many it holds. A bind that is a
   constant of a saved document is no secret: a handler says so (`mark_open`), and only the
@@ -8473,7 +8490,32 @@ starts that time again *(owner, ticket 56)*.
   - **There is no delete.** A task is dropped, or its artifact is archived, which takes it and its
     subtasks out of every list and count. An archived one takes no change (`TASK_ARCHIVED`) until
     it is active again.
-  - **Several tasks** get one status at once (500 at most), all of them or none.
+  - **Several tasks** get one status, day or priority at once (500 at most): one change, one run, one
+    undo, and a dry run. All of them change or none.
+- **Settled when a line's end and many at once were built** *(calls, ticket 136)*:
+  - **One reader** has the words at a line's end: `work.read_line`, hidden and recorded nowhere.
+    `work.add`, the console's one-line adds and the capture ask it; what it says of a line is what
+    counts, so a page shows its answer and works nothing out. The day is `day_at_end` of
+    `toft.core.days`. `work.create` reads nothing off a title.
+  - **In doubt a word stays in the title,** with all before it: after a word such as `by`, `for`,
+    `last` or `-`; a weekday, `today` or `tomorrow` with a capital, which may be a name; `mon`, `sun`
+    and `thu` in a line with letters that English has not got; a day that is over (one without a
+    year is the nearest of its date here, before today or after it; a date field means the next);
+    two days, or two priorities; a tag without a letter; the first word. `keep` names words its
+    writer put back. `leave` has it say a day or a priority that stays in the title, as a note's does.
+  - **What showed is what is saved.** The reading says the day it is of (`read_on`), and the add
+    takes it back: `fri` that was read at 23:59 is the same Friday after midnight. A page sends it
+    only with the very line that its chips are of. Its notice says each word that was taken, as
+    Enter may come before a chip.
+  - **What was seen.** A list says each task's `edit`, and a change to many takes it as `seen`. One
+    that changed since, or was archived or undone, is left and told, and the rest goes through. A new
+    title or tag does not count, as those are the artifact's and say nothing against the change.
+    Without `seen`, one that takes no change refuses them all.
+  - **A repeating task that gets a day with others** goes to its rule's first day from then on, and
+    the days passed over use a `COUNT` up, as when it is done late. When its rule ends before, it is
+    left and told. Alone (`work.update`) it takes any day, and its rule stays.
+  - One that is done or dropped takes no day and no priority. **"All late to"** takes what was due
+    before today at this computer and is to do, but not what waits on others.
 - **An initiative** is a piece of work with a goal (a migration, a report series): a goal,
   status, dates and level. Its page gathers the tasks, documents, designs, projects, lake
   tables and runs linked to it. No milestones, timelines or risk registers in v1. "Project"

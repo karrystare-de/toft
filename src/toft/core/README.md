@@ -18,7 +18,7 @@ tenant a call runs in:
 | `names.py` | The name rules: `validate_segment` (a segment of a scope's name), `validate_scope_name` (a whole one; `is_scope_name` and `is_segment` for a name read from a file, which may be anything), `validate_tenant_name` (tenants, environments), `validate_row_name` (a catalog row's name, such as a lookup's: the segment's pattern alone, as it is no file), `is_reserved`, `slug` and `tenant_slug` (the closest name that follows the rule), `kebab` (a title in kebab case). |
 | `sizes.py` | `human_size` (`3.4 GiB`), `Progress`, the progress lines of a long copy, or of anything counted, and `watched`, which tells a function how far every copy in its block is (the console shows it). |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`; `parse_moment`: an age back from now, or an ISO time; `stamp`: a moment as UTC ISO text to the millisecond, so stamps compare as text. |
-| `days.py` | `parse_day`: a day as a person types it (`24 Dec`, `fri`, `tomorrow`, `2026-12-24`), or its refusal; `monday`, `day_text`. Which day today is, its caller says: the computer's own, never UTC's. |
+| `days.py` | `parse_day`: a day as a person types it (`24 Dec`, `fri`, `tomorrow`, `2026-12-24`), or its refusal; `day_at_end`: the day that ends a line and where it begins there, or None where that is in doubt; `monday`, `day_text`. Which day today is, its caller says: the computer's own, never UTC's. |
 | `repeats.py` | `parse_repeat`: a repeat rule, the part of iCalendar's `RRULE` toft has (every day, week, month or year, with an end or none), or its refusal with what to write; `Repeat` keeps it in one form (`text`), says it (`words`: every Mon, Thu) and gives its dates (`dates`). |
 | `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps; `for_tenant` gives a tenant's, `existing` gives it only when the file is there (a read makes nothing). A Ctrl-C waits until SQLite is done with a statement: what is raised in a function that SQLite calls (`create_function`) is lost. |
 | `level_backup.py` | A level's backups as folders (its catalogs, files, secrets and settings): `Level` finds, makes, stages, prunes and deletes them; `Backup` and its `Manifest`. toft-backup's operations are built on it, since a plugin builds no path. |
@@ -504,6 +504,12 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
   So a handler that calls one there is refused, `DISPATCH_IN_TRANSACTION`: call it first, and
   take the lock for your own rows. The refusal knows the calling thread's transactions
   (`held_catalog`), not one that is open on another thread.
+- **Kept open between uses.** `with catalog.kept():` opens it at its first use and closes it at
+  the end of the block, for uses that other work comes between: run history is written as a call
+  starts and as it ends, and to open and close it takes longer than either. Between two uses it
+  has no transaction, so nothing waits for it. `close_kept()` closes what this thread keeps so,
+  until its next use: a restore calls it before it renames the level's folders, as its own run
+  has the history open.
 - **Windows.** A catalog's connection belongs to the thread that opened it. Close it (leave
   its `with` block) before deleting or moving its file: Windows refuses to delete an open file.
 - **A catalog that a restore replaced.** A backup's copy takes the catalog's place, and the

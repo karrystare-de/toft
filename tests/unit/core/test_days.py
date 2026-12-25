@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
-from toft.core.days import day_text, monday, parse_day
+from toft.core.days import MONTHS, day_at_end, day_text, monday, parse_day
 from toft.core.errors import ErrorCategory, HandlerError
 
 MONDAY = date(2026, 12, 21)
@@ -29,6 +29,7 @@ MONDAY = date(2026, 12, 21)
         ("Friday, 24 Dec 2027", date(2027, 12, 24)),
         ("8 jan", date(2027, 1, 8)),  # long past this year: the next one
         ("1 Nov", date(2026, 11, 1)),  # and one that only just went stays
+        ("1 Oct", date(2027, 10, 1)),  # not the nearest, as at a line's end
         ("29 feb 2028", date(2028, 2, 29)),
     ],
 )
@@ -80,3 +81,97 @@ def test_a_weekday_that_is_not_the_date_s_is_refused(typed, it_is):
 def test_the_monday_of_a_day_and_how_a_day_is_written():
     assert monday(date(2026, 12, 27)) == MONDAY == monday(MONDAY)
     assert day_text(MONDAY) == "Mon 21 Dec 2026"
+
+
+@pytest.mark.parametrize(
+    ("line", "words", "day"),
+    [
+        ("Ask the DBA fri", "fri", date(2026, 12, 25)),
+        ("Ask the DBA friday", "friday", date(2026, 12, 25)),
+        ("Ask the DBA mon", "mon", date(2026, 12, 28)),  # today is one: the Monday after
+        ("Ask the DBA today", "today", MONDAY),
+        ("Ask the DBA tomorrow.", "tomorrow.", date(2026, 12, 22)),
+        ("Ask the DBA next week", "next week", date(2026, 12, 28)),
+        ("Ask the DBA 24 Dec", "24 Dec", date(2026, 12, 24)),
+        ("Ask the DBA 24 DECEMBER  ", "24 DECEMBER", date(2026, 12, 24)),
+        ("Ask the DBA thu, 24 Dec", "thu, 24 Dec", date(2026, 12, 24)),
+        ("Ask the DBA Fri 24  Dec 2027", "Fri 24  Dec 2027", date(2027, 12, 24)),
+        ("Ask the DBA 2027-01-08", "2027-01-08", date(2027, 1, 8)),
+        ("Order 66 24 Dec", "24 Dec", date(2026, 12, 24)),
+        ("24 Dec", "24 Dec", date(2026, 12, 24)),
+        ("Trả lời DBA fri", "fri", date(2026, 12, 25)),
+        ("Mua cá thu 24 Dec", "24 Dec", date(2026, 12, 24)),  # thu is a word of the title
+        ("Mua cá thursday", "thursday", date(2026, 12, 24)),
+        ("Paint the \u201chall\u201d thu", "thu", date(2026, 12, 24)),  # signs are no letters
+    ],
+)  # fmt: skip
+def test_a_day_that_ends_a_line_is_found_with_where_it_begins(line, words, day):
+    found = day_at_end(line, MONDAY)
+    assert found is not None
+    start, is_ = found
+    assert (line[start:].rstrip(), is_) == (words, day)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "", "   ", "Order 66", "Plan for May", "Buy 24 eggs", "Ask the DBA", "Ask fri about it",
+        "Meet Fri", "Watch Wednesday", "Read USA Today", "Ship it Next week",  # may be a name
+        "Reply tue 24 Dec",  # it is a Thursday: one of the two is a slip
+        "Reply 30 feb", "Reply 24 Dec 14:00", "Reply Dec 24", "Reply +3", "Reply 24/12",
+        "Mua cá thu", "Ăn sáng mon", "Phơi áo sun",  # words of another language
+        "Reply \u017fun",  # a long s, which folds to one that English has
+        "Reply (fri)", "x" * 100_000, "x" * 38 + "fri", "Buy 1" + "0" * 34 + "24 Dec",
+    ],
+)  # fmt: skip
+def test_what_may_be_no_day_is_found_at_no_line_s_end(line):
+    assert day_at_end(line, MONDAY) is None
+
+
+def test_a_day_begins_at_a_word_and_not_where_the_last_forty_characters_do():
+    line = "Read xfri" + " " * 27 + "1 Jan 2027"
+    assert line[-40:].startswith("fri ")  # which that day is
+    assert day_at_end(line, MONDAY) == (line.index("1 Jan"), date(2027, 1, 1))
+
+
+@pytest.mark.parametrize(
+    ("today", "words", "day"),
+    [
+        (date(2027, 1, 4), "28 Dec", None),  # over: it says what the title is about
+        (date(2027, 1, 1), "24 Dec", None),
+        (date(2026, 12, 28), "3 Jan", date(2027, 1, 3)),
+        (date(2026, 12, 28), "sun 3 Jan", date(2027, 1, 3)),
+        (date(2026, 12, 28), "sat 3 Jan", None),  # which it is not
+        (date(2027, 1, 4), "28 Dec 2027", date(2027, 12, 28)),  # who says the year means it
+        (date(2027, 1, 4), "2027-12-28", date(2027, 12, 28)),
+        (date(2026, 12, 21), "22 Jun", None),  # 182 days ago, and in 183
+        (date(2026, 12, 21), "21 Jun", date(2027, 6, 21)),
+        (date(2028, 7, 1), "31 Dec", date(2028, 12, 31)),  # as far either way: what is to come
+        (date(2028, 2, 20), "29 Feb", date(2028, 2, 29)),
+        (date(2028, 3, 1), "29 Feb", None),
+        (date(2027, 2, 20), "29 Feb", None),  # there is none near
+    ],
+)
+def test_a_day_without_a_year_at_a_line_s_end_is_the_nearest_one(today, words, day):
+    found = day_at_end(f"Plan the audit {words}", today)
+    if day is None:  # none is near, or it is over: who reads a title leaves both in it
+        assert found is None or found[1] < today
+    else:
+        assert found == (len("Plan the audit "), day)
+
+
+@pytest.mark.parametrize("turn", [date(2027, 1, 1), date(2028, 2, 29), date(2027, 2, 28),
+                                  date(2027, 7, 1), date(2028, 7, 1)])  # fmt: skip
+def test_the_nearest_day_is_found_for_each_day_of_the_year(turn):
+    """Held against another way to find it: to walk from today to both sides, a day at a time."""
+    for off in range(-4, 5):
+        today = turn + timedelta(days=off)
+        near = {}
+        for away in range(184):
+            for day in (today + timedelta(days=away), today - timedelta(days=away)):
+                near.setdefault((day.day, day.month), day)
+        for at in range(366):
+            day = date(2028, 1, 1) + timedelta(days=at)
+            line = f"Read it {day.day} {MONTHS[day.month - 1]}"
+            found, is_ = day_at_end(line, today), near.get((day.day, day.month))
+            assert found == (None if is_ is None else (len("Read it "), is_)), (line, today)

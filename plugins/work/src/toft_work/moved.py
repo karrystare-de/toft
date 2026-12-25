@@ -78,6 +78,7 @@ _MADE = ("was made", "were made")
 _WRITTEN = ("was written", "were written")
 _CHANGED = ("changed", "changed")
 _SAID = {
+    "work.add": _ADDED,
     "work.create": _ADDED,
     "dataset.write": _WRITTEN,
     "dataset.register": _WRITTEN,  # by a job, whose own write could not name it

@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from .conftest import done, listed, new, ok, refused, rows, runs, show, titles
+from .conftest import done, listed, many_more, new, ok, refused, rows, runs, show, titles
 
 
 @pytest.fixture
@@ -178,23 +178,8 @@ def test_a_task_whose_artifact_is_lost_breaks_no_list(s):
 
 
 def test_five_thousand_tasks_are_listed_in_a_moment(s):
-    """The rows are made in SQL, as making 5,000 tasks one by one takes minutes."""
     new(s, "x")
-    ids = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)"
-    of = "'01ARZ3NDEKTSV4RRFFQ' || printf('%07d', i)"
-    rows(
-        f"""INSERT INTO tasks (id, status, closed_at, due) {ids} SELECT {of},
-        iif(i % 2, 'open', 'done'), iif(i % 2, NULL, '2026-12-20T08:00:00.000+00:00'),
-        '2026-12-21' FROM n"""
-    )
-    columns = [c for _, c, *_ in rows("PRAGMA table_info(artifacts)", module="artifacts")]
-    taken = {"id": of, "name": "'Task ' || i", "name_key": "'task ' || i"}
-    rows(
-        f"""INSERT INTO artifacts ({", ".join(columns)}) {ids}
-        SELECT {", ".join(taken.get(c, f"a.{c}") for c in columns)} FROM n, artifacts a
-        WHERE a.type = 'task'""",
-        module="artifacts",
-    )
+    many_more(5000, "iif(i % 2, 'open', 'done')")
     start = time.perf_counter()
     report = ok(s.dispatch("work.list", status="all", limit=2000))
     took = time.perf_counter() - start

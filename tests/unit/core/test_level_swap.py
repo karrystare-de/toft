@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from toft.core import level_swap
+from toft.core.catalog import Catalog
 from toft.core.errors import HandlerError
 from toft.core.level_swap import Restore
 from toft.core.locks import try_lock, unlock
@@ -115,6 +116,28 @@ def test_the_new_level_is_in_place_and_the_old_one_is_kept(level):
     assert (level / "temp/trash/x").read_text() == "trash"
     assert sorted(p.name for p in (level / "restore").iterdir()) == ["lock"]
     assert level_swap.unfinished(level) is None
+
+
+class Runs(Catalog):
+    NAME = "runs"
+    MIGRATIONS = ("CREATE TABLE runs (id TEXT)",)
+
+
+def test_what_the_restoring_thread_keeps_open_goes_on_in_the_new_level(level):
+    """The restore's own run: its history is open from its start to its end."""
+    at, aside = "catalogs/runs.sqlite", level / "replaced/acme-2-replaced"
+    with Runs(level / at).kept() as history, staged(level) as restore:
+        history.execute("INSERT INTO runs VALUES ('began')")
+        with Runs(restore.catalogs / "runs.sqlite") as new:
+            new.execute("INSERT INTO runs VALUES ('handed over')")
+        restore.close("acme-1")
+        restore.keep(aside.name, {})
+        restore.swap()
+        restore.finish()
+        history.execute("INSERT INTO runs VALUES ('ended')")
+    for root, ids in ((level, ["handed over", "ended"]), (aside, ["began"])):
+        with Runs(root / at) as catalog:
+            assert [r["id"] for r in catalog.query("SELECT id FROM runs")] == ids
 
 
 def test_a_level_with_nothing_yet_gets_the_new_one(tmp_path):
