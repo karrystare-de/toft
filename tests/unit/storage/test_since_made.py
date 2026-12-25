@@ -227,5 +227,20 @@ def test_what_was_in_the_folder_before_stays_the_owners(d, files, id_):
     assert yours(d, id_) == ["README.md"]
 
 
+def test_nor_does_any_of_it_go_when_the_making_was_killed(d, home, files, killed, id_):
+    """Even what is empty, or word for word the template's: a folder, git's own, a file."""
+    ok(d.dispatch("storage.create", scope="other", **KIND))
+    folder = files / "orders"
+    (folder / "notebooks").mkdir(parents=True)
+    shutil.copy(files / "other/.editorconfig", folder)
+    (folder / ".git").mkdir()
+    (folder / ".git/HEAD").write_text("ref: refs/heads/mine\n")
+    before = sorted(folder.rglob("*"))
+    killed("launch.json")
+    assert (folder / "CLAUDE.md").is_file()
+    assert not clear(d, id_)["stays"]  # which is of a folder that toft made
+    assert sorted(folder.rglob("*")) == before
+
+
 def clear(d: Dispatcher, id_: str) -> dict[str, Any]:
     return ok(as_(d, "notes", "storage.clear_begun", scope="orders", id=id_))
