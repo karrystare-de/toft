@@ -25,6 +25,8 @@ export interface Call {
   error: { code: string; message?: string; hint?: string | null } | null
   /** Bytes copied, and of how many, while it copies something large. */
   progress: { done: number; total: number } | null
+  /** It waits for a program, which a cancel ends. */
+  can_cancel: boolean
   /** What it changed, once it ended. */
   runs_made?: Run[]
 }
@@ -143,7 +145,8 @@ export function news(id: string): Promise<Call | null> {
   })
 }
 const claimed = new Map<string, number>()
-const runKey = (run: string) => `run ${run}`
+/** What a call is claimed by, by its run: a page of a run does not know the call. */
+export const runKey = (run: string) => `run ${run}`
 /** Something on this page shows how the call goes and how it ends, so no notice does: until this
  * gives it up. */
 export function claim(id: string): () => void {
@@ -160,16 +163,17 @@ export function claim(id: string): () => void {
     plan(GAP) // it may still run: from now on the notice says how it ends
   }
 }
-/** The same while a component is on the page, of the call that `id` gives, or of the one whose run
- * the page is about. */
-export function useClaim(id: () => string | null | undefined, how: 'call' | 'run' = 'call'): void {
-  let give: (() => void) | undefined
-  watch(id, (now) => {
-    give?.()
-    give = now ? claim(how === 'run' ? runKey(now) : now) : undefined
+/** The same while a component is on the page, of each call that `ids` gives, by its id or by its run
+ * (`runKey`). */
+export function useClaims(ids: () => readonly (string | null | undefined)[]): void {
+  const held = new Map<string, () => void>()
+  watch(ids, (now) => {
+    for (const id of now) if (id && !held.has(id)) held.set(id, claim(id))
+    for (const [id, give] of [...held]) if (!now.includes(id) && held.delete(id)) give()
   }, { immediate: true })
-  onBeforeUnmount(() => give?.())
+  onBeforeUnmount(() => { for (const give of held.values()) give() })
 }
+export const useClaim = (id: () => string | null | undefined): void => useClaims(() => [id()])
 
 /** How these ended was shown here: no notice shows it again, in any tab. While nobody sees the page
  * that is still to come. */

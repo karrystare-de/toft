@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.fields import invalid
-from toft.console.starts import Started, progress_of
+from toft.console.starts import Started, can_cancel, progress_of
 
 
 def calls(asked: Asked) -> Report:
@@ -38,6 +38,7 @@ def _told(call: Started) -> Report:
         "status": call.status,
         "error": None if call.error is None else {"code": call.error.code},
         "progress": progress_of(call),
+        "can_cancel": can_cancel(call),
         "runs_made": list(call.runs_made),
     }
 

@@ -18,7 +18,7 @@ export const awaited = new Set<string>()
 window.addEventListener('pagehide', () => { for (const call of awaited) sayLast(`${call}/left`, {}) })
 
 /** How a call goes that runs, as the one question about all of them says it. */
-const runs = ({ operation, run_id, progress }: Call): Started => ({ operation, ended: false, run_id, progress, warnings: [] })
+export const runs = ({ operation, run_id, progress, can_cancel }: Call): Started => ({ operation, ended: false, run_id, progress, can_cancel, warnings: [] })
 interface How<T> {
   see?: (now: T) => void
   told?: (failure: Failure | null) => void

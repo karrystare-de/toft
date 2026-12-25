@@ -8,6 +8,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import WarningList from '../../components/WarningList.vue'
 import { followLost } from '../../focus'
+import { runKey, saw, useClaims } from '../../following'
 import { useOwnKeys } from '../../keys'
 import { pageIn } from '../../levels'
 import { statusLabel, wentWell } from '../../status'
@@ -26,6 +27,9 @@ const props = defineProps<{
 useOwnKeys()
 const { calls, lost, put } = props.calls
 const { level } = props.calls
+// how each goes and ended is said here, so no notice says it: until the page is left
+useClaims(() => calls.value.flatMap(({ started, run_id: run }) => [started, run && runKey(run)]))
+watch(calls, (now) => { saw(...now.flatMap(({ started, ended }) => (started && ended ? [started] : []))) }, { immediate: true })
 
 /** Whose log shows: the last one that was started, or the one that was picked; '' for none. */
 const picked = ref<string | null>(null)

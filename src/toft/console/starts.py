@@ -91,6 +91,11 @@ def progress_of(call: Started) -> dict[str, int] | None:
     return {"done": done, "total": total} if total and call.status == RUNNING else None
 
 
+def can_cancel(call: Started) -> bool:
+    """It waits for a program, which `runs.cancel` ends; a job's own run says that of it."""
+    return call.run_id is not None and programs.waiting(call.run_id)
+
+
 class Starts:
     """Every call the console's pages started, by the level it was started in."""
 

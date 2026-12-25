@@ -132,7 +132,7 @@ export function callsTold(...first: Call[]) {
 }
 /** A call that a page started, as the console says it. */
 export const callOf = (id: string, more: Partial<Call> = {}): Call => ({
-  id, level: 'acme', operation: 'dataset.write', dry_run: false, run_id: `R${id}`, began_at: '2026-12-22T14:00:00+00:00', status: 'running', error: null, progress: null, ...more,
+  id, level: 'acme', operation: 'dataset.write', dry_run: false, run_id: `R${id}`, began_at: '2026-12-22T14:00:00+00:00', status: 'running', error: null, progress: null, can_cancel: false, ...more,
 })
 const backs = new Map<string, () => unknown>()
 /** The same of a run of its own, which the console takes back by `back`. */

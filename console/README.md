@@ -53,7 +53,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/screens/search/CallBox.vue` | An operation's own form over a page. `sent`: what goes with the call and has no field; `stays`: it stays until the call ended, so a refusal shows beside what was typed; `edits`: what is filled in is what there is, and only what is changed is sent; `undone`: the page's own Undo brings back what is lost, so nothing is asked first. |
 | `src/unsaved.ts` | `askBeforeLosing`: the browser asks before a reload throws away what is typed and kept only in the page: for as long as the page lives, or the component that it is called in. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `isSending`, `allSent`: whether something is on its way that `Ctrl+Z` has to wait for. `sayLast`: what a page says as it goes. `Failure`: why not, with its hint. |
-| `src/following.ts`, `src/ends.ts` | The calls that were started here, followed to their end by one question for all of them, at most once a second. `useClaim` and `saw`: this page shows how a call goes, so no notice does. `turn`, `atOnce`: wait for the turn to ask. `goingOn`: what the tab's title says. `ends.ts` has the words of the notice. |
+| `src/following.ts`, `src/ends.ts` | The calls that were started here, followed to their end by one question for all of them, at most once a second. `useClaim`, `useClaims` and `saw`: this page shows how a call goes, or several, so no notice does. `turn`, `atOnce`: wait for the turn to ask. `goingOn`: what the tab's title says. `ends.ts` has the words of the notice. |
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. `turn` is what each question waits for, as one about a started call does. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
 | `src/across.ts` | `useAcross`: what each level says in Global. |
 | `src/size.ts` | `humanSize`: bytes as the command line writes them. |
@@ -250,7 +250,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   told how the call goes, also once the page is gone. `make` (`search/started.ts`) makes a call that
   needs no form, such as an undo. A page that starts a call by itself follows it with `follow`, or with a
   `usePoll` whose `turn` is `turn()` and a `useClaim`: a poll of its own beside those would ask more than
-  once a second.
+  once a second. A card that shows several (`screens/calls/CallsCard.vue`) follows each `aside` and claims
+  them while it is there (`useClaims`), so a notice says how one ended once the page was left.
   What else a page does with what is typed goes in the form's slots `command` and `acts`: `typed()`
   gives the values, never a hidden one, and `show()` says on the fields what is wrong with them
   (`screens/tools/SaveForm.vue`).
