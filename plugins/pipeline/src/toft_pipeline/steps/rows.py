@@ -47,8 +47,9 @@ class FilterArgs(Params):
 
     expr: str = field(
         metadata={
-            "help": "The condition, such as amount > 100 and status == 'new'. Numbers of two types "
-            "are compared as they are, none rounded to the other's."
+            "help": "The condition, such as amount > 100 and status == 'new'. A column's name "
+            "stands without quotes: in quotes it is a text. Numbers of two types are compared as "
+            "they are, none rounded to the other's."
         }
     )
 

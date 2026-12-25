@@ -241,7 +241,7 @@ refused, and nothing is overwritten that you didn't name.
 
 | Step | Args | What it does |
 |---|---|---|
-| `filter` | `expr` | Keeps the rows for which the expression is true. A comparison with a null, or with a variable that is null, is not true: `amount > :least` keeps no row when `least` is null. Write `:least == None or amount > :least` to keep them all then. |
+| `filter` | `expr` | Keeps the rows for which the expression is true. A comparison with a null, or with a variable that is null, is not true: `amount > :least` keeps no row when `least` is null. Write `:least == None or amount > :least` to keep them all then. A column's name stands without quotes (see "Expressions" below). |
 | `sort` | `by`, `descending` | Puts the rows in order; `descending` is one for all, or a list with one for each column. A null comes last either way, NaN is higher than any other number, and rows that tie stay as they stood. |
 | `limit` | `n` | Keeps the first rows, in the order they come in. |
 | `top_n` | `n`, `by`, `per` | Keeps the rows with the highest values, highest first, of all rows or of each group of `per`. A null is lower than any value and NaN higher than any other number, and of rows that tie the one that came in first is kept. |
@@ -1158,6 +1158,32 @@ SQL. The core README's [Expressions](../../src/toft/core/README.md#expressions) 
 function and says how variables work. No number is rounded to the type of another: `coalesce` and
 `case` keep each one's digits or fail with `VALUE_NOT_TAKEN`, and a comparison tells 1.2350 from 1.24
 (see [Numbers of two types](../../src/toft/core/README.md#numbers-of-two-types)).
+
+**A column's name stands without quotes.** In quotes it is a text, so `"Trạng thái" == 'open'`
+compares two texts: it is false for every row, whatever the column holds. A condition that names no
+column, no variable and no lookup is the same for each row, and it is refused before anything runs,
+in every step that has expressions, `agg`, `outputs` and a check's `expect` rule too. The code is
+`INVALID_PARAMS`, and `INVALID_PIPELINE` as a pipeline is saved or run. The hint has what to write:
+the name without quotes, or, for a name with a blank or a sign in it, which no expression can write,
+a `rename` first:
+
+```python
+steps = [
+    pl.lake("sales.orders"),
+    pl.rename({"Trạng thái": "trang_thai"}),
+    pl.filter("trang_thai == 'open'"),
+]
+```
+
+- **`1 == 1` and `'a' == 'b'` are refused too,** as is a `filter` by `1`. Leave out a condition that
+  is always true. For one to switch on and off, compare a variable:
+  `:every == 'yes' or status == 'open'`.
+- **A constant stays a value:** `add(columns={"currency": "'VND'"})`, and
+  `case(status == 'open', 'yes', 'no')`.
+- **What toft can't tell:** in `status == "amount"` and `:by == "amount"` the text may be a column's
+  name or a value, so both are taken as they are written, and it is a text.
+- **A pipeline that an older toft saved with such a condition** still opens, with a warning, and is
+  refused when it runs: its filter kept every row or none.
 
 **The feature.** `pipeline` installs pyarrow, duckdb and defusedxml (for the XML steps),
 each by its own name, at the bounds the dataset and files plugins give them.
