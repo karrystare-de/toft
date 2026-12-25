@@ -189,10 +189,10 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 - **A button is a `KeyButton`**, and shows its key. It names its act, never a key: `act="rename"` has
   F2 from `src/acts.ts`, the one place where keys stand, so one act has one key on every screen. A
   button in every row is `alike` and has none, or `in-row="tomorrow"`: the key of that act presses the
-  one in the row with the focus. One that ends or replaces something and
-  neither asks nor leaves an Undo has none either. ESLint refuses a plain `<button>`. One that switches something on
-  and off says so with `on`, and the one of several places that shows with `current`. One that
-  can't be pressed yet stays, and says why: `unavailable="Not built yet: …"`.
+  one in the row with the focus. One that ends or replaces something and neither asks nor leaves an
+  Undo has none either. ESLint refuses a plain `<button>`. One that switches something on and off says
+  so with `on`, and the one of several places that shows with `current`. One that can't be pressed yet
+  stays, and says why: `unavailable="Not built yet: …"`.
 - **An act that is new gets its line in `src/acts.ts`**, and `tests/acts.test.ts` holds it to the
   design's tables ("One set of keys"): a key of the owner's table does nothing else, the browser's
   own are taken by nothing, two buttons with the same words have the same key, and one that says Rename,

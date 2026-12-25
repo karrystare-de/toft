@@ -103,16 +103,17 @@ time to close them: they show as open until they expire, or until **Finish now**
 - **Tasks** (screen 6) starts with what is late or due today, beside what waits on others. Under it
   is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
   change its status; by keyboard `Space` picks it up, the arrows move it, `Space` sets it down and
-  `Esc` puts it back. A card set down on Waiting asks what it waits for. By keyboard, `Alt`+`F` goes to
-  the first of what is late or due today: there `Space` marks a task done, **Tomorrow** (`Alt`+`O`) moves
-  it and **Day…** (`Alt`+`G`) asks for another day. Each leaves an **Undo**, and the next task has the
-  focus; for half a second that one takes none of these keys, so pressing twice changes one. In the list, tick several
+  `Esc` puts it back. A card set down on Waiting asks what it waits for. In the list, tick several
   tasks and give them one status, day or priority, and see what would change first. One that somebody
   changed since you ticked it is left as it is: the notice names it, and it stays ticked. **All late
   to**, under Next, moves what is late to one day, but not what waits on others. A task that repeats
   goes to its rule's first day from then on. What is closed shows for 7 days,
   and longer when you ask. A page shows 2,000 tasks at most, what is to do first; then find one by
   its title in the terminal, as the page says.
+  By keyboard, `Alt`+`F` goes to the first of what is late or due today. There `Space` marks a task done,
+  **Tomorrow** (`Alt`+`O`) moves it and **Day…** (`Alt`+`G`) asks for another day. Each leaves an
+  **Undo**, and the next task has the focus. For half a second that one takes none of these keys, so
+  pressing twice changes one task.
 - **A task's page** has its status, day, priority, repeat rule, description, subtasks, tags, links
   and runs. Search, Ctrl+K and links open it for a task. Each is changed where it stands: a day is
   typed as on the command line (`fri`, `24 Dec`). A day, a rule and what it waits for are kept when

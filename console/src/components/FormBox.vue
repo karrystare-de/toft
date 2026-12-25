@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Something to fill in, over the page: it takes the keyboard, Esc leaves things as they are, and
-// what opened it gets the focus back, or the row next to one that is gone. Its buttons are its content's own. One that is complete as it
-// opens takes no yes for a moment (`moment.ts`), until something is typed in it.
+// what opened it gets the focus back, or the row next to one that is gone. Its buttons are its
+// content's own. One that is complete as it opens takes no yes for a moment (`moment.ts`), until
+// something is typed in it.
 import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { openedBy, useOwnKeys } from '../keys'
 import { closeBox, openOver } from '../modal'
