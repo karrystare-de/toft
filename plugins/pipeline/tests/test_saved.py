@@ -208,6 +208,8 @@ def test_a_first_save_that_fails_says_that_it_left_the_name_and_the_next_one_com
     line = listed(s)["orders"]
     assert line["rev"] is None
     assert "its first save has not finished" in problem(line, "PIPELINE_NOT_FOUND")
+    # which a command's exit code and the console's answer go by
+    assert load(s).errors[0].category is ErrorCategory.NOT_FOUND
     later = s.dispatch("pipeline.save", document=document("customers", "a > 2"))
     assert "again completes it" not in refused(later, "CATALOG_CONSTRAINT").hint
     assert ok(load(s, "customers"))["rev"] == 1  # what was there stays as it was
@@ -329,6 +331,18 @@ def test_an_unknown_name_is_refused_with_the_close_one(s):
         assert "Did you mean `orders_daily`?" in error.hint and "customers" not in error.hint
 
 
+def test_an_unknown_name_says_how_to_list_the_level_it_was_looked_for_at(s, personal):
+    save(s)
+    lists = "List them: toft artifacts find --type pipeline"
+    for session, name, hint in (
+        (s, "zzz", lists),
+        (s, "personal:zzz", f"{lists} --name personal:"),
+        (personal, "zzz", lists),
+        (personal, "personal:zzz", lists),  # its own level: the command there needs no prefix
+    ):
+        assert refused(load(session, name), "PIPELINE_NOT_FOUND").hint == hint
+
+
 @pytest.mark.parametrize("rev", [0, -1, 4, 2**70])
 def test_an_unknown_revision_lists_those_there_are(s, rev):
     for n in (1, 2, 3):
@@ -380,6 +394,16 @@ def test_a_changed_sha256_is_corrupt_and_the_other_revisions_still_load(s):
     error = refused(load(s), "PIPELINE_CORRUPT")
     assert "1-2" in error.hint
     assert ok(load(s, rev=2))["rev"] == 2
+
+
+def test_a_changed_document_s_hint_ends_with_the_ways_out_there_are(s):
+    restore = "restore the level from a backup (toft backup restore NAME)."
+    save(s, expr="amount > 1")
+    edit("UPDATE revisions SET sha256 = 'x' WHERE rev = 1")
+    assert (refused(load(s), "PIPELINE_CORRUPT").hint or "").endswith(f"as a new one. Or {restore}")
+    save(s, expr="amount > 2")
+    hint = refused(load(s, rev=1), "PIPELINE_CORRUPT").hint or ""
+    assert hint.endswith(f"as a new one. Or load another by its number (2), or {restore}")
 
 
 @pytest.mark.parametrize("changed", ["document", "sha256", "document, then renamed"])
@@ -532,6 +556,18 @@ def test_a_lost_revision_s_number_is_not_used_again(s, known):
     if known != "revisions":
         edit("DELETE FROM revisions WHERE rev = 3")
     assert save(s, expr="amount > 9")["rev"] == 4
+
+
+def test_a_save_mends_a_pipeline_whose_latest_a_hand_put_below_1(s):
+    save(s)
+    with closing(sqlite3.connect(catalog_file())) as con, con:
+        con.execute("PRAGMA ignore_check_constraints = ON")
+        con.execute("DELETE FROM revisions")
+        con.execute("UPDATE pipelines SET latest = -4")
+    given = document(expr="amount > 2")
+    assert ok(s.dispatch("pipeline.save", document=given, dry_run=True))["rev"] == 1
+    assert ok(s.dispatch("pipeline.save", document=given))["rev"] == 1
+    assert ok(load(s))["rev"] == 1
 
 
 @pytest.mark.parametrize("column", ["description", "sha256", "saved_at", "ops", "document"])

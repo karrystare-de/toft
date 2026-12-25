@@ -1,11 +1,12 @@
 """What a plugin needs of the things it keeps by name, each with revisions of its own (a saved
-query): their names and statuses are their artifacts', in the artifacts catalog, so a rename,
-an archive or a tag changes one catalog, and the plugin's own never disagrees with it.
+query, a pipeline): their names and statuses are their artifacts', in the artifacts catalog, so a
+rename, an archive or a tag changes one catalog, and the plugin's own never disagrees with it.
 
 `NamedArtifacts` finds those of one artifact type at the call's level and, from a tenant, at
 personal's (`personal:NAME`, read-only), by child dispatch of `artifacts.find`; a name that is
 none is refused with the plugin's own code, saying what became of an archived one, or with the
-closest name. `ranges` says revision numbers in a few words.
+closest name. `next_rev` gives the number a new revision takes, and `ranges` says revision numbers
+in a few words.
 
 **A save is two steps, and never goes back.** `for_save` gives the artifact, registered when
 there is none of its name, and then the plugin keeps the revision under its id, in its own
@@ -19,9 +20,10 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from toft.contracts import Issue
+from toft.core.catalog import Catalog
 from toft.core.descriptions import description
 from toft.core.errors import ErrorCategory, HandlerError, add_hint, did_you_mean
 from toft.core.personal import (
@@ -90,13 +92,16 @@ type Found = tuple[list[NamedArtifact], tuple[Issue, ...]]
 class NamedArtifacts:
     """The artifacts of `type` a handler reaches from its call's level. `code` is the refusal
     of a name that is none (QUERY_NOT_FOUND), and `listing` the command that lists them.
-    `quiet`: finding them leaves no run, for an operation that is not recorded itself."""
+    `quiet`: finding them leaves no run, for an operation that is not recorded itself.
+    `personal_listing`: the command that lists personal's from a tenant, when `listing` lists the
+    call's own level alone."""
 
     context: HandlerContext
     type: str
     code: str
     listing: str
     quiet: bool = False
+    personal_listing: str | None = None
 
     @property
     def from_tenant(self) -> bool:
@@ -246,9 +251,10 @@ class NamedArtifacts:
         else:
             near = did_you_mean(name.shown, [n.shown for n in self._names(personal=name.personal)])
         where = "in personal" if name.personal else "here"
+        listing = (name.personal and self.personal_listing) or self.listing
         return self.not_found(
             f"there is no {self.type} `{name.shown}` {where}",
-            f"{near} List them: {self.listing}".lstrip(),
+            f"{near} List them: {listing}".lstrip(),
         )
 
     def _names(self, *, personal: bool) -> list[LevelName]:
@@ -258,6 +264,29 @@ class NamedArtifacts:
 
 def _active(called: Iterable[NamedArtifact]) -> NamedArtifact | None:
     return next((one for one in called if one.status == "active"), None)
+
+
+class RevNumbers(NamedTuple):
+    """Where a plugin's catalog tells numbers of revisions: a column of a table, and the one with
+    the id of what they are revisions of."""
+
+    table: str
+    id: str
+    number: str
+
+
+def next_rev(catalog: Catalog, id_: str, told: Iterable[RevNumbers]) -> int:
+    """The number a new revision of `id_` takes: one more than any that its `catalog` tells of
+    (`told`: the latest's, each revision's, each run's), and 1 when it tells of none, or of one
+    below 1, which only a hand writes. So a number whose row was lost never comes to mean another
+    text. Asked in the transaction that keeps the revision, two saves at once take two numbers."""
+    each = [f"SELECT max({at.number}) AS rev FROM {at.table} WHERE {at.id} = ?" for at in told]
+    found = catalog.one(
+        f"SELECT max(0, coalesce(max(rev), 0)) AS last FROM ({' UNION ALL '.join(each)})",
+        [id_] * len(each),
+    )
+    assert found is not None  # an aggregate gives one row
+    return found["last"] + 1
 
 
 def ranges(numbers: Iterable[int]) -> str:
