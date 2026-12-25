@@ -5,7 +5,7 @@ tag; and many tasks get a day in one step.
 
 **Blocked by:** None (can start at once)
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What the screen review settled", "Tasks", "Capture, the inbox and the day"
 
