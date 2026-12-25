@@ -1267,7 +1267,7 @@ def json_whole(text: str, item: str, *, broken: str = "") -> str:
 
     As there, the text is read once and first, and looked at after that."""
     read, value = f"json({text})", f"{item}_value"
-    kept = f"WHEN {json_has_long(text)} THEN CAST({_whole_exact(text, item)} AS JSON)"
+    kept = f"WHEN {json_has_long(text)} THEN {_whole_exact(text, item)}"
     if broken:
         odd = _matches(text, f"{_MAY_BE_LAX}|{_MAY_BE_LONG}")
         read = f"TRY({read})"
@@ -1298,20 +1298,22 @@ def _whole_exact(text: str, item: str) -> str:
     return f"list_transform([md5({text})], lambda {mark}: {joined})[1]"
 
 
-def _same_number(one: str, other: str) -> str:
-    """Whether two numbers as JSON writes them are the same: they have the same digits, from the
-    first to the last that is no 0, and the first stands as far before or after the point."""
+def _same_number(number: str, written: str) -> str:
+    """Whether `written` is the same number as `number`, of which DuckDB made it. It wrote the
+    DOUBLE that is nearest, which is never ten times as large: so they are the same when their
+    digits are, from the first to the last that is no 0. Two easier questions go first, as a text
+    can have thousands of numbers: whether it wrote the same, as it does most of them, and, without
+    an exponent, whether only zeros at the end differ."""
 
-    def digits(number: str) -> str:
-        return f"ltrim(replace(regexp_extract({number}, '[0-9.]+'), '.', ''), '0')"
+    def digits(one: str) -> str:
+        return f"trim(replace(regexp_extract({one}, '[0-9.]+'), '.', ''), '0')"
 
-    def place(number: str) -> str:
-        exponent = f"TRY_CAST(regexp_extract({number}, '[eE](.+)', 1) AS BIGINT)"
-        after = rf"length(regexp_extract({number}, '\.([0-9]+)', 1))"
-        return f"coalesce({exponent}, 0) - {after} + length({digits(number)})"
-
-    first, second = (f"rtrim({digits(number)}, '0')" for number in (one, other))
-    return f"{first} = {second} AND ({first} = '' OR {place(one)} = {place(other)})"
+    return (
+        f"CASE WHEN {number} = {written} THEN true "
+        f"WHEN {_matches(f'{number} || {written}', '[eE]')} "
+        f"THEN {digits(number)} = {digits(written)} "
+        f"ELSE rtrim({number}, '0') = rtrim({written}, '0') END"
+    )
 
 
 def _matches(text: str, pattern: str) -> str:

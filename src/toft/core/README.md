@@ -942,13 +942,13 @@ keeps such a rule.
 | Types and dates | `cast(x, 'decimal(12,2)')` (varchar, integer, bigint, double, boolean, date, timestamp or decimal(p,s), in any case, with `p` from 1 to 38 and `s` from 0 to `p`), `parse_date(x, '%Y%m%d')` (a date), `parse_timestamp(x, '%Y-%m-%d %H:%M')`, `strftime(x, '%Y-%m')` (a date as text), `date_trunc('month', x)`, `date_add(x, n, 'day')` (a timestamp), `date_diff('day', start, end)`, `extract('year', x)`. A format is a text literal; a unit is one of `year`, `quarter`, `month`, `week`, `day`, `hour`, `minute`, `second`, and `extract` also takes `dayofweek` (Sunday is 0), `dayofyear` and `epoch` |
 | Conditions | `case(when, then, ...)` and `case(when, then, ..., otherwise)` (`case(amount > 100, 'big', amount > 0, 'small', 'none')`), `coalesce(a, ...)` (one or more), `nullif(a, b)`, `between(x, low, high)` (both ends kept), `is_null(x)`, and `in` |
 | Hashing | `md5(x)`, `sha256(x)` (hex text) |
-| JSON | `json_get(x, '$.a.b')` (the value as text, see "JSON in a text" below), `json_valid(x)` (whether a text is JSON), `to_json(x)`, `parse_json(x)` (text read as JSON) |
+| JSON | `json_get(x, '$.a.b')` (the value as text, see "JSON in a text" below), `json_valid(x)` (whether a text is JSON), `to_json(x)`, `parse_json(x)` (the whole text read as JSON, see there too) |
 | Lists | `list_contains(l, value)`, `list_distinct(l)` (in no set order), `len(l)` (and `slice`) |
 
 A call becomes its DuckDB function (`split` is `string_split`, `json_get` is
 `json_extract_string`, `slice` is `array_slice`) and gives what DuckDB gives: `date_add` on
 a date gives a timestamp, for one. The SQL is toft's own only where DuckDB would round a number to the
-type of another, and where it takes a value out of JSON.
+type of another, and where it reads JSON.
 
 ### JSON in a text
 
@@ -980,8 +980,24 @@ null. A list or an object comes as JSON.
   rows for each function that reads JSON, so a `case` with `json_valid` takes the memory of two.
   With texts of 100 kB, leave the broken ones out in a `filter` step before.
 
-`parse_json(x)` is DuckDB's own: a number with a point is a DOUBLE in it, and a text that is no JSON
-fails without its cause. So take a value out of the text itself, not out of what `parse_json` gives.
+`parse_json(body)` is the whole of the text as JSON, as DuckDB's `json` writes it: with no blanks
+between its parts, and `1.50` as `1.5`.
+
+- **Every digit stays.** `{"a": 19.990000000000000000001}` is `{"a":19.990000000000000000001}`, where
+  DuckDB gives `{"a":19.99}`. Only a number that DuckDB would round stands as the text has it. One
+  that loses no digit is as DuckDB writes it, however long it is: `19.9900000000000000` is `19.99`,
+  and `1.2345678901234567e5` is `123456.78901234567`. So where a pipeline stored, compared or hashed
+  what `parse_json` gave before toft did this, it gets another text only where digits were lost.
+- **A text that is no JSON** ends the step or the rule with `JSON_INVALID`, as for `json_get`, and is
+  guarded in the same way: `case(json_valid(body), parse_json(body))`.
+- **A key that an object has twice** stays there twice: nothing is taken, so nothing is lost.
+- **Of a value that is no text,** such as a struct, it reads the JSON that `to_json` makes. Put no
+  `to_json` round a `parse_json`: DuckDB reads the JSON again there, and rounds.
+- **To take one value** `json_get(body, '$.a')` is enough, with no `parse_json` in it.
+- **What it costs:** some 0.2 s more for a million rows of 200 characters, 2 s more when each row has a
+  number of 16 signs or more, and about 1 s for each further million of such numbers. Such rows take
+  up to twice the memory too. A list of 1,500 floats in each row is the worst: 8,000 rows take 20 s,
+  where DuckDB takes 1.5 s, and four times the memory.
 
 ### Numbers of two types
 

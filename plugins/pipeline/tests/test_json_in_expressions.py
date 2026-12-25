@@ -299,6 +299,7 @@ LOSING = [  # numbers that DuckDB's `json` writes as others
     "1.234567890123456789E-7",
     "1.2345678901234567e-07",
     "1e-400",
+    "1e-99999999999999999999",
 ]
 KEEPING = {  # and those that it only writes in another way, or in no other
     "1.50": "1.5",
@@ -312,6 +313,7 @@ KEEPING = {  # and those that it only writes in another way, or in no other
     "-1.2345678901234567e+20": "-123456789012345670000.0",
     "0.30000000000000004": "0.30000000000000004",
     "1E400": "1E400",
+    "1e99999999999999999999": "1e99999999999999999999",
     "12345678901234567890123456789012345678901234567890": "1234567890" * 5,
     "-9223372036854775809": "-9223372036854775809",
 }
@@ -400,6 +402,8 @@ def test_a_value_is_taken_out_of_what_parse_json_gives_with_its_digits(lakes):
         "json_valid(parse_json(body))": True,
     }
     assert {expr: taken(lakes, table, expr) for expr in want} == {e: [v] for e, v in want.items()}
+    # it is JSON to DuckDB: `to_json` puts no quotes round it, as it does round a text
+    assert taken(lakes, bodies("[ 1.50 ]"), "to_json(parse_json(body))") == ["[1.5]"]
 
 
 def test_parse_json_of_what_is_no_text_keeps_its_digits(lakes):
@@ -409,6 +413,8 @@ def test_parse_json_of_what_is_no_text_keeps_its_digits(lakes):
     assert taken(lakes, table, "parse_json(s)") == [f'{{"a":{LONG},"b":1.5}}', None]
     assert taken(lakes, table, "parse_json(n)") == ["5", None]
     assert taken(lakes, table, "parse_json(f)") == ["0.1", None]
+    none = pa.table({"s": [{"a": float("nan")}]})  # as `to_json` writes it, and `json_get` takes it
+    assert taken(lakes, none, "parse_json(s)") == taken(lakes, none, "to_json(s)") == ['{"a":NaN}']
     assert taken(lakes, table, "parse_json(None)") == [None, None]
 
 
@@ -450,8 +456,11 @@ def test_the_guarded_side_is_worked_out_for_no_broken_row(lakes, some_broken):
     assert threads["n"][0].as_py() == min(PipelineConfig().threads, os.cpu_count() or 1)
     want = [None if n % 7 == 0 else str(n) for n in range(ROWS)]
     again = {name: GUARDED for name in ("x", "y")} | {"z": f"length({GUARDED})"}
+    again["whole"] = "case(json_valid(body), parse_json(body))"
     got = lakes.pipeline.map(some_broken, columns=again)
     assert got["x"].to_pylist() == want and got["y"].to_pylist() == want
+    whole = [None if n % 7 == 0 else f'{{"a":{n},"b":{n}.5}}' for n in range(ROWS)]
+    assert got["whole"].to_pylist() == whole
     kept = "case(json_valid(body), cast(json_get(body, '$.a'), 'integer') < 100, id < 50)"
     rows = lakes.pipeline.filter(some_broken, kept)["id"].to_pylist()
     assert rows == [n for n in range(100) if n % 7 or n < 50]
@@ -497,6 +506,17 @@ def test_an_expect_rule_says_the_cause_and_how_many_rows(sandboxed):
     sandboxed.execute("DELETE FROM t WHERE body LIKE '%a%a%'")
     only = "case(json_valid(body), json_get(body, '$.a') != '19.99', 1 == 1)"
     assert _verdict(sandboxed, only).passed
+
+
+def test_an_expect_rule_reads_a_whole_text_in_the_same_way(sandboxed):
+    sandboxed.execute(f"CREATE TABLE t AS SELECT unnest(['[ {LONG} ]', '[ 1.50 ]']) AS body")
+    kept = _verdict(sandboxed, f"parse_json(body) in ('[{LONG}]', '[1.5]')")
+    assert kept.passed
+    sandboxed.execute("INSERT INTO t VALUES ('{broken'), ('[NaN]')")
+    with pytest.raises(HandlerError) as e:
+        _verdict(sandboxed, "parse_json(body) != '[1.5]'")
+    said = "rule 1 (expect): parse_json takes JSON, and a text in `body` is none (2 of 4 rows)"
+    assert (e.value.code, e.value.message) == ("JSON_INVALID", said)
 
 
 # -- what it is given -------------------------------------------------------------------------
@@ -546,14 +566,23 @@ def test_a_long_list_takes_no_longer_than_its_length_asks_for(lakes):
     assert time.perf_counter() - start < 10  # minutes, when each item asks for the whole text
 
 
-def test_wide_texts_take_no_more_memory_than_duckdb_s_own_function(lakes):
+@pytest.mark.parametrize("name", ["json_get", "parse_json"])
+def test_wide_texts_take_no_more_memory_than_duckdb_s_own_function(lakes, name):
     """DuckDB holds what a JSON function read of some 2,000 rows, for each function that reads."""
     lines = ", ".join(['{"sku": "tea", "qty": 2, "price": 3.50}'] * 500)
-    table = bodies(*[f'{{"total": {n}.5, "lines": [{lines}]}}' for n in range(2_048)])
+    texts = [f'{{"total": {n}.5, "lines": [{lines}]}}' for n in range(2_048)]
+    expr, mib, want = {
+        "json_get": ("json_get(body, '$.total')", 300, [f"{n}.5" for n in range(2_048)]),
+        "parse_json": (
+            "length(parse_json(body))",
+            400,  # DuckDB's `json` needs 350, and one that reads each text twice over 500
+            [len(json.dumps(json.loads(text), separators=(",", ":"))) for text in texts],
+        ),
+    }[name]
     lakes.close()
-    with real_session(pipeline=PipelineConfig(memory_bytes=300 * 2**20, threads=1)) as small:
-        got = small.pipeline.map(table, columns={"x": "json_get(body, '$.total')"})
-        assert got["x"].to_pylist() == [f"{n}.5" for n in range(2_048)]
+    with real_session(pipeline=PipelineConfig(memory_bytes=mib * 2**20, threads=1)) as small:
+        got = small.pipeline.map(bodies(*texts), columns={"x": expr})
+        assert got["x"].to_pylist() == want
 
 
 def test_a_path_with_many_long_keys_is_read_as_fast(lakes):
@@ -580,6 +609,10 @@ def test_columns_called_as_the_names_in_the_sql_are_not_taken_for_them(lakes):
     for name in ("_held_one_value", "_HELD_ONE_MARK", "_held_one_key"):
         table = pa.table({name: [f'{{"k": {LONG}, "l": "\\u0061"}}', '{"l": 1}']})
         assert taken(lakes, table, f"json_get({name}, '$.k')") == [LONG, None], name
+    for name in ("_held_one_part", "_held_one_written", "n"):
+        table = pa.table({name: [f"[{LONG}, 1.50]"], "id": [1]})
+        assert taken(lakes, table, f"parse_json({name})") == [f"[{LONG},1.5]"], name
+        assert taken(lakes, table, f"parse_json(trim({name}))") == [f"[{LONG},1.5]"], name
 
 
 def test_calls_in_calls_do_not_double_the_work(lakes):
@@ -589,10 +622,13 @@ def test_calls_in_calls_do_not_double_the_work(lakes):
     expr = "json_get(" * 12 + "body" + ", '$.a')" * 12
     start = time.perf_counter()
     assert lakes.pipeline.map(bodies(text), columns={"x": expr})["x"].to_pylist() == ["5"]
+    whole = "parse_json(" * 12 + "body" + ")" * 12
+    assert lakes.pipeline.map(bodies(LONG), columns={"x": whole})["x"].to_pylist() == [LONG]
     assert time.perf_counter() - start < 10
 
 
 def test_no_part_of_a_text_is_in_the_error(lakes):
     table = bodies(f"{{{SECRET}", f'{{"{SECRET}": 1, "{SECRET}": 2}}')
     refused(lakes, table, "json_get(body, '$.a')")
+    refused(lakes, table, "parse_json(body)")
     refused(lakes, table.slice(1), f"json_get(body, '$.{SECRET}')")  # a literal may be one too
