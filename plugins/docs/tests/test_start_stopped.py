@@ -20,7 +20,7 @@ from toft.session import Session
 from toft.testing import inline_session
 from toft_docs.catalog import DocsCatalog
 
-from .conftest import catalog_file, ok, refused
+from .conftest import catalog_file, ok, refused, rows
 from .start_kit import (
     LOST,
     MODULES,
@@ -133,6 +133,10 @@ def test_the_same_call_goes_on_as_it_was_asked_for_then(s, design, monkeypatch, 
         assert done.ok and [w.code for w in done.warnings] == ["START_RESUMED"]
         assert [one["line"] for one in done.report["tasks"]] == [10]
         assert projects(after) == [NAME] and len(tasks(after)) == 1
+        # what an undo of it takes is the run that began it, and run history keeps that
+        assert done.report["undo"] == shown["run_id"] != done.run_id
+        its = "SELECT json_extract(result_json, '$.report.undo') FROM runs WHERE id = ?"
+        assert rows(its, done.run_id, module="runs") == [(shown["run_id"],)]
         assert ok(after.dispatch("docs.doctor"))["findings"] == []
 
 

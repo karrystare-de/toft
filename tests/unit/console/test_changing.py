@@ -1,4 +1,4 @@
-"""Which refusals of an undo are an end, and which are tried again (`toft.console.changing`)."""
+"""What counts as a change, and which refusals of an undo are an end (`toft.console.changing`)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from toft.console.changing import ENDS
+from toft.console.changing import ENDS, is_change
 from toft.console.levels import problem_shown
 from toft.contracts import Issue
 
@@ -45,3 +45,27 @@ def test_a_page_is_told_that_it_is_an_end_and_of_no_other(code, over):
     assert shown == {"code": code, "message": "it", "hint": "Do."} | (
         {"over": True} if over else {}
     )
+
+
+@pytest.mark.parametrize(
+    ("operation", "params", "report", "changes"),
+    [
+        ("storage.create", {}, {}, True),
+        ("storage.list", {}, {}, False),
+        ("storage.trash", {"dry_run": True}, {"trash_id": "x"}, False),
+        ("docs.save", {}, {"changed": True}, True),
+        ("docs.save", {}, {"changed": False}, False),
+        # its `changed` counts the other documents, of which none may have said its name
+        ("docs.rename", {}, {"changed": 0}, True),
+        ("docs.library_rename", {}, {"changed": 0}, True),
+        ("tenant.archive", {}, {"already": False}, True),
+        ("tenant.archive", {}, {"already": True}, False),
+        ("artifacts.doctor", {"repair": False}, {}, False),
+        ("artifacts.doctor", {"repair": True}, {}, True),
+        ("artifacts.views", {"action": "list"}, {}, False),
+        ("artifacts.views", {"action": "save"}, {}, True),
+        ("removed.operation", {}, {}, True),  # nobody can say any more that it only read
+    ],
+)
+def test_what_counts_as_a_change(operation, params, report, changes):
+    assert is_change(operation, params, report) is changes

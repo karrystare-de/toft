@@ -424,7 +424,7 @@ class Backs:
             back = None
         was = _found(back.find, read, back.named(params)) if back is not None else None
         result = make()
-        if result.status not in ENDED_WELL or result.report.get("dry_run"):
+        if result.status not in ENDED_WELL:
             return result
         kept = Kept(self._now(), level, operation, undoes=undoes)
         if back is not None and not isinstance(was, HandlerError):

@@ -151,10 +151,8 @@ class Starts:
         run: list[str] = []
 
         def began(start: RunStart) -> None:
-            # its first, or the one that this was handed over to (a call made again); any other
-            # is a part of it, or how another level keeps it
-            if not run or start.handed_by is not None:
-                run[:] = [start.run_id]
+            if not run:  # any other is a part of it, or how another level keeps it
+                run.append(start.run_id)
                 started.ran = start.operation
                 if own is None:
                     started.run_id = start.run_id

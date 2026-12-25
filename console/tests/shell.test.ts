@@ -204,7 +204,7 @@ describe('a notice', () => {
   })
   it('says so when a change can’t be undone', async () => {
     const page = await open('/l/acme/runs')
-    changed('Finished session T')
+    changed('Finished session T', undefined)
     await settled()
     expect(page.the('.notice', '').textContent).toContain('This can\'t be undone')
     expect(page.all('.notice button').length).toBe(1) // to close it

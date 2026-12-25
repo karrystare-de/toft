@@ -104,12 +104,12 @@ export function undoRun(run: Run, about: string | null, then: () => unknown): Pr
  * page (`here`); `then` shows what there is once one is undone whose page does not. */
 export function undoLast(here: string | null, then: () => void): Promise<void> {
   return inTurn(async () => {
-    if (!await allSent(LONGEST)) return refuse({ text: 'Nothing was undone: a change is still being made', hint: 'Press Ctrl+Z again once it is there.' })
+    if (!await allSent(LONGEST)) return refuse({ text: 'Nothing was undone: a change is still being made.', hint: 'Press Ctrl+Z again once it is there.' })
     let changes: Change[]
     try {
       changes = await changesFrom(here)
     } catch (error) {
-      return refuse({ text: "Nothing was undone: toft can't tell now what was changed last", hint: why(failureOf(error)) })
+      return refuse({ text: "Nothing was undone: toft can't tell now what was changed last.", hint: why(failureOf(error)) })
     }
     const { next, newer } = nextOf(changes)
     const other = promised && next && !next.own && next !== promised && next.at > promised.at

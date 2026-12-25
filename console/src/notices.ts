@@ -83,7 +83,7 @@ const wordsOf = (change: Change, words: Words, away: string | null) => (here: st
 /** After every change: what was done, with Undo when it can be undone, which Ctrl+Z does for an hour
  * after the notice went. `undo`: what `takenBack` makes of the change's answer; without it nothing is
  * known of the change. `warnings`: what it said besides, for one that `attempt` did not make. */
-export function changed(text: string, undo?: Undo, act?: Notice['act'], warnings?: Issue[]): void {
+export function changed(text: string, undo: Undo | undefined, act?: Notice['act'], warnings?: Issue[]): void {
   const change = undo && keep(text, undo)
   const never = change?.undoable ? null : "This can't be undone."
   const words = { text, hint: never, warnings: withBesides(warnings) }

@@ -16,7 +16,7 @@ import pyarrow as pa
 import pytest
 
 from toft import testing
-from toft.console import backs
+from toft.console import backs, changing
 from toft.console.backs import BACKS, Backs
 from toft.console.screens import ROUTES
 from toft.console.screens.base import Action, Report, Route
@@ -97,7 +97,8 @@ def undo(page: Browser, run_id: str, *more: str, of: str = ACME) -> dict[str, An
     said = page.post(f"{of}changes/{run_id}/undo", {"with": list(more)} if more else {}).json()
     if "started" in said:
         said = ended(page, said["started"])
-        return next(iter(said["errors"]), None)
+        said["error"] = next(iter(said["errors"]), None)
+    assert not said.get("runs_made")  # an undo is no change
     return said.get("error")
 
 
@@ -518,6 +519,25 @@ def test_what_changed_nothing_is_no_change(page, hand):
     assert listed(page) == []
 
 
+def takes_dry_run(kind: Kind) -> bool:
+    handler = changing.handler_of(kind.make[0])
+    assert handler is not None
+    return "dry_run" in {field.name for field in dataclasses.fields(handler.params_cls)}
+
+
+@pytest.mark.parametrize("kind", [name for name, one in KINDS.items() if takes_dry_run(one)])
+def test_a_dry_run_is_no_change(page, hand, kind):
+    one = KINDS[kind]
+    one.before(hand)
+    params = given(one.make[1], _of(hand, one)) | {"dry_run": True}
+    said = page.post(f"{ACME}make/{one.make[0]}", {"params": params}).json()
+    if "started" in said:
+        said = ended(page, said["started"])
+        assert said["status"] == "success", said
+    assert not said.get("runs_made") and "error" not in said, said
+    assert listed(page) == []
+
+
 def test_several_runs_of_one_act_go_back_together_or_none_does(page, hand):
     texts = [change(page, "docs.new", title=title, text="x") for title in ("A", "B", "C")]
     do(hand, "docs.save", doc="A", text="Written in")
@@ -594,8 +614,24 @@ def test_a_tenant_goes_back_by_the_one_it_was_and_as_it_was(page, act):
     assert error is not None and error["code"] == "CHANGE_NOT_FOUND"
 
 
+def test_a_change_is_not_taken_back_in_another_level_than_its_own(page, hand):
+    with TenantCommands() as commands:
+        ok(commands.dispatch("tenant.create", name="beta"))
+    run = change(page, "artifacts.views", action="save", name=WHO)
+    with inline_session("beta") as beta:  # which has one that looks the same
+        do(beta, "artifacts.views", action="save", name=WHO)
+        error = undo(page, run, of="/api/levels/beta/")
+        assert error is not None and error["code"] == "CHANGE_NOT_FOUND"
+        assert len(views(beta)[0]) == 1
+    assert len(views(hand)[0]) == 1 and undo(page, run) is None and views(hand)[0] == []
+
+
 def test_a_backup_that_was_just_made_is_deleted_again(page, hand):
-    run = change(page, "backup.create", passphrase="marker-of-a-passphrase")
+    secret = {"passphrase": "marker-of-a-passphrase"}
+    began = page.post(f"{ACME}make/backup.create", {"params": {**secret, "dry_run": True}}).json()
+    said = ended(page, began["started"])
+    assert (said["status"], said.get("runs_made") or []) == ("success", []) and listed(page) == []
+    run = change(page, "backup.create", **secret)
     assert len(hand.read("backup.list").report["backups"]) == 1
     assert undo(page, run) is None
     assert hand.read("backup.list").report["backups"] == [] and listed(page) == []

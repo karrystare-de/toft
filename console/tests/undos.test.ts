@@ -203,7 +203,7 @@ describe('a press that is refused', () => {
     page.answers['/api/levels/acme/changes'] = refused(503, 'CATALOG_BUSY', 'something else writes in runs.sqlite', 'Try again.')
     await page.press('Ctrl+Z')
     expect(world.back).toEqual([])
-    expect(text(page)).toContain("Nothing was undone: toft can't tell now what was changed last Something else writes in runs.sqlite. Try again.")
+    expect(text(page)).toContain("Nothing was undone: toft can't tell now what was changed last. Something else writes in runs.sqlite. Try again.")
     page.answers['/api/levels/acme/changes'] = list ?? {}
     await page.press('Ctrl+Z')
     expect(world.back).toEqual(['R1'])

@@ -105,12 +105,14 @@ def test_a_change_that_went_on_with_another_run_s_is_taken_back_as_that_one_s(st
     ran = {"run_id": RUN, "operation": "docs.start_project", "status": "success"}
     kept = {"run_id": OTHER, "operation": "docs.start_project", "artifact": "A1"}
     listed = {**ran, "about": "The design", "at": NOW, "params": {}, "report": report,
-              "artifacts": ["A1"]}  # fmt: skip
+              "artifacts": ["S1", "A1"]}  # fmt: skip
     undone = {**listed, "run_id": UNDO, "operation": "docs.undo", "params": {"run_id": OTHER}}
     ended = [listed]
     up = start({"runs.show": {**ran, "result": {"report": report}}, "runs.kept": {"asks_for": []},
                 "runs.ended": lambda s, **_: {"runs": ended},
-                "artifacts.named": {"artifacts": [{"name": "orders"}]},
+                "artifacts.named": lambda s, ids: {
+                    "artifacts": [{"name": {"S1": "a scope", "A1": "orders"}[one]} for one in ids]
+                },
                 **NO_CHANGE, "work.undoable": {"changes": []}, "tenant.settings": {"changes": []},
                 "storage.trash_list": {"trash": []}, "docs.undoable": {"changes": [kept]},
                 "docs.undo": {}})  # fmt: skip

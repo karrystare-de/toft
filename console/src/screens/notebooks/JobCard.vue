@@ -12,6 +12,7 @@ import { attempt, changed } from '../../notices'
 import { statusLabel } from '../../status'
 import { visible } from '../../text'
 import { lasted, wholeMoment } from '../../time'
+import { takenBack, type Told } from '../../undos'
 import type { Job } from './shapes'
 
 const props = defineProps<{
@@ -36,7 +37,8 @@ async function cancel(): Promise<void> {
   cancelled = true
   asking.value = false
   const said = operation.value
-  if (await attempt(() => post(inLevel(props.level, 'runs', props.job.run_id, 'cancel')))) changed(`Cancelled ${said}.`)
+  let answer: Told = {}
+  if (await attempt(async () => (answer = await post<Told>(inLevel(props.level, 'runs', props.job.run_id, 'cancel'))))) changed(`Cancelled ${said}.`, takenBack(answer))
   emit('changed')
 }
 </script>
