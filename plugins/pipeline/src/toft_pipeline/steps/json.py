@@ -3,7 +3,8 @@
 DuckDB reads the JSON, and what it takes without a word is looked for here:
 
 - **Text that is no JSON** would fail the whole step, with the text in the error. Only what is JSON
-  is given to a function that reads it; the rest is null, and counted (`Unread`).
+  is given to a function that reads it; the rest is null, and counted (`Unread`). DuckDB takes
+  `NaN`, `Infinity` and a comma after the last too, which JSON has not: they count as broken.
 - **A number with a fraction or an exponent** is a DOUBLE to it, which drops the digits past some
   15. A long one is put in quotes first, so it is read as the text it is written as (`_Json`).
 - **A key that an object has twice:** DuckDB takes the first, other readers the last. Neither is
@@ -45,13 +46,14 @@ type _Path = tuple[str | int, ...]
 
 _MOST_PARTS = 100  # of a path
 _MEND = "Mend it where the JSON is made: one reader takes the first of the two, another the last."
-_BOM = 0xFEFF  # some programs begin a file with it; JSON has none
 
 # A text in JSON, and the numbers a DOUBLE may not hold: those of 16 digits and more, and those with
 # an exponent that is past its range
 _TEXT = r'"(?:[^"\\]|\\.)*"'
 _LONG = r"-?[0-9.]{16,}(?:[eE][-+]?[0-9]+)?|-?[0-9.]+[eE][-+]?[0-9]{3,}"
 _MAY_BE_LONG = r"[0-9.]{16}|[0-9][eE][-+]?[0-9]{3}"
+# What DuckDB takes for JSON and is none, once the texts are out: NaN, Infinity, a last comma
+_LAX = r"(?i)nan|inf|,\s*[\]}]"
 _CUT = "chr(1)"  # in no JSON: a control character is written `\u0001` there
 _MARK = "toft:"  # after that character, what a long number in quotes begins with
 
@@ -73,11 +75,12 @@ class _Json:
         self.rows, self.column = rows, ident(column)
         names = ("_whole", "_text", "_exact", "_item")
         self.whole, self.text, self.exact, self.item = (ident(free_name(n, rows)) for n in names)
-        text = f"ltrim(CAST({self.column} AS VARCHAR), chr({_BOM}))"
+        text = f"CAST({self.column} AS VARCHAR)"
+        strict = f"NOT (regexp_matches({text}, {literal(_LAX)}) AND {_lax(text)})"  # few get so far
         self.source = (
             f"(SELECT *, {self._marked()} AS {self.exact} FROM (SELECT *, CASE WHEN NOT "
             f"{twice(self.whole, self.item)} THEN {self.whole} END AS {self.text} FROM "
-            f"(SELECT *, CASE WHEN json_valid({text}) THEN {text} END AS {self.whole} "
+            f"(SELECT *, CASE WHEN json_valid({text}) AND {strict} THEN {text} END AS {self.whole} "
             f"FROM {rows.view})))"
         )
 
@@ -110,29 +113,37 @@ class _Json:
         )
 
     def count(self, *tests: str) -> list[int]:
-        """How many rows have a text that is no JSON, how many a key twice, and how many are true
-        for each of `tests`."""
+        """How many rows have a text that is no JSON, how many of those DuckDB takes for it, how
+        many have a key twice, and how many are true for each of `tests`."""
         assert self.rows.look is not None  # wherever a step runs, DuckDB is asked
         broken = f"{self.column} IS NOT NULL AND {self.whole} IS NULL"
+        lax = f"{broken} AND json_valid({self.column})"
         twice = f"{self.whole} IS NOT NULL AND {self.text} IS NULL"
-        counts = ", ".join(f"count(*) FILTER ({test})" for test in (broken, twice, *tests))
+        counts = ", ".join(f"count(*) FILTER ({test})" for test in (broken, lax, twice, *tests))
         ((*found,),) = self.rows.look(f"SELECT {counts} FROM {self.source}")
         return found
 
-    def broken(self, rows: int, null: str) -> Unread:
-        """What is said of `rows` whose text is no JSON; `null` says what is null for it."""
+    def broken(self, rows: int, lax: int, null: str) -> Unread:
+        """What is said of `rows` whose text is no JSON, `lax` of which DuckDB takes for it; `null`
+        says what is null for them."""
+        test = f"NOT json_valid({self.column})" + f" OR {_lax(self.column)}" * (lax > 0)
         return Unread(
             "valid_json",
             rows,
             f"with text that is no JSON: {null}",
-            "A `sql` step on the same rows shows them: SELECT * FROM input WHERE NOT "
-            f"json_valid({self.column}).",
+            f"A `sql` step on the same rows shows them: SELECT * FROM input WHERE {test}.",
         )
 
 
 def _paths(paths: Sequence[_Path]) -> str:
     """The list of `paths`, as DuckDB's JSON functions take it."""
     return f"[{', '.join(literal(_path(path)) for path in paths)}]"
+
+
+def _lax(text: str) -> str:
+    """Whether `text`, which DuckDB takes for JSON, has something that JSON has not. All of it may
+    stand in a text, so each of those is a 0 first."""
+    return f"regexp_matches(regexp_replace({text}, {literal(_TEXT)}, '0', 'g'), {literal(_LAX)})"
 
 
 def _any_twice(objects: str, item: str) -> str:
@@ -255,7 +266,7 @@ def _twice_on(path: _Path, text: str, item: str) -> str:
 
 def _unlisted(held: _Json, kind: str) -> tuple[Unread, ...]:
     """What is said of the rows with no list at the path; `kind` is the type of what is there."""
-    broken, two, other, nothing, something = held.count(
+    broken, lax, two, other, nothing, something = held.count(
         f"{kind} NOT IN ('ARRAY', 'NULL')",
         f"{held.text} IS NOT NULL AND {kind} IS NULL",
         f"{kind} IS NOT NULL",
@@ -267,7 +278,7 @@ def _unlisted(held: _Json, kind: str) -> tuple[Unread, ...]:
         other, why = nothing, f"with JSON, and none has anything at `path`: {null}"
         hint = "Look at the path: a key is found in its own case, and `$` is the whole text."
     return (
-        held.broken(broken, null),
+        held.broken(broken, lax, null),
         Unread("json_list", other, why, hint),
         Unread(
             "json_unique_keys",
@@ -398,10 +409,10 @@ def _flatten(args: JsonFlattenArgs, inputs: tuple[Input, ...]) -> Reading:
         )
         keys = _Keys(set(), args.paths)
         names = {args.name(path): path for path in args.paths}
-    broken, two, other = held.count(f"json_type({held.text}) NOT IN ('OBJECT', 'NULL')")
+    broken, lax, two, other = held.count(f"json_type({held.text}) NOT IN ('OBJECT', 'NULL')")
     null = "null in the new columns"
     unread = (
-        held.broken(broken, null),
+        held.broken(broken, lax, null),
         Unread(
             "json_object",
             other,

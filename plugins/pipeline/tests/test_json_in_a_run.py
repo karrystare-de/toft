@@ -217,17 +217,24 @@ def hinted(hint: str | None) -> str:
     return found[0]
 
 
-def test_the_query_a_warning_tells_of_shows_the_broken_rows(lakes):
-    for column in ("body", "Đơn hàng"):
-        table = pa.table({"id": [1, 2, 3, 4], column: ['{"a": 1}', "{", None, "x"]})
-        Numbers.held = (table,)
-        for step in (
-            ("json_flatten", {"column": column}),
-            ("json_explode", {"column": column, "path": "$.a"}),
-        ):
-            res = run(lakes, ("numbers", {"n": 1}), step).raise_for_error()
-            query = hinted(next(w.hint for w in res.warnings if "no JSON" in w.message))
-            assert lakes.pipeline.sql(table, query)["id"].to_pylist() == [2, 4]
+@pytest.mark.parametrize("column", ["body", "Đơn hàng"])
+@pytest.mark.parametrize(
+    ("texts", "broken"),
+    [
+        (['{"a": 1}', "{", None, "x"], [2, 4]),
+        (['{"a": NaN}', '{"a": "NaN,]"}', '[1, "a", ]', "{"], [1, 3, 4]),
+    ],
+)
+def test_the_query_a_warning_tells_of_shows_the_broken_rows(lakes, column, texts, broken):
+    table = pa.table({"id": [1, 2, 3, 4], column: texts})
+    Numbers.held = (table,)
+    for step in (
+        ("json_flatten", {"column": column}),
+        ("json_explode", {"column": column, "path": "$.a"}),
+    ):
+        res = run(lakes, ("numbers", {"n": 1}), step).raise_for_error()
+        query = hinted(next(w.hint for w in res.warnings if "no JSON" in w.message))
+        assert lakes.pipeline.sql(table, query)["id"].to_pylist() == broken
 
 
 def test_the_query_a_refusal_tells_of_makes_rows_of_the_keys(lakes):

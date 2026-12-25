@@ -469,7 +469,8 @@ say which group a row is in; without it all rows are one.
   one as DuckDB writes it (`1.50` is `1.5`). A null in the JSON is null.
 - **A row that can't be read goes on, with null,** and the step says how many there are: a
   `TEXT_NOT_READ` warning, and a finding of level `warn` in the run's `steps`. A direct function
-  gives a Python warning. The rules are the step's own: `valid_json`, that the text is JSON;
+  gives a Python warning. The rules are the step's own: `valid_json`, that the text is JSON
+  as the standard has it, without `NaN`, `Infinity`, a comma after the last or a byte order mark;
   `json_object` or `json_list`, that it is an object, or that there is a list at `path`; and
   `json_unique_keys`, that no object it looks into has a key twice, as nothing says which of the
   two counts. When no row has anything at `path`, it says so of all of them. The keys of a row that

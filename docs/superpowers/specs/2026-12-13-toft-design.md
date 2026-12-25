@@ -6845,7 +6845,8 @@ an example.
   with an exponent of three digits, is put in quotes with a mark before DuckDB reads the text, and the
   mark is taken off what comes out. Texts are gone over as wholes, so a number in one is not touched.
 - **A row that can't be read is null, counted and told.** DuckDB's own functions fail on broken JSON
-  with the row's text in the error. Of an object with a key twice it takes the first and other
+  with the row's text in the error. It takes `NaN`, `Infinity` and `[1,]` for JSON, which a cast makes
+  a number of that is none; they are looked for, and count as not read. Of an object with a key twice it takes the first and other
   readers the last, so neither is taken where the step looks into it. Which rows those are is asked
   of the text alone, level by level (`$.*`), before any key is looked for: a row that is not read
   gives no column, and its keys refuse nothing. `select` of an op may give a

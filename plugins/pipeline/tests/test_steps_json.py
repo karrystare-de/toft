@@ -471,12 +471,18 @@ def test_a_text_is_read_as_it_is(lakes):
 
 
 def test_what_is_json_and_what_is_not(lakes):
-    """As DuckDB reads it, but for a byte order mark, which some programs begin a text with."""
-    read = ['\ufeff{"a": 1}', ' {"a": 1}\n', '{"a": 1,}', '{"a": NaN}', '{"a": "\\ud83d\\ude00"}']
-    broken = ['{"a": "\\ud83d"}', "{'a': 1}", '{"a": 1} {"a": 2}', '{"a": 01}', '{"a": "\1"}', "a"]
+    """As the standard has it: DuckDB takes `NaN`, `Infinity` and a comma after the last too, and a
+    cast would make a number of them that is none. In a text they are a text."""
+    read = [' {"a": 1}\n', '{"a": "\\ud83d\\ude00"}', '{"a": "NaN, inf,]", "nan": [1, 2], "x": {}}']
+    read += ['{"a": "\\"nan,}\\\\"}', '{"a": "info", "b":"b","c":["c","d"]}']
+    broken = [
+        '{"a": 1,}', '{"a": [1 , ]}', '{"a": [1,\n]}', '{"a": NaN}', '{"a": [-Infinity]}',
+        '{"a": "nan", "b": iNf}', '{"a": "x", "b": -nan}', '\ufeff{"a": 1}',
+    ]  # fmt: skip
+    broken += ['{"a": "\\ud83d"}', "{'a': 1}", '{"a": 1} {"a": 2}', '{"a": 01}', '{"a": "\1"}', "a"]
     table = bodies(*read, *broken)
     got = same(lakes, table, "json_flatten", column="body")["a"].to_pylist()
-    assert got == ["1", "1", "1", "NaN", "😀"] + [None] * len(broken)
+    assert got == ["1", "😀", "NaN, inf,]", '"nan,}\\', "info"] + [None] * len(broken)
     assert told(lakes, table, "json_flatten", column="body") == [("valid_json", len(broken))]
 
 
